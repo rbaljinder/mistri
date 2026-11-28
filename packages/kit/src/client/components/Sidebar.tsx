@@ -59,9 +59,17 @@ const subscribeFold = (notify: () => void) => {
   return () => removeHostListener(document, 'mistri:sidebar-fold', notify);
 };
 const foldedNow = () => shellBody().classList.contains('sidebar-hidden');
-import { dashPageId, formPageId } from './appRooms.js';
+import { ASSISTANT_PAGE, dashPageId, formPageId } from './appRooms.js';
 import { formatNumber } from '../locale.js';
 import { addHostListener, removeHostListener, shellBody, shellQueryAll } from '../shellHost.js';
+
+/** Preload only the static JS chunk for a lazy room on hover/focus; never issues data queries. */
+function preloadSidebarRoom(kind: 'dash' | 'form' | 'assistant'): void {
+  const rooms = shell().rooms;
+  const target = kind === 'dash' ? rooms.Dashboard : kind === 'assistant' ? rooms.Assistant : rooms.Form;
+  const ready = (target as { ready?: () => Promise<unknown> } | undefined)?.ready;
+  if (typeof ready === 'function') void Promise.resolve(ready()).catch(() => {});
+}
 
 interface SidebarProps {
   /** The list element the tree is drawn into; it wears the skimming class. */
@@ -370,6 +378,8 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                   aria-current={Boolean(dashView) && item.view === dashView ? 'true' : 'false'}
                   tabIndex={tabNavigation ? 0 : -1}
                   title={hover(item.label)}
+                  onPointerEnter={item.error ? undefined : () => preloadSidebarRoom('dash')}
+                  onFocus={item.error ? undefined : () => preloadSidebarRoom('dash')}
                   onClick={
                     item.error
                       ? () => toast(item.error ?? '', 'error')
@@ -385,7 +395,8 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                 </button>
               </li>
             );
-          case 'form':
+          case 'form': {
+            const roomKind = item.page === ASSISTANT_PAGE ? 'assistant' : 'form';
             return (
               <li key={`f${item.view}`} {...place}>
                 <button
@@ -395,6 +406,8 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                   aria-current={(item.page ?? item.view) === formView ? 'true' : 'false'}
                   tabIndex={tabNavigation ? 0 : -1}
                   title={hover(item.label)}
+                  onPointerEnter={item.error ? undefined : () => preloadSidebarRoom(roomKind)}
+                  onFocus={item.error ? undefined : () => preloadSidebarRoom(roomKind)}
                   onClick={
                     item.error
                       ? () => toast(item.error ?? '', 'error')
@@ -410,6 +423,7 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                 </button>
               </li>
             );
+          }
           case 'table': {
             const index = tableIndexes[i];
             return (

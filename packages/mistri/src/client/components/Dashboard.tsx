@@ -19,6 +19,7 @@ import { shell } from '@mistriwork/kit/client/shellMode.js';
 import {
   createContext,
   memo,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -2068,7 +2069,7 @@ export function Dashboard({
     () => (key: string, phrase: string) => {
       const next = { ...periodsNow.current, [key]: phrase };
       periodsNow.current = next;
-      setPeriods(next);
+      startTransition(() => setPeriods(next));
       onPeriods?.(next);
     },
     [onPeriods],
@@ -2083,7 +2084,7 @@ export function Dashboard({
   );
   const onAllTime = useMemo(
     () => () => {
-      setWindow(null);
+      startTransition(() => setWindow(null));
       onWindow?.(null);
     },
     [onWindow],
@@ -2113,7 +2114,7 @@ export function Dashboard({
                 windows={dashboard.windows}
                 current={windowNow}
                 onPick={(w) => {
-                  setWindow(w);
+                  startTransition(() => setWindow(w));
                   onWindow?.(w);
                 }}
                 ownWindow={ownWindowOf(allSections(dashboard))}
@@ -2132,7 +2133,7 @@ export function Dashboard({
                       const next = { ...picks };
                       if (value === '') delete next[c];
                       else next[c] = value;
-                      setPicks(next);
+                      startTransition(() => setPicks(next));
                       onPick?.(next);
                     }}
                   />

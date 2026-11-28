@@ -41,6 +41,7 @@
  */
 import { createHash } from 'node:crypto';
 import { statementHead } from '@mistriwork/engine/adapters/postgresPooler.js';
+import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
 import { activeSharedCache, onSharedInvalidation, type SharedCacheHandle } from '../cache/sharedCache.js';
 import { publish, subscribe } from '../processBus.js';
 
@@ -269,6 +270,7 @@ export function createAuthStoreReads(
       if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
       void cache.publish('auth.evict', { store: digest });
     }
+    if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });
     entries.clear();
     if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
   };
@@ -283,6 +285,7 @@ export function createAuthStoreReads(
     bumpTag(shared, tag);
     const cache = l2();
     if (shared.value !== before) {
+      if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });
       entries.clear();
       if (cache) {
         if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
@@ -291,12 +294,15 @@ export function createAuthStoreReads(
       if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
       return;
     }
+    let evicted = 0;
     for (const [key, kept] of entries) {
       if (!kept.tags.length || kept.tags.includes(tag)) {
         entries.delete(key);
+        evicted += 1;
         if (cache && kept.tags.includes(tag)) void cache.deleteKey(l2EntryKey(cache, key));
       }
     }
+    if (evicted > 0) metrics.cacheOps.record(evicted, { layer: 'auth_l1', result: 'evict' });
     if (cache) {
       if (ttlMs > 0) void cache.setMarker(l2TagRevKey(cache, tag), String(clock()), ttlMs + 5_000);
       void cache.publish('auth.evict', { store: digest, tag });
@@ -402,13 +408,16 @@ export function createAuthStoreReads(
           now - kept.at < ttlMs &&
           tagsFresh(kept.tags, kept.seq, kept.untaggedEpoch) &&
           (options.usable?.(kept.value as T) ?? true)
-        )
+        ) {
+          metrics.cacheOps.record(1, { layer: 'auth_l1', result: 'hit' });
           return Promise.resolve(kept.value as T);
+        }
         entries.delete(key);
       }
       const mark: ReadMark = { epoch: shared.value, untaggedEpoch: shared.untagged, seq: shared.seq, at: now };
       // Nothing kept means nothing shared: each observation is its own read.
       if (ttlMs <= 0) return load(mark);
+      metrics.cacheOps.record(1, { layer: 'auth_l1', result: 'miss' });
       const tagged = options.tags !== undefined;
       const flying = flights.get(key);
       if (flying && flying.epoch === shared.value && flying.seq === shared.seq && (tagged || flying.untaggedEpoch === shared.untagged))
@@ -417,7 +426,11 @@ export function createAuthStoreReads(
       const promise = (async () => {
         if (cache?.canSeal) {
           const fromL2 = await readFromL2<T>(cache, key, mark, options.usable);
-          if (fromL2) return fromL2.value;
+          if (fromL2) {
+            metrics.cacheOps.record(1, { layer: 'auth_l2', result: 'hit' });
+            return fromL2.value;
+          }
+          metrics.cacheOps.record(1, { layer: 'auth_l2', result: 'miss' });
         }
         const value = await load(mark);
         if (options.keep?.(value) ?? true) {

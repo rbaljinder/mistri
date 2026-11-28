@@ -1026,4 +1026,16 @@ describe('the building blocks under and beside the rows', () => {
     render(<Grid data={{ columns, rows: [{ 'employee_id.name': 'Quinn Davis', title: 'Host row title' }] }} interactive={false} />);
     expect(document.querySelector('.cell-sub')).toBeNull();
   });
+
+  test('virtualizes rows above 150 while keeping 100-row pages fully rendered', () => {
+    const makeRows = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({ id: idx + 1, customer_id: idx + 1, total: idx * 10, memo: `Row ${idx + 1}` }));
+    const small = draw(<Grid table={invoice} data={{ ...data, rows: makeRows(100) }} />);
+    expect(document.querySelector('.virtual-note')).toBeNull();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(100);
+    small.unmount();
+    draw(<Grid table={invoice} data={{ ...data, rows: makeRows(200) }} />);
+    expect(document.querySelector('.virtual-note')).not.toBeNull();
+    expect(document.querySelectorAll('tbody tr:not(.virtual-spacer)').length).toBeLessThan(200);
+  });
 });

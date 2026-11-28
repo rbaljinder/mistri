@@ -16,12 +16,16 @@
  */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { scopedCache, type CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
+import { onCommandEvents } from '../../adapters/events/commandEventSignal.js';
+import { onLiveChanges } from '../../adapters/live/liveChange.js';
 
 const SEAL_PREFIX = 'v1.';
 const SEAL_INFO = 'mistri:l2:seal:v1';
 const MIN_SECRET_BYTES = 32;
 const MAX_TTL_MS = 30 * 24 * 3_600_000;
 const MAX_PAYLOAD_BYTES = 262_144;
+const WAKE_THROTTLE_MS = 15;
 
 interface SharedCacheConfig {
   readonly store: CacheStore;
@@ -258,7 +262,14 @@ export function createSharedCache(config: SharedCacheConfig): SharedCacheHandle 
             /* isolate subscriber failures */
           }
         },
-        onReconnect ? { onReconnect } : undefined,
+        onReconnect
+          ? {
+              onReconnect: () => {
+                metrics.cacheOps.record(1, { layer: 'shared_pubsub', result: 'reconnect' });
+                onReconnect();
+              },
+            }
+          : undefined,
       );
     },
   });
@@ -271,10 +282,46 @@ interface RegisteredSubscription {
   unbind?: () => void;
 }
 
+function createWakePublisher(handle: SharedCacheHandle, topic: string): { trigger: () => void; stop: () => void } {
+  let cooling: ReturnType<typeof setTimeout> | undefined;
+  let pending = false;
+  let stopped = false;
+  const fire = () => {
+    if (stopped) return;
+    void handle.publish(topic, { v: 1 });
+    cooling = setTimeout(() => {
+      cooling = undefined;
+      if (pending && !stopped) {
+        pending = false;
+        fire();
+      }
+    }, WAKE_THROTTLE_MS);
+    cooling.unref?.();
+  };
+  return {
+    trigger() {
+      if (stopped) return;
+      if (!cooling) fire();
+      else pending = true;
+    },
+    stop() {
+      stopped = true;
+      pending = false;
+      if (cooling) {
+        clearTimeout(cooling);
+        cooling = undefined;
+      }
+    },
+  };
+}
+
 let active: SharedCacheHandle | undefined;
+let unbindWakePublishers: (() => void) | undefined;
 const subscriptions = new Set<RegisteredSubscription>();
 
 function unbindAll(): void {
+  unbindWakePublishers?.();
+  unbindWakePublishers = undefined;
   for (const sub of subscriptions) {
     sub.unbind?.();
     sub.unbind = undefined;
@@ -291,6 +338,16 @@ export function configureSharedCache(config: SharedCacheConfig | undefined): Sha
   unbindAll();
   active = config ? createSharedCache(config) : undefined;
   if (active) {
+    const liveWake = createWakePublisher(active, 'live.wake');
+    const jobsWake = createWakePublisher(active, 'jobs.wake');
+    const unsubLive = onLiveChanges(liveWake.trigger);
+    const unsubJobs = onCommandEvents(jobsWake.trigger);
+    unbindWakePublishers = () => {
+      unsubLive();
+      unsubJobs();
+      liveWake.stop();
+      jobsWake.stop();
+    };
     for (const sub of subscriptions) bindOne(sub);
   }
   return active;

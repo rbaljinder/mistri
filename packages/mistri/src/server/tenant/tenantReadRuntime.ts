@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isPromise } from 'node:util/types';
+import { admitTenant } from '@mistriwork/engine/adapters/poolAdmission.js';
 import type { Adapter, AggregateRequest, CteRequest, ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import { declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
@@ -460,6 +461,7 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
             };
             try {
               assertActive();
+              admitTenant(principal.tenantId);
               const membershipResult = delivered(membershipRows(principal));
               const member = isPromise(membershipResult) ? await membershipResult : membershipResult;
               assertActive();

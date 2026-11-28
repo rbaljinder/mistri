@@ -33,6 +33,7 @@ import { LIVE_CHANGE_LIMITS, LIVE_CHANGE_PAGE, LIVE_CHANNEL, onLiveChanges } fro
 import { listenForWake, type CommandEventListener } from '../../adapters/events/postgresCommandEventWake.js';
 import { deliverChange, emptyDelivery, type LiveAuthority, type LiveDelivery, type ProbeMemo } from './liveFilter.js';
 import { livePast, liveStoreOf, type LivePosition, type LiveStore } from './liveStore.js';
+import { onSharedInvalidation } from '../cache/sharedCache.js';
 
 /** One subscriber's attachment to one database. */
 export interface LiveTap {
@@ -118,6 +119,7 @@ export class LiveHub {
   private pruner?: ReturnType<typeof setInterval>;
   private listener?: Promise<CommandEventListener | undefined>;
   private unnudge?: () => void;
+  private unsharedWake?: () => void;
   private unsettledMs = UNSETTLED_MS;
   private closed = false;
   private readonly now: () => number;
@@ -251,6 +253,11 @@ export class LiveHub {
   private start(): void {
     if (this.unnudge) return;
     this.unnudge = onLiveChanges(() => guard('nudge', () => this.wake()));
+    this.unsharedWake = onSharedInvalidation(
+      'live.wake',
+      () => guard('shared-wake', () => this.wake()),
+      () => guard('shared-wake', () => this.wake(0)),
+    );
     const listen = this.store.dialect === 'postgres' ? this.options.listen : undefined;
     if (listen) {
       this.listener = listenForWake(listen, LIVE_CHANNEL, () => guard('notify', () => this.wake())).then(
@@ -297,6 +304,8 @@ export class LiveHub {
   private stop(): void {
     this.unnudge?.();
     this.unnudge = undefined;
+    this.unsharedWake?.();
+    this.unsharedWake = undefined;
     if (this.poll) clearInterval(this.poll);
     this.poll = undefined;
     if (this.scheduled) clearTimeout(this.scheduled);

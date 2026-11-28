@@ -94,12 +94,31 @@ const roots = new Map<Element, Root>();
    document notices any removal and takes down every tree whose host is
    no longer connected. */
 let watching = false;
+let sweepQueued = false;
+function sweepDisconnected(): void {
+  sweepQueued = false;
+  let gone: Element[] | undefined;
+  for (const host of roots.keys()) {
+    if (!host.isConnected) (gone ??= []).push(host);
+  }
+  if (!gone) return;
+  for (const host of gone) unmount(host);
+}
 function watch(): void {
   if (watching || typeof MutationObserver === 'undefined') return;
   watching = true;
   new MutationObserver((records) => {
-    if (!records.some((r) => r.removedNodes.length)) return;
-    for (const host of [...roots.keys()]) if (!host.isConnected) unmount(host);
+    if (sweepQueued || !roots.size) return;
+    let removed = false;
+    for (let i = 0; i < records.length; i++) {
+      if (records[i]!.removedNodes.length) {
+        removed = true;
+        break;
+      }
+    }
+    if (!removed) return;
+    sweepQueued = true;
+    queueMicrotask(sweepDisconnected);
   }).observe(shellRoot(), { childList: true, subtree: true });
 }
 

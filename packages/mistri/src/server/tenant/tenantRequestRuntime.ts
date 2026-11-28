@@ -1,4 +1,5 @@
 import { isPromise } from 'node:util/types';
+import { admitTenant } from '@mistriwork/engine/adapters/poolAdmission.js';
 import { inZone } from '../commands/currentZone.js';
 import { appZone, readerZone, zoneColumn } from '../../shared/appZone.js';
 import { TransactionOperations, TransactionOutcomeUnknown, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
@@ -316,6 +317,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
               throw error;
             }
             principal = admitted.evidence;
+            admitTenant(principal.tenantId);
             lastTime = principal.verifiedAt;
             try {
               active();

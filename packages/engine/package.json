@@ -190,6 +190,10 @@
       "mistri-built": "./dist/adapters/telemetry/drivers.js",
       "default": "./src/adapters/telemetry/drivers.ts"
     },
+    "./adapters/telemetry/metrics.js": {
+      "mistri-built": "./dist/adapters/telemetry/metrics.js",
+      "default": "./src/adapters/telemetry/metrics.ts"
+    },
     "./adapters/telemetry/serverTiming.js": {
       "mistri-built": "./dist/adapters/telemetry/serverTiming.js",
       "default": "./src/adapters/telemetry/serverTiming.ts"
