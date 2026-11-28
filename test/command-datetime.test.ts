@@ -9,14 +9,13 @@
  * and `TABLEWALK_REQUIRE_LIVE=1` to fail rather than skip); it drops and
  * recreates its own tables in `public` of the database it is pointed at.
  */
-import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
-import { COMMAND_JOURNAL_TABLES as tables, migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
+import { migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { migratePostgresCommandJournal } from '../packages/mistri/src/adapters/commands/postgresCommandJournal.js';
 import type { PgQuery } from '../packages/engine/src/adapters/postgresPool.js';
 import { loadAppRuntimeResources } from '../packages/mistri/src/server/app/appRuntimeResources.js';
@@ -129,12 +128,7 @@ describe('PostgreSQL keeps it in timestamptz and timestamp', { skip: liveSkip('p
     const pg = (await import(specifier)) as { default?: { Client: new (c: unknown) => Control }; Client?: new (c: unknown) => Control };
     const control = new (pg.Client ?? pg.default!.Client)({ connectionString: LIVE });
     await control.connect();
-    const reset = [
-      `DROP TABLE IF EXISTS public.visit CASCADE`,
-      `DROP TABLE IF EXISTS ${Object.values(tables)
-        .map((table) => runtimeTable('postgres', table))
-        .join(', ')} CASCADE`,
-    ];
+    const reset = [`DROP TABLE IF EXISTS public.visit CASCADE`, `DROP SCHEMA IF EXISTS mistri CASCADE`];
     const registry = new Registry();
     try {
       for (const statement of reset) await control.query(statement);
