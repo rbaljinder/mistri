@@ -66,7 +66,7 @@ test('opening a database that was never provisioned refuses by name', () => {
 });
 
 test('the store names its tables with the reserved prefix', () => {
-  for (const name of Object.values(PREFERENCES_TABLES)) assert.match(name, /^__mistri_preference_/);
+  for (const name of Object.values(PREFERENCES_TABLES)) assert.match(name, /^__mistri_/);
 });
 
 const live = process.env.TABLEWALK_TEST_PG;

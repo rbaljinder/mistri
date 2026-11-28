@@ -208,6 +208,23 @@ test('an expired fresh follow-up is bounded and does not spin or expose data', a
   expect(renew).toHaveBeenCalledTimes(2);
 });
 
+test('renewal resumes cleanly when renewTenant auto-reenters a fresh tabId and context', async () => {
+  const owner = identity.sessionIdentity(),
+    onResume = vi.fn();
+  const original = identity.captureTenantLease(owner)!;
+  const reentered: TenantContextReply = { ...reply(1), tabId: 'tab-reentered', context: 'context-reentered' };
+  identity.suspendTenantLease(owner);
+  renew.mockImplementationOnce(async () => {
+    identity.adoptTenantReentry(owner, original, reentered);
+    return reentered;
+  });
+  const c = start({ onResume });
+  await c.check();
+  expect(identity.captureTenantLease(owner)).toEqual(reentered);
+  expect(identity.tenantLeaseActive(owner)).toBe(true);
+  expect(onResume).toHaveBeenCalledExactlyOnceWith(owner);
+});
+
 test.each(['offline', 'pagehide'])('%s immediately suspends without changing the owner', async (event) => {
   const owner = identity.sessionIdentity(),
     onResume = vi.fn();
@@ -241,6 +258,16 @@ test('pagehide parks before suspension so its lease listener cannot renew until 
   await vi.advanceTimersByTimeAsync(0);
   expect(renew).toHaveBeenCalledOnce();
   expect(identity.tenantLeaseActive()).toBe(true);
+});
+
+test('non-persisted initial pageshow does not trigger an unnecessary tenant lease renewal', async () => {
+  renew.mockImplementation(async (_owner, expected) => reply(expected.revision + 1));
+  start();
+  const initial = new Event('pageshow');
+  Object.defineProperty(initial, 'persisted', { value: false });
+  window.dispatchEvent(initial);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(renew).not.toHaveBeenCalled();
 });
 
 test('ordinary blur and a short hidden interval keep an unexpired lease active until foreground verification', async () => {

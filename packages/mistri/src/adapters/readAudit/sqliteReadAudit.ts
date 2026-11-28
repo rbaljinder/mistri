@@ -10,12 +10,14 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
+import { APP_SETTING_TABLE, ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { ensureSqliteStoreMeta, sqliteStoreMetaReady, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   READ_AUDIT_AT_INDEX,
   READ_AUDIT_LIMITS,
   READ_AUDIT_PREFIX,
+  READ_AUDIT_PRUNE_NAMESPACE,
   READ_AUDIT_RECORD_INDEX,
   READ_AUDIT_STORE_ID,
   READ_AUDIT_TABLES,
@@ -60,7 +62,10 @@ const INDEXES = new Map<string, string>([
 ]);
 const APPEND_ONLY = "BEGIN SELECT RAISE(ABORT, 'The read audit is append-only.'); END";
 const TRIGGERS = new Map<string, string>([
-  [`${log}_no_delete`, `CREATE TRIGGER "${log}_no_delete" BEFORE DELETE ON "${log}" ${APPEND_ONLY}`],
+  [
+    `${log}_no_delete`,
+    `CREATE TRIGGER "${log}_no_delete" BEFORE DELETE ON "${log}" WHEN NOT EXISTS (SELECT 1 FROM "${APP_SETTING_TABLE}" WHERE namespace = '${READ_AUDIT_PRUNE_NAMESPACE}' AND app = '' AND tenant = '' AND owner = '' AND key = 'open') ${APPEND_ONLY}`,
+  ],
   [`${log}_no_update`, `CREATE TRIGGER "${log}_no_update" BEFORE UPDATE ON "${log}" ${APPEND_ONLY}`],
 ]);
 
@@ -78,7 +83,7 @@ function catalog(db: DatabaseSync): CatalogEntry[] {
     .all(...prefixArgs) as unknown as CatalogEntry[];
 }
 
-/** Exactly this version's log table, two indexes and two append-only triggers, nothing else under the prefix, and its `store_meta` row. */
+/** Exactly this version's log table, two indexes and two append-only triggers, nothing else under the prefix, and its `store_meta` and `app_setting` tables. */
 export function sqliteReadAuditReady(db: DatabaseSync): boolean {
   if (db.prepare(`SELECT 1 FROM temp.sqlite_schema WHERE ${UNDER_PREFIX} LIMIT 1`).get(...prefixArgs)) return false;
   const entries = catalog(db);
@@ -95,6 +100,7 @@ export function sqliteReadAuditReady(db: DatabaseSync): boolean {
     triggers.some((entry) => TRIGGERS.get(entry.name) !== entry.sql)
   )
     return false;
+  if (!sqliteAppSettingTableReady(db)) return false;
   const row = sqliteStoreMetaReady(db, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
   return row !== null && row.bindingJson === null && !row.immutable;
 }
@@ -122,6 +128,7 @@ export function provisionSqliteReadAudit(existingPath: string): { version: typeo
     try {
       let provisioned = false;
       if (catalog(db).length === 0) {
+        ensureSqliteAppSettingTable(db);
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
         // A trigger lives in its table's schema; SQLite keeps the text as written, so it is written unqualified.

@@ -10,6 +10,14 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.read_audit_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('mistri.read_audit_prune', true) = 'on' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'The read audit is append-only; retention goes through prune.';
+END $$;
 CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
@@ -73,8 +81,5 @@ ALTER TABLE ONLY mistri.store_meta
     ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 CREATE INDEX __mistri_read_audit_row_at ON mistri.read_audit_row USING btree (at);
 CREATE INDEX __mistri_read_audit_row_record ON mistri.read_audit_row USING btree (resource, record_key, id);
-CREATE RULE read_audit_row_no_delete AS
-    ON DELETE TO mistri.read_audit_row DO INSTEAD NOTHING;
-CREATE RULE read_audit_row_no_update AS
-    ON UPDATE TO mistri.read_audit_row DO INSTEAD NOTHING;
+CREATE TRIGGER read_audit_row_append_only BEFORE DELETE OR UPDATE ON mistri.read_audit_row FOR EACH ROW EXECUTE FUNCTION mistri.read_audit_append_only();
 CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

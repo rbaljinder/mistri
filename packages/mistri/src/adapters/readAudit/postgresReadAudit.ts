@@ -10,6 +10,7 @@
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { attestOnce } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
 import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { describePostgresRelations, type PostgresRelationDescription } from '../commands/postgresRelations.js';
@@ -18,6 +19,7 @@ import {
   READ_AUDIT_AT_INDEX,
   READ_AUDIT_LIMITS,
   READ_AUDIT_PREFIX,
+  READ_AUDIT_PRUNE_SETTING,
   READ_AUDIT_RECORD_INDEX,
   READ_AUDIT_STORE_ID,
   READ_AUDIT_TABLES,
@@ -38,6 +40,13 @@ const { row: log } = postgresRuntimeNames(READ_AUDIT_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 const layoutMessage = async (client: PgQuery) =>
   layoutRefusal('The read audit store', await postgresStoreMetaVersion(client, READ_AUDIT_STORE_ID), READ_AUDIT_VERSION);
+
+const APPEND_ONLY_FUNCTION = `CREATE OR REPLACE FUNCTION ${runtimeSchema('postgres')}.read_audit_append_only() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $body$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('${READ_AUDIT_PRUNE_SETTING}', true) = 'on' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'The read audit is append-only; retention goes through prune.';
+END $body$`;
+const APPEND_ONLY_TRIGGER = `CREATE TRIGGER "${log}_append_only" BEFORE DELETE OR UPDATE ON ${q(log)} FOR EACH ROW EXECUTE FUNCTION ${runtimeSchema('postgres')}.read_audit_append_only()`;
 
 const routes = READ_ROUTES.map((route) => `'${route}'`).join(', ');
 const definitions: readonly string[] = [
@@ -62,8 +71,8 @@ const definitions: readonly string[] = [
 )`,
   `CREATE INDEX "${READ_AUDIT_RECORD_INDEX}" ON ${q(log)} (resource, record_key, id)`,
   `CREATE INDEX "${READ_AUDIT_AT_INDEX}" ON ${q(log)} (at)`,
-  `CREATE RULE "${log}_no_update" AS ON UPDATE TO ${q(log)} DO INSTEAD NOTHING`,
-  `CREATE RULE "${log}_no_delete" AS ON DELETE TO ${q(log)} DO INSTEAD NOTHING`,
+  APPEND_ONLY_FUNCTION,
+  APPEND_ONLY_TRIGGER,
 ];
 
 const AT_ISO = `to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -86,6 +95,7 @@ const table = (
   columns: PostgresRelationDescription['columns'],
   constraints: string[],
   indexes: string[],
+  triggers = 0,
   rules = 0,
 ): PostgresRelationDescription => ({
   schema: runtimeSchema('postgres'),
@@ -95,7 +105,7 @@ const table = (
   columns,
   constraints: [...constraints].sort(byCodeUnit),
   indexes: [...indexes].sort(byCodeUnit),
-  triggers: 0,
+  triggers,
   rules,
   policies: 0,
 });
@@ -146,7 +156,8 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE INDEX ${READ_AUDIT_RECORD_INDEX} ON ${runtimeSchema('postgres')}.${log} USING btree (resource, record_key, id)`,
       `CREATE UNIQUE INDEX ${log}_pkey ON ${runtimeSchema('postgres')}.${log} USING btree (id)`,
     ],
-    2,
+    1,
+    0,
   ),
 ];
 
@@ -189,20 +200,21 @@ export async function provisionPostgresReadAudit(url: string): Promise<{ version
 
 const COLUMNS = 15;
 
-/**
- * Rows gathered by a group commit (groupCommit.ts), in one INSERT: one
- * statement, so they are written together or not at all, and every read they
- * name is answered alike.
- */
-export async function appendPostgresReadAudits(client: PgQuery, rows: readonly ReadAuditRow[], attested = false): Promise<void> {
+/** Attest the read audit store once per adapter on a transaction handle (`attestOnce`), or in full on a bare client. */
+export async function assertPostgresReadAudit(client: PgQuery): Promise<void> {
+  await attestOnce(client, READ_AUDIT_PREFIX, async () => {
+    if (!(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));
+  });
+}
+
+/** One multi-row INSERT statement for `rows`, validated first. */
+export function postgresReadAuditInsertStatement(rows: readonly ReadAuditRow[]): { text: string; values: unknown[] } {
   for (const row of rows) assertReadAuditRow(row);
-  if (!rows.length) return;
-  if (!attested && !(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));
   const places = rows.map((_, at) => `(${Array.from({ length: COLUMNS }, (_, column) => `$${at * COLUMNS + column + 1}`).join(', ')})`);
-  await client.query(
-    `INSERT INTO ${q(log)} (at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope)
+  return {
+    text: `INSERT INTO ${q(log)} (at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope)
     VALUES ${places.join(', ')}`,
-    rows.flatMap((row) => [
+    values: rows.flatMap((row) => [
       row.at,
       row.app,
       row.tenant,
@@ -219,7 +231,20 @@ export async function appendPostgresReadAudits(client: PgQuery, rows: readonly R
       row.membership ?? null,
       row.scope ?? null,
     ]),
-  );
+  };
+}
+
+/**
+ * Rows gathered by a group commit (groupCommit.ts), in one INSERT: one
+ * statement, so they are written together or not at all, and every read they
+ * name is answered alike.
+ */
+export async function appendPostgresReadAudits(client: PgQuery, rows: readonly ReadAuditRow[], attested = false): Promise<void> {
+  for (const row of rows) assertReadAuditRow(row);
+  if (!rows.length) return;
+  if (!attested && !(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));
+  const statement = postgresReadAuditInsertStatement(rows);
+  await client.query(statement.text, statement.values);
 }
 
 /* `attested`: the adapter holds an attestation under the schema epoch it just read (postgres.ts, storeAttested). */

@@ -137,7 +137,9 @@ export function startTenantRenewal(options: TenantRenewalOptions = {}) {
     running = Promise.resolve().then(async () => {
       try {
         for (let receipt = 0; receipt < 2; receipt++) {
-          attempt ??= captureTenantLease(owner);
+          const live = captureTenantLease(owner);
+          if (attempt && live && (live.tabId !== attempt.tabId || live.context !== attempt.context)) attempt = undefined;
+          attempt ??= live;
           if (!attempt) throw new Error(say('tenantLeaseIsUnavailable'));
           const expected = attempt;
           const uninterrupted = interruption;
@@ -150,7 +152,10 @@ export function startTenantRenewal(options: TenantRenewalOptions = {}) {
           // An expired receipt advances only the control revision. It never
           // opens data access, even briefly, before the fresh follow-up succeeds.
           if (reply.expiresAt <= Date.now()) suspendTenantLease(owner);
-          acceptTenantRenewal(owner, expected.revision, reply);
+          // A restart re-entry (renewTenant -> reenteredLease) already adopted the new context/tabId.
+          if (reply.tabId === expected.tabId && reply.context === expected.context) {
+            acceptTenantRenewal(owner, expected.revision, reply);
+          }
           attempt = undefined;
           if (tenantLeaseActive(owner)) {
             failures = 0;
@@ -197,6 +202,9 @@ export function startTenantRenewal(options: TenantRenewalOptions = {}) {
     // account and context; do not manufacture a suspension before that check.
     void (options.onWake ? options.onWake() : check()).catch(() => {});
   };
+  const pageshow = (event: PageTransitionEvent) => {
+    if (event.persisted !== false) wake();
+  };
   const park = () => {
     parked = true;
     clearTimeout(renewalTimer);
@@ -230,14 +238,14 @@ export function startTenantRenewal(options: TenantRenewalOptions = {}) {
     removeHostListener(window, 'online', wake);
     removeHostListener(window, 'focus', wake);
     removeHostListener(window, 'pagehide', pagehide);
-    removeHostListener(window, 'pageshow', wake);
+    removeHostListener(window, 'pageshow', pageshow);
     removeHostListener(document, 'visibilitychange', visibility);
   }
   addHostListener(window, 'offline', suspend);
   addHostListener(window, 'online', wake);
   addHostListener(window, 'focus', wake);
   addHostListener(window, 'pagehide', pagehide);
-  addHostListener(window, 'pageshow', wake);
+  addHostListener(window, 'pageshow', pageshow);
   addHostListener(document, 'visibilitychange', visibility);
   if (document.visibilityState === 'hidden') park();
   else if (navigator.onLine === false) suspend();

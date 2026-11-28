@@ -211,7 +211,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
   },
   {
     id: 'read-audit',
-    title: "read audit: who read an audited resource's rows, append-only, never pruned",
+    title: "read audit: who read an audited resource's rows, append-only, pruned only under retention.reads",
     tables: { prefix: '__mistri_read_audit_' },
     current: both(1),
     read: metaRow('read-audit'),

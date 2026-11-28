@@ -17,6 +17,7 @@
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
+import { registerPrune } from '../retention/pruner.js';
 
 export const READ_AUDIT_STORE_ID = 'read-audit';
 export const READ_AUDIT_VERSION = 1;
@@ -25,10 +26,23 @@ export const READ_AUDIT_TABLES = Object.freeze({
   meta: STORE_META_TABLE,
   row: `${READ_AUDIT_PREFIX}row`,
 });
+/** Transaction-local PostgreSQL setting that opens the append-only trigger for retention pruning alone. */
+export const READ_AUDIT_PRUNE_SETTING = 'mistri.read_audit_prune';
+/** Namespace in `app_setting` that opens the SQLite append-only delete trigger for retention pruning alone. */
+export const READ_AUDIT_PRUNE_NAMESPACE = 'read_audit_prune';
 /** One record's readers, newest last: what `mistri audit reads --record` asks. */
 export const READ_AUDIT_RECORD_INDEX = `${READ_AUDIT_PREFIX}row_record`;
-/** By age: what `--since` asks, so neither scans the log. */
+/** By age: what `--since` and retention pruning ask, so neither scans the log. */
 export const READ_AUDIT_AT_INDEX = `${READ_AUDIT_PREFIX}row_at`;
+
+registerPrune({
+  id: 'read-audit',
+  window: 'reads',
+  table: READ_AUDIT_TABLES.row,
+  time: 'at',
+  clock: { sqlite: 'iso-text', postgres: 'timestamp' },
+  gate: { pgSetting: READ_AUDIT_PRUNE_SETTING, sqliteSettingNamespace: READ_AUDIT_PRUNE_NAMESPACE },
+});
 
 /** The doors a read comes through. `related` is a list of an audited resource read beside another record's page;
     `command` is a command's handler or lookup reading, and the row names the command. */

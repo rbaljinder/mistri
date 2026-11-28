@@ -83,12 +83,13 @@ export function createPreferencesStore(
   transaction: Transaction,
   t: (name: string) => string,
   close: () => Promise<void>,
+  read: Transaction = transaction,
 ): PreferencesStore {
   const table = t(APP_SETTING_TABLE);
   return {
     async read(owner) {
       assertOwner(owner);
-      const rows = await transaction((db) =>
+      const rows = await read((db) =>
         db.all(
           `SELECT key, value_json FROM ${table} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ?`,
           PREFERENCES_NAMESPACE,
