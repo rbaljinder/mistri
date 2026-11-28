@@ -13,12 +13,8 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import type { PgQuery, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { instantOf } from './storeObserver.js';
-
-const SESSIONS_TABLE = runtimeTable('postgres', 'auth_session');
-const USERS_TABLE = runtimeTable('postgres', 'auth_user');
 
 const SESSION_JOIN_SQL =
   `SELECT s."id" AS "s_id", s."expiresAt" AS "s_expiresAt", s."token" AS "s_token", ` +
@@ -30,7 +26,7 @@ const SESSION_JOIN_SQL =
   `u."createdAt" AS "u_createdAt", u."updatedAt" AS "u_updatedAt", ` +
   `u."role" AS "u_role", u."banned" AS "u_banned", ` +
   `u."banReason" AS "u_banReason", u."banExpires" AS "u_banExpires" ` +
-  `FROM ${SESSIONS_TABLE} s JOIN ${USERS_TABLE} u ON u."id" = s."userId" WHERE s."token" = $1`;
+  `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1`;
 
 interface DirectSessionAnswer {
   session: {
@@ -116,6 +112,27 @@ function toDate(value: unknown): Date | undefined {
   return Number.isSafeInteger(ms) ? new Date(ms) : undefined;
 }
 
+interface LeasablePool extends PgQuery {
+  connect?: () => Promise<PgQuery & { release(err?: unknown): void }>;
+}
+
+async function querySessionRow(pool: LeasablePool, token: string): Promise<Record<string, unknown> | undefined> {
+  if (typeof pool.connect === 'function') {
+    const client = await pool.connect();
+    let failed: unknown;
+    try {
+      const result: PgResult<Record<string, unknown>> = await client.query(SESSION_JOIN_SQL, [token]);
+      return result.rows[0];
+    } catch (error) {
+      failed = error;
+      throw error;
+    } finally {
+      client.release(failed);
+    }
+  }
+  return (await pool.query(SESSION_JOIN_SQL, [token])).rows[0];
+}
+
 /**
  * Direct read-only session lookup against an attested PostgreSQL auth store.
  *
@@ -136,7 +153,7 @@ export async function readPostgresSessionDirect(
   const cookieHeader = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
   const token = verifySignedSessionCookie(cookieHeader, cookieName, secret);
   if (token === null) return null;
-  const row = (await pool.query(SESSION_JOIN_SQL, [token])).rows[0];
+  const row = await querySessionRow(pool as LeasablePool, token);
   if (!row) return null;
 
   const expiresAt = toDate(row.s_expiresAt);
