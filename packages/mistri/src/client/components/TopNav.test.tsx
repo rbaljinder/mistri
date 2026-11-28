@@ -486,3 +486,42 @@ test('with nothing on the walk, the list the server served as home is lit, as a 
   expect(again.container.querySelector('.tn-wide [data-dash="dash-board"]')).toHaveAttribute('aria-current', 'true');
   expect(again.container.querySelector('.tn-wide [data-table="task"]')).toHaveAttribute('aria-current', 'false');
 });
+
+test('hovering or focusing a dashboard or form item preloads only its static JS chunk with zero list data fetches', async () => {
+  const { installShell, shell } = await import('../../../../kit/src/client/shellMode.js');
+  const dashReady = vi.fn().mockResolvedValue(undefined);
+  const formReady = vi.fn().mockResolvedValue(undefined);
+  const priorRooms = shell().rooms;
+  installShell({
+    rooms: {
+      ...priorRooms,
+      Dashboard: Object.assign(() => null, { ready: dashReady }),
+      Form: Object.assign(() => null, { ready: formReady }),
+    },
+  });
+  try {
+    const app: Served = {
+      views: {
+        board: { label: 'Board', sections: [] },
+        intake: { label: 'Intake', command: { id: 'create_lead', version: 1, input: [] } },
+        leads: { table: 'lead', label: 'Leads' },
+      },
+      nav: [
+        { view: 'board', label: 'Board' },
+        { view: 'intake', label: 'Intake' },
+        { view: 'leads', label: 'Leads' },
+      ],
+      resources: {},
+    };
+    const { container } = draw(false, app);
+    const user = userEvent.setup();
+    await user.hover(container.querySelector<HTMLElement>('.tn-wide [data-dash="dash-board"]')!);
+    expect(dashReady).toHaveBeenCalledTimes(1);
+    container.querySelector<HTMLElement>('.tn-wide [data-form="form-intake"]')!.focus();
+    expect(formReady).toHaveBeenCalledTimes(1);
+    await user.hover(container.querySelector<HTMLElement>('.tn-wide [data-table="lead"]')!);
+    expect(prefetchList).not.toHaveBeenCalled();
+  } finally {
+    installShell({ rooms: priorRooms });
+  }
+});

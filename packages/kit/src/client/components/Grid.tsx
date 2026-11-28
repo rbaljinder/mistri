@@ -223,7 +223,7 @@ const groupKey = (value: unknown): string => (value === null || value === undefi
 export const groupHostKey = (value: unknown): string => `group:${groupKey(value)}`;
 
 /** Beyond a hundred rows the DOM, not the database, is the bottleneck. */
-const VIRTUAL_THRESHOLD = 300;
+const VIRTUAL_THRESHOLD = 150;
 const OVERSCAN = 12;
 /** The most a single grid cell will put in the DOM. Well past what 30rem shows. */
 const CELL_MAX = 300;

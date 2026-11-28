@@ -61,6 +61,22 @@ import { openFavorite, shownFavorites } from '@mistriwork/kit/client/components/
 import { favoriteId, favoritesVersion, subscribeFavorites } from '@mistriwork/kit/client/components/favorites.js';
 import { say } from '@mistriwork/kit/client/copy/shell/components/TopNav.js';
 import { shellById, shellRoot } from '@mistriwork/kit/client/shellHost.js';
+import { shell } from '@mistriwork/kit/client/shellMode.js';
+
+/** Preload only the static JS chunk for a lazy room on hover/focus; never sends data queries. */
+function preloadRoomChunk(entry: MenuEntry): void {
+  if (entry.error || isListRoom(entry)) return;
+  const rooms = shell().rooms;
+  const target = isAssistantRoom(entry)
+    ? rooms.Assistant
+    : 'sections' in entry
+      ? rooms.Dashboard
+      : isFormView(entry)
+        ? rooms.Form
+        : undefined;
+  const ready = (target as { ready?: () => Promise<unknown> } | undefined)?.ready;
+  if (typeof ready === 'function') void Promise.resolve(ready()).catch(() => {});
+}
 
 interface TopNavProps {
   /** The served App, whose nav the bar draws. */
@@ -214,7 +230,8 @@ export function TopNav({ app, host }: TopNavProps) {
       'data-navq': list ? (list.query ?? '') : undefined,
       'aria-current': isCurrent(entry),
       title: !dash ? (entry.error ?? undefined) : undefined,
-      /* A press, or Enter, begins the list's first reads while the button is still down (listRowsPress.ts); hovering asks nothing. */
+      /* A press, or Enter, begins the list's first reads while the button is still down (listRowsPress.ts); hovering asks nothing.
+         Non-list lazy rooms only preload their static JS chunk on hover/focus, issuing zero data queries. */
       ...(list
         ? {
             onPointerDown: () => prefetchList(list),
@@ -222,7 +239,12 @@ export function TopNav({ app, host }: TopNavProps) {
               if (event.key === 'Enter') prefetchList(list);
             },
           }
-        : {}),
+        : !entry.error
+          ? {
+              onPointerEnter: () => preloadRoomChunk(entry),
+              onFocus: () => preloadRoomChunk(entry),
+            }
+          : {}),
     };
     if (!inPop)
       return (

@@ -111,6 +111,12 @@ export const metrics = {
   ),
   /** Outbound calls (webhooks, HTTP sources, email) by kind and outcome. */
   outbound: instrument('mistri.outbound.calls', 'Outbound calls by kind and outcome.', '{call}', 'counter'),
+  /** Cache and prepared-statement operations by layer and result (hit, miss, evict, reconnect). */
+  cacheOps: instrument('mistri.cache.operations', 'Cache and prepared-statement operations by layer and result.', '{operation}', 'counter'),
+  /** `db.client.connection.wait_time`: time a checkout waited in the admission queue before acquiring a connection. */
+  poolWaitDuration: instrument('db.client.connection.wait_time', 'Time spent waiting for a pooled database connection.', 's', 'histogram'),
+  /** Pool admission refusals by role and reason (queue_full, queue_timeout, tenant_cap, retry_shed). */
+  poolRefusals: instrument('mistri.pool.refusals', 'Database pool admission refusals by role and reason.', '{refusal}', 'counter'),
 };
 
 /** A gauge read when the exporter reads: the pools, the caches, the sessions. */

@@ -1,5 +1,6 @@
 /** Per-handle bounded LRU cache of prepared SQLite statements for hot adapter reads and writes. */
 import type { DatabaseSync, SQLInputValue, StatementColumnMetadata, StatementResultingChanges, StatementSync } from 'node:sqlite';
+import { metrics } from './telemetry/metrics.js';
 
 const MAX_PREPARED = 256;
 const MAX_SQL_LENGTH = 16_384;
@@ -23,6 +24,7 @@ function cacheFor(db: DatabaseSync): HandlePreparedCache {
 
 function acquire(db: DatabaseSync, sql: string, readBigInts: boolean): { statement: StatementSync; evict: () => void } {
   if (sql.length > MAX_SQL_LENGTH) {
+    metrics.cacheOps.record(1, { layer: 'sqlite_prepared', result: 'miss' });
     const statement = db.prepare(sql);
     if (readBigInts) statement.setReadBigInts(true);
     return { statement, evict: () => {} };
@@ -32,21 +34,24 @@ function acquire(db: DatabaseSync, sql: string, readBigInts: boolean): { stateme
   let statement = cache.statements.get(key);
   if (statement) {
     cache.hits++;
+    metrics.cacheOps.record(1, { layer: 'sqlite_prepared', result: 'hit' });
     cache.statements.delete(key);
     cache.statements.set(key, statement);
   } else {
     cache.misses++;
+    metrics.cacheOps.record(1, { layer: 'sqlite_prepared', result: 'miss' });
     statement = db.prepare(sql);
     if (readBigInts) statement.setReadBigInts(true);
     cache.statements.set(key, statement);
     if (cache.statements.size > MAX_PREPARED) {
       cache.statements.delete(cache.statements.keys().next().value!);
+      metrics.cacheOps.record(1, { layer: 'sqlite_prepared', result: 'evict' });
     }
   }
   return {
     statement,
     evict: () => {
-      cache.statements.delete(key);
+      if (cache.statements.delete(key)) metrics.cacheOps.record(1, { layer: 'sqlite_prepared', result: 'evict' });
     },
   };
 }

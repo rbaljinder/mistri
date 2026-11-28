@@ -13,6 +13,7 @@
  * error page.
  */
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
 import type {
   BrandingLogoQuery,
   BrandingQuery,
@@ -109,11 +110,12 @@ export function createTenantBrandingService(options: {
   const PRESENTATION_MAX = 256;
 
   const dropLocal = (tenant: string) => {
-    localStates.delete(tenant);
+    if (localStates.delete(tenant)) metrics.cacheOps.record(1, { layer: 'branding_l1', result: 'evict' });
     parsedByTenant.delete(tenant);
     for (const memoKey of presentations.keys()) if (memoKey.startsWith(`${tenant}\0`)) presentations.delete(memoKey);
   };
   const clearLocal = () => {
+    if (localStates.size > 0) metrics.cacheOps.record(localStates.size, { layer: 'branding_l1', result: 'evict' });
     localStates.clear();
     parsedByTenant.clear();
     presentations.clear();
@@ -158,8 +160,12 @@ export function createTenantBrandingService(options: {
   const load = (tenant: string): Promise<TenantBrandingState> => {
     if (useRemoteL1) {
       const hit = localStates.get(tenant);
-      if (hit && hit.until > now()) return Promise.resolve(hit.state);
+      if (hit && hit.until > now()) {
+        metrics.cacheOps.record(1, { layer: 'branding_l1', result: 'hit' });
+        return Promise.resolve(hit.state);
+      }
       if (hit) localStates.delete(tenant);
+      metrics.cacheOps.record(1, { layer: 'branding_l1', result: 'miss' });
     }
     const running = inFlight.get(tenant);
     if (running) return running;
@@ -169,11 +175,14 @@ export function createTenantBrandingService(options: {
         if (cached !== undefined) {
           const parsed = parseStored(tenant, cached);
           if (parsed !== null) {
+            metrics.cacheOps.record(1, { layer: 'branding_l2', result: 'hit' });
             keepLocal(tenant, parsed);
             return parsed;
           }
         }
+        metrics.cacheOps.record(1, { layer: 'branding_l2', result: 'miss' });
       } catch {
+        metrics.cacheOps.record(1, { layer: 'branding_l2', result: 'miss' });
         /* cache read failure degrades to store lookup */
       }
       const row = await store.read({ app: app.id, tenant });

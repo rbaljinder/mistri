@@ -32,6 +32,7 @@
  *   moment later, on the evidence the open has just kept.
  */
 import { captureTenantData, TenantContextError, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
+import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
 import { activeSharedCache, onSharedInvalidation, type SharedCacheHandle } from '../cache/sharedCache.js';
 import type { TenantMembershipEvidence } from './tenantMembership.js';
 import type { PlatformMembershipEvidence } from './tenantPlatform.js';
@@ -125,15 +126,22 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     if (!cache) return;
     if (msg.kind === 'drop' && typeof msg.keyHash === 'string') {
       for (const key of entries.keys()) {
-        if (cache.hashKey(key) === msg.keyHash) entries.delete(key);
+        if (cache.hashKey(key) === msg.keyHash) {
+          entries.delete(key);
+          metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
+        }
       }
     } else if (msg.kind === 'endSession' && typeof msg.sessionHash === 'string') {
       for (const [key, entry] of entries) {
-        if (cache.hashKey(entry.session) === msg.sessionHash) entries.delete(key);
+        if (cache.hashKey(entry.session) === msg.sessionHash) {
+          entries.delete(key);
+          metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
+        }
       }
     }
   };
   const flushLocal = () => {
+    if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'admission_l1', result: 'evict' });
     entries.clear();
   };
   const unsubscribe = l2Override
@@ -145,6 +153,9 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     if (session === undefined) return {};
     const key = `${session.length}:${session}|${accountId.length}:${accountId}|${realm.length}:${realm}|${scopePrefix}`;
     const kept = fresh.has(request as object) ? undefined : entries.get(key);
+    if (!fresh.has(request as object)) {
+      metrics.cacheOps.record(1, { layer: 'admission_l1', result: kept ? 'hit' : 'miss' });
+    }
     return kept ? { key, session, evidence: kept.evidence } : { key, session };
   };
 
@@ -164,16 +175,27 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       const entryKey = `adm:e:${cache.hashKey(found.key)}`;
       const revKey = `adm:rev:${cache.hashKey(found.session)}`;
       const [rawEntry, rawRev] = await cache.mgetRaw([entryKey, revKey]);
-      if (retired || rawRev !== undefined || rawEntry === undefined) return { key: found.key };
+      if (retired || rawRev !== undefined || rawEntry === undefined) {
+        metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
+        return { key: found.key };
+      }
       const opened = cache.openSealed<{ evidence?: unknown }>('admission', entryKey, rawEntry);
-      if (!opened || !opened.evidence || typeof opened.evidence !== 'object') return { key: found.key };
+      if (!opened || !opened.evidence || typeof opened.evidence !== 'object') {
+        metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
+        return { key: found.key };
+      }
       let captured: Evidence;
       try {
         captured = captureTenantData(opened.evidence) as Evidence;
       } catch {
+        metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
         return { key: found.key };
       }
-      if (typeof captured.validUntil !== 'number' || captured.validUntil <= Date.now()) return { key: found.key };
+      if (typeof captured.validUntil !== 'number' || captured.validUntil <= Date.now()) {
+        metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
+        return { key: found.key };
+      }
+      metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'hit' });
       keepLocal(found.key, found.session, captured);
       return { key: found.key, evidence: captured };
     },
@@ -191,7 +213,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     },
     drop(key: string | undefined) {
       if (key === undefined) return;
-      entries.delete(key);
+      if (entries.delete(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
       const cache = l2();
       if (cache) {
         const keyHash = cache.hashKey(key);

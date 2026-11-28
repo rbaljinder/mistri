@@ -3,6 +3,7 @@
  * that already knows its status. Nothing here knows what a request means.
  */
 import { currentSpan } from '../../adapters/telemetry/trace.js';
+import { metrics } from '../../adapters/telemetry/metrics.js';
 import { FILE_MAX_BYTES_CEILING } from '../../shared/fileBounds.js';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -37,10 +38,13 @@ function frozenEntryOf(body: unknown): FrozenReplyCache | undefined {
   if (!isCapturedTenantData(body)) return undefined;
   const obj = body as object;
   let entry = frozenReplies.get(obj);
-  if (!entry) {
-    entry = { json: Buffer.from(JSON.stringify(body)) };
-    frozenReplies.set(obj, entry);
+  if (entry) {
+    metrics.cacheOps.record(1, { layer: 'http_reply', result: 'hit' });
+    return entry;
   }
+  metrics.cacheOps.record(1, { layer: 'http_reply', result: 'miss' });
+  entry = { json: Buffer.from(JSON.stringify(body)) };
+  frozenReplies.set(obj, entry);
   return entry;
 }
 

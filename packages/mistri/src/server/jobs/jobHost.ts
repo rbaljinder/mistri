@@ -81,6 +81,7 @@ import { AppAccessDenied } from '../app/appAccess.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { createFlowTail, type FlowChangeReader } from '../workflows/flowTail.js';
 import { flowRunsAccess, provideFlowRuns } from '../workflows/flowRuns.js';
+import { onSharedInvalidation } from '../cache/sharedCache.js';
 
 interface JobHostOptions {
   readonly module: CapturedJobModule;
@@ -893,6 +894,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
   };
   let started = false;
   let unlisten: (() => void) | undefined;
+  let unsharedWake: (() => void) | undefined;
   let listening: Promise<CommandEventListener | undefined> | undefined;
   /** The listener once its first LISTEN is in place: until then, and without one, the host polls. */
   let heard: CommandEventListener | undefined;
@@ -985,6 +987,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
       if (started || stopping) return;
       started = true;
       if (options.wakeInProcess !== false) unlisten = onCommandEvents(wake);
+      unsharedWake = onSharedInvalidation('jobs.wake', wake, wake);
       // The App's record pages show their flows' runs, and start a manual one, through the host that keeps them.
       if (workflows && flowRunners.size)
         withdrawFlowRuns = provideFlowRuns(
@@ -1008,6 +1011,8 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
       return (stopped ??= (async () => {
         stopping = true;
         unlisten?.();
+        unsharedWake?.();
+        unsharedWake = undefined;
         withdrawFlowRuns?.();
         for (const teardown of workflowTeardowns.splice(0)) teardown();
         await (await listening)?.close();

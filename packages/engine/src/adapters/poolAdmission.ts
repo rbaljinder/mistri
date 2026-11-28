@@ -48,10 +48,12 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PoolBusy } from './poolMetrics.js';
+import { metrics } from './telemetry/metrics.js';
 
-/** Who a request's checkouts wait for: settled at arrival, refined in place once its session names the account. */
+/** Who a request's checkouts wait for: settled at arrival, refined in place once its session names the account or tenant. */
 interface Admission {
   key: string;
+  tenant?: string;
   readonly signal?: AbortSignal;
   readonly retryAttempt: number;
 }
@@ -90,10 +92,18 @@ export function admitAs(account: string | undefined): void {
   if (admission && account) admission.key = `account:${account}`;
 }
 
+/** The request's verified tenant is known: its checkouts also share that tenant's fair waiting-line cap. */
+export function admitTenant(tenant: string | undefined): void {
+  const admission = admissions.getStore();
+  if (admission && tenant) admission.tenant = tenant;
+}
+
 interface Waiter {
   readonly resolve: (release: () => void) => void;
   readonly reject: (error: PoolBusy) => void;
   readonly retryAttempt: number;
+  readonly tenant?: string;
+  readonly enteredAt: number;
   timer?: ReturnType<typeof setTimeout>;
   cleanup?: () => void;
 }
@@ -106,6 +116,8 @@ export class PoolAdmission {
   private waiting = 0;
   /** Each account's waiters in arrival order; the Map's own order is the turn's, the first account's next. */
   private readonly lines = new Map<string, Waiter[]>();
+  /** Total waiting checkouts per tenant across all accounts in that tenant. */
+  private readonly tenantWaiting = new Map<string, number>();
 
   /**
    * @param size the pool's connections: how many checkouts hold one at once.
@@ -136,25 +148,36 @@ export class PoolAdmission {
   enter(waitMs: number): Promise<() => void> {
     const store = admissions.getStore();
     const signal = store?.signal;
-    if (signal?.aborted) return Promise.reject(new PoolBusy(this.role, 'queue_timeout'));
+    if (signal?.aborted) {
+      metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
+      return Promise.reject(new PoolBusy(this.role, 'queue_timeout'));
+    }
     if (this.inUse < this.size && this.waiting === 0) {
       this.inUse += 1;
       return Promise.resolve(this.place());
     }
     const key = store?.key ?? UNFILED;
+    const tenant = key !== UNFILED ? store?.tenant : undefined;
     const retryAttempt = store?.retryAttempt ?? 0;
     const held = this.lines.get(key)?.length ?? 0;
-    const full = () => Promise.reject(new PoolBusy(this.role, 'queue_full'));
+    const tenantHeld = tenant ? (this.tenantWaiting.get(tenant) ?? 0) : 0;
+    const full = (reason: 'queue_full' | 'tenant_cap' | 'retry_shed') => {
+      metrics.poolRefusals.record(1, { role: this.role, reason });
+      return Promise.reject(new PoolBusy(this.role, 'queue_full'));
+    };
     // Under heavy pressure (>=75% full), shed retries first so fresh first attempts keep making progress.
-    if (key !== UNFILED && retryAttempt > 0 && this.waiting >= Math.max(1, Math.floor(this.most * 0.75))) return full();
-    if (key !== UNFILED && held >= Math.max(1, Math.floor(this.most / 2))) return full();
-    if (this.waiting >= this.most && !this.turnAwayLongest(key, held)) return full();
+    if (key !== UNFILED && retryAttempt > 0 && this.waiting >= Math.max(1, Math.floor(this.most * 0.75))) return full('retry_shed');
+    if (key !== UNFILED && held >= Math.max(1, Math.floor(this.most / 2))) return full('queue_full');
+    // Cap any single tenant across all its accounts at 75% of the line so quieter tenants always retain headroom.
+    if (tenant && tenantHeld >= Math.max(1, Math.floor(this.most * 0.75))) return full('tenant_cap');
+    if (this.waiting >= this.most && !this.turnAwayLongest(key, held, tenant, tenantHeld)) return full('queue_full');
     return new Promise<() => void>((resolve, reject) => {
-      const waiter: Waiter = { resolve, reject, retryAttempt };
+      const waiter: Waiter = { resolve, reject, retryAttempt, ...(tenant ? { tenant } : {}), enteredAt: Date.now() };
       const onAbort = () => {
         clearTimeout(waiter.timer);
         waiter.cleanup = undefined;
         this.leave(key, waiter);
+        metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
         reject(new PoolBusy(this.role, 'queue_timeout'));
       };
       if (signal) {
@@ -165,12 +188,14 @@ export class PoolAdmission {
         waiter.cleanup?.();
         waiter.cleanup = undefined;
         this.leave(key, waiter);
+        metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
         reject(new PoolBusy(this.role, 'queue_timeout'));
       }, waitMs);
       const line = this.lines.get(key);
       if (line) line.push(waiter);
       else this.lines.set(key, [waiter]);
       this.waiting += 1;
+      this.bumpTenant(tenant, 1);
       this.serve();
     });
   }
@@ -186,10 +211,13 @@ export class PoolAdmission {
       this.lines.delete(key);
       if (line.length) this.lines.set(key, line);
       this.waiting -= 1;
+      this.bumpTenant(waiter.tenant, -1);
       this.inUse += 1;
       clearTimeout(waiter.timer);
       waiter.cleanup?.();
       waiter.cleanup = undefined;
+      const waitedMs = Date.now() - waiter.enteredAt;
+      metrics.poolWaitDuration.record(waitedMs > 0 ? waitedMs / 1000 : 0, { role: this.role });
       waiter.resolve(this.place());
     }
   }
@@ -205,36 +233,77 @@ export class PoolAdmission {
     };
   }
 
+  private bumpTenant(tenant: string | undefined, delta: 1 | -1): void {
+    if (!tenant) return;
+    const next = (this.tenantWaiting.get(tenant) ?? 0) + delta;
+    if (next > 0) this.tenantWaiting.set(tenant, next);
+    else this.tenantWaiting.delete(tenant);
+  }
+
   private leave(key: string, waiter: Waiter): void {
     const line = this.lines.get(key);
     const at = line?.indexOf(waiter) ?? -1;
     if (!line || at < 0) return;
     line.splice(at, 1);
     this.waiting -= 1;
+    this.bumpTenant(waiter.tenant, -1);
     if (!line.length) this.lines.delete(key);
   }
 
-  /** At a full line, refuse the longest other account's newest retry (else newest waiter) for a newcomer holding `held` places. */
-  private turnAwayLongest(key: string, held: number): boolean {
+  /** At a full line, refuse the longest other account's (or heaviest over-represented tenant's) newest retry/waiter. */
+  private turnAwayLongest(key: string, held: number, tenant: string | undefined, tenantHeld: number): boolean {
     if (key === UNFILED) return false;
     let longest: [string, Waiter[]] | undefined;
     for (const entry of this.lines) {
       if (entry[0] !== UNFILED && entry[0] !== key && entry[1].length > (longest?.[1].length ?? 0)) longest = entry;
     }
-    if (!longest || longest[1].length <= held + 1) return false;
-    const queue = longest[1];
-    let victimIndex = queue.length - 1;
-    for (let i = queue.length - 1; i >= 0; i--) {
-      if (queue[i].retryAttempt > 0) {
-        victimIndex = i;
-        break;
+    if (longest && longest[1].length > held + 1) {
+      const queue = longest[1];
+      let victimIndex = queue.length - 1;
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].retryAttempt > 0) {
+          victimIndex = i;
+          break;
+        }
+      }
+      return this.evictWaiter(longest[0], queue[victimIndex]);
+    }
+    // When no single account dominates, evict the newest waiter from an over-represented other tenant.
+    let heaviestTenant: string | undefined;
+    let heaviestCount = 0;
+    for (const [otherTenant, count] of this.tenantWaiting) {
+      if (otherTenant !== tenant && count > heaviestCount) {
+        heaviestTenant = otherTenant;
+        heaviestCount = count;
       }
     }
-    const waiter = queue[victimIndex];
+    if (!heaviestTenant || heaviestCount <= tenantHeld + 1) return false;
+    let victimKey: string | undefined;
+    let victim: Waiter | undefined;
+    for (const [entryKey, queue] of this.lines) {
+      if (entryKey === UNFILED || entryKey === key) continue;
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const candidate = queue[i];
+        if (candidate.tenant !== heaviestTenant) continue;
+        if (
+          !victim ||
+          (candidate.retryAttempt > 0 && victim.retryAttempt === 0) ||
+          (candidate.retryAttempt > 0 === victim.retryAttempt > 0 && candidate.enteredAt >= victim.enteredAt)
+        ) {
+          victimKey = entryKey;
+          victim = candidate;
+        }
+      }
+    }
+    return victimKey !== undefined && victim !== undefined ? this.evictWaiter(victimKey, victim) : false;
+  }
+
+  private evictWaiter(key: string, waiter: Waiter): boolean {
     clearTimeout(waiter.timer);
     waiter.cleanup?.();
     waiter.cleanup = undefined;
-    this.leave(longest[0], waiter);
+    this.leave(key, waiter);
+    metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_full' });
     waiter.reject(new PoolBusy(this.role, 'queue_full'));
     return true;
   }

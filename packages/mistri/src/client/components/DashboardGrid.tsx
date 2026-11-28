@@ -2,7 +2,7 @@
  * A dashboard's named-area layout grid (`areas`): reflows once per reader pick
  * when all tiles settle, hiding areas whose every section asked to be left out.
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { gridTemplateAreas, layoutAreas, reflowLayout, type LayoutGrid } from '@mistriwork/engine/shared/dashLayout.js';
 
@@ -56,16 +56,19 @@ export function LaidOut({
     return () => clearTimeout(timer);
   }, [queries, epoch, asking, asked]);
   /* In reading order, so the DOM is the order a reader and a keyboard go in whatever the template draws. */
-  const areas = layoutAreas(layout);
-  const away = new Set(areas.filter((area) => (inArea.get(area) ?? []).every((i) => settled.has(i))));
+  const areas = useMemo(() => layoutAreas(layout), [layout]);
+  const away = useMemo(
+    () => new Set(areas.filter((area) => (inArea.get(area) ?? []).every((i) => settled.has(i)))),
+    [areas, inArea, settled],
+  );
   const columns = layout[0]?.length ?? 1;
-  const gate = { report, settled };
+  const gridStyle = useMemo(
+    () => ({ '--dash-columns': columns, '--dash-template': gridTemplateAreas(reflowLayout(layout, away)) }) as CSSProperties,
+    [columns, layout, away],
+  );
+  const gate = useMemo<DashboardAreaGate>(() => ({ report, settled }), [report, settled]);
   return (
-    <div
-      className="dash-grid"
-      data-columns={columns}
-      style={{ '--dash-columns': columns, '--dash-template': gridTemplateAreas(reflowLayout(layout, away)) } as CSSProperties}
-    >
+    <div className="dash-grid" data-columns={columns} style={gridStyle}>
       {areas.map((area) => (
         <div key={area} className="dash-area" style={{ '--area': area } as CSSProperties} hidden={away.has(area) || undefined}>
           {flow(inArea.get(area) ?? [], false, gate)}
