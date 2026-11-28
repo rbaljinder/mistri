@@ -20,7 +20,6 @@
  *     `session()` is the whole server-side check, answering the `who` the
  *     journal and the write scope already read.
  */
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -76,17 +75,18 @@ import {
   type PostgresSeparationConnection,
 } from './authStoreSeparation.js';
 import { isPostgresAuthStore, openPostgresAuthStore, openSqliteAuthStore, storeFailureBeneath, type AuthStoreHandle } from './authStore.js';
+import { cloneSessionAnswer, createCredentialDigestCache } from './authStoreReads.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import type { PgQuery, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js';
 
-import { nativeAccountEligible, readSqliteEligibleAccountRoles } from './nativeAccountObservation.js';
 import {
   instantOf,
   observedSessionKey,
   observedSessionOf,
   postgresObserver,
   sessionTagsOf,
+  sqliteObserver,
   type AccountRoles,
   type StoreObserver,
 } from './storeObserver.js';
@@ -1525,41 +1525,7 @@ export async function createAppAuth(
        (storeObserver.ts) is kept beside it from the same read, so the
        observations a request makes after it cost nothing. */
     const reads = handle.reads;
-    const credentialDigests = new WeakMap<
-      IncomingMessage,
-      { readonly cookie: unknown; readonly authorization: unknown; readonly digest: string }
-    >();
-    const credentialDigestOf = (req: IncomingMessage): string => {
-      const cookie = req.headers.cookie ?? null;
-      const authorization = req.headers.authorization ?? null;
-      const cached = credentialDigests.get(req);
-      if (cached && cached.cookie === cookie && cached.authorization === authorization) return cached.digest;
-      const digest = createHash('sha256')
-        .update(JSON.stringify([cookie, authorization]))
-        .digest('base64url');
-      credentialDigests.set(req, { cookie, authorization, digest });
-      return digest;
-    };
-    const cloneFlatRecord = (record: Record<string, unknown>): Record<string, unknown> | undefined => {
-      const out: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(record)) {
-        if (value === null || typeof value !== 'object') out[key] = value;
-        else if (value instanceof Date) out[key] = new Date(value.getTime());
-        else return undefined;
-      }
-      return out;
-    };
-    const cloneSessionAnswer = <T>(answer: T): T => {
-      if (!answer || typeof answer !== 'object') return answer;
-      const obj = answer as Record<string, unknown>;
-      const keys = Object.keys(obj);
-      if (keys.length === 2 && obj.user && typeof obj.user === 'object' && obj.session && typeof obj.session === 'object') {
-        const user = cloneFlatRecord(obj.user as Record<string, unknown>);
-        const session = cloneFlatRecord(obj.session as Record<string, unknown>);
-        if (user && session) return { user, session } as T;
-      }
-      return structuredClone(answer);
-    };
+    const credentialDigestOf = createCredentialDigestCache();
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
@@ -2194,62 +2160,7 @@ export async function createAppAuth(
         displayNames,
         stepUps,
       );
-    else {
-      let lookupAccountStmt: ReturnType<typeof database.prepare> | undefined;
-      let lookupEligibleStmt: ReturnType<typeof database.prepare> | undefined;
-      let checkSessionStmt: ReturnType<typeof database.prepare> | undefined;
-      registerAppAuthRuntime(
-        runtime,
-        loaded.app.id,
-        () => closed,
-        {
-          synchronous: true,
-          lookupAccount: (accountId) => {
-            lookupAccountStmt ??= database.prepare('SELECT id FROM "user" WHERE id = ? COLLATE BINARY');
-            const row = lookupAccountStmt.get(accountId);
-            if (!row) return null;
-            if (row.id !== accountId) return denyTenant();
-            return { accountId };
-          },
-          lookupEligibleAccount: (accountId) => {
-            lookupEligibleStmt ??= database.prepare(
-              `SELECT id, banned, banExpires, instr(banExpires, char(0)) AS banExpiresNul
-        FROM "user" WHERE id = ? COLLATE BINARY`,
-            );
-            const row = captureTenantData(lookupEligibleStmt.get(accountId));
-            if (!row) return null;
-            if (row.id !== accountId) return denyTenant();
-            return nativeAccountEligible(row) ? { accountId } : null;
-          },
-          lookupEligibleAccountRoles: (accountId) => readSqliteEligibleAccountRoles(database, accountId),
-          checkSession: (proof, expectedCreatedAt) => {
-            checkSessionStmt ??= database.prepare(
-              `SELECT s.userId, s.expiresAt, s.createdAt, instr(s.createdAt, char(0)) AS createdAtNul, s.impersonatedBy, u.banned
-        FROM "session" s JOIN "user" u ON u.id = s.userId
-        WHERE s.id = ? COLLATE BINARY`,
-            );
-            const row = checkSessionStmt.get(proof.sessionId);
-            if (
-              !row ||
-              row.userId !== proof.identity.id ||
-              row.impersonatedBy !== null ||
-              (row.banned !== null && row.banned !== 0) ||
-              typeof row.expiresAt !== 'string'
-            )
-              return denyTenant();
-            const expiresAt = new Date(row.expiresAt).getTime();
-            if (expectedCreatedAt !== undefined && (row.createdAtNul !== 0 || instantOf(row.createdAt) !== expectedCreatedAt))
-              return denyTenant();
-            // Shortened sessions require fresh admission; a refresh never extends the
-            // already-issued proof. The owning writer also checks its own deadline.
-            if (!Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= Date.now()) denyTenant();
-          },
-        },
-        signInInstants,
-        displayNames,
-        stepUps,
-      );
-    }
+    else registerAppAuthRuntime(runtime, loaded.app.id, () => closed, sqliteObserver(database), signInInstants, displayNames, stepUps);
     return runtime;
   } catch (error) {
     close();

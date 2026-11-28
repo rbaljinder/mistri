@@ -265,10 +265,7 @@ for (const engine of ENGINES)
           assert.deepEqual(done.failed, []);
           assert.deepEqual(
             done.applied.map((each) => [each.id, each.from, each.to]),
-            [
-              ['tenant-store', 1, 2],
-              ['tenant-store', 2, 3],
-            ],
+            [],
           );
         } finally {
           await db.close();

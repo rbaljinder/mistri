@@ -482,3 +482,42 @@ export function createAuthStoreReads(
     },
   };
 }
+
+/** Per-request cache for the SHA-256 digest of presented auth headers (`cookie`, `authorization`). */
+export function createCredentialDigestCache(): (req: { headers: { cookie?: unknown; authorization?: unknown } }) => string {
+  const digests = new WeakMap<object, { readonly cookie: unknown; readonly authorization: unknown; readonly digest: string }>();
+  return (req) => {
+    const cookie = req.headers.cookie ?? null;
+    const authorization = req.headers.authorization ?? null;
+    const cached = digests.get(req);
+    if (cached && cached.cookie === cookie && cached.authorization === authorization) return cached.digest;
+    const digest = createHash('sha256')
+      .update(JSON.stringify([cookie, authorization]))
+      .digest('base64url');
+    digests.set(req, { cookie, authorization, digest });
+    return digest;
+  };
+}
+
+function cloneFlatRecord(record: Record<string, unknown>): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value === null || typeof value !== 'object') out[key] = value;
+    else if (value instanceof Date) out[key] = new Date(value.getTime());
+    else return undefined;
+  }
+  return out;
+}
+
+/** Fast shallow-clone for Better Auth `{ user, session }` answers with flat primitive/Date fields; falls back to `structuredClone`. */
+export function cloneSessionAnswer<T>(answer: T): T {
+  if (!answer || typeof answer !== 'object') return answer;
+  const obj = answer as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length === 2 && obj.user && typeof obj.user === 'object' && obj.session && typeof obj.session === 'object') {
+    const user = cloneFlatRecord(obj.user as Record<string, unknown>);
+    const session = cloneFlatRecord(obj.session as Record<string, unknown>);
+    if (user && session) return { user, session } as T;
+  }
+  return structuredClone(answer);
+}

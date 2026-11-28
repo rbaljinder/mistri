@@ -17,14 +17,9 @@ import { assertScopeCatalog, captureScopeCatalog, isFixedScopeCatalog, mapScopeC
 import { isRowScopeSnapshot, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { mapAppScopedReads } from '../app/appResources.js';
 import { captureTenantData, denyTenant, denyTenantFor, TenantContextError } from '@mistriwork/engine/server/evidence.js';
-import {
-  parseTenantSelector,
-  type TenantMembershipEvidence,
-  type TenantMembershipLookup,
-  type TenantMembershipRecord,
-} from './tenantMembership.js';
+import { parseTenantSelector, type TenantMembershipEvidence, type TenantMembershipLookup } from './tenantMembership.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
-import type { PlatformMembershipEvidence, PlatformMembershipLookup, PlatformMembershipRecord } from './tenantPlatform.js';
+import { PLATFORM_TENANT_ID, type PlatformMembershipEvidence, type PlatformMembershipLookup } from './tenantPlatform.js';
 import { assertServiceReadCurrent, captureServiceEvidence, composeServiceScope, type TenantServiceEvidence } from './tenantServiceModel.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import { composePlatformReadScope, composePublicReadScope, composeTenantReadScope, physicalRowScope } from './tenantReadScope.js';
@@ -70,6 +65,7 @@ import {
 } from './tenantStorePostgres.js';
 import {
   attestPostgresTenantRelations,
+  detectPostgresSchemaEpoch,
   pinPostgresTenantRelationsStatement,
   postgresCatalogFingerprintOf,
   tenantCatalogTrust,
@@ -106,9 +102,6 @@ import {
   type TenantIntakeLookup,
   type TenantIntakeTenantLookup,
 } from './tenantIntakeModel.js';
-import type { TenantValue } from '@mistriwork/engine/shared/queryOperands.js';
-import type { AppDef } from '../../shared/app.js';
-import { PLATFORM_TENANT_ID } from './tenantPlatform.js';
 import { findPostgresLink, readPostgresLink } from '../../adapters/commands/commandLinks.js';
 import {
   assertLinkReadCurrent,
@@ -151,64 +144,25 @@ import {
   type TenantNamesLookup,
   type TenantMarks,
   type TenantMarksLookup,
+  type TenantRealmFencing,
   namesLookup,
   sources,
   refusedBefore,
   readBatch,
+  type PostgresLead as Lead,
+  type PostgresReadFence as ReadFence,
+  type PostgresStoreLedger as StoreLedger,
+  registerTenantRealmFencing,
   type TenantReadSource,
 } from './tenantReadSourceShared.js';
-export { advisoryRecords, captureTenantReadSource, type TenantReadSource } from './tenantReadSourceShared.js';
+export {
+  advisoryRecords,
+  captureTenantReadSource,
+  readSharedProfile,
+  tenantRealmFencingOf,
+  type TenantReadSource,
+} from './tenantReadSourceShared.js';
 export { openSqliteTenantReadSource } from './tenantReadSourceSqlite.js';
-
-/** Internal realm-aware fencing hooks for PostgreSQL read sources (platform, support, public, and fenced advisory batches). */
-interface TenantRealmFencing {
-  togetherPlatform<T>(evidence: PlatformMembershipEvidence, work: () => Promise<T>): Promise<T>;
-  togetherFencedPlatform<T>(
-    evidence: PlatformMembershipEvidence,
-    work: () => Promise<T>,
-    options?: { readonly lastWave?: boolean },
-  ): Promise<{ value: T; fenced: boolean }>;
-  togetherFencedSupport<T>(
-    evidence: SupportMembershipEvidence,
-    work: () => Promise<T>,
-    options?: { readonly lastWave?: boolean },
-  ): Promise<{ value: T; fenced: boolean }>;
-  togetherFencedPublic<T>(
-    evidence: TenantPublicEvidence,
-    work: () => Promise<T>,
-    options?: { readonly lastWave?: boolean },
-  ): Promise<{ value: T; fenced: boolean }>;
-  withReadsFenced<T>(
-    evidence: TenantMembershipEvidence,
-    rows: RowScope,
-    work: (reads: ScopedReads) => T | Promise<T>,
-    options?: { readonly lastWave?: boolean },
-  ): Promise<{ value: T; fenced: boolean }>;
-  withPlatformReadsFenced<T>(
-    evidence: PlatformMembershipEvidence,
-    rows: RowScope,
-    work: (reads: ScopedReads) => T | Promise<T>,
-    options?: { readonly lastWave?: boolean },
-  ): Promise<{ value: T; fenced: boolean }>;
-  readDiscoveryWithMarks?(
-    lookup: TenantMembershipListLookup,
-    platform: PlatformMembershipLookup | undefined,
-    marks: TenantMarksLookup,
-  ): Promise<{
-    readonly memberships: readonly TenantMembershipRecord[];
-    readonly platform?: PlatformMembershipRecord | null;
-    readonly marks?: TenantMarks;
-  }>;
-  lastWave(): void;
-}
-const realmFencings = new WeakMap<TenantReadSource, TenantRealmFencing>();
-export const tenantRealmFencingOf = (source: TenantReadSource): TenantRealmFencing | undefined => realmFencings.get(source);
-
-type ReadFence =
-  | { readonly kind: 'tenant'; readonly evidence: TenantMembershipEvidence }
-  | { readonly kind: 'platform'; readonly evidence: PlatformMembershipEvidence }
-  | { readonly kind: 'support'; readonly evidence: SupportMembershipEvidence }
-  | { readonly kind: 'public'; readonly evidence: TenantPublicEvidence };
 
 const TENANT_ANCHOR_TABLE = runtimeTable('postgres', TENANT_TABLES.tenant);
 
@@ -233,15 +187,6 @@ type Snapshot = PostgresReadSnapshot & {
    * stood (`on`): absent otherwise, and every store read attests in full. */
   readonly stores?: StoreLedger;
 };
-interface StoreLedger {
-  has(store: string): boolean;
-  keep(store: string): void;
-  forget(): void;
-}
-/* The statements a snapshot begins with (`on`'s `lead`): one, or several chosen once the snapshot's database is known,
-   by the stores attested on it — a statement that names a reserved store's table rides only where that store's layout
-   stands attested, since a table that is not there fails the whole message. None chosen, the snapshot begins without. */
-type Lead = string | ((stores: StoreLedger | undefined) => readonly string[] | undefined);
 /* The sandbox store in a snapshot's ledger of attested stores (`attestedStore`). */
 const SANDBOX_STORE = 'sandbox';
 
@@ -432,23 +377,9 @@ export async function openPostgresTenantReadSource(
         await assertPostgresTenantStore(snapshot.client, owner);
         definitions ??= described;
         if (!usingEpoch && target.epochStore === undefined && target.reader === pool) {
-          const hasTrigger =
-            (
-              await snapshot.client.query(
-                `SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = '__mistri_schema_epoch' AND evtenabled = 'A'`,
-              )
-            ).rows.length === 1;
-          if (hasTrigger) {
-            try {
-              const ep = schemaEpochOf(await snapshot.client.query(epochSql));
-              if (ep !== undefined) {
-                target.epochStore = true;
-                fingerprint = `epoch:${ep}`;
-              } else target.epochStore = false;
-            } catch {
-              target.epochStore = false;
-            }
-          } else target.epochStore = false;
+          const detected = await detectPostgresSchemaEpoch(snapshot.client, epochSql);
+          target.epochStore = detected !== undefined;
+          if (detected !== undefined) fingerprint = detected;
         }
         /* Kept only for the pool it was read on: a snapshot that began on a
            pool since replaced (renew) does not hand its attestation to the
@@ -2205,7 +2136,7 @@ export async function openPostgresTenantReadSource(
         ),
       close,
     });
-    realmFencings.set(
+    registerTenantRealmFencing(
       source,
       Object.freeze<TenantRealmFencing>({
         togetherPlatform: (evidence, work) => togetherOf({ kind: 'platform', evidence }, work),
@@ -2301,17 +2232,4 @@ export async function openPostgresTenantReadSource(
     }
     return denyTenant();
   }
-}
-
-const NO_PROFILE: Readonly<Record<string, TenantValue>> = Object.freeze({});
-/** The tenant's shared profile columns (`auth.tenancy.shared`) for one request, read before its row scope is asked for:
- * nothing is read where the App shares none, nor in the platform realm, where no one tenant is meant. A failed read
- * fails the request; a row scope never guesses a value. */
-export function readSharedProfile(
-  source: Pick<TenantReadSource, 'readTenantProfile'>,
-  app: AppDef,
-  tenantId: string,
-): Promise<Readonly<Record<string, TenantValue>>> {
-  const columns = app.auth?.tenancy?.shared;
-  return columns?.length && tenantId !== PLATFORM_TENANT_ID ? source.readTenantProfile({ tenantId, columns }) : Promise.resolve(NO_PROFILE);
 }

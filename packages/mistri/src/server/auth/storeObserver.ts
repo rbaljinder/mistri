@@ -3,11 +3,12 @@
  * roles, and the session a proof names. The file store reads synchronously (auth.ts builds that observer beside the
  * database it opens); a PostgreSQL store is read here, fresh, on its own pool.
  */
+import type { DatabaseSync } from 'node:sqlite';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
-import { denyTenant, tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
+import { captureTenantData, denyTenant, tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
 import type { VerifiedSessionInstance } from './auth.js';
-import { readPostgresEligibleAccountRoles } from './nativeAccountObservation.js';
+import { nativeAccountEligible, readPostgresEligibleAccountRoles, readSqliteEligibleAccountRoles } from './nativeAccountObservation.js';
 import type { AuthStoreReads } from './authStoreReads.js';
 
 export type AccountRoles = Readonly<{ accountId: string; roles: readonly string[] }>;
@@ -158,6 +159,56 @@ export function postgresObserver(pool: PgQuery, reads?: AuthStoreReads): StoreOb
       // Shortened sessions require fresh admission; a refresh never extends the
       // already-issued proof.
       if (expiresAt === null || !Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= Date.now()) denyTenant();
+    },
+  };
+}
+
+/** The binding's synchronous observations on a SQLite auth store, caching prepared statements per handle. */
+export function sqliteObserver(database: Pick<DatabaseSync, 'prepare'>): StoreObserver {
+  let lookupAccountStmt: ReturnType<typeof database.prepare> | undefined;
+  let lookupEligibleStmt: ReturnType<typeof database.prepare> | undefined;
+  let checkSessionStmt: ReturnType<typeof database.prepare> | undefined;
+  return {
+    synchronous: true,
+    lookupAccount: (accountId) => {
+      lookupAccountStmt ??= database.prepare('SELECT id FROM "user" WHERE id = ? COLLATE BINARY');
+      const row = lookupAccountStmt.get(accountId);
+      if (!row) return null;
+      if (row.id !== accountId) return denyTenant();
+      return { accountId };
+    },
+    lookupEligibleAccount: (accountId) => {
+      lookupEligibleStmt ??= database.prepare(
+        `SELECT id, banned, banExpires, instr(banExpires, char(0)) AS banExpiresNul
+        FROM "user" WHERE id = ? COLLATE BINARY`,
+      );
+      const row = captureTenantData(lookupEligibleStmt.get(accountId));
+      if (!row) return null;
+      if (row.id !== accountId) return denyTenant();
+      return nativeAccountEligible(row) ? { accountId } : null;
+    },
+    lookupEligibleAccountRoles: (accountId) => readSqliteEligibleAccountRoles(database, accountId),
+    checkSession: (proof, expectedCreatedAt) => {
+      checkSessionStmt ??= database.prepare(
+        `SELECT s.userId, s.expiresAt, s.createdAt, instr(s.createdAt, char(0)) AS createdAtNul, s.impersonatedBy, u.banned
+        FROM "session" s JOIN "user" u ON u.id = s.userId
+        WHERE s.id = ? COLLATE BINARY`,
+      );
+      const row = checkSessionStmt.get(proof.sessionId);
+      if (
+        !row ||
+        row.userId !== proof.identity.id ||
+        row.impersonatedBy !== null ||
+        (row.banned !== null && row.banned !== 0) ||
+        typeof row.expiresAt !== 'string'
+      )
+        return denyTenant();
+      const expiresAt = new Date(row.expiresAt).getTime();
+      if (expectedCreatedAt !== undefined && (row.createdAtNul !== 0 || instantOf(row.createdAt) !== expectedCreatedAt))
+        return denyTenant();
+      // Shortened sessions require fresh admission; a refresh never extends the
+      // already-issued proof. The owning writer also checks its own deadline.
+      if (!Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= Date.now()) denyTenant();
     },
   };
 }

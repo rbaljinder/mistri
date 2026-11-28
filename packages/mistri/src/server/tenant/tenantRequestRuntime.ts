@@ -20,7 +20,7 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { createTenantMembershipIssuer, type TenantMembershipEvidence } from './tenantMembership.js';
 import { composeTenantReadScope, footprintRows } from './tenantReadScope.js';
-import { tenantAppAccess } from './tenantAccess.js';
+import { accessCounters, tenantAppAccess } from './tenantAccess.js';
 import {
   advisoryRecords,
   captureTenantReadSource,
@@ -179,7 +179,10 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
     const set = [...new Set(roles)].sort();
     const key = JSON.stringify(set);
     const kept = writeGrants.get(key);
-    if (kept) return kept;
+    if (kept) {
+      accessCounters.asked++;
+      return kept;
+    }
     const resolvedGrants = tenantAppAccess(app, ownership.schema, set);
     const grant = markStableGrant(validation ? { ...resolvedGrants, validation } : resolvedGrants);
     if (writeGrants.size >= 64) writeGrants.delete(writeGrants.keys().next().value!);

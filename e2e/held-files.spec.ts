@@ -105,6 +105,8 @@ test.describe("A command form's files", () => {
       { repair_id: repair!.id, file_name: 'signature.png', content_type: 'image/png' },
     ]);
     // Taken with the command; the one let go stays held until its day is out, never on the repair.
-    expect(read(app, 'SELECT name FROM "__mistri_staged_file"')).toEqual([{ name: 'back.png' }]);
+    expect(read(app, `SELECT json_extract(meta_json, '$.name') AS name FROM "__mistri_app_blob" WHERE kind = 'command_staged'`)).toEqual([
+      { name: 'back.png' },
+    ]);
   });
 });

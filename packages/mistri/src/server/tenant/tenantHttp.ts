@@ -61,7 +61,7 @@ import { APP_READS } from '../app/appReads.js';
 import { CHOICE_HEADER, chosenFor, withChosen } from '../app/appChoices.js';
 import { CHOOSE_PATH } from '../app/appChoosing.js';
 import type { TenantPreferences } from './tenantPreferences.js';
-import type { TenantHttpOptions } from './tenantHttpOptions.js';
+import { TENANT_HTTP_OPTION_KEYS, readSafeReaderName, type TenantHttpOptions } from './tenantHttpOptions.js';
 import { createTenantContexts, lostContext, refusedWriteBody, TenantContextsBusy, tenantLeaseFailureCode } from './tenantContexts.js';
 import { arrivalGate, arrivalWidth } from './tenantArrivals.js';
 import {
@@ -112,7 +112,15 @@ import { lookupTenantPerson } from '../app/appMe.js';
 import { compileAppStamps } from '../app/appStamps.js';
 import { readUploadParent } from '../files/uploadParent.js';
 import { readTenantUpload, tenantCommandRoute } from './tenantDraftHttp.js';
-import { BOUNDED_READS, ReadsTold, capturedLoaders, carriable, type TenantDiscovery } from './tenantRequestParts.js';
+import {
+  BOUNDED_READS,
+  ReadsTold,
+  capturedLoaders,
+  carriable,
+  isBoundedPageBoot,
+  isBoundedReadPath,
+  type TenantDiscovery,
+} from './tenantRequestParts.js';
 import { serverRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { tenantExport, tenantFileRead } from './tenantFiles.js';
 import { TenantWriteFailure } from './tenantWriteSource.js';
@@ -192,30 +200,7 @@ import { readAdapter, together, type ReadContext } from './tenantReadAdapter.js'
  * No Registry, ordinary adapter, authoring store, static UI or raw-SQL fallback
  * is reachable here. Successful construction transfers enrollment retirement. */
 export function createTenantHttpServer(options: TenantHttpOptions) {
-  const raw = tenantOptions(options, [
-    'app',
-    'look',
-    'enrollment',
-    'verifySessionInstance',
-    'bound',
-    'support',
-    'components',
-    'tokens',
-    'search',
-    'branding',
-    'domains',
-    'reads',
-    'team',
-    'integrations',
-    'assistant',
-    'readerName',
-    'whoami',
-    'loaders',
-    'recentSignIn',
-    'authoring',
-    'renderLinks',
-    'preferences',
-  ]);
+  const raw = tenantOptions(options, TENANT_HTTP_OPTION_KEYS);
   const picks = raw.preferences as TenantPreferences | undefined;
   const integrationSettings = raw.integrations as TenantHttpOptions['integrations'];
   const tokens = raw.tokens as TenantTokenService | undefined;
@@ -238,16 +223,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
   const renderLinks = raw.renderLinks as TenantHttpOptions['renderLinks'];
   if (raw.look !== undefined && (typeof raw.look !== 'function' || isProxy(raw.look))) return denyTenant();
   const look = raw.look as TenantHttpOptions['look'];
-  /* A name that is not one plain line of text is no name (appGreeting.ts). */
-  const nameOf = (req: IncomingMessage): string | undefined => {
-    let said: unknown;
-    try {
-      said = readerName?.(req);
-    } catch {
-      return undefined;
-    }
-    return typeof said === 'string' && said.trim() && said.length <= 200 && !/\p{Cc}/u.test(said) ? said : undefined;
-  };
+  const nameOf = (req: IncomingMessage): string | undefined => readSafeReaderName(readerName, req);
   const components = raw.components === undefined ? undefined : (captureTenantData(raw.components) as TenantHttpOptions['components']);
   const loaders = raw.loaders === undefined ? undefined : capturedLoaders(raw.loaders);
   const support = raw.support as TenantSupport | undefined;
@@ -869,20 +845,18 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           (platform || !search) &&
           input.reads !== undefined &&
           (tenantBatchRequest(input)?.every((read) => BOUNDED_READS.has(read.path.split('?')[0]!)) ?? false);
-        /* A page boot with no custom loaders, external search, branding/assistant/picks/choose side stores runs purely
-           bounded DB reads (metadata + room reads / compose) on one snapshot, verifying the session before and after
-           the snapshot instead of before and after every sub-query. */
-        const boundedPageBoot =
-          path === TENANT_BOOT_PATH &&
-          !onSupport &&
-          (platform || !search) &&
-          input.reads === undefined &&
-          !app.choose &&
-          !tenantBranding &&
-          app.ui.branding === undefined &&
-          !assistantSwitch &&
-          !picks &&
-          !(tenantBootRequest(input, app.id)?.loaders?.length ?? 0);
+        const boundedPageBoot = isBoundedPageBoot({
+          isBootPath: path === TENANT_BOOT_PATH,
+          onSupport,
+          platform,
+          hasSearch: Boolean(search),
+          hasBatchReads: input.reads !== undefined,
+          hasChoose: Boolean(app.choose),
+          hasBranding: Boolean(tenantBranding) || app.ui.branding !== undefined,
+          hasAssistantSwitch: Boolean(assistantSwitch),
+          hasPicks: Boolean(picks),
+          loaderCount: tenantBootRequest(input, app.id)?.loaders?.length ?? 0,
+        });
         const boundedBoot = boundedBatch || boundedPageBoot;
         /* One read on this context, as its own request is answered: the
            metadata posts and the resource reads. A composed record page asks
@@ -1530,11 +1504,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               });
         /* Bounded reads run on one snapshot whose end carries the release fence (`withBoundedReads`), across tenant,
            platform and support leases, except where a search engine filters rows outside the database. */
-        const bounded =
-          boundedBoot ||
-          (!onSupport && path === '/api/inbox') ||
-          ((platform || !search) &&
-            (BOUNDED_READS.has(path) || path === '/api/pages/compose' || path === '/api/pages/plan' || path === '/api/references'));
+        const bounded = boundedBoot || (!onSupport && path === '/api/inbox') || ((platform || !search) && isBoundedReadPath(path));
         /* A computed column that says `me` is this reader's: their session is
            asked only where one does, since asking it costs a store read; and for a bounded request, before its
            snapshot opens (sessionOf). */

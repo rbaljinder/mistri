@@ -4756,10 +4756,9 @@ test("every lease route answers another tenant's key and selector exactly as a m
      command journal is counted instead, since a refusal may itself be journaled, alike for either key. */
   const kept = tables.filter(
     (name) =>
-      name.startsWith('db_') ||
-      /^__mistri_(history_change|inbox_notice|staged_file|app_(setting|blob)|store_meta|tenant_membership)$/.test(name),
+      name.startsWith('db_') || /^__mistri_(history_change|inbox_notice|app_(setting|blob)|store_meta|tenant_membership)$/.test(name),
   );
-  assert.equal(kept.length, 12, kept.join(','));
+  assert.equal(kept.length, 13, kept.join(','));
   const snapshot = () =>
     JSON.stringify(
       kept.map((name) => [

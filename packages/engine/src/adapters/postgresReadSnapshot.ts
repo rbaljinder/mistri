@@ -86,7 +86,7 @@ function sealSnapshotResult(
     if (proto !== Object.prototype && proto !== null) return undefined;
     const keys = Object.keys(value);
     if (keys.length > 65_536) return undefined;
-    const out: Record<string, unknown> = Object.create(null);
+    const out: Record<string, unknown> = {};
     let n = 1,
       c = 0,
       d = keys.length ? 1 : 0,
@@ -96,7 +96,8 @@ function sealSnapshotResult(
       c += k.length;
       const inner = freezeNested((value as Record<string, unknown>)[k], depth + 1);
       if (!inner) return undefined;
-      out[k] = inner.val;
+      if (k === '__proto__') Object.defineProperty(out, k, { value: inner.val, enumerable: true, configurable: true, writable: true });
+      else out[k] = inner.val;
       n += inner.nodes;
       c += inner.chars;
       if (inner.depth + 1 > d) d = inner.depth + 1;
@@ -113,7 +114,7 @@ function sealSnapshotResult(
     const raw = rawRows[r]!;
     const keys = Object.keys(raw);
     if (keys.length > 65_536) return undefined;
-    const out: Record<string, unknown> = Object.create(null);
+    const out: Record<string, unknown> = {};
     let rowNodes = 1;
     let rowChars = 0;
     let rowDepth = keys.length ? 1 : 0;
@@ -122,41 +123,44 @@ function sealSnapshotResult(
       const k = keys[i]!;
       rowChars += k.length;
       const v = raw[k];
+      let mapped: unknown;
       if (v === null || v === undefined || typeof v === 'boolean') {
-        out[k] = v;
+        mapped = v;
         rowNodes++;
       } else if (typeof v === 'string') {
-        out[k] = v;
+        mapped = v;
         rowNodes++;
         rowChars += v.length;
       } else if (typeof v === 'number') {
         if (!Number.isFinite(v)) return undefined;
-        out[k] = v;
+        mapped = v;
         rowNodes++;
       } else if (typeof v === 'bigint') {
         const text = v.toString();
-        out[k] = text;
+        mapped = text;
         rowNodes++;
         rowChars += text.length;
       } else if (v instanceof Uint8Array) {
         const text = `<${v.byteLength} bytes>`;
-        out[k] = text;
+        mapped = text;
         rowNodes++;
         rowChars += text.length;
       } else if (v instanceof Date) {
         const text = v.toISOString();
-        out[k] = text;
+        mapped = text;
         rowNodes++;
         rowChars += text.length;
       } else {
         const inner = freezeNested(v, 3);
         if (!inner) return undefined;
-        out[k] = inner.val;
+        mapped = inner.val;
         rowNodes += inner.nodes;
         rowChars += inner.chars;
         if (inner.depth + 1 > rowDepth) rowDepth = inner.depth + 1;
         if (inner.keys > rowMaxKeys) rowMaxKeys = inner.keys;
       }
+      if (k === '__proto__') Object.defineProperty(out, k, { value: mapped, enumerable: true, configurable: true, writable: true });
+      else out[k] = mapped;
     }
     totalNodes += rowNodes;
     totalChars += rowChars;

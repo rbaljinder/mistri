@@ -25,7 +25,6 @@ import { migratePostgresAuthStore, withPostgresAuthModels } from '../packages/mi
 import { accountAuditPlugin } from '../packages/mistri/src/server/auth/accountAudit.js';
 import { openPostgresAuthStore } from '../packages/mistri/src/server/auth/authStore.js';
 import { assertPostgresAuthStoreServerSeparation } from '../packages/mistri/src/server/auth/authStoreSeparation.js';
-import { identityStorePlugin } from '../packages/mistri/src/server/auth/identityStore.js';
 import { liveSkip } from './live.js';
 import { uuidPostgresDatabase } from './support/tenantDialects.js';
 
@@ -152,7 +151,7 @@ async function signsIn(pool: PgPool, email: string) {
     withPostgresAuthModels({
       database: pool,
       emailAndPassword: { enabled: true },
-      plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin(), identityStorePlugin()],
+      plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin()],
       secret: 'synthetic-auth-pooler-secret-at-least-thirty-two-characters',
       baseURL: 'http://127.0.0.1:1',
       telemetry: { enabled: false },

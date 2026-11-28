@@ -355,7 +355,7 @@ test('failed final marker attestation rolls back provisioning tables and marker 
     const prepare = DatabaseSync.prototype.prepare;
     let reads = 0;
     t.mock.method(DatabaseSync.prototype, 'prepare', function (this: DatabaseSync, sql: string) {
-      if (sql.includes('SELECT store_id, version, binding_json, immutable FROM') && ++reads >= 2)
+      if (sql.includes('SELECT store_id, version, binding_json, immutable') && ++reads >= 3)
         throw new Error('marker attestation unavailable');
       return prepare.call(this, sql);
     });

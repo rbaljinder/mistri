@@ -172,6 +172,9 @@ test('an unclaimed public file is kept an hour, and the cookie that names it no 
   assert.equal(held.status, 200, JSON.stringify(held.body));
   assert.equal(PUBLIC_STAGED_FILE_TTL_MS, 60 * 60 * 1000);
   assert.match(held.setCookie ?? '', /Max-Age=3600(;|$)/);
-  const { expires_at } = f.db.prepare(`SELECT expires_at FROM "${COMMAND_STAGED_TABLE}"`).get() as { expires_at: number };
-  assert.ok(expires_at >= before + PUBLIC_STAGED_FILE_TTL_MS && expires_at <= Date.now() + PUBLIC_STAGED_FILE_TTL_MS, String(expires_at));
+  const { expires_at } = f.db.prepare(`SELECT expires_at FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged'`).get() as {
+    expires_at: string;
+  };
+  const expiresAt = Date.parse(expires_at);
+  assert.ok(expiresAt >= before + PUBLIC_STAGED_FILE_TTL_MS && expiresAt <= Date.now() + PUBLIC_STAGED_FILE_TTL_MS, String(expires_at));
 });
