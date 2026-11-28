@@ -12,7 +12,7 @@
  * The other services (search, webhooks, email, identity) are the App framework's: serviceConnections.ts.
  */
 import { DEFAULT_POLICY, type EgressPolicy } from '../adapters/http/egress.js';
-import { RespClient } from '../adapters/cache/resp.js';
+import { RespClient, RespSubscriber } from '../adapters/cache/resp.js';
 import { ValkeyCacheStore } from '../adapters/cache/cacheStore.js';
 import { expandEnvReferences } from './auth/credentials.js';
 import { SHARED_SERVICE_KEYS, checkServiceKeys, serviceWhere, type ConfigSections } from './configSections.js';
@@ -124,11 +124,14 @@ export const egressPolicyOf = (service: { insecure?: boolean; allowLinkLocal?: b
 export function openCache(service: CacheServiceConfig, onUnavailable: (message: string) => void): ValkeyCacheStore {
   const where = `connection "${service.name}"`;
   const address = cacheAddress(expandEnvReferences(service.url), service.insecure === true, where);
-  const client = new RespClient({
+  const respOptions = {
     ...address,
     ...(service.auth?.username ? { username: expandEnvReferences(service.auth.username) } : {}),
     ...(service.auth ? { password: expandEnvReferences(service.auth.password) } : {}),
     policy: egressPolicyOf(service),
-  });
-  return new ValkeyCacheStore(client, (message) => onUnavailable(`cache "${service.name}": ${message}`));
+  };
+  const warn = (message: string) => onUnavailable(`cache "${service.name}": ${message}`);
+  const client = new RespClient(respOptions);
+  const subscriber = new RespSubscriber(respOptions, warn);
+  return new ValkeyCacheStore(client, warn, subscriber);
 }

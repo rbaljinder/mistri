@@ -15,6 +15,7 @@ import { BUILD_ENTRY_KINDS, type BuildEntryKind } from '../app/appBuild.js';
 import { assertAppSearch } from '../app/appSearchRuntime.js';
 import { configurePublicFormLimits } from '@mistriwork/engine/server/http/rateLimit.js';
 import { configureSignInState } from '../auth/signInState.js';
+import { configureSharedCache } from '../cache/sharedCache.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { assertNoBackstop } from '../tenant/tenantBackstopOwner.js';
 import type { Options } from '@mistriwork/engine/server/cli/args.js';
@@ -243,14 +244,19 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
       if (ticketKey) console.warn(`warning: ${'refuse' in ticketKey ? ticketKey.refuse : ticketKey.warn}`);
       const namespace = loadedApps.length === 1 ? loadedApps[0].app.id : 'deployment';
       if (sharedCache) {
-        configurePublicFormLimits(registry.cache(), namespace);
-        configureSignInState(registry.cache(), namespace);
-      } else if ((await import('./workers.js')).workerIndex() !== undefined) {
-        /* Without one, the workers of a `--workers` start count in their primary, so the start spends one budget, as
-           one process would (primaryCounters.ts). */
-        const { primaryCounters } = await import('./primaryCounters.js');
-        configurePublicFormLimits(primaryCounters('forms'), namespace);
-        configureSignInState(primaryCounters('signin'), namespace, primaryCounters('pending'));
+        const shared = registry.cache();
+        configurePublicFormLimits(shared, namespace);
+        configureSignInState(shared, namespace);
+        configureSharedCache({ store: shared, namespace });
+      } else {
+        configureSharedCache(undefined);
+        if ((await import('./workers.js')).workerIndex() !== undefined) {
+          /* Without one, the workers of a `--workers` start count in their primary, so the start spends one budget, as
+             one process would (primaryCounters.ts). */
+          const { primaryCounters } = await import('./primaryCounters.js');
+          configurePublicFormLimits(primaryCounters('forms'), namespace);
+          configureSignInState(primaryCounters('signin'), namespace, primaryCounters('pending'));
+        }
       }
       for (const loaded of loadedApps) {
         pages = mergeAppPages(pages, loaded, config.configPath);

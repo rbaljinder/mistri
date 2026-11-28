@@ -33,6 +33,8 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
   const scripts = new Set<string>();
   const commands: string[][] = [];
   const sockets = new Set<Socket>();
+  const channels = new Map<string, Set<Socket>>();
+  const socketChannels = new Map<Socket, Set<string>>();
   const live = (key: string) => {
     const entry = store.get(key);
     if (entry && entry.expires <= Date.now()) {
@@ -42,7 +44,25 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
     return entry;
   };
 
-  const answer = (args: string[], authed: { ok: boolean }): string => {
+  const unsubscribeSocket = (socket: Socket, names?: readonly string[]): string[] => {
+    const mine = socketChannels.get(socket);
+    if (!mine) return [];
+    const target = names && names.length ? names : [...mine];
+    const replies: string[] = [];
+    for (const channel of target) {
+      mine.delete(channel);
+      const set = channels.get(channel);
+      if (set) {
+        set.delete(socket);
+        if (set.size === 0) channels.delete(channel);
+      }
+      replies.push(encode(['unsubscribe', channel, mine.size]));
+    }
+    if (mine.size === 0) socketChannels.delete(socket);
+    return replies;
+  };
+
+  const answer = (socket: Socket, args: string[], authed: { ok: boolean }): string => {
     const [name, ...rest] = args;
     const command = name.toUpperCase();
     if (command === 'AUTH') {
@@ -62,6 +82,8 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
         return '+OK\r\n';
       case 'GET':
         return encode(live(rest[0])?.value ?? null);
+      case 'MGET':
+        return encode(rest.map((key) => live(key)?.value ?? null));
       case 'SET': {
         const px = rest.findIndex((part) => part.toUpperCase() === 'PX');
         store.set(rest[0], { value: rest[1], expires: px >= 0 ? Date.now() + Number(rest[px + 1]) : Infinity });
@@ -69,6 +91,36 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
       }
       case 'DEL':
         return encode(rest.filter((key) => store.delete(key)).length);
+      case 'SUBSCRIBE': {
+        let mine = socketChannels.get(socket);
+        if (!mine) socketChannels.set(socket, (mine = new Set()));
+        const replies: string[] = [];
+        for (const channel of rest) {
+          mine.add(channel);
+          let set = channels.get(channel);
+          if (!set) channels.set(channel, (set = new Set()));
+          set.add(socket);
+          replies.push(encode(['subscribe', channel, mine.size]));
+        }
+        return replies.join('');
+      }
+      case 'UNSUBSCRIBE':
+        return unsubscribeSocket(socket, rest).join('');
+      case 'PUBLISH': {
+        const [channel, payload = ''] = rest;
+        const receivers = channels.get(channel);
+        let delivered = 0;
+        if (receivers) {
+          const frame = encode(['message', channel, payload]);
+          for (const target of receivers) {
+            if (!target.destroyed && target.writable) {
+              target.write(frame);
+              delivered += 1;
+            }
+          }
+        }
+        return encode(delivered);
+      }
       case 'EVAL': {
         const [script, , key, ttl, by = '1'] = rest;
         const sha = createHash('sha1').update(script).digest('hex');
@@ -97,7 +149,10 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
 
   const serve = (socket: Socket) => {
     sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => {
+      sockets.delete(socket);
+      unsubscribeSocket(socket);
+    });
     socket.on('error', () => {});
     const authed = { ok: false };
     let buffer = Buffer.alloc(0);
@@ -109,7 +164,7 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
         buffer = buffer.subarray(reply.end);
         const args = (reply.value as unknown[]).map(String);
         commands.push(args);
-        socket.write(answer(args, authed));
+        socket.write(answer(socket, args, authed));
       }
     });
   };
@@ -121,6 +176,8 @@ export async function startFakeValkey(options: { password?: string; port?: numbe
 
   const shut = async () => {
     for (const socket of sockets) socket.destroy();
+    channels.clear();
+    socketChannels.clear();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   };
   return {

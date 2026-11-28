@@ -11,7 +11,7 @@
  * `incr`, which throws `CacheUnavailable` rather than inventing a count.
  */
 import { createHash } from 'node:crypto';
-import { CacheUnavailable, RespReplyError, type RespClient } from './resp.js';
+import { CacheUnavailable, RespReplyError, type RespClient, type RespSubscriber } from './resp.js';
 
 export { CacheUnavailable } from './resp.js';
 
@@ -21,6 +21,8 @@ export interface CacheStore {
       the primary does not answer, rather than miss, so a lockout can be failed closed (the framework's signInState). */
   readonly kind: 'memory' | 'valkey' | 'primary';
   get(key: string): Promise<string | undefined>;
+  /** Optional batched multi-get (one round trip on Valkey); callers fall back to `get` when absent. */
+  mget?(keys: readonly string[]): Promise<Array<string | undefined>>;
   set(key: string, value: string, ttlMs: number): Promise<void>;
   delete(key: string): Promise<void>;
   /**
@@ -30,6 +32,10 @@ export interface CacheStore {
    * left. Throws CacheUnavailable when the count cannot be kept.
    */
   incr(key: string, ttlMs: number, by?: number): Promise<{ count: number; ttlMs: number }>;
+  /** Optional cross-instance invalidation publish (fire-and-forget; failures degrade to no-op). */
+  publish?(channel: string, message: string): Promise<void>;
+  /** Optional cross-instance invalidation subscription; returns unsubscribe callback. */
+  subscribe?(channel: string, listener: (message: string) => void, options?: { onReconnect?: () => void }): () => void;
   close(): Promise<void>;
 }
 
@@ -148,6 +154,7 @@ export class ValkeyCacheStore implements CacheStore {
   constructor(
     private readonly client: RespClient,
     private readonly onUnavailable: (message: string) => void = () => {},
+    private readonly subscriber?: RespSubscriber,
   ) {}
 
   async get(key: string): Promise<string | undefined> {
@@ -157,6 +164,18 @@ export class ValkeyCacheStore implements CacheStore {
     } catch (error) {
       this.unavailable(error);
       return undefined;
+    }
+  }
+
+  async mget(keys: readonly string[]): Promise<Array<string | undefined>> {
+    if (!keys.length) return [];
+    try {
+      const reply = await this.client.command('MGET', ...keys);
+      if (!Array.isArray(reply)) return keys.map(() => undefined);
+      return keys.map((_, i) => (typeof reply[i] === 'string' ? (reply[i] as string) : undefined));
+    } catch (error) {
+      this.unavailable(error);
+      return keys.map(() => undefined);
     }
   }
 
@@ -208,8 +227,21 @@ export class ValkeyCacheStore implements CacheStore {
     return { count: reply[0], ttlMs: reply[1] };
   }
 
+  async publish(channel: string, message: string): Promise<void> {
+    try {
+      await this.client.command('PUBLISH', channel, message);
+    } catch (error) {
+      this.unavailable(error);
+    }
+  }
+
+  subscribe(channel: string, listener: (message: string) => void, options?: { onReconnect?: () => void }): () => void {
+    if (!this.subscriber) return () => {};
+    return this.subscriber.subscribe(channel, listener, options);
+  }
+
   async close(): Promise<void> {
-    await this.client.close();
+    await Promise.allSettled([this.client.close(), this.subscriber?.close()]);
   }
 
   private unavailable(error: unknown): void {
@@ -222,9 +254,17 @@ export function scopedCache(store: CacheStore, prefix: string): CacheStore {
   return {
     kind: store.kind,
     get: (key) => store.get(prefix + key),
+    ...(store.mget ? { mget: (keys: readonly string[]) => store.mget!(keys.map((key) => prefix + key)) } : {}),
     set: (key, value, ttlMs) => store.set(prefix + key, value, ttlMs),
     delete: (key) => store.delete(prefix + key),
     incr: (key, ttlMs, by) => store.incr(prefix + key, ttlMs, by),
+    ...(store.publish ? { publish: (channel: string, message: string) => store.publish!(prefix + channel, message) } : {}),
+    ...(store.subscribe
+      ? {
+          subscribe: (channel: string, listener: (message: string) => void, options?: { onReconnect?: () => void }) =>
+            store.subscribe!(prefix + channel, listener, options),
+        }
+      : {}),
     close: () => store.close(),
   };
 }
