@@ -4847,10 +4847,10 @@ test("every lease route answers another tenant's key and selector exactly as a m
     if ((await f.data('/api/app', a)).status !== 200) a = await f.open();
   }
   // The north tenant's proposals were decided and its mark confirmed; the other tenant's are as they were left.
-  const journal = (table: string) =>
+  const journal = (kind: 'proposal' | 'provenance') =>
     f.db
       .prepare(
-        `SELECT id, tenant_id, ${table === 'proposal' ? 'state' : 'confirmed_by'} AS was FROM "${COMMAND_JOURNAL_TABLES[table as 'proposal']}" ORDER BY id`,
+        `SELECT id, tenant_id, ${kind === 'proposal' ? 'state' : 'decided_by'} AS was FROM "${COMMAND_JOURNAL_TABLES.proposal}" WHERE kind = '${kind}' ORDER BY id`,
       )
       .all()
       .map((row) => ({ ...row }));
