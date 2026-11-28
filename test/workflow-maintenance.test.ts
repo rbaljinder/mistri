@@ -311,7 +311,10 @@ describe('maintenance on a provisioned database', () => {
       ).map((row) => row.name),
       Object.values(WORKFLOW_TABLES).sort(),
     );
-    assert.equal(raw.prepare(`SELECT version FROM "${WORKFLOW_TABLES.meta}"`).get()!.version, WORKFLOW_STORE_VERSION);
+    assert.equal(
+      raw.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'workflows'`).get()!.version,
+      WORKFLOW_STORE_VERSION,
+    );
     raw.close();
 
     const where = { sqlite: database };

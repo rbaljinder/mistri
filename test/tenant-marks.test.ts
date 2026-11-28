@@ -92,8 +92,8 @@ async function fixture(t: TestContext, dialect: TenantDialect, stored = false) {
   const sandboxes = async () => {
     if (!stored) await provision();
     await engine.exec(
-      `INSERT INTO ${runtimeTable(dialect, SANDBOX_TABLES.tenant)} (app, tenant_id, source_tenant_id, samples, created_at)
-       VALUES ('${owner.appId}', 'south', 'north', 0, '2026-09-12T12:00:00.000Z')`,
+      `INSERT INTO ${runtimeTable(dialect, SANDBOX_TABLES.setting)} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+       VALUES ('sandbox', '${owner.appId}', 'south', '', 'meta', '{"sourceTenantId":"north","samples":false,"createdAt":"2026-09-12T12:00:00.000Z","clockSkewMs":0,"clockRate":1,"clockSetAt":0}', 1, '2026-09-12T12:00:00.000Z')`,
     );
   };
   /** `trustFor`: how long a PostgreSQL catalog attestation stands; zero, every snapshot attests afresh and nothing rides its BEGIN. */
@@ -182,6 +182,7 @@ for (const { dialect, skip } of TENANT_DIALECTS)
         assert.deepEqual(said(await source.readTenantMarks(whole)).sandboxes, ['south']);
         assert.deepEqual(said(await source.readTenantMarks(whole)).sandboxes, ['south']);
         for (const table of Object.values(SANDBOX_TABLES)) await f.engine.exec(`DROP TABLE ${runtimeTable('postgres', table)}`);
+        await f.engine.exec(`DELETE FROM mistri.store_meta WHERE store_id = 'tenant-sandboxes'`);
         /* The message named a table that is gone: nothing of it is answered, the names neither (discovery then asks
            each apart, tenantDiscovery.ts). The store is forgotten with it. */
         await assert.rejects(source.readTenantMarks(whole));

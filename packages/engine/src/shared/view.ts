@@ -55,11 +55,21 @@ import {
   type ForeignKey,
   type TableMeta,
 } from './schema.js';
-import { ANY_CONDITION, anyConditions, expandSegments, parseQuery, splitClauseTail, type QueryError, type QueryPerson } from './query.js';
+import {
+  ANY_CONDITION,
+  anyConditions,
+  expandSegments,
+  parseQuery,
+  readsOf,
+  splitClauseTail,
+  type QueryError,
+  type QueryPerson,
+} from './query.js';
 import { TENANT_FIELD } from './queryOperands.js';
 import { stitchedListProblem } from './stitchedPaths.js';
 import { qualifiedTable } from './sqlRelation.js';
 import { ScopedRelations, type RowScope } from './rowScope.js';
+import { isFixedScopeCatalog } from './scopeCatalog.js';
 import { slug } from './slug.js';
 import { maskQuoted } from './maskQuoted.js';
 import {
@@ -292,6 +302,48 @@ function alias(name: string, n: number): string {
  * columns, then the filter, then the sort. Aliases are handed out on first
  * use, so the same view always produces the same statement.
  */
+let alsoFixedView: (schema: DatabaseSchema) => boolean = () => false;
+/** Who says a catalog cannot change, beside the scope catalog's own captures. */
+export function keepViewsAgainst(fixed: (schema: DatabaseSchema) => boolean): void {
+  alsoFixedView = fixed;
+}
+const fixedViewCatalog = (schema: DatabaseSchema) => isFixedScopeCatalog(schema) || alsoFixedView(schema);
+
+const VIEW_UNDEFINED = Object.freeze({ '\u0000': 'undefined' });
+function viewCacheText(view: ViewDef): string | undefined {
+  if (view.references !== undefined) return undefined;
+  let plain = true;
+  const text = JSON.stringify(view, function (this: Record<string, unknown>, key, item: unknown) {
+    const held = this[key];
+    if (held === undefined) {
+      if (Array.isArray(this)) plain = false;
+      return VIEW_UNDEFINED;
+    }
+    if (typeof held === 'function' || typeof held === 'symbol' || typeof held === 'bigint') {
+      plain = false;
+      return null;
+    }
+    if (
+      (typeof held === 'number' && !Number.isFinite(held)) ||
+      (held !== null && typeof held === 'object' && !Array.isArray(held) && ![null, Object.prototype].includes(Object.getPrototypeOf(held)))
+    )
+      plain = false;
+    return item;
+  });
+  return plain ? text : undefined;
+}
+
+const viewsKept = new WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CompiledView>>>();
+const viewCountsKept = new WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, SqlFragment>>>();
+const VIEWS_KEPT = 256;
+const viewScopeOrdinals = new WeakMap<RowScope, number>();
+let viewScopesSeen = 0;
+const scopeOrdinal = (scope: RowScope): number => {
+  let ordinal = viewScopeOrdinals.get(scope);
+  if (ordinal === undefined) viewScopeOrdinals.set(scope, (ordinal = ++viewScopesSeen));
+  return ordinal;
+};
+
 export function compileView(
   schema: DatabaseSchema,
   view: ViewDef,
@@ -299,6 +351,40 @@ export function compileView(
   offset: number | unknown = 0,
   scope?: RowScope,
   /** The catalog a row scope's `via` targets resolve in, where the reader's own is pruned (rowScope.ts ScopedRelations). */
+  policy: DatabaseSchema = schema,
+): CompiledView {
+  const text = typeof offset === 'number' && policy === schema && fixedViewCatalog(schema) ? viewCacheText(view) : undefined;
+  if (text === undefined) return compileViewFresh(schema, view, style, offset, scope, policy);
+  let byStyle = viewsKept.get(schema);
+  if (!byStyle) viewsKept.set(schema, (byStyle = new WeakMap()));
+  let kept = byStyle.get(style);
+  if (!kept) byStyle.set(style, (kept = new Map()));
+  const key = `${scope ? scopeOrdinal(scope) : 0}\0${offset as number}\0${text}`;
+  let found = kept.get(key);
+  if (found) {
+    kept.delete(key);
+    kept.set(key, found);
+  } else {
+    const read = readsOf(() => compileViewFresh(schema, view, style, offset, scope, policy));
+    if (read.clock !== 0 || read.reader) return read.value;
+    found = read.value;
+    kept.set(key, found);
+    if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
+  }
+  return {
+    ...found,
+    params: [...found.params],
+    columns: found.columns.map((column) => ({ ...column })),
+    joins: found.joins.map((join) => ({ ...join })),
+  };
+}
+
+function compileViewFresh(
+  schema: DatabaseSchema,
+  view: ViewDef,
+  style: SqlStyle,
+  offset: number | unknown = 0,
+  scope?: RowScope,
   policy: DatabaseSchema = schema,
 ): CompiledView {
   // The App's soft keys, where this catalog is the database's own (declaredReferences.ts).
@@ -966,6 +1052,35 @@ function anyRowsOf(
  * table it started from. With `limit`, it stops after that many.
  */
 export function compileViewCount(
+  schema: DatabaseSchema,
+  view: ViewDef,
+  style: SqlStyle,
+  scope?: RowScope,
+  limit?: number,
+  policy: DatabaseSchema = schema,
+): SqlFragment {
+  const text = policy === schema && fixedViewCatalog(schema) ? viewCacheText(view) : undefined;
+  if (text === undefined) return compileViewCountFresh(schema, view, style, scope, limit, policy);
+  let byStyle = viewCountsKept.get(schema);
+  if (!byStyle) viewCountsKept.set(schema, (byStyle = new WeakMap()));
+  let kept = byStyle.get(style);
+  if (!kept) byStyle.set(style, (kept = new Map()));
+  const key = `${scope ? scopeOrdinal(scope) : 0}\0${limit ?? ''}\0${text}`;
+  let found = kept.get(key);
+  if (found) {
+    kept.delete(key);
+    kept.set(key, found);
+  } else {
+    const read = readsOf(() => compileViewCountFresh(schema, view, style, scope, limit, policy));
+    if (read.clock !== 0 || read.reader) return read.value;
+    found = read.value;
+    kept.set(key, found);
+    if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
+  }
+  return { text: found.text, params: [...found.params] };
+}
+
+function compileViewCountFresh(
   schema: DatabaseSchema,
   view: ViewDef,
   style: SqlStyle,

@@ -25,7 +25,14 @@ import { transactionView } from '@mistriwork/engine/adapters/postgresTransaction
 import { canonicalCommandJson } from '../commands/commandPayload.js';
 import { identifier } from './tenantAdministrationJournalValidation.js';
 import { captureTenantData, denyTenant } from '@mistriwork/engine/server/evidence.js';
-import { denyAgain, denyLayout, type TenantStoreBinding } from './tenantStoreContract.js';
+import {
+  TENANT_SUPPORT_STORE_ID,
+  denyAgain,
+  denyLayout,
+  encodeTenantMetaBinding,
+  parseTenantMetaBinding,
+  type TenantStoreBinding,
+} from './tenantStoreContract.js';
 import { assertPostgresTenantStore, reservedTableOwnershipProblems } from './tenantStorePostgres.js';
 import { attestOnce } from './postgresStoreFence.js';
 import { SUPPORT_LOG_VISITS } from '../../shared/tenantSupportLog.js';
@@ -69,7 +76,14 @@ import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/e
 const tables = postgresRuntimeNames(SUPPORT_AUDIT_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaRow,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 
 export class SupportAuditUnavailable extends Refusal {
   constructor(
@@ -91,14 +105,6 @@ const counter = (name: string) => `${name} bigint NOT NULL CHECK (${name} BETWEE
 const digest = (name: string) => `${name} text COLLATE "C" NOT NULL CHECK (${name} ~ '^[0-9a-f]{64}$')`;
 const oneOf = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(tables.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${SUPPORT_AUDIT_VERSION}),
-  ${bounded('app_id', 1024)},
-  ${bounded('source_id')},
-  ${bounded('store_id', 1024)},
-  ${bounded('key_id', 16)}
-)`,
   `CREATE TABLE ${q(tables.session)} (
   ${bounded('id', 1024)} PRIMARY KEY,
   ${bounded('tenant_id', 128)},
@@ -224,27 +230,6 @@ const layout: readonly PostgresRelationDescription[] = [
     [`CREATE UNIQUE INDEX support_entry_pkey ON ${runtimeSchema('postgres')}.support_entry USING btree (session_id, seq)`],
   ),
   table(
-    tables.meta,
-    [
-      column('singleton', 'integer', null),
-      column('version', 'integer', null),
-      column('app_id', 'text', 'C'),
-      column('source_id', 'text', 'C'),
-      column('store_id', 'text', 'C'),
-      column('key_id', 'text', 'C'),
-    ],
-    [
-      'CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 1024)))',
-      'CHECK (((octet_length(key_id) >= 1) AND (octet_length(key_id) <= 16)))',
-      'CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 256)))',
-      'CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 1024)))',
-      'CHECK ((singleton = 1))',
-      `CHECK ((version = ${SUPPORT_AUDIT_VERSION}))`,
-      'PRIMARY KEY (singleton)',
-    ],
-    [`CREATE UNIQUE INDEX support_meta_pkey ON ${runtimeSchema('postgres')}.support_meta USING btree (singleton)`],
-  ),
-  table(
     tables.session,
     [
       column('id', 'text', 'C'),
@@ -305,6 +290,19 @@ const float = (select: string, columns: readonly string[]) =>
 const sessionSelect = float(SESSION_SELECT, ['valid_until', 'head_seq']);
 const entrySelect = float(ENTRY_SELECT, ['seq']);
 
+const metaShapeOf = (row: Awaited<ReturnType<typeof postgresStoreMetaRow>>): Record<string, unknown> | undefined => {
+  if (!row || row.immutable) return undefined;
+  const parsed = parseTenantMetaBinding(row.bindingJson, true);
+  if (!parsed) return undefined;
+  return {
+    singleton: 1,
+    version: row.version,
+    app_id: parsed.app_id,
+    source_id: parsed.source_id,
+    store_id: parsed.store_id,
+    key_id: parsed.key_id,
+  };
+};
 const bound = (owner: TenantStoreBinding, key: SupportAuditKey) => (row: Record<string, unknown>) =>
   row.singleton === 1 &&
   row.version === SUPPORT_AUDIT_VERSION &&
@@ -315,17 +313,17 @@ const bound = (owner: TenantStoreBinding, key: SupportAuditKey) => (row: Record<
 /* The layout is this version's and bound to this App, source and store, under another key (auditKeyDiffers). */
 async function keyDiffers(client: PgQuery, owner: TenantStoreBinding, key: SupportAuditKey): Promise<boolean> {
   if (canonical(await describePostgresRelations(client, SUPPORT_AUDIT_PREFIX)) !== canonical(layout)) return false;
-  const rows = (await client.query(`SELECT singleton, version, app_id, source_id, store_id, key_id FROM ${q(tables.meta)}`)).rows;
-  return rows.length === 1 && auditKeyDiffers(rows[0], owner, key, SUPPORT_AUDIT_VERSION);
+  const shape = metaShapeOf(await postgresStoreMetaRow(client, TENANT_SUPPORT_STORE_ID));
+  return Boolean(shape && auditKeyDiffers(shape, owner, key, SUPPORT_AUDIT_VERSION));
 }
 async function isLayout(client: PgQuery, owner: TenantStoreBinding, key: SupportAuditKey): Promise<boolean> {
   if (canonical(await describePostgresRelations(client, SUPPORT_AUDIT_PREFIX)) !== canonical(layout)) return false;
   return binds(client, owner, key);
 }
-/** Whether the meta row binds the audit to `owner` and `key`: read in every attestation, a shared one too (postgresStoreFence.ts). */
+/** Whether the `store_meta` row binds the audit to `owner` and `key`: read in every attestation, a shared one too (postgresStoreFence.ts). */
 async function binds(client: PgQuery, owner: TenantStoreBinding, key: SupportAuditKey): Promise<boolean> {
-  const rows = (await client.query(`SELECT singleton, version, app_id, source_id, store_id, key_id FROM ${q(tables.meta)}`)).rows;
-  return rows.length === 1 && bound(owner, key)(rows[0]);
+  const shape = metaShapeOf(await postgresStoreMetaRow(client, TENANT_SUPPORT_STORE_ID));
+  return Boolean(shape && bound(owner, key)(shape));
 }
 /* Attested in full when an adapter first uses it, after its tenant store (postgresStoreFence.ts). */
 async function attest(client: PgQuery, owner: TenantStoreBinding, key: SupportAuditKey): Promise<void> {
@@ -339,9 +337,14 @@ async function attest(client: PgQuery, owner: TenantStoreBinding, key: SupportAu
         return denyLayout(
           (await keyDiffers(client, owner, key))
             ? SUPPORT_AUDIT_KEY_DIFFERS
-            : layoutRefusal('The PostgreSQL support audit', await postgresLayoutVersion(client, q(tables.meta)), SUPPORT_AUDIT_VERSION),
+            : layoutRefusal(
+                'The PostgreSQL support audit',
+                await postgresStoreMetaVersion(client, TENANT_SUPPORT_STORE_ID),
+                SUPPORT_AUDIT_VERSION,
+              ),
         );
       if ((await reservedTableOwnershipProblems(client, SUPPORT_AUDIT_PREFIX)).length) denyTenant();
+      if (!(await postgresStoreMetaTableReady(client))) denyTenant();
     },
     () => binds(client, owner, key),
   );
@@ -439,26 +442,37 @@ export async function migratePostgresSupportAudit(
     } catch {
       throw new SupportAuditUnavailable();
     }
-    const migrated = (await describePostgresRelations(client, SUPPORT_AUDIT_PREFIX)).length === 0;
+    const migrated =
+      (await describePostgresRelations(client, SUPPORT_AUDIT_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(client, TENANT_SUPPORT_STORE_ID)) === null;
     if (migrated) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(
-        `INSERT INTO ${q(tables.meta)} (singleton, version, app_id, source_id, store_id, key_id) VALUES (1, $1, $2, $3, $4, $5)`,
-        [SUPPORT_AUDIT_VERSION, owner.appId, owner.source.id, owner.storeId, keyId(key)],
-      );
+      await ensurePostgresStoreMeta(client, TENANT_SUPPORT_STORE_ID, SUPPORT_AUDIT_VERSION, {
+        bindingJson: encodeTenantMetaBinding(owner, keyId(key)),
+      });
     }
     if (await keyDiffers(client, owner, key)) throw new SupportAuditUnavailable(SUPPORT_AUDIT_KEY_DIFFERS);
     if (!(await isLayout(client, owner, key)) || (await broken(client)).length)
       throw new SupportAuditUnavailable(
-        layoutRefusal('The PostgreSQL support audit', await postgresLayoutVersion(client, q(tables.meta)), SUPPORT_AUDIT_VERSION),
+        layoutRefusal(
+          'The PostgreSQL support audit',
+          await postgresStoreMetaVersion(client, TENANT_SUPPORT_STORE_ID),
+          SUPPORT_AUDIT_VERSION,
+        ),
       );
-    const problems = await reservedTableOwnershipProblems(client, SUPPORT_AUDIT_PREFIX);
+    const problems = [
+      ...new Set([
+        ...(await reservedTableOwnershipProblems(client, SUPPORT_AUDIT_PREFIX)),
+        ...(await postgresRuntimeSchemaProblems(client, 'store_meta')),
+      ]),
+    ];
     if (problems.length) {
       throw new SupportAuditUnavailable(
         `The PostgreSQL support audit is refused, not altered: ${problems.join('; ')}. ` +
           'Its tables must be owned by the connecting role, or a role whose privileges it inherits, and no other role, PUBLIC included, may hold a privilege on them.',
       );
     }
+    if (!(await postgresStoreMetaTableReady(client))) throw new SupportAuditUnavailable();
     return { version: 1, migrated };
   });
 }

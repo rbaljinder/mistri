@@ -31,7 +31,8 @@
  *   entry's boot, tenantHttp.ts) is admitted as its own request would be a
  *   moment later, on the evidence the open has just kept.
  */
-import { TenantContextError, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
+import { captureTenantData, TenantContextError, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
+import { activeSharedCache, onSharedInvalidation, type SharedCacheHandle } from '../cache/sharedCache.js';
 import type { TenantMembershipEvidence } from './tenantMembership.js';
 import type { PlatformMembershipEvidence } from './tenantPlatform.js';
 import type { TenantSourceIdentity } from './tenantSourceIdentity.js';
@@ -40,6 +41,8 @@ type Evidence = TenantMembershipEvidence | PlatformMembershipEvidence;
 /* Far above one host's open contexts (tenantContexts.ts allows 1,024 tabs),
    so eviction only bounds memory. */
 const MAXIMUM = 16_384;
+/* Longer than any admission evidence lifetime (max 300s), so a signed-out session's L2 evidence can never be served. */
+const SESSION_REVOCATION_TTL_MS = 3_600_000;
 
 /* The native session instance a request's login was verified as, noted by
    the host verifier that resolved it (tenantAuthenticatedHttp.ts). */
@@ -71,46 +74,134 @@ export function requireFreshAdmission(request: unknown): () => void {
 export function evidenceRefused(error: unknown): boolean {
   return error instanceof TenantContextError && !(error instanceof TenantUnavailableError);
 }
-/** Sign-out: every deployment's evidence for that session instance goes. */
-export function endAdmissionSession(sessionId: string): void {
-  for (const entries of live) for (const [key, entry] of entries) if (entry.session === sessionId) entries.delete(key);
+/** Sign-out: every deployment's evidence for that session instance goes, locally and across shared L2 instances. */
+export function endAdmissionSession(sessionId: string, l2Override?: SharedCacheHandle): void {
+  if (!l2Override) {
+    for (const entries of live) for (const [key, entry] of entries) if (entry.session === sessionId) entries.delete(key);
+  }
+  const cache = l2Override ?? activeSharedCache();
+  if (cache) {
+    const sessionHash = cache.hashKey(sessionId);
+    void cache.setMarker(`adm:rev:${sessionHash}`, '1', SESSION_REVOCATION_TTL_MS);
+    void cache.publish('admission.evict', { kind: 'endSession', sessionHash });
+  }
 }
 
 export interface AdmissionCache {
   /** The kept evidence for this request's login in `realm`, and its key; no key when nothing may be kept. */
   find(request: unknown, accountId: string, realm: string): { key?: string; evidence?: Evidence };
+  /** Async L2 fallback when L1 missed; returns the L1 result synchronously when no shared L2 cache is active. */
+  findShared?(request: unknown, accountId: string, realm: string): Promise<{ key?: string; evidence?: Evidence }>;
   keep(key: string | undefined, evidence: Evidence): void;
   drop(key: string | undefined): void;
   retire(): void;
 }
 
-export function createAdmissionCache(identity: TenantSourceIdentity, deployment: string): AdmissionCache {
+function sessionFromKey(key: string): string {
+  const colon = key.indexOf(':');
+  const len = Number(key.slice(0, colon));
+  return key.slice(colon + 1, colon + 1 + len);
+}
+
+export function createAdmissionCache(identity: TenantSourceIdentity, deployment: string, l2Override?: SharedCacheHandle): AdmissionCache {
   const entries = new Map<string, { session: string; evidence: Evidence }>();
-  live.add(entries);
+  if (!l2Override) live.add(entries);
   const scopePrefix = [identity.appId, deployment, identity.storeId, identity.canonicalPath, identity.source.id, identity.source.connection]
     .map((part) => `${part.length}:${part}`)
     .join('|');
+  const l2 = (): SharedCacheHandle | undefined => l2Override ?? activeSharedCache();
+  let retired = false;
+
+  const keepLocal = (key: string, session: string, evidence: Evidence) => {
+    entries.delete(key);
+    if (entries.size >= MAXIMUM) entries.delete(entries.keys().next().value!);
+    entries.set(key, { session, evidence });
+  };
+
+  const handleInvalidation = (payload: unknown) => {
+    if (retired || !payload || typeof payload !== 'object') return;
+    const msg = payload as { kind?: unknown; keyHash?: unknown; sessionHash?: unknown };
+    const cache = l2();
+    if (!cache) return;
+    if (msg.kind === 'drop' && typeof msg.keyHash === 'string') {
+      for (const key of entries.keys()) {
+        if (cache.hashKey(key) === msg.keyHash) entries.delete(key);
+      }
+    } else if (msg.kind === 'endSession' && typeof msg.sessionHash === 'string') {
+      for (const [key, entry] of entries) {
+        if (cache.hashKey(entry.session) === msg.sessionHash) entries.delete(key);
+      }
+    }
+  };
+  const flushLocal = () => {
+    entries.clear();
+  };
+  const unsubscribe = l2Override
+    ? l2Override.subscribe('admission.evict', handleInvalidation, flushLocal)
+    : onSharedInvalidation('admission.evict', handleInvalidation, flushLocal);
+
+  const findLocal = (request: unknown, accountId: string, realm: string): { key?: string; session?: string; evidence?: Evidence } => {
+    const session = request && typeof request === 'object' ? sessions.get(request) : undefined;
+    if (session === undefined) return {};
+    const key = `${session.length}:${session}|${accountId.length}:${accountId}|${realm.length}:${realm}|${scopePrefix}`;
+    const kept = fresh.has(request as object) ? undefined : entries.get(key);
+    return kept ? { key, session, evidence: kept.evidence } : { key, session };
+  };
+
   return Object.freeze({
     find(request: unknown, accountId: string, realm: string) {
-      const session = request && typeof request === 'object' ? sessions.get(request) : undefined;
-      if (session === undefined) return {};
-      const key = `${session.length}:${session}|${accountId.length}:${accountId}|${realm.length}:${realm}|${scopePrefix}`;
-      const kept = fresh.has(request as object) ? undefined : entries.get(key);
-      return kept ? { key, evidence: kept.evidence } : { key };
+      const found = findLocal(request, accountId, realm);
+      return found.evidence ? { key: found.key, evidence: found.evidence } : found.key ? { key: found.key } : {};
+    },
+    async findShared(request: unknown, accountId: string, realm: string) {
+      const found = findLocal(request, accountId, realm);
+      if (found.evidence || found.key === undefined || found.session === undefined) {
+        return found.evidence ? { key: found.key, evidence: found.evidence } : found.key ? { key: found.key } : {};
+      }
+      if (retired || fresh.has(request as object)) return { key: found.key };
+      const cache = l2();
+      if (!cache?.canSeal) return { key: found.key };
+      const entryKey = `adm:e:${cache.hashKey(found.key)}`;
+      const revKey = `adm:rev:${cache.hashKey(found.session)}`;
+      const [rawEntry, rawRev] = await cache.mgetRaw([entryKey, revKey]);
+      if (retired || rawRev !== undefined || rawEntry === undefined) return { key: found.key };
+      const opened = cache.openSealed<{ evidence?: unknown }>('admission', entryKey, rawEntry);
+      if (!opened || !opened.evidence || typeof opened.evidence !== 'object') return { key: found.key };
+      let captured: Evidence;
+      try {
+        captured = captureTenantData(opened.evidence) as Evidence;
+      } catch {
+        return { key: found.key };
+      }
+      if (typeof captured.validUntil !== 'number' || captured.validUntil <= Date.now()) return { key: found.key };
+      keepLocal(found.key, found.session, captured);
+      return { key: found.key, evidence: captured };
     },
     keep(key: string | undefined, evidence: Evidence) {
-      if (key === undefined) return;
-      const colon = key.indexOf(':');
-      const len = Number(key.slice(0, colon));
-      const session = key.slice(colon + 1, colon + 1 + len);
-      entries.delete(key);
-      if (entries.size >= MAXIMUM) entries.delete(entries.keys().next().value!);
-      entries.set(key, { session, evidence });
+      if (key === undefined || retired) return;
+      const session = sessionFromKey(key);
+      keepLocal(key, session, evidence);
+      const cache = l2();
+      if (cache?.canSeal) {
+        const ttlMs = evidence.validUntil - Date.now();
+        if (ttlMs > 0) {
+          void cache.setSealed('admission', `adm:e:${cache.hashKey(key)}`, { evidence }, ttlMs);
+        }
+      }
     },
     drop(key: string | undefined) {
-      if (key !== undefined) entries.delete(key);
+      if (key === undefined) return;
+      entries.delete(key);
+      const cache = l2();
+      if (cache) {
+        const keyHash = cache.hashKey(key);
+        void cache.deleteKey(`adm:e:${keyHash}`);
+        void cache.publish('admission.evict', { kind: 'drop', keyHash });
+      }
     },
     retire() {
+      retired = true;
+      unsubscribe();
       entries.clear();
       live.delete(entries);
     },

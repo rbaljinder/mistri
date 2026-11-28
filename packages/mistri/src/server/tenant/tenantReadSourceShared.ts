@@ -433,3 +433,77 @@ export async function readBatch<T>(
   await operations.finish();
   return result;
 }
+
+/** Internal realm-aware fencing hooks for PostgreSQL read sources (platform, support, public, and fenced advisory batches). */
+export interface TenantRealmFencing {
+  togetherPlatform<T>(evidence: PlatformMembershipEvidence, work: () => Promise<T>): Promise<T>;
+  togetherFencedPlatform<T>(
+    evidence: PlatformMembershipEvidence,
+    work: () => Promise<T>,
+    options?: { readonly lastWave?: boolean },
+  ): Promise<{ value: T; fenced: boolean }>;
+  togetherFencedSupport<T>(
+    evidence: SupportMembershipEvidence,
+    work: () => Promise<T>,
+    options?: { readonly lastWave?: boolean },
+  ): Promise<{ value: T; fenced: boolean }>;
+  togetherFencedPublic<T>(
+    evidence: TenantPublicEvidence,
+    work: () => Promise<T>,
+    options?: { readonly lastWave?: boolean },
+  ): Promise<{ value: T; fenced: boolean }>;
+  withReadsFenced<T>(
+    evidence: TenantMembershipEvidence,
+    rows: RowScope,
+    work: (reads: ScopedReads) => T | Promise<T>,
+    options?: { readonly lastWave?: boolean },
+  ): Promise<{ value: T; fenced: boolean }>;
+  withPlatformReadsFenced<T>(
+    evidence: PlatformMembershipEvidence,
+    rows: RowScope,
+    work: (reads: ScopedReads) => T | Promise<T>,
+    options?: { readonly lastWave?: boolean },
+  ): Promise<{ value: T; fenced: boolean }>;
+  readDiscoveryWithMarks?(
+    lookup: TenantMembershipListLookup,
+    platform: PlatformMembershipLookup | undefined,
+    marks: TenantMarksLookup,
+  ): Promise<{
+    readonly memberships: readonly TenantMembershipRecord[];
+    readonly platform?: PlatformMembershipRecord | null;
+    readonly marks?: TenantMarks;
+  }>;
+  lastWave(): void;
+}
+const realmFencings = new WeakMap<TenantReadSource, TenantRealmFencing>();
+export const registerTenantRealmFencing = (source: TenantReadSource, fencing: TenantRealmFencing): void => {
+  realmFencings.set(source, fencing);
+};
+export const tenantRealmFencingOf = (source: TenantReadSource): TenantRealmFencing | undefined => realmFencings.get(source);
+
+const NO_PROFILE: Readonly<Record<string, TenantValue>> = Object.freeze({});
+/** The tenant's shared profile columns (`auth.tenancy.shared`) for one request, read before its row scope is asked for:
+ * nothing is read where the App shares none, nor in the platform realm, where no one tenant is meant. A failed read
+ * fails the request; a row scope never guesses a value. */
+export function readSharedProfile(
+  source: Pick<TenantReadSource, 'readTenantProfile'>,
+  app: { readonly auth?: { readonly tenancy?: { readonly shared?: readonly string[] } } },
+  tenantId: string,
+): Promise<Readonly<Record<string, TenantValue>>> {
+  const columns = app.auth?.tenancy?.shared;
+  return columns?.length && tenantId !== PLATFORM_TENANT_ID ? source.readTenantProfile({ tenantId, columns }) : Promise.resolve(NO_PROFILE);
+}
+
+export type PostgresReadFence =
+  | { readonly kind: 'tenant'; readonly evidence: TenantMembershipEvidence }
+  | { readonly kind: 'platform'; readonly evidence: PlatformMembershipEvidence }
+  | { readonly kind: 'support'; readonly evidence: SupportMembershipEvidence }
+  | { readonly kind: 'public'; readonly evidence: TenantPublicEvidence };
+
+export interface PostgresStoreLedger {
+  has(store: string): boolean;
+  keep(store: string): void;
+  forget(): void;
+}
+
+export type PostgresLead = string | ((stores: PostgresStoreLedger | undefined) => readonly string[] | undefined);

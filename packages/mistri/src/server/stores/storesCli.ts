@@ -868,7 +868,9 @@ export async function provisionSignInStore(loaded: LoadedApp, write: (line: stri
   try {
     if ((await signInStorePresent(loaded)) !== false) return EXIT.ok;
     const { migratePostgresAuthStore } = await import('../../adapters/auth/postgresAuthStore.js');
-    await migratePostgresAuthStore((await postgresSignInStore(loaded))!);
+    const providers = loaded.app.auth?.providers ?? [];
+    const federation = providers.some((provider) => provider.startsWith('oidc:') || provider.startsWith('saml:'));
+    await migratePostgresAuthStore((await postgresSignInStore(loaded))!, federation ? { federation: true } : undefined);
     write('  auth.store: sign-in store provisioned');
     return EXIT.ok;
   } catch (error) {

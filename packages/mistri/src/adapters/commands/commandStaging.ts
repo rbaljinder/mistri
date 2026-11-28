@@ -19,16 +19,25 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { APP_BLOB_TABLE, ensureSqliteAppBlobTable, sqliteAppBlobTableReady } from '@mistriwork/engine/adapters/appBlob.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaReady, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { registerPrune } from '../retention/pruner.js';
 
-export const COMMAND_STAGED_TABLE = '__mistri_staged_file';
-/** The store's version row. */
-export const COMMAND_STAGED_META_TABLE = '__mistri_staged_meta';
-export const COMMAND_STAGED_VERSION = 2;
+export const COMMAND_STAGED_STORE_ID = 'command-staging';
+export const COMMAND_STAGED_KIND = 'command_staged';
+export const COMMAND_STAGED_TABLE = APP_BLOB_TABLE;
+export const COMMAND_STAGED_VERSION = 1;
 
 /* Rows past their time, every day, whatever the App keeps of anything else: a held file is never history. */
-registerPrune({ id: 'staged-files', window: 'expired', table: COMMAND_STAGED_TABLE, time: 'expires_at', clock: 'epoch-ms' });
+registerPrune({
+  id: 'staged-files',
+  window: 'expired',
+  table: APP_BLOB_TABLE,
+  time: 'expires_at',
+  clock: 'iso-text',
+  where: () => `kind = '${COMMAND_STAGED_KIND}' AND expires_at IS NOT NULL`,
+});
 
 export class CommandStagingUnavailable extends Refusal {
   constructor(
@@ -143,96 +152,45 @@ export function checkStagedTake(take: StagedTake): void {
     throw new StagedFileRefused(typeof take.field === 'string' ? take.field : '');
 }
 
+/** JSON metadata stored in `app_blob.meta_json` for a staged command file. */
+export function stagedMetaJson(namespace: StagedNamespace, row: StagedFileRow): string {
+  return JSON.stringify({
+    store_id: namespace[0],
+    source_id: namespace[1],
+    realm: namespace[2],
+    owner: row.owner,
+    command_id: row.command,
+    field: row.field,
+    name: row.name,
+    size: row.size,
+  });
+}
+
 /* ---------- SQLite ---------- */
 
-const SQLITE_STAGED_DDL = `CREATE TABLE "${COMMAND_STAGED_TABLE}" (
-  id_hash TEXT COLLATE BINARY PRIMARY KEY CHECK (length(id_hash) = 64),
-  app_id TEXT COLLATE BINARY NOT NULL,
-  store_id TEXT COLLATE BINARY NOT NULL,
-  source_id TEXT COLLATE BINARY NOT NULL,
-  realm TEXT COLLATE BINARY NOT NULL CHECK (realm IN ('tenant', 'platform')),
-  tenant_id TEXT COLLATE BINARY NOT NULL,
-  owner TEXT COLLATE BINARY NOT NULL,
-  command_id TEXT COLLATE BINARY NOT NULL,
-  field TEXT COLLATE BINARY NOT NULL,
-  name TEXT NOT NULL,
-  type TEXT NOT NULL,
-  size INTEGER NOT NULL CHECK (size >= 0),
-  data BLOB NOT NULL,
-  expires_at INTEGER NOT NULL
-)`;
-
-const SQLITE_STAGED_INDEX_DDL = `CREATE INDEX "${COMMAND_STAGED_TABLE}_owner" ON "${COMMAND_STAGED_TABLE}" (app_id, owner, expires_at)`;
-const SQLITE_STAGED_EXPIRES_INDEX_DDL = `CREATE INDEX "${COMMAND_STAGED_TABLE}_expires" ON "${COMMAND_STAGED_TABLE}" (expires_at)`;
-
-const SQLITE_STAGED_META_DDL = `CREATE TABLE "${COMMAND_STAGED_META_TABLE}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${COMMAND_STAGED_VERSION})
-)`;
-
-/** What the upgrade from version 1 runs: adds the retention expiry index and bumps version to 2. */
-export const sqliteCommandStagingUpgradeFrom1 = (): readonly string[] => [
-  SQLITE_STAGED_EXPIRES_INDEX_DDL,
-  `DROP TABLE "${COMMAND_STAGED_META_TABLE}"`,
-  SQLITE_STAGED_META_DDL,
-  `INSERT INTO "${COMMAND_STAGED_META_TABLE}" (singleton, version) VALUES (1, ${COMMAND_STAGED_VERSION})`,
-];
-
-/** Exactly the two tables and two indexes this version creates, no trigger, and the one version row. */
+/** Shared `store_meta` and `app_blob` tables, and the staging store's version row. */
 function assertSqliteCommandStaging(db: DatabaseSync): void {
-  const names = [COMMAND_STAGED_TABLE, COMMAND_STAGED_META_TABLE];
-  const entries = db
-    .prepare(
-      `SELECT type, name, sql FROM main.sqlite_schema
-      WHERE name COLLATE NOCASE IN (?, ?) OR tbl_name COLLATE NOCASE IN (?, ?)`,
-    )
-    .all(...names, ...names) as Array<{ type: string; name: string; sql: string | null }>;
-  const ddl = new Map([
-    [COMMAND_STAGED_TABLE, SQLITE_STAGED_DDL],
-    [COMMAND_STAGED_META_TABLE, SQLITE_STAGED_META_DDL],
-    [`${COMMAND_STAGED_TABLE}_owner`, SQLITE_STAGED_INDEX_DDL],
-    [`${COMMAND_STAGED_TABLE}_expires`, SQLITE_STAGED_EXPIRES_INDEX_DDL],
-  ]);
-  const made = entries.filter((entry) => entry.sql !== null);
-  const rows = made.some((entry) => entry.name === COMMAND_STAGED_META_TABLE)
-    ? (() => {
-        try {
-          return db.prepare(`SELECT singleton, version FROM main."${COMMAND_STAGED_META_TABLE}"`).all();
-        } catch {
-          return [];
-        }
-      })()
-    : [];
-  if (
-    made.length !== ddl.size ||
-    made.some((entry) => ddl.get(entry.name) !== entry.sql) ||
-    entries.some((entry) => entry.sql === null && entry.type !== 'index') ||
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== COMMAND_STAGED_VERSION ||
-    db.prepare(`SELECT 1 FROM temp.sqlite_schema WHERE tbl_name COLLATE NOCASE IN (?, ?) LIMIT 1`).get(...names)
-  ) {
+  const meta = sqliteStoreMetaReady(db, COMMAND_STAGED_STORE_ID, COMMAND_STAGED_VERSION);
+  if (!meta || meta.bindingJson !== null || meta.immutable || !sqliteAppBlobTableReady(db)) {
     throw new CommandStagingUnavailable(
-      layoutRefusal('The store of files held for commands', sqliteLayoutVersion(db, COMMAND_STAGED_META_TABLE), COMMAND_STAGED_VERSION),
+      layoutRefusal('The store of files held for commands', sqliteStoreMetaVersion(db, COMMAND_STAGED_STORE_ID), COMMAND_STAGED_VERSION),
     );
   }
 }
 
 /** Inside the journal migration's transaction: create the store where it is missing, then attest it. */
 export function provisionSqliteCommandStaging(db: DatabaseSync): boolean {
-  const names = [COMMAND_STAGED_TABLE, COMMAND_STAGED_META_TABLE];
-  const present = db
-    .prepare(`SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?, ?) OR tbl_name COLLATE NOCASE IN (?, ?) LIMIT 1`)
-    .get(...names, ...names);
-  if (!present) {
-    db.exec(SQLITE_STAGED_DDL.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-    db.exec(SQLITE_STAGED_INDEX_DDL.replace('CREATE INDEX ', 'CREATE INDEX main.'));
-    db.exec(SQLITE_STAGED_EXPIRES_INDEX_DDL.replace('CREATE INDEX ', 'CREATE INDEX main.'));
-    db.exec(SQLITE_STAGED_META_DDL.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-    db.prepare(`INSERT INTO main."${COMMAND_STAGED_META_TABLE}" (singleton, version) VALUES (1, ?)`).run(COMMAND_STAGED_VERSION);
+  let created = false;
+  try {
+    created = ensureSqliteStoreMeta(db, COMMAND_STAGED_STORE_ID, COMMAND_STAGED_VERSION).created;
+    ensureSqliteAppBlobTable(db);
+  } catch {
+    throw new CommandStagingUnavailable(
+      layoutRefusal('The store of files held for commands', sqliteStoreMetaVersion(db, COMMAND_STAGED_STORE_ID), COMMAND_STAGED_VERSION),
+    );
   }
   assertSqliteCommandStaging(db);
-  return !present;
+  return created;
 }
 
 /**
@@ -244,7 +202,7 @@ export const STAGED_SWEEP = 32;
 
 /* Whose count it is: the place's own store (an App's, or a tenant's, or the platform's), so one tenant's visitors never
    spend another's share, and a flood of files into one place leaves the others' room alone. */
-const PLACE = 'store_id = ? AND source_id = ? AND realm = ? AND tenant_id = ?';
+const PLACE = `tenant = ? AND json_extract(meta_json, '$.store_id') = ? AND json_extract(meta_json, '$.source_id') = ? AND json_extract(meta_json, '$.realm') = ?`;
 
 /** Holds one file, in the caller's open transaction, unless its sender (or, on a public form, every visitor) holds enough already. */
 export function stageSqliteFile(
@@ -258,40 +216,40 @@ export function stageSqliteFile(
   if (!db.isTransaction) throw new CommandStagingUnavailable();
   assertSqliteCommandStaging(db);
   checkStagedRow(row);
-  const table = `main."${COMMAND_STAGED_TABLE}"`;
+  const table = `main."${APP_BLOB_TABLE}"`;
+  const [storeId, sourceId, realm, tenantId] = namespace;
+  const nowIso = new Date(now).toISOString();
+  const expiresIso = new Date(row.expiresAt).toISOString();
   // What this sender let lapse goes first, so it never counts against them; and a few of anyone's (sweepStaged).
-  db.prepare(`DELETE FROM ${table} WHERE app_id = ? AND owner = ? AND expires_at <= ?`).run(appId, row.owner, now);
+  db.prepare(`DELETE FROM ${table} WHERE kind = ? AND app = ? AND json_extract(meta_json, '$.owner') = ? AND expires_at <= ?`).run(
+    COMMAND_STAGED_KIND,
+    appId,
+    row.owner,
+    nowIso,
+  );
   db.prepare(
-    `DELETE FROM ${table} WHERE id_hash IN (SELECT id_hash FROM ${table} WHERE app_id = ? AND expires_at <= ? LIMIT ${STAGED_SWEEP})`,
-  ).run(appId, now);
+    `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE kind = ? AND app = ? AND expires_at <= ? LIMIT ${STAGED_SWEEP})`,
+  ).run(COMMAND_STAGED_KIND, appId, nowIso);
   const held = db
     .prepare(
-      `SELECT count(*) AS files, coalesce(sum(size), 0) AS bytes FROM ${table} WHERE app_id = ? AND ${PLACE} AND owner = ? AND expires_at > ?`,
+      `SELECT count(*) AS files, coalesce(sum(length(bytes)), 0) AS bytes FROM ${table} WHERE kind = ? AND app = ? AND ${PLACE} AND json_extract(meta_json, '$.owner') = ? AND expires_at > ?`,
     )
-    .get(appId, ...namespace, row.owner, now) as { files: number; bytes: number };
+    .get(COMMAND_STAGED_KIND, appId, tenantId, storeId, sourceId, realm, row.owner, nowIso) as { files: number; bytes: number };
   if (Number(held.files) + 1 > most.files || Number(held.bytes) + row.size > most.bytes) throw new StagedFilesFull();
   if (most.shared) {
     const all = db
       .prepare(
-        `SELECT coalesce(sum(size), 0) AS bytes FROM ${table} WHERE app_id = ? AND ${PLACE} AND substr(owner, 1, ?) = ? AND expires_at > ?`,
+        `SELECT coalesce(sum(length(bytes)), 0) AS bytes FROM ${table} WHERE kind = ? AND app = ? AND ${PLACE} AND substr(json_extract(meta_json, '$.owner'), 1, ?) = ? AND expires_at > ?`,
       )
-      .get(appId, ...namespace, most.shared.prefix.length, most.shared.prefix, now) as { bytes: number };
+      .get(COMMAND_STAGED_KIND, appId, tenantId, storeId, sourceId, realm, most.shared.prefix.length, most.shared.prefix, nowIso) as {
+      bytes: number;
+    };
     if (Number(all.bytes) + row.size > most.shared.bytes) throw new StagedFilesFull(true);
   }
-  db.prepare(`INSERT INTO ${table} (id_hash, app_id, store_id, source_id, realm, tenant_id, owner, command_id, field, name, type, size, data, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    row.idHash,
-    appId,
-    ...namespace,
-    row.owner,
-    row.command,
-    row.field,
-    row.name,
-    row.type,
-    row.size,
-    row.data,
-    row.expiresAt,
-  );
+  db.prepare(
+    `INSERT INTO ${table} (kind, app, tenant, id, content_type, bytes, meta_json, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(COMMAND_STAGED_KIND, appId, tenantId, row.idHash, row.type, row.data, stagedMetaJson(namespace, row), nowIso, expiresIso);
 }
 
 /** Takes the files, in the caller's open transaction: every one, deleted as it is read, or none and refused. */
@@ -299,16 +257,31 @@ export function takeSqliteStaged(db: DatabaseSync, appId: string, namespace: Sta
   if (!db.isTransaction) throw new CommandStagingUnavailable();
   assertSqliteCommandStaging(db);
   checkStagedTake(take);
-  const statement = db.prepare(`DELETE FROM main."${COMMAND_STAGED_TABLE}"
-    WHERE id_hash = ? AND app_id = ? AND store_id = ? AND source_id = ? AND realm = ? AND tenant_id = ?
-      AND owner = ? AND command_id = ? AND field = ? AND expires_at > ?
-    RETURNING name, type, size, data`);
+  const [storeId, sourceId, realm, tenantId] = namespace;
+  const nowIso = new Date(take.now).toISOString();
+  const statement = db.prepare(`DELETE FROM main."${APP_BLOB_TABLE}"
+    WHERE kind = ? AND app = ? AND tenant = ? AND id = ?
+      AND json_extract(meta_json, '$.store_id') = ? AND json_extract(meta_json, '$.source_id') = ? AND json_extract(meta_json, '$.realm') = ?
+      AND json_extract(meta_json, '$.owner') = ? AND json_extract(meta_json, '$.command_id') = ? AND json_extract(meta_json, '$.field') = ?
+      AND expires_at > ?
+    RETURNING content_type, bytes, meta_json`);
   return take.hashes.map((hash) => {
-    const row = statement.get(hash, appId, ...namespace, take.owner, take.command, take.field, take.now) as
-      | { name: string; type: string; size: number | bigint; data: Uint8Array }
-      | undefined;
+    const row = statement.get(
+      COMMAND_STAGED_KIND,
+      appId,
+      tenantId,
+      hash,
+      storeId,
+      sourceId,
+      realm,
+      take.owner,
+      take.command,
+      take.field,
+      nowIso,
+    ) as { content_type: string; bytes: Uint8Array; meta_json: string } | undefined;
     // The transaction rolls back with the refusal, so a file taken before this one is held again.
     if (!row) throw new StagedFileRefused(take.field);
-    return { name: row.name, type: row.type, size: Number(row.size), data: new Uint8Array(row.data) };
+    const meta = JSON.parse(row.meta_json) as { name: string; size: number };
+    return { name: meta.name, type: row.content_type, size: Number(meta.size), data: new Uint8Array(row.bytes) };
   });
 }

@@ -201,7 +201,7 @@ async function evidence(control: Control) {
         `SELECT *, to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_iso FROM ${runtimeTable('postgres', journal.receipt)} ORDER BY id`,
       ),
       audits: await read(`SELECT * FROM ${postgresAuditRows} a ORDER BY receipt_id, ordinal`),
-      meta: await read(`SELECT * FROM ${runtimeTable('postgres', eventTables.meta)}`),
+      meta: await read(`SELECT * FROM mistri.store_meta WHERE store_id LIKE 'command-events:%' ORDER BY store_id`),
       batches: await read(
         `SELECT id AS receipt_id, manifest_json, event_count, digest FROM ${runtimeTable('postgres', journal.receipt)} WHERE manifest_json IS NOT NULL ORDER BY id`,
       ),
@@ -400,7 +400,14 @@ describe('tenant command events on PostgreSQL, against a real server', { skip: l
       assert.ok(batch);
       const event = after.events.find((row) => row.receipt_id === receipt.id);
       assert.ok(event);
-      assert.deepEqual(after.meta, [{ version: 2, app_id: appId, store_id: binding.storeId, source_id: binding.source.id }]);
+      assert.deepEqual(after.meta, [
+        {
+          store_id: `command-events:${appId}`,
+          version: 1,
+          binding_json: JSON.stringify({ appId, sourceId: binding.source.id, storeId: binding.storeId }),
+          immutable: false,
+        },
+      ]);
       assert.deepEqual(JSON.parse(String(batch.manifest_json)), manifest);
       assert.equal(batch.event_count, 1);
       assert.equal(event.ordinal, 0);
@@ -465,15 +472,18 @@ describe('tenant command events on PostgreSQL, against a real server', { skip: l
         WHERE n.nspname = 'mistri' AND c.relname LIKE 'event\\_%' AND c.relkind = 'r' ORDER BY c.relname`)
       ).rows;
       assert.deepEqual(after, before);
-      assert.equal(after.length, store === 'missing' ? 0 : 2);
+      assert.equal(after.length, store === 'missing' ? 0 : 1);
       assert.equal(
         Number((await f.control.query(`SELECT count(*)::int AS n FROM ${runtimeTable('postgres', journal.receipt)}`)).rows[0].n),
         0,
       );
       if (store === 'foreign') {
-        assert.deepEqual((await f.control.query(`SELECT store_id FROM ${runtimeTable('postgres', eventTables.meta)}`)).rows, [
-          { store_id: 'another-tenant-store' },
-        ]);
+        assert.deepEqual(
+          (await f.control.query(`SELECT binding_json FROM mistri.store_meta WHERE store_id LIKE 'command-events:%'`)).rows.map((row) => ({
+            store_id: (JSON.parse(String(row.binding_json)) as { storeId: string }).storeId,
+          })),
+          [{ store_id: 'another-tenant-store' }],
+        );
       }
     });
   }

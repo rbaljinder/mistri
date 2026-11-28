@@ -40,22 +40,39 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describePostgresRelations } from '../commands/postgresRelations.js';
 import { withPostgresMaintenanceTransaction } from '../commands/postgresCommandJournalSchema.js';
-import { layoutRefusal, postgresLayoutVersion, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  APP_SETTING_TABLE,
+  ensurePostgresAppSettingTable,
+  ensureSqliteAppSettingTable,
+  postgresAppSettingTableReady,
+  sqliteAppSettingTableReady,
+} from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { RUNTIME_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { beforeCommit } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
+import {
+  ensurePostgresStoreMeta,
+  ensureSqliteStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
+const INTEGRATION_STORE_ID = 'integrations';
 const INTEGRATION_PREFIX = '__mistri_integration_';
-const INTEGRATION_VERSION = 3;
+const INTEGRATION_VERSION = 1;
+const SECRET_NS = 'integration_secret';
+const CONSENT_NS = 'integration_consent';
 const t = Object.freeze({
-  meta: `${INTEGRATION_PREFIX}meta`,
-  secret: `${INTEGRATION_PREFIX}secret`,
-  call: `${INTEGRATION_PREFIX}call`,
-  seen: `${INTEGRATION_PREFIX}seen`,
-  consent: `${INTEGRATION_PREFIX}consent`,
+  log: `${INTEGRATION_PREFIX}log`,
   message: `${INTEGRATION_PREFIX}message`,
 });
+const LOG_KINDS = ['call', 'seen'] as const;
 const CALL_STATES = ['done', 'refused'] as const;
 const CONSENT_STATES = ['out', 'in'] as const;
 const MESSAGE_STATES = ['sent', 'held', 'suppressed', 'failed'] as const;
@@ -78,61 +95,24 @@ const POSTGRES_RECIPIENT_INDEX = `CREATE INDEX "${t.message}_recipient" ON ${run
 /* The messages whose settle the App has not been told yet, found without reading the rest. */
 const SQLITE_SETTLE_INDEX = `CREATE INDEX "${t.message}_settle" ON "${t.message}" (app, settle, at)`;
 const POSTGRES_SETTLE_INDEX = `CREATE INDEX "${t.message}_settle" ON ${runtimeTable('postgres', t.message)} (app, settle, at)`;
-/* The version row's table as a version lays it out: an upgrade step writes its own, so steps run one after another. */
-const sqliteMeta = (version: number) => `CREATE TABLE "${t.meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${version})
-)`;
-const SQLITE_META = sqliteMeta(INTEGRATION_VERSION);
-const POSTGRES_META = `CREATE TABLE ${runtimeTable('postgres', t.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${INTEGRATION_VERSION})
-)`;
 
 const SQLITE = [
-  SQLITE_META,
-  `CREATE TABLE "${t.secret}" (
-  app TEXT NOT NULL,
-  tenant TEXT NOT NULL,
-  integration TEXT NOT NULL,
-  name TEXT NOT NULL,
-  sealed TEXT NOT NULL,
-  saved_by TEXT NOT NULL,
-  saved_at INTEGER NOT NULL,
-  PRIMARY KEY (app, tenant, integration, name)
-)`,
-  `CREATE TABLE "${t.call}" (
+  `CREATE TABLE "${t.log}" (
+  kind TEXT NOT NULL CHECK (kind IN (${list(LOG_KINDS)})),
   app TEXT NOT NULL,
   key TEXT NOT NULL,
-  tenant TEXT NOT NULL,
-  integration TEXT NOT NULL,
-  action TEXT NOT NULL,
-  command TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN (${list(CALL_STATES)})),
+  at INTEGER NOT NULL,
+  tenant TEXT,
+  integration TEXT,
+  action TEXT,
+  command TEXT,
+  state TEXT CHECK (state IS NULL OR state IN (${list(CALL_STATES)})),
   result_json TEXT,
   reason TEXT,
-  attempts INTEGER NOT NULL,
-  at INTEGER NOT NULL,
-  PRIMARY KEY (app, key)
+  attempts INTEGER,
+  PRIMARY KEY (kind, app, key)
 )`,
-  `CREATE INDEX "${t.call}_at" ON "${t.call}" (at)`,
-  `CREATE TABLE "${t.seen}" (
-  app TEXT NOT NULL,
-  key TEXT NOT NULL,
-  expires_at INTEGER NOT NULL,
-  PRIMARY KEY (app, key)
-)`,
-  `CREATE INDEX "${t.seen}_expires" ON "${t.seen}" (expires_at)`,
-  `CREATE TABLE "${t.consent}" (
-  app TEXT NOT NULL,
-  tenant TEXT NOT NULL,
-  channel TEXT NOT NULL,
-  holder TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN (${list(CONSENT_STATES)})),
-  source TEXT NOT NULL,
-  at INTEGER NOT NULL,
-  PRIMARY KEY (app, tenant, channel, holder)
-)`,
+  `CREATE INDEX "${t.log}_at" ON "${t.log}" (kind, at)`,
   `CREATE TABLE "${t.message}" (
   app TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -156,49 +136,22 @@ const SQLITE = [
   SQLITE_SETTLE_INDEX,
 ];
 const POSTGRES = [
-  POSTGRES_META,
-  `CREATE TABLE ${runtimeTable('postgres', t.secret)} (
-  app text NOT NULL,
-  tenant text NOT NULL,
-  integration text NOT NULL,
-  name text NOT NULL,
-  sealed text NOT NULL,
-  saved_by text NOT NULL,
-  saved_at bigint NOT NULL,
-  PRIMARY KEY (app, tenant, integration, name)
-)`,
-  `CREATE TABLE ${runtimeTable('postgres', t.call)} (
+  `CREATE TABLE ${runtimeTable('postgres', t.log)} (
+  kind text NOT NULL CHECK (kind IN (${list(LOG_KINDS)})),
   app text NOT NULL,
   key text NOT NULL,
-  tenant text NOT NULL,
-  integration text NOT NULL,
-  action text NOT NULL,
-  command text NOT NULL,
-  state text NOT NULL CHECK (state IN (${list(CALL_STATES)})),
+  at bigint NOT NULL,
+  tenant text,
+  integration text,
+  action text,
+  command text,
+  state text CHECK (state IS NULL OR state IN (${list(CALL_STATES)})),
   result_json text,
   reason text,
-  attempts integer NOT NULL,
-  at bigint NOT NULL,
-  PRIMARY KEY (app, key)
+  attempts integer,
+  PRIMARY KEY (kind, app, key)
 )`,
-  `CREATE INDEX "${t.call}_at" ON ${runtimeTable('postgres', t.call)} (at)`,
-  `CREATE TABLE ${runtimeTable('postgres', t.seen)} (
-  app text NOT NULL,
-  key text NOT NULL,
-  expires_at bigint NOT NULL,
-  PRIMARY KEY (app, key)
-)`,
-  `CREATE INDEX "${t.seen}_expires" ON ${runtimeTable('postgres', t.seen)} (expires_at)`,
-  `CREATE TABLE ${runtimeTable('postgres', t.consent)} (
-  app text NOT NULL,
-  tenant text NOT NULL,
-  channel text NOT NULL,
-  holder text NOT NULL,
-  state text NOT NULL CHECK (state IN (${list(CONSENT_STATES)})),
-  source text NOT NULL,
-  at bigint NOT NULL,
-  PRIMARY KEY (app, tenant, channel, holder)
-)`,
+  `CREATE INDEX "${t.log}_at" ON ${runtimeTable('postgres', t.log)} (kind, at)`,
   `CREATE TABLE ${runtimeTable('postgres', t.message)} (
   app text NOT NULL,
   key text NOT NULL,
@@ -354,13 +307,17 @@ export interface IntegrationStore {
 
 const num = (value: unknown) => Number(value);
 const nullable = (value: unknown) => (value === null || value === undefined ? null : String(value));
-const secretOf = (row: Record<string, unknown>): StoredSecret => ({
-  integration: String(row.integration),
-  name: String(row.name),
-  sealed: String(row.sealed),
-  savedBy: String(row.saved_by),
-  savedAt: num(row.saved_at),
-});
+const stamp = (at: number) => String(Math.max(0, Math.trunc(at))).padStart(16, '0');
+const secretOf = (row: Record<string, unknown>): StoredSecret => {
+  const payload = JSON.parse(String(row.value_json)) as { sealed: string; saved_by: string; saved_at: number };
+  return {
+    integration: String(row.owner),
+    name: String(row.key),
+    sealed: String(payload.sealed),
+    savedBy: String(payload.saved_by),
+    savedAt: num(payload.saved_at),
+  };
+};
 const callOf = (row: Record<string, unknown>): CallRow => ({
   app: String(row.app),
   key: String(row.key),
@@ -374,15 +331,18 @@ const callOf = (row: Record<string, unknown>): CallRow => ({
   attempts: num(row.attempts),
   at: num(row.at),
 });
-const consentOf = (row: Record<string, unknown>): ConsentRow => ({
-  app: String(row.app),
-  tenant: String(row.tenant),
-  channel: String(row.channel),
-  holder: String(row.holder),
-  state: String(row.state) as ConsentRow['state'],
-  source: String(row.source),
-  at: num(row.at),
-});
+const consentOf = (row: Record<string, unknown>): ConsentRow => {
+  const payload = JSON.parse(String(row.value_json)) as { state: ConsentRow['state']; source: string; at: number };
+  return {
+    app: String(row.app),
+    tenant: String(row.tenant),
+    channel: String(row.owner),
+    holder: String(row.key),
+    state: payload.state,
+    source: String(payload.source),
+    at: num(payload.at),
+  };
+};
 const messageOf = (row: Record<string, unknown>): MessageRow => ({
   app: String(row.app),
   key: String(row.key),
@@ -421,7 +381,7 @@ function sqliteCatalog(db: DatabaseSync): Array<{ type: string; name: string; sq
   }>;
 }
 
-/** Exactly this version's tables and indexes, as written (SQLite keeps each statement's text), and its version row. */
+/** Exactly this version's tables and indexes, as written (SQLite keeps each statement's text), plus store_meta and app_setting. */
 function sqliteIntegrationsReady(db: DatabaseSync): boolean {
   const written = new Set(SQLITE);
   const entries = sqliteCatalog(db);
@@ -429,8 +389,7 @@ function sqliteIntegrationsReady(db: DatabaseSync): boolean {
   if (own.length !== written.size || own.some((entry) => !written.has(entry.sql!.replace(/^CREATE (TABLE|INDEX) main\./, 'CREATE $1 '))))
     return false;
   if (entries.some((entry) => entry.sql === null && entry.type !== 'index')) return false;
-  const rows = db.prepare(`SELECT singleton, version FROM main."${t.meta}"`).all();
-  return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === INTEGRATION_VERSION;
+  return sqliteStoreMetaReady(db, INTEGRATION_STORE_ID, INTEGRATION_VERSION) !== null && sqliteAppSettingTableReady(db);
 }
 
 /** The same, refused as the store being unavailable: what enrollment attests. */
@@ -443,7 +402,7 @@ export function assertSqliteIntegrations(db: DatabaseSync): void {
   }
   if (!ready)
     unavailable(
-      layoutRefusal('The integrations store', sqliteLayoutVersion(db, t.meta), INTEGRATION_VERSION) ??
+      layoutRefusal('The integrations store', sqliteStoreMetaVersion(db, INTEGRATION_STORE_ID), INTEGRATION_VERSION) ??
         "The integrations store is not provisioned on this source. Run provisionStores({ sqlite: path }, { only: ['integrations'] }) from @mistriwork/mistri/maintenance with the server stopped.",
     );
 }
@@ -467,10 +426,11 @@ export function provisionSqliteIntegrations(existingPath: string): {
   const db = openFile(existingPath);
   try {
     db.exec('BEGIN IMMEDIATE');
-    const provisioned = !sqliteCatalog(db).length;
+    const provisioned = !sqliteCatalog(db).length && sqliteStoreMetaRow(db, INTEGRATION_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of SQLITE) db.exec(ddl);
-      db.prepare(`INSERT INTO "${t.meta}" (singleton, version) VALUES (1, ?)`).run(INTEGRATION_VERSION);
+      ensureSqliteAppSettingTable(db);
+      ensureSqliteStoreMeta(db, INTEGRATION_STORE_ID, INTEGRATION_VERSION);
     }
     assertSqliteIntegrations(db);
     db.exec('COMMIT');
@@ -509,17 +469,24 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
     async secrets(app, tenant, integration) {
       return read(() =>
         (integration === undefined
-          ? db.prepare(`SELECT * FROM "${t.secret}" WHERE app = ? AND tenant = ? ORDER BY integration, name`).all(app, tenant)
+          ? db
+              .prepare(
+                `SELECT owner, key, value_json FROM "${APP_SETTING_TABLE}" WHERE namespace = ? AND app = ? AND tenant = ? ORDER BY owner, key`,
+              )
+              .all(SECRET_NS, app, tenant)
           : db
-              .prepare(`SELECT * FROM "${t.secret}" WHERE app = ? AND tenant = ? AND integration = ? ORDER BY name`)
-              .all(app, tenant, integration)
+              .prepare(
+                `SELECT owner, key, value_json FROM "${APP_SETTING_TABLE}" WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? ORDER BY key`,
+              )
+              .all(SECRET_NS, app, tenant, integration)
         ).map((row) => secretOf(row as Record<string, unknown>)),
       );
     },
     async saveSecret(row) {
       write(() => {
         if (row.sealed === null)
-          db.prepare(`DELETE FROM "${t.secret}" WHERE app = ? AND tenant = ? AND integration = ? AND name = ?`).run(
+          db.prepare(`DELETE FROM "${APP_SETTING_TABLE}" WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`).run(
+            SECRET_NS,
             row.app,
             row.tenant,
             row.integration,
@@ -527,23 +494,31 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
           );
         else
           db.prepare(
-            `INSERT INTO "${t.secret}" (app, tenant, integration, name, sealed, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (app, tenant, integration, name) DO UPDATE SET sealed = excluded.sealed, saved_by = excluded.saved_by, saved_at = excluded.saved_at`,
-          ).run(row.app, row.tenant, row.integration, row.name, row.sealed, row.savedBy.slice(0, 200), row.at);
+            `INSERT INTO "${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+             ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+          ).run(
+            SECRET_NS,
+            row.app,
+            row.tenant,
+            row.integration,
+            row.name,
+            JSON.stringify({ sealed: row.sealed, saved_by: row.savedBy.slice(0, 200), saved_at: row.at }),
+            stamp(row.at),
+          );
       });
     },
     async call(app, key) {
       return read(() => {
-        const row = db.prepare(`SELECT * FROM "${t.call}" WHERE app = ? AND key = ?`).get(app, key);
+        const row = db.prepare(`SELECT * FROM "${t.log}" WHERE kind = 'call' AND app = ? AND key = ?`).get(app, key);
         return row ? callOf(row as Record<string, unknown>) : undefined;
       });
     },
     async recordCall(row) {
       write(() => {
         db.prepare(
-          `INSERT INTO "${t.call}" (app, key, tenant, integration, action, command, state, result_json, reason, attempts, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (app, key) DO UPDATE SET state = excluded.state, result_json = excluded.result_json, reason = excluded.reason,
+          `INSERT INTO "${t.log}" (kind, app, key, tenant, integration, action, command, state, result_json, reason, attempts, at)
+           VALUES ('call', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (kind, app, key) DO UPDATE SET state = excluded.state, result_json = excluded.result_json, reason = excluded.reason,
              attempts = excluded.attempts, at = excluded.at`,
         ).run(
           row.app,
@@ -558,38 +533,50 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
           row.attempts,
           row.at,
         );
-        db.prepare(`DELETE FROM "${t.call}" WHERE rowid IN (SELECT rowid FROM "${t.call}" WHERE at < ? LIMIT 100)`).run(row.at - KEEP_MS);
+        db.prepare(`DELETE FROM "${t.log}" WHERE rowid IN (SELECT rowid FROM "${t.log}" WHERE kind = 'call' AND at < ? LIMIT 100)`).run(
+          row.at - KEEP_MS,
+        );
       });
     },
     async firstSeen(app, key, at, expiresAt) {
       return write(() => {
-        db.prepare(`DELETE FROM "${t.seen}" WHERE rowid IN (SELECT rowid FROM "${t.seen}" WHERE expires_at < ? LIMIT 100)`).run(at);
+        db.prepare(`DELETE FROM "${t.log}" WHERE rowid IN (SELECT rowid FROM "${t.log}" WHERE kind = 'seen' AND at < ? LIMIT 100)`).run(at);
         return (
-          db.prepare(`INSERT INTO "${t.seen}" (app, key, expires_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(app, key, expiresAt)
+          db.prepare(`INSERT INTO "${t.log}" (kind, app, key, at) VALUES ('seen', ?, ?, ?) ON CONFLICT DO NOTHING`).run(app, key, expiresAt)
             .changes === 1
         );
       });
     },
     async forgetSeen(app, key) {
       write(() => {
-        db.prepare(`DELETE FROM "${t.seen}" WHERE app = ? AND key = ?`).run(app, key);
+        db.prepare(`DELETE FROM "${t.log}" WHERE kind = 'seen' AND app = ? AND key = ?`).run(app, key);
       });
     },
     async consent(app, tenant, channel, holder) {
       return read(() => {
         const row = db
-          .prepare(`SELECT * FROM "${t.consent}" WHERE app = ? AND tenant = ? AND channel = ? AND holder = ?`)
-          .get(app, tenant, channel, holder);
+          .prepare(
+            `SELECT app, tenant, owner, key, value_json FROM "${APP_SETTING_TABLE}" WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+          )
+          .get(CONSENT_NS, app, tenant, channel, holder);
         return row ? consentOf(row as Record<string, unknown>) : undefined;
       });
     },
     async setConsent(row) {
       write(() => {
         db.prepare(
-          `INSERT INTO "${t.consent}" AS held (app, tenant, channel, holder, state, source, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (app, tenant, channel, holder) DO UPDATE SET state = excluded.state, source = excluded.source, at = excluded.at
-           WHERE held.at <= excluded.at`,
-        ).run(row.app, row.tenant, row.channel, row.holder, row.state, row.source.slice(0, 200), row.at);
+          `INSERT INTO "${APP_SETTING_TABLE}" AS held (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+           WHERE held.updated_at <= excluded.updated_at`,
+        ).run(
+          CONSENT_NS,
+          row.app,
+          row.tenant,
+          row.channel,
+          row.holder,
+          JSON.stringify({ state: row.state, source: row.source.slice(0, 200), at: row.at }),
+          stamp(row.at),
+        );
       });
     },
     async message(app, key) {
@@ -722,21 +709,16 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
 
 /* The tables by their names in the runtime schema; the indexes keep the names the DDL gives them. */
 const POSTGRES_RELATIONS = [
-  runtimeName('postgres', t.call),
-  `${t.call}_at`,
-  runtimeName('postgres', t.consent),
+  runtimeName('postgres', t.log),
+  `${t.log}_at`,
   runtimeName('postgres', t.message),
   `${t.message}_at`,
   `${t.message}_due`,
   `${t.message}_recipient`,
   `${t.message}_settle`,
-  runtimeName('postgres', t.meta),
-  runtimeName('postgres', t.secret),
-  runtimeName('postgres', t.seen),
-  `${t.seen}_expires`,
 ];
 
-/** The store is there, as provisioned: its tables, nothing more under the prefix, and its version row. */
+/** The store is there, as provisioned: its tables, nothing more under the prefix, plus store_meta and app_setting. */
 export async function assertPostgresIntegrations(client: PgQuery): Promise<void> {
   let ready = false;
   try {
@@ -749,20 +731,17 @@ export async function assertPostgresIntegrations(client: PgQuery): Promise<void>
       ...tables.map((name) => name.replace(`${runtimeSchema('postgres')}.`, '')),
       ...indexes.filter((name) => !name.endsWith('_pkey')),
     ].sort();
-    const rows = (await client.query(`SELECT singleton, version FROM ${runtimeTable('postgres', t.meta)}`)).rows as Array<
-      Record<string, unknown>
-    >;
     ready =
       tables.every((name) => name.startsWith(`${runtimeSchema('postgres')}.`)) &&
       JSON.stringify(found) === JSON.stringify([...POSTGRES_RELATIONS].sort()) &&
-      rows.length === 1 &&
-      Number(rows[0].version) === INTEGRATION_VERSION;
+      (await postgresStoreMetaReady(client, INTEGRATION_STORE_ID, INTEGRATION_VERSION)) !== null &&
+      (await postgresAppSettingTableReady(client));
   } catch {
     ready = false;
   }
   if (!ready)
     unavailable(
-      layoutRefusal('The integrations store', await postgresLayoutVersion(client, runtimeTable('postgres', t.meta)), INTEGRATION_VERSION) ??
+      layoutRefusal('The integrations store', await postgresStoreMetaVersion(client, INTEGRATION_STORE_ID), INTEGRATION_VERSION) ??
         "The integrations store is not provisioned on this database. Run provisionStores({ postgres: url }, { only: ['integrations'] }) from @mistriwork/mistri/maintenance with the server stopped.",
     );
 }
@@ -770,10 +749,13 @@ export async function assertPostgresIntegrations(client: PgQuery): Promise<void>
 /** Explicit provisioning under the shared migration lock, idempotent. */
 export async function provisionPostgresIntegrations(url: string): Promise<{ version: number; provisioned: boolean }> {
   return withPostgresMaintenanceTransaction(url, async (client) => {
-    const provisioned = !(await describePostgresRelations(client, INTEGRATION_PREFIX)).length;
+    const provisioned =
+      !(await describePostgresRelations(client, INTEGRATION_PREFIX)).length &&
+      (await postgresStoreMetaRow(client, INTEGRATION_STORE_ID)) === null;
     if (provisioned) {
       for (const ddl of POSTGRES) await client.query(ddl);
-      await client.query(`INSERT INTO ${runtimeTable('postgres', t.meta)} (singleton, version) VALUES (1, $1)`, [INTEGRATION_VERSION]);
+      await ensurePostgresAppSettingTable(client);
+      await ensurePostgresStoreMeta(client, INTEGRATION_STORE_ID, INTEGRATION_VERSION);
     }
     await assertPostgresIntegrations(client);
     return { version: INTEGRATION_VERSION, provisioned };
@@ -791,21 +773,25 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
   const query = async (text: string, values: unknown[]) =>
     (await pg.withWriteClient((client) => client.query(text, values))).rows as Array<Record<string, unknown>>;
   const table = (name: string) => runtimeTable('postgres', name);
+  const settings = table(APP_SETTING_TABLE);
   return Object.freeze<IntegrationStore>({
     async secrets(app, tenant, integration) {
       const rows =
         integration === undefined
-          ? await query(`SELECT * FROM ${table(t.secret)} WHERE app = $1 AND tenant = $2 ORDER BY integration, name`, [app, tenant])
-          : await query(`SELECT * FROM ${table(t.secret)} WHERE app = $1 AND tenant = $2 AND integration = $3 ORDER BY name`, [
-              app,
-              tenant,
-              integration,
-            ]);
+          ? await query(
+              `SELECT owner, key, value_json FROM ${settings} WHERE namespace = $1 AND app = $2 AND tenant = $3 ORDER BY owner, key`,
+              [SECRET_NS, app, tenant],
+            )
+          : await query(
+              `SELECT owner, key, value_json FROM ${settings} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = $4 ORDER BY key`,
+              [SECRET_NS, app, tenant, integration],
+            );
       return rows.map(secretOf);
     },
     async saveSecret(row) {
       if (row.sealed === null)
-        await query(`DELETE FROM ${table(t.secret)} WHERE app = $1 AND tenant = $2 AND integration = $3 AND name = $4`, [
+        await query(`DELETE FROM ${settings} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = $4 AND key = $5`, [
+          SECRET_NS,
           row.app,
           row.tenant,
           row.integration,
@@ -813,21 +799,29 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
         ]);
       else
         await query(
-          `INSERT INTO ${table(t.secret)} (app, tenant, integration, name, sealed, saved_by, saved_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (app, tenant, integration, name) DO UPDATE SET sealed = excluded.sealed, saved_by = excluded.saved_by, saved_at = excluded.saved_at`,
-          [row.app, row.tenant, row.integration, row.name, row.sealed, row.savedBy.slice(0, 200), row.at],
+          `INSERT INTO ${settings} (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES ($1, $2, $3, $4, $5, $6, 1, $7)
+           ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+          [
+            SECRET_NS,
+            row.app,
+            row.tenant,
+            row.integration,
+            row.name,
+            JSON.stringify({ sealed: row.sealed, saved_by: row.savedBy.slice(0, 200), saved_at: row.at }),
+            stamp(row.at),
+          ],
         );
     },
     async call(app, key) {
-      const [row] = await query(`SELECT * FROM ${table(t.call)} WHERE app = $1 AND key = $2`, [app, key]);
+      const [row] = await query(`SELECT * FROM ${table(t.log)} WHERE kind = 'call' AND app = $1 AND key = $2`, [app, key]);
       return row ? callOf(row) : undefined;
     },
     async recordCall(row) {
       await query(
-        `WITH old AS (DELETE FROM ${table(t.call)} WHERE ctid IN (SELECT ctid FROM ${table(t.call)} WHERE at < $12 LIMIT 100))
-         INSERT INTO ${table(t.call)} (app, key, tenant, integration, action, command, state, result_json, reason, attempts, at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (app, key) DO UPDATE SET state = excluded.state, result_json = excluded.result_json, reason = excluded.reason,
+        `WITH old AS (DELETE FROM ${table(t.log)} WHERE ctid IN (SELECT ctid FROM ${table(t.log)} WHERE kind = 'call' AND at < $12 LIMIT 100))
+         INSERT INTO ${table(t.log)} (kind, app, key, tenant, integration, action, command, state, result_json, reason, attempts, at)
+         VALUES ('call', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT (kind, app, key) DO UPDATE SET state = excluded.state, result_json = excluded.result_json, reason = excluded.reason,
            attempts = excluded.attempts, at = excluded.at`,
         [
           row.app,
@@ -846,10 +840,13 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
       );
     },
     async firstSeen(app, key, at, expiresAt) {
-      await query(`DELETE FROM ${table(t.seen)} WHERE ctid IN (SELECT ctid FROM ${table(t.seen)} WHERE expires_at < $1 LIMIT 100)`, [at]);
+      await query(
+        `DELETE FROM ${table(t.log)} WHERE ctid IN (SELECT ctid FROM ${table(t.log)} WHERE kind = 'seen' AND at < $1 LIMIT 100)`,
+        [at],
+      );
       return (
         (
-          await query(`INSERT INTO ${table(t.seen)} (app, key, expires_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING key`, [
+          await query(`INSERT INTO ${table(t.log)} (kind, app, key, at) VALUES ('seen', $1, $2, $3) ON CONFLICT DO NOTHING RETURNING key`, [
             app,
             key,
             expiresAt,
@@ -858,23 +855,29 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
       );
     },
     async forgetSeen(app, key) {
-      await query(`DELETE FROM ${table(t.seen)} WHERE app = $1 AND key = $2`, [app, key]);
+      await query(`DELETE FROM ${table(t.log)} WHERE kind = 'seen' AND app = $1 AND key = $2`, [app, key]);
     },
     async consent(app, tenant, channel, holder) {
-      const [row] = await query(`SELECT * FROM ${table(t.consent)} WHERE app = $1 AND tenant = $2 AND channel = $3 AND holder = $4`, [
-        app,
-        tenant,
-        channel,
-        holder,
-      ]);
+      const [row] = await query(
+        `SELECT app, tenant, owner, key, value_json FROM ${settings} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = $4 AND key = $5`,
+        [CONSENT_NS, app, tenant, channel, holder],
+      );
       return row ? consentOf(row) : undefined;
     },
     async setConsent(row) {
       await query(
-        `INSERT INTO ${table(t.consent)} AS held (app, tenant, channel, holder, state, source, at) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (app, tenant, channel, holder) DO UPDATE SET state = excluded.state, source = excluded.source, at = excluded.at
-         WHERE held.at <= excluded.at`,
-        [row.app, row.tenant, row.channel, row.holder, row.state, row.source.slice(0, 200), row.at],
+        `INSERT INTO ${settings} AS held (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES ($1, $2, $3, $4, $5, $6, 1, $7)
+         ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+         WHERE held.updated_at <= excluded.updated_at`,
+        [
+          CONSENT_NS,
+          row.app,
+          row.tenant,
+          row.channel,
+          row.holder,
+          JSON.stringify({ state: row.state, source: row.source.slice(0, 200), at: row.at }),
+          stamp(row.at),
+        ],
       );
     },
     async message(app, key) {
@@ -981,56 +984,6 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
     },
     close: () => pg.close(),
   });
-}
-
-/* ---------- upgrades ---------- */
-
-/** Version 1 to 2, as statements for the store upgrade (storeLayouts.ts): a message gains `words`, every row kept with
-    none. SQLite keeps the CREATE text and the attestation compares it, and ADD COLUMN writes it as version 2 lays it out. */
-export function sqliteIntegrationsUpgradeFrom1(): readonly string[] {
-  return [
-    `ALTER TABLE "${t.message}" ADD COLUMN words TEXT`,
-    `DROP TABLE "${t.meta}"`,
-    sqliteMeta(2),
-    `INSERT INTO "${t.meta}" (singleton, version) VALUES (1, 2)`,
-  ];
-}
-
-/** The same on PostgreSQL. */
-export function postgresIntegrationsUpgradeFrom1(): readonly string[] {
-  const meta = runtimeTable('postgres', t.meta);
-  return [
-    `ALTER TABLE ${runtimeTable('postgres', t.message)} ADD COLUMN words text`,
-    `ALTER TABLE ${meta} DROP CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check`,
-    `UPDATE ${meta} SET version = 2`,
-    `ALTER TABLE ${meta} ADD CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check CHECK (version = 2)`,
-  ];
-}
-
-/** Version 2 to 3: a message gains the App's `reference` and its `settle` mark, every row kept with neither, and the
-    index the unsettled are found by. ADD COLUMN writes SQLite's CREATE text as version 3 lays it out. */
-export function sqliteIntegrationsUpgradeFrom2(): readonly string[] {
-  return [
-    `ALTER TABLE "${t.message}" ADD COLUMN reference TEXT`,
-    `ALTER TABLE "${t.message}" ADD COLUMN settle INTEGER`,
-    SQLITE_SETTLE_INDEX,
-    `DROP TABLE "${t.meta}"`,
-    sqliteMeta(3),
-    `INSERT INTO "${t.meta}" (singleton, version) VALUES (1, 3)`,
-  ];
-}
-
-/** The same on PostgreSQL. */
-export function postgresIntegrationsUpgradeFrom2(): readonly string[] {
-  const meta = runtimeTable('postgres', t.meta);
-  return [
-    `ALTER TABLE ${runtimeTable('postgres', t.message)} ADD COLUMN reference text`,
-    `ALTER TABLE ${runtimeTable('postgres', t.message)} ADD COLUMN settle integer`,
-    POSTGRES_SETTLE_INDEX,
-    `ALTER TABLE ${meta} DROP CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check`,
-    `UPDATE ${meta} SET version = 3`,
-    `ALTER TABLE ${meta} ADD CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check CHECK (version = 3)`,
-  ];
 }
 
 /* ---------- a notice told via a channel, queued in its write's transaction ---------- */

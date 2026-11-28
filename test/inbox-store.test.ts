@@ -60,7 +60,7 @@ test('provisioning is explicit, idempotent and refuses a foreign layout unchange
     assert.throws(() => provisionSqliteInbox(path), InboxUnavailable);
   }, false);
   await fixture(async (_adapter, db, path) => {
-    db.exec(`CREATE TABLE "${INBOX_TABLES.meta}" (singleton INTEGER PRIMARY KEY)`);
+    db.exec(`CREATE TABLE "${INBOX_TABLES.notice}" (singleton INTEGER PRIMARY KEY)`);
     assert.throws(() => provisionSqliteInbox(path), InboxUnavailable);
     assert.equal(sqliteInboxReady(db), false);
   }, false);

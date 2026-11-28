@@ -90,8 +90,51 @@ export class TenantStoreOfAnotherApp extends Refusal {
   }
 }
 const prefix = TENANT_STORE_PREFIX;
+export const TENANT_STORE_ID = 'tenant-store';
+export const TENANT_ADMIN_STORE_ID = 'tenant-administration';
+export const TENANT_INVITATION_STORE_ID = 'tenant-invitations';
+export const TENANT_SUPPORT_STORE_ID = 'tenant-support-audit';
+
+type TenantMetaBinding = Readonly<{
+  app_id: string;
+  source_id: string;
+  store_id: string;
+  key_id?: string;
+}>;
+
+/** Canonical JSON binding stored in `store_meta.binding_json` for the tenant-side stores. */
+export function encodeTenantMetaBinding(owner: TenantStoreBinding, supportKeyId?: string): string {
+  return JSON.stringify(
+    supportKeyId === undefined
+      ? { app_id: owner.appId, source_id: owner.source.id, store_id: owner.storeId }
+      : { app_id: owner.appId, key_id: supportKeyId, source_id: owner.source.id, store_id: owner.storeId },
+  );
+}
+
+/** Validates and parses a tenant-side store's binding JSON from `store_meta`. */
+export function parseTenantMetaBinding(bindingJson: string | null, expectKeyId = false): TenantMetaBinding | null {
+  if (typeof bindingJson !== 'string') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bindingJson);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length !== (expectKeyId ? 4 : 3)) return null;
+  const { app_id, source_id, store_id, key_id } = record;
+  if (typeof app_id !== 'string' || !app_id || typeof source_id !== 'string' || !source_id || typeof store_id !== 'string' || !store_id)
+    return null;
+  if (expectKeyId) {
+    if (typeof key_id !== 'string' || !key_id) return null;
+    return Object.freeze({ app_id, source_id, store_id, key_id });
+  }
+  return Object.freeze({ app_id, source_id, store_id });
+}
+
 export const TENANT_TABLES = Object.freeze({
-  meta: `${prefix}meta`,
   tenant: `${prefix}tenant`,
   membership: `${prefix}membership`,
   host: `${prefix}host`,

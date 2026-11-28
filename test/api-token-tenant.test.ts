@@ -12,7 +12,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { TransactionOperations } from '../packages/engine/src/adapters/adapter.js';
 import { SQLITE_API_TOKEN_DDL, SQLITE_API_TOKEN_TABLES } from '../packages/mistri/src/adapters/auth/sqliteApiTokenLayout.js';
 import { captureApiTokenRecord, narrowApiTokenScope } from '../packages/mistri/src/server/api/apiTokenScope.js';
-import { decodeApiTokenSqlRow, encodeApiTokenSqlRow } from '../packages/mistri/src/server/api/apiTokenStorageContract.js';
+import {
+  apiTokenSqlColumns,
+  decodeApiTokenSqlRow,
+  encodeApiTokenSqlRow,
+} from '../packages/mistri/src/server/api/apiTokenStorageContract.js';
 import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
 import { createSqliteTenantAdministration, provisionSqliteTenantStore } from '../packages/mistri/src/server/tenant/tenantStore.js';
@@ -68,7 +72,11 @@ test('the codec and the current layout keep a tenant binding whole, and refuse a
         .join(',')})`)
         .run(...(Object.values(values) as never[]));
     insert(row);
-    assert.deepEqual(decodeApiTokenSqlRow(db.prepare(`SELECT * FROM "${SQLITE_API_TOKEN_TABLES.token}"`).get()).record.tenant, binding);
+    assert.deepEqual(
+      decodeApiTokenSqlRow(db.prepare(`SELECT ${apiTokenSqlColumns.join(', ')} FROM "${SQLITE_API_TOKEN_TABLES.token}"`).get()).record
+        .tenant,
+      binding,
+    );
     db.exec(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.token}"`);
     // The physical layer refuses what the codec refuses.
     for (const change of [{ membership_version: null }, { tenant_id: null }, { tenant_id: 'North' }, { membership_version: '01' }]) {

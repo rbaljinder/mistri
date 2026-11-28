@@ -1,19 +1,17 @@
 /**
  * Each tenant's decision switches (one per model provider), their records at
- * closure and their usage, as tenant administration reads and writes them:
- * inside the administration owner's own transaction
- * (tenantAdministration.ts), on the tenant source that holds the decision
- * store beside its records. The switch is the platform owner's; nothing here
- * decides who may set it.
- *
- * An App that declares decisions may run without the store (nothing was
- * provisioned): the switches then read as absent, a write refuses, and
- * closing a tenant has no record to forget.
+ * closure and their usage, as tenant administration reads and writes them.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { DECISION_TABLES } from '../../adapters/decide/decisionStore.js';
-import { DECIDE_FEATURES, decideFeature, providerOf, TENANT_SWITCH_TABLES } from '../../adapters/switch/tenantSwitch.js';
+import {
+  DECIDE_FEATURES,
+  TENANT_SWITCH_NAMESPACE,
+  TENANT_SWITCH_TABLES,
+  decideFeature,
+  providerOf,
+} from '../../adapters/switch/tenantSwitch.js';
 import { denyTenant } from '@mistriwork/engine/server/evidence.js';
 import type { AdministrationDecisionSwitch, AdministrationDecisionUsageRow } from '../../shared/tenantAdministration.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
@@ -29,27 +27,37 @@ export interface DecisionSwitchStore {
 }
 
 const { record, usage } = DECISION_TABLES;
-const switches = TENANT_SWITCH_TABLES.tenant;
+const switches = TENANT_SWITCH_TABLES.setting;
+
 const switchesOf = (found: Record<string, unknown>[], providers: readonly string[]): AdministrationDecisionSwitch[] => {
   const stored = new Map<string, AdministrationDecisionSwitch>();
   for (const row of found) {
-    const enabled = Number(row.enabled);
-    if (
-      typeof row.feature !== 'string' ||
-      !row.feature.startsWith('decide:') ||
-      (enabled !== 0 && enabled !== 1) ||
-      typeof row.consent !== 'string'
-    )
+    if (typeof row.key !== 'string' || !row.key.startsWith('decide:') || typeof row.value_json !== 'string') return denyTenant();
+    let parsed: { enabled?: unknown; consent?: unknown };
+    try {
+      parsed = JSON.parse(row.value_json) as { enabled?: unknown; consent?: unknown };
+    } catch {
       return denyTenant();
-    const provider = providerOf(row.feature);
+    }
+    const enabled =
+      typeof parsed.enabled === 'boolean'
+        ? parsed.enabled
+        : Number(parsed.enabled) === 1
+          ? true
+          : Number(parsed.enabled) === 0
+            ? false
+            : null;
+    if (enabled === null || typeof parsed.consent !== 'string') return denyTenant();
+    const provider = providerOf(row.key);
     stored.set(provider, {
       provider,
-      enabled: enabled === 1,
-      consent: row.consent,
+      enabled,
+      consent: parsed.consent,
     });
   }
   return providers.map((provider) => stored.get(provider) ?? { provider, enabled: false, consent: '' });
 };
+
 const rows = (found: Record<string, unknown>[]): AdministrationDecisionUsageRow[] =>
   found.map((row) => {
     const calls = Number(row.calls);
@@ -74,27 +82,26 @@ export function sqliteDecisionSwitch(db: DatabaseSync, app: string): DecisionSwi
       return switchesOf(
         db
           .prepare(
-            `SELECT feature, enabled, consent FROM main."${switches}" WHERE app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY AND feature LIKE ?`,
+            `SELECT key, value_json FROM main."${switches}" WHERE namespace = ? AND app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY AND owner = '' AND key LIKE ?`,
           )
-          .all(app, tenantId, DECIDE_FEATURES) as Record<string, unknown>[],
+          .all(TENANT_SWITCH_NAMESPACE, app, tenantId, DECIDE_FEATURES) as Record<string, unknown>[],
         providers,
       );
     },
     async put(tenantId, value, at) {
       if (!present()) return denyTenant();
+      const payload = JSON.stringify({ enabled: value.enabled, consent: value.consent });
       db.prepare(
-        `INSERT INTO main."${switches}" (app, tenant, feature, enabled, consent, changed_at) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (app, tenant, feature) DO UPDATE SET enabled = excluded.enabled, consent = excluded.consent, changed_at = excluded.changed_at`,
-      ).run(app, tenantId, decideFeature(value.provider), value.enabled ? 1 : 0, value.consent, at);
+        `INSERT INTO main."${switches}" (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, ?, ?, '', ?, ?, 1, ?)
+        ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, revision = revision + 1, updated_at = excluded.updated_at`,
+      ).run(TENANT_SWITCH_NAMESPACE, app, tenantId, decideFeature(value.provider), payload, at);
     },
     async forget(tenantId) {
       if (!present()) return;
       db.prepare(`DELETE FROM main."${record}" WHERE app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY`).run(app, tenantId);
-      db.prepare(`DELETE FROM main."${switches}" WHERE app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY AND feature LIKE ?`).run(
-        app,
-        tenantId,
-        DECIDE_FEATURES,
-      );
+      db.prepare(
+        `DELETE FROM main."${switches}" WHERE namespace = ? AND app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY AND owner = '' AND key LIKE ?`,
+      ).run(TENANT_SWITCH_NAMESPACE, app, tenantId, DECIDE_FEATURES);
     },
     async usage(tenants, since, limit) {
       if (!present()) return [];
@@ -103,7 +110,7 @@ export function sqliteDecisionSwitch(db: DatabaseSync, app: string): DecisionSwi
           .prepare(
             `SELECT tenant AS tenantId, day, SUM(calls) AS calls, SUM(units) AS units, SUM(cost_micros) AS costMicros
           FROM main."${usage}"
-          WHERE app = ? COLLATE BINARY AND tenant IN (SELECT value FROM json_each(?)) AND day >= ?
+          WHERE kind = 'decision' AND app = ? COLLATE BINARY AND tenant IN (SELECT value FROM json_each(?)) AND day >= ?
           GROUP BY tenant, day ORDER BY day DESC, tenant LIMIT ?`,
           )
           .all(app, JSON.stringify(tenants), since, limit) as Record<string, unknown>[],
@@ -115,15 +122,15 @@ export function sqliteDecisionSwitch(db: DatabaseSync, app: string): DecisionSwi
 export function postgresDecisionSwitch(client: PgQuery, app: string): DecisionSwitchStore {
   const present = async () =>
     (await client.query(`SELECT to_regclass($1) IS NOT NULL AS present`, [runtimeTable('postgres', record)])).rows[0]?.present === true;
+  const pgSwitches = runtimeTable('postgres', switches);
   return {
     async read(tenantId, providers) {
       if (!(await present())) return null;
-      // Locked with the tenant row the caller already holds: two switches of one tenant are made one after the other.
       return switchesOf(
         (
           await client.query(
-            `SELECT feature, enabled, consent FROM ${runtimeTable('postgres', switches)} WHERE app = $1 AND tenant = $2 AND feature LIKE $3 FOR UPDATE`,
-            [app, tenantId, DECIDE_FEATURES],
+            `SELECT key, value_json FROM ${pgSwitches} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = '' AND key LIKE $4 FOR UPDATE`,
+            [TENANT_SWITCH_NAMESPACE, app, tenantId, DECIDE_FEATURES],
           )
         ).rows,
         providers,
@@ -131,16 +138,18 @@ export function postgresDecisionSwitch(client: PgQuery, app: string): DecisionSw
     },
     async put(tenantId, value, at) {
       if (!(await present())) return denyTenant();
+      const payload = JSON.stringify({ enabled: value.enabled, consent: value.consent });
       await client.query(
-        `INSERT INTO ${runtimeTable('postgres', switches)} (app, tenant, feature, enabled, consent, changed_at) VALUES ($1, $2, $3, $4, $5, $6)
-        ON CONFLICT (app, tenant, feature) DO UPDATE SET enabled = excluded.enabled, consent = excluded.consent, changed_at = excluded.changed_at`,
-        [app, tenantId, decideFeature(value.provider), value.enabled ? 1 : 0, value.consent, at],
+        `INSERT INTO ${pgSwitches} AS s (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES ($1, $2, $3, '', $4, $5, 1, $6)
+        ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, revision = s.revision + 1, updated_at = excluded.updated_at`,
+        [TENANT_SWITCH_NAMESPACE, app, tenantId, decideFeature(value.provider), payload, at],
       );
     },
     async forget(tenantId) {
       if (!(await present())) return;
       await client.query(`DELETE FROM ${runtimeTable('postgres', record)} WHERE app = $1 AND tenant = $2`, [app, tenantId]);
-      await client.query(`DELETE FROM ${runtimeTable('postgres', switches)} WHERE app = $1 AND tenant = $2 AND feature LIKE $3`, [
+      await client.query(`DELETE FROM ${pgSwitches} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = '' AND key LIKE $4`, [
+        TENANT_SWITCH_NAMESPACE,
         app,
         tenantId,
         DECIDE_FEATURES,
@@ -153,7 +162,7 @@ export function postgresDecisionSwitch(client: PgQuery, app: string): DecisionSw
           await client.query(
             `SELECT tenant AS "tenantId", day, SUM(calls)::float8 AS calls, SUM(units)::float8 AS units, SUM(cost_micros)::float8 AS "costMicros"
             FROM ${runtimeTable('postgres', usage)}
-            WHERE app = $1 AND tenant = ANY($2::text[]) AND day >= $3 GROUP BY tenant, day ORDER BY day DESC, tenant LIMIT $4`,
+            WHERE kind = 'decision' AND app = $1 AND tenant = ANY($2::text[]) AND day >= $3 GROUP BY tenant, day ORDER BY day DESC, tenant LIMIT $4`,
             [app, [...tenants], since, limit],
           )
         ).rows,

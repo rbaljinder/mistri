@@ -43,7 +43,7 @@ test(
     const adapter = new PostgresAdapter(url, 'inbox');
     try {
       await control.query(
-        `DROP TABLE IF EXISTS ${runtimeTable('postgres', INBOX_TABLES.notice)}, ${runtimeTable('postgres', INBOX_TABLES.meta)}, ${runtimeTable('postgres', INBOX_TABLES.mail)}, ${runtimeTable('postgres', INBOX_TABLES.optout)}, public.ib_ticket, public.ib_person`,
+        `DROP TABLE IF EXISTS ${runtimeTable('postgres', INBOX_TABLES.notice)}, mistri.store_meta, mistri.app_setting, public.ib_ticket, public.ib_person`,
       );
       await control.query(`CREATE TABLE public.ib_person (id integer PRIMARY KEY, email text)`);
       await control.query(
@@ -123,7 +123,14 @@ test(
       );
       assert.deepEqual(await outbox.claimMail('desk', '9999-01-01T00:00:00.000Z', '9999-01-01T00:02:00.000Z', 10), []);
       await outbox.settleMail(claimed[0], { kind: 'sent' });
-      assert.equal((await control.query(`SELECT count(*)::int AS n FROM ${runtimeTable('postgres', INBOX_TABLES.mail)}`)).rows[0].n, 0);
+      assert.equal(
+        (
+          await control.query(
+            `SELECT count(*)::int AS n FROM ${runtimeTable('postgres', INBOX_TABLES.notice)} WHERE mail_state IS NOT NULL`,
+          )
+        ).rows[0].n,
+        0,
+      );
       assert.equal(await outbox.emailOff('desk', 'ann@example.test'), false);
       await outbox.setEmailOff('desk', 'ann@example.test', true, 'now');
       assert.equal(await outbox.emailOff('desk', 'Ann@Example.test'), true);

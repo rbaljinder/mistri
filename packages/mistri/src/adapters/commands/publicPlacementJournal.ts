@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal, type TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { POSTGRES_STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import { commandJournalValidation as rules } from './commandJournal.js';
 import type { CommandAudit, CommandJournal, CommandReceiptScope, StoredCommandReceipt } from './commandJournalTypes.js';
 import type { PublicPlacementAdmission, PublicPlacementOwner } from './publicPlacementTypes.js';
@@ -250,9 +251,7 @@ export async function recoverPostgresPublicPlacementReceipt(
   const owner = capturePublicPlacementOwner(input);
   namespace(owner, submission);
   // ACCESS SHARE is permitted in a read-only transaction and pins the layout.
-  await db.query(
-    `LOCK TABLE ${placementTable('postgres', tables.meta)}, ${placementTable('postgres', tables.receipt)} IN ACCESS SHARE MODE`,
-  );
+  await db.query(`LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${placementTable('postgres', tables.receipt)} IN ACCESS SHARE MODE`);
   await assertPostgresPublicPlacementJournal(db);
   return lookup(postgresQuery(db), 'postgres', owner, submission);
 }

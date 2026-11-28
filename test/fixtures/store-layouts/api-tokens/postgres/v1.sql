@@ -10,6 +10,10 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
 CREATE TABLE mistri.auth_account (
@@ -59,13 +63,20 @@ CREATE TABLE mistri.auth_api_token (
     tenant_id text COLLATE pg_catalog."C",
     membership_id text COLLATE pg_catalog."C",
     membership_version text COLLATE pg_catalog."C",
+    scope_name text COLLATE pg_catalog."C",
+    scope_key text COLLATE pg_catalog."C",
+    scope_parent_id text COLLATE pg_catalog."C",
+    oauth_grant_id text COLLATE pg_catalog."C",
+    oauth_api_version bigint,
     CONSTRAINT auth_api_token_app_id_check CHECK ((((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 256)) AND (app_id = btrim(app_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (app_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_api_token_check CHECK ((((tenant_id IS NULL) = (membership_id IS NULL)) AND ((tenant_id IS NULL) = (membership_version IS NULL)))),
+    CONSTRAINT auth_api_token_check CHECK (((((tenant_id IS NULL) = (membership_id IS NULL)) AND ((tenant_id IS NULL) = (membership_version IS NULL))) OR ((subject_kind = 'service'::text) AND (tenant_id IS NOT NULL) AND (membership_id IS NULL) AND (membership_version IS NULL)))),
     CONSTRAINT auth_api_token_check1 CHECK ((expires_at > created_at)),
     CONSTRAINT auth_api_token_check2 CHECK (((revoked_at IS NULL) = (revoked_by IS NULL))),
     CONSTRAINT auth_api_token_check3 CHECK (((revoked_at IS NULL) OR (revoked_at >= created_at))),
     CONSTRAINT auth_api_token_check4 CHECK (((last_used_at IS NULL) OR (last_used_at >= created_at))),
-    CONSTRAINT auth_api_token_check5 CHECK (((subject_kind <> 'service'::text) OR (subject_id ~ '^[a-z][a-z0-9-]{0,62}$'::text))),
+    CONSTRAINT auth_api_token_check5 CHECK (((subject_kind <> 'service'::text) OR (subject_id ~ '^[a-z][a-z0-9_-]{0,62}$'::text))),
+    CONSTRAINT auth_api_token_check6 CHECK ((((scope_name IS NULL) = (scope_key IS NULL)) AND ((scope_name IS NOT NULL) OR (scope_parent_id IS NULL)))),
+    CONSTRAINT auth_api_token_check7 CHECK (((oauth_grant_id IS NULL) = (oauth_api_version IS NULL))),
     CONSTRAINT auth_api_token_created_at_check CHECK (((created_at >= 0) AND (created_at <= '8640000000000000'::bigint))),
     CONSTRAINT auth_api_token_created_by_check CHECK ((((octet_length(created_by) >= 1) AND (octet_length(created_by) <= 3072)) AND (created_by = btrim(created_by, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (created_by !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_api_token_digest_check CHECK ((((octet_length(digest) >= 1) AND (octet_length(digest) <= 64)) AND (digest = btrim(digest, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (digest !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
@@ -78,12 +89,20 @@ CREATE TABLE mistri.auth_api_token (
     CONSTRAINT auth_api_token_membership_id_check CHECK (((membership_id IS NULL) OR (((octet_length(membership_id) >= 1) AND (octet_length(membership_id) <= 3072)) AND (membership_id = btrim(membership_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
     CONSTRAINT auth_api_token_membership_version_check CHECK (((membership_version IS NULL) OR (((octet_length(membership_version) >= 1) AND (octet_length(membership_version) <= 128)) AND (membership_version = btrim(membership_version, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_version !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
     CONSTRAINT auth_api_token_membership_version_check1 CHECK (((membership_version IS NULL) OR (membership_version ~ '^[1-9][0-9]{0,127}$'::text))),
+    CONSTRAINT auth_api_token_oauth_api_version_check CHECK (((oauth_api_version IS NULL) OR ((oauth_api_version >= 1) AND (oauth_api_version <= '9007199254740991'::bigint)))),
+    CONSTRAINT auth_api_token_oauth_grant_id_check CHECK (((oauth_grant_id IS NULL) OR (((octet_length(oauth_grant_id) >= 1) AND (octet_length(oauth_grant_id) <= 36)) AND (oauth_grant_id = btrim(oauth_grant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (oauth_grant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_api_token_oauth_grant_id_check1 CHECK (((oauth_grant_id IS NULL) OR (oauth_grant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text))),
     CONSTRAINT auth_api_token_operations_json_check CHECK (((operations_json IS NULL) OR (((octet_length(operations_json) >= 1) AND (octet_length(operations_json) <= 131072)) AND (operations_json = btrim(operations_json, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (operations_json !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
     CONSTRAINT auth_api_token_operations_json_check1 CHECK (((operations_json IS NULL) OR ((jsonb_typeof((operations_json)::jsonb) = 'array'::text) AND ((jsonb_array_length((operations_json)::jsonb) >= 0) AND (jsonb_array_length((operations_json)::jsonb) <= 1024))))),
     CONSTRAINT auth_api_token_revoked_at_check CHECK (((revoked_at IS NULL) OR ((revoked_at >= 0) AND (revoked_at <= '8640000000000000'::bigint)))),
     CONSTRAINT auth_api_token_revoked_by_check CHECK (((revoked_by IS NULL) OR (((octet_length(revoked_by) >= 1) AND (octet_length(revoked_by) <= 3072)) AND (revoked_by = btrim(revoked_by, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (revoked_by !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
     CONSTRAINT auth_api_token_roles_json_check CHECK ((((octet_length(roles_json) >= 1) AND (octet_length(roles_json) <= 131072)) AND (roles_json = btrim(roles_json, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (roles_json !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_api_token_roles_json_check1 CHECK (((jsonb_typeof((roles_json)::jsonb) = 'array'::text) AND ((jsonb_array_length((roles_json)::jsonb) >= 1) AND (jsonb_array_length((roles_json)::jsonb) <= 128)))),
+    CONSTRAINT auth_api_token_scope_key_check CHECK (((scope_key IS NULL) OR (((octet_length(scope_key) >= 1) AND (octet_length(scope_key) <= 256)) AND (scope_key = btrim(scope_key, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (scope_key !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_api_token_scope_name_check CHECK (((scope_name IS NULL) OR (((octet_length(scope_name) >= 1) AND (octet_length(scope_name) <= 64)) AND (scope_name = btrim(scope_name, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (scope_name !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_api_token_scope_name_check1 CHECK (((scope_name IS NULL) OR (scope_name ~ '^[A-Za-z_][A-Za-z0-9_]{0,63}$'::text))),
+    CONSTRAINT auth_api_token_scope_parent_id_check CHECK (((scope_parent_id IS NULL) OR (((octet_length(scope_parent_id) >= 1) AND (octet_length(scope_parent_id) <= 36)) AND (scope_parent_id = btrim(scope_parent_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (scope_parent_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_api_token_scope_parent_id_check1 CHECK (((scope_parent_id IS NULL) OR (scope_parent_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text))),
     CONSTRAINT auth_api_token_subject_id_check CHECK ((((octet_length(subject_id) >= 1) AND (octet_length(subject_id) <= 3072)) AND (subject_id = btrim(subject_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (subject_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_api_token_subject_kind_check CHECK ((((octet_length(subject_kind) >= 1) AND (octet_length(subject_kind) <= 7)) AND (subject_kind = btrim(subject_kind, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (subject_kind !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_api_token_subject_kind_check1 CHECK ((subject_kind = ANY (ARRAY['account'::text, 'service'::text]))),
@@ -93,48 +112,6 @@ CREATE TABLE mistri.auth_api_token (
     CONSTRAINT auth_api_token_token_id_check1 CHECK ((token_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text)),
     CONSTRAINT auth_api_token_version_check CHECK ((((octet_length(version) >= 1) AND (octet_length(version) <= 128)) AND (version = btrim(version, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (version !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_api_token_version_check1 CHECK ((version ~ '^[1-9][0-9]{0,127}$'::text))
-);
-CREATE TABLE mistri.auth_api_token_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    format text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT auth_api_token_meta_app_id_check CHECK ((((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 256)) AND (app_id = btrim(app_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (app_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_api_token_meta_format_check CHECK ((((octet_length(format) >= 1) AND (octet_length(format) <= 4)) AND (format = btrim(format, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (format !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_api_token_meta_format_check1 CHECK ((format = 'twa1'::text)),
-    CONSTRAINT auth_api_token_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT auth_api_token_meta_store_id_check CHECK ((((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 36)) AND (store_id = btrim(store_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (store_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_api_token_meta_store_id_check1 CHECK ((store_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text)),
-    CONSTRAINT auth_api_token_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.auth_idp_session (
-    id text NOT NULL,
-    "sessionId" text NOT NULL,
-    provider text NOT NULL,
-    issuer text NOT NULL,
-    subject text NOT NULL,
-    sid text,
-    "sessionIndex" text,
-    "createdAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT auth_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT auth_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.auth_oauth_access (
-    token_id text NOT NULL COLLATE pg_catalog."C",
-    grant_id text NOT NULL COLLATE pg_catalog."C",
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    version bigint NOT NULL,
-    CONSTRAINT auth_oauth_access_app_id_check CHECK ((((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 256)) AND (app_id = btrim(app_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (app_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_access_grant_id_check CHECK ((((octet_length(grant_id) >= 1) AND (octet_length(grant_id) <= 36)) AND (grant_id = btrim(grant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (grant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_access_grant_id_check1 CHECK ((grant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text)),
-    CONSTRAINT auth_oauth_access_token_id_check CHECK ((((octet_length(token_id) >= 1) AND (octet_length(token_id) <= 36)) AND (token_id = btrim(token_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (token_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_access_token_id_check1 CHECK ((token_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text)),
-    CONSTRAINT auth_oauth_access_version_check CHECK (((version >= 1) AND (version <= '9007199254740991'::bigint)))
 );
 CREATE TABLE mistri.auth_oauth_client (
     client_id text NOT NULL COLLATE pg_catalog."C",
@@ -151,43 +128,49 @@ CREATE TABLE mistri.auth_oauth_client (
     CONSTRAINT auth_oauth_client_redirect_uris_json_check CHECK ((((octet_length(redirect_uris_json) >= 1) AND (octet_length(redirect_uris_json) <= 16384)) AND (redirect_uris_json = btrim(redirect_uris_json, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (redirect_uris_json !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
     CONSTRAINT auth_oauth_client_redirect_uris_json_check1 CHECK (((jsonb_typeof((redirect_uris_json)::jsonb) = 'array'::text) AND ((jsonb_array_length((redirect_uris_json)::jsonb) >= 1) AND (jsonb_array_length((redirect_uris_json)::jsonb) <= 5))))
 );
-CREATE TABLE mistri.auth_oauth_code (
-    code_digest text NOT NULL COLLATE pg_catalog."C",
-    client_id text NOT NULL COLLATE pg_catalog."C",
-    subject text NOT NULL COLLATE pg_catalog."C",
-    redirect_uri text NOT NULL COLLATE pg_catalog."C",
-    challenge text NOT NULL COLLATE pg_catalog."C",
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    version bigint NOT NULL,
-    roles_json text NOT NULL COLLATE pg_catalog."C",
+CREATE TABLE mistri.auth_oauth_credential (
+    digest text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
+    grant_id text COLLATE pg_catalog."C",
+    client_id text COLLATE pg_catalog."C",
+    subject text COLLATE pg_catalog."C",
+    redirect_uri text COLLATE pg_catalog."C",
+    challenge text COLLATE pg_catalog."C",
+    app_id text COLLATE pg_catalog."C",
+    version bigint,
+    roles_json text COLLATE pg_catalog."C",
     tenant_id text COLLATE pg_catalog."C",
     membership_id text COLLATE pg_catalog."C",
     membership_version text COLLATE pg_catalog."C",
-    expires_at bigint NOT NULL,
+    issued_at bigint,
+    expires_at bigint,
     used_at bigint,
-    grant_id text COLLATE pg_catalog."C",
-    CONSTRAINT auth_oauth_code_app_id_check CHECK ((((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 256)) AND (app_id = btrim(app_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (app_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_challenge_check CHECK ((((octet_length(challenge) >= 1) AND (octet_length(challenge) <= 43)) AND (challenge = btrim(challenge, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (challenge !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_challenge_check1 CHECK ((challenge ~ '^[A-Za-z0-9_-]{43}$'::text)),
-    CONSTRAINT auth_oauth_code_check CHECK ((((tenant_id IS NULL) = (membership_id IS NULL)) AND ((tenant_id IS NULL) = (membership_version IS NULL)))),
-    CONSTRAINT auth_oauth_code_check1 CHECK (((grant_id IS NULL) OR (used_at IS NOT NULL))),
-    CONSTRAINT auth_oauth_code_client_id_check CHECK ((((octet_length(client_id) >= 1) AND (octet_length(client_id) <= 41)) AND (client_id = btrim(client_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (client_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_code_digest_check CHECK ((((octet_length(code_digest) >= 1) AND (octet_length(code_digest) <= 64)) AND (code_digest = btrim(code_digest, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (code_digest !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_code_digest_check1 CHECK ((code_digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT auth_oauth_code_expires_at_check CHECK (((expires_at >= 0) AND (expires_at <= '8640000000000000'::bigint))),
-    CONSTRAINT auth_oauth_code_grant_id_check CHECK (((grant_id IS NULL) OR (((octet_length(grant_id) >= 1) AND (octet_length(grant_id) <= 36)) AND (grant_id = btrim(grant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (grant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
-    CONSTRAINT auth_oauth_code_grant_id_check1 CHECK (((grant_id IS NULL) OR (grant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text))),
-    CONSTRAINT auth_oauth_code_membership_id_check CHECK (((membership_id IS NULL) OR (((octet_length(membership_id) >= 1) AND (octet_length(membership_id) <= 3072)) AND (membership_id = btrim(membership_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
-    CONSTRAINT auth_oauth_code_membership_version_check CHECK (((membership_version IS NULL) OR (((octet_length(membership_version) >= 1) AND (octet_length(membership_version) <= 128)) AND (membership_version = btrim(membership_version, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_version !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
-    CONSTRAINT auth_oauth_code_membership_version_check1 CHECK (((membership_version IS NULL) OR (membership_version ~ '^[1-9][0-9]{0,127}$'::text))),
-    CONSTRAINT auth_oauth_code_redirect_uri_check CHECK ((((octet_length(redirect_uri) >= 1) AND (octet_length(redirect_uri) <= 2048)) AND (redirect_uri = btrim(redirect_uri, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (redirect_uri !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_roles_json_check CHECK ((((octet_length(roles_json) >= 1) AND (octet_length(roles_json) <= 131072)) AND (roles_json = btrim(roles_json, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (roles_json !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_roles_json_check1 CHECK (((jsonb_typeof((roles_json)::jsonb) = 'array'::text) AND ((jsonb_array_length((roles_json)::jsonb) >= 1) AND (jsonb_array_length((roles_json)::jsonb) <= 128)))),
-    CONSTRAINT auth_oauth_code_subject_check CHECK ((((octet_length(subject) >= 1) AND (octet_length(subject) <= 3072)) AND (subject = btrim(subject, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (subject !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_code_tenant_id_check CHECK (((tenant_id IS NULL) OR (((octet_length(tenant_id) >= 1) AND (octet_length(tenant_id) <= 128)) AND (tenant_id = btrim(tenant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (tenant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
-    CONSTRAINT auth_oauth_code_tenant_id_check1 CHECK (((tenant_id IS NULL) OR (tenant_id ~ '^[a-z0-9][a-z0-9_-]{0,127}$'::text))),
-    CONSTRAINT auth_oauth_code_used_at_check CHECK (((used_at IS NULL) OR ((used_at >= 0) AND (used_at <= '8640000000000000'::bigint)))),
-    CONSTRAINT auth_oauth_code_version_check CHECK (((version >= 1) AND (version <= '9007199254740991'::bigint)))
+    CONSTRAINT auth_oauth_credential_app_id_check CHECK (((app_id IS NULL) OR (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 256)) AND (app_id = btrim(app_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (app_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_challenge_check CHECK (((challenge IS NULL) OR (((octet_length(challenge) >= 1) AND (octet_length(challenge) <= 43)) AND (challenge = btrim(challenge, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (challenge !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_challenge_check1 CHECK (((challenge IS NULL) OR (challenge ~ '^[A-Za-z0-9_-]{43}$'::text))),
+    CONSTRAINT auth_oauth_credential_check CHECK ((((tenant_id IS NULL) = (membership_id IS NULL)) AND ((tenant_id IS NULL) = (membership_version IS NULL)))),
+    CONSTRAINT auth_oauth_credential_check1 CHECK (((kind <> 'refresh'::text) OR ((grant_id IS NOT NULL) AND (issued_at IS NOT NULL) AND ((used_at IS NULL) OR (used_at >= issued_at)) AND (client_id IS NULL) AND (subject IS NULL) AND (redirect_uri IS NULL) AND (challenge IS NULL) AND (app_id IS NULL) AND (version IS NULL) AND (roles_json IS NULL) AND (tenant_id IS NULL) AND (expires_at IS NULL)))),
+    CONSTRAINT auth_oauth_credential_check2 CHECK (((kind <> 'code'::text) OR ((client_id IS NOT NULL) AND (subject IS NOT NULL) AND (redirect_uri IS NOT NULL) AND (challenge IS NOT NULL) AND (app_id IS NOT NULL) AND (version IS NOT NULL) AND (roles_json IS NOT NULL) AND (expires_at IS NOT NULL) AND (issued_at IS NULL) AND ((grant_id IS NULL) OR (used_at IS NOT NULL))))),
+    CONSTRAINT auth_oauth_credential_client_id_check CHECK (((client_id IS NULL) OR (((octet_length(client_id) >= 1) AND (octet_length(client_id) <= 41)) AND (client_id = btrim(client_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (client_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_digest_check CHECK ((((octet_length(digest) >= 1) AND (octet_length(digest) <= 64)) AND (digest = btrim(digest, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (digest !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
+    CONSTRAINT auth_oauth_credential_digest_check1 CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT auth_oauth_credential_expires_at_check CHECK (((expires_at IS NULL) OR ((expires_at >= 0) AND (expires_at <= '8640000000000000'::bigint)))),
+    CONSTRAINT auth_oauth_credential_grant_id_check CHECK (((grant_id IS NULL) OR (((octet_length(grant_id) >= 1) AND (octet_length(grant_id) <= 36)) AND (grant_id = btrim(grant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (grant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_grant_id_check1 CHECK (((grant_id IS NULL) OR (grant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text))),
+    CONSTRAINT auth_oauth_credential_issued_at_check CHECK (((issued_at IS NULL) OR ((issued_at >= 0) AND (issued_at <= '8640000000000000'::bigint)))),
+    CONSTRAINT auth_oauth_credential_kind_check CHECK ((((octet_length(kind) >= 1) AND (octet_length(kind) <= 7)) AND (kind = btrim(kind, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (kind !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
+    CONSTRAINT auth_oauth_credential_kind_check1 CHECK ((kind = ANY (ARRAY['code'::text, 'refresh'::text]))),
+    CONSTRAINT auth_oauth_credential_membership_id_check CHECK (((membership_id IS NULL) OR (((octet_length(membership_id) >= 1) AND (octet_length(membership_id) <= 3072)) AND (membership_id = btrim(membership_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_membership_version_check CHECK (((membership_version IS NULL) OR (((octet_length(membership_version) >= 1) AND (octet_length(membership_version) <= 128)) AND (membership_version = btrim(membership_version, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (membership_version !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_membership_version_check1 CHECK (((membership_version IS NULL) OR (membership_version ~ '^[1-9][0-9]{0,127}$'::text))),
+    CONSTRAINT auth_oauth_credential_redirect_uri_check CHECK (((redirect_uri IS NULL) OR (((octet_length(redirect_uri) >= 1) AND (octet_length(redirect_uri) <= 2048)) AND (redirect_uri = btrim(redirect_uri, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (redirect_uri !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_roles_json_check CHECK (((roles_json IS NULL) OR (((octet_length(roles_json) >= 1) AND (octet_length(roles_json) <= 131072)) AND (roles_json = btrim(roles_json, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (roles_json !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_roles_json_check1 CHECK (((roles_json IS NULL) OR ((jsonb_typeof((roles_json)::jsonb) = 'array'::text) AND ((jsonb_array_length((roles_json)::jsonb) >= 1) AND (jsonb_array_length((roles_json)::jsonb) <= 128))))),
+    CONSTRAINT auth_oauth_credential_subject_check CHECK (((subject IS NULL) OR (((octet_length(subject) >= 1) AND (octet_length(subject) <= 3072)) AND (subject = btrim(subject, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (subject !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_tenant_id_check CHECK (((tenant_id IS NULL) OR (((octet_length(tenant_id) >= 1) AND (octet_length(tenant_id) <= 128)) AND (tenant_id = btrim(tenant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (tenant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text))))),
+    CONSTRAINT auth_oauth_credential_tenant_id_check1 CHECK (((tenant_id IS NULL) OR (tenant_id ~ '^[a-z0-9][a-z0-9_-]{0,127}$'::text))),
+    CONSTRAINT auth_oauth_credential_used_at_check CHECK (((used_at IS NULL) OR ((used_at >= 0) AND (used_at <= '8640000000000000'::bigint)))),
+    CONSTRAINT auth_oauth_credential_version_check CHECK (((version IS NULL) OR ((version >= 1) AND (version <= '9007199254740991'::bigint))))
 );
 CREATE TABLE mistri.auth_oauth_grant (
     grant_id text NOT NULL COLLATE pg_catalog."C",
@@ -222,112 +205,6 @@ CREATE TABLE mistri.auth_oauth_grant (
     CONSTRAINT auth_oauth_grant_tenant_id_check1 CHECK (((tenant_id IS NULL) OR (tenant_id ~ '^[a-z0-9][a-z0-9_-]{0,127}$'::text))),
     CONSTRAINT auth_oauth_grant_version_check CHECK (((version >= 1) AND (version <= '9007199254740991'::bigint)))
 );
-CREATE TABLE mistri.auth_oauth_refresh (
-    digest text NOT NULL COLLATE pg_catalog."C",
-    grant_id text NOT NULL COLLATE pg_catalog."C",
-    issued_at bigint NOT NULL,
-    used_at bigint,
-    CONSTRAINT auth_oauth_refresh_check CHECK (((used_at IS NULL) OR (used_at >= issued_at))),
-    CONSTRAINT auth_oauth_refresh_digest_check CHECK ((((octet_length(digest) >= 1) AND (octet_length(digest) <= 64)) AND (digest = btrim(digest, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (digest !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_refresh_digest_check1 CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT auth_oauth_refresh_grant_id_check CHECK ((((octet_length(grant_id) >= 1) AND (octet_length(grant_id) <= 36)) AND (grant_id = btrim(grant_id, ((((((((((((((((((((((((chr(9) || chr(10)) || chr(11)) || chr(12)) || chr(13)) || chr(32)) || chr(160)) || chr(5760)) || chr(8192)) || chr(8193)) || chr(8194)) || chr(8195)) || chr(8196)) || chr(8197)) || chr(8198)) || chr(8199)) || chr(8200)) || chr(8201)) || chr(8202)) || chr(8232)) || chr(8233)) || chr(8239)) || chr(8287)) || chr(12288)) || chr(65279)))) AND (grant_id !~ ((((((('['::text || chr(1)) || '-'::text) || chr(31)) || chr(127)) || '-'::text) || chr(159)) || ']'::text)))),
-    CONSTRAINT auth_oauth_refresh_grant_id_check1 CHECK ((grant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'::text)),
-    CONSTRAINT auth_oauth_refresh_issued_at_check CHECK (((issued_at >= 0) AND (issued_at <= '8640000000000000'::bigint))),
-    CONSTRAINT auth_oauth_refresh_used_at_check CHECK (((used_at IS NULL) OR ((used_at >= 0) AND (used_at <= '8640000000000000'::bigint))))
-);
-CREATE TABLE mistri.auth_scim_connection_binding (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "connectionKey" text NOT NULL,
-    "provisioningDomainId" text NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "decommissionedAt" timestamp with time zone,
-    "decommissionStatus" text NOT NULL,
-    "decommissionCursorUserId" text,
-    "decommissionReconciledUserCount" integer NOT NULL,
-    "decommissionBatchCount" integer NOT NULL,
-    "decommissionRevision" integer NOT NULL,
-    "decommissionCompletedAt" timestamp with time zone,
-    "decommissionLeaseId" text,
-    "decommissionLeaseExpiresAt" timestamp with time zone
-);
-CREATE TABLE mistri.auth_scim_group (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "provisioningDomainId" text NOT NULL,
-    revision integer NOT NULL,
-    "displayName" text NOT NULL,
-    "displayNameKey" text NOT NULL,
-    "externalId" text,
-    "externalIdKey" text,
-    "orderKey" text NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_scim_group_member (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "groupId" text NOT NULL,
-    "scimUserId" text NOT NULL,
-    "membershipKey" text NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_scim_identity_tombstone (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "provisioningDomainId" text NOT NULL,
-    "externalId" text NOT NULL,
-    "externalIdKey" text NOT NULL,
-    "userId" text NOT NULL,
-    profile text NOT NULL,
-    "deletedAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_scim_projection_grant (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "provisioningDomainId" text NOT NULL,
-    "scimUserId" text NOT NULL,
-    "userId" text NOT NULL,
-    "sourceKind" text NOT NULL,
-    "sourceId" text NOT NULL,
-    "sourceValue" text,
-    role text NOT NULL,
-    "grantKey" text NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_scim_subject (
-    id text NOT NULL,
-    "userId" text NOT NULL,
-    "profileSourceId" text,
-    revision integer NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
-);
-CREATE TABLE mistri.auth_scim_user (
-    id text NOT NULL,
-    "connectionId" text NOT NULL,
-    "provisioningDomainId" text NOT NULL,
-    "userId" text NOT NULL,
-    "connectionUserKey" text NOT NULL,
-    "userName" text NOT NULL,
-    "userNameKey" text NOT NULL,
-    "primaryEmail" text NOT NULL,
-    "workEmailValueIndex" text NOT NULL,
-    "emailValueIndex" text NOT NULL,
-    "displayName" text NOT NULL,
-    "formattedName" text NOT NULL,
-    "givenName" text,
-    "familyName" text,
-    "serializedEmails" text NOT NULL,
-    "serializedAttributes" text,
-    "externalId" text,
-    "externalIdKey" text,
-    active boolean NOT NULL,
-    "orderKey" text NOT NULL,
-    "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
-);
 CREATE TABLE mistri.auth_session (
     id text NOT NULL,
     "expiresAt" timestamp with time zone NOT NULL,
@@ -360,68 +237,28 @@ CREATE TABLE mistri.auth_verification (
     "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
-INSERT INTO mistri.auth_api_token_meta (singleton, version, app_id, store_id, format) VALUES (1, 1, 'layout', '36c77f92-cf69-412d-ade3-3971490fb83a', 'twa1');
-INSERT INTO mistri.auth_meta (singleton, version) VALUES (1, 1);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('auth', 1, NULL, false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('api-tokens', 1, '{"app_id":"layout","format":"twa1","store_id":"36c77f92-cf69-412d-ade3-3971490fb83a"}', false);
 ALTER TABLE ONLY mistri.auth_account_audit
     ADD CONSTRAINT auth_account_audit_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.auth_account
     ADD CONSTRAINT auth_account_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_api_token_meta
-    ADD CONSTRAINT auth_api_token_meta_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.auth_api_token
     ADD CONSTRAINT auth_api_token_pkey PRIMARY KEY (token_id);
-ALTER TABLE ONLY mistri.auth_idp_session
-    ADD CONSTRAINT auth_idp_session_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_meta
-    ADD CONSTRAINT auth_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.auth_oauth_access
-    ADD CONSTRAINT auth_oauth_access_pkey PRIMARY KEY (token_id);
 ALTER TABLE ONLY mistri.auth_oauth_client
     ADD CONSTRAINT auth_oauth_client_pkey PRIMARY KEY (client_id);
-ALTER TABLE ONLY mistri.auth_oauth_code
-    ADD CONSTRAINT auth_oauth_code_pkey PRIMARY KEY (code_digest);
+ALTER TABLE ONLY mistri.auth_oauth_credential
+    ADD CONSTRAINT auth_oauth_credential_pkey PRIMARY KEY (digest);
 ALTER TABLE ONLY mistri.auth_oauth_grant
     ADD CONSTRAINT auth_oauth_grant_pkey PRIMARY KEY (grant_id);
-ALTER TABLE ONLY mistri.auth_oauth_refresh
-    ADD CONSTRAINT auth_oauth_refresh_pkey PRIMARY KEY (digest);
-ALTER TABLE ONLY mistri.auth_scim_connection_binding
-    ADD CONSTRAINT "auth_scim_connection_binding_connectionKey_key" UNIQUE ("connectionKey");
-ALTER TABLE ONLY mistri.auth_scim_connection_binding
-    ADD CONSTRAINT auth_scim_connection_binding_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_group
-    ADD CONSTRAINT "auth_scim_group_displayNameKey_key" UNIQUE ("displayNameKey");
-ALTER TABLE ONLY mistri.auth_scim_group
-    ADD CONSTRAINT "auth_scim_group_externalIdKey_key" UNIQUE ("externalIdKey");
-ALTER TABLE ONLY mistri.auth_scim_group_member
-    ADD CONSTRAINT "auth_scim_group_member_membershipKey_key" UNIQUE ("membershipKey");
-ALTER TABLE ONLY mistri.auth_scim_group_member
-    ADD CONSTRAINT auth_scim_group_member_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_group
-    ADD CONSTRAINT "auth_scim_group_orderKey_key" UNIQUE ("orderKey");
-ALTER TABLE ONLY mistri.auth_scim_group
-    ADD CONSTRAINT auth_scim_group_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_identity_tombstone
-    ADD CONSTRAINT "auth_scim_identity_tombstone_externalIdKey_key" UNIQUE ("externalIdKey");
-ALTER TABLE ONLY mistri.auth_scim_identity_tombstone
-    ADD CONSTRAINT auth_scim_identity_tombstone_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_projection_grant
-    ADD CONSTRAINT "auth_scim_projection_grant_grantKey_key" UNIQUE ("grantKey");
-ALTER TABLE ONLY mistri.auth_scim_projection_grant
-    ADD CONSTRAINT auth_scim_projection_grant_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_subject
-    ADD CONSTRAINT auth_scim_subject_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_subject
-    ADD CONSTRAINT "auth_scim_subject_userId_key" UNIQUE ("userId");
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT "auth_scim_user_connectionUserKey_key" UNIQUE ("connectionUserKey");
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT "auth_scim_user_externalIdKey_key" UNIQUE ("externalIdKey");
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT "auth_scim_user_orderKey_key" UNIQUE ("orderKey");
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT auth_scim_user_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT "auth_scim_user_userNameKey_key" UNIQUE ("userNameKey");
 ALTER TABLE ONLY mistri.auth_session
     ADD CONSTRAINT auth_session_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.auth_session
@@ -432,67 +269,31 @@ ALTER TABLE ONLY mistri.auth_user
     ADD CONSTRAINT auth_user_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.auth_verification
     ADD CONSTRAINT auth_verification_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 CREATE INDEX "auth_account_audit_createdAt_idx" ON mistri.auth_account_audit USING btree ("createdAt");
 CREATE INDEX "auth_account_audit_targetId_idx" ON mistri.auth_account_audit USING btree ("targetId");
 CREATE INDEX "auth_account_userId_idx" ON mistri.auth_account USING btree ("userId");
-CREATE INDEX "auth_idp_session_sessionId_idx" ON mistri.auth_idp_session USING btree ("sessionId");
-CREATE INDEX auth_idp_session_sid_idx ON mistri.auth_idp_session USING btree (sid);
-CREATE INDEX auth_idp_session_subject_idx ON mistri.auth_idp_session USING btree (subject);
-CREATE INDEX auth_oauth_access_grant_idx ON mistri.auth_oauth_access USING btree (grant_id);
+CREATE INDEX auth_api_token_oauth_grant_idx ON mistri.auth_api_token USING btree (oauth_grant_id);
+CREATE INDEX auth_api_token_scope_parent_idx ON mistri.auth_api_token USING btree (scope_parent_id);
+CREATE INDEX auth_oauth_credential_grant_idx ON mistri.auth_oauth_credential USING btree (grant_id);
 CREATE INDEX auth_oauth_grant_subject_idx ON mistri.auth_oauth_grant USING btree (subject);
-CREATE INDEX auth_oauth_refresh_grant_idx ON mistri.auth_oauth_refresh USING btree (grant_id);
-CREATE INDEX "auth_scim_connection_binding_connectionId_idx" ON mistri.auth_scim_connection_binding USING btree ("connectionId");
-CREATE INDEX "auth_scim_group_connectionId_idx" ON mistri.auth_scim_group USING btree ("connectionId");
-CREATE INDEX "auth_scim_group_member_connectionId_idx" ON mistri.auth_scim_group_member USING btree ("connectionId");
-CREATE INDEX "auth_scim_group_member_groupId_idx" ON mistri.auth_scim_group_member USING btree ("groupId");
-CREATE INDEX "auth_scim_group_member_scimUserId_idx" ON mistri.auth_scim_group_member USING btree ("scimUserId");
-CREATE INDEX "auth_scim_group_provisioningDomainId_idx" ON mistri.auth_scim_group USING btree ("provisioningDomainId");
-CREATE INDEX "auth_scim_identity_tombstone_connectionId_idx" ON mistri.auth_scim_identity_tombstone USING btree ("connectionId");
-CREATE INDEX "auth_scim_identity_tombstone_provisioningDomainId_idx" ON mistri.auth_scim_identity_tombstone USING btree ("provisioningDomainId");
-CREATE INDEX "auth_scim_identity_tombstone_userId_idx" ON mistri.auth_scim_identity_tombstone USING btree ("userId");
-CREATE INDEX "auth_scim_projection_grant_connectionId_idx" ON mistri.auth_scim_projection_grant USING btree ("connectionId");
-CREATE INDEX "auth_scim_projection_grant_provisioningDomainId_idx" ON mistri.auth_scim_projection_grant USING btree ("provisioningDomainId");
-CREATE INDEX "auth_scim_projection_grant_scimUserId_idx" ON mistri.auth_scim_projection_grant USING btree ("scimUserId");
-CREATE INDEX "auth_scim_projection_grant_userId_idx" ON mistri.auth_scim_projection_grant USING btree ("userId");
-CREATE INDEX "auth_scim_subject_profileSourceId_idx" ON mistri.auth_scim_subject USING btree ("profileSourceId");
-CREATE INDEX "auth_scim_user_connectionId_idx" ON mistri.auth_scim_user USING btree ("connectionId");
-CREATE INDEX "auth_scim_user_provisioningDomainId_idx" ON mistri.auth_scim_user USING btree ("provisioningDomainId");
-CREATE INDEX "auth_scim_user_userId_idx" ON mistri.auth_scim_user USING btree ("userId");
 CREATE INDEX "auth_session_userId_idx" ON mistri.auth_session USING btree ("userId");
 CREATE INDEX auth_verification_identifier_idx ON mistri.auth_verification USING btree (identifier);
 CREATE RULE auth_account_audit_no_delete AS
     ON DELETE TO mistri.auth_account_audit DO INSTEAD NOTHING;
 CREATE RULE auth_account_audit_no_update AS
     ON UPDATE TO mistri.auth_account_audit DO INSTEAD NOTHING;
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.auth_account
     ADD CONSTRAINT "auth_account_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_idp_session
-    ADD CONSTRAINT "auth_idp_session_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES mistri.auth_session(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_oauth_access
-    ADD CONSTRAINT auth_oauth_access_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES mistri.auth_oauth_grant(grant_id);
-ALTER TABLE ONLY mistri.auth_oauth_access
-    ADD CONSTRAINT auth_oauth_access_token_id_fkey FOREIGN KEY (token_id) REFERENCES mistri.auth_api_token(token_id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_oauth_code
-    ADD CONSTRAINT auth_oauth_code_client_id_fkey FOREIGN KEY (client_id) REFERENCES mistri.auth_oauth_client(client_id);
-ALTER TABLE ONLY mistri.auth_oauth_code
-    ADD CONSTRAINT auth_oauth_code_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES mistri.auth_oauth_grant(grant_id);
+ALTER TABLE ONLY mistri.auth_api_token
+    ADD CONSTRAINT auth_api_token_oauth_grant_id_fkey FOREIGN KEY (oauth_grant_id) REFERENCES mistri.auth_oauth_grant(grant_id);
+ALTER TABLE ONLY mistri.auth_oauth_credential
+    ADD CONSTRAINT auth_oauth_credential_client_id_fkey FOREIGN KEY (client_id) REFERENCES mistri.auth_oauth_client(client_id);
+ALTER TABLE ONLY mistri.auth_oauth_credential
+    ADD CONSTRAINT auth_oauth_credential_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES mistri.auth_oauth_grant(grant_id);
 ALTER TABLE ONLY mistri.auth_oauth_grant
     ADD CONSTRAINT auth_oauth_grant_client_id_fkey FOREIGN KEY (client_id) REFERENCES mistri.auth_oauth_client(client_id);
-ALTER TABLE ONLY mistri.auth_oauth_refresh
-    ADD CONSTRAINT auth_oauth_refresh_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES mistri.auth_oauth_grant(grant_id);
-ALTER TABLE ONLY mistri.auth_scim_group_member
-    ADD CONSTRAINT "auth_scim_group_member_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES mistri.auth_scim_group(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_group_member
-    ADD CONSTRAINT "auth_scim_group_member_scimUserId_fkey" FOREIGN KEY ("scimUserId") REFERENCES mistri.auth_scim_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_identity_tombstone
-    ADD CONSTRAINT "auth_scim_identity_tombstone_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_projection_grant
-    ADD CONSTRAINT "auth_scim_projection_grant_scimUserId_fkey" FOREIGN KEY ("scimUserId") REFERENCES mistri.auth_scim_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_projection_grant
-    ADD CONSTRAINT "auth_scim_projection_grant_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_subject
-    ADD CONSTRAINT "auth_scim_subject_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.auth_scim_user
-    ADD CONSTRAINT "auth_scim_user_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;
 ALTER TABLE ONLY mistri.auth_session
     ADD CONSTRAINT "auth_session_userId_fkey" FOREIGN KEY ("userId") REFERENCES mistri.auth_user(id) ON DELETE CASCADE;

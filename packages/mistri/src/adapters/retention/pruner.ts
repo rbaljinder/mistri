@@ -14,6 +14,7 @@
  */
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { PgWriteClientSource } from '@mistriwork/engine/adapters/postgresPool.js';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 import { runtimeRelation, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
 /** Rows deleted per statement. */
@@ -34,10 +35,10 @@ type PruneClock =
   /** A native timestamp: `timestamptz` on PostgreSQL. */
   | 'timestamp';
 
-/** An append-only store's retention gate: transaction-local PostgreSQL setting and 1-row SQLite gate table. */
+/** An append-only store's retention gate: transaction-local PostgreSQL setting and a row in SQLite's `app_setting`. */
 interface PruneGate {
   readonly pgSetting: string;
-  readonly sqliteTable: string;
+  readonly sqliteSettingNamespace: string;
 }
 
 export interface PruneRule {
@@ -91,7 +92,7 @@ export function registerPrune(rule: PruneRule): PruneRule {
     rule.time,
     ...(rule.group ?? []),
     ...(rule.referencedBy ?? []).flatMap((ref) => [ref.table, ref.column]),
-    ...(rule.gate ? [rule.gate.sqliteTable] : []),
+    ...(rule.gate ? [rule.gate.sqliteSettingNamespace] : []),
   ];
   if (!named.every((name) => /^[A-Za-z0-9_$]+$/.test(name)))
     throw new Error(`The prune rule "${rule.id}" names a table or column that is not a plain identifier.`);
@@ -169,7 +170,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /** One rule on one database; the rows it deleted. 'forever' (a null window) deletes nothing. */
 export async function prune(db: PruneDb, rule: PruneRule, windowMs: number | null, options: PruneOptions = {}): Promise<number> {
   if (windowMs === null) return 0;
-  if (rule.gate && db.dialect === 'sqlite' && !(await db.has(rule.gate.sqliteTable))) return 0;
+  if (rule.gate && db.dialect === 'sqlite' && !(await db.has(APP_SETTING_TABLE))) return 0;
   const batch = options.batch ?? PRUNE_BATCH;
   const pause = options.sleep ?? wait;
   const before = cutoff(db, rule, (options.now ?? Date.now)() - windowMs);
@@ -209,12 +210,16 @@ export function sqlitePruneDb(db: DatabaseSync): PruneDb {
     dialect: 'sqlite',
     async delete(sql, params, gate) {
       if (!gate) return Number(db.prepare(sql).run(...(params as SQLInputValue[])).changes);
-      const gateTable = quote(gate.sqliteTable);
+      const gateTable = quote(APP_SETTING_TABLE);
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.exec(`INSERT OR REPLACE INTO main.${gateTable} (singleton) VALUES (1)`);
+        db.prepare(
+          `INSERT OR REPLACE INTO main.${gateTable} (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, '', '', '', 'open', '1', 1, '1970-01-01T00:00:00.000Z')`,
+        ).run(gate.sqliteSettingNamespace);
         const deleted = Number(db.prepare(sql).run(...(params as SQLInputValue[])).changes);
-        db.exec(`DELETE FROM main.${gateTable}`);
+        db.prepare(`DELETE FROM main.${gateTable} WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = 'open'`).run(
+          gate.sqliteSettingNamespace,
+        );
         db.exec('COMMIT');
         return deleted;
       } catch (error) {

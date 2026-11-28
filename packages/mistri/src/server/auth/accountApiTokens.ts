@@ -18,7 +18,7 @@ export function accountTokenRevoker(store: { file?: DatabaseSync; pool?: PgQuery
       const db = store.file;
       const t = SQLITE_API_TOKEN_TABLES;
       // A store that never provisioned API tokens has none to revoke.
-      if (!db.prepare(`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?`).get(t.meta)) return;
+      if (!db.prepare(`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?`).get(t.token)) return;
       const live = db
         .prepare(`SELECT token_id, version, created_at FROM main."${t.token}"
           WHERE subject_kind = 'account' AND subject_id = ? COLLATE BINARY AND revoked_at IS NULL`)
@@ -41,9 +41,8 @@ export function accountTokenRevoker(store: { file?: DatabaseSync; pool?: PgQuery
       return;
     }
     if (!store.pool) return;
-    const present = (
-      await store.pool.query(`SELECT to_regclass($1) IS NOT NULL AS present`, [runtimeTable('postgres', 'auth_api_token_meta')])
-    ).rows[0];
+    const present = (await store.pool.query(`SELECT to_regclass($1) IS NOT NULL AS present`, [runtimeTable('postgres', 'auth_api_token')]))
+      .rows[0];
     if (!present?.present) return;
     await store.pool.query(
       `UPDATE ${runtimeTable('postgres', 'auth_api_token')} SET version = (version::numeric + 1)::text, revoked_at = GREATEST(created_at, $2::bigint), revoked_by = $3

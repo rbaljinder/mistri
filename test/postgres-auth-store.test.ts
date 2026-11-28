@@ -380,27 +380,10 @@ describe('the authentication store on PostgreSQL', { skip: liveSkip('postgres', 
       await attest();
       await assert.rejects(assertPostgresAuthStore(control), AuthStoreUnavailable, 'outside a transaction it refuses rather than guessing');
       const names = (await describePostgresRelations(control, POSTGRES_AUTH_PREFIX)).map((relation) => relation.name);
-      assert.deepEqual(names, [
-        'auth_account',
-        'auth_account_audit',
-        'auth_idp_session',
-        'auth_meta',
-        'auth_scim_connection_binding',
-        'auth_scim_group',
-        'auth_scim_group_member',
-        'auth_scim_identity_tombstone',
-        'auth_scim_projection_grant',
-        'auth_scim_subject',
-        'auth_scim_user',
-        'auth_session',
-        'auth_user',
-        'auth_verification',
-      ]);
+      assert.deepEqual(names, ['auth_account', 'auth_account_audit', 'auth_session', 'auth_user', 'auth_verification']);
       // Better Auth's own planner sees the layout it would have produced and
       // has nothing to create or add, under the PostgreSQL names the runtime
-      // gives its models. It plans in the first schema on the path, so it is
-      // given the runtime schema alone; the runtime's path names pg_catalog
-      // first, and its unqualified names still land here.
+      // gives its models.
       const { Pool } = await pgModule();
       const pool = new Pool({ connectionString: LIVE, options: `-c search_path=${RUNTIME_SCHEMA}`, max: 1 });
       try {
@@ -410,13 +393,43 @@ describe('the authentication store on PostgreSQL', { skip: liveSkip('postgres', 
           withPostgresAuthModels({
             database: pool,
             emailAndPassword: { enabled: true },
-            plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin(), identityStorePlugin()],
+            plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin()],
             secret: process.env.BETTER_AUTH_SECRET,
             baseURL: 'http://127.0.0.1:1',
             telemetry: { enabled: false },
           }) as never,
         );
         assert.deepEqual([planned.toBeCreated, planned.toBeAdded], [[], []]);
+        // Opting in to federation + SCIM adds those tables idempotently and plans nothing for the full plugin set.
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true }), { version: 1, migrated: true });
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true }), { version: 1, migrated: false });
+        const fullNames = (await describePostgresRelations(control, POSTGRES_AUTH_PREFIX)).map((relation) => relation.name);
+        assert.deepEqual(fullNames, [
+          'auth_account',
+          'auth_account_audit',
+          'auth_idp_session',
+          'auth_scim_connection_binding',
+          'auth_scim_group',
+          'auth_scim_group_member',
+          'auth_scim_identity_tombstone',
+          'auth_scim_projection_grant',
+          'auth_scim_subject',
+          'auth_scim_user',
+          'auth_session',
+          'auth_user',
+          'auth_verification',
+        ]);
+        const fullPlanned = await getMigrations(
+          withPostgresAuthModels({
+            database: pool,
+            emailAndPassword: { enabled: true },
+            plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin(), identityStorePlugin()],
+            secret: process.env.BETTER_AUTH_SECRET,
+            baseURL: 'http://127.0.0.1:1',
+            telemetry: { enabled: false },
+          }) as never,
+        );
+        assert.deepEqual([fullPlanned.toBeCreated, fullPlanned.toBeAdded], [[], []]);
       } finally {
         await pool.end();
       }
@@ -433,9 +446,7 @@ describe('the authentication store on PostgreSQL', { skip: liveSkip('postgres', 
 
     test('a store written by a newer build says so, and says to upgrade', async () => {
       await reset();
-      await control.query(`ALTER TABLE ${RUNTIME_SCHEMA}.auth_meta DROP CONSTRAINT auth_meta_version_check`);
-      await control.query(`UPDATE ${RUNTIME_SCHEMA}.auth_meta SET version = 5`);
-      await control.query(`ALTER TABLE ${RUNTIME_SCHEMA}.auth_meta ADD CONSTRAINT auth_meta_version_check CHECK (version = 5)`);
+      await control.query(`UPDATE ${RUNTIME_SCHEMA}.store_meta SET version = 5 WHERE store_id = 'auth'`);
       await assert.rejects(
         attest(),
         (error: unknown) =>

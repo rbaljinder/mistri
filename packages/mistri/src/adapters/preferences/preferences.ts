@@ -9,12 +9,13 @@
  * App and '' elsewhere, so a person's pick in one tenant is never read in another.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 
+export const PREFERENCES_STORE_ID = 'preferences';
 export const PREFERENCES_VERSION = 1;
-export const PREFERENCES_PREFIX = '__mistri_preference_';
+const PREFERENCES_NAMESPACE = 'preference';
 export const PREFERENCES_TABLES = Object.freeze({
-  meta: `${PREFERENCES_PREFIX}meta`,
-  value: `${PREFERENCES_PREFIX}value`,
+  setting: APP_SETTING_TABLE,
 });
 
 /** Bounds, the same on every engine: a key and its value are words, never a document. */
@@ -84,19 +85,20 @@ export function createPreferencesStore(
   close: () => Promise<void>,
   read: Transaction = transaction,
 ): PreferencesStore {
-  const { value } = PREFERENCES_TABLES;
+  const table = t(APP_SETTING_TABLE);
   return {
     async read(owner) {
       assertOwner(owner);
       const rows = await read((db) =>
         db.all(
-          `SELECT pref_key, pref_value FROM ${t(value)} WHERE app = ? AND subject_id = ? AND scope = ?`,
+          `SELECT key, value_json FROM ${table} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ?`,
+          PREFERENCES_NAMESPACE,
           owner.app,
-          owner.subject,
           owner.scope,
+          owner.subject,
         ),
       );
-      return Object.fromEntries(rows.map((row) => [String(row.pref_key), String(row.pref_value)]));
+      return Object.fromEntries(rows.map((row) => [String(row.key), String(JSON.parse(String(row.value_json)))]));
     },
     async set(owner, key, next) {
       assertOwner(owner);
@@ -104,42 +106,50 @@ export function createPreferencesStore(
       if (next !== null) text(next, PREFERENCES_LIMITS.value, 'the value');
       return transaction(async (db) => {
         const held = await db.all(
-          `SELECT revision FROM ${t(value)} WHERE app = ? AND subject_id = ? AND scope = ? AND pref_key = ?`,
+          `SELECT revision FROM ${table} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+          PREFERENCES_NAMESPACE,
           owner.app,
-          owner.subject,
           owner.scope,
+          owner.subject,
           key,
         );
         const revision = held.length ? Number(held[0].revision) : 0;
         if (next === null) {
           if (held.length)
             await db.run(
-              `DELETE FROM ${t(value)} WHERE app = ? AND subject_id = ? AND scope = ? AND pref_key = ?`,
+              `DELETE FROM ${table} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+              PREFERENCES_NAMESPACE,
               owner.app,
-              owner.subject,
               owner.scope,
+              owner.subject,
               key,
             );
           return revision;
         }
+        const now = new Date().toISOString();
+        const encoded = JSON.stringify(next);
         if (held.length)
           await db.run(
-            `UPDATE ${t(value)} SET pref_value = ?, revision = ? WHERE app = ? AND subject_id = ? AND scope = ? AND pref_key = ?`,
-            next,
+            `UPDATE ${table} SET value_json = ?, revision = ?, updated_at = ? WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+            encoded,
             revision + 1,
+            now,
+            PREFERENCES_NAMESPACE,
             owner.app,
-            owner.subject,
             owner.scope,
+            owner.subject,
             key,
           );
         else
           await db.run(
-            `INSERT INTO ${t(value)} (app, subject_id, scope, pref_key, pref_value, revision) VALUES (?, ?, ?, ?, ?, 1)`,
+            `INSERT INTO ${table} (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+            PREFERENCES_NAMESPACE,
             owner.app,
-            owner.subject,
             owner.scope,
+            owner.subject,
             key,
-            next,
+            encoded,
+            now,
           );
         return revision + 1;
       });

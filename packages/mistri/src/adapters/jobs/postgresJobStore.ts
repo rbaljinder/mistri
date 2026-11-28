@@ -36,11 +36,18 @@ import {
 } from '../commands/postgresCommandJournal.js';
 import { layoutTrust, type LayoutTrust } from '../commands/postgresRelations.js';
 import type { PgQuery, PgWriteClientSource } from '@mistriwork/engine/adapters/postgresPool.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { APP_SETTING_TABLE, ensurePostgresAppSettingTable, postgresAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import {
+  ensurePostgresStoreMeta,
+  POSTGRES_STORE_META_TABLE,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { JobStore } from './jobStoreContract.js';
-import { JOB_PREFIX, JOB_TABLES as t } from './jobStoreSchema.js';
+import { JOB_PREFIX, JOB_STATE_NAMESPACE, JOB_STORE_ID, JOB_TABLES as t } from './jobStoreSchema.js';
 import {
   assertJobRedrivable,
   captureJobEnqueue,
@@ -84,31 +91,26 @@ import {
 } from './jobStoreTypes.js';
 
 const q = (name: string) => runtimeTable('postgres', name);
+const PG_APP_SETTING_TABLE = runtimeTable('postgres', APP_SETTING_TABLE);
 const SCHEMA = runtimeSchema('postgres');
 const SEQUENCE = `${JOB_PREFIX}seq`;
+const jobStoreId = (namespace: string) => `${JOB_STORE_ID}:${namespace}`;
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 
 /* Postgres text cannot hold NUL, so the SQLite `instr(…, char(0))` half of
    each bound is the engine's own rule here. A CHECK that evaluates to NULL
    passes, so every conditional column is tested with IS [NOT] NULL first. */
-/* PostgreSQL: a policy row per namespace, and every job row
+/* PostgreSQL: a policy row per namespace in store_meta, and every job row
    names its namespace, so several Apps sharing one database each keep their
    own store (an App's namespace defaults to its id, jobLoader.ts). Every
    read, claim and settlement is of this namespace's rows only. SQLite keeps
    one namespace per file. */
-const POSTGRES_JOB_STORE_VERSION = 2;
+const POSTGRES_JOB_STORE_VERSION = 1;
 const VERSION = POSTGRES_JOB_STORE_VERSION;
-const POLICY_DDL = `CREATE TABLE ${q(t.policy)} (
-  namespace text COLLATE "C" PRIMARY KEY CHECK (octet_length(namespace) BETWEEN 1 AND 128),
-  version integer NOT NULL CHECK (version = ${VERSION}),
-  policy_json text COLLATE "C" NOT NULL CHECK (octet_length(policy_json) BETWEEN 1 AND 4096),
-  last_clock bigint NOT NULL CHECK (last_clock >= 0)
-)`;
 const DUE_DDL = `CREATE INDEX "${runtimeName('postgres', `${JOB_PREFIX}due`)}" ON ${q(t.job)} (namespace, state, run_at, seq)`;
 const ATTEMPT_FINISHED_INDEX = runtimeName('postgres', `${JOB_PREFIX}attempt_finished`);
 const ATTEMPT_FINISHED_DDL = `CREATE INDEX "${ATTEMPT_FINISHED_INDEX}" ON ${q(t.attempt)} (finished_at)`;
 const JOB_POSTGRES_DEFINITIONS: readonly string[] = [
-  POLICY_DDL,
   `CREATE SEQUENCE ${q(SEQUENCE)} AS bigint MINVALUE 0 START WITH 0 NO CYCLE`,
   `CREATE TABLE ${q(t.job)} (
   id text COLLATE "C" PRIMARY KEY CHECK (octet_length(id) = 36),
@@ -132,7 +134,7 @@ const JOB_POSTGRES_DEFINITIONS: readonly string[] = [
   cancel_requested integer NOT NULL CHECK (cancel_requested IN (0, 1)),
   last_code text COLLATE "C" CHECK (last_code IN (${list(JOB_CODES)})),
   result_json text COLLATE "C" CHECK (result_json IS NULL OR octet_length(result_json) BETWEEN 1 AND 65536),
-  namespace text COLLATE "C" NOT NULL REFERENCES ${q(t.policy)} (namespace) ON DELETE RESTRICT,
+  namespace text COLLATE "C" NOT NULL CHECK (octet_length(namespace) BETWEEN 1 AND 128),
   UNIQUE (namespace, job, idempotency_key),
   CHECK (attempts <= attempt_limit),
   CHECK ((state IN ('leased', 'unknown') AND fence IS NOT NULL AND octet_length(fence) = 36
@@ -160,14 +162,6 @@ const JOB_POSTGRES_DEFINITIONS: readonly string[] = [
 )`,
   DUE_DDL,
   ATTEMPT_FINISHED_DDL,
-];
-
-/** What the upgrade from version 1 runs: adds the attempt finished_at pruning index and bumps version to 2. */
-export const postgresJobStoreUpgradeFrom1 = (): readonly string[] => [
-  ATTEMPT_FINISHED_DDL,
-  `ALTER TABLE ${q(t.policy)} DROP CONSTRAINT ${runtimeName('postgres', t.policy)}_version_check`,
-  `UPDATE ${q(t.policy)} SET version = ${VERSION}`,
-  `ALTER TABLE ${q(t.policy)} ADD CONSTRAINT ${runtimeName('postgres', t.policy)}_version_check CHECK (version = ${VERSION})`,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -280,7 +274,7 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       "CHECK ((state = ANY (ARRAY['scheduled'::text, 'leased'::text, 'retry'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text, 'unknown'::text])))",
       'CHECK ((updated_at >= 0))',
       'CHECK ((version >= 1))',
-      'FOREIGN KEY (namespace) REFERENCES job_policy(namespace) ON DELETE RESTRICT',
+      'CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128)))',
       'PRIMARY KEY (id)',
       'UNIQUE (namespace, job, idempotency_key)',
       'UNIQUE (seq)',
@@ -291,23 +285,6 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX job_job_pkey ON ${SCHEMA}.job_job USING btree (id)`,
       `CREATE UNIQUE INDEX job_job_seq_key ON ${SCHEMA}.job_job USING btree (seq)`,
     ],
-  ),
-  relation(
-    'job_policy',
-    [
-      column('namespace', 'text', true, 'C'),
-      column('version', 'integer', true, null),
-      column('policy_json', 'text', true, 'C'),
-      column('last_clock', 'bigint', true, null),
-    ],
-    [
-      'CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128)))',
-      'CHECK (((octet_length(policy_json) >= 1) AND (octet_length(policy_json) <= 4096)))',
-      'CHECK ((last_clock >= 0))',
-      `CHECK ((version = ${VERSION}))`,
-      'PRIMARY KEY (namespace)',
-    ],
-    [`CREATE UNIQUE INDEX job_policy_pkey ON ${SCHEMA}.job_policy USING btree (namespace)`],
   ),
   {
     schema: SCHEMA,
@@ -362,18 +339,30 @@ const safe = (value: unknown): value is number => typeof value === 'number' && N
  * it in its read snapshot too. */
 export async function assertPostgresJobStore(client: PgQuery, policy: JobPolicy, trust?: LayoutTrust): Promise<void> {
   try {
+    const storeId = jobStoreId(policy.namespace);
     const described = async () => {
       const actual = await describePostgresRelations(client, JOB_PREFIX);
-      if (canonicalCommandJson(actual, 1_048_576) !== canonicalCommandJson(LAYOUT, 1_048_576))
-        return jobFail(layoutRefusal('The job store', await postgresLayoutVersion(client, q(t.policy)), VERSION));
+      if (
+        canonicalCommandJson(actual, 1_048_576) !== canonicalCommandJson(LAYOUT, 1_048_576) ||
+        !(await postgresStoreMetaTableReady(client)) ||
+        !(await postgresAppSettingTableReady(client))
+      )
+        return jobFail(layoutRefusal('The job store', await postgresStoreMetaVersion(client, storeId), VERSION));
     };
     await (trust ? trust.through(JOB_PREFIX, described) : described());
-    const meta = await read(client, `SELECT version, policy_json, last_clock FROM ${q(t.policy)} WHERE namespace = $1`, [policy.namespace]);
+    const meta = await read(client, `SELECT version, binding_json FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [storeId]);
+    const clockRows = await read(
+      client,
+      `SELECT revision AS last_clock FROM ${PG_APP_SETTING_TABLE}
+       WHERE namespace = $1 AND app = $2 AND tenant = '' AND owner = '' AND key = 'state'`,
+      [JOB_STATE_NAMESPACE, policy.namespace],
+    );
     if (
       meta.length !== 1 ||
       meta[0].version !== VERSION ||
-      meta[0].policy_json !== canonicalCommandJson(policy) ||
-      !safe(meta[0].last_clock)
+      meta[0].binding_json !== canonicalCommandJson(policy) ||
+      clockRows.length !== 1 ||
+      !safe(clockRows[0].last_clock)
     )
       return jobFail(layoutRefusal('The job store', meta.length === 1 ? meta[0].version : undefined, VERSION));
   } catch (error) {
@@ -386,22 +375,24 @@ export async function assertPostgresJobStore(client: PgQuery, policy: JobPolicy,
  * migration lock. A database without the store gets its tables, a namespace
  * without a row gets one; the same policy is left alone; a namespace held
  * with other bounds is refused unchanged. */
-export async function migratePostgresJobStore(url: string, input: JobPolicyInput): Promise<{ version: 2; migrated: boolean }> {
+export async function migratePostgresJobStore(url: string, input: JobPolicyInput): Promise<{ version: 1; migrated: boolean }> {
   const policy = captureJobPolicy(input);
   try {
     return await withPostgresMaintenanceTransaction(url, async (client) => {
       if (!(await describePostgresRelations(client, JOB_PREFIX)).length)
         for (const ddl of JOB_POSTGRES_DEFINITIONS) await client.query(ddl);
-      const migrated =
-        (
-          await client.query(
-            `INSERT INTO ${q(t.policy)} (namespace, version, policy_json, last_clock) VALUES ($1, $2, $3, 0)
-        ON CONFLICT (namespace) DO NOTHING`,
-            [policy.namespace, VERSION, canonicalCommandJson(policy)],
-          )
-        ).rowCount === 1;
+      await ensurePostgresAppSettingTable(client);
+      const { created: migrated } = await ensurePostgresStoreMeta(client, jobStoreId(policy.namespace), VERSION, {
+        bindingJson: canonicalCommandJson(policy),
+      });
+      await client.query(
+        `INSERT INTO ${PG_APP_SETTING_TABLE} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+         VALUES ($1, $2, '', '', 'state', '{"lastClock":0}', 0, '0')
+         ON CONFLICT (namespace, app, tenant, owner, key) DO NOTHING`,
+        [JOB_STATE_NAMESPACE, policy.namespace],
+      );
       await assertPostgresJobStore(client, policy);
-      return { version: VERSION as 2, migrated };
+      return { version: VERSION as 1, migrated };
     });
   } catch {
     return jobFail();
@@ -425,7 +416,7 @@ export async function openPostgresJobStore(
     clock = options.clock ?? 'database';
   if (!connection || typeof connection.withWriteClient !== 'function' || (clock !== 'database' && clock !== 'caller')) return jobFail();
   const ns = policy.namespace;
-  const lock = createHash('sha256').update(`mistri.jobs ${policy.namespace}`).digest().readBigInt64BE(0).toString();
+  const lock = createHash('sha256').update(`mistri.jobs ${policy.namespace}`).digest().readBigInt64BE(0).toString();
   let closed = false;
   /* The layout every transaction attests, kept across them (postgresRelations.ts LayoutTrust). */
   const trust = layoutTrust();
@@ -447,7 +438,14 @@ export async function openPostgresJobStore(
           if (mode === 'namespace') await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [lock]);
           let now = 0;
           if (host !== undefined) {
-            const floor = (await read(client, `SELECT last_clock FROM ${q(t.policy)} WHERE namespace = $1`, [ns]))[0]?.last_clock;
+            const floor = (
+              await read(
+                client,
+                `SELECT revision AS last_clock FROM ${PG_APP_SETTING_TABLE}
+                 WHERE namespace = $1 AND app = $2 AND tenant = '' AND owner = '' AND key = 'state'`,
+                [JOB_STATE_NAMESPACE, ns],
+              )
+            )[0]?.last_clock;
             now =
               clock === 'caller'
                 ? host
@@ -455,7 +453,11 @@ export async function openPostgresJobStore(
             // A backward clock stops the store rather than shortening a lease.
             if (!safe(floor) || !safe(now) || now > JOB_MAX_CLOCK || now < floor) return jobFail();
             if (mode === 'namespace')
-              await client.query(`UPDATE ${q(t.policy)} SET last_clock = $1 WHERE namespace = $2 AND last_clock < $1`, [now, ns]);
+              await client.query(
+                `UPDATE ${PG_APP_SETTING_TABLE} SET value_json = $3, revision = $1, updated_at = $4
+                 WHERE namespace = $2 AND app = $5 AND tenant = '' AND owner = '' AND key = 'state' AND revision < $1`,
+                [now, JOB_STATE_NAMESPACE, JSON.stringify({ lastClock: now }), String(now), ns],
+              );
           }
           const value = await work(client, now);
           await client.query('COMMIT');

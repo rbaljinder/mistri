@@ -114,7 +114,7 @@ test('ledger ownership refuses foreign layouts and leaves caller transactions al
     "ATTACH DATABASE ':memory:' AS other",
     'CREATE TEMP TABLE stray(id TEXT)',
     'DROP TRIGGER suite_grant_audit_no_update',
-    'DELETE FROM suite_binding',
+    'DELETE FROM "__mistri_store_meta"',
   ]) {
     const db = new DatabaseSync(':memory:');
     try {

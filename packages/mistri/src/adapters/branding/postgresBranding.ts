@@ -1,24 +1,24 @@
 /**
- * Tenant branding on PostgreSQL: the SQLite layout, in the runtime schema
- * without the prefix, attested as the inbox's is — the catalog description
- * (columns, types, collations, constraints, indexes, and no trigger, rule or
- * policy) compared with the one provisioning produces.
- *
- * A save runs on a writer's client inside the transaction its caller owns.
+ * Tenant branding on PostgreSQL: backed by the unified `mistri.store_meta`,
+ * `mistri.app_setting`, and `mistri.app_blob` foundation tables.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { APP_BLOB_TABLE, ensurePostgresAppBlobTable, postgresAppBlobTableReady } from '@mistriwork/engine/adapters/appBlob.js';
+import { APP_SETTING_TABLE, ensurePostgresAppSettingTable, postgresAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
-  describePostgresRelations,
-  withPostgresMaintenanceTransaction,
-  type PostgresRelationDescription,
-} from '../commands/postgresCommandJournal.js';
+  ensurePostgresStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { withPostgresMaintenanceTransaction } from '../commands/postgresCommandJournal.js';
 import {
-  BRANDING_LIMITS,
-  BRANDING_PREFIX,
-  BRANDING_TABLES,
+  BRANDING_LOGO_KIND,
+  BRANDING_NAMESPACE,
+  BRANDING_STORE_ID,
   BRANDING_VERSION,
   BrandingUnavailable,
   assertBrandingLogoQuery,
@@ -30,129 +30,41 @@ import {
   type StoredBranding,
   type StoredBrandingLogo,
 } from './branding.js';
-import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
-const { meta, value, logo } = postgresRuntimeNames(BRANDING_TABLES);
-const q = (name: string) => runtimeTable('postgres', name);
-/** Why the layout was refused, when the version row says: a newer or an older store (see layoutRefusal.ts). */
+const SETTING = runtimeTable('postgres', APP_SETTING_TABLE);
+const BLOB = runtimeTable('postgres', APP_BLOB_TABLE);
+const KEY = 'theme';
+
 const layoutMessage = async (client: PgQuery) =>
-  layoutRefusal('The branding store', await postgresLayoutVersion(client, q(meta)), BRANDING_VERSION);
+  layoutRefusal('The branding store', await postgresStoreMetaVersion(client, BRANDING_STORE_ID), BRANDING_VERSION);
 
-const definitions: readonly string[] = [
-  `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${BRANDING_VERSION})
-)`,
-  `CREATE TABLE ${q(value)} (
-  app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${BRANDING_LIMITS.app}),
-  tenant text COLLATE "C" NOT NULL CHECK (octet_length(tenant) <= ${BRANDING_LIMITS.tenant}),
-  value_json text NOT NULL CHECK (octet_length(value_json) <= ${BRANDING_LIMITS.value} AND value_json::json IS NOT NULL),
-  logo_hash text COLLATE "C",
-  revision integer NOT NULL,
-  saved_by text NOT NULL,
-  saved_at text NOT NULL,
-  PRIMARY KEY (app, tenant)
-)`,
-  `CREATE TABLE ${q(logo)} (
-  app text COLLATE "C" NOT NULL,
-  hash text COLLATE "C" NOT NULL,
-  type text NOT NULL,
-  bytes bytea NOT NULL CHECK (octet_length(bytes) <= ${BRANDING_LIMITS.logo}),
-  PRIMARY KEY (app, hash)
-)`,
-];
-
-const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-const column = (
-  name: string,
-  type: string,
-  collation: string | null = null,
-  notnull = true,
-): PostgresRelationDescription['columns'][number] => ({
-  name,
-  type,
-  notnull,
-  collation,
-  default: null,
-});
-const table = (
-  name: string,
-  columns: PostgresRelationDescription['columns'],
-  constraints: string[],
-  indexes: string[],
-): PostgresRelationDescription => ({
-  schema: runtimeSchema('postgres'),
-  name,
-  kind: 'r',
-  rls: false,
-  columns,
-  constraints: [...constraints].sort(byCodeUnit),
-  indexes: [...indexes].sort(byCodeUnit),
-  triggers: 0,
-  rules: 0,
-  policies: 0,
-});
-
-/* What the DDL above reads back as, pinned so the attestation is of this
-   layout, kept in the catalog's name order. */
-const LAYOUT: readonly PostgresRelationDescription[] = [
-  table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${BRANDING_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
-  table(
-    value,
-    [
-      column('app', 'text', 'C'),
-      column('tenant', 'text', 'C'),
-      column('value_json', 'text', 'default'),
-      column('logo_hash', 'text', 'C', false),
-      column('revision', 'integer'),
-      column('saved_by', 'text', 'default'),
-      column('saved_at', 'text', 'default'),
-    ],
-    [
-      `CHECK ((octet_length(app) <= ${BRANDING_LIMITS.app}))`,
-      `CHECK ((octet_length(tenant) <= ${BRANDING_LIMITS.tenant}))`,
-      `CHECK (((octet_length(value_json) <= ${BRANDING_LIMITS.value}) AND ((value_json)::json IS NOT NULL)))`,
-      'PRIMARY KEY (app, tenant)',
-    ],
-    [`CREATE UNIQUE INDEX ${value}_pkey ON ${runtimeSchema('postgres')}.${value} USING btree (app, tenant)`],
-  ),
-  table(
-    logo,
-    [column('app', 'text', 'C'), column('hash', 'text', 'C'), column('type', 'text', 'default'), column('bytes', 'bytea')],
-    [`CHECK ((octet_length(bytes) <= ${BRANDING_LIMITS.logo}))`, 'PRIMARY KEY (app, hash)'],
-    [`CREATE UNIQUE INDEX ${logo}_pkey ON ${runtimeSchema('postgres')}.${logo} USING btree (app, hash)`],
-  ),
-].sort((a, b) => byCodeUnit(a.name, b.name));
-
-const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
-
-/** Whether the reserved relations are exactly this version's layout. */
+/** Whether `mistri.store_meta`, `mistri.app_setting`, and `mistri.app_blob` match this build's exact layout for `branding`. */
 export async function postgresBrandingReady(client: PgQuery): Promise<boolean> {
   try {
-    const actual = await describePostgresRelations(client, BRANDING_PREFIX);
-    if (canonical(actual) !== canonical(LAYOUT)) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === BRANDING_VERSION;
+    return (
+      (await postgresAppSettingTableReady(client)) &&
+      (await postgresAppBlobTableReady(client)) &&
+      (await postgresStoreMetaReady(client, BRANDING_STORE_ID, BRANDING_VERSION)) !== null
+    );
   } catch {
     return false;
   }
 }
 
-/** Explicit maintenance, under the shared migration lock: creates this version
- * where no store exists, changes nothing where it does, refuses anything else. */
+/** Explicit maintenance, under the shared migration lock: ensures `app_setting`, `app_blob`, and `store_meta` hold `branding`. */
 export async function provisionPostgresBranding(url: string): Promise<{ version: typeof BRANDING_VERSION; provisioned: boolean }> {
   if (typeof url !== 'string' || !/^postgres(ql)?:\/\//i.test(url))
     throw new Refusal('Branding store provisioning requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     let provisioned = false;
-    if (!(await describePostgresRelations(client, BRANDING_PREFIX)).length) {
-      for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [BRANDING_VERSION]);
+    if ((await postgresStoreMetaRow(client, BRANDING_STORE_ID)) === null) {
+      try {
+        await ensurePostgresAppSettingTable(client);
+        await ensurePostgresAppBlobTable(client);
+        await ensurePostgresStoreMeta(client, BRANDING_STORE_ID, BRANDING_VERSION);
+      } catch {
+        throw new BrandingUnavailable(await layoutMessage(client));
+      }
       provisioned = true;
     }
     if (!(await postgresBrandingReady(client))) throw new BrandingUnavailable(await layoutMessage(client));
@@ -165,19 +77,19 @@ export async function readPostgresBranding(client: PgQuery, query: BrandingQuery
   assertBrandingQuery(query);
   if (!attested && !(await postgresBrandingReady(client))) throw new BrandingUnavailable(await layoutMessage(client));
   const row = (
-    await client.query(`SELECT value_json, revision, saved_by, saved_at FROM ${q(value)} WHERE app = $1 AND tenant = $2`, [
-      query.app,
-      query.tenant,
-    ])
-  ).rows[0] as Record<string, unknown> | undefined;
-  return row
-    ? {
-        value: String(row.value_json),
-        revision: Number(row.revision),
-        by: String(row.saved_by),
-        at: String(row.saved_at),
-      }
-    : null;
+    await client.query(
+      `SELECT value_json, revision, updated_at FROM ${SETTING} WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = '' AND key = $4`,
+      [BRANDING_NAMESPACE, query.app, query.tenant, KEY],
+    )
+  ).rows[0] as { value_json: string; revision: number; updated_at: string } | undefined;
+  if (!row) return null;
+  const parsed = JSON.parse(row.value_json) as { value: string; by: string };
+  return {
+    value: String(parsed.value),
+    revision: Number(row.revision),
+    by: String(parsed.by),
+    at: String(row.updated_at),
+  };
 }
 
 /** A logo by the hash of its bytes. */
@@ -188,10 +100,14 @@ export async function readPostgresBrandingLogo(
 ): Promise<StoredBrandingLogo | null> {
   assertBrandingLogoQuery(query);
   if (!attested && !(await postgresBrandingReady(client))) throw new BrandingUnavailable(await layoutMessage(client));
-  const row = (await client.query(`SELECT type, bytes FROM ${q(logo)} WHERE app = $1 AND hash = $2`, [query.app, query.hash])).rows[0] as
-    | { type: string; bytes: Uint8Array }
-    | undefined;
-  return row ? { type: row.type, bytes: new Uint8Array(row.bytes) } : null;
+  const row = (
+    await client.query(`SELECT content_type, bytes FROM ${BLOB} WHERE kind = $1 AND app = $2 AND tenant = '' AND id = $3`, [
+      BRANDING_LOGO_KIND,
+      query.app,
+      query.hash,
+    ])
+  ).rows[0] as { content_type: string; bytes: Uint8Array } | undefined;
+  return row ? { type: row.content_type, bytes: new Uint8Array(row.bytes) } : null;
 }
 
 /**
@@ -202,54 +118,59 @@ export async function readPostgresBrandingLogo(
 export async function writePostgresBranding(client: PgQuery, write: BrandingWrite, attested = false): Promise<number> {
   assertBrandingWrite(write);
   if (!attested && !(await postgresBrandingReady(client))) throw new BrandingUnavailable(await layoutMessage(client));
-  if (write.logo) {
-    await client.query(`INSERT INTO ${q(logo)} (app, hash, type, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (app, hash) DO NOTHING`, [
-      write.app,
-      write.logo.hash,
-      write.logo.type,
-      Buffer.from(write.logo.bytes),
-    ]);
-  }
-  if (write.darkLogo) {
-    await client.query(`INSERT INTO ${q(logo)} (app, hash, type, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (app, hash) DO NOTHING`, [
-      write.app,
-      write.darkLogo.hash,
-      write.darkLogo.type,
-      Buffer.from(write.darkLogo.bytes),
-    ]);
-  }
-  if (write.favicon) {
-    await client.query(`INSERT INTO ${q(logo)} (app, hash, type, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (app, hash) DO NOTHING`, [
-      write.app,
-      write.favicon.hash,
-      write.favicon.type,
-      Buffer.from(write.favicon.bytes),
-    ]);
-  }
-  const iconHash = (JSON.parse(write.value) as { favicon?: { hash?: string } }).favicon?.hash;
-  if (iconHash && !(await client.query(`SELECT 1 FROM ${q(logo)} WHERE app = $1 AND hash = $2`, [write.app, iconHash])).rows.length)
-    throw new Refusal('Branding: the favicon the value names is not stored.');
-  const darkHash = (JSON.parse(write.value) as { logoDark?: { hash?: string } }).logoDark?.hash;
-  if (darkHash && !(await client.query(`SELECT 1 FROM ${q(logo)} WHERE app = $1 AND hash = $2`, [write.app, darkHash])).rows.length)
-    throw new Refusal('Branding: the dark logo the value names is not stored.');
-  if (
-    write.logoHash !== null &&
-    !(await client.query(`SELECT 1 FROM ${q(logo)} WHERE app = $1 AND hash = $2`, [write.app, write.logoHash])).rows.length
-  )
-    throw new Refusal('Branding: the logo the value names is not stored.');
+  const putBlob = async (blob: { hash: string; type: string; bytes: Uint8Array }) => {
+    await client.query(
+      `INSERT INTO ${BLOB} (kind, app, tenant, id, content_type, bytes, meta_json, created_at, expires_at)
+       VALUES ($1, $2, '', $3, $4, $5, NULL, $6, NULL)
+       ON CONFLICT (kind, app, tenant, id) DO NOTHING`,
+      [BRANDING_LOGO_KIND, write.app, blob.hash, blob.type, Buffer.from(blob.bytes), write.at],
+    );
+  };
+  if (write.logo) await putBlob(write.logo);
+  if (write.darkLogo) await putBlob(write.darkLogo);
+  if (write.favicon) await putBlob(write.favicon);
+
+  const parsedValue = JSON.parse(write.value) as { favicon?: { hash?: string }; logoDark?: { hash?: string } };
+  const iconHash = parsedValue.favicon?.hash ?? null;
+  const darkHash = parsedValue.logoDark?.hash ?? null;
+  const hasBlob = async (hash: string) =>
+    (
+      await client.query(`SELECT 1 FROM ${BLOB} WHERE kind = $1 AND app = $2 AND tenant = '' AND id = $3`, [
+        BRANDING_LOGO_KIND,
+        write.app,
+        hash,
+      ])
+    ).rows.length > 0;
+
+  if (iconHash && !(await hasBlob(iconHash))) throw new Refusal('Branding: the favicon the value names is not stored.');
+  if (darkHash && !(await hasBlob(darkHash))) throw new Refusal('Branding: the dark logo the value names is not stored.');
+  if (write.logoHash !== null && !(await hasBlob(write.logoHash))) throw new Refusal('Branding: the logo the value names is not stored.');
+
+  const payload = JSON.stringify({
+    value: write.value,
+    logoHash: write.logoHash,
+    darkHash,
+    iconHash,
+    by: write.by,
+  });
   const saved = await client.query(
-    `INSERT INTO ${q(value)} (app, tenant, value_json, logo_hash, revision, saved_by, saved_at)
-    VALUES ($1, $2, $3, $4, 1, $5, $6)
-    ON CONFLICT (app, tenant) DO UPDATE SET value_json = EXCLUDED.value_json, logo_hash = EXCLUDED.logo_hash,
-      revision = ${q(value)}.revision + 1, saved_by = EXCLUDED.saved_by, saved_at = EXCLUDED.saved_at
-    RETURNING revision`,
-    [write.app, write.tenant, write.value, write.logoHash, write.by, write.at],
+    `INSERT INTO ${SETTING} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+     VALUES ($1, $2, $3, '', $4, $5, 1, $6)
+     ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE
+       SET value_json = EXCLUDED.value_json,
+           revision = ${SETTING}.revision + 1,
+           updated_at = EXCLUDED.updated_at
+     RETURNING revision`,
+    [BRANDING_NAMESPACE, write.app, write.tenant, KEY, payload, write.at],
   );
+
   await client.query(
-    `DELETE FROM ${q(logo)} WHERE app = $1 AND hash NOT IN (SELECT logo_hash FROM ${q(value)} WHERE app = $1 AND logo_hash IS NOT NULL)
-    AND hash NOT IN (SELECT value_json::json #>> '{logoDark,hash}' FROM ${q(value)} WHERE app = $1 AND value_json::json #>> '{logoDark,hash}' IS NOT NULL)
-    AND hash NOT IN (SELECT value_json::json #>> '{favicon,hash}' FROM ${q(value)} WHERE app = $1 AND value_json::json #>> '{favicon,hash}' IS NOT NULL)`,
-    [write.app],
+    `DELETE FROM ${BLOB}
+     WHERE kind = $1 AND app = $2 AND tenant = ''
+       AND id NOT IN (SELECT value_json::json->>'logoHash' FROM ${SETTING} WHERE namespace = $3 AND app = $2 AND value_json::json->>'logoHash' IS NOT NULL)
+       AND id NOT IN (SELECT value_json::json->>'darkHash' FROM ${SETTING} WHERE namespace = $3 AND app = $2 AND value_json::json->>'darkHash' IS NOT NULL)
+       AND id NOT IN (SELECT value_json::json->>'iconHash' FROM ${SETTING} WHERE namespace = $3 AND app = $2 AND value_json::json->>'iconHash' IS NOT NULL)`,
+    [BRANDING_LOGO_KIND, write.app, BRANDING_NAMESPACE],
   );
   return Number(saved.rows[0].revision);
 }

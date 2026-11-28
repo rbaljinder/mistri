@@ -12,11 +12,13 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaReady, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   LIVE_CHANGE_INDEX,
   LIVE_CHANGE_LIMITS,
   LIVE_CHANGE_PREFIX,
+  LIVE_CHANGE_STORE_ID,
   LIVE_CHANGE_TABLES,
   LIVE_CHANGE_VERSION,
   LiveChangeUnavailable,
@@ -26,15 +28,8 @@ import {
   type StoredLiveChange,
 } from './liveChange.js';
 
-const { meta, change } = LIVE_CHANGE_TABLES;
+const { change } = LIVE_CHANGE_TABLES;
 const definitions = new Map<string, string>([
-  [
-    meta,
-    `CREATE TABLE "${meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${LIVE_CHANGE_VERSION})
-)`,
-  ],
   [
     change,
     `CREATE TABLE "${change}" (
@@ -61,7 +56,7 @@ function catalog(db: DatabaseSync): CatalogEntry[] {
     .all(LIVE_CHANGE_PREFIX.length, LIVE_CHANGE_PREFIX, LIVE_CHANGE_PREFIX.length, LIVE_CHANGE_PREFIX) as unknown as CatalogEntry[];
 }
 
-/** Exactly this version's two tables and one index, nothing else under the prefix, and its version row. */
+/** Exactly this version's change table and one index, nothing else under the prefix, and its `store_meta` row. */
 export function sqliteLiveChangeReady(db: DatabaseSync): boolean {
   try {
     if (
@@ -84,8 +79,8 @@ export function sqliteLiveChangeReady(db: DatabaseSync): boolean {
       !indexes.some((entry) => entry.name === LIVE_CHANGE_INDEX)
     )
       return false;
-    const rows = db.prepare(`SELECT singleton, version FROM main."${meta}"`).all();
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === LIVE_CHANGE_VERSION;
+    const row = sqliteStoreMetaReady(db, LIVE_CHANGE_STORE_ID, LIVE_CHANGE_VERSION);
+    return row !== null && row.bindingJson === null && !row.immutable;
   } catch {
     return false;
   }
@@ -109,11 +104,19 @@ export function provisionSqliteLiveChange(existingPath: string): { version: type
       if (catalog(db).length === 0) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         db.exec(inMain(INDEX));
-        db.prepare(`INSERT INTO main."${meta}" (singleton, version) VALUES (1, ?)`).run(LIVE_CHANGE_VERSION);
+        try {
+          ensureSqliteStoreMeta(db, LIVE_CHANGE_STORE_ID, LIVE_CHANGE_VERSION);
+        } catch {
+          throw new LiveChangeUnavailable(
+            layoutRefusal('The live sync store', sqliteStoreMetaVersion(db, LIVE_CHANGE_STORE_ID), LIVE_CHANGE_VERSION),
+          );
+        }
         provisioned = true;
       }
       if (!sqliteLiveChangeReady(db))
-        throw new LiveChangeUnavailable(layoutRefusal('The live sync store', sqliteLayoutVersion(db, meta), LIVE_CHANGE_VERSION));
+        throw new LiveChangeUnavailable(
+          layoutRefusal('The live sync store', sqliteStoreMetaVersion(db, LIVE_CHANGE_STORE_ID), LIVE_CHANGE_VERSION),
+        );
       db.exec('COMMIT');
       return { version: LIVE_CHANGE_VERSION, provisioned };
     } catch (error) {

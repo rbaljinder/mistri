@@ -75,3 +75,39 @@ export interface TenantHttpOptions {
       store beside the tenant source, or undefined where it holds none (the picks then stay in the browser). */
   readonly preferences?: TenantPreferences;
 }
+
+export const TENANT_HTTP_OPTION_KEYS = [
+  'app',
+  'look',
+  'enrollment',
+  'verifySessionInstance',
+  'bound',
+  'support',
+  'components',
+  'tokens',
+  'search',
+  'branding',
+  'domains',
+  'reads',
+  'team',
+  'integrations',
+  'assistant',
+  'readerName',
+  'whoami',
+  'loaders',
+  'recentSignIn',
+  'authoring',
+  'renderLinks',
+  'preferences',
+] as const;
+
+/** A name that is not one plain line of text is no name (appGreeting.ts). */
+export function readSafeReaderName(readerName: TenantHttpOptions['readerName'], req: IncomingMessage): string | undefined {
+  let said: unknown;
+  try {
+    said = readerName?.(req);
+  } catch {
+    return undefined;
+  }
+  return typeof said === 'string' && said.trim() && said.length <= 200 && !/\p{Cc}/u.test(said) ? said : undefined;
+}

@@ -10,8 +10,15 @@ import {
   tenantIdentifier,
   tenantRecord,
 } from '@mistriwork/engine/server/evidence.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { cachedStatement, schemaFingerprint } from '@mistriwork/engine/adapters/sqlite.js';
+import {
+  STORE_META_TABLE,
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   parseTenantSelector,
   type TenantMembershipEvidence,
@@ -32,13 +39,16 @@ import {
   assertCurrentRecord,
   binding,
   clock,
+  encodeTenantMetaBinding,
   evidenceQuery,
   lookup,
   membershipRecord,
   nextRevision,
+  parseTenantMetaBinding,
   revision,
   roles,
   time,
+  TENANT_STORE_ID,
   TENANT_STORE_PREFIX,
   TENANT_TABLES,
   TenantStoreLayoutDiffers,
@@ -70,7 +80,7 @@ export type {
   TenantStoreBinding,
 } from './tenantStoreContract.js';
 
-/* Store v2.
+/* Store v1.
    A tenant row says its `kind`. One reserved platform row (`@platform`, the
    only id that fails parseTenantSelector) anchors the platform realm's
    memberships with the same revisions, terminal states, live index and
@@ -78,24 +88,16 @@ export type {
    A membership says its `kind` too. A `support` membership is the short-lived
    tenant membership a platform member holds while entered as a dealer: it
    names its parent platform membership and the versions it was opened
-   against, is never invited, and an account holds at most one live. This
-   slice creates none — the columns exist now so the store is reseeded once —
-   and every member read (admission, discovery, rosters) takes `member` rows
-   only, so a support row can never admit through `?tenant=`. */
-const SQLITE_TENANT_STORE_VERSION = 3;
+   against, is never invited, and an account holds at most one live. Every
+   member read (admission, discovery, rosters) takes `member` rows only, so a
+   support row can never admit through `?tenant=`. */
+const SQLITE_TENANT_STORE_VERSION = 1;
 const prefix = TENANT_STORE_PREFIX;
 const liveIndex = `${prefix}live_membership`;
 const liveSupportIndex = `${prefix}live_support`;
 const memberAccountIndex = `${prefix}member_account`;
 const platformIndex = `${prefix}platform`;
-const metaDefinition = (name: string, version: number = SQLITE_TENANT_STORE_VERSION) => `CREATE TABLE "${name}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${version}),
-  app_id TEXT COLLATE BINARY NOT NULL,
-  source_id TEXT COLLATE BINARY NOT NULL,
-  store_id TEXT COLLATE BINARY NOT NULL
-)`;
-/* Version 2 adds the host table (http/tenantHosts.ts). No foreign key to the tenant row: a host is presentation, and a
+/* Host table (http/tenantHosts.ts). No foreign key to the tenant row: a host is presentation, and a
    static `hosts` entry is seeded from configuration before its tenant need exist. Its primary flag is an integer so the
    column reads back the same on both engines. */
 const hostDefinition = `CREATE TABLE "${TENANT_TABLES.host}" (
@@ -112,21 +114,7 @@ const hostDefinition = `CREATE TABLE "${TENANT_TABLES.host}" (
   created_at INTEGER NOT NULL,
   unavailable_since INTEGER
 )`;
-/** Version 1 to 2, as storeLayouts.ts runs it: the host table, and the meta row's version (its CHECK names the
- * version, so the table is rebuilt rather than altered). */
-export function sqliteTenantStoreUpgradeFrom1(): readonly string[] {
-  const old = `${TENANT_TABLES.meta}_v1`;
-  return [
-    hostDefinition,
-    `ALTER TABLE "${TENANT_TABLES.meta}" RENAME TO "${old}"`,
-    metaDefinition(TENANT_TABLES.meta, 2),
-    `INSERT INTO "${TENANT_TABLES.meta}" (singleton, version, app_id, source_id, store_id)
-      SELECT singleton, 2, app_id, source_id, store_id FROM "${old}"`,
-    `DROP TABLE "${old}"`,
-  ];
-}
 const definitions = new Map<string, string>([
-  [TENANT_TABLES.meta, metaDefinition(TENANT_TABLES.meta)],
   [TENANT_TABLES.host, hostDefinition],
   [
     TENANT_TABLES.tenant,
@@ -168,19 +156,6 @@ const definitions = new Map<string, string>([
   [platformIndex, `CREATE UNIQUE INDEX "${platformIndex}" ON "${TENANT_TABLES.tenant}" (kind) WHERE kind = 'platform'`],
 ]);
 
-/** Version 2 to 3, as storeLayouts.ts runs it: adds the account_id lookup index for member discovery and bumps version to 3. */
-export function sqliteTenantStoreUpgradeFrom2(): readonly string[] {
-  const old = `${TENANT_TABLES.meta}_v2`;
-  return [
-    definitions.get(memberAccountIndex)!,
-    `ALTER TABLE "${TENANT_TABLES.meta}" RENAME TO "${old}"`,
-    metaDefinition(TENANT_TABLES.meta, SQLITE_TENANT_STORE_VERSION),
-    `INSERT INTO "${TENANT_TABLES.meta}" (singleton, version, app_id, source_id, store_id)
-      SELECT singleton, ${SQLITE_TENANT_STORE_VERSION}, app_id, source_id, store_id FROM "${old}"`,
-    `DROP TABLE "${old}"`,
-  ];
-}
-
 interface CatalogEntry {
   type: string;
   name: string;
@@ -209,6 +184,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
     const entries = catalog(db, 'main');
     if (
       !catalog(db, 'temp').length &&
+      sqliteStoreMetaTableReady(db) &&
       definitions.size === entries.filter((entry) => entry.sql !== null).length &&
       !entries.some((entry) =>
         entry.sql === null
@@ -219,19 +195,20 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
       layout.passed = seen;
   }
   if (layout.passed !== seen)
-    return denyLayout(layoutRefusal('The tenant store', sqliteLayoutVersion(db, TENANT_TABLES.meta), SQLITE_TENANT_STORE_VERSION));
-  const rows = db.prepare(`SELECT singleton, version, app_id, source_id, store_id FROM main."${TENANT_TABLES.meta}"`).all();
-  if (rows.length === 1 && typeof rows[0].app_id === 'string' && rows[0].app_id !== owner.appId)
-    denyTenantFor(new TenantStoreOfAnotherApp(rows[0].app_id, owner.appId));
+    return denyLayout(layoutRefusal('The tenant store', sqliteStoreMetaVersion(db, TENANT_STORE_ID), SQLITE_TENANT_STORE_VERSION));
+  const row = sqliteStoreMetaRow(db, TENANT_STORE_ID);
+  const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
+  if (parsed && parsed.app_id !== owner.appId) denyTenantFor(new TenantStoreOfAnotherApp(parsed.app_id, owner.appId));
   if (
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== SQLITE_TENANT_STORE_VERSION ||
-    rows[0].app_id !== owner.appId ||
-    rows[0].source_id !== owner.source.id ||
-    rows[0].store_id !== owner.storeId
+    !row ||
+    row.immutable ||
+    row.version !== SQLITE_TENANT_STORE_VERSION ||
+    !parsed ||
+    parsed.app_id !== owner.appId ||
+    parsed.source_id !== owner.source.id ||
+    parsed.store_id !== owner.storeId
   )
-    denyLayout(layoutRefusal('The tenant store', rows.length === 1 ? rows[0].version : undefined, SQLITE_TENANT_STORE_VERSION));
+    denyLayout(layoutRefusal('The tenant store', row?.version, SQLITE_TENANT_STORE_VERSION));
 }
 export function assertSqliteTenantStore(db: DatabaseSync, input: TenantStoreBinding): void {
   try {
@@ -254,7 +231,7 @@ export function provisionSqliteTenantStore(
     db = new DatabaseSync(existingPath);
     db.exec('PRAGMA busy_timeout = 5000');
     db.exec('BEGIN IMMEDIATE');
-    const provisioned = catalog(db, 'main').length === 0;
+    const provisioned = catalog(db, 'main').length === 0 && sqliteStoreMetaRow(db, TENANT_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of definitions.values())
         db.exec(
@@ -264,11 +241,7 @@ export function provisionSqliteTenantStore(
               ? ddl.replace('CREATE UNIQUE INDEX ', 'CREATE UNIQUE INDEX main.')
               : ddl.replace('CREATE INDEX ', 'CREATE INDEX main.'),
         );
-      db.prepare(`INSERT INTO main."${TENANT_TABLES.meta}" VALUES (1, ${SQLITE_TENANT_STORE_VERSION}, ?, ?, ?)`).run(
-        owner.appId,
-        owner.source.id,
-        owner.storeId,
-      );
+      ensureSqliteStoreMeta(db, TENANT_STORE_ID, SQLITE_TENANT_STORE_VERSION, { bindingJson: encodeTenantMetaBinding(owner) });
     }
     attest(db, owner);
     db.exec('COMMIT');
@@ -566,7 +539,8 @@ export function assertSqliteIntakeAnchorSnapshot(
 function fence(db: DatabaseSync, owner: TenantStoreBinding): void {
   if (!db.isTransaction) return denyTenant();
   attest(db, owner);
-  if (db.prepare(`UPDATE main."${TENANT_TABLES.meta}" SET version = version WHERE singleton = 1`).run().changes !== 1) denyTenant();
+  if (db.prepare(`UPDATE main."${STORE_META_TABLE}" SET version = version WHERE store_id = ?`).run(TENANT_STORE_ID).changes !== 1)
+    denyTenant();
 }
 function queued<T>(operations: TransactionOperations, input: T, work: (captured: T) => void): Promise<void> {
   let captured: T,

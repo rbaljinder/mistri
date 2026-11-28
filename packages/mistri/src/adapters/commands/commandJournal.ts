@@ -3,11 +3,14 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { isPromise, isProxy } from 'node:util/types';
 import { Refusal, type TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import { snapshotScopedData } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { encodeAuditPartsJson } from './commandAuditParts.js';
 import {
   assertSqliteCommandJournal,
   AUDIT_PART_ENTRIES,
   AUDIT_TARGET_ENTRIES_MOST,
   catalog,
+  COMMAND_JOURNAL_STORE_ID,
   COMMAND_JOURNAL_TABLES,
   COMMAND_TARGET_BOUNDS,
   CommandJournalUnavailable,
@@ -99,9 +102,9 @@ export function migrateSqliteCommandJournal(existingPath: string): { version: ty
     db.exec('BEGIN IMMEDIATE');
     try {
       let result: { version: typeof JOURNAL_VERSION; migrated: boolean } = { version: JOURNAL_VERSION, migrated: false };
-      if (catalog(db).length === 0) {
+      if (catalog(db).length === 0 && sqliteStoreMetaRow(db, COMMAND_JOURNAL_STORE_ID) === null) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
-        db.prepare(`INSERT INTO main."${COMMAND_JOURNAL_TABLES.meta}" (singleton, version) VALUES (1, ?)`).run(JOURNAL_VERSION);
+        ensureSqliteStoreMeta(db, COMMAND_JOURNAL_STORE_ID, JOURNAL_VERSION);
         result = { version: JOURNAL_VERSION, migrated: true };
       }
       assertSqliteCommandJournal(db);
@@ -477,9 +480,9 @@ function provenanceOf(
 const mib = (bytes: number) => (bytes / 1_048_576).toFixed(1);
 /** A command's targets as its receipt row keeps them: the one resource, and per
  * target in request order its owner, key and changes, each an array of the
- * exact texts given. Refused past the row's bounds, which are over all targets:
- * a target's continuation pieces (the audit-part table) count in the changes. */
-function packTargets(audits: readonly CommandAudit[], owners: readonly string[]): readonly [string, string, string, string] {
+ * exact texts given, plus inline continuation pieces when any target overflows.
+ * Refused past the row's bounds, which are over all targets. */
+function packTargets(audits: readonly CommandAudit[], owners: readonly string[]): readonly [string, string, string, string, string | null] {
   const [{ target }] = audits;
   // One resource per receipt: recovery, governance and an event's context name it once.
   if (audits.some((entry) => entry.target !== target)) return invalid();
@@ -501,17 +504,12 @@ function packTargets(audits: readonly CommandAudit[], owners: readonly string[])
     throw new Refusal(
       `A command names at most ${mib(COMMAND_TARGET_BOUNDS.keys)} MiB of keys across its targets. Split it into smaller commands.`,
     );
-  return [target, ownersJson, keysJson, changesJson];
+  return [target, ownersJson, keysJson, changesJson, encodeAuditPartsJson(audits)];
 }
-/** The audit-part rows of a receipt: per target and piece, in order, `[receipt id, target position, piece from 1, text]`. */
-function auditPartRows(receiptId: string, audits: readonly CommandAudit[]): (string | number)[][] {
-  return audits.flatMap((entry, target) => (entry.changesParts ?? []).map((part, at) => [receiptId, target, at + 1, part]));
-}
-const AUDIT_PART_COLUMNS = 'receipt_id, target_index, part, changes_json';
 /** The columns a receipt row is written with, in the order receiptRow gives them. */
 const RECEIPT_COLUMNS = `id, app_id, store_id, source_id, realm, tenant_id, actor_id, command_id, command_version, idempotency_key,
   fingerprint, result_json, request_id, completed_at, membership_id, membership_version, realm_version, roles_json, deployment,
-  target, owners_json, keys_json, changes_json, actor_kind, proposal_id`;
+  target, owners_json, keys_json, changes_json, audit_parts_json, actor_kind, proposal_id`;
 /** One receipt row's values: the receipt under its scope (receiptValues), its provenance and its targets. */
 function receiptRow(
   receipt: StoredCommandReceipt,
@@ -650,8 +648,6 @@ export const commandJournalValidation = Object.freeze({
   validateAuditRows,
   provenanceOf,
   packTargets,
-  auditPartRows,
-  AUDIT_PART_COLUMNS,
   receiptRow,
   RECEIPT_COLUMNS,
   receiptRowColumns,
@@ -741,13 +737,6 @@ export function createSqliteCommandJournal(
       return result;
     });
   };
-  // In the receipt's own transaction, so a command's audit is whole or not there.
-  const writeParts = (receiptId: string, audits: readonly CommandAudit[]) => {
-    const insert = auditPartRows(receiptId, audits);
-    if (!insert.length) return;
-    const statement = db.prepare(`INSERT INTO main."${COMMAND_JOURNAL_TABLES.auditPart}" (${AUDIT_PART_COLUMNS}) VALUES (?, ?, ?, ?)`);
-    for (const row of insert) statement.run(...(row as SQLInputValue[]));
-  };
   const lookup = (scope: CommandReceiptScope, expectedManifest?: CommandEventManifest): ReceiptRecovery | undefined => {
     const lookup = values(scope);
     // Prove event storage before establishing absence. A missing receipt in a
@@ -791,7 +780,6 @@ export function createSqliteCommandJournal(
           const row = receiptRow(receipt, scope, member, audits, owners);
           db.prepare(`INSERT INTO main."${COMMAND_JOURNAL_TABLES.receipt}" (${RECEIPT_COLUMNS})
         VALUES (${row.map(() => '?').join(', ')})`).run(...(row as SQLInputValue[]));
-          writeParts(receipt.id, audits);
           // The synchronous helper runs inside this same fail-stop operation and
           // writer transaction. Even a caught append error must roll back effects.
           if (eventBatch !== undefined)
@@ -956,10 +944,7 @@ export function createSqliteCommandJournal(
           .prepare(`INSERT INTO main."${COMMAND_JOURNAL_TABLES.receipt}" (${RECEIPT_COLUMNS})
         VALUES (${row.map(() => '?').join(', ')}) ON CONFLICT DO NOTHING`)
           .run(...(row as SQLInputValue[]));
-        // The receipt's pieces only where its receipt is: a replay found it taken and writes none of them.
-        if (Number(written.changes) !== 1) return false;
-        writeParts(receipt.id, audits);
-        return true;
+        return Number(written.changes) === 1;
       }),
   });
   if (!member)

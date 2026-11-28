@@ -696,11 +696,26 @@ for (const reason of ['missing', 'incompatible schema', 'wrong app', 'wrong sour
   test(`startup refuses ${reason} tenant storage without provisioning or repair`, async (t) => {
     const f = fixture(t);
     if (reason === 'missing')
-      execute(f.path, `DROP TABLE "${tables.membership}"; DROP TABLE "${tables.tenant}"; DROP TABLE "${tables.meta}";`);
+      execute(
+        f.path,
+        `DROP TABLE "${tables.host}"; DROP TABLE "${tables.membership}"; DROP TABLE "${tables.tenant}"; DELETE FROM "__mistri_store_meta" WHERE store_id = 'tenant-store';`,
+      );
     if (reason === 'incompatible schema') execute(f.path, `ALTER TABLE "${tables.membership}" ADD COLUMN unexpected TEXT`);
-    if (reason === 'wrong app') execute(f.path, `UPDATE "${tables.meta}" SET app_id = 'other'`);
-    if (reason === 'wrong source') execute(f.path, `UPDATE "${tables.meta}" SET source_id = 'other'`);
-    if (reason === 'wrong store') execute(f.path, `UPDATE "${tables.meta}" SET store_id = 'other'`);
+    if (reason === 'wrong app')
+      execute(
+        f.path,
+        `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.app_id', 'other') WHERE store_id = 'tenant-store'`,
+      );
+    if (reason === 'wrong source')
+      execute(
+        f.path,
+        `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.source_id', 'other') WHERE store_id = 'tenant-store'`,
+      );
+    if (reason === 'wrong store')
+      execute(
+        f.path,
+        `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'other') WHERE store_id = 'tenant-store'`,
+      );
     await f.reject();
     assert.equal(existsSync(join(f.dir, 'policy-imported')), true, 'must reach enrollment attestation');
   });
@@ -718,7 +733,10 @@ test("one database holds one tenant App: a second App's provisioning and startup
   );
   assert.deepEqual(readFileSync(f.path), before, "the first App's store is left as it was");
   // The App started over another's store: the stage, as ever, and the reason among what the operator is told under it.
-  execute(f.path, `UPDATE "${tables.meta}" SET app_id = 'other-app'`);
+  execute(
+    f.path,
+    `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.app_id', 'other-app') WHERE store_id = 'tenant-store'`,
+  );
   await assert.rejects(
     prepareTenantStartup(f.options),
     (error: Error) =>

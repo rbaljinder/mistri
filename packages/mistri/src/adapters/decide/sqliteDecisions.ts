@@ -11,13 +11,21 @@
 import { realpathSync, statSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { ensureSqliteAiUsage, sqliteAiUsageReady } from '../ai/aiUsage.js';
 import {
   createDecisionStore,
   DECISION_AGE_INDEX,
   DECISION_LIMITS,
   DECISION_PREFIX,
   DECISION_RECORD_INDEX,
+  DECISION_STORE_ID,
   DECISION_STORE_VERSION,
   DECISION_TABLES,
   DecisionStoreUnavailable,
@@ -27,16 +35,9 @@ import {
 } from './decisionStore.js';
 import { provisionSqliteTenantSwitch, sqliteTenantSwitchReady } from '../switch/sqliteTenantSwitch.js';
 
-const { meta, record, usage } = DECISION_TABLES;
+const { record } = DECISION_TABLES;
 const bytes = (column: string, limit: number) => `length(CAST(${column} AS BLOB)) <= ${limit}`;
 const definitions = new Map<string, string>([
-  [
-    meta,
-    `CREATE TABLE "${meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${DECISION_STORE_VERSION})
-)`,
-  ],
   [
     record,
     `CREATE TABLE "${record}" (
@@ -68,18 +69,6 @@ const definitions = new Map<string, string>([
   created_at TEXT NOT NULL
 )`,
   ],
-  [
-    usage,
-    `CREATE TABLE "${usage}" (
-  app TEXT COLLATE BINARY NOT NULL,
-  tenant TEXT COLLATE BINARY NOT NULL,
-  day TEXT NOT NULL,
-  calls INTEGER NOT NULL,
-  units INTEGER NOT NULL,
-  cost_micros INTEGER NOT NULL,
-  PRIMARY KEY (app, tenant, day)
-)`,
-  ],
 ]);
 const INDEXES = new Map<string, string>([
   [DECISION_RECORD_INDEX, `CREATE INDEX "${DECISION_RECORD_INDEX}" ON "${record}" (app, tenant, resource, record_key, created_at)`],
@@ -98,9 +87,10 @@ const catalog = (db: DatabaseSync): CatalogEntry[] =>
     WHERE substr(name, 1, ?) = ? COLLATE NOCASE OR substr(tbl_name, 1, ?) = ? COLLATE NOCASE`)
     .all(DECISION_PREFIX.length, DECISION_PREFIX, DECISION_PREFIX.length, DECISION_PREFIX) as unknown as CatalogEntry[];
 
-/** Exactly this version's tables and indexes, nothing else under the prefix, and its version row. */
+/** Exactly this version's tables and indexes, nothing else under the prefix, its store_meta row, AI usage table, and tenant switch store. */
 export function sqliteDecisionsReady(db: DatabaseSync): boolean {
   if (!sqliteTenantSwitchReady(db)) return false;
+  if (!sqliteAiUsageReady(db)) return false;
   if (
     db
       .prepare(`SELECT 1 FROM temp.sqlite_schema
@@ -119,8 +109,7 @@ export function sqliteDecisionsReady(db: DatabaseSync): boolean {
     [...INDEXES.keys()].some((name) => !indexes.some((entry) => entry.name === name))
   )
     return false;
-  const rows = db.prepare(`SELECT singleton, version FROM main."${meta}"`).all();
-  return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === DECISION_STORE_VERSION;
+  return sqliteStoreMetaReady(db, DECISION_STORE_ID, DECISION_STORE_VERSION) !== null;
 }
 
 const inMain = (ddl: string) => ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.');
@@ -138,16 +127,23 @@ export function provisionSqliteDecisions(existingPath: string): { version: typeo
     db.exec('BEGIN IMMEDIATE');
     try {
       let provisioned = false;
-      if (catalog(db).length === 0) {
+      if (catalog(db).length === 0 && sqliteStoreMetaRow(db, DECISION_STORE_ID) === null) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
-        db.prepare(`INSERT INTO main."${meta}" (singleton, version) VALUES (1, ?)`).run(DECISION_STORE_VERSION);
+        ensureSqliteStoreMeta(db, DECISION_STORE_ID, DECISION_STORE_VERSION);
         provisioned = true;
+      }
+      try {
+        if (ensureSqliteAiUsage(db)) provisioned = true;
+      } catch (error) {
+        throw new DecisionStoreUnavailable(error instanceof Error ? error.message : undefined);
       }
       /* The tenants' switches are a store of their own that the assistant store shares (adapters/switch). */
       if (provisionSqliteTenantSwitch(db)) provisioned = true;
       if (!sqliteDecisionsReady(db))
-        throw new DecisionStoreUnavailable(layoutRefusal('The decision store', sqliteLayoutVersion(db, meta), DECISION_STORE_VERSION));
+        throw new DecisionStoreUnavailable(
+          layoutRefusal('The decision store', sqliteStoreMetaVersion(db, DECISION_STORE_ID), DECISION_STORE_VERSION),
+        );
       db.exec('COMMIT');
       return { version: DECISION_STORE_VERSION, provisioned };
     } catch (error) {
@@ -168,7 +164,7 @@ export function openSqliteDecisions(existingPath: string): DecisionStore {
   const db = new DatabaseSync(realpathSync(existingPath));
   db.exec('PRAGMA busy_timeout = 5000');
   if (!sqliteDecisionsReady(db)) {
-    const message = layoutRefusal('The decision store', sqliteLayoutVersion(db, meta), DECISION_STORE_VERSION);
+    const message = layoutRefusal('The decision store', sqliteStoreMetaVersion(db, DECISION_STORE_ID), DECISION_STORE_VERSION);
     db.close();
     throw new DecisionStoreUnavailable(message);
   }

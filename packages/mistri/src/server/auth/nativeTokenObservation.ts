@@ -13,7 +13,7 @@ import { isAsyncFunction, isGeneratorFunction, isPromise, isProxy } from 'node:u
 import { captureTenantData, recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
 import type { PgQuery, PgClient, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
-import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import {
@@ -23,7 +23,7 @@ import {
 } from './sqliteApiTokenObservation.js';
 import { createSqliteApiTokenStore } from './sqliteApiTokenStore.js';
 import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
-import { SQLITE_API_TOKEN_TABLES } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { API_TOKEN_STORE_ID, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { checkApiReadCatalog } from '../api/apiReadCatalog.js';
 import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
@@ -189,9 +189,10 @@ export async function acquirePostgresTokenObservation(
     const storeId = await transaction(async (client, operations) => {
       await assertPostgresAuthStore(client);
       current();
-      const rows = (await client.query(`SELECT store_id FROM ${runtimeTable('postgres', 'auth_api_token_meta')}`)).rows;
-      if (rows.length !== 1) return refuse();
-      const id = rows[0].store_id;
+      const bindingRow = await postgresStoreMetaRow(client, API_TOKEN_STORE_ID);
+      const parsed = parseApiTokenStoreBinding(bindingRow?.bindingJson ?? null);
+      if (!parsed) return refuse();
+      const id = parsed.store_id;
       assertApiTokenSecretId(id);
       await createPostgresApiTokenStore(client, operations, { appId: binding.appId, storeId: id }, current).lookup(id);
       current();
@@ -345,7 +346,7 @@ export function acquireSqliteTokenObservation(
         // and no token, so it can never stand in for a judgement about a
         // credential — it only answers whether the store can be read at all.
         throughApiTokenStore(() => {
-          db.prepare(`SELECT store_id FROM main."${SQLITE_API_TOKEN_TABLES.meta}" LIMIT 1`).get();
+          db.prepare(`SELECT store_id FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY LIMIT 1`).get(API_TOKEN_STORE_ID);
         });
         const value = work();
         current();
@@ -360,9 +361,13 @@ export function acquireSqliteTokenObservation(
       try {
         return transaction(() => {
           assertSqliteAuthTokenLayout(db);
-          const rows = db.prepare(`SELECT CAST(store_id AS BLOB) AS id FROM main."${SQLITE_API_TOKEN_TABLES.meta}"`).all();
-          if (rows.length !== 1 || !(rows[0].id instanceof Uint8Array)) return refuse();
-          const id = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rows[0].id);
+          const rows = db
+            .prepare(`SELECT CAST(binding_json AS BLOB) AS binding FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`)
+            .all(API_TOKEN_STORE_ID);
+          if (rows.length !== 1 || !(rows[0].binding instanceof Uint8Array)) return refuse();
+          const parsed = parseApiTokenStoreBinding(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rows[0].binding));
+          if (!parsed) return refuse();
+          const id = parsed.store_id;
           assertApiTokenSecretId(id);
           // This forces the shared exact metadata/layout validator, including
           // App binding, even when no token records exist yet.

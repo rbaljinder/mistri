@@ -35,14 +35,15 @@ import type { SqliteScopeCatalog } from '@mistriwork/engine/adapters/scoped/sqli
 import { captureRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { isRuntimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   assertSqliteCommandJournal,
   captureCommandJournalMember,
-  COMMAND_JOURNAL_TABLES,
   CommandTransactionFailure,
   createSqliteCommandJournal,
   JOURNAL_VERSION as SQLITE_JOURNAL_VERSION,
 } from '../../adapters/commands/commandJournal.js';
+import { COMMAND_JOURNAL_STORE_ID } from '../../adapters/commands/commandJournalSchema.js';
 import type {
   CommandJournal,
   CommandJournalAppScope,
@@ -79,10 +80,16 @@ type CommandRun<T> = (records: WriteTransaction, journal: CommandJournal) => Pro
 type ScopedCommandRun<T> = (records: WriteTransaction, journal: CommandJournal, catalog: DatabaseSchema) => Promise<T>;
 
 /* The journal's meta row, read in the message that reads the schema epoch: its layout is attested once per epoch. */
-const SQLITE_JOURNAL: StoreMeta = Object.freeze({ name: 'command', table: COMMAND_JOURNAL_TABLES.meta, version: SQLITE_JOURNAL_VERSION });
+const SQLITE_JOURNAL: StoreMeta = Object.freeze({
+  name: 'command',
+  table: STORE_META_TABLE,
+  storeId: COMMAND_JOURNAL_STORE_ID,
+  version: SQLITE_JOURNAL_VERSION,
+});
 const POSTGRES_JOURNAL: StoreMeta = Object.freeze({
   name: 'command',
-  table: COMMAND_JOURNAL_TABLES.meta,
+  table: STORE_META_TABLE,
+  storeId: COMMAND_JOURNAL_STORE_ID,
   version: POSTGRES_JOURNAL_VERSION,
 });
 

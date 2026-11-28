@@ -10,8 +10,29 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
 CREATE TABLE mistri.sandbox_item (
     app text NOT NULL COLLATE pg_catalog."C",
     tenant_id text NOT NULL COLLATE pg_catalog."C",
@@ -20,27 +41,19 @@ CREATE TABLE mistri.sandbox_item (
     live_key text NOT NULL COLLATE pg_catalog."C",
     base text NOT NULL
 );
-CREATE TABLE mistri.sandbox_meta (
-    singleton integer NOT NULL,
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    CONSTRAINT sandbox_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT sandbox_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.sandbox_tenant (
-    app text NOT NULL COLLATE pg_catalog."C",
-    tenant_id text NOT NULL COLLATE pg_catalog."C",
-    source_tenant_id text NOT NULL COLLATE pg_catalog."C",
-    samples integer NOT NULL,
-    created_at text NOT NULL,
-    clock_skew_ms bigint DEFAULT 0 NOT NULL,
-    clock_rate integer DEFAULT 1 NOT NULL,
-    clock_set_at bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT sandbox_tenant_samples_check CHECK ((samples = ANY (ARRAY[0, 1])))
-);
-INSERT INTO mistri.sandbox_meta (singleton, version) VALUES (1, 1);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-sandboxes', 1, NULL, false);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
 ALTER TABLE ONLY mistri.sandbox_item
     ADD CONSTRAINT sandbox_item_pkey PRIMARY KEY (app, tenant_id, resource, sandbox_key);
-ALTER TABLE ONLY mistri.sandbox_meta
-    ADD CONSTRAINT sandbox_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.sandbox_tenant
-    ADD CONSTRAINT sandbox_tenant_pkey PRIMARY KEY (app, tenant_id);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

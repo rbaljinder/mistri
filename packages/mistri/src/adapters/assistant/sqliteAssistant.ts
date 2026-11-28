@@ -11,13 +11,20 @@
 import { realpathSync, statSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { ensureSqliteAiUsage, sqliteAiUsageReady } from '../ai/aiUsage.js';
 import {
   ASSISTANT_INDEX,
   ASSISTANT_LIMITS,
   ASSISTANT_MEMORY_INDEX,
   ASSISTANT_PREFIX,
-  ASSISTANT_RUN_INDEX,
+  ASSISTANT_STORE_ID,
   ASSISTANT_STORE_VERSION,
   ASSISTANT_TABLES,
   AssistantStoreUnavailable,
@@ -28,26 +35,23 @@ import {
 } from './assistantStore.js';
 import { provisionSqliteTenantSwitch, sqliteTenantSwitchReady } from '../switch/sqliteTenantSwitch.js';
 
-const { meta, conversation, event, usage, memory, run, automation } = ASSISTANT_TABLES;
+const { conversation, event, memory } = ASSISTANT_TABLES;
 const bytes = (column: string, limit: number) => `length(CAST(${column} AS BLOB)) <= ${limit}`;
-/** The version row's table, which pins this version: the upgrade (storeLayouts.ts) rebuilds it to pin the next. */
-const ASSISTANT_META_SQLITE = `CREATE TABLE "${meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${ASSISTANT_STORE_VERSION})
-)`;
 const definitions = new Map<string, string>([
-  [meta, ASSISTANT_META_SQLITE],
   [
     conversation,
     `CREATE TABLE "${conversation}" (
   id TEXT COLLATE BINARY PRIMARY KEY,
+  kind TEXT COLLATE BINARY NOT NULL CHECK (kind IN ('conversation', 'run')),
   app TEXT COLLATE BINARY NOT NULL CHECK (${bytes('app', ASSISTANT_LIMITS.app)}),
   tenant TEXT COLLATE BINARY NOT NULL CHECK (${bytes('tenant', ASSISTANT_LIMITS.tenant)}),
   account TEXT COLLATE BINARY NOT NULL CHECK (${bytes('account', ASSISTANT_LIMITS.account)}),
   title TEXT NOT NULL CHECK (${bytes('title', ASSISTANT_LIMITS.title)}),
-  state TEXT NOT NULL CHECK (state IN ('idle', 'awaiting')),
+  state TEXT NOT NULL CHECK (state IN ('idle', 'awaiting', 'queued', 'running', 'completed', 'failed', 'cancelled')),
+  run_json TEXT CHECK (run_json IS NULL OR (json_valid(run_json) AND ${bytes('run_json', ASSISTANT_LIMITS.runPayload)})),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  CHECK ((kind = 'run') = (run_json IS NOT NULL))
 )`,
   ],
   [
@@ -59,17 +63,6 @@ const definitions = new Map<string, string>([
   body_json TEXT NOT NULL CHECK (json_valid(body_json) AND ${bytes('body_json', ASSISTANT_LIMITS.body)}),
   at TEXT NOT NULL,
   PRIMARY KEY (conversation, seq)
-)`,
-  ],
-  [
-    usage,
-    `CREATE TABLE "${usage}" (
-  app TEXT COLLATE BINARY NOT NULL,
-  tenant TEXT COLLATE BINARY NOT NULL,
-  account TEXT COLLATE BINARY NOT NULL,
-  day TEXT NOT NULL,
-  tokens INTEGER NOT NULL,
-  PRIMARY KEY (app, tenant, account, day)
 )`,
   ],
   [
@@ -87,48 +80,10 @@ const definitions = new Map<string, string>([
   updated_at TEXT NOT NULL
 )`,
   ],
-  [
-    run,
-    `CREATE TABLE "${run}" (
-  id TEXT COLLATE BINARY PRIMARY KEY,
-  app TEXT COLLATE BINARY NOT NULL CHECK (${bytes('app', ASSISTANT_LIMITS.app)}),
-  tenant TEXT COLLATE BINARY NOT NULL CHECK (${bytes('tenant', ASSISTANT_LIMITS.tenant)}),
-  account TEXT COLLATE BINARY NOT NULL CHECK (${bytes('account', ASSISTANT_LIMITS.account)}),
-  conversation TEXT COLLATE BINARY NOT NULL,
-  agent TEXT COLLATE BINARY NOT NULL CHECK (${bytes('agent', ASSISTANT_LIMITS.memoryAgent)}),
-  source TEXT COLLATE BINARY NOT NULL CHECK (${bytes('source', ASSISTANT_LIMITS.runSource)}),
-  title TEXT NOT NULL CHECK (${bytes('title', ASSISTANT_LIMITS.title)}),
-  prompt TEXT NOT NULL CHECK (${bytes('prompt', ASSISTANT_LIMITS.runPrompt)}),
-  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'awaiting', 'completed', 'failed', 'cancelled')),
-  steps INTEGER NOT NULL,
-  tokens INTEGER NOT NULL,
-  summary TEXT NOT NULL CHECK (${bytes('summary', ASSISTANT_LIMITS.runSummary)}),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  finished_at TEXT NOT NULL
-)`,
-  ],
-  [
-    automation,
-    `CREATE TABLE "${automation}" (
-  app TEXT COLLATE BINARY NOT NULL CHECK (${bytes('app', ASSISTANT_LIMITS.app)}),
-  tenant TEXT COLLATE BINARY NOT NULL CHECK (${bytes('tenant', ASSISTANT_LIMITS.tenant)}),
-  account TEXT COLLATE BINARY NOT NULL CHECK (${bytes('account', ASSISTANT_LIMITS.account)}),
-  kind TEXT NOT NULL CHECK (kind IN ('schedule', 'trigger')),
-  automation_id TEXT COLLATE BINARY NOT NULL CHECK (${bytes('automation_id', ASSISTANT_LIMITS.automationId)}),
-  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-  last_slot TEXT NOT NULL,
-  last_run_id TEXT COLLATE BINARY NOT NULL,
-  last_run_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (app, tenant, account, kind, automation_id)
-)`,
-  ],
 ]);
 const INDEXES = new Map<string, string>([
-  [ASSISTANT_INDEX, `CREATE INDEX "${ASSISTANT_INDEX}" ON "${conversation}" (app, tenant, account, updated_at)`],
+  [ASSISTANT_INDEX, `CREATE INDEX "${ASSISTANT_INDEX}" ON "${conversation}" (kind, app, tenant, account, updated_at)`],
   [ASSISTANT_MEMORY_INDEX, `CREATE INDEX "${ASSISTANT_MEMORY_INDEX}" ON "${memory}" (app, tenant, scope, account, updated_at)`],
-  [ASSISTANT_RUN_INDEX, `CREATE INDEX "${ASSISTANT_RUN_INDEX}" ON "${run}" (app, tenant, account, updated_at)`],
 ]);
 
 interface CatalogEntry {
@@ -143,9 +98,10 @@ const catalog = (db: DatabaseSync): CatalogEntry[] =>
     WHERE substr(name, 1, ?) = ? COLLATE NOCASE OR substr(tbl_name, 1, ?) = ? COLLATE NOCASE`)
     .all(ASSISTANT_PREFIX.length, ASSISTANT_PREFIX, ASSISTANT_PREFIX.length, ASSISTANT_PREFIX) as unknown as CatalogEntry[];
 
-/** Exactly this version's tables and indexes, nothing else under the prefix, its version row, and the tenant switch store beside it. */
+/** Exactly this version's tables and indexes, nothing else under the prefix, its store_meta row, AI usage table, and the tenant switch store beside it. */
 export function sqliteAssistantReady(db: DatabaseSync): boolean {
   if (!sqliteTenantSwitchReady(db)) return false;
+  if (!sqliteAiUsageReady(db)) return false;
   if (
     db
       .prepare(`SELECT 1 FROM temp.sqlite_schema
@@ -164,25 +120,10 @@ export function sqliteAssistantReady(db: DatabaseSync): boolean {
     [...INDEXES.keys()].some((name) => !indexes.some((entry) => entry.name === name))
   )
     return false;
-  const rows = db.prepare(`SELECT singleton, version FROM main."${meta}"`).all();
-  return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === ASSISTANT_STORE_VERSION;
+  return sqliteStoreMetaReady(db, ASSISTANT_STORE_ID, ASSISTANT_STORE_VERSION) !== null;
 }
 
 const inMain = (ddl: string) => ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.');
-
-/** Version 1 to 2: adds the scoped durable memory table, durable background runs table, automation state table, and their owner indexes. */
-export function sqliteAssistantUpgradeFrom1(): readonly string[] {
-  return Object.freeze([
-    inMain(definitions.get(memory)!),
-    inMain(INDEXES.get(ASSISTANT_MEMORY_INDEX)!),
-    inMain(definitions.get(run)!),
-    inMain(INDEXES.get(ASSISTANT_RUN_INDEX)!),
-    inMain(definitions.get(automation)!),
-    `DROP TABLE main."${meta}"`,
-    inMain(ASSISTANT_META_SQLITE),
-    `INSERT INTO main."${meta}" (singleton, version) VALUES (1, ${ASSISTANT_STORE_VERSION})`,
-  ]);
-}
 
 /**
  * Explicit maintenance. Never run when an App opens: a file without the
@@ -197,16 +138,23 @@ export function provisionSqliteAssistant(existingPath: string): { version: typeo
     db.exec('BEGIN IMMEDIATE');
     try {
       let provisioned = false;
-      if (catalog(db).length === 0) {
+      if (catalog(db).length === 0 && sqliteStoreMetaRow(db, ASSISTANT_STORE_ID) === null) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
-        db.prepare(`INSERT INTO main."${meta}" (singleton, version) VALUES (1, ?)`).run(ASSISTANT_STORE_VERSION);
+        ensureSqliteStoreMeta(db, ASSISTANT_STORE_ID, ASSISTANT_STORE_VERSION);
         provisioned = true;
       }
-      /* The tenants' switches are a store of their own that the decision store shares (adapters/switch). */
+      try {
+        if (ensureSqliteAiUsage(db)) provisioned = true;
+      } catch (error) {
+        throw new AssistantStoreUnavailable(error instanceof Error ? error.message : undefined);
+      }
+      /* The tenants' switches (and automation settings) share app_setting (adapters/switch). */
       if (provisionSqliteTenantSwitch(db)) provisioned = true;
       if (!sqliteAssistantReady(db))
-        throw new AssistantStoreUnavailable(layoutRefusal('The assistant store', sqliteLayoutVersion(db, meta), ASSISTANT_STORE_VERSION));
+        throw new AssistantStoreUnavailable(
+          layoutRefusal('The assistant store', sqliteStoreMetaVersion(db, ASSISTANT_STORE_ID), ASSISTANT_STORE_VERSION),
+        );
       db.exec('COMMIT');
       return { version: ASSISTANT_STORE_VERSION, provisioned };
     } catch (error) {
@@ -227,7 +175,7 @@ export function openSqliteAssistant(existingPath: string): AssistantStore {
   const db = new DatabaseSync(realpathSync(existingPath));
   db.exec('PRAGMA busy_timeout = 5000');
   if (!sqliteAssistantReady(db)) {
-    const message = layoutRefusal('The assistant store', sqliteLayoutVersion(db, meta), ASSISTANT_STORE_VERSION);
+    const message = layoutRefusal('The assistant store', sqliteStoreMetaVersion(db, ASSISTANT_STORE_ID), ASSISTANT_STORE_VERSION);
     db.close();
     throw new AssistantStoreUnavailable(message);
   }

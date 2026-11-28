@@ -62,15 +62,15 @@ for (const engine of deliveryEngines)
       // retention, so the destination goes past its 32 rows without stopping.
       const seeded = await seedMany(f, 0, 40);
       assert.deepEqual(await drain(), { status: 'idle', pressure: false });
-      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE state='delivered'")), 40);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='event' AND state='delivered'")), 40);
       // Pruning is by age and in bounded batches: whole receipts, markers kept.
       assert.deepEqual(await pruneAll(16), [0]);
       now += 1_000;
       assert.deepEqual(await pruneAll(16), [16, 16, 8]);
-      assert.equal(await f.scalar(counted(delivery.delivery)), 0);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='event'")), 0);
       assert.equal(await f.scalar(counted(delivery.attempt)), 0);
-      assert.equal(await f.scalar(counted(delivery.receipt)), 40);
-      assert.equal(await f.scalar(counted(delivery.receipt, ' WHERE pruned_at IS NOT NULL')), 40);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='receipt'")), 40);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='receipt' AND pruned_at IS NOT NULL")), 40);
       // Nothing pruned is discovered again.
       assert.deepEqual(await store.discover(), { scanned: 0, scheduled: 0, pressure: false });
       // Two more cycles of new facts, each pruned before the next arrives.
@@ -88,7 +88,7 @@ for (const engine of deliveryEngines)
       }
       assert.equal(sent.length, 100);
       assert.deepEqual([...sent].sort(), seeded.map((event) => event.eventId).sort());
-      assert.equal(await f.scalar(counted(delivery.receipt)), 100);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='receipt'")), 100);
       assert.deepEqual(await store.discover(), { scanned: 0, scheduled: 0, pressure: false });
       assert.equal(await store.claim(now), undefined);
       assert.equal(await f.executions(), 100);
@@ -108,8 +108,11 @@ for (const engine of deliveryEngines)
       assert.deepEqual(await store.prune(500, 1_400), { receipts: 0, deliveries: 0, more: false });
       assert.deepEqual(await store.prune(500, 1_600), { receipts: 1, deliveries: 2, more: false });
       assert.deepEqual(await store.prune(0, 9_000), { receipts: 0, deliveries: 0, more: false });
-      assert.equal(await f.scalar(counted(delivery.delivery)), 2);
-      assert.equal(await f.scalar(counted(delivery.receipt, " WHERE pruned_at IS NOT NULL AND receipt_id='receipt-a'")), 1);
+      assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='event'")), 2);
+      assert.equal(
+        await f.scalar(counted(delivery.delivery, " WHERE kind='receipt' AND pruned_at IS NOT NULL AND receipt_id='receipt-a'")),
+        1,
+      );
       assert.deepEqual(await store.discover(), { scanned: 0, scheduled: 0, pressure: false });
       const tail = (await store.claim(9_001))!;
       assert.equal(tail.envelope.receiptId, 'receipt-b');

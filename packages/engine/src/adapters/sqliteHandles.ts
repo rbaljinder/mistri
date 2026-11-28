@@ -119,17 +119,19 @@ const SCHEMA_EPOCH = `(SELECT schema_version FROM main.pragma_schema_version) AS
  * tables. A statement that cannot run — no journal table — is a miss, and the
  * full attestation then says why.
  */
-export function transactionEpoch(db: DatabaseSync, journal?: { table: string; version: number }): { epoch?: string; journal: boolean } {
+export function transactionEpoch(
+  db: DatabaseSync,
+  journal?: { table: string; version: number; storeId?: string },
+): { epoch?: string; journal: boolean } {
   try {
-    const row = db
-      .prepare(
-        `SELECT ${SCHEMA_EPOCH}, (SELECT foreign_keys FROM pragma_foreign_keys) AS fk${
-          journal
-            ? `, (SELECT count(*) FROM main."${journal.table}" WHERE singleton = 1 AND version = ${Number(journal.version)}) AS journal`
-            : ''
-        }`,
-      )
-      .get();
+    const sql = `SELECT ${SCHEMA_EPOCH}, (SELECT foreign_keys FROM pragma_foreign_keys) AS fk${
+      journal
+        ? journal.storeId
+          ? `, (SELECT count(*) FROM main."${journal.table}" WHERE store_id = ? AND version = ${Number(journal.version)}) AS journal`
+          : `, (SELECT count(*) FROM main."${journal.table}" WHERE singleton = 1 AND version = ${Number(journal.version)}) AS journal`
+        : ''
+    }`;
+    const row = journal?.storeId ? db.prepare(sql).get(journal.storeId) : db.prepare(sql).get();
     if (!row || typeof row.main !== 'number' || typeof row.temp !== 'string') return { journal: false };
     return { epoch: `${row.main}.${row.fk}\n${row.temp}`, journal: row.journal === 1 };
   } catch {
@@ -167,12 +169,17 @@ export function cachedStatement(db: DatabaseSync, sql: string): StatementSync {
 }
 
 /** The schema and whether a store's meta row says its version, in one statement; undefined when the store is not there. */
-export function storeEpoch(db: DatabaseSync, meta: { table: string; version: number }): string | undefined {
+export function storeEpoch(db: DatabaseSync, meta: { table: string; version: number; storeId?: string }): string | undefined {
   try {
-    const row = db
-      .prepare(`SELECT ${SCHEMA_EPOCH},
+    const row = meta.storeId
+      ? db
+          .prepare(`SELECT ${SCHEMA_EPOCH},
+        (SELECT count(*) FROM main."${meta.table}" WHERE store_id = ? AND version = ?) AS meta`)
+          .get(meta.storeId, meta.version)
+      : db
+          .prepare(`SELECT ${SCHEMA_EPOCH},
         (SELECT count(*) FROM main."${meta.table}" WHERE singleton = 1 AND version = ?) AS meta`)
-      .get(meta.version);
+          .get(meta.version);
     return row && row.meta === 1 && typeof row.main === 'number' && typeof row.temp === 'string' ? `${row.main}\n${row.temp}` : undefined;
   } catch {
     return undefined;

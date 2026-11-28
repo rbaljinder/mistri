@@ -260,7 +260,7 @@ test('invitation summaries are bounded and classify terminal, expiry, role and r
   assert.equal(page.invitations.length, 25);
   assert.equal(second.invitations.length, 2);
   assert.equal(new Set([...page.invitations, ...second.invitations].map((item) => item.id)).size, 27);
-  const before = db.prepare('SELECT count(*) AS n FROM suite_invitation_audit').get()!.n;
+  const before = db.prepare("SELECT count(*) AS n FROM suite_grant_audit WHERE kind = 'invitation'").get()!.n;
   assert.equal(JSON.stringify(list('pending')).includes(pending.token), false);
   assert.deepEqual(
     Object.keys(list('pending').invitations[0]).sort(),
@@ -269,12 +269,12 @@ test('invitation summaries are bounded and classify terminal, expiry, role and r
   store.change({ ...admin, subjectId: 'issuer', roles: [], expectedRevision: 1 });
   store.change({ ...admin, subjectId: 'issuer', expectedRevision: 2 });
   assert.equal(list('pending').invitations[0].status, 'issuer-changed');
-  assert.equal(db.prepare('SELECT count(*) AS n FROM suite_invitation_audit').get()!.n, before);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM suite_grant_audit WHERE kind = 'invitation'").get()!.n, before);
   assert.throws(() => list('paged', now, declaredRoles, 1_000_001));
   assert.throws(() => store.readAdministration({ appId: 'beta', subjectId: 'pending', actorId: 'admin', declaredRoles }, authority));
   store.change({ ...admin, roles: [], expectedRevision: 1 });
   assert.throws(() => list('pending'));
-  assert.equal(db.prepare('SELECT version FROM suite_binding').get()!.version, 1);
+  assert.equal(db.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'suite-grants'`).get()!.version, 1);
 });
 
 test('chooser embeds a syntactically valid administration script and escapes suite names', () => {

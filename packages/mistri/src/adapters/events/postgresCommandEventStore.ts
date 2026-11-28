@@ -8,8 +8,14 @@
 import { randomUUID } from 'node:crypto';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { attestOnce } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
-import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensurePostgresStoreMeta,
+  POSTGRES_STORE_META_TABLE,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { foldRelations, type LayoutTrust } from '../commands/postgresRelations.js';
 import type { CommandAudit, StoredCommandReceipt } from '../commands/commandJournalTypes.js';
 import { COMMAND_JOURNAL_TABLES } from '../commands/commandJournalSchema.js';
@@ -30,6 +36,8 @@ import {
   COMMAND_EVENT_TABLES as tables,
   CommandEventStoreUnavailable,
   captureCommandEventStoreBinding,
+  commandEventPostgresStoreId,
+  encodeCommandEventBinding,
   type CommandEventStoreBinding,
 } from './commandEventSchema.js';
 import { commandEventEnvelopes as shared, recordedManifest } from './commandEventStore.js';
@@ -42,34 +50,25 @@ const fail = (message?: string): never => {
 };
 const prefix = 'event_';
 const q = (name: string) => runtimeTable('postgres', name);
-const names = postgresRuntimeNames(tables);
 const { context, envelope, digest, uuid, canonical } = shared;
 
-/* PostgreSQL: one event store per App, not per database. The
-   meta table holds a row per App that owns a store here, keyed by the App,
-   so several Apps sharing one database (a suite's intended deployment) each
-   keep their own store. A batch belongs to the App of its receipt: the
-   journal row already names it, and every reader filters on it. SQLite keeps
-   one App per file: two Apps on one SQLite file is not a
-   deployment this project targets. */
-const POSTGRES_COMMAND_EVENT_STORE_VERSION = 2;
+/* PostgreSQL: one event store per App, not per database. `store_meta` holds
+   a row per App (`command-events:<appId>`), so several Apps sharing one
+   database (a suite's intended deployment) each keep their own binding. A
+   batch belongs to the App of its receipt: the journal row already names it,
+   and every reader filters on it. SQLite keeps one App per file: two Apps on
+   one SQLite file is not a deployment this project targets. */
+const POSTGRES_COMMAND_EVENT_STORE_VERSION = 1;
 const VERSION = POSTGRES_COMMAND_EVENT_STORE_VERSION;
-/** Why the layout was refused, when the version row says (see layoutRefusal.ts); several Apps keep a row each here, and it is read only where there is exactly one. */
-const layoutMessage = async (client: PgQuery) =>
-  layoutRefusal('The command event store', await postgresLayoutVersion(client, q(tables.meta)), VERSION);
-const META_DDL = `CREATE TABLE ${q(tables.meta)} (
-  app_id text COLLATE "C" PRIMARY KEY CHECK (octet_length(app_id) BETWEEN 1 AND 128),
-  version integer NOT NULL CHECK (version = ${VERSION}),
-  store_id text COLLATE "C" NOT NULL CHECK (octet_length(store_id) BETWEEN 1 AND 256),
-  source_id text COLLATE "C" NOT NULL CHECK (octet_length(source_id) BETWEEN 1 AND 128)
-)`;
+/** Why the layout was refused, when the version row says (see layoutRefusal.ts). */
+const layoutMessage = async (client: PgQuery, appId: string) =>
+  layoutRefusal('The command event store', await postgresStoreMetaVersion(client, commandEventPostgresStoreId(appId)), VERSION);
 
 /* Postgres text cannot hold NUL at all, so the SQLite `instr(…, char(0))`
    half of each bound is the engine's own rule here and is not restated. A
    batch's manifest, count, digest and transaction id are its receipt's own
    columns (postgresCommandJournalSchema.ts): the events hang off that row. */
 const COMMAND_EVENT_POSTGRES_DEFINITIONS: readonly string[] = [
-  META_DDL,
   `CREATE TABLE ${q(tables.event)} (
   event_id text COLLATE "C" PRIMARY KEY CHECK (octet_length(event_id) = 36),
   receipt_id text COLLATE "C" NOT NULL REFERENCES ${q(COMMAND_JOURNAL_TABLES.receipt)} (id) ON DELETE RESTRICT CHECK (octet_length(receipt_id) BETWEEN 1 AND 128),
@@ -77,18 +76,6 @@ const COMMAND_EVENT_POSTGRES_DEFINITIONS: readonly string[] = [
   envelope_json text COLLATE "C" NOT NULL CHECK (octet_length(envelope_json) BETWEEN 1 AND ${EFFECT_ENVELOPE_MAX} AND json_typeof(envelope_json::json) = 'object'),
   UNIQUE (receipt_id, ordinal)
 )`,
-];
-
-/** Layout 1 → 2: the envelope's CHECK moves from 131,072 bytes to EFFECT_ENVELOPE_MAX, so an effect's post can carry a
- * body of up to 256 KiB. The column's CHECK is the one PostgreSQL named for it; it is dropped and added back under that
- * name, so the catalog reads as a fresh layout 2 does. */
-export const postgresEventUpgradeFrom1 = (): readonly string[] => [
-  `ALTER TABLE ${q(tables.event)} DROP CONSTRAINT ${names.event}_envelope_json_check`,
-  `ALTER TABLE ${q(tables.event)} ADD CONSTRAINT ${names.event}_envelope_json_check
-  CHECK (octet_length(envelope_json) BETWEEN 1 AND ${EFFECT_ENVELOPE_MAX} AND json_typeof(envelope_json::json) = 'object')`,
-  `ALTER TABLE ${q(tables.meta)} DROP CONSTRAINT ${names.meta}_version_check`,
-  `UPDATE ${q(tables.meta)} SET version = ${VERSION}`,
-  `ALTER TABLE ${q(tables.meta)} ADD CONSTRAINT ${names.meta}_version_check CHECK (version = ${VERSION})`,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -116,7 +103,7 @@ const column = (name: string, type: string, notnull: boolean, collation: string 
   collation,
   default: fallback,
 });
-/* Read back from a PostgreSQL 18 catalog after the DDL above ran. Pinned
+/* Read back from a PostgreSQL catalog after the DDL above ran. Pinned
    rather than derived at runtime, so attestation is of this layout and not
    of whatever is there. */
 const LAYOUT: readonly PostgresRelationDescription[] = [
@@ -141,23 +128,6 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX event_event_pkey ON ${runtimeSchema('postgres')}.event_event USING btree (event_id)`,
       `CREATE UNIQUE INDEX event_event_receipt_id_ordinal_key ON ${runtimeSchema('postgres')}.event_event USING btree (receipt_id, ordinal)`,
     ],
-  ),
-  relation(
-    'event_meta',
-    [
-      column('app_id', 'text', true, 'C'),
-      column('version', 'integer', true, null),
-      column('store_id', 'text', true, 'C'),
-      column('source_id', 'text', true, 'C'),
-    ],
-    [
-      'CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 128)))',
-      'CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 128)))',
-      'CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256)))',
-      `CHECK ((version = ${VERSION}))`,
-      'PRIMARY KEY (app_id)',
-    ],
-    [`CREATE UNIQUE INDEX event_meta_pkey ON ${runtimeSchema('postgres')}.event_meta USING btree (app_id)`],
   ),
 ];
 
@@ -190,18 +160,13 @@ async function attestEventStore(client: PgQuery, owner: CommandEventStoreBinding
     const described = async () => {
       const actual = await describePostgresRelations(client, prefix);
       if (canonicalCommandJson(foldRelations(actual), 1_048_576) !== canonicalCommandJson(foldRelations(LAYOUT), 1_048_576))
-        return fail(await layoutMessage(client));
+        return fail(await layoutMessage(client, owner.appId));
+      if (!(await postgresStoreMetaTableReady(client))) return fail(await layoutMessage(client, owner.appId));
     };
     await (trust ? trust.through(prefix, described) : described());
-    const rows = (await client.query(`SELECT version, app_id, store_id, source_id FROM ${q(tables.meta)} WHERE app_id = $1`, [owner.appId]))
-      .rows;
-    if (
-      rows.length !== 1 ||
-      rows[0].version !== VERSION ||
-      rows[0].app_id !== owner.appId ||
-      rows[0].store_id !== owner.storeId ||
-      rows[0].source_id !== owner.sourceId
-    )
+    const storeId = commandEventPostgresStoreId(owner.appId);
+    const rows = (await client.query(`SELECT version, binding_json FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [storeId])).rows;
+    if (rows.length !== 1 || Number(rows[0].version) !== VERSION || rows[0].binding_json !== encodeCommandEventBinding(owner))
       return fail(layoutRefusal('The command event store', rows.length === 1 ? rows[0].version : undefined, VERSION));
   } catch (error) {
     if (error instanceof CommandEventStoreUnavailable) throw error;
@@ -216,22 +181,17 @@ async function attestEventStore(client: PgQuery, owner: CommandEventStoreBinding
 export async function provisionPostgresCommandEventStore(
   url: string,
   input: CommandEventStoreBinding,
-): Promise<{ version: 2; provisioned: boolean }> {
+): Promise<{ version: 1; provisioned: boolean }> {
   try {
     const owner = captureCommandEventStoreBinding(input);
     return await withPostgresMaintenanceTransaction(url, async (client) => {
       await assertPostgresCommandJournal(client);
       if (!(await hasPostgresCommandEventStore(client))) for (const ddl of COMMAND_EVENT_POSTGRES_DEFINITIONS) await client.query(ddl);
-      const provisioned =
-        (
-          await client.query(
-            `INSERT INTO ${q(tables.meta)} (app_id, version, store_id, source_id) VALUES ($1, $4, $2, $3)
-        ON CONFLICT (app_id) DO NOTHING`,
-            [owner.appId, owner.storeId, owner.sourceId, VERSION],
-          )
-        ).rowCount === 1;
+      const meta = await ensurePostgresStoreMeta(client, commandEventPostgresStoreId(owner.appId), VERSION, {
+        bindingJson: encodeCommandEventBinding(owner),
+      });
       await assertPostgresCommandEventStore(client, owner);
-      return { version: VERSION as 2, provisioned };
+      return { version: VERSION as 1, provisioned: meta.created };
     });
   } catch (error) {
     if (error instanceof CommandEventStoreUnavailable) throw error;

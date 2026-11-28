@@ -158,7 +158,7 @@ export function evidence(f: Fixture) {
       history: read(`physical_${f.inventory.history}`),
       receipts: read(COMMAND_JOURNAL_TABLES.receipt),
       audits: read(sqliteAuditRows, 'receipt_id'),
-      journal: read(COMMAND_JOURNAL_TABLES.meta, 'singleton'),
+      journal: read('__mistri_store_meta', 'store_id'),
     };
   } finally {
     db.close();

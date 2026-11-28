@@ -1250,7 +1250,8 @@ describe('a tenant App on PostgreSQL over HTTP, against a real server', { skip: 
       const reply = await f.data('/api/update', aliceNorth, { table: 'item', key: { id: 'north-item' }, values: { notes } });
       assert.equal(reply.status, 200, reply.text);
     };
-    const queued = async () => Number((await control.query('SELECT count(*) AS n FROM mistri."inbox_mail"')).rows[0].n);
+    const queued = async () =>
+      Number((await control.query('SELECT count(*) AS n FROM mistri."inbox_notice" WHERE mail_state IS NOT NULL')).rows[0].n);
     const drained = async () => {
       for (let waited = 0; (await queued()) > 0; waited += 25) {
         assert.ok(waited < 10_000, 'the outbox was not drained');
@@ -1286,11 +1287,9 @@ describe('a tenant App on PostgreSQL over HTTP, against a real server', { skip: 
     /* A row planted in north's outbox about south's record, which Carol may
        read in south, is read as her north membership, which cannot: dropped unsent. */
     await control.query(
-      `WITH planted AS (
-        INSERT INTO mistri."inbox_notice" (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action)
-        SELECT app, recipient, at, resource, '{"id":"south-item"}', 'Planted', uses_json, actor, actor_name, action
-        FROM mistri."inbox_notice" WHERE app = $1 AND recipient = $2 ORDER BY id LIMIT 1 RETURNING id)
-      INSERT INTO mistri."inbox_mail" (notice, state, due_at, attempts) SELECT id, 'queued', '2000-01-01T00:00:00.000Z', 0 FROM planted`,
+      `INSERT INTO mistri."inbox_notice" (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action, mail_state, mail_due_at, mail_attempts)
+       SELECT app, recipient, at, resource, '{"id":"south-item"}', 'Planted', uses_json, actor, actor_name, action, 'queued', '2000-01-01T00:00:00.000Z', 0
+       FROM mistri."inbox_notice" WHERE app = $1 AND recipient = $2 ORDER BY id LIMIT 1`,
       [tenantInbox(appId, 'north'), carol.email],
     );
     await drained();

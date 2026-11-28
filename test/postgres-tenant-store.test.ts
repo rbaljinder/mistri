@@ -65,9 +65,6 @@ import {
   postgresTenantMembershipLookupStatement,
   postgresTenantMembershipsRows,
   postgresTenantMembershipsStatement,
-  postgresTenantStoreUpgradeFrom1,
-  postgresTenantStoreUpgradeFrom2,
-  postgresTenantStoreUpgradeIndexes,
   readPostgresTenantMembership,
   readPostgresTenantMemberships,
   TenantStoreUnavailable,
@@ -89,7 +86,7 @@ const OTHER_ROLE = `mistri_tenant_store_other_${FIXTURE_ID}`;
 const ITEM = 'public.tenant_item';
 const m = runtimeTable('postgres', tables.membership),
   t = runtimeTable('postgres', tables.tenant),
-  meta = runtimeTable('postgres', tables.meta);
+  meta = runtimeTable('postgres', '__mistri_store_meta');
 
 interface Control extends PgQuery {
   connect(): Promise<void>;
@@ -261,12 +258,12 @@ describe('the tenant store on PostgreSQL, against a real server', { skip: liveSk
   });
 
   test('migration creates the store once, idempotently, bound to one App, source and store', async () => {
-    assert.deepEqual(await migratePostgresTenantStore(url, owner()), { version: 3, migrated: true });
+    assert.deepEqual(await migratePostgresTenantStore(url, owner()), { version: 1, migrated: true });
     const created = await described();
-    assert.deepEqual(await migratePostgresTenantStore(url, owner()), { version: 3, migrated: false });
+    assert.deepEqual(await migratePostgresTenantStore(url, owner()), { version: 1, migrated: false });
     // The connection id is a transient alias, not stored identity, as on SQLite.
     assert.deepEqual(await migratePostgresTenantStore(url, { ...owner(), source: { id: 'business', connection: 'renamed' } }), {
-      version: 3,
+      version: 1,
       migrated: false,
     });
     for (const other of [
@@ -288,41 +285,16 @@ describe('the tenant store on PostgreSQL, against a real server', { skip: liveSk
       );
     }
     assert.equal(await described(), created, 'a refused migration changes nothing');
-    assert.deepEqual((await control.query(`SELECT * FROM ${meta}`)).rows, [
-      { singleton: 1, version: 3, app_id: 'app', source_id: 'business', store_id: 'store-1' },
-    ]);
+    const metaRows = (await control.query(`SELECT store_id, version, binding_json, immutable FROM ${meta} WHERE store_id = 'tenant-store'`))
+      .rows;
+    assert.equal(metaRows.length, 1);
+    assert.equal(metaRows[0].version, 1);
+    assert.equal(metaRows[0].immutable, false);
+    assert.deepEqual(JSON.parse(metaRows[0].binding_json as string), { app_id: 'app', source_id: 'business', store_id: 'store-1' });
     await transaction(control, () => assertPostgresTenantStore(control, owner()));
     await assert.rejects(assertPostgresTenantStore(control, owner()), denied, 'attestation outside a transaction refuses');
     await assert.rejects(migratePostgresTenantStore('sqlite:business.db', owner()), Refusal);
     await assert.rejects(migratePostgresTenantStore(url, { appId: 'app' } as never), Refusal);
-  });
-
-  test('a version 1 store is refused as it is, and the 1 to 2 to 3 steps bring it to what a new one is', async () => {
-    await migratePostgresTenantStore(url, owner());
-    const created = await described();
-    // Version 1: no host table, no member_account index, and the meta row (and the CHECK that names it) at 1.
-    const check = `"${runtimeName('postgres', tables.meta)}_version_check"`;
-    for (const step of [
-      `DROP TABLE ${runtimeTable('postgres', tables.host)}`,
-      `DROP INDEX ${runtimeSchema('postgres')}."__mistri_tenant_member_account"`,
-      `ALTER TABLE ${meta} DROP CONSTRAINT ${check}`,
-      `UPDATE ${meta} SET version = 1`,
-      `ALTER TABLE ${meta} ADD CONSTRAINT ${check} CHECK (version = 1)`,
-    ])
-      await control.query(step);
-    const old = await described();
-    await assert.rejects(migratePostgresTenantStore(url, owner()), TenantStoreUnavailable);
-    assert.equal(await described(), old, 'a refused migration changes nothing');
-    // What `mistri migrate stores up` runs: the steps, in one transaction.
-    await transaction(control, async () => {
-      for (const sql of postgresTenantStoreUpgradeFrom1()) await control.query(sql);
-      for (const index of postgresTenantStoreUpgradeIndexes) await control.query(index.create);
-      for (const sql of postgresTenantStoreUpgradeFrom2()) await control.query(sql);
-    });
-    assert.equal(await described(), created, 'the upgraded store is the one a new store is');
-    assert.deepEqual((await control.query(`SELECT version FROM ${meta}`)).rows, [{ version: 3 }]);
-    assert.deepEqual(await migratePostgresTenantStore(url, owner()), { version: 3, migrated: false });
-    await seed();
   });
 
   test('the App catalog hides the reserved tables and scoped transactions refuse them', async () => {
@@ -367,15 +339,7 @@ describe('the tenant store on PostgreSQL, against a real server', { skip: liveSk
       ['CREATE SCHEMA IF NOT EXISTS mistri', 'CREATE TABLE mistri."TENANT_Extra" (id text)'],
     ],
     ['the layout with an added column', ['migrate', `ALTER TABLE ${m} ADD COLUMN note text`]],
-    [
-      'the layout of another version',
-      [
-        'migrate',
-        `ALTER TABLE ${meta} DROP CONSTRAINT "${runtimeName('postgres', tables.meta)}_version_check"`,
-        `UPDATE ${meta} SET version = 99`,
-        `ALTER TABLE ${meta} ADD CHECK (version = 99)`,
-      ],
-    ],
+    ['the layout of another version', ['migrate', `UPDATE ${meta} SET version = 99 WHERE store_id = 'tenant-store'`]],
   ] as const) {
     test(`migration refuses ${label} unchanged`, async () => {
       for (const step of prepare) {
@@ -403,7 +367,10 @@ describe('the tenant store on PostgreSQL, against a real server', { skip: liveSk
     ['a rule', [`CREATE RULE tenant_store_rule AS ON UPDATE TO ${t} DO ALSO NOTIFY tenant_store`]],
     ['row security', [`ALTER TABLE ${m} ENABLE ROW LEVEL SECURITY`]],
     ['a policy', [`CREATE POLICY tenant_store_policy ON ${m} USING (true)`]],
-    ['a rebound meta row', [`UPDATE ${meta} SET store_id = 'other-store'`]],
+    [
+      'a rebound meta row',
+      [`UPDATE ${meta} SET binding_json = (binding_json::jsonb || '{"store_id":"other-store"}')::text WHERE store_id = 'tenant-store'`],
+    ],
     ['a PUBLIC table grant', [`GRANT SELECT ON ${m} TO PUBLIC`]],
     ['a PUBLIC column grant', [`GRANT UPDATE (status) ON ${m} TO PUBLIC`]],
     ['a look-alike in another case', [`CREATE TABLE mistri."${runtimeName('postgres', tables.membership).toUpperCase()}" (id text)`]],

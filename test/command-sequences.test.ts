@@ -14,8 +14,10 @@ import { test, type TestContext } from 'node:test';
 import { TransactionOperations } from '../packages/engine/src/adapters/adapter.js';
 import { createSqliteCommandJournal, migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import type { CommandJournal, CommandJournalTenant } from '../packages/mistri/src/adapters/commands/commandJournalTypes.js';
+import { STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
 import {
-  COMMAND_SEQUENCE_META_TABLE,
+  COMMAND_SEQUENCE_NAMESPACE,
+  COMMAND_SEQUENCE_STORE_ID,
   COMMAND_SEQUENCE_TABLE,
   CommandSequenceUnavailable,
   handlerNextNumber,
@@ -69,11 +71,12 @@ async function inTransaction<T>(
 
 test('the journal migration provisions the sequence store, and adds it to a journal that predates it', (t) => {
   const { path, db } = database(t);
-  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: true });
+  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: true });
   assert.ok(db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(COMMAND_SEQUENCE_TABLE));
-  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: false });
-  db.exec(`DROP TABLE "${COMMAND_SEQUENCE_META_TABLE}"; DROP TABLE "${COMMAND_SEQUENCE_TABLE}"`);
-  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: true });
+  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: false });
+  db.prepare(`DELETE FROM "${STORE_META_TABLE}" WHERE store_id = ?`).run(COMMAND_SEQUENCE_STORE_ID);
+  db.exec(`DROP TABLE "${COMMAND_SEQUENCE_TABLE}"`);
+  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: true });
   assert.ok(db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(COMMAND_SEQUENCE_TABLE));
 });
 
@@ -161,7 +164,10 @@ test('a request the store cannot keep is refused before it is taken', async (t) 
       reason,
     );
   }
-  assert.equal(db.prepare(`SELECT count(*) AS n FROM "${COMMAND_SEQUENCE_TABLE}"`).get()!.n, 0);
+  assert.equal(
+    db.prepare(`SELECT count(*) AS n FROM "${COMMAND_SEQUENCE_TABLE}" WHERE namespace = ?`).get(COMMAND_SEQUENCE_NAMESPACE)!.n,
+    0,
+  );
 });
 
 test('a missing or foreign sequence store refuses, and is never altered', async (t) => {

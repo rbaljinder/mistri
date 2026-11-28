@@ -6,8 +6,16 @@
  * Provisioning creates all three or none; opening attests each layout and
  * binding and never repairs or migrates. */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { APP_SETTING_TABLE, ensurePostgresAppSettingTable, postgresAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import {
+  ensurePostgresStoreMeta,
+  POSTGRES_STORE_META_TABLE,
+  postgresStoreMetaRow,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgPool, PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { pgConnectionOptions } from '@mistriwork/engine/adapters/postgresValues.js';
 import { postgresRuntimeSchemaProblems, withPostgresMaintenanceTransaction } from '@mistriwork/engine/adapters/postgresMaintenance.js';
@@ -31,12 +39,18 @@ import type { openSuitePreferencesStore } from './suitePreferences.js';
 import type { openSuiteAuthorityStore } from './suiteAuthority.js';
 
 const S = RUNTIME_SCHEMA;
+const PG_APP_SETTING_TABLE = runtimeTable('postgres', APP_SETTING_TABLE);
 /** Each store's name prefix in the runtime schema: every table, index and rule of the store is named under it. */
 const G = 'suite_grant',
   P = 'suite_preference',
   A = 'suite_authority';
 /** The three stores, which a suite's database holds together or not at all. */
 export const POSTGRES_SUITE_PREFIXES: readonly string[] = [G, P, A];
+const STORE_IDS: Readonly<Record<string, string>> = {
+  [G]: grantRules.SUITE_GRANTS_STORE_ID,
+  [P]: preferenceRules.SUITE_PREFERENCES_STORE_ID,
+  [A]: authorityRules.SUITE_AUTHORITY_STORE_ID,
+};
 /** A name prefix as a LIKE pattern, its underscores literal. */
 const like = (prefix: string) => `${prefix.replaceAll('_', '\\_')}%`;
 /** Each store's layout version: the PostgreSQL layouts began here, apart from the SQLite files' own versions. */
@@ -46,20 +60,25 @@ const POSTGRES_SUITE_STORE_VERSION = 1;
    what they mean there, whatever the database's locale. Times and revisions are bigint, read back as numbers below.
    The append-only and immutable tables are kept so by rules, as the sign-in store's account audit is: a rule is
    described with its table and the store adds no function another role could replace. */
-const binding = (store: string) =>
-  `CREATE TABLE ${S}.${store}_binding (singleton integer PRIMARY KEY CHECK (singleton = 1), version integer NOT NULL CHECK (version = 1), suite_id text COLLATE "C" NOT NULL)`;
 const appendOnly = (table: string) => [
   `CREATE RULE ${table}_no_update AS ON UPDATE TO ${S}.${table} DO INSTEAD NOTHING`,
   `CREATE RULE ${table}_no_delete AS ON DELETE TO ${S}.${table} DO INSTEAD NOTHING`,
 ];
 const DDL: Readonly<Record<string, readonly string[]>> = {
   [G]: [
-    binding(G),
     `CREATE TABLE ${S}.suite_grant (app_id text COLLATE "C" NOT NULL, subject_id text COLLATE "C" NOT NULL,
       revision bigint NOT NULL CHECK (revision > 0), roles text NOT NULL, PRIMARY KEY (app_id, subject_id))`,
-    `CREATE TABLE ${S}.suite_grant_audit (id text COLLATE "C" PRIMARY KEY, app_id text COLLATE "C" NOT NULL,
-      subject_id text COLLATE "C" NOT NULL, actor_id text COLLATE "C" NOT NULL, at bigint NOT NULL, revision bigint NOT NULL,
-      before_roles text NOT NULL, after_roles text NOT NULL, UNIQUE (app_id, subject_id, revision))`,
+    `CREATE TABLE ${S}.suite_grant_audit (id text COLLATE "C" PRIMARY KEY,
+      kind text COLLATE "C" NOT NULL CHECK (kind IN ('grant', 'invitation')),
+      app_id text COLLATE "C" NOT NULL, subject_id text COLLATE "C" NOT NULL, actor_id text COLLATE "C" NOT NULL,
+      at bigint NOT NULL, revision bigint, before_roles text, after_roles text,
+      invitation_id text COLLATE "C", event text COLLATE "C" CHECK (event IS NULL OR event IN ('issue', 'accept', 'revoke')),
+      CHECK ((kind = 'grant' AND revision IS NOT NULL AND before_roles IS NOT NULL AND after_roles IS NOT NULL
+        AND invitation_id IS NULL AND event IS NULL)
+        OR (kind = 'invitation' AND revision IS NULL AND before_roles IS NULL AND after_roles IS NULL
+        AND invitation_id IS NOT NULL AND event IS NOT NULL)))`,
+    `CREATE UNIQUE INDEX suite_grant_audit_grant_rev ON ${S}.suite_grant_audit (app_id, subject_id, revision) WHERE kind = 'grant'`,
+    `CREATE UNIQUE INDEX suite_grant_audit_invitation_event ON ${S}.suite_grant_audit (invitation_id, event) WHERE kind = 'invitation'`,
     ...appendOnly('suite_grant_audit'),
     `CREATE TABLE ${S}.suite_grant_invitation (id text COLLATE "C" PRIMARY KEY, app_id text COLLATE "C" NOT NULL,
       subject_id text COLLATE "C" NOT NULL, expected_revision bigint NOT NULL CHECK (expected_revision >= 0), roles text NOT NULL,
@@ -74,18 +93,9 @@ const DDL: Readonly<Record<string, readonly string[]>> = {
         OR NEW.issued_at <> OLD.issued_at OR NEW.expires_at <> OLD.expires_at OR NEW.token_hash <> OLD.token_hash
       DO INSTEAD NOTHING`,
     `CREATE RULE suite_grant_invitation_no_delete AS ON DELETE TO ${S}.suite_grant_invitation DO INSTEAD NOTHING`,
-    `CREATE TABLE ${S}.suite_grant_invitation_audit (id text COLLATE "C" PRIMARY KEY, invitation_id text COLLATE "C" NOT NULL,
-      app_id text COLLATE "C" NOT NULL, subject_id text COLLATE "C" NOT NULL, actor_id text COLLATE "C" NOT NULL,
-      at bigint NOT NULL, event text COLLATE "C" NOT NULL CHECK (event IN ('issue', 'accept', 'revoke')), UNIQUE (invitation_id, event))`,
-    ...appendOnly('suite_grant_invitation_audit'),
   ],
-  [P]: [
-    binding(P),
-    `CREATE TABLE ${S}.suite_preference (subject_id text COLLATE "C" PRIMARY KEY, default_app text COLLATE "C",
-      revision bigint NOT NULL CHECK (revision > 0))`,
-  ],
+  [P]: [],
   [A]: [
-    binding(A),
     `CREATE TABLE ${S}.suite_authority (id bigint PRIMARY KEY, app_id text COLLATE "C" NOT NULL, recorded_at bigint NOT NULL,
       sha256 text COLLATE "C" NOT NULL, report text NOT NULL)`,
     `CREATE INDEX suite_authority_app ON ${S}.suite_authority (app_id, id)`,
@@ -107,10 +117,10 @@ const column = (name: string, type: string, notnull: boolean, collation: string 
 /** An identifier, compared bytewise. */
 const key = (name: string, notnull = true) => column(name, 'text', notnull, 'C');
 /** Free text the store parses itself (a roles list, an authority report). */
-const prose = (name: string) => column(name, 'text', true, 'default');
+const prose = (name: string, notnull = true) => column(name, 'text', notnull, 'default');
 const big = (name: string, notnull = true) => column(name, 'bigint', notnull, null);
-const index = (table: string, name: string, columns: string, unique = true) =>
-  `CREATE ${unique ? 'UNIQUE ' : ''}INDEX ${name} ON ${S}.${table} USING btree (${columns})`;
+const index = (table: string, name: string, columns: string, unique = true, where?: string) =>
+  `CREATE ${unique ? 'UNIQUE ' : ''}INDEX ${name} ON ${S}.${table} USING btree (${columns})${where ? ` WHERE ${where}` : ''}`;
 const relation = (name: string, columns: Column[], constraints: string[], indexes: string[], rules = 0): PostgresRelationDescription => ({
   schema: S,
   name,
@@ -123,16 +133,8 @@ const relation = (name: string, columns: Column[], constraints: string[], indexe
   rules,
   policies: 0,
 });
-const bindingLayout = (store: string) =>
-  relation(
-    `${store}_binding`,
-    [column('singleton', 'integer', true, null), column('version', 'integer', true, null), key('suite_id')],
-    ['CHECK ((singleton = 1))', 'CHECK ((version = 1))', 'PRIMARY KEY (singleton)'],
-    [index(`${store}_binding`, `${store}_binding_pkey`, 'singleton')],
-  );
 const LAYOUTS: Readonly<Record<string, readonly PostgresRelationDescription[]>> = {
   [G]: [
-    bindingLayout(G),
     relation(
       'suite_grant',
       [key('app_id'), key('subject_id'), big('revision'), prose('roles')],
@@ -143,17 +145,26 @@ const LAYOUTS: Readonly<Record<string, readonly PostgresRelationDescription[]>> 
       'suite_grant_audit',
       [
         key('id'),
+        key('kind'),
         key('app_id'),
         key('subject_id'),
         key('actor_id'),
         big('at'),
-        big('revision'),
-        prose('before_roles'),
-        prose('after_roles'),
+        big('revision', false),
+        prose('before_roles', false),
+        prose('after_roles', false),
+        key('invitation_id', false),
+        key('event', false),
       ],
-      ['PRIMARY KEY (id)', 'UNIQUE (app_id, subject_id, revision)'],
       [
-        index('suite_grant_audit', 'suite_grant_audit_app_id_subject_id_revision_key', 'app_id, subject_id, revision'),
+        "CHECK ((((kind = 'grant'::text) AND (revision IS NOT NULL) AND (before_roles IS NOT NULL) AND (after_roles IS NOT NULL) AND (invitation_id IS NULL) AND (event IS NULL)) OR ((kind = 'invitation'::text) AND (revision IS NULL) AND (before_roles IS NULL) AND (after_roles IS NULL) AND (invitation_id IS NOT NULL) AND (event IS NOT NULL))))",
+        "CHECK (((event IS NULL) OR (event = ANY (ARRAY['issue'::text, 'accept'::text, 'revoke'::text]))))",
+        "CHECK ((kind = ANY (ARRAY['grant'::text, 'invitation'::text])))",
+        'PRIMARY KEY (id)',
+      ],
+      [
+        index('suite_grant_audit', 'suite_grant_audit_grant_rev', 'app_id, subject_id, revision', true, "(kind = 'grant'::text)"),
+        index('suite_grant_audit', 'suite_grant_audit_invitation_event', 'invitation_id, event', true, "(kind = 'invitation'::text)"),
         index('suite_grant_audit', 'suite_grant_audit_pkey', 'id'),
       ],
       2,
@@ -188,28 +199,9 @@ const LAYOUTS: Readonly<Record<string, readonly PostgresRelationDescription[]>> 
       ],
       2,
     ),
-    relation(
-      'suite_grant_invitation_audit',
-      [key('id'), key('invitation_id'), key('app_id'), key('subject_id'), key('actor_id'), big('at'), key('event')],
-      ["CHECK ((event = ANY (ARRAY['issue'::text, 'accept'::text, 'revoke'::text])))", 'PRIMARY KEY (id)', 'UNIQUE (invitation_id, event)'],
-      [
-        index('suite_grant_invitation_audit', 'suite_grant_invitation_audit_invitation_id_event_key', 'invitation_id, event'),
-        index('suite_grant_invitation_audit', 'suite_grant_invitation_audit_pkey', 'id'),
-      ],
-      2,
-    ),
   ],
-  [P]: [
-    bindingLayout(P),
-    relation(
-      'suite_preference',
-      [key('subject_id'), key('default_app', false), big('revision')],
-      ['CHECK ((revision > 0))', 'PRIMARY KEY (subject_id)'],
-      [index('suite_preference', 'suite_preference_pkey', 'subject_id')],
-    ),
-  ],
+  [P]: [],
   [A]: [
-    bindingLayout(A),
     relation(
       'suite_authority',
       [big('id'), key('app_id'), big('recorded_at'), key('sha256'), prose('report')],
@@ -231,8 +223,6 @@ const RULES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> 
   [G]: [
     nothing('suite_grant_audit', 'DELETE'),
     nothing('suite_grant_audit', 'UPDATE'),
-    nothing('suite_grant_invitation_audit', 'DELETE'),
-    nothing('suite_grant_invitation_audit', 'UPDATE'),
     [
       'suite_grant_invitation_immutable',
       'CREATE RULE suite_grant_invitation_immutable AS ON UPDATE TO suite_grant_invitation WHERE ((old.consumed_at IS NOT NULL) OR ' +
@@ -265,9 +255,9 @@ const STORES: Readonly<Record<string, { readonly name: string; readonly unavaila
 /* ---------- the database and the connection ---------- */
 
 /** What else the runtime schema may hold: the suite's flag control, its tables and its trigger function
-    (flags/storePostgres.ts allows these stores in turn). */
-const NEIGHBOURS = ['flag_'],
-  NEIGHBOUR_FUNCTIONS = ['flag_immutable'];
+    (flags/storePostgres.ts allows these stores in turn), plus shared store_meta and app_setting. */
+const NEIGHBOURS = ['flag_', 'store_meta', 'app_setting'],
+  NEIGHBOUR_FUNCTIONS = ['flag_immutable', 'store_meta_immutable'];
 
 /**
  * A suite's database holds the suite's stores and nothing of anyone else's, as a
@@ -309,6 +299,8 @@ async function attest(client: PgQuery, prefix: string, suiteId: string): Promise
     // The description prints a name qualified or not by what is on the path: pinned, it reads the same everywhere.
     await client.query(`SET LOCAL search_path TO pg_catalog, "${S}", pg_temp`);
     same = canonical(await describePostgresRelations(client, prefix)) === EXPECTED[prefix];
+    if (same) same = await postgresStoreMetaTableReady(client);
+    if (same && prefix === P) same = await postgresAppSettingTableReady(client);
     if (same) {
       const rules = (
         await client.query(
@@ -326,18 +318,24 @@ async function attest(client: PgQuery, prefix: string, suiteId: string): Promise
     if (same) throw error;
   }
   await client.query('SET LOCAL search_path TO pg_catalog');
-  if (!same)
-    return store.unavailable(
-      layoutRefusal(store.name, await postgresLayoutVersion(client, `${S}.${prefix}_binding`), POSTGRES_SUITE_STORE_VERSION),
-    );
   const problems = await postgresRuntimeSchemaProblems(client, prefix);
   if (problems.length) return store.unavailable(`${store.name} is not solely this role's: ${problems.join('; ')}.`);
+  if (!same)
+    return store.unavailable(
+      layoutRefusal(store.name, await postgresStoreMetaVersion(client, STORE_IDS[prefix]), POSTGRES_SUITE_STORE_VERSION),
+    );
 }
 
 /** The binding row, read before each operation as the SQLite stores read theirs. */
 async function bound(client: PgQuery, prefix: string, suiteId: string): Promise<void> {
-  const rows = (await client.query(`SELECT singleton, version, suite_id FROM ${S}.${prefix}_binding`)).rows;
-  if (rows.length !== 1 || rows[0].singleton !== 1 || rows[0].suite_id !== suiteId || rows[0].version !== POSTGRES_SUITE_STORE_VERSION)
+  const rows = (
+    await client.query(`SELECT version, binding_json FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [STORE_IDS[prefix]])
+  ).rows;
+  if (
+    rows.length !== 1 ||
+    rows[0].version !== POSTGRES_SUITE_STORE_VERSION ||
+    preferenceRules.suiteBindingId(rows[0].binding_json as string | null) !== suiteId
+  )
     return STORES[prefix].unavailable(
       layoutRefusal(STORES[prefix].name, rows.length === 1 ? rows[0].version : undefined, POSTGRES_SUITE_STORE_VERSION),
     );
@@ -452,7 +450,7 @@ function grantStore(pool: PgPool, suiteId: string): Asynchronous<GrantStore> {
   const lastActor = async (client: PgQuery, subjectId: string, appId: string) =>
     (
       await client.query(
-        `SELECT actor_id FROM ${S}.suite_grant_audit WHERE app_id = $1 AND subject_id = $2 ORDER BY revision DESC LIMIT 1`,
+        `SELECT actor_id FROM ${S}.suite_grant_audit WHERE kind = 'grant' AND app_id = $1 AND subject_id = $2 ORDER BY revision DESC LIMIT 1`,
         [appId, subjectId],
       )
     ).rows[0];
@@ -485,16 +483,11 @@ function grantStore(pool: PgPool, suiteId: string): Asynchronous<GrantStore> {
       ON CONFLICT (app_id, subject_id) DO UPDATE SET revision = excluded.revision, roles = excluded.roles`,
       [value.appId, value.subjectId, revision, after],
     );
-    await client.query(`INSERT INTO ${S}.suite_grant_audit VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [
-      randomUUID(),
-      value.appId,
-      value.subjectId,
-      value.actorId,
-      at,
-      revision,
-      JSON.stringify(previous.roles),
-      after,
-    ]);
+    await client.query(
+      `INSERT INTO ${S}.suite_grant_audit (id, kind, app_id, subject_id, actor_id, at, revision, before_roles, after_roles, invitation_id, event)
+       VALUES ($1, 'grant', $2, $3, $4, $5, $6, $7, $8, NULL, NULL)`,
+      [randomUUID(), value.appId, value.subjectId, value.actorId, at, revision, JSON.stringify(previous.roles), after],
+    );
     return Object.freeze({ revision, roles: Object.freeze([...roles]) });
   };
   const invitationAudit = (
@@ -506,15 +499,11 @@ function grantStore(pool: PgPool, suiteId: string): Asynchronous<GrantStore> {
     at: number,
     event: 'issue' | 'accept' | 'revoke',
   ) =>
-    client.query(`INSERT INTO ${S}.suite_grant_invitation_audit VALUES ($1, $2, $3, $4, $5, $6, $7)`, [
-      randomUUID(),
-      id,
-      appId,
-      subjectId,
-      actorId,
-      at,
-      event,
-    ]);
+    client.query(
+      `INSERT INTO ${S}.suite_grant_audit (id, kind, app_id, subject_id, actor_id, at, revision, before_roles, after_roles, invitation_id, event)
+       VALUES ($1, 'invitation', $2, $3, $4, $5, NULL, NULL, NULL, $6, $7)`,
+      [randomUUID(), appId, subjectId, actorId, at, id, event],
+    );
   const authorizeRead = async (client: PgQuery, value: Parameters<GrantStore['readAdministration']>[0], revision: number) => {
     if (!appName(value.appId) || !identifier(value.subjectId) || !identifier(value.actorId)) return invalid();
     const declared = rolesOf(value.declaredRoles);
@@ -568,7 +557,7 @@ function grantStore(pool: PgPool, suiteId: string): Asynchronous<GrantStore> {
         const changes = (
           await client.query(
             `SELECT id, subject_id, actor_id, at, revision, before_roles, after_roles FROM ${S}.suite_grant_audit
-            WHERE app_id = $1 ORDER BY at DESC, id DESC LIMIT $2`,
+            WHERE kind = 'grant' AND app_id = $1 ORDER BY at DESC, id DESC LIMIT $2`,
             [value.appId, SUITE_ACCESS_PAGE],
           )
         ).rows;
@@ -601,7 +590,7 @@ function grantStore(pool: PgPool, suiteId: string): Asynchronous<GrantStore> {
         return invalid();
       return run(true, async (client) => {
         await authorizeRead(client, { ...value, subjectId: value.actorId }, revision);
-        const where = ['app_id = $1'],
+        const where = ["kind = 'grant'", 'app_id = $1'],
           params: (string | number)[] = [value.appId];
         const and = (clause: (at: number) => string, ...values: (string | number)[]) => {
           where.push(clause(params.length + 1));
@@ -872,16 +861,29 @@ type PreferencesStore = ReturnType<typeof openSuitePreferencesStore>;
 function preferencesStore(pool: PgPool, suiteId: string): Asynchronous<PreferencesStore> {
   const run = <T>(write: boolean, work: (client: PgQuery) => Promise<T>) => operation(pool, P, suiteId, write, work);
   const readIn = async (client: PgQuery, subjectId: string): Promise<ReturnType<PreferencesStore['read']>> => {
-    const row = (await client.query(`SELECT default_app, revision FROM ${S}.suite_preference WHERE subject_id = $1`, [subjectId])).rows[0];
+    const row = (
+      await client.query(
+        `SELECT value_json, revision FROM ${PG_APP_SETTING_TABLE}
+         WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND key = $2`,
+        [preferenceRules.SUITE_PREFERENCE_NAMESPACE, subjectId],
+      )
+    ).rows[0];
     if (!row) return Object.freeze({ defaultApp: null, revision: 0 });
-    if (
-      (row.default_app !== null && !preferenceRules.appName(row.default_app)) ||
-      typeof row.revision !== 'number' ||
-      !Number.isSafeInteger(row.revision) ||
-      row.revision < 1
-    )
+    if (typeof row.value_json !== 'string' || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 1)
       return preferenceRules.unavailable();
-    return Object.freeze({ defaultApp: row.default_app as string | null, revision: row.revision });
+    try {
+      const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        !Object.hasOwn(parsed, 'defaultApp') ||
+        (parsed.defaultApp !== null && !preferenceRules.appName(parsed.defaultApp))
+      )
+        return preferenceRules.unavailable();
+      return Object.freeze({ defaultApp: parsed.defaultApp as string | null, revision: row.revision });
+    } catch {
+      return preferenceRules.unavailable();
+    }
   };
   return Object.freeze({
     read: async (subjectId: string) => {
@@ -904,9 +906,17 @@ function preferencesStore(pool: PgPool, suiteId: string): Asynchronous<Preferenc
         if (previous.revision !== value.expectedRevision) throw new preferenceRules.SuitePreferencesConflict();
         const revision = previous.revision + 1;
         await client.query(
-          `INSERT INTO ${S}.suite_preference VALUES ($1, $2, $3)
-          ON CONFLICT (subject_id) DO UPDATE SET default_app = excluded.default_app, revision = excluded.revision`,
-          [value.subjectId, value.defaultApp, revision],
+          `INSERT INTO ${PG_APP_SETTING_TABLE} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+           VALUES ($1, '', '', '', $2, $3, $4, $5)
+           ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE
+             SET value_json = excluded.value_json, revision = excluded.revision, updated_at = excluded.updated_at`,
+          [
+            preferenceRules.SUITE_PREFERENCE_NAMESPACE,
+            value.subjectId,
+            JSON.stringify({ defaultApp: value.defaultApp }),
+            revision,
+            String(Date.now()),
+          ],
         );
         return revision;
       });
@@ -961,21 +971,25 @@ function authorityStore(pool: PgPool, suiteId: string): Asynchronous<AuthoritySt
 
 const suiteIdOf = (suiteId: string) => (grantRules.appName(suiteId) ? suiteId : grantRules.invalid());
 
-/** Whether anything is named under a store's prefix in the runtime schema: a store, whole or not. */
-const held = async (client: PgQuery, prefix: string): Promise<boolean> =>
-  (
-    await client.query(
-      'SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND lower(c.relname) LIKE $2 LIMIT 1',
-      [S, like(prefix)],
-    )
-  ).rows.length > 0;
+/** Whether anything is named under a store's prefix or marked in store_meta: a store, whole or not. */
+const held = async (client: PgQuery, prefix: string): Promise<boolean> => {
+  const relation =
+    (
+      await client.query(
+        'SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND lower(c.relname) LIKE $2 LIMIT 1',
+        [S, like(prefix)],
+      )
+    ).rows.length > 0;
+  return relation || (await postgresStoreMetaRow(client, STORE_IDS[prefix])) !== null;
+};
 
 /** One store's tables, created in the caller's maintenance transaction (which made the runtime schema) and attested before it commits. */
 async function provisionIn(client: PgQuery, prefix: string, suiteId: string): Promise<void> {
   if (await held(client, prefix))
     return STORES[prefix].unavailable(`${STORES[prefix].name} already exists; provisioning never adopts or repairs one.`);
   for (const sql of DDL[prefix]) await client.query(sql);
-  await client.query(`INSERT INTO ${S}.${prefix}_binding VALUES (1, $1, $2)`, [POSTGRES_SUITE_STORE_VERSION, suiteId]);
+  if (prefix === P) await ensurePostgresAppSettingTable(client);
+  await ensurePostgresStoreMeta(client, STORE_IDS[prefix], POSTGRES_SUITE_STORE_VERSION, { bindingJson: JSON.stringify({ suiteId }) });
   await attest(client, prefix, suiteId);
 }
 

@@ -1,10 +1,16 @@
 /** Private transaction-borrowing storage. Not issuance, auth or provisioning. */
-import { API_TOKEN_STORE_VERSION } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  encodeApiTokenStoreBinding,
+  parseApiTokenStoreBinding,
+} from '../../adapters/auth/postgresApiTokenLayout.js';
 import { isPromise, isProxy } from 'node:util/types';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { POSTGRES_STORE_META_TABLE, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
@@ -27,8 +33,7 @@ const refuse = (message?: string): never => {
   throw new PostgresApiTokenStoreUnavailable(message);
 };
 const layoutMessage = (found: unknown) => layoutRefusal('The PostgreSQL API token store', found, API_TOKEN_STORE_VERSION);
-const table = runtimeTable('postgres', 'auth_api_token'),
-  meta = runtimeTable('postgres', 'auth_api_token_meta');
+const table = runtimeTable('postgres', 'auth_api_token');
 const times = new Set<string>(['created_at', 'expires_at', 'revoked_at', 'last_used_at']);
 function exact(raw: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse();
@@ -48,6 +53,7 @@ export function createPostgresApiTokenStore(
     assertApiTokenAppId(value.appId);
     assertApiTokenSecretId(value.storeId);
     const owner = Object.freeze({ appId: value.appId, storeId: value.storeId });
+    const expectedBinding = encodeApiTokenStoreBinding(owner.appId, owner.storeId);
     if (!client || isProxy(client) || typeof client.query !== 'function' || typeof assertCurrent !== 'function' || isProxy(assertCurrent))
       return refuse();
     const active = () => {
@@ -75,13 +81,13 @@ export function createPostgresApiTokenStore(
       try {
         await assertPostgresAuthStore(guarded);
       } catch (error) {
-        const message = layoutMessage(await postgresLayoutVersion(guarded, meta));
+        const message = layoutMessage(await postgresStoreMetaVersion(guarded, API_TOKEN_STORE_ID));
         if (message === undefined) throw error;
         return refuse(message);
       }
       active();
       // Missing extension refuses, even though core-only native auth is valid.
-      await query(`LOCK TABLE ${meta}, ${table} IN ROW EXCLUSIVE MODE`);
+      await query(`LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${table} IN ROW EXCLUSIVE MODE`);
     };
     const verified = async () => {
       active();
@@ -90,20 +96,21 @@ export function createPostgresApiTokenStore(
       active();
       const rows = (
         await query(
-          `SELECT singleton,version,app_id,store_id,format,
-        (app_id=$1 COLLATE "C" AND store_id=$2 COLLATE "C") AS matches FROM ${meta}`,
-          [owner.appId, owner.storeId],
+          `SELECT version, immutable, binding_json, (binding_json = $1 COLLATE "C") AS matches
+          FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $2 COLLATE "C"`,
+          [expectedBinding, API_TOKEN_STORE_ID],
         )
       ).rows;
       active();
+      const parsed = rows.length === 1 && typeof rows[0].binding_json === 'string' ? parseApiTokenStoreBinding(rows[0].binding_json) : null;
       if (
         rows.length !== 1 ||
-        rows[0].singleton !== 1 ||
         rows[0].version !== API_TOKEN_STORE_VERSION ||
-        rows[0].format !== 'twa1' ||
+        rows[0].immutable !== false ||
         rows[0].matches !== true ||
-        rows[0].app_id !== owner.appId ||
-        rows[0].store_id !== owner.storeId
+        !parsed ||
+        parsed.app_id !== owner.appId ||
+        parsed.store_id !== owner.storeId
       )
         return refuse(layoutMessage(rows.length === 1 ? rows[0].version : undefined));
     };

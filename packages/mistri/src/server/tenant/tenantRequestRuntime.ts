@@ -6,6 +6,7 @@ import { CommandTransactionFailure, TrialRolledBack, type CommandJournal } from 
 import { declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { assertScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
+import { markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
 import type { ResourceAccess } from '../app/appAccess.js';
 import { compileAppDefinitionValidation } from '../app/appValidation.js';
 import { appResourceCatalog } from '../app/appResources.js';
@@ -19,7 +20,7 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { createTenantMembershipIssuer, type TenantMembershipEvidence } from './tenantMembership.js';
 import { composeTenantReadScope, footprintRows } from './tenantReadScope.js';
-import { tenantAppAccess } from './tenantAccess.js';
+import { accessCounters, tenantAppAccess } from './tenantAccess.js';
 import {
   advisoryRecords,
   captureTenantReadSource,
@@ -171,6 +172,23 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
   for (const id of Object.keys(ownership.resources)) if (catalog.toPhysical(id) !== ownership.resources[id]) denyTenant();
   resolveAppAccess(app, ownership.schema, []);
   const validation = compileAppDefinitionValidation(ownership.schema, app);
+  /* Cache each role set's write grant for this runtime, matching tenantReadRuntime.ts's readGrants cache:
+     depends only on the immutable app, ownership schema, validation rules, and sorted role set. */
+  const writeGrants = new Map<string, ResourceAccess>();
+  const writeGrant = (roles: readonly string[]): ResourceAccess => {
+    const set = [...new Set(roles)].sort();
+    const key = JSON.stringify(set);
+    const kept = writeGrants.get(key);
+    if (kept) {
+      accessCounters.asked++;
+      return kept;
+    }
+    const resolvedGrants = tenantAppAccess(app, ownership.schema, set);
+    const grant = markStableGrant(validation ? { ...resolvedGrants, validation } : resolvedGrants);
+    if (writeGrants.size >= 64) writeGrants.delete(writeGrants.keys().next().value!);
+    writeGrants.set(key, grant);
+    return grant;
+  };
   if (
     typeof raw.verifySession !== 'function' ||
     typeof raw.resolveMembershipRows !== 'function' ||
@@ -321,8 +339,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                 member,
                 apiScope ? narrowAuthoredRows(ownership.schema, policy, apiScope) : policy,
               );
-              const resolvedGrants = tenantAppAccess(app, ownership.schema, acting.roles);
-              grants = validation ? { ...resolvedGrants, validation } : resolvedGrants;
+              grants = writeGrant(acting.roles);
               await session();
               active();
               kept = admitted.kept;

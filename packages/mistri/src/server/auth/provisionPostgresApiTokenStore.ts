@@ -3,8 +3,15 @@
  * exist; no schema, grants, roles, accounts or cookie policies are repaired.
  */
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
-import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
-import { API_TOKEN_STORE_VERSION, postgresApiTokenDdl } from '../../adapters/auth/postgresApiTokenLayout.js';
+import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
+import { POSTGRES_STORE_META_TABLE, ensurePostgresStoreMeta } from '@mistriwork/engine/adapters/storeMeta.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  encodeApiTokenStoreBinding,
+  parseApiTokenStoreBinding,
+  postgresApiTokenDdl,
+} from '../../adapters/auth/postgresApiTokenLayout.js';
 import { withPostgresMaintenanceTransaction } from '../../adapters/commands/postgresCommandJournal.js';
 import { captureTenantData, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
@@ -17,7 +24,6 @@ import {
 const refuse = (): never => {
   throw new Error('PostgreSQL API token storage could not be provisioned.');
 };
-const meta = runtimeTable('postgres', 'auth_api_token_meta');
 
 export async function provisionPostgresApiTokenStore(
   url: string,
@@ -46,6 +52,7 @@ export async function provisionPostgresApiTokenStore(
     assertPostgresAuthStoreSeparation(url, options.excludeConnections);
     const appId = options.appId,
       storeId = options.storeId;
+    const expectedBinding = encodeApiTokenStoreBinding(appId, storeId);
     return await withPostgresMaintenanceTransaction(url, async (client) => {
       // The live identity helper can swallow a denied system-function read.
       // Recover even apparent success before any attestation or token DDL.
@@ -62,34 +69,31 @@ export async function provisionPostgresApiTokenStore(
           await client.query(
             `SELECT 1 FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname=$1 AND c.relname='auth_api_token_meta'`,
+        WHERE n.nspname=$1 AND c.relname='auth_api_token'`,
             [RUNTIME_SCHEMA],
           )
         ).rows.length > 0;
       if (!existing) {
         for (const ddl of postgresApiTokenDdl()) await client.query(ddl);
-        await client.query(
-          `INSERT INTO ${meta} (singleton, version, app_id, store_id, format)
-          VALUES (1, ${API_TOKEN_STORE_VERSION}, $1, $2, 'twa1')`,
-          [appId, storeId],
-        );
+        await ensurePostgresStoreMeta(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION, { bindingJson: expectedBinding });
       }
       await assertPostgresAuthStore(client);
       const rows = (
         await client.query(
-          `SELECT singleton, version, app_id, store_id, format,
-        (app_id=$1 COLLATE "C" AND store_id=$2 COLLATE "C") AS matches FROM ${meta}`,
-          [appId, storeId],
+          `SELECT version, binding_json, immutable, (binding_json = $1 COLLATE "C") AS matches
+          FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $2 COLLATE "C"`,
+          [expectedBinding, API_TOKEN_STORE_ID],
         )
       ).rows;
+      const parsed = rows.length === 1 && typeof rows[0].binding_json === 'string' ? parseApiTokenStoreBinding(rows[0].binding_json) : null;
       if (
         rows.length !== 1 ||
-        rows[0].singleton !== 1 ||
         rows[0].version !== API_TOKEN_STORE_VERSION ||
-        rows[0].format !== 'twa1' ||
+        rows[0].immutable !== false ||
         rows[0].matches !== true ||
-        rows[0].app_id !== appId ||
-        rows[0].store_id !== storeId
+        !parsed ||
+        parsed.app_id !== appId ||
+        parsed.store_id !== storeId
       )
         return refuse();
       return Object.freeze({ migrated: !existing, version: API_TOKEN_STORE_VERSION, appId, storeId });

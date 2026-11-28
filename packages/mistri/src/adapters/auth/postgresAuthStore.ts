@@ -4,8 +4,9 @@
  * The file store is a SQLite database Better Auth migrates itself on start.
  * On PostgreSQL the layout is this file's, pinned: the tables Better Auth's
  * own `getMigrations` would create for the installed version (the core four
- * plus the admin plugin's columns), plus a meta row that says which version
- * of this layout is present.
+ * plus the admin plugin's columns and the append-only account audit trail,
+ * plus opt-in federation and SCIM tables when those features are configured),
+ * attested alongside the store's `store_meta` row.
  *
  * The tables are the runtime schema's (shared/runtimeTables.ts), each named
  * `auth_…`: Better Auth's own models are renamed with its `modelName` option
@@ -18,10 +19,8 @@
  *
  * What is the same as the journal, and why: the migration is an explicit
  * maintenance step under the server-wide advisory lock, idempotent, and it
- * refuses a layout that is not exactly this one rather than altering it;
- * startup attests and never migrates. The attestation is a catalog
- * description of the `auth_` relations compared to the one the DDL produces,
- * because PostgreSQL does not keep CREATE text the way SQLite does.
+ * refuses a layout that is not one of the closed modular variants rather than
+ * altering a foreign table; startup attests and never migrates.
  *
  * And, because the runtime resolves names inside the schema, the schema and
  * the store's tables in it have to be this role's alone: owned by it,
@@ -31,17 +30,32 @@
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import type { PgPool, PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { withPostgresMaintenanceTransaction, type PostgresRelationDescription } from '../commands/postgresCommandJournal.js';
 import { describePostgresRelations, foldRelations } from '../commands/postgresRelations.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
-import { API_TOKEN_STORE_VERSION, postgresApiTokenCatalog } from './postgresApiTokenLayout.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  parseApiTokenStoreBinding,
+  postgresApiTokenCatalog,
+} from './postgresApiTokenLayout.js';
+
+/** Optional modular auth features that add their own opt-in tables beside the 5 core auth tables. */
+export type PostgresAuthFeatures = Readonly<{
+  federation?: boolean;
+  scim?: boolean;
+}>;
 
 /** The prefix every table of the store carries in the runtime schema: the
  * attestation, the ownership check and the store-layout tooling scan by it. */
 export const POSTGRES_AUTH_PREFIX = 'auth_';
+/** The store's metadata identity in `store_meta`. */
+const POSTGRES_AUTH_STORE_ID = 'auth';
+
 /** Each Better Auth model the store keeps, and the table it is kept in on
  * PostgreSQL. The file store keeps Better Auth's own names (`user`,
  * `session`, …): it is a file of its own, with nothing to tell them from. */
@@ -124,7 +138,7 @@ export function withPostgresAuthModels<O extends Record<string, unknown>>(option
 async function layoutMessage(client: PgQuery): Promise<string | undefined> {
   return layoutRefusal(
     'The PostgreSQL authentication store',
-    await postgresLayoutVersion(client, q('auth_meta')),
+    await postgresStoreMetaVersion(client, POSTGRES_AUTH_STORE_ID),
     POSTGRES_AUTH_STORE_VERSION,
   );
 }
@@ -183,11 +197,8 @@ const auditDefinitions: readonly string[] = [
   `CREATE RULE "auth_account_audit_no_delete" AS ON DELETE TO ${q(T.accountAudit)} DO INSTEAD NOTHING`,
 ];
 
-/* Better Auth 1.7's own `compileMigrations()` output for the identity
-   plugin's schema (server/auth/identityStore.ts): the identity-provider
-   session index and @better-auth/scim 1.7.10's tables, in the order Better
-   Auth creates them, so every reference names a table already made. */
-const identityDefinitions: readonly string[] = [
+/* Better Auth 1.7's own `compileMigrations()` output for the opt-in federation session index. */
+const idpDefinitions: readonly string[] = [
   `CREATE TABLE ${q(T.idpSession)} (
   "id" text NOT NULL PRIMARY KEY,
   "sessionId" text NOT NULL REFERENCES ${q(T.session)} ("id") ON DELETE CASCADE,
@@ -198,6 +209,14 @@ const identityDefinitions: readonly string[] = [
   "sessionIndex" text,
   "createdAt" timestamptz NOT NULL
 )`,
+  ...(['sessionId', 'subject', 'sid'] as const).map(
+    (column) => `CREATE INDEX "${T.idpSession}_${column}_idx" ON ${q(T.idpSession)} ("${column}")`,
+  ),
+];
+
+/* Better Auth 1.7's own `compileMigrations()` output for @better-auth/scim 1.7.10's opt-in tables,
+   in the order Better Auth creates them, so every reference names a table already made. */
+const scimDefinitions: readonly string[] = [
   `CREATE TABLE ${q(T.scimConnectionBinding)} (
   "id" text NOT NULL PRIMARY KEY,
   "connectionId" text NOT NULL,
@@ -293,9 +312,6 @@ const identityDefinitions: readonly string[] = [
 )`,
   ...(
     [
-      ['idpSession', 'sessionId'],
-      ['idpSession', 'subject'],
-      ['idpSession', 'sid'],
       ['scimConnectionBinding', 'connectionId'],
       ['scimIdentityTombstone', 'connectionId'],
       ['scimIdentityTombstone', 'provisioningDomainId'],
@@ -318,14 +334,10 @@ const identityDefinitions: readonly string[] = [
 ];
 
 /* Better Auth 1.7's own `compileMigrations()` output for the core tables and
-   the admin plugin under their PostgreSQL names, schema-qualified, with the
-   meta table added. Index names match the ones Better Auth derives from those
-   names, so its migration planner finds them and plans nothing. */
-const definitions: readonly string[] = [
-  `CREATE TABLE ${q('auth_meta')} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CONSTRAINT auth_meta_version_check CHECK (version = ${POSTGRES_AUTH_STORE_VERSION})
-)`,
+   the admin plugin under their PostgreSQL names, schema-qualified. Index names
+   match the ones Better Auth derives from those names, so its migration planner
+   finds them and plans nothing. */
+const coreDefinitions: readonly string[] = [
   `CREATE TABLE ${q(T.user)} (
   "id" text NOT NULL PRIMARY KEY,
   "name" text NOT NULL,
@@ -377,7 +389,6 @@ const definitions: readonly string[] = [
   `CREATE INDEX "auth_account_userId_idx" ON ${q(T.account)} ("userId")`,
   `CREATE INDEX "auth_verification_identifier_idx" ON ${q(T.verification)} ("identifier")`,
   ...auditDefinitions,
-  ...identityDefinitions,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -409,25 +420,13 @@ const table = (name: string, columns: Column[], constraints: string[], indexes: 
 });
 const S = RUNTIME_SCHEMA;
 const userFk = `FOREIGN KEY ("userId") REFERENCES ${T.user}(id) ON DELETE CASCADE`;
+const byName = (a: PostgresRelationDescription, b: PostgresRelationDescription) => byCodeUnit(a.name, b.name);
 
-const meta = (version: number) =>
-  table(
-    'auth_meta',
-    [col('singleton', 'integer', true, null), col('version', 'integer', true, null)],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${version}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX auth_meta_pkey ON ${S}.auth_meta USING btree (singleton)`],
-  );
-
-/* The description the DDL above produces, read back from a PostgreSQL 18
-   catalog. Pinned rather than derived at runtime so the attestation is of
-   this layout and not of whatever is there. It is built in layers (the core, the trail, the
-   identity plugin), and the last is the layout. */
-const baseRelations: readonly PostgresRelationDescription[] = [
+const coreRelations: readonly PostgresRelationDescription[] = [
   table(
     T.account,
     [
       text('id', true),
-      text('issuer', true),
       text('accountId', true),
       text('providerId', true),
       text('userId', true),
@@ -445,10 +444,30 @@ const baseRelations: readonly PostgresRelationDescription[] = [
     [
       `CREATE UNIQUE INDEX auth_account_pkey ON ${S}.auth_account USING btree (id)`,
       `CREATE INDEX "auth_account_userId_idx" ON ${S}.auth_account USING btree ("userId")`,
-      `CREATE UNIQUE INDEX "auth_account_issuer_accountId_uidx" ON ${S}.auth_account USING btree (issuer, "accountId")`,
     ],
   ),
-  meta(1),
+  table(
+    T.accountAudit,
+    [
+      text('id', true),
+      when('createdAt', true),
+      text('action', true),
+      text('actorId', true),
+      text('actorEmail', true),
+      text('principal', true),
+      text('targetId', true),
+      text('targetEmail', true),
+      text('before'),
+      text('after'),
+    ],
+    ['PRIMARY KEY (id)'],
+    [
+      `CREATE UNIQUE INDEX auth_account_audit_pkey ON ${S}.auth_account_audit USING btree (id)`,
+      `CREATE INDEX "auth_account_audit_createdAt_idx" ON ${S}.auth_account_audit USING btree ("createdAt")`,
+      `CREATE INDEX "auth_account_audit_targetId_idx" ON ${S}.auth_account_audit USING btree ("targetId")`,
+    ],
+    2,
+  ),
   table(
     T.session,
     [
@@ -506,36 +525,8 @@ const baseRelations: readonly PostgresRelationDescription[] = [
       `CREATE INDEX auth_verification_identifier_idx ON ${S}.auth_verification USING btree (identifier)`,
     ],
   ),
-];
-const byName = (a: PostgresRelationDescription, b: PostgresRelationDescription) => byCodeUnit(a.name, b.name);
-const withTrail: readonly PostgresRelationDescription[] = [
-  ...baseRelations.filter((relation) => relation.name !== 'auth_meta'),
-  meta(2),
-  table(
-    T.accountAudit,
-    [
-      text('id', true),
-      when('createdAt', true),
-      text('action', true),
-      text('actorId', true),
-      text('actorEmail', true),
-      text('principal', true),
-      text('targetId', true),
-      text('targetEmail', true),
-      text('before'),
-      text('after'),
-    ],
-    ['PRIMARY KEY (id)'],
-    [
-      `CREATE UNIQUE INDEX auth_account_audit_pkey ON ${S}.auth_account_audit USING btree (id)`,
-      `CREATE INDEX "auth_account_audit_createdAt_idx" ON ${S}.auth_account_audit USING btree ("createdAt")`,
-      `CREATE INDEX "auth_account_audit_targetId_idx" ON ${S}.auth_account_audit USING btree ("targetId")`,
-    ],
-    2,
-  ),
 ].sort(byName);
 
-/* Version 3: the identity plugin's tables (server/auth/identityStore.ts). */
 /* PostgreSQL prints a name bare when it can: `auth_scim_user`, `sid`, but `"sessionId"` (mixed case). */
 const printed = (name: string) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name}"`);
 const fk = (column: string, target: AuthModel) => `FOREIGN KEY ("${column}") REFERENCES ${T[target]}(id) ON DELETE CASCADE`;
@@ -559,7 +550,8 @@ const identityTable = (model: AuthModel, columns: Column[], uniques: string[], r
     ],
   );
 };
-const identityRelations: readonly PostgresRelationDescription[] = [
+
+const idpRelations: readonly PostgresRelationDescription[] = [
   identityTable(
     'idpSession',
     [
@@ -575,6 +567,9 @@ const identityRelations: readonly PostgresRelationDescription[] = [
     [['sessionId', 'session']],
     ['sessionId', 'subject', 'sid'],
   ),
+];
+
+const scimRelations: readonly PostgresRelationDescription[] = [
   identityTable(
     'scimConnectionBinding',
     [
@@ -698,40 +693,34 @@ const identityRelations: readonly PostgresRelationDescription[] = [
     ['connectionId', 'groupId', 'scimUserId'],
   ),
 ];
-const withIdentity: readonly PostgresRelationDescription[] = [
-  ...withTrail.filter((relation) => relation.name !== 'auth_meta'),
-  meta(3),
-  ...identityRelations,
-].sort(byName);
-/* Version 4: the account as Better Auth 1.7.3 and later make it, without the issuer 1.7.0–1.7.2 keyed it by. */
-const ISSUER_INDEX = 'auth_account_issuer_accountId_uidx';
-const expected: readonly PostgresRelationDescription[] = withIdentity
-  .map((relation) =>
-    relation.name === 'auth_meta'
-      ? meta(POSTGRES_AUTH_STORE_VERSION)
-      : relation.name === T.account
-        ? {
-            ...relation,
-            columns: relation.columns.filter((column) => column.name !== 'issuer'),
-            indexes: relation.indexes.filter((index) => !index.includes(ISSUER_INDEX)),
-          }
-        : relation,
-  )
-  .sort(byName);
 
 const canonical = (value: readonly PostgresRelationDescription[]) => canonicalCommandJson(foldRelations(value), 1_048_576);
-// Two fixed whole layouts, never arbitrary caller-approved extra relations.
-// Ordinary v1 migration/startup does not create or activate this extension.
 const withTokens = (layout: readonly PostgresRelationDescription[]) => [...layout, ...postgresApiTokenCatalog()].sort(byName);
-/** The whole layout, core and core+tokens. */
-const CURRENT = { core: canonical(expected), tokens: canonical(withTokens(expected)) } as const;
+
+type LayoutVariant = Readonly<{ idp: boolean; scim: boolean; tokens: boolean; digest: string }>;
+const VARIANTS: readonly LayoutVariant[] = (() => {
+  const list: LayoutVariant[] = [];
+  for (const idp of [false, true]) {
+    for (const scim of [false, true]) {
+      const base = [...coreRelations, ...(idp ? idpRelations : []), ...(scim ? scimRelations : [])].sort(byName);
+      list.push({ idp, scim, tokens: false, digest: canonical(base) });
+      list.push({ idp, scim, tokens: true, digest: canonical(withTokens(base)) });
+    }
+  }
+  return list;
+})();
+
+function matchVariant(actual: string): LayoutVariant | undefined {
+  return VARIANTS.find((variant) => variant.digest === actual);
+}
 
 /**
  * Exact layout attestation: no `auth_` relations in the runtime schema, one
  * of another name, an altered column or constraint, an added index, trigger,
- * rule or policy, or a meta row of another version all refuse; and so, with
- * its own message, does a schema or a store table that is not solely this
- * role's (`postgresRuntimeSchemaProblems`).
+ * rule or policy, a missing required optional feature (federation/SCIM), or a
+ * `store_meta` row of another version all refuse; and so, with its own message,
+ * does a schema or a store table that is not solely this role's
+ * (`postgresRuntimeSchemaProblems`).
  *
  * Inside a transaction, because the description is read with `search_path`
  * pinned to the runtime schema for that transaction only: PostgreSQL prints
@@ -743,9 +732,7 @@ const CURRENT = { core: canonical(expected), tokens: canonical(withTokens(expect
  * A caller outside a transaction is refused rather than attested on
  * whatever its session happens to see.
  */
-export async function assertPostgresAuthStore(client: PgQuery): Promise<void> {
-  const layout = CURRENT;
-
+export async function assertPostgresAuthStore(client: PgQuery, required?: PostgresAuthFeatures): Promise<void> {
   let same: boolean;
   let problems: string[] = [];
   try {
@@ -753,31 +740,20 @@ export async function assertPostgresAuthStore(client: PgQuery): Promise<void> {
     await client.query('RELEASE SAVEPOINT auth_store_attest');
     await client.query(`SET LOCAL search_path TO ${POSTGRES_AUTH_SEARCH_PATH}`);
     const actual = canonical(await describePostgresRelations(client, POSTGRES_AUTH_PREFIX));
-    const core = actual === layout.core;
-    const tokens = !core && actual === layout.tokens;
-    same = core || tokens;
+    const matched = matchVariant(actual);
+    same = Boolean(matched && (!required?.federation || matched.idp) && (!required?.scim || matched.scim));
     if (same) {
-      const rows = (await client.query(`SELECT singleton, version FROM ${q('auth_meta')}`)).rows;
-      same = rows.length === 1 && rows[0].singleton === 1 && rows[0].version === POSTGRES_AUTH_STORE_VERSION;
+      problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
+      if (!problems.length) problems = await postgresRuntimeSchemaProblems(client, 'store_meta');
     }
-    if (same && tokens) {
-      const rows = (await client.query(`SELECT singleton, version, app_id, store_id, format FROM ${q('auth_api_token_meta')}`)).rows;
-      const meta = rows[0];
-      // The token extension's own version row.
-      same =
-        rows.length === 1 &&
-        meta.singleton === 1 &&
-        meta.version === API_TOKEN_STORE_VERSION &&
-        meta.format === 'twa1' &&
-        typeof meta.app_id === 'string' &&
-        meta.app_id.length > 0 &&
-        Buffer.byteLength(meta.app_id, 'utf8') <= 256 &&
-        meta.app_id === meta.app_id.trim() &&
-        !/[\p{Cc}\p{Cs}]/u.test(meta.app_id) &&
-        typeof meta.store_id === 'string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/.test(meta.store_id);
+    if (same && !problems.length) {
+      const authMeta = await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
+      same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
     }
-    if (same) problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
+    if (same && !problems.length && matched?.tokens) {
+      const tokenMeta = await postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
+      same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+    }
   } catch {
     same = false;
   }
@@ -787,13 +763,13 @@ export async function assertPostgresAuthStore(client: PgQuery): Promise<void> {
 
 /** The attestation on a leased client of the runtime's pool, in a transaction
  * of its own; the client goes back to the pool with the path it came with. */
-export async function attestPostgresAuthStore(pool: PgPool): Promise<void> {
+export async function attestPostgresAuthStore(pool: PgPool, required?: PostgresAuthFeatures): Promise<void> {
   const client = await pool.connect();
   let destroy = false;
   try {
     await client.query('BEGIN');
     try {
-      await assertPostgresAuthStore(client);
+      await assertPostgresAuthStore(client, required);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {
@@ -811,28 +787,45 @@ export async function attestPostgresAuthStore(pool: PgPool): Promise<void> {
  * Creates the layout when the runtime schema holds no `auth_` relation and
  * is this role's (the maintenance transaction creates the schema where it is
  * absent; other stores' tables may already be in it); idempotent once it is
- * there; any other `auth_` content — an older version, a hand-made table, an
- * extra index — is refused unchanged, and so is a schema another role owns,
- * may create in or use, or has put a function, type or operator in: the
- * migration does not adopt what someone else prepared. An older version is brought forward
- * by `mistri migrate stores up` (storeLayouts.ts), not here. Under the
- * same server-wide advisory lock as the journal migration, so two operators
- * running maintenance at once serialise.
+ * there, and can idempotently add opt-in federation (`auth_idp_session`) or
+ * SCIM (`auth_scim_*`) tables onto an already-attested store when those
+ * features are enabled later. Any foreign `auth_` content is refused
+ * unchanged. Under the same server-wide advisory lock as the journal
+ * migration, so two operators running maintenance at once serialise.
  */
-export async function migratePostgresAuthStore(url: string): Promise<{ version: typeof POSTGRES_AUTH_STORE_VERSION; migrated: boolean }> {
+export async function migratePostgresAuthStore(
+  url: string,
+  features?: PostgresAuthFeatures,
+): Promise<{ version: typeof POSTGRES_AUTH_STORE_VERSION; migrated: boolean }> {
   if (typeof url !== 'string' || !/^postgres(ql)?:\/\//i.test(url))
     throw new Refusal('Authentication store migration requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     const problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
     if (problems.length) throw new AuthStoreNotOwned(problems);
     await client.query(`SET LOCAL search_path TO ${POSTGRES_AUTH_SEARCH_PATH}`);
-    const empty = (await describePostgresRelations(client, POSTGRES_AUTH_PREFIX)).length === 0;
-    if (empty) {
-      for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q('auth_meta')} (singleton, version) VALUES (1, ${POSTGRES_AUTH_STORE_VERSION})`);
+    const existing = await describePostgresRelations(client, POSTGRES_AUTH_PREFIX);
+    let migrated = false;
+    if (existing.length === 0) {
+      for (const ddl of coreDefinitions) await client.query(ddl);
+      if (features?.federation) for (const ddl of idpDefinitions) await client.query(ddl);
+      if (features?.scim) for (const ddl of scimDefinitions) await client.query(ddl);
+      await ensurePostgresStoreMeta(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
+      migrated = true;
+    } else if (features?.federation || features?.scim) {
+      const matched = matchVariant(canonical(existing));
+      const authMeta = matched ? await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION) : null;
+      if (matched && authMeta && authMeta.bindingJson === null && !authMeta.immutable) {
+        if (features.federation && !matched.idp) {
+          for (const ddl of idpDefinitions) await client.query(ddl);
+          migrated = true;
+        }
+        if (features.scim && !matched.scim) {
+          for (const ddl of scimDefinitions) await client.query(ddl);
+          migrated = true;
+        }
+      }
     }
-    const migrated = empty;
-    await assertPostgresAuthStore(client);
+    await assertPostgresAuthStore(client, features);
     return { version: POSTGRES_AUTH_STORE_VERSION, migrated };
   });
 }

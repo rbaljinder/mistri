@@ -5,11 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { TransactionOperations } from '../packages/engine/src/adapters/adapter.js';
-import {
-  assertSqliteCommandJournal,
-  migrateSqliteCommandJournal,
-  COMMAND_JOURNAL_TABLES,
-} from '../packages/mistri/src/adapters/commands/commandJournal.js';
+import { assertSqliteCommandJournal, migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { TenantContextError } from '../packages/engine/src/server/evidence.js';
 import {
   assertSqliteTenantStore,
@@ -142,7 +138,14 @@ test('provisioning independently attests version 1 and preserves existing tenant
       before.catalog,
     );
     assert.deepEqual(
-      after.rows.filter(([name]) => !String(name).startsWith('__mistri_admin_')),
+      after.rows
+        .filter(([name]) => !String(name).startsWith('__mistri_admin_'))
+        .map(([name, rows]) => [
+          name,
+          name === '__mistri_store_meta' && Array.isArray(rows)
+            ? rows.filter((row: Record<string, unknown>) => row.store_id !== 'tenant-administration')
+            : rows,
+        ]),
       before.rows,
     );
     assertSqliteTenantStore(db, binding());
@@ -150,11 +153,8 @@ test('provisioning independently attests version 1 and preserves existing tenant
     assertSqliteTenantAdministrationJournal(db, binding());
     assert.deepEqual(provisionSqliteTenantAdministrationJournal(path, binding()), { version: 1, provisioned: false });
     assert.deepEqual(image(db), after);
-    // Version 3 since the host table (2) and member account index (3).
-    assert.equal(db.prepare(`SELECT version FROM "${TENANT_TABLES.meta}"`).get()?.version, 3);
-    // Version 6 since audit parts (2), capability links (3), a link's row stamp (4), proposals with provenance (5) and
-    // pruning indexes (6); provisioning leaves it as created.
-    assert.equal(db.prepare(`SELECT version FROM "${COMMAND_JOURNAL_TABLES.meta}"`).get()?.version, 6);
+    assert.equal(db.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'tenant-store'`).get()?.version, 1);
+    assert.equal(db.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'command-journal'`).get()?.version, 1);
     await transaction(db, async (journal) => {
       assert.equal(await journal.read(scope()), null);
     });
@@ -254,15 +254,18 @@ for (const mutation of ['partial', 'missing meta', 'future version', 'NOCASE', '
   test(`${mutation} administration namespace is never repaired or reseeded`, async () => {
     await fixture(async (db, path) => {
       if (mutation === 'partial') db.exec(`DROP TABLE "${tables.receipt}"`);
-      if (mutation === 'missing meta') db.exec(`DELETE FROM "${tables.meta}"`);
-      if (mutation === 'future version') db.exec(`PRAGMA ignore_check_constraints = ON; UPDATE "${tables.meta}" SET version = 2`);
+      if (mutation === 'missing meta') db.exec(`DELETE FROM "__mistri_store_meta" WHERE store_id = 'tenant-administration'`);
+      if (mutation === 'future version') db.exec(`UPDATE "__mistri_store_meta" SET version = 2 WHERE store_id = 'tenant-administration'`);
       if (mutation === 'NOCASE') {
         const ddl = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(tables.receipt)?.sql as string;
         db.exec(`DROP TABLE "${tables.receipt}"`);
         db.exec(ddl.replaceAll('COLLATE BINARY', 'COLLATE NOCASE'));
       }
       if (mutation === 'extra index') db.exec(`CREATE INDEX hidden ON "${tables.receipt}"(fingerprint)`);
-      if (mutation === 'rebound meta') db.exec(`UPDATE "${tables.meta}" SET store_id = 'foreign'`);
+      if (mutation === 'rebound meta')
+        db.exec(
+          `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'foreign') WHERE store_id = 'tenant-administration'`,
+        );
       const before = image(db);
       await denied(() => provisionSqliteTenantAdministrationJournal(path, binding()));
       await denied(() => assertSqliteTenantAdministrationJournal(db, binding()));
@@ -315,7 +318,14 @@ test('command journal attestation remains independent from administration provis
       before.catalog,
     );
     assert.deepEqual(
-      after.rows.filter(([name]) => !String(name).startsWith('__mistri_admin_')),
+      after.rows
+        .filter(([name]) => !String(name).startsWith('__mistri_admin_'))
+        .map(([name, rows]) => [
+          name,
+          name === '__mistri_store_meta' && Array.isArray(rows)
+            ? rows.filter((row: Record<string, unknown>) => row.store_id !== 'tenant-administration')
+            : rows,
+        ]),
       before.rows,
     );
   }, false);
@@ -662,7 +672,9 @@ test('post-operation schema mutation is refused even after the insert succeeded'
         () => {
           if (++calls === 2) {
             assert.equal(count(db, tables.receipt), 1);
-            db.exec(`UPDATE "${tables.meta}" SET app_id = 'foreign'`);
+            db.exec(
+              `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.app_id', 'foreign') WHERE store_id = 'tenant-administration'`,
+            );
           }
         },
       ),

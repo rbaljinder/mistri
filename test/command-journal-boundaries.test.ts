@@ -89,7 +89,7 @@ const tempObjects = [
   },
   {
     name: 'reserved TEMP index on unrelated TEMP table',
-    sql: `CREATE TEMP TABLE scratch (id INTEGER); CREATE INDEX temp."${tables.meta}" ON scratch(id)`,
+    sql: `CREATE TEMP TABLE scratch (id INTEGER); CREATE INDEX temp."${tables.link}" ON scratch(id)`,
   },
   { name: 'unknown reserved TEMP table', sql: 'CREATE TEMP TABLE __mistri_command_future (id INTEGER)' },
   { name: 'unknown reserved TEMP view', sql: 'CREATE TEMP VIEW __MISTRI_COMMAND_FUTURE AS SELECT 1' },
@@ -137,8 +137,7 @@ test('journal permits unrelated TEMP tables, views and triggers', async () => {
 test('TEMP journal lookalikes cannot supply a missing main journal or trigger request migration', async () => {
   await fixture(async (adapter, db) => {
     await adapter.transaction(async () => {});
-    writer(adapter).exec(`CREATE TEMP TABLE "${tables.meta}" (singleton INTEGER, version INTEGER);
-      INSERT INTO temp."${tables.meta}" VALUES (1, 1);
+    writer(adapter).exec(`CREATE TEMP TABLE "${tables.link}" (id TEXT);
       CREATE TEMP TABLE "${tables.receipt}" (id TEXT)`);
     let called = false;
     await assert.rejects(
@@ -171,7 +170,7 @@ for (const kind of ['TABLE', 'VIEW']) {
         assert.equal(count(handle, tables.receipt, 'main'), 1);
         if (kind === 'TABLE') {
           assert.equal(count(handle, tables.receipt, 'temp'), 0);
-          assert.equal(count(handle, tables.meta, 'temp'), 0);
+          assert.equal(count(handle, tables.link, 'temp'), 0);
         }
         return journal.find(receipt);
       });

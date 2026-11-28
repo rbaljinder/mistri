@@ -338,7 +338,10 @@ export function createPlatformMembershipIssuer<Request>(options: PlatformMembers
             source: ownership.source,
             deployment,
           });
-          const slot = admissions?.find(request, session.id, PLATFORM_TENANT_ID) ?? {};
+          let slot = admissions?.find(request, session.id, PLATFORM_TENANT_ID) ?? {};
+          if (!fresh && !slot.evidence && slot.key !== undefined && admissions?.findShared) {
+            slot = await admissions.findShared(request, session.id, PLATFORM_TENANT_ID);
+          }
           const keptEvidence = fresh ? undefined : usable(slot.evidence, lookup, started);
           const evidence = keptEvidence ?? (await admit(lookup, started));
           if (!keptEvidence) admissions?.keep(slot.key, evidence);

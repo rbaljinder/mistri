@@ -89,6 +89,7 @@ const baseLayouts: Record<string, Layout> = {
       ['fingerprint', 'text', 'C'],
       ['declaration', 'text'],
       ['registered_at', 'bigint'],
+      ['coverage_started_at', 'bigint'],
     ],
     key: ['epoch_key'],
     immutable: true,
@@ -125,35 +126,21 @@ const baseLayouts: Record<string, Layout> = {
     key: ['epoch_key', 'source_key', 'metric_id'],
     immutable: true,
   },
-  results: {
+  evidence: {
     columns: [
       ['epoch_key', 'text', 'C'],
+      ['kind', 'text', 'C'],
+      ['entry_id', 'text', 'C'],
       ['revision', 'bigint'],
       ['document', 'text'],
     ],
-    key: ['epoch_key', 'revision'],
+    key: ['epoch_key', 'kind', 'entry_id'],
     immutable: true,
-  },
-  decisions: {
-    columns: [
-      ['epoch_key', 'text', 'C'],
-      ['decision_id', 'text', 'C'],
-      ['document', 'text'],
-    ],
-    key: ['epoch_key', 'decision_id'],
-    immutable: true,
+    checks: ["kind='result' OR kind='decision'", "(kind='result' AND revision>0) OR (kind='decision' AND revision=0)"],
   },
 };
 const layouts: Record<string, Layout> = {
   ...baseLayouts,
-  exposure_coverage: {
-    columns: [
-      ['epoch_key', 'text', 'C'],
-      ['started_at', 'bigint'],
-    ],
-    key: ['epoch_key'],
-    immutable: true,
-  },
   exposure_obligations: {
     columns: [
       ['epoch_key', 'text', 'C'],
@@ -280,6 +267,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sqlShape = (sql: string) =>
   sql
     .replaceAll('::bigint', '')
+    .replaceAll('::text', '')
     .replace(/[\s()']/g, '')
     .toLowerCase();
 async function attest(client: Client, binding: ExperimentBinding, writer = false): Promise<void> {
@@ -491,7 +479,7 @@ async function exposureDelivery(
   delivery: import('./contracts.js').DeliveryCompleteness,
   now: number,
 ) {
-  const started = (await client.query(`SELECT started_at FROM ${table('exposure_coverage')} WHERE epoch_key=$1`, [reference.key])).rows[0];
+  const started = (await client.query(`SELECT coverage_started_at FROM ${table('epochs')} WHERE epoch_key=$1`, [reference.key])).rows[0];
   const unknown = numberOf(
     (
       await client.query(
@@ -502,7 +490,7 @@ async function exposureDelivery(
     ).rows[0].count,
   );
   const missing = !started;
-  if (started) time(numberOf(started.started_at));
+  if (started) time(numberOf(started.coverage_started_at));
   const expired = now >= declaration.endsAtMs + declaration.conversionWindowMs + declaration.deliveryGraceMs;
   return normalizeDelivery({
     ...delivery,
@@ -678,19 +666,13 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
       return run(
         false,
         async (client) => {
-          const inserted = await client.query(
-            `INSERT INTO ${table('epochs')} VALUES ($1,$2,$3,$4) ON CONFLICT (epoch_key) DO NOTHING RETURNING epoch_key`,
-            [epoch.key, epoch.fingerprint, json(epoch.declaration), await clock(client)],
+          const now = await clock(client);
+          await client.query(
+            `INSERT INTO ${table('epochs')} VALUES ($1,$2,$3,$4,$4) ON CONFLICT (epoch_key) DO NOTHING RETURNING epoch_key`,
+            [epoch.key, epoch.fingerprint, json(epoch.declaration), now],
           );
           const existing = await registered(client, options.binding, epoch);
           await client.query(`INSERT INTO ${table('progress')} VALUES ($1,0,0,0,0) ON CONFLICT (epoch_key) DO NOTHING`, [epoch.key]);
-          // Activation requires registration; only a newly registered epoch can
-          // establish coverage. Re-registering a legacy epoch cannot heal loss.
-          if (inserted.rows.length)
-            await client.query(`INSERT INTO ${table('exposure_coverage')} VALUES ($1,$2) ON CONFLICT (epoch_key) DO NOTHING`, [
-              epoch.key,
-              await clock(client),
-            ]);
           return existing;
         },
         guard,
@@ -968,7 +950,12 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
               lateExposures,
             },
           });
-          await client.query(`INSERT INTO ${table('results')} VALUES ($1,$2,$3)`, [reference.key, revision, json(result)]);
+          await client.query(`INSERT INTO ${table('evidence')} VALUES ($1,'result',$2,$3,$4)`, [
+            reference.key,
+            String(revision),
+            revision,
+            json(result),
+          ]);
           await client.query(`UPDATE ${table('progress')} SET evidence_revision=$2 WHERE epoch_key=$1`, [reference.key, revision]);
           return result;
         },
@@ -982,7 +969,7 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
         const epoch = await registered(client, options.binding, reference);
         const row = (
           await client.query(
-            `SELECT document FROM ${table('results')} WHERE epoch_key=$1 AND ($2::bigint IS NULL OR revision=$2)
+            `SELECT document FROM ${table('evidence')} WHERE epoch_key=$1 AND kind='result' AND ($2::bigint IS NULL OR revision=$2)
           ORDER BY revision DESC LIMIT 1`,
             [reference.key, revision],
           )
@@ -1005,7 +992,7 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
           const actorKey = digest(['mistri.experiments.actor.v1', options.binding, decision.actorId]);
           const { actorId: _actorId, ...fields } = decision;
           const prior = (
-            await client.query(`SELECT document FROM ${table('decisions')} WHERE epoch_key=$1 AND decision_id=$2`, [
+            await client.query(`SELECT document FROM ${table('evidence')} WHERE epoch_key=$1 AND kind='decision' AND entry_id=$2`, [
               reference.key,
               decision.decisionId,
             ])
@@ -1019,7 +1006,7 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
           if (state.dataRevision !== decision.expectedDataRevision || state.evidenceRevision !== decision.evidenceRevision)
             throw new ExperimentConflict();
           const row = (
-            await client.query(`SELECT document FROM ${table('results')} WHERE epoch_key=$1 AND revision=$2`, [
+            await client.query(`SELECT document FROM ${table('evidence')} WHERE epoch_key=$1 AND kind='result' AND revision=$2`, [
               reference.key,
               decision.evidenceRevision,
             ])
@@ -1032,7 +1019,11 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
           );
           ensure(epoch.declaration.arms.some((arm) => arm.id === decision.arm && arm.weight > 0));
           const evidence: DecisionEvidence = Object.freeze({ ...fields, actorKey, epoch: reference, recordedAtMs: await clock(client) });
-          await client.query(`INSERT INTO ${table('decisions')} VALUES ($1,$2,$3)`, [reference.key, decision.decisionId, json(evidence)]);
+          await client.query(`INSERT INTO ${table('evidence')} VALUES ($1,'decision',$2,0,$3)`, [
+            reference.key,
+            decision.decisionId,
+            json(evidence),
+          ]);
           return evidence;
         },
         guard,
@@ -1047,8 +1038,8 @@ export async function openPostgresExperimentStore(input: PostgresExperimentStore
         await registered(client, options.binding, reference);
         const rows = (
           await client.query(
-            `SELECT document FROM ${table('decisions')} WHERE epoch_key=$1
-          AND ($2::text IS NULL OR decision_id>$2 COLLATE "C") ORDER BY decision_id COLLATE "C" LIMIT $3`,
+            `SELECT document FROM ${table('evidence')} WHERE epoch_key=$1 AND kind='decision'
+          AND ($2::text IS NULL OR entry_id>$2 COLLATE "C") ORDER BY entry_id COLLATE "C" LIMIT $3`,
             [reference.key, after, limit + 1],
           )
         ).rows;

@@ -29,7 +29,6 @@ const refuse = (): never => {
 };
 const accounts = runtimeTable('postgres', 'auth_user'),
   tokens = runtimeTable('postgres', 'auth_api_token'),
-  accessTable = runtimeTable('postgres', 'auth_oauth_access'),
   grants = runtimeTable('postgres', 'auth_oauth_grant');
 /** `commands` is the combined read + command catalog from
  * `captureApiTokenCommandContext`, exactly as the SQLite observer takes it;
@@ -173,8 +172,8 @@ export async function observePostgresAccountToken(
            Any other token has no row (sqliteApiTokenObservation.ts says the same). */
         const access = (
           await query(
-            `SELECT a.app_id, a.version::float8 AS version, g.revoked_at::float8 AS revoked_at, g.expires_at::float8 AS expires_at
-             FROM ${accessTable} a JOIN ${grants} g ON g.grant_id = a.grant_id WHERE a.token_id = $1 COLLATE "C" FOR SHARE OF g`,
+            `SELECT k.app_id, k.oauth_api_version::float8 AS version, g.revoked_at::float8 AS revoked_at, g.expires_at::float8 AS expires_at
+             FROM ${tokens} k JOIN ${grants} g ON g.grant_id = k.oauth_grant_id WHERE k.token_id = $1 COLLATE "C" FOR SHARE OF g`,
             [id],
           )
         ).rows;

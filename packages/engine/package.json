@@ -34,6 +34,14 @@
       "mistri-built": "./dist/adapters/adapter.js",
       "default": "./src/adapters/adapter.ts"
     },
+    "./adapters/appBlob.js": {
+      "mistri-built": "./dist/adapters/appBlob.js",
+      "default": "./src/adapters/appBlob.ts"
+    },
+    "./adapters/appSetting.js": {
+      "mistri-built": "./dist/adapters/appSetting.js",
+      "default": "./src/adapters/appSetting.ts"
+    },
     "./adapters/cache/cacheStore.js": {
       "mistri-built": "./dist/adapters/cache/cacheStore.js",
       "default": "./src/adapters/cache/cacheStore.ts"
@@ -173,6 +181,10 @@
     "./adapters/storeHost.js": {
       "mistri-built": "./dist/adapters/storeHost.js",
       "default": "./src/adapters/storeHost.ts"
+    },
+    "./adapters/storeMeta.js": {
+      "mistri-built": "./dist/adapters/storeMeta.js",
+      "default": "./src/adapters/storeMeta.ts"
     },
     "./adapters/telemetry/drivers.js": {
       "mistri-built": "./dist/adapters/telemetry/drivers.js",

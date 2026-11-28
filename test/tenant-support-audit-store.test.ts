@@ -258,10 +258,12 @@ test('[sqlite] malformed UTF-8 cannot alias a valid replacement character in a M
 });
 
 test('[sqlite] malformed metadata and session identifiers refuse instead of reporting truncated identities', async () => {
-  for (const field of ['app_id', 'source_id', 'store_id']) {
+  for (const expr of ["binding_json || char(0) || 'tail'", "json_set(binding_json, '$.app_id', 'app' || char(0) || 'tail')"]) {
     const engine = await seeded('sqlite');
     try {
-      await engine.exec(`UPDATE "${tables.meta}" SET ${field}=${field} || char(0) || 'tail'`);
+      await engine.exec(
+        `PRAGMA ignore_check_constraints = ON; UPDATE "__mistri_store_meta" SET binding_json = ${expr} WHERE store_id = 'tenant-support-audit'; PRAGMA ignore_check_constraints = OFF`,
+      );
       await assert.rejects(intact(engine), denied);
       await assert.rejects(verifyAll(engine), denied);
     } finally {
@@ -297,7 +299,7 @@ test('[sqlite] audit catalog bytes are checked without trusting the cached execu
     }
     db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare('UPDATE sqlite_schema SET sql=sql || char(0) || ? WHERE name=?').run('tail', tables.meta);
+      db.prepare('UPDATE sqlite_schema SET sql=sql || char(0) || ? WHERE name=?').run('tail', tables.session);
       assert.throws(() => assertSqliteSupportAudit(db, binding(), key()), denied);
     } finally {
       db.exec('ROLLBACK');
@@ -404,8 +406,15 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
         ],
       );
       assert.deepEqual(await verifyAll(engine), { version: 1, sessions: 0, entries: 0, failed: [] });
-      const meta = await engine.get(`SELECT app_id, source_id, store_id, key_id FROM "${tables.meta}"`);
-      assert.deepEqual({ ...meta }, { app_id: 'app', source_id: 'business', store_id: 'store', key_id: key().id });
+      const meta = await engine.get(
+        `SELECT binding_json FROM ${dialect === 'postgres' ? 'mistri.store_meta' : '"__mistri_store_meta"'} WHERE store_id = 'tenant-support-audit'`,
+      );
+      assert.deepEqual(JSON.parse(String(meta?.binding_json)), {
+        app_id: 'app',
+        source_id: 'business',
+        store_id: 'store',
+        key_id: key().id,
+      });
     } finally {
       await engine.close();
     }

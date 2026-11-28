@@ -55,26 +55,36 @@ export function stitchAudit(changesJson: string, parts: readonly string[] = []):
   throw new CommandJournalUnavailable();
 }
 
-/** A receipt's continuation rows (`target_index`, `part`, `changes_json`), in any order, as each target's texts in piece order. */
-export function groupAuditParts(rows: readonly Readonly<Record<string, unknown>>[]): ReadonlyMap<number, readonly string[]> {
-  const byTarget = new Map<number, Array<[number, string]>>();
-  for (const row of rows) {
-    const target = Number(row.target_index);
-    if (typeof row.changes_json !== 'string' || !Number.isInteger(target) || !Number.isInteger(Number(row.part)))
-      throw new CommandJournalUnavailable();
-    const held = byTarget.get(target) ?? [];
-    held.push([Number(row.part), row.changes_json]);
-    byTarget.set(target, held);
+/** Encode continuation pieces per target index as a compact JSON object, or null when no target has continuations. */
+export function encodeAuditPartsJson(audits: readonly Readonly<{ changesParts?: readonly string[] }>[]): string | null {
+  const map: Record<string, readonly string[]> = {};
+  let any = false;
+  for (let target = 0; target < audits.length; target++) {
+    const parts = audits[target]?.changesParts;
+    if (parts?.length) {
+      map[String(target)] = parts;
+      any = true;
+    }
   }
+  return any ? JSON.stringify(map) : null;
+}
+
+/** Decode `command_receipt.audit_parts_json` into a map of target index -> continuation piece texts in order. */
+export function parseAuditPartsJson(json: string | null | undefined): ReadonlyMap<number, readonly string[]> {
+  if (json === null || json === undefined) return new Map();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new CommandJournalUnavailable();
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new CommandJournalUnavailable();
   const grouped = new Map<number, readonly string[]>();
-  for (const [target, held] of byTarget) {
-    held.sort((a, b) => a[0] - b[0]);
-    // Numbered from 1 without a gap, or the audit is not whole.
-    if (held.some(([part], at) => part !== at + 1)) throw new CommandJournalUnavailable();
-    grouped.set(
-      target,
-      held.map(([, text]) => text),
-    );
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const target = Number(key);
+    if (!Number.isInteger(target) || target < 0 || !Array.isArray(value) || value.some((item) => typeof item !== 'string'))
+      throw new CommandJournalUnavailable();
+    grouped.set(target, value as string[]);
   }
   return grouped;
 }

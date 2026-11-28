@@ -10,8 +10,29 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
 CREATE TABLE mistri.job_attempt (
     job_id text NOT NULL COLLATE pg_catalog."C",
     attempt integer NOT NULL,
@@ -68,6 +89,7 @@ CREATE TABLE mistri.job_job (
     CONSTRAINT job_job_job_check CHECK (((octet_length(job) >= 1) AND (octet_length(job) <= 128))),
     CONSTRAINT job_job_last_code_check CHECK ((last_code = ANY (ARRAY['succeeded'::text, 'rejected'::text, 'not_authorized'::text, 'timeout'::text, 'shutdown'::text, 'lease_expired'::text, 'cancelled'::text, 'input_invalid'::text, 'handler_error'::text, 'redriven'::text]))),
     CONSTRAINT job_job_max_attempts_check CHECK (((max_attempts >= 1) AND (max_attempts <= 32))),
+    CONSTRAINT job_job_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
     CONSTRAINT job_job_provenance_json_check CHECK (((octet_length(provenance_json) >= 1) AND (octet_length(provenance_json) <= 1024))),
     CONSTRAINT job_job_redrives_check CHECK (((redrives >= 0) AND (redrives <= 3))),
     CONSTRAINT job_job_result_json_check CHECK (((result_json IS NULL) OR ((octet_length(result_json) >= 1) AND (octet_length(result_json) <= 65536)))),
@@ -77,24 +99,25 @@ CREATE TABLE mistri.job_job (
     CONSTRAINT job_job_updated_at_check CHECK ((updated_at >= 0)),
     CONSTRAINT job_job_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.job_policy (
-    namespace text NOT NULL COLLATE pg_catalog."C",
-    version integer NOT NULL,
-    policy_json text NOT NULL COLLATE pg_catalog."C",
-    last_clock bigint NOT NULL,
-    CONSTRAINT job_policy_last_clock_check CHECK ((last_clock >= 0)),
-    CONSTRAINT job_policy_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
-    CONSTRAINT job_policy_policy_json_check CHECK (((octet_length(policy_json) >= 1) AND (octet_length(policy_json) <= 4096))),
-    CONSTRAINT job_policy_version_check CHECK ((version = 1))
-);
 CREATE SEQUENCE mistri.job_seq
     START WITH 0
     INCREMENT BY 1
     MINVALUE 0
     NO MAXVALUE
     CACHE 1;
-INSERT INTO mistri.job_policy (namespace, version, policy_json, last_clock) VALUES ('layout', 1, '{"backoffMs":{"base":1000,"cap":60000},"leaseMs":30000,"maxAttempts":8,"maxInFlight":8,"maxInputBytes":16384,"namespace":"layout"}', 0);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+INSERT INTO mistri.app_setting (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES ('job_state', 'layout', '', '', 'state', '{"lastClock":0}', 0, '0');
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('jobs:layout', 1, '{"backoffMs":{"base":1000,"cap":60000},"leaseMs":30000,"maxAttempts":8,"maxInFlight":8,"maxInputBytes":16384,"namespace":"layout"}', false);
 SELECT pg_catalog.setval('mistri.job_seq', 0, false);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
 ALTER TABLE ONLY mistri.job_attempt
     ADD CONSTRAINT job_attempt_fence_key UNIQUE (fence);
 ALTER TABLE ONLY mistri.job_attempt
@@ -105,10 +128,10 @@ ALTER TABLE ONLY mistri.job_job
     ADD CONSTRAINT job_job_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.job_job
     ADD CONSTRAINT job_job_seq_key UNIQUE (seq);
-ALTER TABLE ONLY mistri.job_policy
-    ADD CONSTRAINT job_policy_pkey PRIMARY KEY (namespace);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX job_attempt_finished ON mistri.job_attempt USING btree (finished_at);
 CREATE INDEX job_due ON mistri.job_job USING btree (namespace, state, run_at, seq);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.job_attempt
     ADD CONSTRAINT job_attempt_job_id_fkey FOREIGN KEY (job_id) REFERENCES mistri.job_job(id) ON DELETE RESTRICT;
-ALTER TABLE ONLY mistri.job_job
-    ADD CONSTRAINT job_job_namespace_fkey FOREIGN KEY (namespace) REFERENCES mistri.job_policy(namespace) ON DELETE RESTRICT;

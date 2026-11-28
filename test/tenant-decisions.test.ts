@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { describe, test, type TestContext } from 'node:test';
 import { DECISION_TABLES } from '../packages/mistri/src/adapters/decide/decisionStore.js';
-import { providerOf, TENANT_SWITCH_TABLES } from '../packages/mistri/src/adapters/switch/tenantSwitch.js';
+import { providerOf, TENANT_SWITCH_NAMESPACE, TENANT_SWITCH_TABLES } from '../packages/mistri/src/adapters/switch/tenantSwitch.js';
 import { openPostgresDecisions, provisionPostgresDecisions } from '../packages/mistri/src/adapters/decide/postgresDecisions.js';
 import { openSqliteDecisions, provisionSqliteDecisions } from '../packages/mistri/src/adapters/decide/sqliteDecisions.js';
 import {
@@ -155,9 +155,14 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       assert.deepEqual(plain(result.change.after.decisions), { provider: 'jev', enabled: true, consent: 'DPA-north-2026' });
       // The tenant row is read, not written: no open tab's lease ends.
       assert.deepEqual(plain(result.change.after.tenant), plain(result.change.before!.tenant));
-      const [row] = await f.all(`SELECT feature, enabled, consent FROM "${TENANT_SWITCH_TABLES.tenant}" WHERE tenant = ?`, 'north');
+      const [row] = await f.all(
+        `SELECT key, value_json FROM "${TENANT_SWITCH_TABLES.setting}" WHERE namespace = ? AND tenant = ?`,
+        TENANT_SWITCH_NAMESPACE,
+        'north',
+      );
+      const parsed = JSON.parse(String(row.value_json)) as { enabled: boolean; consent: string };
       assert.deepEqual(
-        { provider: providerOf(String(row.feature)), enabled: Number(row.enabled), consent: row.consent },
+        { provider: providerOf(String(row.key)), enabled: parsed.enabled ? 1 : 0, consent: parsed.consent },
         { provider: 'jev', enabled: 1, consent: 'DPA-north-2026' },
       );
       assert.deepEqual(plain((await admin.tenants()).items.find((item) => item.tenantId === 'north')!.decisions), [
@@ -183,7 +188,7 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       await assert.rejects(admin.run(set('north', 'jev', false, '', '2')), refused);
       await admin.run({ operation: 'setTenantStatus', tenantId: 'south', expectedTenantVersion: '1', status: 'suspended' });
       await assert.rejects(admin.run(set('south', 'jev', true, 'DPA-south', '2')), refused);
-      assert.equal((await f.all(`SELECT 1 FROM "${TENANT_SWITCH_TABLES.tenant}"`)).length, 0);
+      assert.equal((await f.all(`SELECT 1 FROM "${TENANT_SWITCH_TABLES.setting}" WHERE namespace = ?`, TENANT_SWITCH_NAMESPACE)).length, 0);
       // Off needs no reason, and may be said before it was ever on.
       await admin.run(set('north', 'jev', false));
     });
@@ -262,12 +267,22 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       }
       const count = async (table: string, tenant: string) =>
         Number((await f.all(`SELECT count(*) AS n FROM "${table}" WHERE tenant = ?`, tenant))[0].n);
+      const countSwitches = async (tenant: string) =>
+        Number(
+          (
+            await f.all(
+              `SELECT count(*) AS n FROM "${TENANT_SWITCH_TABLES.setting}" WHERE namespace = ? AND tenant = ?`,
+              TENANT_SWITCH_NAMESPACE,
+              tenant,
+            )
+          )[0].n,
+        );
       await admin.run({ operation: 'setTenantStatus', tenantId: 'south', expectedTenantVersion: '1', status: 'closed' });
       assert.equal(await count(DECISION_TABLES.record, 'south'), 0);
-      assert.equal(await count(TENANT_SWITCH_TABLES.tenant, 'south'), 0);
+      assert.equal(await countSwitches('south'), 0);
       assert.equal(await count(DECISION_TABLES.usage, 'south'), 1);
       assert.equal(await count(DECISION_TABLES.record, 'north'), 1);
-      assert.equal(await count(TENANT_SWITCH_TABLES.tenant, 'north'), 1);
+      assert.equal(await countSwitches('north'), 1);
     });
 
     test('decision usage is the operator alone, by tenant and day, newest first', async (t) => {

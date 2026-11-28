@@ -51,6 +51,33 @@ export const BOUNDED_READS: ReadonlySet<string> = new Set([
   '/api/breakdowns',
 ]);
 
+/** Whether a single non-boot route runs purely bounded database reads on one snapshot. */
+export const isBoundedReadPath = (path: string): boolean =>
+  BOUNDED_READS.has(path) || path === '/api/pages/compose' || path === '/api/pages/plan' || path === '/api/references';
+
+/** Whether a page boot runs purely bounded DB reads (no custom loaders, external search, or branding/assistant/picks/choose side stores). */
+export const isBoundedPageBoot = (options: {
+  readonly isBootPath: boolean;
+  readonly onSupport: boolean;
+  readonly platform: boolean;
+  readonly hasSearch: boolean;
+  readonly hasBatchReads: boolean;
+  readonly hasChoose: boolean;
+  readonly hasBranding: boolean;
+  readonly hasAssistantSwitch: boolean;
+  readonly hasPicks: boolean;
+  readonly loaderCount: number;
+}): boolean =>
+  options.isBootPath &&
+  !options.onSupport &&
+  (options.platform || !options.hasSearch) &&
+  !options.hasBatchReads &&
+  !options.hasChoose &&
+  !options.hasBranding &&
+  !options.hasAssistantSwitch &&
+  !options.hasPicks &&
+  options.loaderCount === 0;
+
 /* The loaders as handed over, captured once: own names, each a defineLoader's object, never a proxy. */
 export function capturedLoaders(value: unknown): Readonly<Record<string, PageLoader>> {
   if (!value || typeof value !== 'object' || isProxy(value) || Array.isArray(value)) return denyTenant();

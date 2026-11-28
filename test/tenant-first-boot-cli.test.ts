@@ -115,7 +115,10 @@ async function fixture(t: TestContext, platform = true, named = true, branded = 
   const memberships = () =>
     read(`SELECT tenant_id AS tenant, account_id AS account, status, roles_json AS roles FROM "${tables.membership}" ORDER BY tenant_id`);
   const receipts = () => read(`SELECT actor_id AS actor, operation FROM "${journal.receipt}" ORDER BY completed_at, rowid`);
-  const branding = () => read(`SELECT tenant, value_json AS value, saved_by AS by FROM "${BRANDING_TABLES.value}" ORDER BY tenant`);
+  const branding = () =>
+    read(
+      `SELECT tenant, json_extract(value_json, '$.value') AS value, json_extract(value_json, '$.by') AS by FROM "${BRANDING_TABLES.setting}" WHERE namespace = 'branding' ORDER BY tenant`,
+    );
   return { directory, appDir, run, anchors, memberships, receipts, branding };
 }
 

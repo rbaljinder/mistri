@@ -10,8 +10,20 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
 CREATE TABLE mistri.support_entry (
     session_id text NOT NULL COLLATE pg_catalog."C",
     seq bigint NOT NULL,
@@ -51,20 +63,6 @@ CREATE TABLE mistri.support_entry (
     CONSTRAINT support_entry_support_membership_version_check CHECK (((octet_length(support_membership_version) >= 1) AND (octet_length(support_membership_version) <= 64))),
     CONSTRAINT support_entry_tenant_id_check CHECK (((octet_length(tenant_id) >= 1) AND (octet_length(tenant_id) <= 128))),
     CONSTRAINT support_entry_tenant_version_check CHECK (((octet_length(tenant_version) >= 1) AND (octet_length(tenant_version) <= 64)))
-);
-CREATE TABLE mistri.support_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    key_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT support_meta_app_id_check CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 1024))),
-    CONSTRAINT support_meta_key_id_check CHECK (((octet_length(key_id) >= 1) AND (octet_length(key_id) <= 16))),
-    CONSTRAINT support_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT support_meta_source_id_check CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 256))),
-    CONSTRAINT support_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 1024))),
-    CONSTRAINT support_meta_version_check CHECK ((version = 1))
 );
 CREATE TABLE mistri.support_session (
     id text NOT NULL COLLATE pg_catalog."C",
@@ -109,6 +107,25 @@ CREATE TABLE mistri.support_session (
     CONSTRAINT support_session_tenant_id_check CHECK (((octet_length(tenant_id) >= 1) AND (octet_length(tenant_id) <= 128))),
     CONSTRAINT support_session_valid_until_check CHECK (((valid_until >= 0) AND (valid_until <= '9007199254740991'::bigint)))
 );
+CREATE TABLE mistri.tenant_host (
+    host text NOT NULL COLLATE pg_catalog."C",
+    tenant_id text NOT NULL COLLATE pg_catalog."C",
+    app text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
+    status text NOT NULL COLLATE pg_catalog."C",
+    verify_token text COLLATE pg_catalog."C",
+    checked_at bigint,
+    failures integer DEFAULT 0 NOT NULL,
+    is_primary integer DEFAULT 0 NOT NULL,
+    source text NOT NULL COLLATE pg_catalog."C",
+    created_at bigint NOT NULL,
+    unavailable_since bigint,
+    CONSTRAINT tenant_host_failures_check CHECK ((failures >= 0)),
+    CONSTRAINT tenant_host_is_primary_check CHECK ((is_primary = ANY (ARRAY[0, 1]))),
+    CONSTRAINT tenant_host_kind_check CHECK ((kind = ANY (ARRAY['subdomain'::text, 'custom'::text]))),
+    CONSTRAINT tenant_host_source_check CHECK ((source = ANY (ARRAY['claimed'::text, 'operator'::text]))),
+    CONSTRAINT tenant_host_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'verified'::text, 'live'::text, 'suspended'::text])))
+);
 CREATE TABLE mistri.tenant_membership (
     id text NOT NULL COLLATE pg_catalog."C",
     tenant_id text NOT NULL COLLATE pg_catalog."C",
@@ -128,15 +145,6 @@ CREATE TABLE mistri.tenant_membership (
     CONSTRAINT tenant_membership_status_check CHECK ((status = ANY (ARRAY['active'::text, 'revoked'::text, 'invited'::text]))),
     CONSTRAINT tenant_membership_valid_until_check CHECK (((valid_until >= 0) AND (valid_until <= '9007199254740991'::bigint)))
 );
-CREATE TABLE mistri.tenant_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT tenant_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT tenant_meta_version_check CHECK ((version = 1))
-);
 CREATE TABLE mistri.tenant_tenant (
     id text NOT NULL COLLATE pg_catalog."C",
     status text NOT NULL COLLATE pg_catalog."C",
@@ -146,24 +154,26 @@ CREATE TABLE mistri.tenant_tenant (
     CONSTRAINT tenant_tenant_kind_check CHECK ((kind = ANY (ARRAY['tenant'::text, 'platform'::text]))),
     CONSTRAINT tenant_tenant_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'closed'::text])))
 );
-INSERT INTO mistri.support_meta (singleton, version, app_id, source_id, store_id, key_id) VALUES (1, 1, 'layout', 'business', 'layout-tenants', 'fce3086d40a9f8b8');
-INSERT INTO mistri.tenant_meta (singleton, version, app_id, source_id, store_id) VALUES (1, 1, 'layout', 'business', 'layout-tenants');
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-store', 1, '{"app_id":"layout","source_id":"business","store_id":"layout-tenants"}', false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-support-audit', 1, '{"app_id":"layout","key_id":"fce3086d40a9f8b8","source_id":"business","store_id":"layout-tenants"}', false);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 ALTER TABLE ONLY mistri.support_entry
     ADD CONSTRAINT support_entry_pkey PRIMARY KEY (session_id, seq);
-ALTER TABLE ONLY mistri.support_meta
-    ADD CONSTRAINT support_meta_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.support_session
     ADD CONSTRAINT support_session_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.tenant_host
+    ADD CONSTRAINT tenant_host_pkey PRIMARY KEY (host);
 ALTER TABLE ONLY mistri.tenant_membership
     ADD CONSTRAINT tenant_membership_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.tenant_meta
-    ADD CONSTRAINT tenant_meta_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.tenant_tenant
     ADD CONSTRAINT tenant_tenant_pkey PRIMARY KEY (id);
 CREATE UNIQUE INDEX __mistri_tenant_live_membership ON mistri.tenant_membership USING btree (tenant_id, account_id) WHERE ((status <> 'revoked'::text) AND (kind = 'member'::text));
 CREATE UNIQUE INDEX __mistri_tenant_live_support ON mistri.tenant_membership USING btree (account_id) WHERE ((kind = 'support'::text) AND (status = 'active'::text));
+CREATE INDEX __mistri_tenant_member_account ON mistri.tenant_membership USING btree (account_id) WHERE (kind = 'member'::text);
 CREATE UNIQUE INDEX __mistri_tenant_platform ON mistri.tenant_tenant USING btree (kind) WHERE (kind = 'platform'::text);
 CREATE INDEX support_session_tenant ON mistri.support_session USING btree (tenant_id, opened_at, id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.support_entry
     ADD CONSTRAINT support_entry_session_id_fkey FOREIGN KEY (session_id) REFERENCES mistri.support_session(id) ON DELETE RESTRICT;
 ALTER TABLE ONLY mistri.tenant_membership

@@ -167,19 +167,19 @@ function observeAccountToken(
 }
 
 /**
- * A token the OAuth authorization server issued (oauth_access names it) is
+ * A token the OAuth authorization server issued (`oauth_grant_id IS NOT NULL`) is
  * honoured only where that server is configured, while its grant stands —
  * not revoked, not past its thirty days — and for the very API it was issued
  * for: this App, at this version. Its roles are narrowed by the operator's
  * ceiling before the person's and the API's narrow them. Any other token has
- * no row and is exactly what it was.
+ * `oauth_grant_id IS NULL` and is exactly what it was.
  */
 function oauthRecord(db: DatabaseSync, record: Readonly<TokenRecord>, app: AppDef, oauth: OAuthCeiling | undefined, now: number) {
   const rows = db
     .prepare(
-      `SELECT a.app_id AS app_id, a.version AS version, g.revoked_at AS revoked_at, g.expires_at AS expires_at
-       FROM main."${SQLITE_API_TOKEN_TABLES.access}" a JOIN main."${SQLITE_API_TOKEN_TABLES.grant}" g ON g.grant_id = a.grant_id
-       WHERE a.token_id = ? COLLATE BINARY`,
+      `SELECT k.app_id AS app_id, k.oauth_api_version AS version, g.revoked_at AS revoked_at, g.expires_at AS expires_at
+       FROM main."${SQLITE_API_TOKEN_TABLES.token}" k JOIN main."${SQLITE_API_TOKEN_TABLES.grant}" g ON g.grant_id = k.oauth_grant_id
+       WHERE k.token_id = ? COLLATE BINARY`,
     )
     .all(record.id);
   if (!rows.length) return record;

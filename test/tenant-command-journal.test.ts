@@ -124,17 +124,18 @@ test('fresh explicit migration creates the current version only, is idempotent, 
     missing = join(f.directory, 'missing.db');
   assert.throws(() => migrateSqliteCommandJournal(missing));
   assert.equal(existsSync(missing), false);
-  assert.deepEqual(migrateSqliteCommandJournal(f.path), { version: 6, migrated: true });
-  assert.deepEqual(migrateSqliteCommandJournal(f.path), { version: 6, migrated: false });
-  assert.equal(f.db.prepare(`SELECT version FROM "${tables.meta}"`).get()!.version, 6);
+  assert.deepEqual(migrateSqliteCommandJournal(f.path), { version: 1, migrated: true });
+  assert.deepEqual(migrateSqliteCommandJournal(f.path), { version: 1, migrated: false });
+  assert.equal(f.db.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'command-journal'`).get()!.version, 1);
   assertSqliteCommandJournal(f.db);
   f.unchanged();
 });
 
-test('v1 provenance is never guessed or implicitly upgraded, including explicit migration', async (t) => {
+test('foreign journal layouts are never guessed or implicitly upgraded, including explicit migration', async (t) => {
   const f = fixture(t, false);
-  f.db.exec(`CREATE TABLE "${tables.meta}" (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version=1));
-    INSERT INTO "${tables.meta}" VALUES(1,1);
+  f.db
+    .exec(`CREATE TABLE "__mistri_command_meta" (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version=1));
+    INSERT INTO "__mistri_command_meta" VALUES(1,1);
     CREATE TABLE "${tables.receipt}" (id TEXT PRIMARY KEY, app_id TEXT, actor_id TEXT);
     INSERT INTO "${tables.receipt}" VALUES('old','app','alice')`);
   const before = f.db.prepare('SELECT * FROM sqlite_schema ORDER BY name').all();
@@ -378,7 +379,7 @@ test('verification surrounds actual queued finds/commits and post-write refusal 
 });
 
 test('verifier mutations cannot invalidate attestation or end the owned transaction before SQL', async (t) => {
-  for (const command of [`CREATE TEMP TABLE "${tables.meta}" (id INTEGER)`, 'ROLLBACK']) {
+  for (const command of [`CREATE TEMP TABLE "${tables.link}" (id INTEGER)`, 'ROLLBACK']) {
     const f = fixture(t);
     await assert.rejects(
       f.run(

@@ -3,8 +3,15 @@
 import { DatabaseSync } from 'node:sqlite';
 import { isPromise, isProxy } from 'node:util/types';
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
-import { API_TOKEN_STORE_VERSION, SQLITE_API_TOKEN_TABLES } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { STORE_META_TABLE, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  SQLITE_API_TOKEN_TABLES,
+  encodeApiTokenStoreBinding,
+  parseApiTokenStoreBinding,
+} from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import {
@@ -46,6 +53,7 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
     assertApiTokenAppId(capturedOwner.appId);
     assertApiTokenSecretId(capturedOwner.storeId);
     const owner = Object.freeze({ appId: capturedOwner.appId, storeId: capturedOwner.storeId });
+    const expectedBinding = encodeApiTokenStoreBinding(owner.appId, owner.storeId);
     if (isProxy(db) || !(db instanceof DatabaseSync) || typeof assertCurrent !== 'function' || isProxy(assertCurrent)) return refuse();
     const active = () => {
       if (!db.isTransaction) return refuse();
@@ -58,26 +66,28 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
       try {
         assertSqliteAuthTokenLayout(db);
       } catch {
-        return refuse(layoutMessage(sqliteLayoutVersion(db, SQLITE_API_TOKEN_TABLES.meta)));
+        return refuse(layoutMessage(sqliteStoreMetaVersion(db, API_TOKEN_STORE_ID)));
       }
       const rows = db
-        .prepare(`SELECT singleton,version,CAST(app_id AS BLOB) AS app_id,CAST(store_id AS BLOB) AS store_id,
-        CAST(format AS BLOB) AS format,typeof(app_id) AS app_type,typeof(store_id) AS store_type,typeof(format) AS format_type,
-        (app_id = ? COLLATE BINARY AND store_id = ? COLLATE BINARY) AS matches
-        FROM main."${SQLITE_API_TOKEN_TABLES.meta}"`)
-        .all(owner.appId, owner.storeId);
+        .prepare(
+          `SELECT version, immutable, CAST(binding_json AS BLOB) AS binding_json, typeof(binding_json) AS binding_type,
+          (binding_json = ? COLLATE BINARY) AS matches
+          FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
+        )
+        .all(expectedBinding, API_TOKEN_STORE_ID);
       if (rows.length !== 1) return refuse();
       const meta = rows[0];
+      const binding = meta.binding_type === 'text' ? text(meta.binding_json) : null;
+      const parsed = parseApiTokenStoreBinding(binding);
       if (
-        meta.singleton !== 1 ||
         meta.version !== API_TOKEN_STORE_VERSION ||
-        meta.app_type !== 'text' ||
-        meta.store_type !== 'text' ||
-        meta.format_type !== 'text' ||
+        meta.immutable !== 0 ||
+        meta.binding_type !== 'text' ||
         meta.matches !== 1 ||
-        text(meta.app_id) !== owner.appId ||
-        text(meta.store_id) !== owner.storeId ||
-        text(meta.format) !== 'twa1'
+        binding !== expectedBinding ||
+        !parsed ||
+        parsed.app_id !== owner.appId ||
+        parsed.store_id !== owner.storeId
       )
         return refuse(layoutMessage(meta.version));
       active();

@@ -70,9 +70,7 @@ test('a store in a layout up will not touch fails the stores step: exit 5, never
   const { dir, app, db } = bootstrapApp(t);
   assert.equal(mistri(['migrate', 'up', '--app', '.', '--jobs', 'jobs.mjs'], app, quiet(dir)).code, 0);
   const sqlite = new DatabaseSync(db);
-  sqlite.exec(
-    'DROP TABLE __mistri_live_meta; CREATE TABLE __mistri_live_meta (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL); INSERT INTO __mistri_live_meta VALUES (1, 99)',
-  );
+  sqlite.exec(`UPDATE "__mistri_store_meta" SET version = 99 WHERE store_id = 'live-change'`);
   sqlite.close();
   const run = mistri(['migrate', 'up', '--app', '.', '--jobs', 'jobs.mjs'], app, quiet(dir));
   assert.equal(run.code, 5, run.said);

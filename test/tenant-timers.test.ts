@@ -776,8 +776,15 @@ for (const { dialect, skip } of ENGINES)
       const lab = await openLab(t, dialect, seedTickets(ticket('north', 1, soon), ticket('south', 1, soon)));
       await provisionStores(lab.target, { only: ['tenant-sandboxes'] });
       await lab.rows(
-        `INSERT INTO "${SANDBOX_TABLES.tenant}" (app, tenant_id, source_tenant_id, samples, created_at, clock_skew_ms, clock_rate, clock_set_at)
-         VALUES ('${binding.appId}', 'south', 'north', 1, '2026-01-01T00:00:00.000Z', ${7 * 86_400_000}, 1, ${Date.now()})`,
+        `INSERT INTO "${SANDBOX_TABLES.setting}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+         VALUES ('sandbox', '${binding.appId}', 'south', '', 'meta', '${JSON.stringify({
+           sourceTenantId: 'north',
+           samples: true,
+           createdAt: '2026-01-01T00:00:00.000Z',
+           clockSkewMs: 7 * 86_400_000,
+           clockRate: 1,
+           clockSetAt: Date.now(),
+         })}', 1, '2026-01-01T00:00:00.000Z')`,
       );
       const marked = manifest();
       (marked.resources.ticket as Record<string, unknown>).clone = 'sample';

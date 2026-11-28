@@ -41,6 +41,7 @@
  */
 import { createHash } from 'node:crypto';
 import { statementHead } from '@mistriwork/engine/adapters/postgresPooler.js';
+import { activeSharedCache, onSharedInvalidation, type SharedCacheHandle } from '../cache/sharedCache.js';
 import { publish, subscribe } from '../processBus.js';
 
 /**
@@ -141,13 +142,24 @@ let listening = false;
 function listen(): void {
   if (listening) return;
   listening = true;
-  subscribe('session.evict', (payload) => {
-    const said = payload as { store?: unknown; from?: unknown; tag?: unknown } | undefined;
-    const state = said?.from !== process.pid && typeof said?.store === 'string' ? byDigest.get(said.store) : undefined;
+  const applyEviction = (said: { store?: unknown; tag?: unknown } | undefined) => {
+    const state = typeof said?.store === 'string' ? byDigest.get(said.store) : undefined;
     if (!state) return;
     if (typeof said?.tag === 'string' && said.tag.length > 0) bumpTag(state, said.tag);
     else bumpGlobal(state);
+  };
+  subscribe('session.evict', (payload) => {
+    const said = payload as { store?: unknown; from?: unknown; tag?: unknown } | undefined;
+    if (said?.from === process.pid) return;
+    applyEviction(said);
   });
+  onSharedInvalidation(
+    'auth.evict',
+    (payload) => applyEviction(payload as { store?: unknown; tag?: unknown } | undefined),
+    () => {
+      for (const state of byDigest.values()) bumpGlobal(state);
+    },
+  );
 }
 
 const READ = /^SELECT\b/i;
@@ -204,15 +216,46 @@ function encodeTags(tags: AuthSessionTags | undefined): readonly string[] {
   return list;
 }
 
-export function createAuthStoreReads(store: string, ttlMs: number, clock: () => number = Date.now): AuthStoreReads {
+interface SealedAuthEntry {
+  readonly v: unknown;
+  readonly at: number;
+  readonly tags: readonly string[];
+}
+
+export function createAuthStoreReads(
+  store: string,
+  ttlMs: number,
+  clock: () => number = Date.now,
+  l2Override?: SharedCacheHandle,
+): AuthStoreReads {
   const digest = storeKey(store);
-  let epoch = epochs.get(store);
-  if (!epoch) {
-    epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, tagSeq: new Map() }));
-    byDigest.set(digest, epoch);
+  let shared: StoreEpoch;
+  if (l2Override) {
+    shared = { value: 0, untagged: 0, seq: 0, tagSeq: new Map() };
+    l2Override.subscribe(
+      'auth.evict',
+      (payload) => {
+        const said = payload as { store?: unknown; tag?: unknown } | undefined;
+        if (said?.store !== digest) return;
+        if (typeof said?.tag === 'string' && said.tag.length > 0) bumpTag(shared, said.tag);
+        else bumpGlobal(shared);
+      },
+      () => bumpGlobal(shared),
+    );
+  } else {
+    let epoch = epochs.get(store);
+    if (!epoch) {
+      epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, tagSeq: new Map() }));
+      byDigest.set(digest, epoch);
+    }
+    listen();
+    shared = epoch;
   }
-  listen();
-  const shared = epoch;
+  const l2 = (): SharedCacheHandle | undefined => l2Override ?? activeSharedCache();
+  const l2EntryKey = (cache: SharedCacheHandle, key: string) => `auth:e:${digest}:${cache.hashKey(key)}`;
+  const l2GlobalRevKey = `auth:r:${digest}:*`;
+  const l2TagRevKey = (cache: SharedCacheHandle, tag: string) => `auth:r:${digest}:${cache.hashKey(tag)}`;
+
   const entries = new Map<
     string,
     { value: unknown; epoch: number; untaggedEpoch: number; seq: number; at: number; tags: readonly string[] }
@@ -221,8 +264,13 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
 
   const changed = () => {
     bumpGlobal(shared);
+    const cache = l2();
+    if (cache) {
+      if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
+      void cache.publish('auth.evict', { store: digest });
+    }
     entries.clear();
-    publish('session.evict', { store: digest, from: process.pid });
+    if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
   };
 
   const dropUntagged = () => {
@@ -233,15 +281,27 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
   const evictTag = (tag: string) => {
     const before = shared.value;
     bumpTag(shared, tag);
+    const cache = l2();
     if (shared.value !== before) {
       entries.clear();
-      publish('session.evict', { store: digest, from: process.pid });
+      if (cache) {
+        if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
+        void cache.publish('auth.evict', { store: digest });
+      }
+      if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
       return;
     }
     for (const [key, kept] of entries) {
-      if (!kept.tags.length || kept.tags.includes(tag)) entries.delete(key);
+      if (!kept.tags.length || kept.tags.includes(tag)) {
+        entries.delete(key);
+        if (cache && kept.tags.includes(tag)) void cache.deleteKey(l2EntryKey(cache, key));
+      }
     }
-    publish('session.evict', { store: digest, from: process.pid, tag });
+    if (cache) {
+      if (ttlMs > 0) void cache.setMarker(l2TagRevKey(cache, tag), String(clock()), ttlMs + 5_000);
+      void cache.publish('auth.evict', { store: digest, tag });
+    }
+    if (!l2Override) publish('session.evict', { store: digest, from: process.pid, tag });
   };
 
   const tagsFresh = (tags: readonly string[], seq: number, untaggedEpoch: number): boolean => {
@@ -250,10 +310,7 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
     return true;
   };
 
-  const put = (key: string, value: unknown, mark: ReadMark, rawTags?: AuthSessionTags) => {
-    if (ttlMs <= 0 || shared.value !== mark.epoch || clock() - mark.at >= ttlMs) return;
-    const tags = encodeTags(rawTags);
-    if (!tagsFresh(tags, mark.seq, mark.untaggedEpoch)) return;
+  const keepLocal = (key: string, value: unknown, mark: ReadMark, at: number, tags: readonly string[]) => {
     entries.delete(key);
     if (entries.size >= MAX_ENTRIES) {
       const now = clock();
@@ -263,7 +320,59 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
       }
       if (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value!);
     }
-    entries.set(key, { value, epoch: mark.epoch, untaggedEpoch: mark.untaggedEpoch, seq: mark.seq, at: mark.at, tags });
+    entries.set(key, { value, epoch: mark.epoch, untaggedEpoch: mark.untaggedEpoch, seq: mark.seq, at, tags });
+  };
+
+  const put = (key: string, value: unknown, mark: ReadMark, rawTags?: AuthSessionTags) => {
+    const now = clock();
+    if (ttlMs <= 0 || shared.value !== mark.epoch || now - mark.at >= ttlMs) return;
+    const tags = encodeTags(rawTags);
+    if (!tagsFresh(tags, mark.seq, mark.untaggedEpoch)) return;
+    keepLocal(key, value, mark, mark.at, tags);
+    const cache = l2();
+    if (cache?.canSeal) {
+      const remaining = ttlMs - Math.max(0, now - mark.at);
+      if (remaining > 0) {
+        const envelope: SealedAuthEntry = { v: value, at: mark.at, tags };
+        void cache.setSealed('auth', l2EntryKey(cache, key), envelope, remaining);
+      }
+    }
+  };
+
+  const readFromL2 = async <T>(
+    cache: SharedCacheHandle,
+    key: string,
+    mark: ReadMark,
+    usable?: (value: T) => boolean,
+  ): Promise<{ hit: true; value: T } | undefined> => {
+    const entryKey = l2EntryKey(cache, key);
+    const [rawEntry, rawGlobalRev] = await cache.mgetRaw([entryKey, l2GlobalRevKey]);
+    if (rawEntry === undefined) return undefined;
+    const envelope = cache.openSealed<SealedAuthEntry>('auth', entryKey, rawEntry);
+    if (!envelope || typeof envelope.at !== 'number' || !Number.isFinite(envelope.at) || !Array.isArray(envelope.tags)) return undefined;
+    const now = clock();
+    if (envelope.at > now || now - envelope.at >= ttlMs) return undefined;
+    if (rawGlobalRev !== undefined) {
+      const revokedAt = Number(rawGlobalRev);
+      if (!Number.isFinite(revokedAt) || revokedAt >= envelope.at) return undefined;
+    }
+    if (shared.value !== mark.epoch || !tagsFresh(envelope.tags, mark.seq, mark.untaggedEpoch)) return undefined;
+    if (envelope.tags.length > 0) {
+      const revKeys = envelope.tags.map((tag) => l2TagRevKey(cache, tag));
+      const tagRevs = await cache.mgetRaw(revKeys);
+      for (const raw of tagRevs) {
+        if (raw === undefined) continue;
+        const revokedAt = Number(raw);
+        if (!Number.isFinite(revokedAt) || revokedAt >= envelope.at) return undefined;
+      }
+    }
+    const value = envelope.v as T;
+    if (usable && !usable(value)) return undefined;
+    const after = clock();
+    if (after - envelope.at >= ttlMs || shared.value !== mark.epoch || !tagsFresh(envelope.tags, mark.seq, mark.untaggedEpoch))
+      return undefined;
+    keepLocal(key, value, mark, envelope.at, envelope.tags);
+    return { hit: true, value };
   };
 
   /* Per client: inside a transaction, and what write scope it touched. */
@@ -304,13 +413,19 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
       const flying = flights.get(key);
       if (flying && flying.epoch === shared.value && flying.seq === shared.seq && (tagged || flying.untaggedEpoch === shared.untagged))
         return flying.promise as Promise<T>;
-      const promise = load(mark).then((value) => {
+      const cache = l2();
+      const promise = (async () => {
+        if (cache?.canSeal) {
+          const fromL2 = await readFromL2<T>(cache, key, mark, options.usable);
+          if (fromL2) return fromL2.value;
+        }
+        const value = await load(mark);
         if (options.keep?.(value) ?? true) {
           const resolved = typeof options.tags === 'function' ? options.tags(value) : options.tags;
           put(key, value, mark, resolved);
         }
         return value;
-      });
+      })();
       const flight = { epoch: mark.epoch, untaggedEpoch: mark.untaggedEpoch, seq: mark.seq, promise };
       flights.set(key, flight);
       const land = () => {
@@ -366,4 +481,43 @@ export function createAuthStoreReads(store: string, ttlMs: number, clock: () => 
       if (state && state.scope !== 'none') flushTx(state);
     },
   };
+}
+
+/** Per-request cache for the SHA-256 digest of presented auth headers (`cookie`, `authorization`). */
+export function createCredentialDigestCache(): (req: { headers: { cookie?: unknown; authorization?: unknown } }) => string {
+  const digests = new WeakMap<object, { readonly cookie: unknown; readonly authorization: unknown; readonly digest: string }>();
+  return (req) => {
+    const cookie = req.headers.cookie ?? null;
+    const authorization = req.headers.authorization ?? null;
+    const cached = digests.get(req);
+    if (cached && cached.cookie === cookie && cached.authorization === authorization) return cached.digest;
+    const digest = createHash('sha256')
+      .update(JSON.stringify([cookie, authorization]))
+      .digest('base64url');
+    digests.set(req, { cookie, authorization, digest });
+    return digest;
+  };
+}
+
+function cloneFlatRecord(record: Record<string, unknown>): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value === null || typeof value !== 'object') out[key] = value;
+    else if (value instanceof Date) out[key] = new Date(value.getTime());
+    else return undefined;
+  }
+  return out;
+}
+
+/** Fast shallow-clone for Better Auth `{ user, session }` answers with flat primitive/Date fields; falls back to `structuredClone`. */
+export function cloneSessionAnswer<T>(answer: T): T {
+  if (!answer || typeof answer !== 'object') return answer;
+  const obj = answer as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length === 2 && obj.user && typeof obj.user === 'object' && obj.session && typeof obj.session === 'object') {
+    const user = cloneFlatRecord(obj.user as Record<string, unknown>);
+    const session = cloneFlatRecord(obj.session as Record<string, unknown>);
+    if (user && session) return { user, session } as T;
+  }
+  return structuredClone(answer);
 }

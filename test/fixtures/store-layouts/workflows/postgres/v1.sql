@@ -10,8 +10,29 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
 CREATE TABLE mistri.job_attempt (
     job_id text NOT NULL COLLATE pg_catalog."C",
     attempt integer NOT NULL,
@@ -68,6 +89,7 @@ CREATE TABLE mistri.job_job (
     CONSTRAINT job_job_job_check CHECK (((octet_length(job) >= 1) AND (octet_length(job) <= 128))),
     CONSTRAINT job_job_last_code_check CHECK ((last_code = ANY (ARRAY['succeeded'::text, 'rejected'::text, 'not_authorized'::text, 'timeout'::text, 'shutdown'::text, 'lease_expired'::text, 'cancelled'::text, 'input_invalid'::text, 'handler_error'::text, 'redriven'::text]))),
     CONSTRAINT job_job_max_attempts_check CHECK (((max_attempts >= 1) AND (max_attempts <= 32))),
+    CONSTRAINT job_job_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
     CONSTRAINT job_job_provenance_json_check CHECK (((octet_length(provenance_json) >= 1) AND (octet_length(provenance_json) <= 1024))),
     CONSTRAINT job_job_redrives_check CHECK (((redrives >= 0) AND (redrives <= 3))),
     CONSTRAINT job_job_result_json_check CHECK (((result_json IS NULL) OR ((octet_length(result_json) >= 1) AND (octet_length(result_json) <= 65536)))),
@@ -77,34 +99,63 @@ CREATE TABLE mistri.job_job (
     CONSTRAINT job_job_updated_at_check CHECK ((updated_at >= 0)),
     CONSTRAINT job_job_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.job_policy (
-    namespace text NOT NULL COLLATE pg_catalog."C",
-    version integer NOT NULL,
-    policy_json text NOT NULL COLLATE pg_catalog."C",
-    last_clock bigint NOT NULL,
-    CONSTRAINT job_policy_last_clock_check CHECK ((last_clock >= 0)),
-    CONSTRAINT job_policy_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
-    CONSTRAINT job_policy_policy_json_check CHECK (((octet_length(policy_json) >= 1) AND (octet_length(policy_json) <= 4096))),
-    CONSTRAINT job_policy_version_check CHECK ((version = 1))
-);
 CREATE SEQUENCE mistri.job_seq
     START WITH 0
     INCREMENT BY 1
     MINVALUE 0
     NO MAXVALUE
     CACHE 1;
-CREATE TABLE mistri.workflow_action (
-    seq bigint NOT NULL,
-    instance_id text NOT NULL COLLATE pg_catalog."C",
-    action text NOT NULL COLLATE pg_catalog."C",
-    operator text NOT NULL COLLATE pg_catalog."C",
-    at bigint NOT NULL,
-    CONSTRAINT workflow_action_action_check CHECK ((action = ANY (ARRAY['cancel'::text, 'retry'::text]))),
-    CONSTRAINT workflow_action_at_check CHECK ((at >= 0)),
-    CONSTRAINT workflow_action_operator_check CHECK (((octet_length(operator) >= 1) AND (octet_length(operator) <= 128)))
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-ALTER TABLE mistri.workflow_action ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME mistri.workflow_action_seq_seq
+CREATE TABLE mistri.workflow_event (
+    seq bigint NOT NULL,
+    kind text NOT NULL COLLATE pg_catalog."C",
+    instance_id text COLLATE pg_catalog."C",
+    workflow text COLLATE pg_catalog."C",
+    name text NOT NULL COLLATE pg_catalog."C",
+    version bigint,
+    ordinal integer,
+    step_kind text COLLATE pg_catalog."C",
+    hash text COLLATE pg_catalog."C",
+    status text COLLATE pg_catalog."C",
+    attempts integer,
+    wake_at bigint,
+    payload_json text COLLATE pg_catalog."C",
+    event_id text COLLATE pg_catalog."C",
+    error_code text COLLATE pg_catalog."C",
+    operator text COLLATE pg_catalog."C",
+    created_at bigint NOT NULL,
+    updated_at bigint,
+    namespace text COLLATE pg_catalog."C",
+    CONSTRAINT workflow_event_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT workflow_event_check CHECK (((kind <> 'step'::text) OR ((instance_id IS NOT NULL) AND (ordinal IS NOT NULL) AND (step_kind IS NOT NULL) AND (hash IS NOT NULL) AND (status IS NOT NULL) AND (attempts IS NOT NULL) AND (updated_at IS NOT NULL)))),
+    CONSTRAINT workflow_event_check1 CHECK (((kind <> 'signal'::text) OR ((instance_id IS NULL) AND (workflow IS NOT NULL) AND (octet_length(name) <= 128) AND (event_id IS NOT NULL) AND (version IS NOT NULL) AND (payload_json IS NOT NULL) AND (namespace IS NOT NULL)))),
+    CONSTRAINT workflow_event_check2 CHECK (((kind <> 'action'::text) OR ((instance_id IS NOT NULL) AND (name = ANY (ARRAY['cancel'::text, 'retry'::text])) AND (operator IS NOT NULL)))),
+    CONSTRAINT workflow_event_created_at_check CHECK ((created_at >= 0)),
+    CONSTRAINT workflow_event_error_code_check CHECK (((octet_length(error_code) >= 1) AND (octet_length(error_code) <= 128))),
+    CONSTRAINT workflow_event_event_id_check CHECK (((octet_length(event_id) >= 1) AND (octet_length(event_id) <= 128))),
+    CONSTRAINT workflow_event_hash_check CHECK (((octet_length(hash) >= 1) AND (octet_length(hash) <= 64))),
+    CONSTRAINT workflow_event_kind_check CHECK ((kind = ANY (ARRAY['step'::text, 'signal'::text, 'action'::text]))),
+    CONSTRAINT workflow_event_name_check CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 256))),
+    CONSTRAINT workflow_event_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
+    CONSTRAINT workflow_event_operator_check CHECK (((octet_length(operator) >= 1) AND (octet_length(operator) <= 128))),
+    CONSTRAINT workflow_event_ordinal_check CHECK ((ordinal >= 0)),
+    CONSTRAINT workflow_event_payload_json_check CHECK (((octet_length(payload_json) >= 1) AND (octet_length(payload_json) <= 65536))),
+    CONSTRAINT workflow_event_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'completed'::text, 'refused'::text, 'failed'::text]))),
+    CONSTRAINT workflow_event_step_kind_check CHECK ((step_kind = ANY (ARRAY['run'::text, 'call'::text, 'sleep'::text, 'until'::text, 'waitFor'::text, 'now'::text]))),
+    CONSTRAINT workflow_event_updated_at_check CHECK ((updated_at >= 0)),
+    CONSTRAINT workflow_event_version_check CHECK ((version >= 1)),
+    CONSTRAINT workflow_event_wake_at_check CHECK ((wake_at >= 0)),
+    CONSTRAINT workflow_event_workflow_check CHECK (((octet_length(workflow) >= 1) AND (octet_length(workflow) <= 128)))
+);
+ALTER TABLE mistri.workflow_event ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME mistri.workflow_event_seq_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -136,6 +187,7 @@ CREATE TABLE mistri.workflow_instance (
     CONSTRAINT workflow_instance_epoch_check CHECK ((epoch >= 0)),
     CONSTRAINT workflow_instance_id_check CHECK ((octet_length(id) = 36)),
     CONSTRAINT workflow_instance_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT workflow_instance_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
     CONSTRAINT workflow_instance_problem_check CHECK (((octet_length(problem) >= 1) AND (octet_length(problem) <= 128))),
     CONSTRAINT workflow_instance_problem_json_check CHECK (((octet_length(problem_json) >= 1) AND (octet_length(problem_json) <= 4096))),
     CONSTRAINT workflow_instance_problem_step_check CHECK (((octet_length(problem_step) >= 1) AND (octet_length(problem_step) <= 256))),
@@ -150,72 +202,15 @@ CREATE TABLE mistri.workflow_instance (
     CONSTRAINT workflow_instance_wake_at_check CHECK ((wake_at >= 0)),
     CONSTRAINT workflow_instance_workflow_check CHECK (((octet_length(workflow) >= 1) AND (octet_length(workflow) <= 128)))
 );
-CREATE TABLE mistri.workflow_meta (
-    namespace text NOT NULL COLLATE pg_catalog."C",
-    version integer NOT NULL,
-    CONSTRAINT workflow_meta_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 128))),
-    CONSTRAINT workflow_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.workflow_signal (
-    seq bigint NOT NULL,
-    workflow text NOT NULL COLLATE pg_catalog."C",
-    event_id text NOT NULL COLLATE pg_catalog."C",
-    name text NOT NULL COLLATE pg_catalog."C",
-    version bigint NOT NULL,
-    payload_json text NOT NULL COLLATE pg_catalog."C",
-    recorded_at bigint NOT NULL,
-    namespace text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT workflow_signal_event_id_check CHECK (((octet_length(event_id) >= 1) AND (octet_length(event_id) <= 128))),
-    CONSTRAINT workflow_signal_name_check CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 128))),
-    CONSTRAINT workflow_signal_payload_json_check CHECK (((octet_length(payload_json) >= 1) AND (octet_length(payload_json) <= 65536))),
-    CONSTRAINT workflow_signal_recorded_at_check CHECK ((recorded_at >= 0)),
-    CONSTRAINT workflow_signal_version_check CHECK ((version >= 1)),
-    CONSTRAINT workflow_signal_workflow_check CHECK (((octet_length(workflow) >= 1) AND (octet_length(workflow) <= 128)))
-);
-ALTER TABLE mistri.workflow_signal ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME mistri.workflow_signal_seq_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-CREATE TABLE mistri.workflow_step (
-    instance_id text NOT NULL COLLATE pg_catalog."C",
-    name text NOT NULL COLLATE pg_catalog."C",
-    ordinal integer NOT NULL,
-    kind text NOT NULL COLLATE pg_catalog."C",
-    hash text NOT NULL COLLATE pg_catalog."C",
-    status text NOT NULL COLLATE pg_catalog."C",
-    attempts integer NOT NULL,
-    wake_at bigint,
-    result_json text COLLATE pg_catalog."C",
-    event_id text COLLATE pg_catalog."C",
-    error_code text COLLATE pg_catalog."C",
-    created_at bigint NOT NULL,
-    updated_at bigint NOT NULL,
-    CONSTRAINT workflow_step_attempts_check CHECK ((attempts >= 0)),
-    CONSTRAINT workflow_step_created_at_check CHECK ((created_at >= 0)),
-    CONSTRAINT workflow_step_error_code_check CHECK (((octet_length(error_code) >= 1) AND (octet_length(error_code) <= 128))),
-    CONSTRAINT workflow_step_event_id_check CHECK (((octet_length(event_id) >= 1) AND (octet_length(event_id) <= 128))),
-    CONSTRAINT workflow_step_hash_check CHECK (((octet_length(hash) >= 1) AND (octet_length(hash) <= 64))),
-    CONSTRAINT workflow_step_kind_check CHECK ((kind = ANY (ARRAY['run'::text, 'call'::text, 'sleep'::text, 'until'::text, 'waitFor'::text, 'now'::text]))),
-    CONSTRAINT workflow_step_name_check CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 256))),
-    CONSTRAINT workflow_step_ordinal_check CHECK ((ordinal >= 0)),
-    CONSTRAINT workflow_step_result_json_check CHECK (((octet_length(result_json) >= 1) AND (octet_length(result_json) <= 65536))),
-    CONSTRAINT workflow_step_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'completed'::text, 'refused'::text, 'failed'::text]))),
-    CONSTRAINT workflow_step_updated_at_check CHECK ((updated_at >= 0)),
-    CONSTRAINT workflow_step_wake_at_check CHECK ((wake_at >= 0))
-);
-INSERT INTO mistri.job_policy (namespace, version, policy_json, last_clock) VALUES ('layout', 1, '{"backoffMs":{"base":1000,"cap":60000},"leaseMs":30000,"maxAttempts":8,"maxInFlight":8,"maxInputBytes":16384,"namespace":"layout"}', 0);
-INSERT INTO mistri.workflow_meta (namespace, version) VALUES ('layout', 1);
+INSERT INTO mistri.app_setting (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES ('job_state', 'layout', '', '', 'state', '{"lastClock":0}', 0, '0');
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('jobs:layout', 1, '{"backoffMs":{"base":1000,"cap":60000},"leaseMs":30000,"maxAttempts":8,"maxInFlight":8,"maxInputBytes":16384,"namespace":"layout"}', false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('workflows:layout', 1, NULL, false);
 SELECT pg_catalog.setval('mistri.job_seq', 0, false);
-SELECT pg_catalog.setval('mistri.workflow_action_seq_seq', 1, false);
-SELECT pg_catalog.setval('mistri.workflow_signal_seq_seq', 1, false);
+SELECT pg_catalog.setval('mistri.workflow_event_seq_seq', 1, false);
 ALTER TABLE ONLY mistri.workflow_instance
     ADD CONSTRAINT __mistri_workflow_instance_start UNIQUE (namespace, workflow, start_event_id);
-ALTER TABLE ONLY mistri.workflow_signal
-    ADD CONSTRAINT __mistri_workflow_signal_event_id UNIQUE (namespace, workflow, event_id);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
 ALTER TABLE ONLY mistri.job_attempt
     ADD CONSTRAINT job_attempt_fence_key UNIQUE (fence);
 ALTER TABLE ONLY mistri.job_attempt
@@ -226,32 +221,22 @@ ALTER TABLE ONLY mistri.job_job
     ADD CONSTRAINT job_job_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.job_job
     ADD CONSTRAINT job_job_seq_key UNIQUE (seq);
-ALTER TABLE ONLY mistri.job_policy
-    ADD CONSTRAINT job_policy_pkey PRIMARY KEY (namespace);
-ALTER TABLE ONLY mistri.workflow_action
-    ADD CONSTRAINT workflow_action_pkey PRIMARY KEY (seq);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+ALTER TABLE ONLY mistri.workflow_event
+    ADD CONSTRAINT workflow_event_pkey PRIMARY KEY (seq);
 ALTER TABLE ONLY mistri.workflow_instance
     ADD CONSTRAINT workflow_instance_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.workflow_meta
-    ADD CONSTRAINT workflow_meta_pkey PRIMARY KEY (namespace);
-ALTER TABLE ONLY mistri.workflow_signal
-    ADD CONSTRAINT workflow_signal_pkey PRIMARY KEY (seq);
-ALTER TABLE ONLY mistri.workflow_step
-    ADD CONSTRAINT workflow_step_pkey PRIMARY KEY (instance_id, name);
-CREATE INDEX __mistri_workflow_action_instance ON mistri.workflow_action USING btree (instance_id, seq);
+CREATE INDEX __mistri_workflow_event_action ON mistri.workflow_event USING btree (instance_id, seq) WHERE (kind = 'action'::text);
+CREATE INDEX __mistri_workflow_event_signal ON mistri.workflow_event USING btree (namespace, workflow, name, version, seq) WHERE (kind = 'signal'::text);
+CREATE UNIQUE INDEX __mistri_workflow_event_signal_id ON mistri.workflow_event USING btree (namespace, workflow, event_id) WHERE (kind = 'signal'::text);
+CREATE UNIQUE INDEX __mistri_workflow_event_step ON mistri.workflow_event USING btree (instance_id, name) WHERE (kind = 'step'::text);
 CREATE UNIQUE INDEX __mistri_workflow_live ON mistri.workflow_instance USING btree (namespace, workflow, key) WHERE (state = ANY (ARRAY['running'::text, 'waiting'::text]));
-CREATE INDEX __mistri_workflow_signal_event ON mistri.workflow_signal USING btree (namespace, workflow, name, version, seq);
 CREATE INDEX __mistri_workflow_waiting ON mistri.workflow_instance USING btree (namespace, workflow, wait_event) WHERE (state = 'waiting'::text);
+CREATE INDEX job_attempt_finished ON mistri.job_attempt USING btree (finished_at);
 CREATE INDEX job_due ON mistri.job_job USING btree (namespace, state, run_at, seq);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.job_attempt
     ADD CONSTRAINT job_attempt_job_id_fkey FOREIGN KEY (job_id) REFERENCES mistri.job_job(id) ON DELETE RESTRICT;
-ALTER TABLE ONLY mistri.job_job
-    ADD CONSTRAINT job_job_namespace_fkey FOREIGN KEY (namespace) REFERENCES mistri.job_policy(namespace) ON DELETE RESTRICT;
-ALTER TABLE ONLY mistri.workflow_action
-    ADD CONSTRAINT workflow_action_instance_id_fkey FOREIGN KEY (instance_id) REFERENCES mistri.workflow_instance(id) ON DELETE CASCADE;
-ALTER TABLE ONLY mistri.workflow_instance
-    ADD CONSTRAINT workflow_instance_namespace_fkey FOREIGN KEY (namespace) REFERENCES mistri.workflow_meta(namespace) ON DELETE RESTRICT;
-ALTER TABLE ONLY mistri.workflow_signal
-    ADD CONSTRAINT workflow_signal_namespace_fkey FOREIGN KEY (namespace) REFERENCES mistri.workflow_meta(namespace) ON DELETE RESTRICT;
-ALTER TABLE ONLY mistri.workflow_step
-    ADD CONSTRAINT workflow_step_instance_id_fkey FOREIGN KEY (instance_id) REFERENCES mistri.workflow_instance(id) ON DELETE CASCADE;
+ALTER TABLE ONLY mistri.workflow_event
+    ADD CONSTRAINT workflow_event_instance_id_fkey FOREIGN KEY (instance_id) REFERENCES mistri.workflow_instance(id) ON DELETE CASCADE;

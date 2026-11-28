@@ -46,12 +46,14 @@ import {
 import type { TriggerChange } from '@mistriwork/engine/adapters/storeHost.js';
 import { captureNotices, noticeBinding, type NoticeRow } from '../inbox/inbox.js';
 import type { QueuedChannelNotice } from '../integrations/integrationStore.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import { currentWriteAttribution, WRITE_VIAS, type WriteVia } from '@mistriwork/engine/adapters/writeAttribution.js';
 
-export const RECORD_HISTORY_VERSION = 2;
+export const RECORD_HISTORY_STORE_ID = 'record-history';
+export const RECORD_HISTORY_VERSION = 1;
 export const RECORD_HISTORY_PREFIX = '__mistri_history_';
 export const RECORD_HISTORY_TABLES = Object.freeze({
-  meta: `${RECORD_HISTORY_PREFIX}meta`,
+  meta: STORE_META_TABLE,
   change: `${RECORD_HISTORY_PREFIX}change`,
 });
 /** A record's rows, newest last. */

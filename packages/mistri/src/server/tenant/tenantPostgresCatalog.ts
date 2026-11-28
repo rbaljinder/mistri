@@ -37,7 +37,7 @@ import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { postgresCatalogDigestOf } from '@mistriwork/engine/adapters/postgresCatalogDigest.js';
 import { denyTenant } from '@mistriwork/engine/server/evidence.js';
 import { tenantExclusionRefusal, tenantKeyRefusal, tenantUniqueRefusal, type TenantOwnershipSnapshot } from './tenantOwnership.js';
-import { EPOCHLESS_TTL_MS } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
+import { EPOCHLESS_TTL_MS, schemaEpochOf } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
 import { TENANT_POLICY, TENANT_POLICY_TAIL } from '@mistriwork/engine/adapters/scoped/postgresScopeCatalog.js';
 
 let catalogTrust = EPOCHLESS_TTL_MS;
@@ -417,4 +417,18 @@ export function pinPostgresTenantRelationsStatement(physical: readonly string[])
     return `"${at.schema.replaceAll('"', '""')}"."${at.name.replaceAll('"', '""')}"`;
   });
   return quoted.length ? `LOCK TABLE ${quoted.join(', ')} IN ACCESS SHARE MODE` : undefined;
+}
+
+/** Check whether mistri's DDL event trigger is enabled and read the current schema epoch, or undefined when unavailable. */
+export async function detectPostgresSchemaEpoch(client: PgQuery, epochSql: string): Promise<string | undefined> {
+  const hasTrigger =
+    (await client.query(`SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = '__mistri_schema_epoch' AND evtenabled = 'A'`)).rows
+      .length === 1;
+  if (!hasTrigger) return undefined;
+  try {
+    const ep = schemaEpochOf(await client.query(epochSql));
+    return ep !== undefined ? `epoch:${ep}` : undefined;
+  } catch {
+    return undefined;
+  }
 }

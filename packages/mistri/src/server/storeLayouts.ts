@@ -29,6 +29,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { quoteIdent, type Dialect, type MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
+import { readStoreMetaVersionFromDb, readStoreMetaVersionsByPrefixFromDb } from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeRelation } from '@mistriwork/engine/shared/runtimeTables.js';
 import { postgresPoolDefaults, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { buildIndexesConcurrently, type ConcurrentIndex } from '../adapters/postgresConcurrentIndex.js';
@@ -157,13 +158,21 @@ const marked =
     return versionOf(db, marker);
   };
 
-/** The same table name on every engine a store runs on; PostgreSQL's in the runtime schema. */
-const everywhere = (table: string, column = 'version'): Readonly<Record<Dialect, Marker>> => ({
-  sqlite: { table, column },
-  postgres: { table, column },
-});
 const both = (version: number): Readonly<Partial<Record<Dialect, number>>> => ({ sqlite: version, postgres: version });
-const sqliteOnly = (table: string, column = 'version'): Readonly<Partial<Record<Dialect, Marker>>> => ({ sqlite: { table, column } });
+/** Reads a store's version from the unified `store_meta` table (`__mistri_store_meta` / `mistri.store_meta`). */
+const metaRow =
+  (storeId: string) =>
+  async (db: MigrationDb): Promise<number | null> =>
+    readStoreMetaVersionFromDb(db, storeId);
+/** Reads a multi-namespace store's version from `store_meta` (`store_id = prefix` or `prefix:<scope>`). */
+const metaRows =
+  (prefix: string) =>
+  async (db: MigrationDb): Promise<number | null> => {
+    const versions = await readStoreMetaVersionsByPrefixFromDb(db, prefix);
+    if (versions.length === 0) return null;
+    if (versions.length !== 1 || !Number.isInteger(versions[0])) throw new StoreRefused(`store_meta (${prefix}) does not hold one version`);
+    return versions[0];
+  };
 
 /* ---------- the registry ---------- */
 
@@ -173,74 +182,24 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'sign-in accounts and the account trail (Better Auth)',
     tables: { prefix: '__mistri_auth_', own: true },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_auth_meta' }, postgres: { table: 'auth_meta' } }),
+    read: metaRow('auth'),
     upgrades: {},
   },
   {
     id: 'api-tokens',
     title: 'API tokens, beside the accounts',
     tables: { prefix: '__mistri_auth_', own: true },
-    current: both(3),
-    read: marked({ sqlite: { table: '__mistri_api_token_meta' }, postgres: { table: 'auth_api_token_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds a token's row scope (api.scopes): its scope's name and key, and a $scope token's parent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/auth/sqliteApiTokenLayout.js')).sqliteApiTokenUpgradeFrom1()) await db.run(sql);
-          },
-        },
-        2: {
-          says: 'binds a tenant service token (api.service) to its tenant with no membership, and admits a role name with _ as a service subject',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/auth/sqliteApiTokenLayout.js')).sqliteApiTokenUpgradeFrom2()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds a token's row scope (api.scopes): its scope's name and key, and a $scope token's parent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/auth/postgresApiTokenLayout.js')).postgresApiTokenUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-        2: {
-          says: 'binds a tenant service token (api.service) to its tenant with no membership, and admits a role name with _ as a service subject',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/auth/postgresApiTokenLayout.js')).postgresApiTokenUpgradeFrom2())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('api-tokens'),
+    upgrades: {},
   },
   {
     id: 'record-history',
     title: 'record history',
     tables: { prefix: '__mistri_history_' },
-    current: both(2),
-    read: marked(everywhere('__mistri_history_meta')),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds who made a command's write and the proposal it carried out",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/history/sqliteRecordHistory.js')).sqliteRecordHistoryUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds who made a command's write and the proposal it carried out",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/history/postgresRecordHistory.js')).postgresRecordHistoryUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('record-history'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/history/sqliteRecordHistory.js')).provisionSqliteRecordHistory(path),
       postgres: async (url) => (await import('../adapters/history/postgresRecordHistory.js')).provisionPostgresRecordHistory(url),
@@ -254,66 +213,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'read-audit',
     title: "read audit: who read an audited resource's rows, append-only, pruned only under retention.reads",
     tables: { prefix: '__mistri_read_audit_' },
-    current: both(5),
-    read: marked(everywhere('__mistri_read_audit_meta')),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds the 'command' route and the command's id: a command's handler and lookup reads are audited",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/sqliteReadAudit.js')).sqliteReadAuditUpgradeFrom1()) await db.run(sql);
-          },
-        },
-        2: {
-          says: "adds the reader's roles and, on a tenant App, its membership",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/sqliteReadAudit.js')).sqliteReadAuditUpgradeFrom2()) await db.run(sql);
-          },
-        },
-        3: {
-          says: "adds a row-scoped API token's scope",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/sqliteReadAudit.js')).sqliteReadAuditUpgradeFrom3()) await db.run(sql);
-          },
-        },
-        4: {
-          says: 'adds the append-only retention prune gate so retention.reads can forget aged rows',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/sqliteReadAudit.js')).sqliteReadAuditUpgradeFrom4()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds the 'command' route and the command's id: a command's handler and lookup reads are audited",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/postgresReadAudit.js')).postgresReadAuditUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-        2: {
-          says: "adds the reader's roles and, on a tenant App, its membership",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/postgresReadAudit.js')).postgresReadAuditUpgradeFrom2())
-              await db.run(sql);
-          },
-        },
-        3: {
-          says: "adds a row-scoped API token's scope",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/postgresReadAudit.js')).postgresReadAuditUpgradeFrom3())
-              await db.run(sql);
-          },
-        },
-        4: {
-          says: 'replaces the append-only rules with a retention-gated trigger so retention.reads can forget aged rows',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/readAudit/postgresReadAudit.js')).postgresReadAuditUpgradeFrom4())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('read-audit'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/readAudit/sqliteReadAudit.js')).provisionSqliteReadAudit(path),
       postgres: async (url) => (await import('../adapters/readAudit/postgresReadAudit.js')).provisionPostgresReadAudit(url),
@@ -327,19 +229,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'live-change',
     title: 'live sync: what each write transaction changed, kept fifteen minutes',
     tables: { prefix: '__mistri_live_' },
-    current: { sqlite: 1, postgres: 2 },
-    read: marked(everywhere('__mistri_live_meta')),
-    upgrades: {
-      postgres: {
-        1: {
-          says: 'adds the retention timestamp index on the live change table',
-          indexes: async () => (await import('../adapters/live/postgresLiveChange.js')).postgresLiveChangeUpgradeIndexes,
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/live/postgresLiveChange.js')).postgresLiveChangeUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('live-change'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/live/sqliteLiveChange.js')).provisionSqliteLiveChange(path),
       postgres: async (url) => (await import('../adapters/live/postgresLiveChange.js')).provisionPostgresLiveChange(url),
@@ -354,7 +246,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: "the Workbench's write journal (Undo, revert), kept across restarts: fifty writes a connection, for a week",
     tables: { prefix: '__mistri_undo_' },
     current: both(1),
-    read: marked(everywhere('__mistri_undo_meta')),
+    read: metaRow('undo-journal'),
     upgrades: {},
     provision: {
       sqlite: async (path) => (await import('@mistriwork/engine/server/journalStore.js')).provisionSqliteWriteJournal(path),
@@ -369,26 +261,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'inbox',
     title: 'notices, mail and opt-outs',
     tables: { prefix: '__mistri_inbox_' },
-    current: both(2),
-    read: marked(everywhere('__mistri_inbox_meta')),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds the mail queue's sealed words: a notice whose title says a write's words keeps them sealed until it is sent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/inbox/sqliteInbox.js')).sqliteInboxUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds the mail queue's sealed words: a notice whose title says a write's words keeps them sealed until it is sent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/inbox/postgresInbox.js')).postgresInboxUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('inbox'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/inbox/sqliteInbox.js')).provisionSqliteInbox(path),
       postgres: async (url) => (await import('../adapters/inbox/postgresInbox.js')).provisionPostgresInbox(url),
@@ -401,9 +276,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
   {
     id: 'branding',
     title: "tenants' branding and logos",
-    tables: { prefix: '__mistri_branding_' },
+    tables: { prefix: '__mistri_app_setting' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_branding_meta' }, postgres: { table: '__mistri_branding_meta' } }),
+    read: metaRow('branding'),
     upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/branding/sqliteBranding.js')).provisionSqliteBranding(path),
@@ -417,9 +292,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
   {
     id: 'tenant-switch',
     title: "the platform owner's per-tenant switches (assistant, decision providers)",
-    tables: { prefix: '__mistri_switch_' },
+    tables: { prefix: '__mistri_app_setting' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_switch_meta' }, postgres: { table: '__mistri_switch_meta' } }),
+    read: metaRow('tenant-switch'),
     upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/switch/sqliteTenantSwitch.js')).provisionSqliteTenantSwitchAt(path),
@@ -434,27 +309,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'assistant',
     title: "the assistant's conversations, durable memories, and token counts",
     tables: { prefix: '__mistri_assistant_' },
-    current: both(2),
-    read: marked({ sqlite: { table: '__mistri_assistant_meta' }, postgres: { table: '__mistri_assistant_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: 'adds the scoped durable memory table and its owner index',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/assistant/sqliteAssistant.js')).sqliteAssistantUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: 'adds the scoped durable memory table and its owner index',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/assistant/postgresAssistant.js')).postgresAssistantUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('assistant'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/assistant/sqliteAssistant.js')).provisionSqliteAssistant(path),
       postgres: async (url) => (await import('../adapters/assistant/postgresAssistant.js')).provisionPostgresAssistant(url),
@@ -467,9 +324,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
   {
     id: 'preferences',
     title: "each person's per-App preferences, the App-wide picks first",
-    tables: { prefix: '__mistri_preference_' },
+    tables: { prefix: '__mistri_app_setting' },
     current: both(1),
-    read: marked(everywhere('__mistri_preference_meta')),
+    read: metaRow('preferences'),
     upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/preferences/sqlitePreferences.js')).provisionSqlitePreferences(path),
@@ -485,7 +342,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'decisions made, their outcomes and usage',
     tables: { prefix: '__mistri_decision_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_decision_meta' }, postgres: { table: '__mistri_decision_meta' } }),
+    read: metaRow('decisions'),
     upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/decide/sqliteDecisions.js')).provisionSqliteDecisions(path),
@@ -500,220 +357,64 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'command-journal',
     title: 'command receipts, audit, links, proposals and provenance',
     tables: { prefix: '__mistri_command_' },
-    current: both(6),
-    read: marked({ sqlite: { table: '__mistri_command_meta' }, postgres: { table: '__mistri_command_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds the audit-part table: a target's changes past the first 256 are kept in continuation rows, up to 4,096",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/commandJournalSchema.js')).sqliteJournalUpgradeFrom1()) await db.run(sql);
-          },
-        },
-        2: {
-          says: 'adds the link table: the capability links a command mints, their expiry, uses and revocation',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/commandJournalSchema.js')).sqliteJournalUpgradeFrom2()) await db.run(sql);
-          },
-        },
-        3: {
-          says: "lets a receipt record an empty event batch, and gives a link its row's stamp",
-          run: async ({ db }) => {
-            /* The receipt is rebuilt by drop and create; with keys enforced, the drop would take its audit parts too. */
-            const [keys] = await db.all<{ foreign_keys: number }>('PRAGMA foreign_keys');
-            if (Number(keys?.foreign_keys) !== 0) throw new StoreRefused('the journal is rebuilt with foreign keys off, and they are on');
-            for (const sql of (await import('../adapters/commands/commandJournalSchema.js')).sqliteJournalUpgradeFrom3()) await db.run(sql);
-          },
-        },
-        4: {
-          says: 'says who a receipt ran for and the proposal it ran from, and adds the proposal and provenance tables',
-          run: async ({ db }) => {
-            /* Rebuilt as step 3 rebuilds it, under the same rule. */
-            const [keys] = await db.all<{ foreign_keys: number }>('PRAGMA foreign_keys');
-            if (Number(keys?.foreign_keys) !== 0) throw new StoreRefused('the journal is rebuilt with foreign keys off, and they are on');
-            for (const sql of (await import('../adapters/commands/commandJournalSchema.js')).sqliteJournalUpgradeFrom4()) await db.run(sql);
-          },
-        },
-        5: {
-          says: 'adds link expiry and proposal creation indexes for daily pruning',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/commandJournalSchema.js')).sqliteJournalUpgradeFrom5()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds the audit-part table: a target's changes past the first 256 are kept in continuation rows, up to 4,096",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-        2: {
-          says: 'adds the link table: the capability links a command mints, their expiry, uses and revocation',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeFrom2())
-              await db.run(sql);
-          },
-        },
-        3: {
-          says: "lets a receipt record an empty event batch, and gives a link its row's stamp",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeFrom3())
-              await db.run(sql);
-          },
-        },
-        4: {
-          says: 'says who a receipt ran for and the proposal it ran from, and adds the proposal and provenance tables',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeFrom4())
-              await db.run(sql);
-          },
-        },
-        5: {
-          says: 'adds link expiry and proposal creation indexes for daily pruning',
-          indexes: async () => (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeIndexes,
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandJournalSchema.js')).postgresJournalUpgradeFrom5())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('command-journal'),
+    upgrades: {},
   },
   {
     id: 'command-sequences',
     title: 'numbers a command hands out',
-    tables: { prefix: '__mistri_sequence_' },
+    tables: { prefix: '__mistri_app_setting' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_sequence_meta' }, postgres: { table: '__mistri_sequence_meta' } }),
+    read: metaRow('command-sequences'),
     upgrades: {},
   },
   {
     id: 'command-staging',
     title: 'files a form holds for its command',
-    tables: { prefix: '__mistri_staged_' },
-    current: both(2),
-    read: marked({ sqlite: { table: '__mistri_staged_meta' }, postgres: { table: '__mistri_staged_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: 'adds the retention expiry index on staged files',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/commandStaging.js')).sqliteCommandStagingUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: 'adds the retention expiry index on staged files',
-          indexes: async () => (await import('../adapters/commands/postgresCommandStaging.js')).postgresCommandStagingUpgradeIndexes,
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/commands/postgresCommandStaging.js')).postgresCommandStagingUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    tables: { prefix: '__mistri_app_blob' },
+    current: both(1),
+    read: metaRow('command-staging'),
+    upgrades: {},
   },
   {
     id: 'public-placement',
     title: 'public form placement receipts',
     tables: { prefix: '__mistri_public_placement_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_public_placement_meta' }, postgres: { table: '__mistri_public_placement_meta' } }),
+    read: metaRow('public-placement'),
     upgrades: {},
   },
   {
     id: 'command-events',
     title: 'events a command emits',
     tables: { prefix: '__mistri_event_' },
-    current: both(2),
-    read: marked({ sqlite: { table: '__mistri_event_meta' }, postgres: { table: '__mistri_event_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "lets an effect's post carry a body of up to 256 KiB: an event's stored envelope may hold it",
-          run: async ({ db }) => {
-            /* The event table is rebuilt by drop and create; with keys enforced, the drop would refuse the deliveries that point at it. */
-            const [keys] = await db.all<{ foreign_keys: number }>('PRAGMA foreign_keys');
-            if (Number(keys?.foreign_keys) !== 0)
-              throw new StoreRefused('the event store is rebuilt with foreign keys off, and they are on');
-            for (const sql of (await import('../adapters/events/commandEventSchema.js')).sqliteEventUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "lets an effect's post carry a body of up to 256 KiB: an event's stored envelope may hold it",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/events/postgresCommandEventStore.js')).postgresEventUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRows('command-events'),
+    upgrades: {},
   },
   {
     id: 'event-delivery',
     title: 'event deliveries and attempts',
     tables: { prefix: '__mistri_delivery_' },
-    current: both(2),
-    read: marked({ sqlite: { table: '__mistri_delivery_meta' }, postgres: { table: '__mistri_delivery_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: 'adds receipt_id foreign-key and attempt finished_at pruning indexes',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/events/eventDeliverySchema.js')).sqliteEventDeliveryUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: 'adds receipt_id foreign-key and attempt finished_at pruning indexes',
-          indexes: async () => (await import('../adapters/events/postgresEventDeliveryStore.js')).postgresEventDeliveryUpgradeIndexes,
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/events/postgresEventDeliveryStore.js')).postgresEventDeliveryUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRows('event-delivery'),
+    upgrades: {},
   },
   {
     id: 'jobs',
     title: 'durable jobs',
     tables: { prefix: '__mistri_job_' },
-    current: both(2),
-    read: marked({ sqlite: { table: '__mistri_job_policy' }, postgres: { table: '__mistri_job_policy' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: 'adds the attempt finished_at pruning index',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/jobs/jobStoreSchema.js')).sqliteJobStoreUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: 'adds the attempt finished_at pruning index',
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/jobs/postgresJobStore.js')).postgresJobStoreUpgradeFrom1()) await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRows('jobs'),
+    upgrades: {},
   },
   {
     id: 'workflows',
     title: 'durable workflow instances and steps',
     tables: { prefix: '__mistri_workflow_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_workflow_meta' }, postgres: { table: '__mistri_workflow_meta' } }),
+    read: metaRows('workflows'),
     upgrades: {},
   },
   {
@@ -721,49 +422,16 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: "a tenant App's mail log and signed links",
     tables: { prefix: '__mistri_mail_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_mail_meta' }, postgres: { table: '__mistri_mail_meta' } }),
+    read: metaRow('mail'),
     upgrades: {},
   },
   {
     id: 'integrations',
     title: "integrations' secrets, calls, webhook deliveries and channel messages",
     tables: { prefix: '__mistri_integration_' },
-    current: both(3),
-    read: marked({ sqlite: { table: '__mistri_integration_meta' }, postgres: { table: '__mistri_integration_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds a channel message's sealed words: a notice whose text says a write's words keeps them sealed until it is sent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/integrations/integrationStore.js')).sqliteIntegrationsUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-        2: {
-          says: "adds a channel message's reference and whether the App has been told how it settled (integrations.settled)",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/integrations/integrationStore.js')).sqliteIntegrationsUpgradeFrom2())
-              await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds a channel message's sealed words: a notice whose text says a write's words keeps them sealed until it is sent",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/integrations/integrationStore.js')).postgresIntegrationsUpgradeFrom1())
-              await db.run(sql);
-          },
-        },
-        2: {
-          says: "adds a channel message's reference and whether the App has been told how it settled (integrations.settled)",
-          run: async ({ db }) => {
-            for (const sql of (await import('../adapters/integrations/integrationStore.js')).postgresIntegrationsUpgradeFrom2())
-              await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('integrations'),
+    upgrades: {},
     provision: {
       sqlite: async (path) => (await import('../adapters/integrations/integrationStore.js')).provisionSqliteIntegrations(path),
       postgres: async (url) => (await import('../adapters/integrations/integrationStore.js')).provisionPostgresIntegrations(url),
@@ -773,39 +441,9 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     id: 'tenant-store',
     title: 'tenants and memberships',
     tables: { prefix: '__mistri_tenant_' },
-    current: both(3),
-    read: marked({ sqlite: { table: '__mistri_tenant_meta' }, postgres: { table: '__mistri_tenant_meta' } }),
-    upgrades: {
-      sqlite: {
-        1: {
-          says: "adds the host table: the subdomains and domains that show a tenant's public pages",
-          run: async ({ db }) => {
-            for (const sql of (await import('./tenant/tenantStore.js')).sqliteTenantStoreUpgradeFrom1()) await db.run(sql);
-          },
-        },
-        2: {
-          says: 'adds the account_id index for member discovery',
-          run: async ({ db }) => {
-            for (const sql of (await import('./tenant/tenantStore.js')).sqliteTenantStoreUpgradeFrom2()) await db.run(sql);
-          },
-        },
-      },
-      postgres: {
-        1: {
-          says: "adds the host table: the subdomains and domains that show a tenant's public pages",
-          run: async ({ db }) => {
-            for (const sql of (await import('./tenant/tenantStorePostgres.js')).postgresTenantStoreUpgradeFrom1()) await db.run(sql);
-          },
-        },
-        2: {
-          says: 'adds the account_id index for member discovery',
-          indexes: async () => (await import('./tenant/tenantStorePostgres.js')).postgresTenantStoreUpgradeIndexes,
-          run: async ({ db }) => {
-            for (const sql of (await import('./tenant/tenantStorePostgres.js')).postgresTenantStoreUpgradeFrom2()) await db.run(sql);
-          },
-        },
-      },
-    },
+    current: both(1),
+    read: metaRow('tenant-store'),
+    upgrades: {},
     provisionTenant: {
       sqlite: async (path, binding) => ({ ...(await import('./tenant/tenantStore.js')).provisionSqliteTenantStore(path, binding) }),
       postgres: async (url, binding) => {
@@ -819,7 +457,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'tenant invitations',
     tables: { prefix: '__mistri_invitation_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_invitation_meta' }, postgres: { table: '__mistri_invitation_meta' } }),
+    read: metaRow('tenant-invitations'),
     upgrades: {},
     provisionTenant: {
       sqlite: async (path, binding) => ({
@@ -838,7 +476,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'tenant administration journal',
     tables: { prefix: '__mistri_admin_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_admin_meta' }, postgres: { table: '__mistri_admin_meta' } }),
+    read: metaRow('tenant-administration'),
     upgrades: {},
     provisionTenant: {
       sqlite: async (path, binding) => ({
@@ -857,7 +495,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'support sessions and their audit',
     tables: { prefix: '__mistri_support_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_support_meta' }, postgres: { table: '__mistri_support_meta' } }),
+    read: metaRow('tenant-support-audit'),
     upgrades: {},
     provisionTenant: {
       sqlite: async (path, binding) => ({ ...(await import('./tenant/tenantSupportAudit.js')).provisionSqliteSupportAudit(path, binding) }),
@@ -874,7 +512,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: "a tenant App's sandboxes, their dev clocks and their copied rows' bases",
     tables: { prefix: '__mistri_sandbox_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_sandbox_meta' }, postgres: { table: '__mistri_sandbox_meta' } }),
+    read: metaRow('tenant-sandboxes'),
     upgrades: {},
     provision: {
       /* The store keeps one layout, so the version it is made at is that one. */
@@ -888,10 +526,10 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
   {
     id: 'validation-record',
     title: "what a production build's start last validated, so a restart on the same build and catalog checks nothing again",
-    tables: { prefix: '__mistri_validation_' },
+    tables: { prefix: '__mistri_app_setting' },
     /* PostgreSQL only: a production tenant App's database. A SQLite start checks in full, as it always did. */
     current: { postgres: 1 },
-    read: marked({ postgres: { table: '__mistri_validation_meta' } }),
+    read: metaRow('validation-record'),
     upgrades: {},
     provision: {
       postgres: async (url) =>
@@ -909,7 +547,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'suite administrator grants',
     tables: { prefix: '__mistri_suite_grant', own: true },
     current: both(1),
-    read: marked({ ...sqliteOnly('suite_binding'), postgres: { table: 'suite_grant_binding' } }),
+    read: metaRow('suite-grants'),
     upgrades: {},
   },
   {
@@ -917,7 +555,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'suite account preferences',
     tables: { prefix: '__mistri_suite_preference', own: true },
     current: { sqlite: 1, postgres: 1 },
-    read: marked({ ...sqliteOnly('suite_preferences_binding'), postgres: { table: 'suite_preference_binding' } }),
+    read: metaRow('suite-preferences'),
     upgrades: {},
   },
   {
@@ -925,7 +563,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'suite authority history',
     tables: { prefix: '__mistri_suite_authority', own: true },
     current: { sqlite: 1, postgres: 1 },
-    read: marked({ ...sqliteOnly('suite_authority_binding'), postgres: { table: 'suite_authority_binding' } }),
+    read: metaRow('suite-authority'),
     upgrades: {},
   },
   {
@@ -941,7 +579,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'behavior events and sink positions',
     tables: { prefix: '__mistri_analytics_' },
     current: both(1),
-    read: marked({ sqlite: { table: '__mistri_analytics_meta' }, postgres: { table: 'analytics_meta' } }),
+    read: metaRow('analytics'),
     upgrades: {},
   },
   {
@@ -957,7 +595,7 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     title: 'sharded cluster routing directory',
     tables: { prefix: '__mistri_shard_', own: true },
     current: { postgres: 1 },
-    read: marked({ postgres: { table: '__mistri_shard_meta' } }),
+    read: metaRow('shard-directory'),
     upgrades: {},
     attest: {
       postgres: async (client) => (await import('../adapters/sharding/postgresShardDirectory.js')).postgresShardDirectoryReady(client),

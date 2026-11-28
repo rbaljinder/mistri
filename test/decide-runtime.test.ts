@@ -256,7 +256,7 @@ export default defineJobs({}, {
   );
   const provenanceMarks = () =>
     journal<{ row_key: string; field: string; actor_kind: string; actor: string; confirmed_by: string | null }>(
-      `SELECT row_key, field, actor_kind, actor, confirmed_by FROM "${journalTables.provenance}" ORDER BY created_at`,
+      `SELECT row_key, field, actor_kind, actor, decided_by AS confirmed_by FROM "${journalTables.proposal}" WHERE kind = 'provenance' ORDER BY created_at`,
     ).map((each) => ({ ...each }));
   assert.deepEqual(provenanceMarks(), [
     { row_key: '{"id":1}', field: 'category', actor_kind: 'decision', actor: 'decision:triageCategory', confirmed_by: null },

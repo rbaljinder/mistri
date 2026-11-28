@@ -35,7 +35,7 @@ function fixture(t: TestContext) {
   return { db, store };
 }
 function snapshot(db: DatabaseSync) {
-  return ['suite_grant', 'suite_grant_audit', 'suite_invitation', 'suite_invitation_audit'].map((table) =>
+  return ['suite_grant', 'suite_grant_audit', 'suite_grant_invitation'].map((table) =>
     db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
   );
 }
@@ -56,8 +56,8 @@ test('invitation persists across a real reopen with only a token hash and immuta
   assert.equal(Buffer.from(issued.token, 'base64url').length, 32);
   assert.ok(Object.isFrozen(issued.roles));
   const hash = createHash('sha256').update(issued.token).digest('hex');
-  assert.equal(db.prepare('SELECT token_hash FROM suite_invitation').get()?.token_hash, hash);
-  assert.equal(db.prepare('SELECT version FROM suite_binding').get()?.version, 1);
+  assert.equal(db.prepare('SELECT token_hash FROM suite_grant_invitation').get()?.token_hash, hash);
+  assert.equal(db.prepare(`SELECT version FROM "__mistri_store_meta" WHERE store_id = 'suite-grants'`).get()?.version, 1);
   assert.equal(JSON.stringify(snapshot(db)).includes(issued.token), false);
   db.close();
   assert.equal(readFileSync(path).includes(issued.token), false);
@@ -66,24 +66,24 @@ test('invitation persists across a real reopen with only a token hash and immuta
   const otherDb = new DatabaseSync(path);
   t.after(() => otherDb.close());
   const other = openSuiteGrantStore(otherDb, 'keystone');
-  assert.throws(() => db.exec('UPDATE suite_invitation SET roles = \'["admin"]\''), /immutable/);
+  assert.throws(() => db.exec('UPDATE suite_grant_invitation SET roles = \'["admin"]\''), /immutable/);
   assert.deepEqual(store.acceptInvitation(acceptance(issued.token), now + 1), { revision: 1, roles: ['reader'] });
   assert.throws(() => other.acceptInvitation(acceptance(issued.token), now + 2), SuiteInvitationRefused);
   assert.deepEqual(other.read('target', 'leads'), { revision: 1, roles: ['reader'] });
-  const audit = db.prepare("SELECT actor_id, at FROM suite_grant_audit WHERE subject_id = 'target'").get();
+  const audit = db.prepare("SELECT actor_id, at FROM suite_grant_audit WHERE kind = 'grant' AND subject_id = 'target'").get();
   assert.equal(audit?.actor_id, 'administrator');
   assert.equal(audit?.at, now + 1);
   assert.deepEqual(
     db
-      .prepare('SELECT event FROM suite_invitation_audit ORDER BY rowid')
+      .prepare("SELECT event FROM suite_grant_audit WHERE kind = 'invitation' ORDER BY rowid")
       .all()
       .map((row) => row.event),
     ['issue', 'accept'],
   );
-  assert.throws(() => db.exec('DELETE FROM suite_invitation_audit'), /append-only/);
-  assert.throws(() => db.exec("UPDATE suite_invitation_audit SET actor_id = 'forged'"), /append-only/);
-  assert.throws(() => db.exec('UPDATE suite_invitation SET consumed_at = NULL'), /terminal/);
-  assert.throws(() => db.exec('DELETE FROM suite_invitation'), /permanent/);
+  assert.throws(() => db.exec("DELETE FROM suite_grant_audit WHERE kind = 'invitation'"), /append-only/);
+  assert.throws(() => db.exec("UPDATE suite_grant_audit SET actor_id = 'forged' WHERE kind = 'invitation'"), /append-only/);
+  assert.throws(() => db.exec('UPDATE suite_grant_invitation SET consumed_at = NULL'), /terminal/);
+  assert.throws(() => db.exec('DELETE FROM suite_grant_invitation'), /permanent/);
 });
 
 test('acceptance binds App, subject, and token without consuming on refusal', (t) => {
@@ -117,7 +117,7 @@ test('expiry is exclusive, lifetime is at most seven days, and roles must be dec
   for (const roles of [[], ['foreign'], ['reader', 'reader']]) {
     assert.throws(() => store.issueInvitation({ ...invitation, roles }, authority, now));
   }
-  assert.equal(db.prepare('SELECT count(*) AS n FROM suite_invitation').get()?.n, 0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM suite_grant_invitation').get()?.n, 0);
   const expired = store.issueInvitation(invitation, authority, now);
   const before = snapshot(db);
   assert.throws(() => store.acceptInvitation(acceptance(expired.token), now + week), SuiteInvitationRefused);
@@ -147,11 +147,11 @@ test('issue and revoke require current same-App administrator authority, and rev
   const revoked = snapshot(db);
   assert.throws(() => store.acceptInvitation(acceptance(issued.token), now + 2), SuiteInvitationRefused);
   assert.throws(() => store.revokeInvitation(revoke, authority, now + 2), SuiteInvitationRefused);
-  assert.throws(() => db.exec('UPDATE suite_invitation SET revoked_at = NULL'), /terminal/);
+  assert.throws(() => db.exec('UPDATE suite_grant_invitation SET revoked_at = NULL'), /terminal/);
   assert.deepEqual(snapshot(db), revoked);
   assert.deepEqual(
     db
-      .prepare('SELECT event FROM suite_invitation_audit ORDER BY rowid')
+      .prepare("SELECT event FROM suite_grant_audit WHERE kind = 'invitation' ORDER BY rowid")
       .all()
       .map((row) => row.event),
     ['issue', 'revoke'],
@@ -185,7 +185,7 @@ test('target CAS and revocation tombstones fence both issuance and acceptance wi
   assert.throws(() => store.issueInvitation(invitation, authority, now), SuiteGrantConflict);
   assert.throws(() => store.acceptInvitation(acceptance(issued.token), now), SuiteGrantConflict);
   assert.deepEqual(snapshot(db), before);
-  assert.equal(db.prepare('SELECT consumed_at FROM suite_invitation').get()?.consumed_at, null);
+  assert.equal(db.prepare('SELECT consumed_at FROM suite_grant_invitation').get()?.consumed_at, null);
   const fresh = store.issueInvitation({ ...invitation, expectedRevision: 2 }, authority, now);
   assert.equal(store.acceptInvitation(acceptance(fresh.token), now).revision, 3);
 });
@@ -205,8 +205,10 @@ test('grant and invitation audit failures roll back grant, consumption, and both
   store.change({ ...target, roles: ['admin'] });
   const issued = store.issueInvitation({ ...invitation, expectedRevision: 1 }, authority, now);
   const before = snapshot(db);
-  for (const table of ['suite_grant_audit', 'suite_invitation_audit']) {
-    db.exec(`CREATE TRIGGER fail_audit BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'audit failed'); END`);
+  for (const kind of ['grant', 'invitation']) {
+    db.exec(
+      `CREATE TRIGGER fail_audit BEFORE INSERT ON suite_grant_audit WHEN NEW.kind = '${kind}' BEGIN SELECT RAISE(ABORT, 'audit failed'); END`,
+    );
     assert.throws(() => store.acceptInvitation(acceptance(issued.token), now), /audit failed/);
     assert.deepEqual(snapshot(db), before);
     assert.equal(db.isTransaction, false);
@@ -219,7 +221,9 @@ test('issue and revoke audit failures roll back their invitation state', (t) => 
   const { db, store } = fixture(t);
   const issued = store.issueInvitation(invitation, authority, now),
     before = snapshot(db);
-  db.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON suite_invitation_audit BEGIN SELECT RAISE(ABORT, 'audit failed'); END");
+  db.exec(
+    "CREATE TRIGGER fail_audit BEFORE INSERT ON suite_grant_audit WHEN NEW.kind = 'invitation' BEGIN SELECT RAISE(ABORT, 'audit failed'); END",
+  );
   assert.throws(() => store.issueInvitation(invitation, authority, now), /audit failed/);
   assert.throws(() => store.revokeInvitation({ appId: 'leads', id: issued.id, actorId: 'administrator' }, authority, now), /audit failed/);
   assert.deepEqual(snapshot(db), before);
@@ -294,12 +298,14 @@ test('inputs and authority are captured without accessors, and caller transactio
 test('a newer and a modified invitation layout refuse without migration or repair', (t) => {
   const old = new DatabaseSync(':memory:');
   t.after(() => old.close());
-  old.exec('CREATE TABLE suite_binding (suite_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL CHECK(version = 2))');
-  old.exec("INSERT INTO suite_binding VALUES ('keystone', 2)");
+  old.exec(
+    'CREATE TABLE "__mistri_store_meta" (store_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL, binding_json TEXT, immutable INTEGER NOT NULL DEFAULT 0)',
+  );
+  old.exec(`INSERT INTO "__mistri_store_meta" VALUES ('suite-grants', 2, '{"suiteId":"keystone"}', 0)`);
   const before = old.prepare('SELECT * FROM sqlite_schema').all();
   assert.throws(() => openSuiteGrantStore(old, 'keystone'), /layout version 2, newer than the version 1/);
   assert.deepEqual(old.prepare('SELECT * FROM sqlite_schema').all(), before);
   const { db } = fixture(t);
-  db.exec('DROP TRIGGER suite_invitation_audit_no_delete');
+  db.exec('DROP TRIGGER suite_grant_invitation_no_delete');
   assert.throws(() => openSuiteGrantStore(db, 'keystone'), /unavailable/);
 });

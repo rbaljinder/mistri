@@ -477,7 +477,7 @@ test('codes: one use, and a second use revokes the grant; expired; another clien
 
   const late = await code(clientId);
   const digest = createHash('sha256').update(late.code, 'utf8').digest('hex');
-  f.auth(`UPDATE "${SQLITE_API_TOKEN_TABLES.code}" SET expires_at = ? WHERE code_digest = ?`, Date.now() - 1000, digest);
+  f.auth(`UPDATE "${SQLITE_API_TOKEN_TABLES.credential}" SET expires_at = ? WHERE digest = ? AND kind = 'code'`, Date.now() - 1000, digest);
   assert.equal((await exchange(clientId, late)).json().error, 'invalid_grant');
 
   const other = await client();

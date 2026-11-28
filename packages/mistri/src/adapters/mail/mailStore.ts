@@ -27,89 +27,73 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describePostgresRelations } from '../commands/postgresRelations.js';
 import { withPostgresMaintenanceTransaction } from '../commands/postgresCommandJournalSchema.js';
-import { layoutRefusal, postgresLayoutVersion, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { RUNTIME_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import {
+  ensurePostgresStoreMeta,
+  ensureSqliteStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
+const MAIL_STORE_ID = 'mail';
 const MAIL_PREFIX = '__mistri_mail_';
 const MAIL_STORE_VERSION = 1;
-const MAIL_TABLES = Object.freeze({
-  meta: `${MAIL_PREFIX}meta`,
-  log: `${MAIL_PREFIX}log`,
-  link: `${MAIL_PREFIX}link`,
-});
-const t = MAIL_TABLES;
+const MAIL_TABLE = `${MAIL_PREFIX}entry`;
 const MAIL_OUTCOMES = Object.freeze(['applied', 'replayed', 'refused', 'dropped', 'unrouted']);
 const outcomes = MAIL_OUTCOMES.map((value) => `'${value}'`).join(',');
 const LOG_DAYS = 90;
 const DAY = 86_400_000;
 
-/** The version row, on its own: what version 2 added to version 1 (the upgrade step runs these too). */
-const MAIL_META_SQLITE = [
-  `CREATE TABLE "${t.meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${MAIL_STORE_VERSION})
-)`,
-  `INSERT INTO "${t.meta}" (singleton, version) VALUES (1, ${MAIL_STORE_VERSION})`,
-];
-const MAIL_META_POSTGRES = [
-  `CREATE TABLE ${runtimeTable('postgres', t.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${MAIL_STORE_VERSION})
-)`,
-  `INSERT INTO ${runtimeTable('postgres', t.meta)} (singleton, version) VALUES (1, ${MAIL_STORE_VERSION})`,
-];
-
 const SQLITE = [
-  ...MAIL_META_SQLITE,
-  `CREATE TABLE "${t.log}" (
+  `CREATE TABLE "${MAIL_TABLE}" (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('log', 'link')),
   at INTEGER NOT NULL,
   tenant_id TEXT,
-  recipient TEXT NOT NULL,
+  recipient TEXT,
   sender TEXT,
   message_id TEXT,
-  outcome TEXT NOT NULL CHECK (outcome IN (${outcomes})),
-  reason TEXT
-)`,
-  `CREATE INDEX "${t.log}_at" ON "${t.log}" (at)`,
-  `CREATE TABLE "${t.link}" (
-  nonce TEXT PRIMARY KEY NOT NULL,
-  tenant_id TEXT NOT NULL,
-  resource TEXT NOT NULL,
-  key_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
+  outcome TEXT CHECK (outcome IS NULL OR outcome IN (${outcomes})),
+  reason TEXT,
+  nonce TEXT,
+  resource TEXT,
+  key_json TEXT,
+  expires_at INTEGER,
   revoked_at INTEGER
 )`,
-  `CREATE INDEX "${t.link}_record" ON "${t.link}" (tenant_id, resource, key_json)`,
-  `CREATE INDEX "${t.link}_expires" ON "${t.link}" (expires_at)`,
+  `CREATE INDEX "${MAIL_TABLE}_at" ON "${MAIL_TABLE}" (at) WHERE kind = 'log'`,
+  `CREATE UNIQUE INDEX "${MAIL_TABLE}_nonce" ON "${MAIL_TABLE}" (nonce) WHERE kind = 'link'`,
+  `CREATE INDEX "${MAIL_TABLE}_record" ON "${MAIL_TABLE}" (tenant_id, resource, key_json) WHERE kind = 'link'`,
+  `CREATE INDEX "${MAIL_TABLE}_expires" ON "${MAIL_TABLE}" (expires_at) WHERE kind = 'link'`,
 ];
 const POSTGRES = [
-  ...MAIL_META_POSTGRES,
-  `CREATE TABLE ${runtimeTable('postgres', t.log)} (
+  `CREATE TABLE ${runtimeTable('postgres', MAIL_TABLE)} (
   id bigserial PRIMARY KEY,
+  kind text NOT NULL CHECK (kind IN ('log', 'link')),
   at bigint NOT NULL,
   tenant_id text,
-  recipient text NOT NULL,
+  recipient text,
   sender text,
   message_id text,
-  outcome text NOT NULL CHECK (outcome IN (${outcomes})),
-  reason text
-)`,
-  `CREATE INDEX "${t.log}_at" ON ${runtimeTable('postgres', t.log)} (at)`,
-  `CREATE TABLE ${runtimeTable('postgres', t.link)} (
-  nonce text PRIMARY KEY,
-  tenant_id text NOT NULL,
-  resource text NOT NULL,
-  key_json text NOT NULL,
-  created_at bigint NOT NULL,
-  expires_at bigint NOT NULL,
+  outcome text CHECK (outcome IS NULL OR outcome IN (${outcomes})),
+  reason text,
+  nonce text,
+  resource text,
+  key_json text,
+  expires_at bigint,
   revoked_at bigint
 )`,
-  `CREATE INDEX "${t.link}_record" ON ${runtimeTable('postgres', t.link)} (tenant_id, resource, key_json)`,
-  `CREATE INDEX "${t.link}_expires" ON ${runtimeTable('postgres', t.link)} (expires_at)`,
+  `CREATE INDEX "${MAIL_TABLE}_at" ON ${runtimeTable('postgres', MAIL_TABLE)} (at) WHERE kind = 'log'`,
+  `CREATE UNIQUE INDEX "${MAIL_TABLE}_nonce" ON ${runtimeTable('postgres', MAIL_TABLE)} (nonce) WHERE kind = 'link'`,
+  `CREATE INDEX "${MAIL_TABLE}_record" ON ${runtimeTable('postgres', MAIL_TABLE)} (tenant_id, resource, key_json) WHERE kind = 'link'`,
+  `CREATE INDEX "${MAIL_TABLE}_expires" ON ${runtimeTable('postgres', MAIL_TABLE)} (expires_at) WHERE kind = 'link'`,
 ];
 
 class MailStoreUnavailable extends Error {
@@ -163,11 +147,9 @@ function sqliteCatalog(db: DatabaseSync): string[] {
     .all()
     .map((row) => String(row.name));
 }
-/** The data tables' catalog: the two tables and their indexes. */
-const MAIL_TABLES_SQLITE = [`${t.link}`, `${t.link}_expires`, `${t.link}_record`, `${t.log}`, `${t.log}_at`].sort();
-const EXPECTED = [...MAIL_TABLES_SQLITE, t.meta].sort();
+const EXPECTED = [MAIL_TABLE, `${MAIL_TABLE}_at`, `${MAIL_TABLE}_expires`, `${MAIL_TABLE}_nonce`, `${MAIL_TABLE}_record`].sort();
 
-/** The store is there, as provisioned: its tables, their indexes and its version row, nothing more. */
+/** The store is there, as provisioned: its table, its indexes and its store_meta version row, nothing more. */
 export function assertSqliteMailStore(db: DatabaseSync): void {
   let found: string[];
   try {
@@ -175,9 +157,8 @@ export function assertSqliteMailStore(db: DatabaseSync): void {
   } catch {
     return unavailable();
   }
-  const version = sqliteLayoutVersion(db, t.meta);
-  if (JSON.stringify(found) !== JSON.stringify(EXPECTED) || version !== MAIL_STORE_VERSION) {
-    const refusal = layoutRefusal('The mail store', version, MAIL_STORE_VERSION);
+  if (JSON.stringify(found) !== JSON.stringify(EXPECTED) || sqliteStoreMetaReady(db, MAIL_STORE_ID, MAIL_STORE_VERSION) === null) {
+    const refusal = layoutRefusal('The mail store', sqliteStoreMetaVersion(db, MAIL_STORE_ID), MAIL_STORE_VERSION);
     throw refusal ? new MailStoreUnavailable(refusal) : new MailStoreUnavailable();
   }
 }
@@ -196,8 +177,11 @@ export function provisionSqliteMailStore(existingPath: string): {
   const db = openFile(existingPath);
   try {
     db.exec('BEGIN IMMEDIATE');
-    const provisioned = !sqliteCatalog(db).length;
-    if (provisioned) for (const ddl of SQLITE) db.exec(ddl);
+    const provisioned = !sqliteCatalog(db).length && sqliteStoreMetaRow(db, MAIL_STORE_ID) === null;
+    if (provisioned) {
+      for (const ddl of SQLITE) db.exec(ddl);
+      ensureSqliteStoreMeta(db, MAIL_STORE_ID, MAIL_STORE_VERSION);
+    }
     assertSqliteMailStore(db);
     db.exec('COMMIT');
     return { provisioned };
@@ -214,7 +198,7 @@ const linkOf = (row: Record<string, unknown>): MailLink => ({
   tenantId: String(row.tenant_id),
   resource: String(row.resource),
   keyJson: String(row.key_json),
-  createdAt: Number(row.created_at),
+  createdAt: Number(row.at),
   expiresAt: Number(row.expires_at),
   revokedAt: row.revoked_at === null || row.revoked_at === undefined ? null : Number(row.revoked_at),
 });
@@ -239,7 +223,7 @@ function openSqliteMailStore(existingPath: string): MailStore {
     async log(entry: MailLogEntry) {
       write(() => {
         db.prepare(
-          `INSERT INTO "${t.log}" (at, tenant_id, recipient, sender, message_id, outcome, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO "${MAIL_TABLE}" (kind, at, tenant_id, recipient, sender, message_id, outcome, reason) VALUES ('log', ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           entry.at,
           entry.tenantId,
@@ -249,27 +233,24 @@ function openSqliteMailStore(existingPath: string): MailStore {
           entry.outcome,
           entry.reason?.slice(0, 500) ?? null,
         );
-        db.prepare(`DELETE FROM "${t.log}" WHERE id IN (SELECT id FROM "${t.log}" WHERE at < ? LIMIT 100)`).run(entry.at - LOG_DAYS * DAY);
+        db.prepare(`DELETE FROM "${MAIL_TABLE}" WHERE id IN (SELECT id FROM "${MAIL_TABLE}" WHERE kind = 'log' AND at < ? LIMIT 100)`).run(
+          entry.at - LOG_DAYS * DAY,
+        );
       });
     },
     async issueLink(link: Omit<MailLink, 'revokedAt'>) {
       write(() => {
-        db.prepare(`INSERT INTO "${t.link}" (nonce, tenant_id, resource, key_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
-          link.nonce,
-          link.tenantId,
-          link.resource,
-          link.keyJson,
-          link.createdAt,
-          link.expiresAt,
-        );
-        db.prepare(`DELETE FROM "${t.link}" WHERE nonce IN (SELECT nonce FROM "${t.link}" WHERE expires_at < ? LIMIT 100)`).run(
-          link.createdAt - DAY,
-        );
+        db.prepare(
+          `INSERT INTO "${MAIL_TABLE}" (kind, at, tenant_id, nonce, resource, key_json, expires_at) VALUES ('link', ?, ?, ?, ?, ?, ?)`,
+        ).run(link.createdAt, link.tenantId, link.nonce, link.resource, link.keyJson, link.expiresAt);
+        db.prepare(
+          `DELETE FROM "${MAIL_TABLE}" WHERE id IN (SELECT id FROM "${MAIL_TABLE}" WHERE kind = 'link' AND expires_at < ? LIMIT 100)`,
+        ).run(link.createdAt - DAY);
       });
     },
     async link(nonce: string) {
       if (closed) return unavailable();
-      const row = db.prepare(`SELECT * FROM "${t.link}" WHERE nonce = ?`).get(nonce);
+      const row = db.prepare(`SELECT * FROM "${MAIL_TABLE}" WHERE kind = 'link' AND nonce = ?`).get(nonce);
       return row ? linkOf(row) : undefined;
     },
     async revoke(selector: MailLinkSelector, at: number) {
@@ -277,11 +258,13 @@ function openSqliteMailStore(existingPath: string): MailStore {
         Number(
           ('nonce' in selector
             ? db
-                .prepare(`UPDATE "${t.link}" SET revoked_at = ? WHERE tenant_id = ? AND nonce = ? AND revoked_at IS NULL`)
+                .prepare(
+                  `UPDATE "${MAIL_TABLE}" SET revoked_at = ? WHERE kind = 'link' AND tenant_id = ? AND nonce = ? AND revoked_at IS NULL`,
+                )
                 .run(at, selector.tenantId, selector.nonce)
             : db
                 .prepare(
-                  `UPDATE "${t.link}" SET revoked_at = ? WHERE tenant_id = ? AND resource = ? AND key_json = ? AND revoked_at IS NULL`,
+                  `UPDATE "${MAIL_TABLE}" SET revoked_at = ? WHERE kind = 'link' AND tenant_id = ? AND resource = ? AND key_json = ? AND revoked_at IS NULL`,
                 )
                 .run(at, selector.tenantId, selector.resource, selector.keyJson)
           ).changes,
@@ -298,14 +281,12 @@ function openSqliteMailStore(existingPath: string): MailStore {
 
 /* ---------- PostgreSQL ---------- */
 
-/** The data relations: the two tables and the log's id sequence. */
 const MAIL_TABLES_POSTGRES = [
-  `${runtimeSchema('postgres')}.${runtimeName('postgres', t.link)}`,
-  `${runtimeSchema('postgres')}.${runtimeName('postgres', t.log)}`,
-  `${runtimeSchema('postgres')}.${runtimeName('postgres', t.log)}_id_seq`,
-];
+  `${runtimeSchema('postgres')}.${runtimeName('postgres', MAIL_TABLE)}`,
+  `${runtimeSchema('postgres')}.${runtimeName('postgres', MAIL_TABLE)}_id_seq`,
+].sort();
 
-/** The store is there, as provisioned: its tables, the log's id sequence and its version row, nothing more under the prefix. */
+/** The store is there, as provisioned: its table, its id sequence and its store_meta row, nothing more under the prefix. */
 export async function assertPostgresMailStore(client: PgQuery): Promise<void> {
   let found: string[];
   try {
@@ -313,13 +294,11 @@ export async function assertPostgresMailStore(client: PgQuery): Promise<void> {
   } catch {
     return unavailable();
   }
-  const version = await postgresLayoutVersion(client, runtimeTable('postgres', t.meta));
   if (
-    JSON.stringify(found) !==
-      JSON.stringify([...MAIL_TABLES_POSTGRES, `${runtimeSchema('postgres')}.${runtimeName('postgres', t.meta)}`].sort()) ||
-    version !== MAIL_STORE_VERSION
+    JSON.stringify(found) !== JSON.stringify(MAIL_TABLES_POSTGRES) ||
+    (await postgresStoreMetaReady(client, MAIL_STORE_ID, MAIL_STORE_VERSION)) === null
   ) {
-    const refusal = layoutRefusal('The mail store', version, MAIL_STORE_VERSION);
+    const refusal = layoutRefusal('The mail store', await postgresStoreMetaVersion(client, MAIL_STORE_ID), MAIL_STORE_VERSION);
     throw refusal ? new MailStoreUnavailable(refusal) : new MailStoreUnavailable();
   }
 }
@@ -327,8 +306,12 @@ export async function assertPostgresMailStore(client: PgQuery): Promise<void> {
 /** Explicit provisioning under the shared migration lock, idempotent. */
 export async function migratePostgresMailStore(url: string): Promise<{ provisioned: boolean }> {
   return withPostgresMaintenanceTransaction(url, async (client) => {
-    const provisioned = !(await describePostgresRelations(client, MAIL_PREFIX)).length;
-    if (provisioned) for (const ddl of POSTGRES) await client.query(ddl);
+    const provisioned =
+      !(await describePostgresRelations(client, MAIL_PREFIX)).length && (await postgresStoreMetaRow(client, MAIL_STORE_ID)) === null;
+    if (provisioned) {
+      for (const ddl of POSTGRES) await client.query(ddl);
+      await ensurePostgresStoreMeta(client, MAIL_STORE_ID, MAIL_STORE_VERSION);
+    }
     await assertPostgresMailStore(client);
     return { provisioned };
   });
@@ -343,11 +326,12 @@ async function openPostgresMailStore(url: string): Promise<MailStore> {
     throw error;
   }
   const query = (text: string, values: unknown[]) => pg.withWriteClient((client) => client.query(text, values));
+  const table = runtimeTable('postgres', MAIL_TABLE);
   return Object.freeze({
     async log(entry: MailLogEntry) {
       await query(
-        `WITH old AS (DELETE FROM ${runtimeTable('postgres', t.log)} WHERE id IN (SELECT id FROM ${runtimeTable('postgres', t.log)} WHERE at < $8 LIMIT 100))
-         INSERT INTO ${runtimeTable('postgres', t.log)} (at, tenant_id, recipient, sender, message_id, outcome, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `WITH old AS (DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE kind = 'log' AND at < $8 LIMIT 100))
+         INSERT INTO ${table} (kind, at, tenant_id, recipient, sender, message_id, outcome, reason) VALUES ('log', $1, $2, $3, $4, $5, $6, $7)`,
         [
           entry.at,
           entry.tenantId,
@@ -362,24 +346,24 @@ async function openPostgresMailStore(url: string): Promise<MailStore> {
     },
     async issueLink(link: Omit<MailLink, 'revokedAt'>) {
       await query(
-        `WITH old AS (DELETE FROM ${runtimeTable('postgres', t.link)} WHERE nonce IN (SELECT nonce FROM ${runtimeTable('postgres', t.link)} WHERE expires_at < $7 LIMIT 100))
-         INSERT INTO ${runtimeTable('postgres', t.link)} (nonce, tenant_id, resource, key_json, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+        `WITH old AS (DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE kind = 'link' AND expires_at < $7 LIMIT 100))
+         INSERT INTO ${table} (kind, at, tenant_id, nonce, resource, key_json, expires_at) VALUES ('link', $5, $2, $1, $3, $4, $6)`,
         [link.nonce, link.tenantId, link.resource, link.keyJson, link.createdAt, link.expiresAt, link.createdAt - DAY],
       );
     },
     async link(nonce: string) {
-      const found = await query(`SELECT * FROM ${runtimeTable('postgres', t.link)} WHERE nonce = $1`, [nonce]);
+      const found = await query(`SELECT * FROM ${table} WHERE kind = 'link' AND nonce = $1`, [nonce]);
       return found.rows[0] ? linkOf(found.rows[0] as Record<string, unknown>) : undefined;
     },
     async revoke(selector: MailLinkSelector, at: number) {
       const done =
         'nonce' in selector
           ? await query(
-              `UPDATE ${runtimeTable('postgres', t.link)} SET revoked_at = $1 WHERE tenant_id = $2 AND nonce = $3 AND revoked_at IS NULL`,
+              `UPDATE ${table} SET revoked_at = $1 WHERE kind = 'link' AND tenant_id = $2 AND nonce = $3 AND revoked_at IS NULL`,
               [at, selector.tenantId, selector.nonce],
             )
           : await query(
-              `UPDATE ${runtimeTable('postgres', t.link)} SET revoked_at = $1 WHERE tenant_id = $2 AND resource = $3 AND key_json = $4 AND revoked_at IS NULL`,
+              `UPDATE ${table} SET revoked_at = $1 WHERE kind = 'link' AND tenant_id = $2 AND resource = $3 AND key_json = $4 AND revoked_at IS NULL`,
               [at, selector.tenantId, selector.resource, selector.keyJson],
             );
       return done.rowCount ?? 0;

@@ -10,13 +10,103 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.command_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT command_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT command_meta_version_check CHECK ((version = 1))
+CREATE TABLE mistri.app_blob (
+    kind text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    id text NOT NULL COLLATE pg_catalog."C",
+    content_type text NOT NULL,
+    bytes bytea NOT NULL,
+    meta_json text,
+    created_at text NOT NULL,
+    expires_at text,
+    CONSTRAINT app_blob_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_blob_id_check CHECK (((octet_length(id) >= 1) AND (octet_length(id) <= 256))),
+    CONSTRAINT app_blob_kind_check CHECK (((octet_length(kind) >= 1) AND (octet_length(kind) <= 64))),
+    CONSTRAINT app_blob_meta_json_check CHECK (((meta_json IS NULL) OR ((meta_json)::json IS NOT NULL))),
+    CONSTRAINT app_blob_tenant_check CHECK ((octet_length(tenant) <= 256))
+);
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
+CREATE TABLE mistri.command_link (
+    id text NOT NULL COLLATE pg_catalog."C",
+    app_id text NOT NULL COLLATE pg_catalog."C",
+    tenant_id text NOT NULL COLLATE pg_catalog."C",
+    resource text NOT NULL COLLATE pg_catalog."C",
+    row_key text NOT NULL COLLATE pg_catalog."C",
+    name text NOT NULL COLLATE pg_catalog."C",
+    expires_at bigint NOT NULL,
+    uses_left integer,
+    revoked_at bigint,
+    created_at bigint NOT NULL,
+    created_by text NOT NULL COLLATE pg_catalog."C",
+    command text NOT NULL COLLATE pg_catalog."C",
+    receipt text NOT NULL COLLATE pg_catalog."C",
+    opens integer NOT NULL,
+    last_opened_at bigint,
+    row_stamp text COLLATE pg_catalog."C",
+    CONSTRAINT command_link_expires_at_check CHECK ((expires_at > 0)),
+    CONSTRAINT command_link_opens_check CHECK ((opens >= 0)),
+    CONSTRAINT command_link_row_stamp_check CHECK (((octet_length(row_stamp) >= 1) AND (octet_length(row_stamp) <= 512))),
+    CONSTRAINT command_link_uses_left_check CHECK ((uses_left >= 0))
+);
+CREATE TABLE mistri.command_proposal (
+    id text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
+    app_id text NOT NULL COLLATE pg_catalog."C",
+    tenant_id text NOT NULL COLLATE pg_catalog."C",
+    command text COLLATE pg_catalog."C",
+    target text COLLATE pg_catalog."C",
+    input text,
+    resource text COLLATE pg_catalog."C",
+    row_key text COLLATE pg_catalog."C",
+    field text COLLATE pg_catalog."C",
+    actor_kind text NOT NULL COLLATE pg_catalog."C",
+    actor text NOT NULL COLLATE pg_catalog."C",
+    model text,
+    model_version text,
+    cost_micros bigint,
+    evidence text NOT NULL,
+    reason text,
+    state text COLLATE pg_catalog."C",
+    decided_by text COLLATE pg_catalog."C",
+    decided_at bigint,
+    receipt_id text COLLATE pg_catalog."C",
+    created_at bigint NOT NULL,
+    expires_at bigint,
+    CONSTRAINT command_proposal_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['assistant'::text, 'job'::text, 'decision'::text, 'agent'::text, 'flow'::text]))),
+    CONSTRAINT command_proposal_check CHECK (((kind = 'proposal'::text) = ((command IS NOT NULL) AND (input IS NOT NULL) AND (reason IS NOT NULL) AND (state IS NOT NULL) AND (expires_at IS NOT NULL)))),
+    CONSTRAINT command_proposal_check1 CHECK (((kind = 'provenance'::text) = ((resource IS NOT NULL) AND (row_key IS NOT NULL)))),
+    CONSTRAINT command_proposal_check2 CHECK (((expires_at IS NULL) OR (expires_at > created_at))),
+    CONSTRAINT command_proposal_check3 CHECK (((kind <> 'proposal'::text) OR ((state = 'proposed'::text) = (decided_at IS NULL)))),
+    CONSTRAINT command_proposal_check4 CHECK (((kind <> 'provenance'::text) OR ((decided_by IS NULL) = (decided_at IS NULL)))),
+    CONSTRAINT command_proposal_cost_micros_check CHECK ((cost_micros >= 0)),
+    CONSTRAINT command_proposal_evidence_check CHECK (((octet_length(evidence) <= 65536) AND (json_typeof((evidence)::json) = 'array'::text))),
+    CONSTRAINT command_proposal_input_check CHECK (((input IS NULL) OR ((octet_length(input) <= 65536) AND (json_typeof((input)::json) = 'object'::text)))),
+    CONSTRAINT command_proposal_kind_check CHECK ((kind = ANY (ARRAY['proposal'::text, 'provenance'::text]))),
+    CONSTRAINT command_proposal_reason_check CHECK (((reason IS NULL) OR (octet_length(reason) <= 2048))),
+    CONSTRAINT command_proposal_state_check CHECK (((state IS NULL) OR (state = ANY (ARRAY['proposed'::text, 'approved'::text, 'dismissed'::text, 'expired'::text, 'failed'::text]))))
 );
 CREATE TABLE mistri.command_receipt (
     id text NOT NULL COLLATE pg_catalog."C",
@@ -42,19 +132,25 @@ CREATE TABLE mistri.command_receipt (
     owners_json text NOT NULL,
     keys_json text NOT NULL,
     changes_json text NOT NULL,
+    audit_parts_json text,
     manifest_json text COLLATE pg_catalog."C",
     event_count integer,
     digest text COLLATE pg_catalog."C",
     xact_id xid8,
+    actor_kind text NOT NULL COLLATE pg_catalog."C",
+    proposal_id text COLLATE pg_catalog."C",
+    CONSTRAINT command_receipt_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['person'::text, 'public'::text, 'service'::text, 'link'::text, 'assistant'::text, 'job'::text, 'decision'::text, 'agent'::text, 'flow'::text]))),
+    CONSTRAINT command_receipt_audit_parts_json_check CHECK (((audit_parts_json IS NULL) OR ((octet_length(audit_parts_json) <= 8388608) AND (json_typeof((audit_parts_json)::json) = 'object'::text)))),
     CONSTRAINT command_receipt_changes_json_check CHECK (((octet_length(changes_json) <= 4194304) AND (json_typeof((changes_json)::json) = 'array'::text))),
     CONSTRAINT command_receipt_check CHECK (((realm = 'tenant'::text) OR (tenant_id = ''::text))),
     CONSTRAINT command_receipt_check1 CHECK ((((manifest_json IS NULL) = (event_count IS NULL)) AND ((manifest_json IS NULL) = (digest IS NULL)) AND ((manifest_json IS NULL) = (xact_id IS NULL)))),
     CONSTRAINT command_receipt_command_version_check CHECK ((command_version > 0)),
     CONSTRAINT command_receipt_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT command_receipt_event_count_check CHECK (((event_count >= 1) AND (event_count <= 32))),
+    CONSTRAINT command_receipt_event_count_check CHECK (((event_count >= 0) AND (event_count <= 32))),
     CONSTRAINT command_receipt_keys_json_check CHECK (((octet_length(keys_json) <= 2097152) AND (json_typeof((keys_json)::json) = 'array'::text))),
     CONSTRAINT command_receipt_manifest_json_check CHECK ((((octet_length(manifest_json) >= 1) AND (octet_length(manifest_json) <= 65536)) AND (json_typeof((manifest_json)::json) = 'array'::text))),
     CONSTRAINT command_receipt_owners_json_check CHECK (((octet_length(owners_json) <= 65536) AND (json_typeof((owners_json)::json) = 'array'::text))),
+    CONSTRAINT command_receipt_proposal_id_check CHECK (((octet_length(proposal_id) >= 1) AND (octet_length(proposal_id) <= 128))),
     CONSTRAINT command_receipt_realm_check CHECK ((realm = ANY (ARRAY['tenant'::text, 'platform'::text]))),
     CONSTRAINT command_receipt_result_json_check CHECK (((octet_length(result_json) <= 16384) AND ((result_json)::json IS NOT NULL))),
     CONSTRAINT command_receipt_roles_json_check CHECK (((octet_length(roles_json) <= 65536) AND (json_typeof((roles_json)::json) = 'array'::text)))
@@ -64,44 +160,31 @@ CREATE TABLE mistri.event_event (
     receipt_id text NOT NULL COLLATE pg_catalog."C",
     ordinal integer NOT NULL,
     envelope_json text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT event_event_envelope_json_check CHECK ((((octet_length(envelope_json) >= 1) AND (octet_length(envelope_json) <= 131072)) AND (json_typeof((envelope_json)::json) = 'object'::text))),
+    CONSTRAINT event_event_envelope_json_check CHECK ((((octet_length(envelope_json) >= 1) AND (octet_length(envelope_json) <= 606208)) AND (json_typeof((envelope_json)::json) = 'object'::text))),
     CONSTRAINT event_event_event_id_check CHECK ((octet_length(event_id) = 36)),
     CONSTRAINT event_event_ordinal_check CHECK (((ordinal >= 0) AND (ordinal <= 31))),
     CONSTRAINT event_event_receipt_id_check CHECK (((octet_length(receipt_id) >= 1) AND (octet_length(receipt_id) <= 128)))
 );
-CREATE TABLE mistri.event_meta (
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    version integer NOT NULL,
+CREATE TABLE mistri.store_meta (
     store_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT event_meta_app_id_check CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 128))),
-    CONSTRAINT event_meta_source_id_check CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 128))),
-    CONSTRAINT event_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
-    CONSTRAINT event_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.sequence_meta (
-    singleton integer NOT NULL,
     version integer NOT NULL,
-    CONSTRAINT sequence_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT sequence_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.sequence_number (
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    realm text NOT NULL COLLATE pg_catalog."C",
-    tenant_id text NOT NULL COLLATE pg_catalog."C",
-    name text NOT NULL COLLATE pg_catalog."C",
-    per text NOT NULL COLLATE pg_catalog."C",
-    value bigint NOT NULL,
-    CONSTRAINT sequence_number_realm_check CHECK ((realm = ANY (ARRAY['tenant'::text, 'platform'::text]))),
-    CONSTRAINT sequence_number_value_check CHECK ((value > 0))
-);
-INSERT INTO mistri.command_meta (singleton, version) VALUES (1, 1);
-INSERT INTO mistri.event_meta (app_id, version, store_id, source_id) VALUES ('layout', 1, 'layout-events', 'business');
-INSERT INTO mistri.sequence_meta (singleton, version) VALUES (1, 1);
-ALTER TABLE ONLY mistri.command_meta
-    ADD CONSTRAINT command_meta_pkey PRIMARY KEY (singleton);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('command-journal', 1, NULL, false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('command-sequences', 1, NULL, false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('command-staging', 1, NULL, false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('command-events:layout', 1, '{"appId":"layout","sourceId":"business","storeId":"layout-events"}', false);
+ALTER TABLE ONLY mistri.app_blob
+    ADD CONSTRAINT app_blob_pkey PRIMARY KEY (kind, app, tenant, id);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.command_link
+    ADD CONSTRAINT command_link_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.command_proposal
+    ADD CONSTRAINT command_proposal_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.command_receipt
     ADD CONSTRAINT command_receipt_app_id_store_id_source_id_realm_tenant_id_a_key UNIQUE (app_id, store_id, source_id, realm, tenant_id, actor_id, command_id, command_version, idempotency_key);
 ALTER TABLE ONLY mistri.command_receipt
@@ -110,13 +193,16 @@ ALTER TABLE ONLY mistri.event_event
     ADD CONSTRAINT event_event_pkey PRIMARY KEY (event_id);
 ALTER TABLE ONLY mistri.event_event
     ADD CONSTRAINT event_event_receipt_id_ordinal_key UNIQUE (receipt_id, ordinal);
-ALTER TABLE ONLY mistri.event_meta
-    ADD CONSTRAINT event_meta_pkey PRIMARY KEY (app_id);
-ALTER TABLE ONLY mistri.sequence_meta
-    ADD CONSTRAINT sequence_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.sequence_number
-    ADD CONSTRAINT sequence_number_pkey PRIMARY KEY (app_id, store_id, source_id, realm, tenant_id, name, per);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX app_blob_expires ON mistri.app_blob USING btree (kind, expires_at);
+CREATE INDEX command_link_expires ON mistri.command_link USING btree (expires_at);
+CREATE INDEX command_link_row ON mistri.command_link USING btree (app_id, resource, row_key);
+CREATE INDEX command_proposal_created ON mistri.command_proposal USING btree (created_at) WHERE (kind = 'proposal'::text);
+CREATE INDEX command_proposal_row ON mistri.command_proposal USING btree (app_id, tenant_id, resource, row_key) WHERE (kind = 'provenance'::text);
+CREATE INDEX command_proposal_state ON mistri.command_proposal USING btree (app_id, tenant_id, state, created_at) WHERE (kind = 'proposal'::text);
 CREATE INDEX command_receipt_completed ON mistri.command_receipt USING btree (completed_at);
 CREATE INDEX command_receipt_xact ON mistri.command_receipt USING btree (xact_id) WHERE (xact_id IS NOT NULL);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.event_event
     ADD CONSTRAINT event_event_receipt_id_fkey FOREIGN KEY (receipt_id) REFERENCES mistri.command_receipt(id) ON DELETE RESTRICT;

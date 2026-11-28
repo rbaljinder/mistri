@@ -91,7 +91,7 @@ const stores = [
     label: 'the administration journal',
     prefix: ADMINISTRATION_JOURNAL_PREFIX,
     table: admin.receipt,
-    meta: admin.meta,
+    storeId: 'tenant-administration',
     index: `${pgName(admin.receipt)}_pkey`,
     attest: (c: PgQuery) => assertPostgresTenantAdministrationJournal(c, owner()),
     work: async (c: PgQuery, operations: TransactionOperations) => {
@@ -105,7 +105,7 @@ const stores = [
     label: 'the support audit',
     prefix: SUPPORT_AUDIT_PREFIX,
     table: support.session,
-    meta: support.meta,
+    storeId: 'tenant-support-audit',
     index: `${pgName(support.session)}_pkey`,
     attest: (c: PgQuery) => assertPostgresSupportAudit(c, owner(), key),
     // The support owner's path checkpoints every statement through a view of the handle.
@@ -247,7 +247,8 @@ describe('an adapter attests the journal and the support audit once, against a r
           (text, values) => {
             // describePostgresRelations is the full attestation's first read.
             const prefix = Array.isArray(values) ? values[0] : undefined;
-            if (/pg_attrdef/.test(text) && typeof prefix === 'string') described.set(prefix, (described.get(prefix) ?? 0) + 1);
+            if (/pg_attrdef/.test(text) && typeof prefix === 'string' && prefix !== 'mistri')
+              described.set(prefix, (described.get(prefix) ?? 0) + 1);
           },
         );
       // Two transactions of two operations each: one full attestation of this store, and one of the tenant store beneath it.
@@ -262,7 +263,14 @@ describe('an adapter attests the journal and the support audit once, against a r
       ['a grant on a column', (c) => c.query(`GRANT SELECT (id) ON ${q(store.table)} TO "${OTHER_ROLE}"`)],
       ['a renamed index', (c) => c.query(`ALTER INDEX mistri."${store.index}" RENAME TO "${store.index}_renamed"`)],
       ['a new reserved table', (c) => c.query(`CREATE TABLE ${q(`${store.prefix}extra`)} (id integer)`)],
-      ['a rebound meta row', (c) => c.query(`UPDATE ${q(store.meta)} SET store_id = 'other-store'`)],
+      [
+        'a rebound meta row',
+        (c) =>
+          c.query(
+            `UPDATE ${q('__mistri_store_meta')} SET binding_json = (binding_json::jsonb || '{"store_id":"other-store"}')::text WHERE store_id = $1`,
+            [store.storeId],
+          ),
+      ],
       [
         'a trigger',
         (c) =>
@@ -292,7 +300,7 @@ describe('an adapter attests the journal and the support audit once, against a r
       const reads: string[] = [];
       const sent = (text: string, values: unknown) => {
         const prefix = Array.isArray(values) ? values[0] : undefined;
-        if (/pg_attrdef/.test(text) && typeof prefix === 'string') reads.push(prefix);
+        if (/pg_attrdef/.test(text) && typeof prefix === 'string' && prefix !== 'mistri') reads.push(prefix);
       };
       await within(adapterOf(), (handle) => store.attest(handle), sent);
       assert.deepEqual(reads.sort(), [pgName(store.prefix), pgName(TENANT_STORE_PREFIX)].sort(), 'the first adapter attests in full');

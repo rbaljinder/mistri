@@ -10,14 +10,20 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.read_audit_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('mistri.read_audit_prune', true) = 'on' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'The read audit is append-only; retention goes through prune.';
+END $$;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.read_audit_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT read_audit_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT read_audit_meta_version_check CHECK ((version = 1))
-);
 CREATE TABLE mistri.read_audit_row (
     id bigint NOT NULL,
     at timestamp with time zone NOT NULL,
@@ -31,14 +37,23 @@ CREATE TABLE mistri.read_audit_row (
     query_json text,
     row_count integer,
     ids_json text,
+    command text COLLATE pg_catalog."C",
+    roles_json text,
+    membership text COLLATE pg_catalog."C",
+    scope text COLLATE pg_catalog."C",
     CONSTRAINT read_audit_row_actor_check CHECK ((octet_length(actor) <= 400)),
     CONSTRAINT read_audit_row_app_check CHECK ((octet_length(app) <= 200)),
+    CONSTRAINT read_audit_row_check CHECK (((command IS NULL) <> (route = 'command'::text))),
+    CONSTRAINT read_audit_row_command_check CHECK ((octet_length(command) <= 200)),
     CONSTRAINT read_audit_row_ids_json_check CHECK ((octet_length(ids_json) <= 65536)),
+    CONSTRAINT read_audit_row_membership_check CHECK ((octet_length(membership) <= 1024)),
     CONSTRAINT read_audit_row_query_json_check CHECK ((octet_length(query_json) <= 16384)),
     CONSTRAINT read_audit_row_record_key_check CHECK ((octet_length(record_key) <= 2048)),
     CONSTRAINT read_audit_row_resource_check CHECK ((octet_length(resource) <= 512)),
-    CONSTRAINT read_audit_row_route_check CHECK ((route = ANY (ARRAY['page'::text, 'api'::text, 'mcp'::text, 'assistant'::text, 'export'::text, 'picker'::text, 'custom-page'::text, 'related'::text]))),
+    CONSTRAINT read_audit_row_roles_json_check CHECK ((octet_length(roles_json) <= 4096)),
+    CONSTRAINT read_audit_row_route_check CHECK ((route = ANY (ARRAY['page'::text, 'api'::text, 'mcp'::text, 'assistant'::text, 'export'::text, 'picker'::text, 'custom-page'::text, 'related'::text, 'command'::text]))),
     CONSTRAINT read_audit_row_row_count_check CHECK ((row_count >= 0)),
+    CONSTRAINT read_audit_row_scope_check CHECK ((octet_length(scope) <= 400)),
     CONSTRAINT read_audit_row_tenant_check CHECK ((octet_length(tenant) <= 200)),
     CONSTRAINT read_audit_row_visit_check CHECK ((octet_length(visit) <= 200))
 );
@@ -50,15 +65,21 @@ ALTER TABLE mistri.read_audit_row ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
     NO MAXVALUE
     CACHE 1
 );
-INSERT INTO mistri.read_audit_meta (singleton, version) VALUES (1, 1);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('read-audit', 1, NULL, false);
 SELECT pg_catalog.setval('mistri.read_audit_row_id_seq', 1, false);
-ALTER TABLE ONLY mistri.read_audit_meta
-    ADD CONSTRAINT read_audit_meta_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.read_audit_row
     ADD CONSTRAINT read_audit_row_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 CREATE INDEX __mistri_read_audit_row_at ON mistri.read_audit_row USING btree (at);
 CREATE INDEX __mistri_read_audit_row_record ON mistri.read_audit_row USING btree (resource, record_key, id);
-CREATE RULE read_audit_row_no_delete AS
-    ON DELETE TO mistri.read_audit_row DO INSTEAD NOTHING;
-CREATE RULE read_audit_row_no_update AS
-    ON UPDATE TO mistri.read_audit_row DO INSTEAD NOTHING;
+CREATE TRIGGER read_audit_row_append_only BEFORE DELETE OR UPDATE ON mistri.read_audit_row FOR EACH ROW EXECUTE FUNCTION mistri.read_audit_append_only();
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

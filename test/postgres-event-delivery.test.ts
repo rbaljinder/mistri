@@ -75,7 +75,10 @@ describe('event delivery on PostgreSQL', { skip: liveSkip('postgres', LIVE_PG) }
     managers.push(manager);
     return openPostgresEventDeliveryStore(manager, policy, options);
   };
-  const cursor = async () => String((await control.query(`SELECT cursor_xact::text AS c FROM ${q(delivery.destination)}`)).rows[0].c);
+  const cursor = async () => {
+    const row = (await control.query(`SELECT value_json FROM mistri.app_setting WHERE namespace = 'event_delivery_destination'`)).rows[0];
+    return String(JSON.parse(String(row.value_json)).cursorXact);
+  };
   const xidAtMost = async (a: string, b: string) => (await control.query('SELECT $1::xid8 <= $2::xid8 AS ok', [a, b])).rows[0].ok === true;
 
   test('two transactions that commit out of id order are both delivered: the cursor never passes the one still open', async (t) => {
@@ -141,8 +144,11 @@ describe('event delivery on PostgreSQL', { skip: liveSkip('postgres', LIVE_PG) }
     ],
     ['a dropped index', `DROP INDEX ${runtimeSchema('postgres')}."${plain(EVENT_DELIVERY_PREFIX)}ready"`],
     ['row level security', `ALTER TABLE ${q(delivery.delivery)} ENABLE ROW LEVEL SECURITY`],
-    ['a changed cursor type', `ALTER TABLE ${q(delivery.destination)} ALTER COLUMN cursor_xact TYPE text USING cursor_xact::text`],
-    ['a changed destination policy', `UPDATE ${q(delivery.destination)} SET policy_json = '{}'`],
+    ['a damaged cursor value', `UPDATE mistri.app_setting SET value_json = '{}' WHERE namespace = 'event_delivery_destination'`],
+    [
+      'a changed destination policy',
+      `UPDATE mistri.app_setting SET value_json = '{"appId":"ignition","policyJson":"{}","scannedCount":0,"cursorXact":"0"}' WHERE namespace = 'event_delivery_destination'`,
+    ],
     [
       'a changed transaction id type',
       `ALTER TABLE ${q(journalTables.receipt)} ALTER COLUMN xact_id TYPE bigint USING xact_id::text::bigint`,
@@ -230,7 +236,11 @@ describe('event delivery on PostgreSQL', { skip: liveSkip('postgres', LIVE_PG) }
     assert.ok(await callerAhead.claim(Date.now() + skew));
     await assert.rejects(callerBehind.claim(Date.now() - skew), EventDeliveryUnavailable);
     // The floor still guards against the database clock itself going back.
-    await control.query(`UPDATE ${q(delivery.meta)} SET last_clock = $1`, [Date.now() + 10 * skew]);
+    const future = Date.now() + 10 * skew;
+    await control.query(`UPDATE mistri.app_setting SET value_json = $1, revision = $2 WHERE namespace = 'event_delivery_clock'`, [
+      JSON.stringify({ lastClock: future }),
+      future,
+    ]);
     await assert.rejects(ahead.claim(Date.now()), EventDeliveryUnavailable);
   });
 

@@ -18,6 +18,10 @@ BEGIN
   IF TG_OP = 'DELETE' AND current_setting('mistri.analytics_prune', true) = 'on' THEN RETURN OLD; END IF;
   RAISE EXCEPTION 'Analytics events are append-only; retention goes through prune.';
 END $$;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
 CREATE TABLE mistri.analytics_events (
@@ -53,36 +57,44 @@ CREATE SEQUENCE mistri.analytics_events_id_seq
     NO MAXVALUE
     CACHE 1;
 ALTER SEQUENCE mistri.analytics_events_id_seq OWNED BY mistri.analytics_events.id;
-CREATE TABLE mistri.analytics_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    deployment_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT analytics_meta_app_id_check CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 128))),
-    CONSTRAINT analytics_meta_deployment_id_check CHECK (((octet_length(deployment_id) >= 1) AND (octet_length(deployment_id) <= 128))),
-    CONSTRAINT analytics_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT analytics_meta_version_check CHECK ((version = 1))
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
 );
-CREATE TABLE mistri.analytics_sink_cursors (
-    sink_id text NOT NULL COLLATE pg_catalog."C",
-    after_id bigint NOT NULL,
-    updated_at bigint NOT NULL,
-    CONSTRAINT analytics_sink_cursors_after_id_check CHECK ((after_id >= 0)),
-    CONSTRAINT analytics_sink_cursors_sink_id_check CHECK (((octet_length(sink_id) >= 1) AND (octet_length(sink_id) <= 128))),
-    CONSTRAINT analytics_sink_cursors_updated_at_check CHECK (((updated_at >= 0) AND (updated_at <= '9007199254740991'::bigint)))
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
 ALTER TABLE ONLY mistri.analytics_events ALTER COLUMN id SET DEFAULT nextval('mistri.analytics_events_id_seq'::regclass);
-INSERT INTO mistri.analytics_meta (singleton, version, app_id, deployment_id) VALUES (1, 1, 'layout', 'layout-deployment');
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('analytics', 1, '{"appId":"layout","deploymentId":"layout-deployment"}', false);
 SELECT pg_catalog.setval('mistri.analytics_events_id_seq', 1, false);
 ALTER TABLE ONLY mistri.analytics_events
     ADD CONSTRAINT analytics_events_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.analytics_events
     ADD CONSTRAINT analytics_events_source_event_id_key UNIQUE (source_event_id);
-ALTER TABLE ONLY mistri.analytics_meta
-    ADD CONSTRAINT analytics_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.analytics_sink_cursors
-    ADD CONSTRAINT analytics_sink_cursors_pkey PRIMARY KEY (sink_id);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 CREATE INDEX analytics_events_name_unit ON mistri.analytics_events USING btree (name, unit_id, occurred_at);
 CREATE INDEX analytics_events_occurred_at ON mistri.analytics_events USING brin (occurred_at);
 CREATE TRIGGER analytics_events_append_only BEFORE DELETE OR UPDATE ON mistri.analytics_events FOR EACH ROW EXECUTE FUNCTION mistri.analytics_append_only();
 CREATE TRIGGER analytics_events_no_truncate BEFORE TRUNCATE ON mistri.analytics_events FOR EACH STATEMENT EXECUTE FUNCTION mistri.analytics_append_only();
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

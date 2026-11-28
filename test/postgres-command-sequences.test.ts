@@ -12,8 +12,9 @@ import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { TransactionOperations } from '../packages/engine/src/adapters/adapter.js';
 import type { CommandJournalTenant } from '../packages/mistri/src/adapters/commands/commandJournalTypes.js';
+import { STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
 import {
-  COMMAND_SEQUENCE_META_TABLE,
+  COMMAND_SEQUENCE_STORE_ID,
   COMMAND_SEQUENCE_TABLE,
   CommandSequenceUnavailable,
   handlerNextNumber,
@@ -99,15 +100,14 @@ test(
   { skip: liveSkip('postgres', LIVE), timeout: 60_000 },
   async (t) => {
     const { url, connect } = await database(t);
-    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 6, migrated: true });
-    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 6, migrated: false });
+    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 1, migrated: true });
+    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 1, migrated: false });
     const client = await connect();
-    // A journal that predates the store has neither relation.
-    await client.query(
-      `DROP TABLE ${runtimeTable('postgres', COMMAND_SEQUENCE_TABLE)}, ${runtimeTable('postgres', COMMAND_SEQUENCE_META_TABLE)}`,
-    );
+    // A journal that predates the store has neither its metadata row nor app_setting.
+    await client.query(`DELETE FROM ${runtimeTable('postgres', STORE_META_TABLE)} WHERE store_id = $1`, [COMMAND_SEQUENCE_STORE_ID]);
+    await client.query(`DROP TABLE ${runtimeTable('postgres', COMMAND_SEQUENCE_TABLE)}`);
     await assert.rejects(take(client), CommandSequenceUnavailable);
-    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 6, migrated: true });
+    assert.deepEqual(await migratePostgresCommandJournal(url), { version: 1, migrated: true });
     assert.deepEqual([await take(client), await take(client), await take(client, { per: 2 })], [1001, 1002, 1001]);
     assert.deepEqual([await take(client, { owner: tenant('north') }), await take(client, { owner: tenant('south') })], [1001, 1001]);
     // A foreign layout is refused and left as it is.

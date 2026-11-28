@@ -15,7 +15,7 @@ import {
   registerTenantSourceIdentity,
   type TenantSourceIdentity,
 } from '../packages/mistri/src/server/tenant/tenantSourceIdentity.js';
-import { provisionSqliteTenantStore, TENANT_TABLES, type TenantStoreBinding } from '../packages/mistri/src/server/tenant/tenantStore.js';
+import { provisionSqliteTenantStore, type TenantStoreBinding } from '../packages/mistri/src/server/tenant/tenantStore.js';
 import { openSqliteTenantWriteSource, type TenantWriteSource } from '../packages/mistri/src/server/tenant/tenantWriteSource.js';
 
 const binding: TenantStoreBinding = {
@@ -212,10 +212,16 @@ for (const field of ['storeId', 'appId', 'sourceId', 'connection'] as const) {
     if (field === 'connection') Reflect.set(owner.source, 'connection', 'Private-connection');
     else if (field === 'sourceId') {
       Reflect.set(owner.source, 'id', 'Business');
-      f.db.prepare(`UPDATE "${TENANT_TABLES.meta}" SET source_id = ?`).run(owner.source.id);
+      f.db
+        .prepare(`UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.source_id', ?) WHERE store_id = 'tenant-store'`)
+        .run(owner.source.id);
     } else {
       Reflect.set(owner, field, field === 'storeId' ? 'Private-store' : 'Identity-app');
-      f.db.prepare(`UPDATE "${TENANT_TABLES.meta}" SET ${field === 'storeId' ? 'store_id' : 'app_id'} = ?`).run(owner[field]);
+      f.db
+        .prepare(
+          `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.${field === 'storeId' ? 'store_id' : 'app_id'}', ?) WHERE store_id = 'tenant-store'`,
+        )
+        .run(owner[field]);
     }
     const ownership = captureTenantOwnership({ ...f.ownership, appId: owner.appId, source: owner.source });
     const write = await f.write(f.path, ownership, owner);

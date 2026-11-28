@@ -25,18 +25,20 @@
  * so nothing goes in it.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { beforeCommit } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
-import type { ConcurrentIndex } from '../postgresConcurrentIndex.js';
 import { describePostgresRelations, type PostgresRelationDescription } from '../commands/postgresRelations.js';
 import { withPostgresMaintenanceTransaction } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import {
   LIVE_CHANGE_INDEX,
   LIVE_CHANGE_LIMITS,
   LIVE_CHANGE_PREFIX,
+  LIVE_CHANGE_STORE_ID,
   LIVE_CHANGE_TABLES,
+  LIVE_CHANGE_VERSION,
   LiveChangeUnavailable,
   NOTIFY_LIVE,
   assertLiveChangeRow,
@@ -46,18 +48,14 @@ import {
 } from './liveChange.js';
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
-const { meta, change } = postgresRuntimeNames(LIVE_CHANGE_TABLES);
-const POSTGRES_LIVE_CHANGE_VERSION = 2;
+const { change } = postgresRuntimeNames(LIVE_CHANGE_TABLES);
+const POSTGRES_LIVE_CHANGE_VERSION = LIVE_CHANGE_VERSION;
 const LIVE_CHANGE_AT_INDEX = `${LIVE_CHANGE_PREFIX}change_at`;
 const q = (name: string) => runtimeTable('postgres', name);
 const layoutMessage = async (client: PgQuery) =>
-  layoutRefusal('The live sync store', await postgresLayoutVersion(client, q(meta)), POSTGRES_LIVE_CHANGE_VERSION);
+  layoutRefusal('The live sync store', await postgresStoreMetaVersion(client, LIVE_CHANGE_STORE_ID), POSTGRES_LIVE_CHANGE_VERSION);
 
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${POSTGRES_LIVE_CHANGE_VERSION})
-)`,
   `CREATE UNLOGGED TABLE ${q(change)} (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
@@ -68,18 +66,6 @@ const definitions: readonly string[] = [
 )`,
   `CREATE INDEX "${LIVE_CHANGE_INDEX}" ON ${q(change)} (xact, id)`,
   `CREATE INDEX "${LIVE_CHANGE_AT_INDEX}" ON ${q(change)} (at)`,
-];
-
-/** What the upgrade from version 1 builds first, concurrently: the retention timestamp index on the change table. */
-export const postgresLiveChangeUpgradeIndexes: readonly ConcurrentIndex[] = [
-  { name: LIVE_CHANGE_AT_INDEX, table: q(change), create: `CREATE INDEX "${LIVE_CHANGE_AT_INDEX}" ON ${q(change)} (at)` },
-];
-
-/** What the upgrade from version 1 runs after its index: moves the version row to 2. */
-export const postgresLiveChangeUpgradeFrom1 = (): readonly string[] => [
-  `ALTER TABLE ${q(meta)} DROP CONSTRAINT ${meta}_version_check`,
-  `UPDATE ${q(meta)} SET version = ${POSTGRES_LIVE_CHANGE_VERSION}`,
-  `ALTER TABLE ${q(meta)} ADD CONSTRAINT ${meta}_version_check CHECK (version = ${POSTGRES_LIVE_CHANGE_VERSION})`,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -138,17 +124,11 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX ${change}_pkey ON ${runtimeSchema('postgres')}.${change} USING btree (id)`,
     ],
   ),
-  table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${POSTGRES_LIVE_CHANGE_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
 ];
 
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
 
-/** Whether the reserved relations are exactly this version's layout, the change table unlogged. */
+/** Whether the reserved relations and `store_meta` row are exactly this version's layout, the change table unlogged. */
 export async function postgresLiveChangeReady(client: PgQuery): Promise<boolean> {
   try {
     const actual = (await describePostgresRelations(client, LIVE_CHANGE_PREFIX)).filter(
@@ -163,8 +143,8 @@ export async function postgresLiveChangeReady(client: PgQuery): Promise<boolean>
       )
     ).rows;
     if (persistence.length !== 1 || persistence[0].persistence !== 'u') return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === POSTGRES_LIVE_CHANGE_VERSION;
+    const row = await postgresStoreMetaReady(client, LIVE_CHANGE_STORE_ID, POSTGRES_LIVE_CHANGE_VERSION);
+    return row !== null && row.bindingJson === null && !row.immutable;
   } catch {
     return false;
   }
@@ -180,7 +160,11 @@ export async function provisionPostgresLiveChange(
     let provisioned = false;
     if (!(await describePostgresRelations(client, LIVE_CHANGE_PREFIX)).length) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [POSTGRES_LIVE_CHANGE_VERSION]);
+      try {
+        await ensurePostgresStoreMeta(client, LIVE_CHANGE_STORE_ID, POSTGRES_LIVE_CHANGE_VERSION);
+      } catch {
+        throw new LiveChangeUnavailable(await layoutMessage(client));
+      }
       provisioned = true;
     }
     if (!(await postgresLiveChangeReady(client))) throw new LiveChangeUnavailable(await layoutMessage(client));

@@ -10,30 +10,40 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.preference_meta (
-    singleton integer NOT NULL,
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    CONSTRAINT preference_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT preference_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.preference_value (
-    app text NOT NULL COLLATE pg_catalog."C",
-    subject_id text NOT NULL COLLATE pg_catalog."C",
-    scope text NOT NULL COLLATE pg_catalog."C",
-    pref_key text NOT NULL COLLATE pg_catalog."C",
-    pref_value text NOT NULL,
-    revision integer NOT NULL,
-    CONSTRAINT preference_value_app_check CHECK ((octet_length(app) <= 128)),
-    CONSTRAINT preference_value_pref_key_check CHECK ((octet_length(pref_key) <= 128)),
-    CONSTRAINT preference_value_pref_value_check CHECK ((octet_length(pref_value) <= 128)),
-    CONSTRAINT preference_value_revision_check CHECK ((revision > 0)),
-    CONSTRAINT preference_value_scope_check CHECK ((octet_length(scope) <= 128)),
-    CONSTRAINT preference_value_subject_id_check CHECK ((octet_length(subject_id) <= 1024))
-);
-INSERT INTO mistri.preference_meta (singleton, version) VALUES (1, 1);
-ALTER TABLE ONLY mistri.preference_meta
-    ADD CONSTRAINT preference_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.preference_value
-    ADD CONSTRAINT preference_value_pkey PRIMARY KEY (app, subject_id, scope, pref_key);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('preferences', 1, NULL, false);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

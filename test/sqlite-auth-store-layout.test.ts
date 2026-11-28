@@ -158,6 +158,7 @@ test('reconstructed actual DDL refuses weakened native constraints', async (t) =
           }
           db.exec(sql);
         }
+        db.exec(`INSERT INTO "__mistri_store_meta" (store_id, version, binding_json, immutable) VALUES ('auth', 1, NULL, 0)`);
         assert.equal(changed, label !== 'baseline');
         const before = catalog(db);
         // A deferred transaction is sufficient for this structural prerequisite;
@@ -285,11 +286,11 @@ test('a file of the layout before the account-administration trail is refused, a
     'accountAudit_targetId_idx',
     'sqlite_autoindex_accountAudit_1',
   ]);
-  /* The trail's objects, and the version row that serving gives a file it had to bring up; layout 3's identity
-     tables (the IdP session index, the SCIM directory) come with the same bring-up and are counted apart. */
+  /* Default email+password apps create only the core tables, accountAudit, and shared store_meta (no opt-in federation/SCIM tables). */
   const identity = catalog(db).filter((row) => /^(idpSession|scim)/.test((row as { tbl_name: string }).tbl_name));
-  assert.ok(identity.length > 0, 'bring-up stopped short of layout 3');
-  assert.equal(catalog(db).length - identity.length, earlier.length + names.length + 1);
+  assert.equal(identity.length, 0, 'default auth app should not create opt-in federation/SCIM tables');
+  const storeMetaObjects = catalog(db).filter((row) => (row as { tbl_name: string }).tbl_name === '__mistri_store_meta');
+  assert.equal(catalog(db).length, earlier.length + names.length + storeMetaObjects.length);
   assert.deepEqual(
     db
       .prepare('SELECT email FROM "user"')

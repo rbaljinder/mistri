@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { ASSISTANT_TABLES } from '../packages/mistri/src/adapters/assistant/assistantStore.js';
-import { TENANT_SWITCH_TABLES } from '../packages/mistri/src/adapters/switch/tenantSwitch.js';
+import { TENANT_SWITCH_NAMESPACE, TENANT_SWITCH_TABLES } from '../packages/mistri/src/adapters/switch/tenantSwitch.js';
 import { provisionPostgresAssistant } from '../packages/mistri/src/adapters/assistant/postgresAssistant.js';
 import { provisionSqliteAssistant } from '../packages/mistri/src/adapters/assistant/sqliteAssistant.js';
 import { setAssistantModel, type AssistantModel, type ModelRequest } from '../packages/mistri/src/server/assistant/assistantModel.js';
@@ -520,7 +520,7 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     for (const tenant of ['north', 'south'])
       assert.equal((await h.assistant(sam, await h.lease(sam, tenant), '/api/assistant/turn', { text: 'hello' })).status, 200);
     const { conversation, event, usage } = ASSISTANT_TABLES;
-    const switches = TENANT_SWITCH_TABLES.tenant;
+    const switches = TENANT_SWITCH_TABLES.setting;
 
     // Within the period nothing goes; past it, every untouched conversation does.
     const app = parseAppConfig({ ...supportManifest(f.path), assistant: {} }, 'retention');
@@ -538,7 +538,7 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       ).execute({ operation: 'setTenantStatus', tenantId: 'south', expectedTenantVersion: await h.version('south'), status: 'closed' }),
     );
     assert.equal(await count(f, conversation, 'tenant = ?', ['south']), 0);
-    assert.equal(await count(f, switches, 'tenant = ?', ['south']), 0);
+    assert.equal(await count(f, switches, 'namespace = ? AND tenant = ?', [TENANT_SWITCH_NAMESPACE, 'south']), 0);
     assert.equal(await count(f, event, `conversation NOT IN (SELECT id FROM "${conversation}")`), 0);
     assert.equal(await count(f, usage, 'tenant = ?', ['south']), 1);
     assert.equal(await count(f, conversation, 'tenant = ?', ['north']), 1);

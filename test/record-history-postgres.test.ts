@@ -44,8 +44,8 @@ test("PostgreSQL record history: provisioned once, appended in the write's trans
     await control.query(`CREATE TABLE public.rh_ticket (id integer PRIMARY KEY, status text, salary integer)`);
     await control.query(`INSERT INTO public.rh_ticket VALUES (1, 'open', 100)`);
     assert.equal(await appStoresOf(adapter).recordHistoryReady(), false);
-    assert.deepEqual(await provisionPostgresRecordHistory(url), { version: 2, provisioned: true });
-    assert.deepEqual(await provisionPostgresRecordHistory(url), { version: 2, provisioned: false });
+    assert.deepEqual(await provisionPostgresRecordHistory(url), { version: 1, provisioned: true });
+    assert.deepEqual(await provisionPostgresRecordHistory(url), { version: 1, provisioned: false });
     assert.equal(await appStoresOf(adapter).recordHistoryReady(), true);
 
     const schema = await adapter.introspect();

@@ -5,7 +5,8 @@
  * unrecognized spellings refuse here without rewriting their storage.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { SQLITE_API_TOKEN_CATALOG } from './sqliteApiTokenLayout.js';
+import { SQLITE_STORE_META_CATALOG_ENTRIES, sqliteStoreMetaReady } from '@mistriwork/engine/adapters/storeMeta.js';
+import { API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION, SQLITE_API_TOKEN_CATALOG } from './sqliteApiTokenLayout.js';
 
 /* The account-administration trail is append-only (server/auth/accountAudit.ts):
    SQLite has no privileges to revoke, so an update or a delete of a row is an error. */
@@ -15,15 +16,9 @@ export const SQLITE_ACCOUNT_AUDIT_TRIGGERS: readonly (readonly [string, string])
   ['accountAudit_no_update', `CREATE TRIGGER "accountAudit_no_update" BEFORE UPDATE ON "accountAudit" ${APPEND_ONLY}`],
 ] as const);
 
-/** The store's version row. */
-export const SQLITE_AUTH_META_TABLE = '__mistri_auth_meta';
+/** The store's metadata identity in `store_meta`. */
+export const SQLITE_AUTH_STORE_ID = 'auth';
 export const SQLITE_AUTH_STORE_VERSION = 1;
-/** The version row's table, which pins its version in a CHECK. */
-const sqliteAuthMetaDdl = (version: number): string => `CREATE TABLE "${SQLITE_AUTH_META_TABLE}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${version})
-)`;
-export const SQLITE_AUTH_META_DDL = sqliteAuthMetaDdl(SQLITE_AUTH_STORE_VERSION);
 
 const tables: Readonly<Record<string, string>> = Object.freeze({
   accountAudit:
@@ -50,10 +45,20 @@ const indexes = Object.freeze([
   ['sqlite_autoindex_verification_1', 'verification', null],
   ['verification_identifier_idx', 'verification', 'CREATE INDEX "verification_identifier_idx" on "verification" ("identifier")'],
 ] as const);
-/* Better Auth's own output for the identity plugin's schema, in the order it creates the tables. */
-const identityTables: Readonly<Record<string, string>> = Object.freeze({
+
+const idpTables: Readonly<Record<string, string>> = Object.freeze({
   idpSession:
     'CREATE TABLE "idpSession" ("id" text not null primary key, "sessionId" text not null references "session" ("id") on delete cascade, "provider" text not null, "issuer" text not null, "subject" text not null, "sid" text, "sessionIndex" text, "createdAt" date not null)',
+});
+const idpIndexes = Object.freeze([
+  ['idpSession_sessionId_idx', 'idpSession', 'CREATE INDEX "idpSession_sessionId_idx" on "idpSession" ("sessionId")'],
+  ['idpSession_sid_idx', 'idpSession', 'CREATE INDEX "idpSession_sid_idx" on "idpSession" ("sid")'],
+  ['idpSession_subject_idx', 'idpSession', 'CREATE INDEX "idpSession_subject_idx" on "idpSession" ("subject")'],
+  ['sqlite_autoindex_idpSession_1', 'idpSession', null],
+] as const);
+
+/* Better Auth's own output for the opt-in SCIM tables, in the order it creates them. */
+const scimTables: Readonly<Record<string, string>> = Object.freeze({
   scimConnectionBinding:
     'CREATE TABLE "scimConnectionBinding" ("id" text not null primary key, "connectionId" text not null, "connectionKey" text not null unique, "provisioningDomainId" text not null, "createdAt" date not null, "decommissionedAt" date, "decommissionStatus" text not null, "decommissionCursorUserId" text, "decommissionReconciledUserCount" integer not null, "decommissionBatchCount" integer not null, "decommissionRevision" integer not null, "decommissionCompletedAt" date, "decommissionLeaseId" text, "decommissionLeaseExpiresAt" date)',
   scimIdentityTombstone:
@@ -69,10 +74,7 @@ const identityTables: Readonly<Record<string, string>> = Object.freeze({
   scimGroupMember:
     'CREATE TABLE "scimGroupMember" ("id" text not null primary key, "connectionId" text not null, "groupId" text not null references "scimGroup" ("id") on delete cascade, "scimUserId" text not null references "scimUser" ("id") on delete cascade, "membershipKey" text not null unique, "createdAt" date not null)',
 });
-const identityIndexes = Object.freeze([
-  ['idpSession_sessionId_idx', 'idpSession', 'CREATE INDEX "idpSession_sessionId_idx" on "idpSession" ("sessionId")'],
-  ['idpSession_sid_idx', 'idpSession', 'CREATE INDEX "idpSession_sid_idx" on "idpSession" ("sid")'],
-  ['idpSession_subject_idx', 'idpSession', 'CREATE INDEX "idpSession_subject_idx" on "idpSession" ("subject")'],
+const scimIndexes = Object.freeze([
   [
     'scimConnectionBinding_connectionId_idx',
     'scimConnectionBinding',
@@ -138,7 +140,6 @@ const identityIndexes = Object.freeze([
     'CREATE INDEX "scimUser_provisioningDomainId_idx" on "scimUser" ("provisioningDomainId")',
   ],
   ['scimUser_userId_idx', 'scimUser', 'CREATE INDEX "scimUser_userId_idx" on "scimUser" ("userId")'],
-  ['sqlite_autoindex_idpSession_1', 'idpSession', null],
   ['sqlite_autoindex_scimConnectionBinding_1', 'scimConnectionBinding', null],
   ['sqlite_autoindex_scimConnectionBinding_2', 'scimConnectionBinding', null],
   ['sqlite_autoindex_scimGroupMember_1', 'scimGroupMember', null],
@@ -159,59 +160,47 @@ const identityIndexes = Object.freeze([
   ['sqlite_autoindex_scimUser_4', 'scimUser', null],
   ['sqlite_autoindex_scimUser_5', 'scimUser', null],
 ] as const);
+
 type Entry = { type: string; name: string; tbl_name: string; sql: string | null };
 // The catalog's own order: type, then name, each by code unit (COLLATE BINARY).
 const byCatalog = (a: Entry, b: Entry) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-/** The core tables, their indexes and the trail's triggers. */
-const coreEntries = (): Entry[] =>
-  [
-    ...indexes.map(([name, table, sql]) => ({
-      type: 'index',
-      name,
-      tbl_name: table,
-      sql,
-    })),
-    ...Object.entries(tables).map(([name, sql]) => ({
-      type: 'table',
-      name,
-      tbl_name: name,
-      sql,
-    })),
-    ...SQLITE_ACCOUNT_AUDIT_TRIGGERS.map(([name, sql]) => ({
-      type: 'trigger',
-      name,
-      tbl_name: 'accountAudit',
-      sql,
-    })),
-  ].sort(byCatalog);
-const metaEntry = (version: number): Entry => ({
-  type: 'table',
-  name: SQLITE_AUTH_META_TABLE,
-  tbl_name: SQLITE_AUTH_META_TABLE,
-  sql: sqliteAuthMetaDdl(version),
-});
-const identityEntries: Entry[] = [
-  ...identityIndexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
-  ...Object.entries(identityTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
+/** The core tables, their indexes, the audit trail's triggers, and `store_meta`. */
+const coreEntries: readonly Entry[] = [
+  ...indexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
+  ...Object.entries(tables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
+  ...SQLITE_ACCOUNT_AUDIT_TRIGGERS.map(([name, sql]) => ({ type: 'trigger', name, tbl_name: 'accountAudit', sql })),
+  ...SQLITE_STORE_META_CATALOG_ENTRIES,
 ];
-const expected = [...coreEntries(), ...identityEntries, metaEntry(SQLITE_AUTH_STORE_VERSION)].sort(byCatalog);
-const withTokens = [...expected, ...SQLITE_API_TOKEN_CATALOG].sort(byCatalog);
+const idpEntries: readonly Entry[] = [
+  ...idpIndexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
+  ...Object.entries(idpTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
+];
+const scimEntries: readonly Entry[] = [
+  ...scimIndexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
+  ...Object.entries(scimTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
+];
+
+const CORE_VARIANTS: readonly (readonly Entry[])[] = [
+  [...coreEntries].sort(byCatalog),
+  [...coreEntries, ...idpEntries].sort(byCatalog),
+  [...coreEntries, ...scimEntries].sort(byCatalog),
+  [...coreEntries, ...idpEntries, ...scimEntries].sort(byCatalog),
+];
+const TOKEN_VARIANTS: readonly (readonly Entry[])[] = CORE_VARIANTS.map((variant) =>
+  [...variant, ...SQLITE_API_TOKEN_CATALOG].sort(byCatalog),
+);
+
 const refuse = (): never => {
   throw new Error('SQLite authentication layout is unavailable for token maintenance.');
 };
 
 /** Requires an owner-held native transaction; performs no schema/data writes.
- * This does not establish a write reservation: maintenance must BEGIN IMMEDIATE
- * itself and retain the same handle/transaction through its final check/commit.
- * This entry accepts only the exact core-only layout; the token variant has
- * its own fixed whole-layout check. No returned capability admits credentials.
- */
+ * Accepts any of the four closed modular core layouts (with or without opt-in federation/SCIM tables). */
 export function assertSqliteAuthCoreLayout(db: DatabaseSync): void {
   assertLayout(db, false);
 }
 
-/** Fixed second layout only. Extension row/binding and credential authorization
- * remain separate owner checks; no arbitrary extra-object allowance exists. */
+/** Fixed token layout only (any of the four modular core combinations + the 4 API/OAuth tables). */
 export function assertSqliteAuthTokenLayout(db: DatabaseSync): void {
   assertLayout(db, true);
 }
@@ -235,16 +224,22 @@ function assertLayout(db: DatabaseSync, tokens: boolean): void {
     const actual = db
       .prepare('SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type COLLATE BINARY, name COLLATE BINARY')
       .all();
-    const layout = tokens ? withTokens : expected;
-    if (
-      actual.length !== layout.length ||
-      actual.some((row, index) => {
-        const want = layout[index];
-        return row.type !== want.type || row.name !== want.name || row.tbl_name !== want.tbl_name || row.sql !== want.sql;
-      }) ||
-      !db.isTransaction
-    )
-      return refuse();
+    const variants = tokens ? TOKEN_VARIANTS : CORE_VARIANTS;
+    const matches = variants.some(
+      (layout) =>
+        actual.length === layout.length &&
+        actual.every((row, index) => {
+          const want = layout[index];
+          return row.type === want.type && row.name === want.name && row.tbl_name === want.tbl_name && row.sql === want.sql;
+        }),
+    );
+    if (!matches || !db.isTransaction) return refuse();
+    const authMeta = sqliteStoreMetaReady(db, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION);
+    if (!authMeta || authMeta.bindingJson !== null || authMeta.immutable) return refuse();
+    if (tokens) {
+      const tokenMeta = sqliteStoreMetaReady(db, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
+      if (!tokenMeta || tokenMeta.immutable) return refuse();
+    }
   } catch {
     return refuse();
   }

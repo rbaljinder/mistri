@@ -552,7 +552,7 @@ for (const { dialect, skip } of ENGINES)
       assert.equal(await desk.post(delivery({ from: 'desk@tw.example' })), 202);
       const after = await lab.rows('SELECT count(*) AS n FROM message');
       assert.equal(Number(after[0].n), Number(before[0].n) + 1, 'only the one real message reached the App');
-      const log = await lab.rows(`SELECT tenant_id, recipient, outcome, reason FROM "__mistri_mail_log" ORDER BY id`);
+      const log = await lab.rows(`SELECT tenant_id, recipient, outcome, reason FROM "__mistri_mail_entry" WHERE kind = 'log' ORDER BY id`);
       assert.deepEqual(
         log.map((row) => [row.tenant_id ?? null, row.outcome]),
         [

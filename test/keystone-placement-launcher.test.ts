@@ -13,7 +13,8 @@ import {
   placementSecretEnv,
 } from '../test/fixtures/apps/keystone/placement-launcher.mjs';
 import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
-import { PUBLIC_PLACEMENT_TABLES } from '../packages/mistri/src/adapters/commands/publicPlacementSchema.js';
+import { POSTGRES_STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
+import { PUBLIC_PLACEMENT_STORE_ID, PUBLIC_PLACEMENT_TABLES } from '../packages/mistri/src/adapters/commands/publicPlacementSchema.js';
 import { readSuiteConfiguration } from '../packages/mistri/src/server/cli/suiteConfig.js';
 import { createSuitePublicPlacement } from '../packages/mistri/src/server/cli/suitePublicPlacement.js';
 import { captureHttpPublicPlacement } from '../packages/mistri/src/server/http/publicPlacement.js';
@@ -151,7 +152,7 @@ test(
       promisify(execFile)(process.execPath, ['--import', 'tsx', launcher, '--runtime', directory, ...args], { timeout: 20_000 });
     await assert.rejects(run(), /upgrade-placement/);
     assert.equal(
-      (await db.query('SELECT to_regclass($1) AS table', [runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.meta)])).rows[0].table,
+      (await db.query('SELECT to_regclass($1) AS table', [runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.receipt)])).rows[0].table,
       null,
     );
     const args = ['--upgrade-placement', '--public-origin', enrollment.publicOrigin, '--site-host', enrollment.siteHost];
@@ -186,12 +187,11 @@ test(
     for (const [index, name] of retained.entries()) assert.deepEqual(readFileSync(join(directory, name)), bytes[index]);
     for (const name of ['runtime.json', 'suite.json', ...retained]) assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600);
     assert.deepEqual((await db.query('SELECT * FROM retained_business')).rows, [{ value: 'preserved' }]);
-    await db.query(
-      `DROP TABLE ${runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.receipt)}, ${runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.meta)}`,
-    );
+    await db.query(`DROP TABLE ${runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.receipt)}`);
+    await db.query(`DELETE FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [PUBLIC_PLACEMENT_STORE_ID]);
     await assert.rejects(run());
     assert.equal(
-      (await db.query('SELECT to_regclass($1) AS table', [runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.meta)])).rows[0].table,
+      (await db.query('SELECT to_regclass($1) AS table', [runtimeTable('postgres', PUBLIC_PLACEMENT_TABLES.receipt)])).rows[0].table,
       null,
     );
     assert.deepEqual(JSON.parse(readFileSync(join(directory, 'runtime.json'), 'utf8')), enrolled);

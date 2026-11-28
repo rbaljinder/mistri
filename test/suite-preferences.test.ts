@@ -56,11 +56,11 @@ test('recognition refuses foreign schemas, bindings, attached databases and temp
   for (const sql of [
     'CREATE TABLE unexpected(id TEXT)',
     "ATTACH DATABASE ':memory:' AS other",
-    'CREATE TEMP TABLE suite_preference(subject_id TEXT)',
-    'DELETE FROM suite_preferences_binding',
-    "INSERT INTO suite_preferences_binding VALUES ('foreign', 1)",
-    "UPDATE suite_preferences_binding SET suite_id = 'foreign'",
-    'CREATE INDEX extra ON suite_preference(default_app)',
+    'CREATE TEMP TABLE __mistri_app_setting(key TEXT)',
+    'DELETE FROM "__mistri_store_meta"',
+    `INSERT INTO "__mistri_store_meta" VALUES ('foreign', 1, '{"suiteId":"foreign"}', 0)`,
+    `UPDATE "__mistri_store_meta" SET binding_json = '{"suiteId":"foreign"}' WHERE store_id = 'suite-preferences'`,
+    'CREATE INDEX extra ON "__mistri_app_setting"(updated_at)',
   ]) {
     const db = new DatabaseSync(':memory:');
     try {
@@ -70,7 +70,7 @@ test('recognition refuses foreign schemas, bindings, attached databases and temp
       assert.throws(() => openSuitePreferencesStore(db, 'shared'), /unavailable/, sql);
       assert.throws(() => store.read('opaque'), /unavailable/, sql);
       assert.throws(() => store.change({ subjectId: 'opaque', defaultApp: 'alpha', expectedRevision: 0 }), /unavailable/, sql);
-      assert.equal(db.prepare('SELECT count(*) AS n FROM main.suite_preference').get()!.n, 0);
+      assert.equal(db.prepare('SELECT count(*) AS n FROM main."__mistri_app_setting"').get()!.n, 0);
     } finally {
       db.close();
     }
@@ -80,7 +80,7 @@ test('recognition refuses foreign schemas, bindings, attached databases and temp
     try {
       db.exec(sql);
       assert.throws(() => provisionSuitePreferencesStore(db, 'shared'), /unavailable/);
-      assert.equal(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'suite_preference'").get(), undefined);
+      assert.equal(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = '__mistri_app_setting'").get(), undefined);
     } finally {
       db.close();
     }
@@ -106,7 +106,10 @@ test('caller transactions remain owned by the caller on provision and CAS refusa
     provisionSuitePreferencesStore(db, 'shared');
     const store = openSuitePreferencesStore(db, 'shared');
     db.exec('BEGIN');
-    db.prepare('INSERT INTO suite_preference VALUES (?, ?, ?)').run('caller', 'alpha', 1);
+    db.prepare(
+      `INSERT INTO "__mistri_app_setting" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+       VALUES ('suite_preference', '', '', '', ?, ?, ?, '0')`,
+    ).run('caller', JSON.stringify({ defaultApp: 'alpha' }), 1);
     assert.throws(() => store.change({ subjectId: 'other', defaultApp: null, expectedRevision: 0 }), /unavailable/);
     assert.equal(db.isTransaction, true);
     assert.deepEqual(store.read('caller'), { defaultApp: 'alpha', revision: 1 });
@@ -145,12 +148,16 @@ test('invalid inputs, getters and corrupt stored values fail closed', () => {
     assert.equal(invoked, false);
     assert.throws(() => store.change({ ...input, email: 'user@example.test' } as typeof input));
     assert.deepEqual(store.read('opaque'), { defaultApp: null, revision: 0 });
+    db.exec('PRAGMA ignore_check_constraints = ON');
     for (const [app, revision] of [
       ['../foreign', 1],
       ['alpha', 1.5],
       ['alpha', Number.MAX_SAFE_INTEGER + 1],
     ] as const) {
-      db.prepare('INSERT OR REPLACE INTO suite_preference VALUES (?, ?, ?)').run('opaque', app, revision);
+      db.prepare(
+        `INSERT OR REPLACE INTO "__mistri_app_setting" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+         VALUES ('suite_preference', '', '', '', ?, ?, ?, '0')`,
+      ).run('opaque', JSON.stringify({ defaultApp: app }), revision);
       assert.throws(() => store.read('opaque'), /unavailable/);
     }
   } finally {

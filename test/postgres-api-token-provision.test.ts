@@ -15,7 +15,6 @@ import { postgresApiTokenDdl } from '../packages/mistri/src/adapters/auth/postgr
 import type { PgQuery } from '../packages/engine/src/adapters/postgresPool.js';
 import { provisionPostgresApiTokenStore } from '../packages/mistri/src/server/auth/provisionPostgresApiTokenStore.js';
 import { accountAuditPlugin } from '../packages/mistri/src/server/auth/accountAudit.js';
-import { identityStorePlugin } from '../packages/mistri/src/server/auth/identityStore.js';
 import { liveSkip } from './live.js';
 
 const live = process.env.TABLEWALK_TEST_PG;
@@ -53,11 +52,9 @@ test(
       assert.deepEqual(await catalog(), []);
       assert.equal((await migratePostgresAuthStore(connection)).migrated, true);
       const core = await catalog();
-      /* The v3 layout: Better Auth's own tables, the store's meta and the deployment tables; the identity
-         tables (the IdP session index, the SCIM directory) come with the same bring-up and are counted apart,
-         as the SQLite twin counts them (sqlite-auth-store-layout.test.ts). */
+      /* Default core auth layout: the 5 core Better Auth + account audit tables (no opt-in federation/SCIM tables). */
       const identity = core.filter((table) => /^auth_(idp_session|scim_)/.test(table.name));
-      assert.deepEqual([core.length - identity.length, identity.length], [6, 8]);
+      assert.deepEqual([core.length - identity.length, identity.length], [5, 0]);
 
       await t.test('required captured exclusions and actual server separation precede token DDL', async () => {
         await assert.rejects(
@@ -93,8 +90,8 @@ test(
           provisionPostgresApiTokenStore(connection, binding),
         ]);
         assert.deepEqual(results.map((result) => result.migrated).sort(), [false, true]);
-        assert.ok(results.every((result) => result.version === 3 && result.storeId === binding.storeId));
-        assert.equal((await catalog()).length, core.length + 7);
+        assert.ok(results.every((result) => result.version === 1 && result.storeId === binding.storeId));
+        assert.equal((await catalog()).length, core.length + 4);
         assert.deepEqual(
           (await catalog()).filter((table) => !table.name.startsWith('auth_api_token') && !table.name.startsWith('auth_oauth_')),
           core,
@@ -109,13 +106,13 @@ test(
       });
 
       await t.test('wrong App/store binding does not repair existing metadata', async () => {
-        const before = (await db!.query('SELECT * FROM mistri.auth_api_token_meta')).rows;
+        const before = (await db!.query(`SELECT * FROM mistri.store_meta WHERE store_id = 'api-tokens'`)).rows;
         for (const wrong of [
           { ...binding, appId: 'other' },
           { ...binding, storeId: randomUUID() },
         ])
           await assert.rejects(provisionPostgresApiTokenStore(connection, wrong), unavailable);
-        assert.deepEqual((await db!.query('SELECT * FROM mistri.auth_api_token_meta')).rows, before);
+        assert.deepEqual((await db!.query(`SELECT * FROM mistri.store_meta WHERE store_id = 'api-tokens'`)).rows, before);
         assert.equal((await provisionPostgresApiTokenStore(connection, binding)).migrated, false);
       });
 
@@ -150,7 +147,7 @@ test(
             withPostgresAuthModels({
               database: pool,
               emailAndPassword: { enabled: true },
-              plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin(), identityStorePlugin()],
+              plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin()],
               secret: process.env.BETTER_AUTH_SECRET,
               baseURL: origin,
               telemetry: { enabled: false },
@@ -212,7 +209,9 @@ test(
           });
           assert.ok(signin.cookie);
           assert.equal((await runtime.session(request(signin.cookie)))?.id, identity?.id);
-          assert.deepEqual((await db!.query('SELECT singleton,version FROM mistri.auth_meta')).rows, [{ singleton: 1, version: 1 }]);
+          assert.deepEqual((await db!.query(`SELECT store_id, version FROM mistri.store_meta WHERE store_id = 'auth'`)).rows, [
+            { store_id: 'auth', version: 1 },
+          ]);
           assert.equal((await db!.query('SELECT count(*)::int AS n FROM mistri.auth_api_token')).rows[0].n, 0);
           assert.equal((await provisionPostgresApiTokenStore(connection, binding)).migrated, false);
         } finally {
@@ -247,16 +246,15 @@ test(
 
       // Only the UUID-owned disposable fixture's extension is removed here;
       // the native core remains intact for rollback and interrupted-reply tests.
-      await db.query(
-        'DROP TABLE mistri.auth_oauth_access, mistri.auth_oauth_refresh, mistri.auth_oauth_code, mistri.auth_oauth_grant, mistri.auth_oauth_client, mistri.auth_api_token, mistri.auth_api_token_meta',
-      );
+      await db.query('DROP TABLE mistri.auth_oauth_credential, mistri.auth_api_token, mistri.auth_oauth_grant, mistri.auth_oauth_client');
+      await db.query(`DELETE FROM mistri.store_meta WHERE store_id = 'api-tokens'`);
       await t.test('partial extension is refused, not completed', async () => {
         await db!.query(postgresApiTokenDdl()[0]);
         try {
           await assert.rejects(provisionPostgresApiTokenStore(connection, binding), unavailable);
           assert.equal((await catalog()).length, core.length + 1);
         } finally {
-          await db!.query('DROP TABLE mistri.auth_api_token_meta');
+          await db!.query('DROP TABLE mistri.auth_oauth_client');
         }
       });
 

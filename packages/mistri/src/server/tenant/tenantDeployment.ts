@@ -87,14 +87,21 @@ export interface TenantDeploymentOptions<Request> extends Omit<TenantCommandOpti
     readonly address: string;
     readonly resolvePublicRows: PublicReadRuntimeOptions['resolvePublicRows'];
   };
+  /** Optional explicit shared L2 + Pub/Sub handle (defaults to the process-wide configured shared cache). */
+  readonly sharedCache?: import('../cache/sharedCache.js').SharedCacheHandle;
 }
 const deployments = new WeakSet<object>();
+const deploymentScopes = new WeakMap<object, string>();
 type PlatformWrites<Request> = ReturnType<typeof bindPlatformWriteRuntime<Request>>;
 const refusedPlatformWrite = (): Promise<never> => Promise.reject(new TenantContextError());
 export type TenantDeployment<Request> = ReturnType<typeof createTenantDeployment<Request>>;
 export function captureTenantDeployment<Request>(deployment: TenantDeployment<Request>): TenantDeployment<Request> {
   if (!deployments.has(deployment)) return denyTenant();
   return deployment;
+}
+/** Canonical deployment identity scope for cross-instance L2 cache keys. */
+export function tenantDeploymentScopeOf(deployment: object): string | undefined {
+  return deploymentScopes.get(deployment);
 }
 
 /** Internal fixed narrowing lease. Extra caller arguments cannot replace the
@@ -192,6 +199,7 @@ export function createTenantDeployment<Request>(options: TenantDeploymentOptions
       'platformSources',
       'intake',
       'publicReads',
+      'sharedCache',
     ]);
     if (raw.now !== undefined && typeof raw.now !== 'function') throw new Error();
     if ((raw.resolvePlatformRows === undefined) !== (raw.platformRoles === undefined)) throw new Error();
@@ -206,7 +214,20 @@ export function createTenantDeployment<Request>(options: TenantDeploymentOptions
     /* One login's admission evidence, kept between its requests and shared by
        this deployment's four owners (tenantAdmissionCache.ts). This
        deployment's alone: a restart onto another database starts empty. */
-    const admissions = createAdmissionCache(assertTenantSourcePair(reader, writer), raw.deployment as string);
+    const sourcePair = assertTenantSourcePair(reader, writer);
+    const deploymentName = raw.deployment as string;
+    const explicitSharedCache = raw.sharedCache as import('../cache/sharedCache.js').SharedCacheHandle | undefined;
+    const admissions = createAdmissionCache(sourcePair, deploymentName, explicitSharedCache);
+    const deploymentScope = [
+      sourcePair.appId,
+      deploymentName,
+      sourcePair.storeId,
+      sourcePair.canonicalPath,
+      sourcePair.source.id,
+      sourcePair.source.connection,
+    ]
+      .map((part) => `${part.length}:${part}`)
+      .join('|');
     const shared: Record<string, unknown> = {
       ...raw,
       app: tenantBusinessApp(app),
@@ -221,6 +242,7 @@ export function createTenantDeployment<Request>(options: TenantDeploymentOptions
     delete shared.platformSources;
     delete shared.intake;
     delete shared.publicReads;
+    delete shared.sharedCache;
     const requests = bindTenantRequestRuntime(shared as unknown as TenantWriteRuntimeOptions<Request>);
     const readOptions: Record<string, unknown> = { ...shared, source: reader };
     delete readOptions.reader;
@@ -658,6 +680,7 @@ export function createTenantDeployment<Request>(options: TenantDeploymentOptions
       publicReads: publicReads !== undefined,
     });
     deployments.add(deployment);
+    deploymentScopes.set(deployment, deploymentScope);
     forwardDiscoveryAdmitter(reads, deployment);
     return deployment;
   } catch (error) {

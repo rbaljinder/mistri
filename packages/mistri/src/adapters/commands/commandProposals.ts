@@ -21,7 +21,7 @@ const EVIDENCE_KINDS = new Set(['record', 'text', 'file', 'url']);
 const PROPOSAL_COLUMNS =
   'id, app_id, tenant_id, command, target, input, actor_kind, actor, model, model_version, cost_micros, evidence, reason, state, decided_by, decided_at, receipt_id, created_at, expires_at';
 const PROVENANCE_COLUMNS =
-  'id, app_id, tenant_id, resource, row_key, field, actor_kind, actor, evidence, created_at, confirmed_by, confirmed_at';
+  'id, app_id, tenant_id, resource, row_key, field, actor_kind, actor, evidence, created_at, decided_by, decided_at';
 
 const refuse = (): never => {
   throw new Refusal('Invalid proposal.');
@@ -177,21 +177,19 @@ function provenanceOf(raw: Record<string, unknown>): ProvenanceRow {
     actor: String(raw.actor),
     evidence: JSON.parse(String(raw.evidence)) as ProposalEvidence[],
     createdAt: Number(raw.created_at),
-    confirmedBy: text(raw.confirmed_by),
-    confirmedAt: nullable(raw.confirmed_at),
+    confirmedBy: text(raw.decided_by),
+    confirmedAt: nullable(raw.decided_at),
   };
 }
 
 /** The two statements every member needs, over either engine, with `?` placeholders. */
 interface Statements {
   readonly proposal: string;
-  readonly provenance: string;
   all(sql: string, params: unknown[]): Promise<Record<string, unknown>[]>;
   run(sql: string, params: unknown[]): Promise<number>;
 }
 const sqlite = (db: DatabaseSync): Statements => ({
   proposal: `main."${COMMAND_JOURNAL_TABLES.proposal}"`,
-  provenance: `main."${COMMAND_JOURNAL_TABLES.provenance}"`,
   all: async (sql, params) => db.prepare(sql).all(...(params as SQLInputValue[])) as Record<string, unknown>[],
   run: async (sql, params) => Number(db.prepare(sql).run(...(params as SQLInputValue[])).changes),
 });
@@ -202,7 +200,6 @@ const numbered = (sql: string) => {
 };
 const postgres = (client: PgQuery): Statements => ({
   proposal: q(tables.proposal),
-  provenance: q(tables.provenance),
   all: async (sql, params) => (await client.query(numbered(sql), params)).rows as Record<string, unknown>[],
   run: async (sql, params) => Number((await client.query(numbered(sql), params)).rowCount ?? 0),
 });
@@ -248,12 +245,17 @@ const UNCONFIRMED_LIMIT = 200;
 
 function statements(db: Statements, tenant: string): ProposalStatements {
   const P = db.proposal;
-  const V = db.provenance;
   const read = async (appId: string, proposal: string) => {
     checkApp(appId);
     if (!id(proposal)) return undefined;
     return proposalOf(
-      (await db.all(`SELECT ${PROPOSAL_COLUMNS} FROM ${P} WHERE id = ? AND app_id = ? AND tenant_id = ?`, [proposal, appId, tenant]))[0],
+      (
+        await db.all(`SELECT ${PROPOSAL_COLUMNS} FROM ${P} WHERE id = ? AND kind = 'proposal' AND app_id = ? AND tenant_id = ?`, [
+          proposal,
+          appId,
+          tenant,
+        ])
+      )[0],
     );
   };
   const checkRow = (appId: unknown, resource: unknown, rowKey: unknown) => {
@@ -263,7 +265,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
     async create(row) {
       if (row?.tenant !== tenant) refuse();
       const values = checkProposalRow(row);
-      await db.run(`INSERT INTO ${P} (${PROPOSAL_COLUMNS}) VALUES (${placeholders(values)})`, values);
+      await db.run(`INSERT INTO ${P} (kind, ${PROPOSAL_COLUMNS}) VALUES ('proposal', ${placeholders(values)})`, values);
     },
     read,
     async list(appId, query) {
@@ -279,7 +281,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
         refuse();
       if (!commands.length || states?.length === 0) return [];
       const rows = await db.all(
-        `SELECT ${PROPOSAL_COLUMNS} FROM ${P} WHERE app_id = ? AND tenant_id = ? AND command IN (${placeholders(commands)})${
+        `SELECT ${PROPOSAL_COLUMNS} FROM ${P} WHERE kind = 'proposal' AND app_id = ? AND tenant_id = ? AND command IN (${placeholders(commands)})${
           states ? ` AND state IN (${placeholders(states)})` : ''
         } ORDER BY created_at DESC, id LIMIT ?`,
         [appId, tenant, ...commands, ...(states ?? []), limit],
@@ -294,7 +296,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
          run just refused, which may have outlived the window while it ran, so it takes the row in either case. */
       const live = state === 'failed' ? '' : ' AND expires_at > ?';
       const changed = await db.run(
-        `UPDATE ${P} SET state = ?, decided_by = ?, decided_at = ? WHERE id = ? AND app_id = ? AND tenant_id = ? AND command = ? AND state = 'proposed'${live}`,
+        `UPDATE ${P} SET state = ?, decided_by = ?, decided_at = ? WHERE id = ? AND kind = 'proposal' AND app_id = ? AND tenant_id = ? AND command = ? AND state = 'proposed'${live}`,
         [state, by, now, proposal, appId, tenant, command, ...(live ? [now] : [])],
       );
       if (changed === 1) return 'decided';
@@ -302,7 +304,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
       if (!found || found.command !== command) return 'missing';
       if (found.state === 'proposed') {
         await db.run(
-          `UPDATE ${P} SET state = 'expired', decided_at = ? WHERE id = ? AND app_id = ? AND tenant_id = ? AND state = 'proposed'`,
+          `UPDATE ${P} SET state = 'expired', decided_at = ? WHERE id = ? AND kind = 'proposal' AND app_id = ? AND tenant_id = ? AND state = 'proposed'`,
           [now, proposal, appId, tenant],
         );
         return 'expired';
@@ -314,7 +316,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
       if (!id(proposal) || !bounded(receiptId, 128)) refuse();
       return (
         (await db.run(
-          `UPDATE ${P} SET receipt_id = ? WHERE id = ? AND app_id = ? AND tenant_id = ? AND state = 'approved' AND receipt_id IS NULL`,
+          `UPDATE ${P} SET receipt_id = ? WHERE id = ? AND kind = 'proposal' AND app_id = ? AND tenant_id = ? AND state = 'approved' AND receipt_id IS NULL`,
           [receiptId, proposal, appId, tenant],
         )) === 1
       );
@@ -323,14 +325,14 @@ function statements(db: Statements, tenant: string): ProposalStatements {
       checkApp(appId);
       if (!time(now)) refuse();
       return db.run(
-        `UPDATE ${P} SET state = 'expired', decided_at = ? WHERE app_id = ? AND tenant_id = ? AND state = 'proposed' AND expires_at <= ?`,
+        `UPDATE ${P} SET state = 'expired', decided_at = ? WHERE kind = 'proposal' AND app_id = ? AND tenant_id = ? AND state = 'proposed' AND expires_at <= ?`,
         [now, appId, tenant, now],
       );
     },
     async mark(row) {
       if (row?.tenant !== tenant) refuse();
       const values = checkProvenanceRow(row);
-      await db.run(`INSERT INTO ${V} (${PROVENANCE_COLUMNS}) VALUES (${placeholders(values)})`, values);
+      await db.run(`INSERT INTO ${P} (kind, ${PROVENANCE_COLUMNS}) VALUES ('provenance', ${placeholders(values)})`, values);
     },
     async confirm(appId, resource, rowKey, field, by, now) {
       checkRow(appId, resource, rowKey);
@@ -344,7 +346,7 @@ function statements(db: Statements, tenant: string): ProposalStatements {
         refuse();
       /* A field's confirmation confirms the row's own mark with it: what the row mark said of it is now a person's word. */
       return db.run(
-        `UPDATE ${V} SET confirmed_by = ?, confirmed_at = ? WHERE app_id = ? AND tenant_id = ? AND resource = ? AND row_key = ? AND confirmed_by IS NULL${
+        `UPDATE ${P} SET decided_by = ?, decided_at = ? WHERE kind = 'provenance' AND app_id = ? AND tenant_id = ? AND resource = ? AND row_key = ? AND decided_by IS NULL${
           fields === undefined ? '' : ` AND (field IN (${placeholders(fields)}) OR field IS NULL)`
         }`,
         [by, now, appId, tenant, resource, rowKey, ...(fields ?? [])],
@@ -354,14 +356,14 @@ function statements(db: Statements, tenant: string): ProposalStatements {
       if (rowKey === null) {
         checkRow(appId, resource, '-');
         const rows = await db.all(
-          `SELECT ${PROVENANCE_COLUMNS} FROM ${V} WHERE app_id = ? AND tenant_id = ? AND resource = ? AND confirmed_by IS NULL ORDER BY created_at DESC, id LIMIT ?`,
+          `SELECT ${PROVENANCE_COLUMNS} FROM ${P} WHERE kind = 'provenance' AND app_id = ? AND tenant_id = ? AND resource = ? AND decided_by IS NULL ORDER BY created_at DESC, id LIMIT ?`,
           [appId, tenant, resource, UNCONFIRMED_LIMIT],
         );
         return rows.map(provenanceOf);
       }
       checkRow(appId, resource, rowKey);
       const rows = await db.all(
-        `SELECT ${PROVENANCE_COLUMNS} FROM ${V} WHERE app_id = ? AND tenant_id = ? AND resource = ? AND row_key = ? AND confirmed_by IS NULL ORDER BY created_at, id`,
+        `SELECT ${PROVENANCE_COLUMNS} FROM ${P} WHERE kind = 'provenance' AND app_id = ? AND tenant_id = ? AND resource = ? AND row_key = ? AND decided_by IS NULL ORDER BY created_at, id`,
         [appId, tenant, resource, rowKey],
       );
       return rows.map(provenanceOf);

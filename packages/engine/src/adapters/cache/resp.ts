@@ -318,3 +318,282 @@ export class RespClient {
     }
   }
 }
+
+interface SubscriberEntry {
+  readonly listener: (message: string) => void;
+  readonly onReconnect?: () => void;
+}
+
+interface SubscriberConnection {
+  readonly socket: Socket;
+  chunks: Buffer[];
+  buffered: number;
+  readonly handshake: Waiting[];
+  ready: boolean;
+  dead: boolean;
+}
+
+/**
+ * A dedicated RESP2 Pub/Sub connection behind the same network policy as
+ * `RespClient`. Connects lazily on the first subscription, reconnects with
+ * backoff after a drop, re-subscribes active channels, and notifies
+ * `onReconnect` so L1 caches can flush entries that may have missed an
+ * invalidation while disconnected.
+ */
+export class RespSubscriber {
+  private readonly channels = new Map<string, Set<SubscriberEntry>>();
+  private connection?: SubscriberConnection;
+  private opening = false;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private needsFlushOnConnect = false;
+  private closed = false;
+
+  constructor(
+    private readonly options: RespOptions,
+    private readonly onUnavailable: (message: string) => void = () => {},
+  ) {}
+
+  private get where(): string {
+    return `${this.options.host}:${this.options.port}`;
+  }
+
+  subscribe(channel: string, listener: (message: string) => void, options?: { onReconnect?: () => void }): () => void {
+    if (this.closed) return () => {};
+    let entries = this.channels.get(channel);
+    const first = !entries;
+    if (!entries) this.channels.set(channel, (entries = new Set()));
+    const entry: SubscriberEntry = { listener, ...(options?.onReconnect ? { onReconnect: options.onReconnect } : {}) };
+    entries.add(entry);
+    if (first) {
+      if (this.connection && this.connection.ready && !this.connection.dead && this.connection.socket.writable) {
+        this.connection.socket.write(encodeCommand(['SUBSCRIBE', channel]));
+      } else {
+        this.ensureConnected();
+      }
+    }
+    return () => {
+      const set = this.channels.get(channel);
+      if (!set || !set.delete(entry)) return;
+      if (set.size > 0) return;
+      this.channels.delete(channel);
+      if (this.connection && this.connection.ready && !this.connection.dead && this.connection.socket.writable) {
+        this.connection.socket.write(encodeCommand(['UNSUBSCRIBE', channel]));
+      }
+    };
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
+    this.channels.clear();
+    const conn = this.connection;
+    this.connection = undefined;
+    if (conn) this.drop(conn, 'the cache subscriber connection is closed.', false);
+  }
+
+  private ensureConnected(): void {
+    if (this.closed || this.opening || (this.connection && !this.connection.dead) || this.reconnectTimer || this.channels.size === 0)
+      return;
+    this.opening = true;
+    void this.open().finally(() => {
+      this.opening = false;
+    });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closed || this.reconnectTimer || this.channels.size === 0) return;
+    const delayMs = this.options.retryAfterMs ?? 2_000;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      this.ensureConnected();
+    }, delayMs);
+    this.reconnectTimer.unref?.();
+  }
+
+  private handshakeCommand(conn: SubscriberConnection, args: Array<string | number>): Promise<RespValue> {
+    if (conn.dead || conn.socket.destroyed || !conn.socket.writable) {
+      return Promise.reject(new CacheUnavailable(`${this.where} closed the connection.`));
+    }
+    return new Promise<RespValue>((resolve, reject) => {
+      const timer = setTimeout(
+        () => this.drop(conn, `${this.where} did not answer within ${(this.options.commandTimeoutMs ?? 1_000) / 1000} s.`),
+        this.options.commandTimeoutMs ?? 1_000,
+      );
+      conn.handshake.push({
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      conn.socket.write(encodeCommand(args));
+    });
+  }
+
+  private drop(conn: SubscriberConnection, message: string, report = true): void {
+    if (conn.dead) return;
+    conn.dead = true;
+    if (this.connection === conn) this.connection = undefined;
+    conn.chunks = [];
+    conn.buffered = 0;
+    conn.socket.destroy();
+    for (const waiting of conn.handshake.splice(0)) waiting.reject(new CacheUnavailable(message));
+    if (!this.closed) {
+      this.needsFlushOnConnect = true;
+      if (report) this.onUnavailable(message);
+      this.scheduleReconnect();
+    }
+  }
+
+  private async open(): Promise<void> {
+    const { host, port, tls, policy } = this.options;
+    const literal = refusedLiteral(host, policy);
+    if (literal) {
+      this.needsFlushOnConnect = true;
+      this.onUnavailable(`${this.where}: the address ${literal} is one this connection may not reach.`);
+      this.scheduleReconnect();
+      return;
+    }
+    const lookup = checkedLookup(
+      policy,
+      (name, addresses) =>
+        new CacheUnavailable(`${name} resolves only to addresses this connection may not reach (${addresses.join(', ')}).`),
+    ) as never;
+    let socket: Socket;
+    try {
+      socket = await new Promise<Socket>((resolve, reject) => {
+        const timeoutMs = this.options.connectTimeoutMs ?? 2_000;
+        const opened = tls ? tlsConnect({ host, port, servername: host, lookup }) : netConnect({ host, port, lookup });
+        const timer = setTimeout(() => {
+          opened.destroy();
+          reject(new CacheUnavailable(`${this.where} did not accept a connection within ${timeoutMs / 1000} s.`));
+        }, timeoutMs);
+        opened.once(tls ? 'secureConnect' : 'connect', () => {
+          clearTimeout(timer);
+          resolve(opened);
+        });
+        opened.once('error', (error: NodeJS.ErrnoException) => {
+          clearTimeout(timer);
+          reject(
+            error instanceof CacheUnavailable ? error : new CacheUnavailable(`${this.where}: ${error.code ?? 'the connection failed'}.`),
+          );
+        });
+      });
+    } catch (error) {
+      this.needsFlushOnConnect = true;
+      if (!this.closed) {
+        this.onUnavailable(error instanceof Error ? error.message : 'the cache subscriber failed to connect.');
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    if (this.closed || this.channels.size === 0) {
+      socket.destroy();
+      return;
+    }
+    socket.setNoDelay(true);
+    socket.unref();
+    const conn: SubscriberConnection = { socket, chunks: [], buffered: 0, handshake: [], ready: false, dead: false };
+    this.connection = conn;
+    socket.on('data', (chunk: Buffer) => this.read(conn, chunk));
+    socket.on('error', (error: NodeJS.ErrnoException) => this.drop(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`));
+    socket.on('close', () => this.drop(conn, `${this.where} closed the connection.`));
+    try {
+      if (this.options.password !== undefined) {
+        await this.handshakeCommand(
+          conn,
+          this.options.username ? ['AUTH', this.options.username, this.options.password] : ['AUTH', this.options.password],
+        );
+      }
+      if (this.options.db) await this.handshakeCommand(conn, ['SELECT', this.options.db]);
+    } catch (error) {
+      const message =
+        error instanceof RespReplyError ? `${this.where} refused the connection's credential or database.` : (error as Error).message;
+      this.drop(conn, message);
+      return;
+    }
+    if (this.closed || conn.dead) {
+      this.drop(conn, 'the cache subscriber connection is closed.', false);
+      return;
+    }
+    conn.ready = true;
+    const activeChannels = [...this.channels.keys()];
+    if (activeChannels.length > 0 && socket.writable) {
+      socket.write(encodeCommand(['SUBSCRIBE', ...activeChannels]));
+    }
+    if (this.needsFlushOnConnect) {
+      this.needsFlushOnConnect = false;
+      const seen = new Set<() => void>();
+      for (const entries of this.channels.values()) {
+        for (const entry of entries) {
+          if (entry.onReconnect && !seen.has(entry.onReconnect)) {
+            seen.add(entry.onReconnect);
+            try {
+              entry.onReconnect();
+            } catch {
+              /* isolate subscriber callback errors */
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private read(conn: SubscriberConnection, chunk: Buffer): void {
+    if (conn.dead) return;
+    conn.chunks.push(chunk);
+    conn.buffered += chunk.length;
+    const buffer = conn.chunks.length === 1 ? conn.chunks[0] : Buffer.concat(conn.chunks, conn.buffered);
+    let offset = 0;
+    for (;;) {
+      let reply;
+      try {
+        reply = decodeReply(buffer, offset);
+      } catch (error) {
+        return this.drop(conn, (error as Error).message);
+      }
+      if (!reply) {
+        if (offset > 0) {
+          const rest = buffer.subarray(offset);
+          conn.chunks = rest.length ? [rest] : [];
+          conn.buffered = rest.length;
+        } else if (conn.chunks.length > 1) {
+          conn.chunks = [buffer];
+        }
+        return;
+      }
+      offset = reply.end;
+      if (!conn.ready) {
+        const waiting = conn.handshake.shift();
+        if (!waiting) continue;
+        if (reply.value instanceof RespReplyError) waiting.reject(reply.value);
+        else waiting.resolve(reply.value);
+        continue;
+      }
+      const value = reply.value;
+      if (
+        Array.isArray(value) &&
+        value.length === 3 &&
+        value[0] === 'message' &&
+        typeof value[1] === 'string' &&
+        typeof value[2] === 'string'
+      ) {
+        const entries = this.channels.get(value[1]);
+        if (!entries) continue;
+        for (const entry of [...entries]) {
+          try {
+            entry.listener(value[2]);
+          } catch {
+            /* isolate subscriber callback errors */
+          }
+        }
+      }
+    }
+  }
+}

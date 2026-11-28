@@ -279,7 +279,10 @@ export function createTenantMembershipIssuer<Request>(options: TenantMembershipO
             source: ownership.source,
             deployment,
           });
-          const slot = admissions?.find(request, session.id, tenantId) ?? {};
+          let slot = admissions?.find(request, session.id, tenantId) ?? {};
+          if (!fresh && !slot.evidence && slot.key !== undefined && admissions?.findShared) {
+            slot = await admissions.findShared(request, session.id, tenantId);
+          }
           const keptEvidence = fresh ? undefined : usable(slot.evidence, lookup, started);
           const evidence = keptEvidence ?? (await admit(lookup, started));
           if (!keptEvidence) admissions?.keep(slot.key, evidence);

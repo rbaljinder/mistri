@@ -53,7 +53,7 @@ const table = (name: string) => `${schema}.${PREFIX}${name}`;
 const immutable = `${schema}.flag_immutable`;
 /** What a suite may keep beside its flag control in one database: its grants, preferences and authority history
  * (suiteStoresPostgres.ts allows the flag control in turn), each of which attests its own tables. */
-const NEIGHBOURS = ['suite_grant', 'suite_preference', 'suite_authority'];
+const NEIGHBOURS = ['suite_grant', 'suite_authority', 'store_meta', 'app_setting'];
 /** A name prefix as a LIKE pattern, its underscores literal. */
 const like = (prefix: string) => `${prefix.replaceAll('_', '\\_')}%`;
 const meta = table('binding'),
@@ -184,7 +184,7 @@ async function databaseOwner(client: Client, provision: boolean): Promise<void> 
       schema,
       // Provisioning claims no table or function of its own that is already there.
       [...(provision ? [] : [PREFIX]), ...NEIGHBOURS].map(like),
-      provision ? [] : ['flag_immutable'],
+      [...(provision ? [] : ['flag_immutable']), 'store_meta_immutable'],
     ],
   );
   if (result.rows.length !== 1 || Object.values(result.rows[0]).some((value) => value !== true)) throw new FlagStoreUnavailable();

@@ -147,5 +147,19 @@ export const IDP_SESSION_MODEL = 'idpSession';
 
 const IDENTITY_STORE_SCHEMA = { ...IDP_SESSION, ...SCIM };
 
-/** The Better Auth plugin that declares the tables. It adds no endpoint and no hook. */
-export const identityStorePlugin = () => ({ id: 'mistri-identity-store', schema: IDENTITY_STORE_SCHEMA });
+interface IdentityStoreFeatures {
+  readonly federation?: boolean;
+  readonly scim?: boolean;
+}
+
+/** The Better Auth plugin that declares the opt-in identity tables (`idpSession` for OIDC/SAML, SCIM tables for SCIM directories). It adds no endpoint and no hook. */
+export const identityStorePlugin = (features?: IdentityStoreFeatures) => ({
+  id: 'mistri-identity-store',
+  schema:
+    features === undefined
+      ? IDENTITY_STORE_SCHEMA
+      : {
+          ...(features.federation ? IDP_SESSION : {}),
+          ...(features.scim ? SCIM : {}),
+        },
+});

@@ -126,7 +126,7 @@ describe('the job store on PostgreSQL', { skip: liveSkip('postgres', LIVE) }, ()
   test('two migrations racing each other serialise: one provisions, the other attests the same layout', async () => {
     const results = await Promise.all([migratePostgresJobStore(url, policy()), migratePostgresJobStore(url, policy())]);
     assert.deepEqual(results.map((result) => result.migrated).sort(), [false, true]);
-    assert.deepEqual(await migratePostgresJobStore(url, policy()), { version: 2, migrated: false });
+    assert.deepEqual(await migratePostgresJobStore(url, policy()), { version: 1, migrated: false });
     await host();
     // The same namespace with other bounds is refused, racing or not; nothing is changed.
     await assert.rejects(
@@ -188,12 +188,11 @@ describe('the job store on PostgreSQL', { skip: liveSkip('postgres', LIVE) }, ()
     ['row level security', `ALTER TABLE ${q(tables.job)} ENABLE ROW LEVEL SECURITY`],
     ['a column default', `ALTER TABLE ${q(tables.attempt)} ALTER COLUMN operator SET DEFAULT 'someone'`],
     ['a dropped check', `ALTER TABLE ${q(tables.attempt)} DROP CONSTRAINT "${plain(tables.attempt)}_check"`],
-    ['a changed policy', `UPDATE ${q(tables.policy)} SET policy_json = '{"namespace":"proof"}'`],
     [
-      'a job moved to a namespace with no policy row',
-      `ALTER TABLE ${q(tables.job)} DROP CONSTRAINT "${plain(tables.job)}_namespace_fkey";
-      UPDATE ${q(tables.job)} SET namespace = 'elsewhere'`,
+      'a changed policy',
+      `UPDATE ${runtimeSchema('postgres')}.store_meta SET binding_json = '{"namespace":"proof"}' WHERE store_id = 'jobs:proof'`,
     ],
+    ['a dropped namespace check', `ALTER TABLE ${q(tables.job)} DROP CONSTRAINT "${plain(tables.job)}_namespace_check"`],
   ] as const)
     test(`attestation refuses ${what}`, async () => {
       await migratePostgresJobStore(url, policy());
@@ -298,7 +297,10 @@ describe('the job store on PostgreSQL', { skip: liveSkip('postgres', LIVE) }, ()
     await callerAhead.claim(Date.now() + skew);
     await assert.rejects(callerBehind.claim(Date.now() - skew), JobStoreUnavailable);
     // The floor still guards against the database clock itself going back.
-    await control.query(`UPDATE ${q(tables.policy)} SET last_clock = $1`, [Date.now() + 10 * skew]);
+    await control.query(
+      `UPDATE ${runtimeSchema('postgres')}.app_setting SET revision = $1 WHERE namespace = 'job_state' AND app = 'proof' AND key = 'state'`,
+      [Date.now() + 10 * skew],
+    );
     await assert.rejects(ahead.claim(Date.now()), JobStoreUnavailable);
     await assert.rejects(behind.enqueue(request('idempotency-key-after'), Date.now()), JobStoreUnavailable);
   });

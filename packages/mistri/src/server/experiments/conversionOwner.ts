@@ -4,6 +4,8 @@
  */
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { createHash } from 'node:crypto';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import { pgConnectionOptions } from '@mistriwork/engine/adapters/postgresValues.js';
 import { canonicalCommandJson, snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { COMMAND_JOURNAL_TABLES as journal } from '../../adapters/commands/commandJournal.js';
@@ -12,8 +14,10 @@ import { COMMAND_EVENT_TABLES as events } from '../../adapters/events/commandEve
 import type { CommandEventEnvelope } from '../../adapters/events/commandEventTypes.js';
 import {
   assertSqliteEventDeliveryStore,
+  EVENT_DELIVERY_DEST_NS,
   EVENT_DELIVERY_TABLES as delivery,
   openEventDeliveryFile,
+  parseDeliveryDestination,
 } from '../../adapters/events/eventDeliverySchema.js';
 import { readEventDeliveryReceipt } from '../../adapters/events/eventDeliverySource.js';
 import {
@@ -91,7 +95,13 @@ interface Source {
 interface NativeExperimentConversionOwner extends ExperimentOutboxOwner {
   close(): Promise<void>;
 }
-const tableNames = [...Object.values(journal), ...Object.values(events), ...Object.values(delivery)].sort();
+const tableNames = [
+  STORE_META_TABLE,
+  APP_SETTING_TABLE,
+  ...Object.values(journal),
+  ...Object.values(events),
+  ...Object.values(delivery),
+].sort();
 const q = (lease: SourceLease, name: string) => runtimeTable(lease.dialect, name);
 const canonical = (value: unknown) => canonicalCommandJson(value, 262_144);
 function numeric(value: unknown): number {
@@ -233,11 +243,19 @@ async function ledger(lease: SourceLease, config: Settings) {
   let pending = 0,
     failed = 0,
     incomplete = total - ids.length;
-  const metadata = await lease.query(
-    `SELECT scanned_count${lease.dialect === 'postgres' ? ',cursor_xact::text AS cursor_xact' : ''}
-    FROM ${q(lease, delivery.destination)} WHERE id=$1`,
-    [config.policy.destinationId],
+  const settingRows = await lease.query(
+    `SELECT value_json FROM ${q(lease, APP_SETTING_TABLE)}
+     WHERE namespace=$1 AND app='' AND tenant='' AND owner='' AND key=$2`,
+    [EVENT_DELIVERY_DEST_NS, config.policy.destinationId],
   );
+  const parsedDest = settingRows.length === 1 ? parseDeliveryDestination(settingRows[0].value_json, lease.dialect === 'postgres') : null;
+  const metadata = parsedDest
+    ? [
+        lease.dialect === 'postgres'
+          ? { scanned_count: parsedDest.scannedCount, cursor_xact: parsedDest.cursorXact }
+          : { scanned_count: parsedDest.scannedCount },
+      ]
+    : [];
   hash.update(canonical(metadata));
   for (const row of ids) {
     lease.assertLive();
@@ -245,11 +263,11 @@ async function ledger(lease: SourceLease, config: Settings) {
       batch = await lease.receipt(receiptId);
     ensure(batch.length > 0);
     const marker = await lease.query(
-      `SELECT event_count,pruned_at FROM ${q(lease, delivery.receipt)} WHERE destination_id=$1 AND receipt_id=$2`,
+      `SELECT event_count,pruned_at FROM ${q(lease, delivery.delivery)} WHERE kind='receipt' AND destination_id=$1 AND receipt_id=$2`,
       [config.policy.destinationId, receiptId],
     );
     const rows = await lease.query(
-      `SELECT * FROM ${q(lease, delivery.delivery)} WHERE destination_id=$1 AND receipt_id=$2 ORDER BY ordinal LIMIT 33`,
+      `SELECT * FROM ${q(lease, delivery.delivery)} WHERE kind='event' AND destination_id=$1 AND receipt_id=$2 ORDER BY ordinal LIMIT 33`,
       [config.policy.destinationId, receiptId],
     );
     hash.update(canonical({ receiptId, batch, marker, rows }));

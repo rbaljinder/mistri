@@ -321,7 +321,7 @@ test('acquisition never provisions, creates missing files, adopts wrong bindings
     await assert.rejects(openSqliteTenantAdministration(options), safe());
   }
   assert.equal(existsSync(missing), false);
-  f.db.exec(`DROP TABLE "${journal.receipt}"; DROP TABLE "${journal.meta}"`);
+  f.db.exec(`DROP TABLE "${journal.receipt}"; DELETE FROM "__mistri_store_meta" WHERE store_id = 'tenant-administration'`);
   await assert.rejects(openSqliteTenantAdministration(f.options), safe());
   assert.equal(f.db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE '__mistri_admin_%'").get()!.n, 0);
 });

@@ -329,25 +329,23 @@ test('lost commit acknowledgement reports unknown and original-owner recovery fi
 
 test('journal format ownership/version/fingerprint must exist; provisioning never adopts unowned or partial tables', async () => {
   for (const alteration of [
-    `DROP TABLE "${tables.meta}"`, // Identical receipt table, never adopted.
-    `DELETE FROM "${tables.meta}"`,
-    `UPDATE "${tables.meta}" SET format_owner='some-other-format'`,
-    `UPDATE "${tables.meta}" SET version=2`,
-    `UPDATE "${tables.meta}" SET schema_fingerprint='foreign-layout'`,
+    `DELETE FROM "__mistri_store_meta" WHERE store_id = 'public-placement'`, // Identical receipt table, never adopted.
+    `UPDATE "__mistri_store_meta" SET binding_json = '{"format_owner":"some-other-format","schema_fingerprint":"x"}' WHERE store_id = 'public-placement'`,
+    `UPDATE "__mistri_store_meta" SET version = 2 WHERE store_id = 'public-placement'`,
+    `UPDATE "__mistri_store_meta" SET binding_json = '{"format_owner":"mistri.public-placement","schema_fingerprint":"foreign-layout"}' WHERE store_id = 'public-placement'`,
     `DROP TABLE "${tables.receipt}"`,
   ])
     await fixture(async (source, db, path) => {
       db.exec(alteration);
       const before = db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name').all();
-      const hasMeta = db.prepare('SELECT 1 FROM sqlite_schema WHERE name=?').get(tables.meta);
-      const marker = hasMeta ? db.prepare(`SELECT * FROM "${tables.meta}"`).all() : undefined;
+      const marker = db.prepare(`SELECT * FROM "__mistri_store_meta" WHERE store_id = 'public-placement'`).all();
       await assert.rejects(
         commandsOf(source).publicPlacementCommandTransaction(scope, admission, async () => assert.fail('unowned journal served')),
       );
       await assert.rejects(commandsOf(source).publicPlacementReceipt(owner, receipt.idempotencyKey));
       assert.throws(() => provisionSqlitePublicPlacementJournal(path));
       assert.deepEqual(db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name').all(), before);
-      if (hasMeta) assert.deepEqual(db.prepare(`SELECT * FROM "${tables.meta}"`).all(), marker);
+      assert.deepEqual(db.prepare(`SELECT * FROM "__mistri_store_meta" WHERE store_id = 'public-placement'`).all(), marker);
       assert.equal(count(db, 'lead'), 0);
     });
 });
@@ -355,12 +353,14 @@ test('journal format ownership/version/fingerprint must exist; provisioning neve
 test('failed final marker attestation rolls back provisioning tables and marker together', async (t) => {
   await fixture(async (_source, db, path) => {
     const prepare = DatabaseSync.prototype.prepare;
+    let reads = 0;
     t.mock.method(DatabaseSync.prototype, 'prepare', function (this: DatabaseSync, sql: string) {
-      if (sql.startsWith('SELECT singleton, version, format_owner, schema_fingerprint FROM'))
+      if (sql.includes('SELECT store_id, version, binding_json, immutable') && ++reads >= 3)
         throw new Error('marker attestation unavailable');
       return prepare.call(this, sql);
     });
-    assert.throws(() => provisionSqlitePublicPlacementJournal(path), /marker attestation unavailable/);
+    assert.throws(() => provisionSqlitePublicPlacementJournal(path), /Public placement journal requires explicit v1 provisioning/);
     assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE '__mistri_public_placement_%'").get()?.n, 0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = '__mistri_store_meta'").get()?.n, 0);
   }, false);
 });

@@ -26,14 +26,17 @@
  * Added by `mistri migrate stores up` (or the journal's own explicit migration), never on startup, and
  * attested before each use: a missing or foreign layout refuses the command.
  */
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { APP_SETTING_TABLE, ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaReady, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import type { CommandJournal } from './commandJournalTypes.js';
 
-export const COMMAND_SEQUENCE_TABLE = '__mistri_sequence_number';
-/** The store's version row. */
-export const COMMAND_SEQUENCE_META_TABLE = '__mistri_sequence_meta';
+export const COMMAND_SEQUENCE_STORE_ID = 'command-sequences';
+export const COMMAND_SEQUENCE_NAMESPACE = 'sequence';
+export const COMMAND_SEQUENCE_TABLE = APP_SETTING_TABLE;
 export const COMMAND_SEQUENCE_VERSION = 1;
 
 export class CommandSequenceUnavailable extends Refusal {
@@ -98,80 +101,43 @@ export function sequenceNumber(value: unknown): number {
   return number;
 }
 
+/** Stable `owner` key inside `app_setting`: `[store_id, source_id, realm]`. */
+export function sequenceOwner(namespace: CommandSequenceKey['namespace']): string {
+  return JSON.stringify([namespace[0], namespace[1], namespace[2]]);
+}
+
+/** Stable `key` inside `app_setting`: `name:per`, or `#sha256` when multi-byte UTF-8 exceeds the 512-byte key cap. */
+export function sequenceSettingKey(name: string, per: string): string {
+  const plain = `${name}:${per}`;
+  if (Buffer.byteLength(plain) <= 512) return plain;
+  return `#${createHash('sha256').update(plain).digest('hex')}`;
+}
+
 /* ---------- SQLite ---------- */
 
-const SQLITE_SEQUENCE_DDL = `CREATE TABLE "${COMMAND_SEQUENCE_TABLE}" (
-  app_id TEXT COLLATE BINARY NOT NULL,
-  store_id TEXT COLLATE BINARY NOT NULL,
-  source_id TEXT COLLATE BINARY NOT NULL,
-  realm TEXT COLLATE BINARY NOT NULL CHECK (realm IN ('tenant', 'platform')),
-  tenant_id TEXT COLLATE BINARY NOT NULL,
-  name TEXT COLLATE BINARY NOT NULL,
-  per TEXT COLLATE BINARY NOT NULL,
-  value INTEGER NOT NULL CHECK (value > 0),
-  PRIMARY KEY (app_id, store_id, source_id, realm, tenant_id, name, per)
-)`;
-
-const SQLITE_SEQUENCE_META_DDL = `CREATE TABLE "${COMMAND_SEQUENCE_META_TABLE}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${COMMAND_SEQUENCE_VERSION})
-)`;
-
-/** Exactly the two tables this version creates, with no trigger on either, and the one version row. */
+/** Shared `store_meta` and `app_setting` tables, and the sequence store's version row. */
 function assertSqliteCommandSequences(db: DatabaseSync): void {
-  const entries = db
-    .prepare(
-      `SELECT type, name, tbl_name AS tbl, sql FROM main.sqlite_schema
-      WHERE name COLLATE NOCASE IN (?, ?) OR tbl_name COLLATE NOCASE IN (?, ?)`,
-    )
-    .all(COMMAND_SEQUENCE_TABLE, COMMAND_SEQUENCE_META_TABLE, COMMAND_SEQUENCE_TABLE, COMMAND_SEQUENCE_META_TABLE) as Array<{
-    type: string;
-    name: string;
-    sql: string | null;
-  }>;
-  const tables = entries.filter((entry) => entry.type === 'table');
-  const ddl = new Map([
-    [COMMAND_SEQUENCE_TABLE, SQLITE_SEQUENCE_DDL],
-    [COMMAND_SEQUENCE_META_TABLE, SQLITE_SEQUENCE_META_DDL],
-  ]);
-  const rows = tables.some((entry) => entry.name === COMMAND_SEQUENCE_META_TABLE)
-    ? (() => {
-        try {
-          return db.prepare(`SELECT singleton, version FROM main."${COMMAND_SEQUENCE_META_TABLE}"`).all();
-        } catch {
-          return [];
-        }
-      })()
-    : [];
-  if (
-    tables.length !== ddl.size ||
-    tables.some((entry) => ddl.get(entry.name) !== entry.sql) ||
-    entries.some((entry) => entry.type !== 'table' && !(entry.type === 'index' && entry.sql === null)) ||
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== COMMAND_SEQUENCE_VERSION ||
-    db
-      .prepare(`SELECT 1 FROM temp.sqlite_schema WHERE tbl_name COLLATE NOCASE IN (?, ?) LIMIT 1`)
-      .get(COMMAND_SEQUENCE_TABLE, COMMAND_SEQUENCE_META_TABLE)
-  ) {
+  const meta = sqliteStoreMetaReady(db, COMMAND_SEQUENCE_STORE_ID, COMMAND_SEQUENCE_VERSION);
+  if (!meta || meta.bindingJson !== null || meta.immutable || !sqliteAppSettingTableReady(db)) {
     throw new CommandSequenceUnavailable(
-      layoutRefusal('The command sequence store', sqliteLayoutVersion(db, COMMAND_SEQUENCE_META_TABLE), COMMAND_SEQUENCE_VERSION),
+      layoutRefusal('The command sequence store', sqliteStoreMetaVersion(db, COMMAND_SEQUENCE_STORE_ID), COMMAND_SEQUENCE_VERSION),
     );
   }
 }
 
 /** Inside the journal migration's transaction: create the tables where they are missing, then attest them. */
 export function provisionSqliteCommandSequences(db: DatabaseSync): boolean {
-  const present = db
-    .prepare(`SELECT 1 FROM main.sqlite_schema WHERE name COLLATE NOCASE IN (?, ?) OR tbl_name COLLATE NOCASE IN (?, ?) LIMIT 1`)
-    .get(COMMAND_SEQUENCE_TABLE, COMMAND_SEQUENCE_META_TABLE, COMMAND_SEQUENCE_TABLE, COMMAND_SEQUENCE_META_TABLE);
-  if (!present) {
-    db.exec(SQLITE_SEQUENCE_DDL.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-    db.exec(SQLITE_SEQUENCE_META_DDL.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-    db.prepare(`INSERT INTO main."${COMMAND_SEQUENCE_META_TABLE}" (singleton, version) VALUES (1, ?)`).run(COMMAND_SEQUENCE_VERSION);
+  let created = false;
+  try {
+    created = ensureSqliteStoreMeta(db, COMMAND_SEQUENCE_STORE_ID, COMMAND_SEQUENCE_VERSION).created;
+    ensureSqliteAppSettingTable(db);
+  } catch {
+    throw new CommandSequenceUnavailable(
+      layoutRefusal('The command sequence store', sqliteStoreMetaVersion(db, COMMAND_SEQUENCE_STORE_ID), COMMAND_SEQUENCE_VERSION),
+    );
   }
   assertSqliteCommandSequences(db);
-  return !present;
+  return created;
 }
 
 /** The next number, in the caller's open transaction: one past the count, and never below `least` (the start, or past what rows hold). */
@@ -179,12 +145,23 @@ export function nextSqliteCommandNumber(db: DatabaseSync, key: CommandSequenceKe
   if (!db.isTransaction) throw new CommandSequenceUnavailable();
   assertSqliteCommandSequences(db);
   const row = db
-    .prepare(`INSERT INTO main."${COMMAND_SEQUENCE_TABLE}" (app_id, store_id, source_id, realm, tenant_id, name, per, value)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (app_id, store_id, source_id, realm, tenant_id, name, per) DO UPDATE SET value = max(value + 1, excluded.value)
-    RETURNING value`)
-    .get(key.appId, ...key.namespace, key.name, key.per, least) as { value: unknown } | undefined;
-  return sequenceNumber(row?.value);
+    .prepare(
+      `INSERT INTO main."${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+      VALUES (?, ?, ?, ?, ?, '{}', ?, ?)
+      ON CONFLICT (namespace, app, tenant, owner, key)
+      DO UPDATE SET revision = max(revision + 1, excluded.revision), updated_at = excluded.updated_at
+      RETURNING revision`,
+    )
+    .get(
+      COMMAND_SEQUENCE_NAMESPACE,
+      key.appId,
+      key.namespace[3],
+      sequenceOwner(key.namespace),
+      sequenceSettingKey(key.name, key.per),
+      least,
+      new Date().toISOString(),
+    ) as { revision: unknown } | undefined;
+  return sequenceNumber(row?.revision);
 }
 
 /** A handler's `nextNumber`, over the journal its command's transaction holds. */

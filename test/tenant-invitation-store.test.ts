@@ -9,7 +9,6 @@ import { TransactionOperations } from '../packages/engine/src/adapters/adapter.j
 import { assertSqliteCommandJournal, migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { TenantContextError } from '../packages/engine/src/server/evidence.js';
 import {
-  ADMINISTRATION_JOURNAL_TABLES,
   assertSqliteTenantAdministrationJournal,
   provisionSqliteTenantAdministrationJournal,
 } from '../packages/mistri/src/server/tenant/tenantAdministrationJournal.js';
@@ -143,7 +142,14 @@ test('provisioning is separately attested v1, idempotent, and preserves all exis
       before.schema,
     );
     assert.deepEqual(
-      after.rows.filter(([name]) => !String(name).startsWith('__mistri_invitation_')),
+      after.rows
+        .filter(([name]) => !String(name).startsWith('__mistri_invitation_'))
+        .map(([name, rows]) => [
+          name,
+          name === '__mistri_store_meta' && Array.isArray(rows)
+            ? rows.filter((row: Record<string, unknown>) => row.store_id !== 'tenant-invitations')
+            : rows,
+        ]),
       before.rows,
     );
     assertSqliteTenantStore(db, owner());
@@ -192,11 +198,11 @@ test('missing files, directories and absent prerequisites refuse without creatio
 for (const mutation of [
   `DROP TABLE "${tables.invitation}"`,
   `ALTER TABLE "${tables.invitation}" ADD COLUMN extra TEXT`,
-  `PRAGMA ignore_check_constraints = ON; UPDATE "${tables.meta}" SET version = 2; PRAGMA ignore_check_constraints = OFF`,
-  `DELETE FROM "${tables.meta}"`,
-  `UPDATE "${tables.meta}" SET app_id = 'foreign'`,
-  `UPDATE "${ADMINISTRATION_JOURNAL_TABLES.meta}" SET store_id = 'foreign'`,
-  `UPDATE "${TENANT_TABLES.meta}" SET source_id = 'foreign'`,
+  `UPDATE "__mistri_store_meta" SET version = 2 WHERE store_id = 'tenant-invitations'`,
+  `DELETE FROM "__mistri_store_meta" WHERE store_id = 'tenant-invitations'`,
+  `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.app_id', 'foreign') WHERE store_id = 'tenant-invitations'`,
+  `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'foreign') WHERE store_id = 'tenant-administration'`,
+  `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.source_id', 'foreign') WHERE store_id = 'tenant-store'`,
 ])
   test(`provisioning refuses drift unchanged: ${mutation.slice(0, 80)}`, async () => {
     await fixture(async (db, path) => {
@@ -579,7 +585,12 @@ for (const [column, value] of [
 test('persisted NUL metadata cannot impersonate the correct binding', async () => {
   await fixture(async (db, path) => {
     db.exec('PRAGMA ignore_check_constraints = ON');
-    db.prepare(`UPDATE "${tables.meta}" SET app_id = ?`).run('app\0foreign');
+    const row = db.prepare(`SELECT binding_json FROM "__mistri_store_meta" WHERE store_id = 'tenant-invitations'`).get() as {
+      binding_json: string;
+    };
+    db.prepare(`UPDATE "__mistri_store_meta" SET binding_json = ? WHERE store_id = 'tenant-invitations'`).run(
+      `${row.binding_json}\0foreign`,
+    );
     db.exec('PRAGMA ignore_check_constraints = OFF');
     const bytes = readFileSync(path);
     await denied(() => assertSqliteTenantInvitations(db, owner()));
@@ -766,7 +777,10 @@ test('guards cannot introduce hidden TEMP triggers, metadata drift or asynchrono
           await store.insert(row());
         },
         () => {
-          if (++calls === 2) db.exec(`UPDATE "${tables.meta}" SET app_id = 'foreign'`);
+          if (++calls === 2)
+            db.exec(
+              `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.app_id', 'foreign') WHERE store_id = 'tenant-invitations'`,
+            );
         },
       ),
     );

@@ -15,7 +15,7 @@ import { liveSkip } from './live.js';
 const live = process.env.TABLEWALK_TEST_PG;
 test('fixed token leaf has independent catalog copies and no caller-defined DDL', () => {
   const first = postgresApiTokenCatalog();
-  assert.equal(first.find((table) => table.name === 'auth_api_token')!.columns.length, 22);
+  assert.equal(first.find((table) => table.name === 'auth_api_token')!.columns.length, 24);
   first[0].constraints.push('foreign');
   assert.equal(postgresApiTokenCatalog()[0].constraints.includes('foreign'), false);
   assert.ok(Object.isFrozen(postgresApiTokenDdl()));
@@ -26,19 +26,9 @@ test('the OAuth rows sit beside the token table, spelled as the token table was 
   const catalog = postgresApiTokenCatalog();
   assert.deepEqual(
     catalog.map((table) => table.name),
-    [
-      'auth_api_token',
-      'auth_api_token_meta',
-      'auth_oauth_access',
-      'auth_oauth_client',
-      'auth_oauth_code',
-      'auth_oauth_grant',
-      'auth_oauth_refresh',
-    ],
+    ['auth_api_token', 'auth_oauth_client', 'auth_oauth_credential', 'auth_oauth_grant'],
   );
-  assert.ok(catalog[1].constraints.includes('CHECK ((version = 3))'));
   // The OAuth rows are written in the deparsed spelling, not captured: the helper reproduces the captured text checks.
-  // The OAuth rows are written in the deparsed spelling, not captured: the helper reproduces v2's captured text checks.
   const captured = catalog[0].constraints.map(foldConstraint);
   for (const [name, max, nullable] of [
     ['app_id', 256, false],
@@ -50,7 +40,7 @@ test('the OAuth rows sit beside the token table, spelled as the token table was 
   ] as const) {
     assert.ok(captured.includes(foldConstraint(deparsedTextCheck(name, max, nullable))), name);
   }
-  assert.equal(postgresApiTokenDdl().length, 11);
+  assert.equal(postgresApiTokenDdl().length, 8);
 });
 test('fixed API token extension matches pinned native PostgreSQL catalog', { skip: liveSkip('postgres', live) }, async () => {
   const module = 'pg';
@@ -74,11 +64,6 @@ test('fixed API token extension matches pinned native PostgreSQL catalog', { ski
     const actual = await describePostgresRelations(database as PgQuery, 'auth_');
     assert.deepEqual(actual, foldRelations(postgresApiTokenCatalog()));
     const id = randomUUID();
-    await database.query(
-      `INSERT INTO mistri.auth_api_token_meta(singleton,version,app_id,store_id,format)
-      VALUES (1,3,'app',$1,'twa1')`,
-      [randomUUID()],
-    );
     const insert = `INSERT INTO mistri.auth_api_token(token_id,app_id,subject_kind,subject_id,label,
       roles_json,operations_json,created_at,created_by,expires_at,format,digest,version)
       VALUES ($1,'app','account',$2,'Label','["reader"]',$3,1,$2,8640000000000000,'twa1',$4,$5)`;
@@ -110,11 +95,10 @@ test('fixed API token extension matches pinned native PostgreSQL catalog', { ski
       ['subject_kind', 'other'],
     ])
       await assert.rejects(database.query(`UPDATE mistri.auth_api_token SET ${column}=$1 WHERE token_id=$2`, [value, id]));
-    // The token leaf references nothing outside itself: the token tables none at all, the OAuth rows only each other.
+    // The token leaf references nothing outside itself: only tables inside the token/OAuth set.
     const own = new Set(actual.map((table) => table.name));
     for (const table of actual)
       for (const rule of table.constraints.filter((constraint) => constraint.includes('FOREIGN KEY'))) {
-        assert.ok(!table.name.startsWith('auth_api_token'), `${table.name}: ${rule}`);
         assert.ok(own.has(/REFERENCES (\w+)\(/.exec(rule)?.[1] ?? ''), `${table.name}: ${rule}`);
       }
   } finally {

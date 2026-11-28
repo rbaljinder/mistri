@@ -36,7 +36,8 @@ import { pathToFileURL } from 'node:url';
 import type { LoadedApp } from '../app/apps.js';
 import { appAuthStore } from '../auth/auth.js';
 import { isPostgresAuthStore } from '../auth/authStore.js';
-import { SQLITE_API_TOKEN_TABLES } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { API_TOKEN_STORE_ID, SQLITE_API_TOKEN_TABLES, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { postgresStoreMetaRow, sqliteStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { withPostgresMaintenanceTransaction } from '../../adapters/commands/postgresCommandJournal.js';
 import {
@@ -126,16 +127,16 @@ export function createTenantTokenService(
     try {
       if (postgres) {
         id = await withPostgresMaintenanceTransaction(store, async (client) => {
-          const result = await client.query(`SELECT store_id FROM ${runtimeTable('postgres', 'auth_api_token_meta')}`);
-          return result.rows.length === 1 ? result.rows[0].store_id : undefined;
+          const row = await postgresStoreMetaRow(client, API_TOKEN_STORE_ID);
+          return parseApiTokenStoreBinding(row?.bindingJson ?? null)?.store_id;
         });
       } else {
         const uri = pathToFileURL(path);
         uri.searchParams.set('mode', 'ro');
         const db = new DatabaseSync(uri.href, { readOnly: true, timeout: 5000 });
         try {
-          const rows = db.prepare(`SELECT store_id FROM main."${SQLITE_API_TOKEN_TABLES.meta}"`).all();
-          id = rows.length === 1 ? rows[0].store_id : undefined;
+          const row = sqliteStoreMetaRow(db, API_TOKEN_STORE_ID);
+          id = parseApiTokenStoreBinding(row?.bindingJson ?? null)?.store_id;
         } finally {
           db.close();
         }

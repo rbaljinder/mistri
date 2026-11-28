@@ -274,7 +274,8 @@ test('HTTP readiness refuses missing token layout without provisioning it', asyn
   const f = await fixture(t);
   const db = new DatabaseSync(f.path);
   try {
-    for (const name of [SQLITE_API_TOKEN_TABLES.token, SQLITE_API_TOKEN_TABLES.meta]) db.exec(`DROP TABLE "${name}"`);
+    db.exec(`DROP TABLE "${SQLITE_API_TOKEN_TABLES.token}"`);
+    db.prepare(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.meta}" WHERE store_id = 'api-tokens'`).run();
   } finally {
     db.close();
   }
@@ -288,11 +289,10 @@ test('HTTP readiness refuses missing token layout without provisioning it', asyn
   const check = new DatabaseSync(f.path);
   try {
     assert.equal(
-      check
-        .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN (?,?)")
-        .get(SQLITE_API_TOKEN_TABLES.token, SQLITE_API_TOKEN_TABLES.meta)!.n,
+      check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name = ?").get(SQLITE_API_TOKEN_TABLES.token)!.n,
       0,
     );
+    assert.equal(check.prepare(`SELECT count(*) AS n FROM "${SQLITE_API_TOKEN_TABLES.meta}" WHERE store_id = 'api-tokens'`).get()!.n, 0);
   } finally {
     check.close();
   }
@@ -325,7 +325,8 @@ async function cliFixture(t: TestContext, integers: 'decimal-string' | 'number',
   if (missingLayout) {
     const db = new DatabaseSync(f.path);
     try {
-      for (const name of [SQLITE_API_TOKEN_TABLES.token, SQLITE_API_TOKEN_TABLES.meta]) db.exec(`DROP TABLE "${name}"`);
+      db.exec(`DROP TABLE "${SQLITE_API_TOKEN_TABLES.token}"`);
+      db.prepare(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.meta}" WHERE store_id = 'api-tokens'`).run();
     } finally {
       db.close();
     }
@@ -470,12 +471,8 @@ test('actual CLI refuses absent token extension before listening and does not pr
   assert.match(f.output(), /startup error/i);
   const db = new DatabaseSync(f.path);
   try {
-    assert.equal(
-      db
-        .prepare('SELECT count(*) AS n FROM sqlite_master WHERE name IN (?,?)')
-        .get(SQLITE_API_TOKEN_TABLES.token, SQLITE_API_TOKEN_TABLES.meta)!.n,
-      0,
-    );
+    assert.equal(db.prepare('SELECT count(*) AS n FROM sqlite_master WHERE name = ?').get(SQLITE_API_TOKEN_TABLES.token)!.n, 0);
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM "${SQLITE_API_TOKEN_TABLES.meta}" WHERE store_id = 'api-tokens'`).get()!.n, 0);
   } finally {
     db.close();
   }

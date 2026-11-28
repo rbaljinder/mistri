@@ -31,16 +31,47 @@ import { RequestFault } from '../../shared/refusal.js';
 import { asksComputed, withComputedWhere } from '../../shared/computedWhere.js';
 import { storedTextOf, storedTextSelect } from './storedText.js';
 
+interface CapturedPlainCost {
+  readonly nodes: number;
+  readonly characters: number;
+  readonly depth: number;
+  readonly maxKeys: number;
+}
+
+let capturedPlainCost: ((value: object) => CapturedPlainCost | undefined) | undefined;
+let registerPlainData: ((value: object, cost: CapturedPlainCost) => void) | undefined;
+
+/** Wire server evidence's frozen-capture registry into adapters without an adapters -> server import. */
+export function keepScopedCaptured(
+  costOf: (value: object) => CapturedPlainCost | undefined,
+  register: (value: object, cost: CapturedPlainCost) => void,
+): void {
+  capturedPlainCost = costOf;
+  registerPlainData = register;
+}
+
+/** Record an adapter-built, recursively frozen plain object/array so captureTenantData can reuse it in O(1). */
+export function noteTrustedPlainData(value: object, cost: CapturedPlainCost): void {
+  registerPlainData?.(value, cost);
+}
+
 /** Structured read arguments must not retain mutable values across driver
  * waits. This is deliberately separate from stricter nonempty policy filters:
  * an empty user filter is fine, because it never replaces the bound policy.
  * A caller whose input has a larger bound of its own (the command journal's
  * receipt) names it, and the refusal past it, in `limits`. */
 export function snapshotScopedData<T>(input: T, limits?: { readonly characters: number; readonly overflow: string }): T {
+  const most = limits?.characters ?? 1_048_576;
+  if (input !== null && typeof input === 'object' && capturedPlainCost) {
+    const cost = capturedPlainCost(input);
+    if (cost && cost.nodes <= 32_768 && cost.depth <= 16 && cost.maxKeys <= 8192) {
+      if (cost.characters > most) throw new Refusal(limits?.overflow ?? 'Invalid structured operation.');
+      return input;
+    }
+  }
   let nodes = 0;
   let characters = 0;
   let bytes = 0;
-  const most = limits?.characters ?? 1_048_576;
   const fail = (): never => {
     throw new Refusal('Invalid structured operation.');
   };
@@ -56,13 +87,22 @@ export function snapshotScopedData<T>(input: T, limits?: { readonly characters: 
       return value;
     }
     if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value !== 'object') return fail();
+    if (capturedPlainCost) {
+      const cost = capturedPlainCost(value);
+      if (cost && cost.maxKeys <= 8192) {
+        if ((nodes += cost.nodes - 1) > 32_768 || depth + cost.depth > 16) return fail();
+        characters += cost.characters;
+        if (characters > most) return tooLong();
+        return value;
+      }
+    }
     // A file's bytes: copied, and bounded as the characters are (the largest upload an App may accept).
     if (value instanceof Uint8Array && (Object.getPrototypeOf(value) === Uint8Array.prototype || Buffer.isBuffer(value))) {
       bytes += value.byteLength;
       if (bytes > 26_214_400) return fail();
       return Buffer.from(value);
     }
-    if (typeof value !== 'object') return fail();
     const array = Array.isArray(value);
     const proto = Object.getPrototypeOf(value);
     if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return fail();
@@ -73,7 +113,7 @@ export function snapshotScopedData<T>(input: T, limits?: { readonly characters: 
       if (!Number.isInteger(length) || length > 8192 || keys.length !== length + 1) return fail();
       const result: unknown[] = [];
       for (let i = 0; i < length; i++) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+        const descriptor = Object.getOwnPropertyDescriptor(value, i);
         if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) return fail();
         result.push(copy(descriptor.value, depth + 1));
       }

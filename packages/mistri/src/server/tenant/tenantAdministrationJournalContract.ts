@@ -27,7 +27,6 @@ export const ADMINISTRATION_JOURNAL_PREFIX = '__mistri_admin_';
 const prefix = ADMINISTRATION_JOURNAL_PREFIX;
 /* One row per operation: its receipt and its audit together (they were a 1:1 pair of tables). */
 export const ADMINISTRATION_JOURNAL_TABLES = Object.freeze({
-  meta: `${prefix}meta`,
   receipt: `${prefix}receipt`,
 });
 export function validatePair(receipt: StoredAdministrationReceipt, audit: AdministrationAudit): void {

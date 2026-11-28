@@ -8,8 +8,10 @@ import {
   bindPlatformDeploymentContext,
   bindTenantDeploymentContext,
   captureTenantDeployment,
+  tenantDeploymentScopeOf,
   type TenantDeployment,
 } from './tenantDeployment.js';
+import { activeSharedCache, onSharedInvalidation, type SharedCacheHandle } from '../cache/sharedCache.js';
 import {
   captureTenantData,
   denyTenant,
@@ -75,6 +77,8 @@ interface TenantContextsOptions<Request> {
   readonly maxDormantMs?: number;
   /** How long a context its page let go waits for that tab's next page (RELEASE_GRACE). */
   readonly releaseGraceMs?: number;
+  /** Optional explicit shared L2 + Pub/Sub handle (defaults to the process-wide configured shared cache). */
+  readonly sharedCache?: SharedCacheHandle;
 }
 /** Private host result; HTTP keeps its existing body and echoes verified owner
  * headers rather than exposing another universal transport envelope. */
@@ -280,8 +284,12 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     'maxLifetimeMs',
     'maxDormantMs',
     'releaseGraceMs',
+    'sharedCache',
   ]);
   const deployment = captureTenantDeployment(raw.deployment as TenantDeployment<Request>);
+  const explicitSharedCache = raw.sharedCache as SharedCacheHandle | undefined;
+  const deploymentScope = tenantDeploymentScopeOf(deployment);
+  const l2 = (): SharedCacheHandle | undefined => explicitSharedCache ?? activeSharedCache();
   if (
     typeof raw.verifySessionInstance !== 'function' ||
     isProxy(raw.verifySessionInstance) ||
@@ -360,6 +368,254 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     const value = now();
     active();
     return value;
+  };
+  interface SealedTab {
+    readonly id: string;
+    readonly accountId: string;
+    readonly sessionId: string;
+    readonly sessionExpiresAt: number;
+    readonly expiresAt: number;
+    readonly released: boolean;
+    readonly lease: {
+      readonly token: string;
+      readonly realm: 'tenant' | 'platform';
+      readonly principal: TenantMembershipEvidence | PlatformMembershipEvidence;
+      readonly window: LeaseWindow;
+      readonly receipt?: { readonly expectedRevision: number; readonly window: LeaseWindow };
+    };
+  }
+  const hydrating = new Map<string, Promise<Tab | undefined>>();
+  const scopeHashOf = (cache: SharedCacheHandle) => (deploymentScope ? cache.hashKey(deploymentScope) : undefined);
+  const sharedTabKey = (cache: SharedCacheHandle, tabId: string) => {
+    const scope = scopeHashOf(cache);
+    return scope ? `ctx:${scope}:${tabId}` : undefined;
+  };
+  const syncSharedTab = (tab: Tab, broadcast = false) => {
+    const cache = l2();
+    const lease = tab.lease;
+    if (!cache || !lease || lease.realm === 'support' || !deploymentScope) return;
+    const key = sharedTabKey(cache, tab.id);
+    if (!key) return;
+    if (cache.canSeal) {
+      const ttlMs = tab.expiresAt - now();
+      if (ttlMs > 0) {
+        const snapshot: SealedTab = {
+          id: tab.id,
+          accountId: tab.accountId,
+          sessionId: tab.sessionId,
+          sessionExpiresAt: tab.sessionExpiresAt,
+          expiresAt: tab.expiresAt,
+          released: tab.released === true,
+          lease: {
+            token: lease.token,
+            realm: lease.realm,
+            principal: lease.principal as TenantMembershipEvidence | PlatformMembershipEvidence,
+            window: lease.window,
+            ...(lease.receipt ? { receipt: lease.receipt } : {}),
+          },
+        };
+        void cache.setSealed('context', key, snapshot, ttlMs);
+      }
+    }
+    if (broadcast) {
+      const scope = scopeHashOf(cache);
+      if (scope) void cache.publish('context.evict', { scope, tabId: tab.id });
+    }
+  };
+  const dropSharedTab = (tabId: string) => {
+    const cache = l2();
+    if (!cache || !deploymentScope) return;
+    const key = sharedTabKey(cache, tabId);
+    const scope = scopeHashOf(cache);
+    if (key) void cache.deleteKey(key);
+    if (scope) void cache.publish('context.evict', { scope, tabId });
+  };
+  const evictLocalTab = (tab: Tab) => {
+    if (tab.lease?.realm === 'support') return;
+    if (!tab.switching && !tab.lease?.pending.size) {
+      if (tab.lease) tab.lease.active = false;
+      removeTab(tab);
+    } else if (tab.lease) {
+      tab.lease.active = false;
+    }
+  };
+  const handleContextEvict = (payload: unknown) => {
+    if (retired || !payload || typeof payload !== 'object') return;
+    const cache = l2();
+    if (!cache || !deploymentScope) return;
+    const msg = payload as { scope?: unknown; tabId?: unknown };
+    if (msg.scope !== scopeHashOf(cache) || typeof msg.tabId !== 'string') return;
+    const existing = tabs.get(msg.tabId);
+    if (existing) evictLocalTab(existing);
+  };
+  const handleSessionEvict = (payload: unknown) => {
+    if (retired || !payload || typeof payload !== 'object') return;
+    const cache = l2();
+    if (!cache) return;
+    const msg = payload as { kind?: unknown; sessionHash?: unknown };
+    if (msg.kind !== 'endSession' || typeof msg.sessionHash !== 'string') return;
+    for (const tab of [...tabs.values()]) {
+      if (cache.hashKey(tab.sessionId) === msg.sessionHash) evictLocalTab(tab);
+    }
+  };
+  const flushIdleTabs = () => {
+    for (const tab of [...tabs.values()]) {
+      if (tab.lease?.realm !== 'support' && !tab.switching && !tab.lease?.pending.size) {
+        if (tab.lease) tab.lease.active = false;
+        removeTab(tab);
+      }
+    }
+  };
+  const unsubContext = explicitSharedCache
+    ? explicitSharedCache.subscribe('context.evict', handleContextEvict, flushIdleTabs)
+    : onSharedInvalidation('context.evict', handleContextEvict, flushIdleTabs);
+  const unsubSession = explicitSharedCache
+    ? explicitSharedCache.subscribe('admission.evict', handleSessionEvict)
+    : onSharedInvalidation('admission.evict', handleSessionEvict);
+  const hydrateTab = async (tabId: string, forceRefresh = false): Promise<Tab | undefined> => {
+    const existing = tabs.get(tabId);
+    if (existing && !forceRefresh) return existing;
+    if (retired || !deploymentScope) return existing;
+    const cache = l2();
+    if (!cache?.canSeal) return existing;
+    const key = sharedTabKey(cache, tabId);
+    if (!key) return existing;
+    if (!forceRefresh) {
+      const inflight = hydrating.get(tabId);
+      if (inflight) return inflight;
+    }
+    const load = (async (): Promise<Tab | undefined> => {
+      const [rawEntry] = await cache.mgetRaw([key]);
+      if (retired || rawEntry === undefined) return undefined;
+      const sealed = cache.openSealed<SealedTab>('context', key, rawEntry);
+      if (!sealed || sealed.id !== tabId || !sealed.lease) return undefined;
+      if (sealed.lease.realm !== 'tenant' && sealed.lease.realm !== 'platform') return undefined;
+      if (
+        typeof sealed.accountId !== 'string' ||
+        typeof sealed.sessionId !== 'string' ||
+        typeof sealed.sessionExpiresAt !== 'number' ||
+        typeof sealed.expiresAt !== 'number' ||
+        !Number.isSafeInteger(sealed.sessionExpiresAt) ||
+        !Number.isSafeInteger(sealed.expiresAt)
+      )
+        return undefined;
+      const w = sealed.lease.window;
+      if (
+        typeof sealed.lease.token !== 'string' ||
+        !w ||
+        typeof w.revision !== 'number' ||
+        !Number.isSafeInteger(w.revision) ||
+        w.revision < 1 ||
+        typeof w.expiresAt !== 'number' ||
+        !Number.isSafeInteger(w.expiresAt)
+      )
+        return undefined;
+      const [revoked] = await cache.mgetRaw([`adm:rev:${cache.hashKey(sealed.sessionId)}`]);
+      if (retired || revoked !== undefined) return undefined;
+      const instant = now();
+      if (instant >= Math.min(sealed.expiresAt, sealed.sessionExpiresAt)) return undefined;
+      let principal: TenantMembershipEvidence | PlatformMembershipEvidence;
+      try {
+        token(sealed.lease.token);
+        principal = captureTenantData(sealed.lease.principal) as TenantMembershipEvidence | PlatformMembershipEvidence;
+      } catch {
+        return undefined;
+      }
+      const current = tabs.get(tabId);
+      if (current) {
+        if (!forceRefresh) return current;
+        if (current.switching || current.lease?.pending.size) return current;
+        if (current.lease) current.lease.active = false;
+        removeTab(current);
+      }
+      const idleEvictable = (candidateTab: Tab) => !candidateTab.switching && !candidateTab.lease?.pending.size;
+      const owned = accountTabs.get(sealed.accountId);
+      if (owned && owned.size >= accountMaximum) {
+        let victim: Tab | undefined;
+        for (const candidateTab of owned) {
+          if (candidateTab.released && idleEvictable(candidateTab)) {
+            victim = candidateTab;
+            break;
+          }
+        }
+        if (!victim) {
+          for (const candidateTab of owned) {
+            if (idleEvictable(candidateTab)) {
+              victim = candidateTab;
+              break;
+            }
+          }
+        }
+        if (!victim) return undefined;
+        if (victim.lease) victim.lease.active = false;
+        removeTab(victim);
+      }
+      if (tabs.size >= maximum) {
+        let victim: Tab | undefined;
+        for (const candidateTab of releasedTabs) {
+          if (idleEvictable(candidateTab)) {
+            victim = candidateTab;
+            break;
+          }
+        }
+        if (!victim) return undefined;
+        if (victim.lease) victim.lease.active = false;
+        removeTab(victim);
+      }
+      const window: LeaseWindow = Object.freeze({ revision: w.revision, expiresAt: w.expiresAt });
+      const receipt = sealed.lease.receipt
+        ? Object.freeze({
+            expectedRevision: sealed.lease.receipt.expectedRevision,
+            window: Object.freeze({
+              revision: sealed.lease.receipt.window.revision,
+              expiresAt: sealed.lease.receipt.window.expiresAt,
+            }),
+          })
+        : undefined;
+      const lease: Lease = {
+        token: sealed.lease.token,
+        realm: sealed.lease.realm,
+        principal,
+        window,
+        ...(receipt ? { receipt } : {}),
+        active: true,
+        pending: new Set(),
+      };
+      const hydrated: Tab = {
+        id: sealed.id,
+        accountId: sealed.accountId,
+        sessionId: sealed.sessionId,
+        sessionExpiresAt: sealed.sessionExpiresAt,
+        expiresAt: sealed.expiresAt,
+        lease,
+      };
+      addTab(hydrated);
+      if (sealed.released) markReleased(hydrated, true);
+      return hydrated;
+    })();
+    if (!forceRefresh) {
+      hydrating.set(tabId, load);
+      const done = () => {
+        if (hydrating.get(tabId) === load) hydrating.delete(tabId);
+      };
+      load.then(done, done);
+    }
+    return load;
+  };
+  const resolveTabForAssertion = async (expected: TenantContextAssertion): Promise<Tab | undefined> => {
+    const local = tabs.get(expected.tabId);
+    if (!local) return hydrateTab(expected.tabId);
+    const lease = local.lease;
+    if (
+      lease &&
+      lease.realm !== 'support' &&
+      !local.switching &&
+      !lease.pending.size &&
+      (lease.token !== expected.expectedContext || expected.expectedRevision > lease.window.revision)
+    ) {
+      return (await hydrateTab(expected.tabId, true)) ?? local;
+    }
+    return local;
   };
   const tracked = <T>(run: () => Promise<T>): Promise<T> => {
     try {
@@ -630,7 +886,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       const selectors = captureTenantData(inputSelectors),
         selected = parseTenantSelector(selectors),
         expected = assertion(inputAssertion);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         lease = tab?.lease;
       // A support session reads its dealer's rows through its own read family,
       // which runs on the support owner's evidence and whose caller ledgers the
@@ -769,7 +1025,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     let leaseProblem: LeaseCode | undefined;
     return tracked(async () => {
       const expected = assertion(inputAssertion);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         lease = tab?.lease;
       if (onSupport(tab, expected.expectedContext)) throw new TenantSupportUnavailable();
       if (!tab || !lease || lease.realm !== 'platform' || expected.expectedContext !== lease.token) return denyTenant();
@@ -939,7 +1195,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         throw error;
       }
       const expected = assertion(inputAssertion);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         lease = tab?.lease;
       // Platform commands and edits never run under support, not even later.
       if (onSupport(tab, expected.expectedContext)) throw new TenantSupportUnavailable();
@@ -1124,6 +1380,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
           removeTab(victim);
         }
         addTab(tab);
+        syncSharedTab(tab);
         return reply(tab, lease);
       } finally {
         opening--;
@@ -1136,7 +1393,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     control(async () => {
       const chosen = captureTarget(target);
       const expected = assertion(input);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         old = tab?.lease;
       // A support lease is left by exiting it, never by switching to another
       // tenant or the platform; nor is a support lease reached by switching.
@@ -1155,6 +1412,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         finish = resolve;
       });
       old.active = false;
+      dropSharedTab(tab.id);
       try {
         await Promise.allSettled([...old.pending]);
         active();
@@ -1167,9 +1425,11 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         tab.expiresAt = retainUntil(tab, lease.window);
         tab.switching = undefined;
         live(tab, lease);
+        syncSharedTab(tab, true);
         return reply(tab, lease);
       } catch (error) {
         tab.lease = undefined;
+        dropSharedTab(tab.id);
         throw error;
       } finally {
         tab.switching = undefined;
@@ -1180,7 +1440,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     control(async () => {
       const chosen = captureTarget(target),
         expected = assertion(input);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         lease = tab?.lease;
       // A renewal keeps the lease's own realm and tenant; it never changes either.
       if (!tab) {
@@ -1238,6 +1498,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         lease.receipt = Object.freeze({ expectedRevision: window.revision, window: next });
         tab.expiresAt = retainUntil(tab, next);
         live(tab, lease);
+        syncSharedTab(tab, true);
         return reply(tab, lease);
       } finally {
         lease.pending.delete(held);
@@ -1255,13 +1516,14 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
   const release = (request: Request, input: TenantContextAssertion): Promise<{ tabId: string; status: 'released' }> =>
     control(async () => {
       const expected = assertion(input);
-      const tab = tabs.get(expected.tabId),
+      const tab = await resolveTabForAssertion(expected),
         lease = tab?.lease;
       if (!tab || !lease || lease.token !== expected.expectedContext || lease.realm === 'support') return denyTenant();
       belongs(tab, await session(request));
       if (tab.lease !== lease) return denyTenant();
       markReleased(tab, true);
       tab.expiresAt = Math.min(tab.expiresAt, clock() + grace);
+      syncSharedTab(tab, true);
       return captureTenantData({ tabId: tab.id, status: 'released' as const });
     });
   /**
@@ -1277,8 +1539,11 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       tenantRecord(value, ['tabId']);
       token(value.tabId);
       const chosen = captureTarget(target);
-      const tab = tabs.get(value.tabId),
-        lease = tab?.lease;
+      let tab = tabs.get(value.tabId) ?? (await hydrateTab(value.tabId));
+      if (tab && !tab.released && tab.lease?.realm !== 'support' && !tab.switching && !tab.lease?.pending.size) {
+        tab = (await hydrateTab(value.tabId, true)) ?? tab;
+      }
+      const lease = tab?.lease;
       if (
         !tab ||
         !tab.released ||
@@ -1297,6 +1562,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       live(tab, lease, lease.window, current.principal);
       markReleased(tab, false);
       tab.expiresAt = retainUntil(tab, lease.window);
+      syncSharedTab(tab, true);
       return reply(tab, lease);
     });
   /**
@@ -1314,8 +1580,11 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       tenantRecord(value, ['tabId']);
       token(value.tabId);
       const chosen = captureTarget({ realm: 'tenant', selectors: inputSelectors });
-      const tab = tabs.get(value.tabId),
-        lease = tab?.lease;
+      let tab = tabs.get(value.tabId) ?? (await hydrateTab(value.tabId));
+      if (tab && !tab.released && tab.lease?.realm !== 'support' && !tab.switching && !tab.lease?.pending.size) {
+        tab = (await hydrateTab(value.tabId, true)) ?? tab;
+      }
+      const lease = tab?.lease;
       if (
         !tab ||
         !tab.released ||
@@ -1336,6 +1605,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       if (clock() >= Math.min(lease.window.expiresAt, tab.expiresAt)) return denyTenant();
       markReleased(tab, false);
       tab.expiresAt = retainUntil(tab, lease.window);
+      syncSharedTab(tab, true);
       return reply(tab, lease);
     });
   /** Roles held by a live, non-switching lease matching `expected` (never authoritative on its own: used only
@@ -1393,7 +1663,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         const value = body(input);
         tenantRecord(value, ['tabId']);
         token(value.tabId);
-        const tab = tabs.get(value.tabId);
+        const tab = tabs.get(value.tabId) ?? (await hydrateTab(value.tabId));
         if (!tab) return denyTenant();
         belongs(tab, await session(request));
         await tab.switching;
@@ -1744,6 +2014,8 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     retire(): Promise<void> {
       if (retirement) return retirement;
       retired = true;
+      unsubContext();
+      unsubSession();
       for (const tab of tabs.values()) if (tab.lease) tab.lease.active = false;
       retirement = Promise.allSettled([...pending]).then(() => {
         tabs.clear();

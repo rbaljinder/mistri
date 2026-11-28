@@ -7,7 +7,174 @@
 import { Refusal, TransactionOutcomeUnknown, type QueryResult, type SqlFragment } from './adapter.js';
 import { pipelinesAs, type PgConnectionManager, type PgQuery, type PgResult } from './postgresPool.js';
 import { toJsonSafe, withBytes } from './postgresValues.js';
+import { noteTrustedPlainData } from './scoped/scopedReads.js';
 import type { DatabaseSchema } from '../shared/schema.js';
+
+/** Freeze freshly-built pg rows and columns in one pass so captureTenantData reuses them in O(1).
+ * Fails closed: returns undefined on any non-plain value, non-finite number, or bound overflow so the
+ * caller falls back to toJsonSafe + captureTenantData's full validator. */
+function sealSnapshotResult(
+  fields: ReadonlyArray<{ readonly name: string }>,
+  rawRows: readonly Record<string, unknown>[],
+): { columns: string[]; rows: Record<string, unknown>[] } | undefined {
+  if (fields.length > 65_536 || rawRows.length > 65_536) return undefined;
+  let colChars = 0;
+  const columns: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const name = fields[i]!.name;
+    colChars += name.length;
+    columns.push(name);
+  }
+  if (colChars > 16_777_216) return undefined;
+  Object.freeze(columns);
+  noteTrustedPlainData(columns, {
+    nodes: 1 + columns.length,
+    characters: colChars,
+    depth: columns.length ? 1 : 0,
+    maxKeys: columns.length,
+  });
+
+  let totalNodes = 1;
+  let totalChars = 0;
+  let maxDepth = rawRows.length ? 1 : 0;
+  let maxKeys = rawRows.length;
+
+  const freezeNested = (
+    value: unknown,
+    depth: number,
+  ): { val: unknown; nodes: number; chars: number; depth: number; keys: number } | undefined => {
+    if (depth > 22) return undefined;
+    if (value === null || value === undefined || typeof value === 'boolean') return { val: value, nodes: 1, chars: 0, depth: 0, keys: 0 };
+    if (typeof value === 'string') return { val: value, nodes: 1, chars: value.length, depth: 0, keys: 0 };
+    if (typeof value === 'number') return Number.isFinite(value) ? { val: value, nodes: 1, chars: 0, depth: 0, keys: 0 } : undefined;
+    if (typeof value === 'bigint') {
+      const text = value.toString();
+      return { val: text, nodes: 1, chars: text.length, depth: 0, keys: 0 };
+    }
+    if (value instanceof Uint8Array) {
+      const text = `<${value.byteLength} bytes>`;
+      return { val: text, nodes: 1, chars: text.length, depth: 0, keys: 0 };
+    }
+    if (value instanceof Date) {
+      const text = value.toISOString();
+      return { val: text, nodes: 1, chars: text.length, depth: 0, keys: 0 };
+    }
+    if (typeof value !== 'object') return undefined;
+    const proto = Object.getPrototypeOf(value);
+    if (Array.isArray(value)) {
+      if (proto !== Array.prototype || value.length > 65_536) return undefined;
+      const out: unknown[] = [];
+      let n = 1,
+        c = 0,
+        d = value.length ? 1 : 0,
+        mk = value.length;
+      for (let i = 0; i < value.length; i++) {
+        if (!(i in value)) return undefined;
+        const inner = freezeNested(value[i], depth + 1);
+        if (!inner) return undefined;
+        out.push(inner.val);
+        n += inner.nodes;
+        c += inner.chars;
+        if (inner.depth + 1 > d) d = inner.depth + 1;
+        if (inner.keys > mk) mk = inner.keys;
+        if (n > 262_144 || c > 16_777_216) return undefined;
+      }
+      Object.freeze(out);
+      noteTrustedPlainData(out, { nodes: n, characters: c, depth: d, maxKeys: mk });
+      return { val: out, nodes: n, chars: c, depth: d, keys: mk };
+    }
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    const keys = Object.keys(value);
+    if (keys.length > 65_536) return undefined;
+    const out: Record<string, unknown> = {};
+    let n = 1,
+      c = 0,
+      d = keys.length ? 1 : 0,
+      mk = keys.length;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      c += k.length;
+      const inner = freezeNested((value as Record<string, unknown>)[k], depth + 1);
+      if (!inner) return undefined;
+      if (k === '__proto__') Object.defineProperty(out, k, { value: inner.val, enumerable: true, configurable: true, writable: true });
+      else out[k] = inner.val;
+      n += inner.nodes;
+      c += inner.chars;
+      if (inner.depth + 1 > d) d = inner.depth + 1;
+      if (inner.keys > mk) mk = inner.keys;
+      if (n > 262_144 || c > 16_777_216) return undefined;
+    }
+    Object.freeze(out);
+    noteTrustedPlainData(out, { nodes: n, characters: c, depth: d, maxKeys: mk });
+    return { val: out, nodes: n, chars: c, depth: d, keys: mk };
+  };
+
+  const rows: Record<string, unknown>[] = [];
+  for (let r = 0; r < rawRows.length; r++) {
+    const raw = rawRows[r]!;
+    const keys = Object.keys(raw);
+    if (keys.length > 65_536) return undefined;
+    const out: Record<string, unknown> = {};
+    let rowNodes = 1;
+    let rowChars = 0;
+    let rowDepth = keys.length ? 1 : 0;
+    let rowMaxKeys = keys.length;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      rowChars += k.length;
+      const v = raw[k];
+      let mapped: unknown;
+      if (v === null || v === undefined || typeof v === 'boolean') {
+        mapped = v;
+        rowNodes++;
+      } else if (typeof v === 'string') {
+        mapped = v;
+        rowNodes++;
+        rowChars += v.length;
+      } else if (typeof v === 'number') {
+        if (!Number.isFinite(v)) return undefined;
+        mapped = v;
+        rowNodes++;
+      } else if (typeof v === 'bigint') {
+        const text = v.toString();
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else if (v instanceof Uint8Array) {
+        const text = `<${v.byteLength} bytes>`;
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else if (v instanceof Date) {
+        const text = v.toISOString();
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else {
+        const inner = freezeNested(v, 3);
+        if (!inner) return undefined;
+        mapped = inner.val;
+        rowNodes += inner.nodes;
+        rowChars += inner.chars;
+        if (inner.depth + 1 > rowDepth) rowDepth = inner.depth + 1;
+        if (inner.keys > rowMaxKeys) rowMaxKeys = inner.keys;
+      }
+      if (k === '__proto__') Object.defineProperty(out, k, { value: mapped, enumerable: true, configurable: true, writable: true });
+      else out[k] = mapped;
+    }
+    totalNodes += rowNodes;
+    totalChars += rowChars;
+    if (totalNodes > 262_144 || totalChars > 16_777_216) return undefined;
+    if (rowDepth + 1 > maxDepth) maxDepth = rowDepth + 1;
+    if (rowMaxKeys > maxKeys) maxKeys = rowMaxKeys;
+    Object.freeze(out);
+    noteTrustedPlainData(out, { nodes: rowNodes, characters: rowChars, depth: rowDepth, maxKeys: rowMaxKeys });
+    rows.push(out);
+  }
+  Object.freeze(rows);
+  noteTrustedPlainData(rows, { nodes: totalNodes, characters: totalChars, depth: maxDepth, maxKeys });
+  return { columns, rows };
+}
 
 /** What a trusted read-snapshot owner is lent: the leased reader inside its
  * transaction, the adapter's own introspection on it, and scoped-read
@@ -149,9 +316,10 @@ export async function readSnapshotOn<T>(
             if (ended) throw new Refusal('The read snapshot is unavailable.');
             const started = performance.now();
             const result = await asked.query(statement.text, statement.params);
+            const sealed = hint?.binary ? undefined : sealSnapshotResult(result.fields, result.rows);
             return {
-              columns: result.fields.map((field) => field.name),
-              rows: result.rows.map(hint?.binary ? withBytes : toJsonSafe),
+              columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
+              rows: sealed ? sealed.rows : result.rows.map(hint?.binary ? withBytes : toJsonSafe),
               ms: Math.round(performance.now() - started),
               sql: { text: statement.text, params: statement.params },
             };

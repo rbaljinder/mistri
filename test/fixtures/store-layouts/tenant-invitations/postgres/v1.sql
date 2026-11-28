@@ -10,20 +10,12 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.admin_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT admin_meta_app_id_check CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 1024))),
-    CONSTRAINT admin_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT admin_meta_source_id_check CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 256))),
-    CONSTRAINT admin_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 1024))),
-    CONSTRAINT admin_meta_version_check CHECK ((version = 1))
-);
 CREATE TABLE mistri.admin_receipt (
     id text NOT NULL COLLATE pg_catalog."C",
     actor_id text NOT NULL COLLATE pg_catalog."C",
@@ -97,17 +89,32 @@ CREATE TABLE mistri.invitation_invitation (
     CONSTRAINT invitation_invitation_version_check CHECK (((octet_length(version) >= 1) AND (octet_length(version) <= 128))),
     CONSTRAINT invitation_invitation_version_check1 CHECK ((version ~ '^[1-9][0-9]*$'::text))
 );
-CREATE TABLE mistri.invitation_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
+CREATE TABLE mistri.store_meta (
     store_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT invitation_meta_app_id_check CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 1024))),
-    CONSTRAINT invitation_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT invitation_meta_source_id_check CHECK (((octet_length(source_id) >= 1) AND (octet_length(source_id) <= 256))),
-    CONSTRAINT invitation_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 1024))),
-    CONSTRAINT invitation_meta_version_check CHECK ((version = 1))
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+CREATE TABLE mistri.tenant_host (
+    host text NOT NULL COLLATE pg_catalog."C",
+    tenant_id text NOT NULL COLLATE pg_catalog."C",
+    app text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
+    status text NOT NULL COLLATE pg_catalog."C",
+    verify_token text COLLATE pg_catalog."C",
+    checked_at bigint,
+    failures integer DEFAULT 0 NOT NULL,
+    is_primary integer DEFAULT 0 NOT NULL,
+    source text NOT NULL COLLATE pg_catalog."C",
+    created_at bigint NOT NULL,
+    unavailable_since bigint,
+    CONSTRAINT tenant_host_failures_check CHECK ((failures >= 0)),
+    CONSTRAINT tenant_host_is_primary_check CHECK ((is_primary = ANY (ARRAY[0, 1]))),
+    CONSTRAINT tenant_host_kind_check CHECK ((kind = ANY (ARRAY['subdomain'::text, 'custom'::text]))),
+    CONSTRAINT tenant_host_source_check CHECK ((source = ANY (ARRAY['claimed'::text, 'operator'::text]))),
+    CONSTRAINT tenant_host_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'verified'::text, 'live'::text, 'suspended'::text])))
 );
 CREATE TABLE mistri.tenant_membership (
     id text NOT NULL COLLATE pg_catalog."C",
@@ -128,15 +135,6 @@ CREATE TABLE mistri.tenant_membership (
     CONSTRAINT tenant_membership_status_check CHECK ((status = ANY (ARRAY['active'::text, 'revoked'::text, 'invited'::text]))),
     CONSTRAINT tenant_membership_valid_until_check CHECK (((valid_until >= 0) AND (valid_until <= '9007199254740991'::bigint)))
 );
-CREATE TABLE mistri.tenant_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    source_id text NOT NULL COLLATE pg_catalog."C",
-    store_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT tenant_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT tenant_meta_version_check CHECK ((version = 1))
-);
 CREATE TABLE mistri.tenant_tenant (
     id text NOT NULL COLLATE pg_catalog."C",
     status text NOT NULL COLLATE pg_catalog."C",
@@ -146,11 +144,9 @@ CREATE TABLE mistri.tenant_tenant (
     CONSTRAINT tenant_tenant_kind_check CHECK ((kind = ANY (ARRAY['tenant'::text, 'platform'::text]))),
     CONSTRAINT tenant_tenant_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'closed'::text])))
 );
-INSERT INTO mistri.admin_meta (singleton, version, app_id, source_id, store_id) VALUES (1, 1, 'layout', 'business', 'layout-tenants');
-INSERT INTO mistri.invitation_meta (singleton, version, app_id, source_id, store_id) VALUES (1, 1, 'layout', 'business', 'layout-tenants');
-INSERT INTO mistri.tenant_meta (singleton, version, app_id, source_id, store_id) VALUES (1, 1, 'layout', 'business', 'layout-tenants');
-ALTER TABLE ONLY mistri.admin_meta
-    ADD CONSTRAINT admin_meta_pkey PRIMARY KEY (singleton);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-store', 1, '{"app_id":"layout","source_id":"business","store_id":"layout-tenants"}', false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-administration', 1, '{"app_id":"layout","source_id":"business","store_id":"layout-tenants"}', false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-invitations', 1, '{"app_id":"layout","source_id":"business","store_id":"layout-tenants"}', false);
 ALTER TABLE ONLY mistri.admin_receipt
     ADD CONSTRAINT admin_receipt_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.admin_receipt
@@ -159,18 +155,20 @@ ALTER TABLE ONLY mistri.invitation_invitation
     ADD CONSTRAINT invitation_invitation_membership_id_key UNIQUE (membership_id);
 ALTER TABLE ONLY mistri.invitation_invitation
     ADD CONSTRAINT invitation_invitation_pkey PRIMARY KEY (invitation_id);
-ALTER TABLE ONLY mistri.invitation_meta
-    ADD CONSTRAINT invitation_meta_pkey PRIMARY KEY (singleton);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+ALTER TABLE ONLY mistri.tenant_host
+    ADD CONSTRAINT tenant_host_pkey PRIMARY KEY (host);
 ALTER TABLE ONLY mistri.tenant_membership
     ADD CONSTRAINT tenant_membership_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.tenant_meta
-    ADD CONSTRAINT tenant_meta_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.tenant_tenant
     ADD CONSTRAINT tenant_tenant_pkey PRIMARY KEY (id);
 CREATE UNIQUE INDEX __mistri_tenant_live_membership ON mistri.tenant_membership USING btree (tenant_id, account_id) WHERE ((status <> 'revoked'::text) AND (kind = 'member'::text));
 CREATE UNIQUE INDEX __mistri_tenant_live_support ON mistri.tenant_membership USING btree (account_id) WHERE ((kind = 'support'::text) AND (status = 'active'::text));
+CREATE INDEX __mistri_tenant_member_account ON mistri.tenant_membership USING btree (account_id) WHERE (kind = 'member'::text);
 CREATE UNIQUE INDEX __mistri_tenant_platform ON mistri.tenant_tenant USING btree (kind) WHERE (kind = 'platform'::text);
 CREATE INDEX invitation_invitation_tenant ON mistri.invitation_invitation USING btree (tenant_id, status, invitation_id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();
 ALTER TABLE ONLY mistri.tenant_membership
     ADD CONSTRAINT tenant_membership_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES mistri.tenant_membership(id) ON DELETE RESTRICT;
 ALTER TABLE ONLY mistri.tenant_membership

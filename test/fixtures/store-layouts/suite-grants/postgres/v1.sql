@@ -10,8 +10,20 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
 CREATE TABLE mistri.suite_grant (
     app_id text NOT NULL COLLATE pg_catalog."C",
     subject_id text NOT NULL COLLATE pg_catalog."C",
@@ -21,20 +33,19 @@ CREATE TABLE mistri.suite_grant (
 );
 CREATE TABLE mistri.suite_grant_audit (
     id text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
     app_id text NOT NULL COLLATE pg_catalog."C",
     subject_id text NOT NULL COLLATE pg_catalog."C",
     actor_id text NOT NULL COLLATE pg_catalog."C",
     at bigint NOT NULL,
-    revision bigint NOT NULL,
-    before_roles text NOT NULL,
-    after_roles text NOT NULL
-);
-CREATE TABLE mistri.suite_grant_binding (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    suite_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT suite_grant_binding_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT suite_grant_binding_version_check CHECK ((version = 1))
+    revision bigint,
+    before_roles text,
+    after_roles text,
+    invitation_id text COLLATE pg_catalog."C",
+    event text COLLATE pg_catalog."C",
+    CONSTRAINT suite_grant_audit_check CHECK ((((kind = 'grant'::text) AND (revision IS NOT NULL) AND (before_roles IS NOT NULL) AND (after_roles IS NOT NULL) AND (invitation_id IS NULL) AND (event IS NULL)) OR ((kind = 'invitation'::text) AND (revision IS NULL) AND (before_roles IS NULL) AND (after_roles IS NULL) AND (invitation_id IS NOT NULL) AND (event IS NOT NULL)))),
+    CONSTRAINT suite_grant_audit_event_check CHECK (((event IS NULL) OR (event = ANY (ARRAY['issue'::text, 'accept'::text, 'revoke'::text])))),
+    CONSTRAINT suite_grant_audit_kind_check CHECK ((kind = ANY (ARRAY['grant'::text, 'invitation'::text])))
 );
 CREATE TABLE mistri.suite_grant_invitation (
     id text NOT NULL COLLATE pg_catalog."C",
@@ -54,43 +65,26 @@ CREATE TABLE mistri.suite_grant_invitation (
     CONSTRAINT suite_grant_invitation_check1 CHECK (((consumed_at IS NULL) OR (revoked_at IS NULL))),
     CONSTRAINT suite_grant_invitation_expected_revision_check CHECK ((expected_revision >= 0))
 );
-CREATE TABLE mistri.suite_grant_invitation_audit (
-    id text NOT NULL COLLATE pg_catalog."C",
-    invitation_id text NOT NULL COLLATE pg_catalog."C",
-    app_id text NOT NULL COLLATE pg_catalog."C",
-    subject_id text NOT NULL COLLATE pg_catalog."C",
-    actor_id text NOT NULL COLLATE pg_catalog."C",
-    at bigint NOT NULL,
-    event text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT suite_grant_invitation_audit_event_check CHECK ((event = ANY (ARRAY['issue'::text, 'accept'::text, 'revoke'::text])))
-);
-INSERT INTO mistri.suite_grant_binding (singleton, version, suite_id) VALUES (1, 1, 'layout-suite');
-ALTER TABLE ONLY mistri.suite_grant_audit
-    ADD CONSTRAINT suite_grant_audit_app_id_subject_id_revision_key UNIQUE (app_id, subject_id, revision);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('suite-grants', 1, '{"suiteId":"layout-suite"}', false);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 ALTER TABLE ONLY mistri.suite_grant_audit
     ADD CONSTRAINT suite_grant_audit_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.suite_grant_binding
-    ADD CONSTRAINT suite_grant_binding_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.suite_grant_invitation_audit
-    ADD CONSTRAINT suite_grant_invitation_audit_invitation_id_event_key UNIQUE (invitation_id, event);
-ALTER TABLE ONLY mistri.suite_grant_invitation_audit
-    ADD CONSTRAINT suite_grant_invitation_audit_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.suite_grant_invitation
     ADD CONSTRAINT suite_grant_invitation_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.suite_grant_invitation
     ADD CONSTRAINT suite_grant_invitation_token_hash_key UNIQUE (token_hash);
 ALTER TABLE ONLY mistri.suite_grant
     ADD CONSTRAINT suite_grant_pkey PRIMARY KEY (app_id, subject_id);
+CREATE UNIQUE INDEX suite_grant_audit_grant_rev ON mistri.suite_grant_audit USING btree (app_id, subject_id, revision) WHERE (kind = 'grant'::text);
+CREATE UNIQUE INDEX suite_grant_audit_invitation_event ON mistri.suite_grant_audit USING btree (invitation_id, event) WHERE (kind = 'invitation'::text);
 CREATE RULE suite_grant_audit_no_delete AS
     ON DELETE TO mistri.suite_grant_audit DO INSTEAD NOTHING;
 CREATE RULE suite_grant_audit_no_update AS
     ON UPDATE TO mistri.suite_grant_audit DO INSTEAD NOTHING;
-CREATE RULE suite_grant_invitation_audit_no_delete AS
-    ON DELETE TO mistri.suite_grant_invitation_audit DO INSTEAD NOTHING;
-CREATE RULE suite_grant_invitation_audit_no_update AS
-    ON UPDATE TO mistri.suite_grant_invitation_audit DO INSTEAD NOTHING;
 CREATE RULE suite_grant_invitation_immutable AS
     ON UPDATE TO mistri.suite_grant_invitation
    WHERE ((old.consumed_at IS NOT NULL) OR (old.revoked_at IS NOT NULL) OR (new.id <> old.id) OR (new.app_id <> old.app_id) OR (new.subject_id <> old.subject_id) OR (new.expected_revision <> old.expected_revision) OR (new.roles <> old.roles) OR (new.issuer_id <> old.issuer_id) OR (new.administrator_revision <> old.administrator_revision) OR (new.issued_at <> old.issued_at) OR (new.expires_at <> old.expires_at) OR (new.token_hash <> old.token_hash)) DO INSTEAD NOTHING;
 CREATE RULE suite_grant_invitation_no_delete AS
     ON DELETE TO mistri.suite_grant_invitation DO INSTEAD NOTHING;
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

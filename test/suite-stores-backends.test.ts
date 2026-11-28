@@ -395,7 +395,7 @@ test('postgres: the audit and the authority history are append-only, and an invi
   );
   const client = await pgClient(url);
   try {
-    const audit = (await client.query('SELECT actor_id FROM mistri.suite_grant_audit')).rows;
+    const audit = (await client.query("SELECT actor_id FROM mistri.suite_grant_audit WHERE kind = 'grant'")).rows;
     assert.deepEqual(audit, [{ actor_id: 'operator-1' }]);
     const invitation = (await client.query('SELECT revoked_at FROM mistri.suite_grant_invitation')).rows;
     assert.equal(invitation.length, 1);

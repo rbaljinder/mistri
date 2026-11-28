@@ -153,7 +153,7 @@ test(
     const stores = await lending.query(`SELECT count(*)::int AS total FROM pg_tables
       WHERE schemaname = 'mistri'`);
     const reserved = Number(stores.rows[0].total);
-    assert.ok(reserved >= 20, `every reserved store was provisioned, found ${reserved}`);
+    assert.ok(reserved >= 18, `every reserved store was provisioned, found ${reserved}`);
 
     // Each active dealership publishes an address; the suspended one has none.
     const addresses = await lending.query('SELECT status, intake_address FROM dealer ORDER BY id');

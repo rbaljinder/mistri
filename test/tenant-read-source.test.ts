@@ -49,7 +49,6 @@ import {
 } from './support/tenantDialects.js';
 import { runtimeName } from '../packages/engine/src/shared/runtimeTables.js';
 import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
-import { INBOX_TABLES } from '../packages/mistri/src/adapters/inbox/inboxTables.js';
 import { provisionPostgresInbox } from '../packages/mistri/src/adapters/inbox/postgresInbox.js';
 import { provisionSqliteInbox } from '../packages/mistri/src/adapters/inbox/sqliteInbox.js';
 
@@ -268,8 +267,8 @@ for (const { dialect, skip } of TENANT_DIALECTS)
         holder = createHash('sha256').update(`${app}\u0000alice@example.test`, 'utf8').digest('hex');
       assert.equal(await source.readEmailOff({ app, recipient: 'Alice@example.test' }), false);
       await f.engine.exec(
-        `INSERT INTO ${postgres ? runtimeTable('postgres', INBOX_TABLES.optout) : `main."${INBOX_TABLES.optout}"`} (holder, at) VALUES (${postgres ? '$1, $2' : '?, ?'})`,
-        [holder, new Date(0).toISOString()],
+        `INSERT INTO ${postgres ? runtimeTable('postgres', '__mistri_app_setting') : `main."__mistri_app_setting"`} (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (${postgres ? `'inbox_optout', '', '', '', $1, $2, 1, $3` : `'inbox_optout', '', '', '', ?, ?, 1, ?`})`,
+        [holder, JSON.stringify({ at: new Date(0).toISOString() }), new Date(0).toISOString()],
       );
       assert.equal(await source.readEmailOff({ app, recipient: 'alice@example.test' }), true);
       assert.equal(await source.readEmailOff({ app: 'app/t.south', recipient: 'alice@example.test' }), false);
@@ -574,11 +573,18 @@ for (const { dialect, skip } of TENANT_DIALECTS)
       [
         'store trigger',
         postgres
-          ? `CREATE TRIGGER hidden AFTER UPDATE ON "${tables.meta}" FOR EACH ROW EXECUTE FUNCTION tablewalk_fixture_noop()`
-          : `CREATE TRIGGER hidden AFTER UPDATE ON "${tables.meta}" BEGIN SELECT '${secret}'; END`,
+          ? `CREATE TRIGGER hidden AFTER UPDATE ON "${tables.tenant}" FOR EACH ROW EXECUTE FUNCTION tablewalk_fixture_noop()`
+          : `CREATE TRIGGER hidden AFTER UPDATE ON "${tables.tenant}" BEGIN SELECT '${secret}'; END`,
       ],
       // PostgreSQL reads a store's binding when a source opens (postgresStoreFence.ts): below.
-      ...(postgres ? [] : ([['store namespace', `UPDATE "${tables.meta}" SET store_id = 'other'`]] as const)),
+      ...(postgres
+        ? []
+        : ([
+            [
+              'store namespace',
+              `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'other') WHERE store_id = 'tenant-store'`,
+            ],
+          ] as const)),
       ['store DDL', `ALTER TABLE "${tables.membership}" ADD COLUMN extra TEXT`],
       ...(postgres
         ? [
@@ -647,8 +653,14 @@ for (const { dialect, skip } of TENANT_DIALECTS)
        next one to open refuses. */
     if (postgres)
       for (const [name, sql] of [
-        ['namespace', `UPDATE "${tables.meta}" SET store_id = 'other'`],
-        ['meta binding', `UPDATE "${tables.meta}" SET app_id = 'other'`],
+        [
+          'namespace',
+          `UPDATE mistri.store_meta SET binding_json = (binding_json::jsonb || '{"store_id":"other"}')::text WHERE store_id = 'tenant-store'`,
+        ],
+        [
+          'meta binding',
+          `UPDATE mistri.store_meta SET binding_json = (binding_json::jsonb || '{"app_id":"other"}')::text WHERE store_id = 'tenant-store'`,
+        ],
       ] as const)
         test(`a store ${name} changed after a source opened is refused by the next source to open`, async (t) => {
           const f = await fixture(t, dialect),
@@ -808,7 +820,7 @@ for (const { dialect, skip } of TENANT_DIALECTS)
       CREATE TEMP TABLE "${runtimeName('postgres', tables.membership)}"(id text)`
             : `CREATE TEMP TABLE DB_ITEM AS SELECT * FROM main.db_item;
       CREATE TEMP TABLE "${tables.membership}"(id TEXT);
-      CREATE TEMP TRIGGER hostile AFTER UPDATE ON main."${tables.meta}" BEGIN SELECT 1; END`,
+      CREATE TEMP TRIGGER hostile AFTER UPDATE ON main."${tables.tenant}" BEGIN SELECT 1; END`,
         );
         assert.equal((await source.readMembership(lookup()))?.membershipId, 'grant-1');
         assert.equal(await (await source.scopeReads(member, allow)).count('item'), 3);

@@ -20,6 +20,8 @@ import {
   JOURNAL_VERSION,
   migrateSqliteCommandJournal,
 } from '../packages/mistri/src/adapters/commands/commandJournal.js';
+import { COMMAND_JOURNAL_STORE_ID } from '../packages/mistri/src/adapters/commands/commandJournalSchema.js';
+import { POSTGRES_STORE_META_TABLE, STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
 import {
   JOURNAL_VERSION as POSTGRES_JOURNAL_VERSION,
   migratePostgresCommandJournal,
@@ -94,9 +96,11 @@ test('SQLite: a warm command transaction reads the catalog not at all, and sees 
     await assert.rejects(write({ name: 'refused' }), refusedWith(/journal/i));
     f.db.exec('DROP TRIGGER sneaky');
     await write({ name: 'again' });
-    f.db.exec(`DELETE FROM "${COMMAND_JOURNAL_TABLES.meta}"`);
+    f.db.prepare(`DELETE FROM "${STORE_META_TABLE}" WHERE store_id = ?`).run(COMMAND_JOURNAL_STORE_ID);
     await assert.rejects(write({ name: 'no meta' }), refusedWith(/journal/i));
-    f.db.exec(`INSERT INTO "${COMMAND_JOURNAL_TABLES.meta}" (singleton, version) VALUES (1, ${JOURNAL_VERSION})`);
+    f.db
+      .prepare(`INSERT INTO "${STORE_META_TABLE}" (store_id, version, binding_json, immutable) VALUES (?, ?, NULL, 0)`)
+      .run(COMMAND_JOURNAL_STORE_ID, JOURNAL_VERSION);
     await write({ name: 'restored' });
   } finally {
     await adapter.close();
@@ -142,7 +146,7 @@ test('SQLite: a reserved store is attested once per epoch, and a store changed u
     await assert.rejects(read(), /notification store|unavailable/i);
     f.db.exec('DROP TRIGGER sneaky');
     assert.deepEqual(await read(), []);
-    f.db.exec(`DELETE FROM "${INBOX_TABLES.meta}"`);
+    f.db.prepare(`DELETE FROM "${STORE_META_TABLE}" WHERE store_id = 'inbox'`).run();
     await assert.rejects(read(), /notification store|unavailable/i);
   } finally {
     await adapter.close();
@@ -189,7 +193,7 @@ test(
       await write({ name: 'again' });
 
       // The journal's meta row is read when an adapter first opens the journal: one that starts after it is gone refuses.
-      await control.query(`DELETE FROM ${runtimeTable('postgres', COMMAND_JOURNAL_TABLES.meta)}`);
+      await control.query(`DELETE FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [COMMAND_JOURNAL_STORE_ID]);
       await write({ name: 'attested at start' });
       const restarted = new PostgresAdapter(database.url);
       try {
@@ -203,7 +207,8 @@ test(
         await restarted.close();
       }
       await control.query(
-        `INSERT INTO ${runtimeTable('postgres', COMMAND_JOURNAL_TABLES.meta)} (singleton, version) VALUES (1, ${POSTGRES_JOURNAL_VERSION})`,
+        `INSERT INTO ${POSTGRES_STORE_META_TABLE} (store_id, version, binding_json, immutable) VALUES ($1, $2, NULL, FALSE)`,
+        [COMMAND_JOURNAL_STORE_ID, POSTGRES_JOURNAL_VERSION],
       );
       await write({ name: 'restored' });
 
@@ -230,7 +235,7 @@ test(
       await assert.rejects(restartedInbox(), /notification store|unavailable/i);
       await control.query(`DROP TRIGGER sneaky ON ${runtimeTable('postgres', INBOX_TABLES.notice)}`);
       assert.deepEqual(await restartedInbox(), []);
-      await control.query(`DELETE FROM ${runtimeTable('postgres', INBOX_TABLES.meta)}`);
+      await control.query(`DELETE FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = 'inbox'`);
       await assert.rejects(restartedInbox(), /notification store|unavailable/i);
 
       // The store's trigger disabled: no epoch is answered, so nothing is trusted

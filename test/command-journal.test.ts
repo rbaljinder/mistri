@@ -15,9 +15,11 @@ import {
   type StoredCommandReceipt,
 } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { SqliteAdapter } from '../packages/engine/src/adapters/sqlite.js';
+import { sqliteStoreMetaRow } from '../packages/engine/src/adapters/storeMeta.js';
+import { COMMAND_JOURNAL_STORE_ID } from '../packages/mistri/src/adapters/commands/commandJournalSchema.js';
 import { commandsOf } from '../packages/mistri/src/server/stores/commandStores.js';
 import { sqliteAuditRows } from './support/commandTargets.js';
-import { groupAuditParts, splitAudit, stitchAudit } from '../packages/mistri/src/adapters/commands/commandAuditParts.js';
+import { parseAuditPartsJson, splitAudit, stitchAudit } from '../packages/mistri/src/adapters/commands/commandAuditParts.js';
 
 const receipt: StoredCommandReceipt = {
   id: 'receipt-1',
@@ -64,8 +66,8 @@ test('command journal migration is explicit, existing-file only, idempotent and 
     const absent = join(path, '..', 'absent.db');
     assert.throws(() => migrateSqliteCommandJournal(absent));
     assert.equal(existsSync(absent), false);
-    assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: true });
-    assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: false });
+    assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: true });
+    assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: false });
     assert.equal(name(db), 'Original');
     assert.equal(isCommandJournalTable(tables.receipt), true);
     assert.equal(isCommandJournalTable(tables.receipt.toUpperCase()), true);
@@ -80,7 +82,7 @@ test('command journal migration is explicit, existing-file only, idempotent and 
     db.exec(`CREATE TABLE "${tables.receipt}" (unrelated TEXT); INSERT INTO "${tables.receipt}" VALUES ('keep')`);
     assert.throws(() => migrateSqliteCommandJournal(path), CommandJournalUnavailable);
     assert.equal(db.prepare(`SELECT unrelated FROM "${tables.receipt}"`).get()?.unrelated, 'keep');
-    assert.equal(db.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(tables.meta), undefined);
+    assert.equal(sqliteStoreMetaRow(db, COMMAND_JOURNAL_STORE_ID), null);
   }, false);
 });
 
@@ -192,18 +194,18 @@ test('records, receipt and paired audit commit together and receipt survives reo
   });
 });
 
-/* A target's changes past the first 256 are continuation rows of the receipt: written in its transaction, one set per
+/* A target's changes past the first 256 are inline continuation pieces on the receipt: written in its transaction, one set per
    receipt (a replay writes none), stitched back in order, and gone with the receipt. */
 const longAudit = (count: number) => ({
   ...audit,
   ...splitAudit(Array.from({ length: count }, (_, at) => ({ field: `f${at}` }))),
 });
-const partsOf = (db: DatabaseSync, id = receipt.id) =>
-  db
-    .prepare(
-      `SELECT receipt_id, target_index, part, changes_json FROM "${tables.auditPart}" WHERE receipt_id = ? ORDER BY target_index, part`,
-    )
-    .all(id);
+const partsOf = (db: DatabaseSync, id = receipt.id) => {
+  const row = db.prepare(`SELECT audit_parts_json FROM "${tables.receipt}" WHERE id = ?`).get(id) as
+    | { audit_parts_json: string | null }
+    | undefined;
+  return parseAuditPartsJson(row?.audit_parts_json);
+};
 
 test('300 changes on one target are 256 in the receipt and 44 in audit part 1, and read back as 300 in order', async () => {
   await fixture(async (adapter, db) => {
@@ -213,12 +215,12 @@ test('300 changes on one target are 256 in the receipt and 44 in audit part 1, a
     const row = db.prepare(`SELECT changes_json FROM "${tables.receipt}"`).get() as { changes_json: string };
     const [head] = JSON.parse(row.changes_json) as string[];
     assert.equal((JSON.parse(head) as unknown[]).length, 256);
-    const parts = partsOf(db);
+    const parts = partsOf(db).get(0) ?? [];
     assert.deepEqual(
-      parts.map((part) => [part.target_index, part.part, (JSON.parse(part.changes_json as string) as unknown[]).length]),
+      parts.map((text, at) => [0, at + 1, (JSON.parse(text) as unknown[]).length]),
       [[0, 1, 44]],
     );
-    const whole = JSON.parse(stitchAudit(head, groupAuditParts(parts).get(0))) as Array<{ field: string }>;
+    const whole = JSON.parse(stitchAudit(head, parts)) as Array<{ field: string }>;
     assert.deepEqual(
       whole.map((change) => change.field),
       Array.from({ length: 300 }, (_, at) => `f${at}`),
@@ -234,14 +236,14 @@ test('audit parts belong to their receipt: a replay writes none, a rolled-back c
     await commandsOf(adapter).commandTransaction(async (_tx, journal) => {
       assert.equal(await journal.insert!(receipt, longAudit(600)), true);
     });
-    assert.equal(partsOf(db).length, 2);
+    assert.equal((partsOf(db).get(0) ?? []).length, 2);
     // The same scope again finds its receipt taken: false, and the pieces already there are the only ones.
     await commandsOf(adapter).commandTransaction(async (_tx, journal) => {
       assert.equal(await journal.insert!({ ...receipt, id: 'receipt-replay' }, longAudit(600)), false);
       assert.equal(await journal.taken!(receipt), true);
     });
-    assert.equal(partsOf(db).length, 2);
-    assert.equal(partsOf(db, 'receipt-replay').length, 0);
+    assert.equal((partsOf(db).get(0) ?? []).length, 2);
+    assert.equal(partsOf(db, 'receipt-replay').size, 0);
     // A command that fails after its commit takes the pieces back with everything else.
     await assert.rejects(
       commandsOf(adapter).commandTransaction(async (_tx, journal) => {
@@ -249,11 +251,11 @@ test('audit parts belong to their receipt: a replay writes none, a rolled-back c
         throw new Error('business rule refused');
       }),
     );
-    assert.equal(partsOf(db, 'receipt-2').length, 0);
+    assert.equal(partsOf(db, 'receipt-2').size, 0);
     // Forgotten with its receipt (retention deletes with foreign keys on, as the job opens the file).
     db.exec('PRAGMA foreign_keys = ON');
     db.prepare(`DELETE FROM "${tables.receipt}" WHERE id = ?`).run(receipt.id);
-    assert.equal(count(db, tables.auditPart), 0);
+    assert.equal(count(db, tables.receipt), 0);
   });
 });
 
@@ -269,7 +271,7 @@ test('an audit of 4,096 changes and 2M characters is kept whole; a copy past the
       await journal.commit(receipt, wide(4096, 480));
     });
     assert.equal(count(db, tables.receipt), 1);
-    assert.equal(partsOf(db).length, 15);
+    assert.equal((partsOf(db).get(0) ?? []).length, 15);
     await assert.rejects(
       commandsOf(adapter).commandTransaction(async (_tx, journal) => {
         await journal.commit({ ...receipt, id: 'receipt-2', idempotencyKey: 'attempt-2' }, wide(4096, 2048));
@@ -297,7 +299,6 @@ test('audit parts are refused when they are not whole pieces or run past 16,384 
         }),
       );
     assert.equal(count(db, tables.receipt), 0);
-    assert.equal(count(db, tables.auditPart), 0);
   });
 });
 

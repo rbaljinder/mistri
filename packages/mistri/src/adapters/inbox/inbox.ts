@@ -31,11 +31,12 @@ import { richTextMentioned } from '@mistriwork/engine/shared/richText.js';
 import type { NotifyMentions, NotifyPath, NotifySend } from '../../shared/appNotify.js';
 import type { QueuedChannelNotice } from '../integrations/integrationStore.js';
 
-export const INBOX_VERSION = 2;
+export const INBOX_VERSION = 1;
 import { INBOX_PREFIX } from './inboxTables.js';
-export { INBOX_PREFIX, INBOX_TABLES } from './inboxTables.js';
-/** The one index the notice table carries: a person's notices in one App, newest last. */
+export { INBOX_PREFIX, INBOX_STORE_ID, INBOX_TABLES } from './inboxTables.js';
+/** Indexes the notice table carries: a person's notices in one App, and queued mail due for delivery. */
 export const INBOX_INDEX = `${INBOX_PREFIX}notice_recipient`;
+export const INBOX_MAIL_INDEX = `${INBOX_PREFIX}notice_mail_due`;
 
 /** Bounds, the same on every engine. A title past its bound is kept cut. */
 export const INBOX_LIMITS = Object.freeze({

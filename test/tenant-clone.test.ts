@@ -555,7 +555,13 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
         );
         assert.deepEqual(await f.all(`SELECT id FROM "${tables.tenant}" WHERE id = 'lab-closed'`), [], 'nothing was written');
       }
-      const clocks = () => f.all(`SELECT tenant_id, clock_skew_ms, clock_rate FROM "${SANDBOX_TABLES.tenant}" ORDER BY tenant_id`);
+      const clocks = async () =>
+        (
+          await f.all(`SELECT tenant AS tenant_id, value_json FROM "${SANDBOX_TABLES.setting}" WHERE namespace = 'sandbox' ORDER BY tenant`)
+        ).map((row) => {
+          const parsed = JSON.parse(String(row.value_json)) as { clockSkewMs: number; clockRate: number };
+          return { tenant_id: row.tenant_id, clock_skew_ms: parsed.clockSkewMs, clock_rate: parsed.clockRate };
+        });
       const before = await clocks();
       for (const tenantId of ['north', 'south', 'nowhere'])
         await assert.rejects(

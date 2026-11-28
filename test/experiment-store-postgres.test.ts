@@ -472,7 +472,7 @@ test(
     });
 
     await t.test('append-only metadata/facts/evidence reject updates, deletion and truncation', async () => {
-      for (const relation of ['binding', 'epochs', 'conversions', 'results', 'decisions']) {
+      for (const relation of ['binding', 'epochs', 'conversions', 'evidence']) {
         await assert.rejects(control.query(`DELETE FROM mistri.experiment_${relation}`), /append-only/);
         await assert.rejects(control.query(`TRUNCATE mistri.experiment_${relation}`), /append-only/);
       }
@@ -487,11 +487,11 @@ test(
       } finally {
         await control.query('ALTER TABLE mistri.experiment_exposures DROP COLUMN foreign_data');
       }
-      await control.query('ALTER TABLE mistri.experiment_results DISABLE TRIGGER experiment_results_immutable');
+      await control.query('ALTER TABLE mistri.experiment_evidence DISABLE TRIGGER experiment_evidence_immutable');
       try {
         await assert.rejects(store.readEpoch(registered), ExperimentStoreUnavailable);
       } finally {
-        await control.query('ALTER TABLE mistri.experiment_results ENABLE TRIGGER experiment_results_immutable');
+        await control.query('ALTER TABLE mistri.experiment_evidence ENABLE TRIGGER experiment_evidence_immutable');
       }
       await control.query('CREATE DOMAIN mistri.foreign_type AS text');
       try {

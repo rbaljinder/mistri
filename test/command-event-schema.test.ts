@@ -39,9 +39,9 @@ test('event schema provisions only an existing journal source and is repeatable 
   const f = fixture(t);
   assert.equal(hasSqliteCommandEventStore(f.db), false);
   assert.throws(() => assertSqliteCommandEventStore(f.db, owner), CommandEventStoreUnavailable);
-  assert.deepEqual(provisionSqliteCommandEventStore(f.path, owner), { version: 2, provisioned: true });
+  assert.deepEqual(provisionSqliteCommandEventStore(f.path, owner), { version: 1, provisioned: true });
   const before = f.schema();
-  assert.deepEqual(provisionSqliteCommandEventStore(f.path, owner), { version: 2, provisioned: false });
+  assert.deepEqual(provisionSqliteCommandEventStore(f.path, owner), { version: 1, provisioned: false });
   assert.deepEqual(f.schema(), before);
   assertSqliteCommandEventStore(f.db, owner);
   f.unchanged();
@@ -75,7 +75,7 @@ for (const field of ['appId', 'storeId', 'sourceId'] as const) {
 
 for (const sql of [
   'CREATE TABLE __MISTRI_EVENT_extra(id INTEGER)',
-  `CREATE TABLE "${tables.meta}" (singleton INTEGER, version INTEGER)`,
+  `CREATE TABLE "__mistri_event_meta" (singleton INTEGER, version INTEGER)`,
   `CREATE VIEW "${tables.event}" AS SELECT id FROM application`,
 ])
   test(`colliding event namespace is refused unchanged: ${sql}`, (t) => {
@@ -92,10 +92,10 @@ for (const sql of [
   `ALTER TABLE "${tables.event}" ADD COLUMN extra TEXT`,
   `CREATE TRIGGER unrelated_name AFTER INSERT ON "${tables.event}" BEGIN SELECT 1; END`,
   `CREATE TEMP TRIGGER unrelated_name AFTER INSERT ON main."${tables.event}" BEGIN SELECT 1; END`,
-  `CREATE TEMP TABLE "${tables.meta}" (id INTEGER)`,
+  `CREATE TEMP TABLE "__mistri_event_meta" (id INTEGER)`,
   `CREATE INDEX custom_lookup ON "${tables.event}"(receipt_id)`,
   `DROP TABLE "${tables.event}"`,
-  `DELETE FROM "${tables.meta}"`,
+  `DELETE FROM "__mistri_store_meta" WHERE store_id = 'command-events'`,
   'PRAGMA foreign_keys=OFF',
 ])
   test(`event schema attestation refuses drift: ${sql}`, (t) => {
@@ -110,7 +110,9 @@ test('stored NUL cannot be hidden by SQLite TEXT truncation', (t) => {
   const f = fixture(t);
   provisionSqliteCommandEventStore(f.path, owner);
   f.db.exec('PRAGMA ignore_check_constraints=ON');
-  f.db.prepare(`UPDATE "${tables.meta}" SET store_id=?`).run(`${owner.storeId}\0hidden`);
+  f.db
+    .prepare(`UPDATE "__mistri_store_meta" SET binding_json=? WHERE store_id = 'command-events'`)
+    .run(`{"appId":"${owner.appId}","sourceId":"${owner.sourceId}","storeId":"${owner.storeId}"}\0hidden`);
   f.db.exec('PRAGMA ignore_check_constraints=OFF');
   assert.throws(() => assertSqliteCommandEventStore(f.db, owner), CommandEventStoreUnavailable);
 });

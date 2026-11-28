@@ -32,7 +32,8 @@ test('shard-directory store is registered in storeLayouts as own: true PostgreSQ
   assert.ok(layout);
   assert.equal(layout.tables.own, true);
   assert.equal(layout.current.postgres, SHARD_DIRECTORY_VERSION);
-  assert.equal(SHARD_DIRECTORY_TABLES.meta, '__mistri_shard_meta');
+  assert.equal(SHARD_DIRECTORY_TABLES.node, '__mistri_shard_node');
+  assert.equal(SHARD_DIRECTORY_TABLES.route, '__mistri_shard_route');
   assert.equal(SHARD_TOPOLOGY_CHANNEL, 'mistri_shard_topology');
   assert.equal(typeof provisionPostgresShardDirectory, 'function');
   assert.equal(typeof postgresShardDirectoryReady, 'function');

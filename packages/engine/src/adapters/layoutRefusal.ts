@@ -10,9 +10,6 @@
  * is altered either way. A store with no readable version row, or at the
  * expected version, keeps the store's own generic message.
  */
-import type { DatabaseSync } from 'node:sqlite';
-import type { PgQuery } from './postgresPool.js';
-
 /** The message for a store found at `found` when `expected` was wanted; undefined when the version does not explain the refusal. */
 export function layoutRefusal(store: string, found: unknown, expected: number): string | undefined {
   const version = typeof found === 'number' || typeof found === 'bigint' || typeof found === 'string' ? Number(found) : NaN;
@@ -33,26 +30,4 @@ export function layoutRefusal(store: string, found: unknown, expected: number): 
 export function versionOfRows(rows: readonly { version?: unknown }[]): number | null {
   const version = rows.length === 1 ? Number(rows[0].version) : NaN;
   return Number.isInteger(version) ? version : null;
-}
-
-/** Best effort, after a refusal: the version a SQLite meta table (in `main`) holds. */
-export function sqliteLayoutVersion(db: DatabaseSync, metaTable: string): number | null {
-  try {
-    return versionOfRows(db.prepare(`SELECT version FROM main."${metaTable}"`).all());
-  } catch {
-    return null;
-  }
-}
-
-/** Best effort, after a refusal: the version a PostgreSQL meta table holds (`qualified` is the quoted table name). */
-export async function postgresLayoutVersion(client: PgQuery, qualified: string): Promise<number | null> {
-  try {
-    return versionOfRows(
-      (await client.query(`SELECT version FROM ${qualified}`)).rows as {
-        version?: unknown;
-      }[],
-    );
-  } catch {
-    return null;
-  }
 }

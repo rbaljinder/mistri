@@ -42,9 +42,9 @@ test(
     const owned = await uuidPostgresDatabase('shared_stores');
     t.after(() => owned.drop());
     await migratePostgresCommandJournal(owned.url);
-    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('lender')), { version: 2, provisioned: true });
-    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('leads')), { version: 2, provisioned: true });
-    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('leads')), { version: 2, provisioned: false });
+    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('lender')), { version: 1, provisioned: true });
+    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('leads')), { version: 1, provisioned: true });
+    assert.deepEqual(await provisionPostgresCommandEventStore(owned.url, source('leads')), { version: 1, provisioned: false });
     // An App's row is its own: the same App bound to another store or source is refused, unchanged.
     await assert.rejects(
       provisionPostgresCommandEventStore(owned.url, { ...source('leads'), storeId: 'elsewhere' }),
@@ -55,7 +55,13 @@ test(
       await assertPostgresCommandEventStore(client, source('lender'));
       await assertPostgresCommandEventStore(client, source('leads'));
       await assert.rejects(assertPostgresCommandEventStore(client, source('dealer')), CommandEventStoreUnavailable);
-      assert.deepEqual((await client.query('SELECT app_id, store_id FROM mistri."event_meta" ORDER BY app_id')).rows, [
+      const metaRows = (
+        await client.query(`SELECT store_id, binding_json FROM mistri.store_meta WHERE store_id LIKE 'command-events:%' ORDER BY store_id`)
+      ).rows.map((row) => {
+        const parsed = JSON.parse(String(row.binding_json)) as { appId: string; storeId: string };
+        return { app_id: parsed.appId, store_id: parsed.storeId };
+      });
+      assert.deepEqual(metaRows, [
         { app_id: 'leads', store_id: 'app:leads' },
         { app_id: 'lender', store_id: 'app:lender' },
       ]);
@@ -68,7 +74,7 @@ test(
       assert.equal((await provisionPostgresEventDeliveryStore(owned.url, destination('lender', `lender-${i}`))).destinationAdded, true);
     await assert.rejects(provisionPostgresEventDeliveryStore(owned.url, destination('lender', 'lender-16')), EventDeliveryUnavailable);
     const leads = await provisionPostgresEventDeliveryStore(owned.url, destination('leads', 'leads-0'));
-    assert.deepEqual(leads, { version: 2, provisioned: true, destinationAdded: true, destinationReplaced: false, retired: [] });
+    assert.deepEqual(leads, { version: 1, provisioned: true, destinationAdded: true, destinationReplaced: false, retired: [] });
     // One destination id is one App's: another App naming it is a shared id, refused.
     await assert.rejects(provisionPostgresEventDeliveryStore(owned.url, destination('leads', 'lender-0')), EventDeliveryUnavailable);
 
@@ -81,8 +87,8 @@ test(
       maxInputBytes: 1_024,
       maxInFlight: 1,
     });
-    assert.deepEqual(await migratePostgresJobStore(owned.url, policy('lender')), { version: 2, migrated: true });
-    assert.deepEqual(await migratePostgresJobStore(owned.url, policy('leads', 5)), { version: 2, migrated: true });
+    assert.deepEqual(await migratePostgresJobStore(owned.url, policy('lender')), { version: 1, migrated: true });
+    assert.deepEqual(await migratePostgresJobStore(owned.url, policy('leads', 5)), { version: 1, migrated: true });
     await assert.rejects(migratePostgresJobStore(owned.url, policy('lender', 5)), JobStoreUnavailable);
   },
 );

@@ -13,13 +13,23 @@
  * payload text; what may reach it is decided before it is called (ingest.ts).
  */
 import { openMigrationDb, quoteIdent, dialectOf, type Dialect, type MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
+import {
+  APP_SETTING_TABLE,
+  ensureAppSettingInDb,
+  POSTGRES_APP_SETTING_TABLE,
+  postgresAppSettingTableReady,
+} from '@mistriwork/engine/adapters/appSetting.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { ensurePostgresRuntimeSchema, postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
+import { postgresStoreMetaTableReady, readStoreMetaRowFromDb, upsertStoreMetaInDb } from '@mistriwork/engine/adapters/storeMeta.js';
 import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
 import { postgresAnalyticsDdl, postgresForeignRelations, postgresQueryOf, POSTGRES_ANALYTICS_PREFIX } from './storePostgres.js';
 import { sqliteAnalyticsDdl, sqliteForeignRelations, SQLITE_ANALYTICS_PREFIX } from './storeSqlite.js';
 
 const ANALYTICS_STORE_VERSION = 1;
+const ANALYTICS_STORE_ID = 'analytics';
+const ANALYTICS_CURSOR_NAMESPACE = 'analytics_sink_cursor';
+const ANALYTICS_PRUNE_NAMESPACE = 'analytics_prune';
 /** Rows one append, one read or one batch carries at most. */
 const ANALYTICS_STORE_LIMITS = Object.freeze({ batch: 1000, nameBytes: 128, fieldsBytes: 4096, readBatch: 5000 });
 const ANALYTICS_EVENT_KINDS = ['view', 'action', 'form', 'event', 'business'] as const;
@@ -66,7 +76,7 @@ export interface AnalyticsStore {
   readonly dialect: Dialect;
   readonly binding: AnalyticsBinding;
   /** The quoted name of a store table, for the funnel's statement. */
-  table(name: 'events' | 'sink_cursors'): string;
+  table(name: 'events'): string;
   /** Append events; a repeated `sourceEventId` is stored once. Returns how many rows are new. */
   append(events: readonly AnalyticsEventInput[], receivedAt?: number): Promise<number>;
   /** Up to `limit` events with an id above `after`, in id order, received at or before `settledBefore` when given. */
@@ -82,10 +92,13 @@ export interface AnalyticsStore {
   close(): Promise<void>;
 }
 
-const quoted = (dialect: Dialect, name: 'meta' | 'events' | 'sink_cursors' | 'prune'): string =>
+const quoted = (dialect: Dialect, name: 'events'): string =>
   dialect === 'postgres'
     ? `${quoteIdent('postgres', RUNTIME_SCHEMA)}.${quoteIdent('postgres', `${POSTGRES_ANALYTICS_PREFIX}${name}`)}`
     : quoteIdent('sqlite', `${SQLITE_ANALYTICS_PREFIX}${name}`);
+
+const settingsTable = (dialect: Dialect): string =>
+  dialect === 'postgres' ? POSTGRES_APP_SETTING_TABLE : quoteIdent('sqlite', APP_SETTING_TABLE);
 
 const safe = (value: unknown): number => {
   const number = Number(value);
@@ -121,13 +134,8 @@ export async function provisionAnalyticsStore(options: { url: string; binding: A
   const dialect = dialectOf(options.url);
   const db = await openMigrationDb(options.url, [], dialect === 'sqlite');
   try {
-    const held = await db.all(
-      dialect === 'postgres'
-        ? `SELECT 1 AS found FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname = ?`
-        : `SELECT 1 AS found FROM sqlite_schema WHERE name = ?`,
-      dialect === 'postgres' ? [RUNTIME_SCHEMA, `${POSTGRES_ANALYTICS_PREFIX}meta`] : [`${SQLITE_ANALYTICS_PREFIX}meta`],
-    );
-    if (!held.length) {
+    const held = await readStoreMetaRowFromDb(db, ANALYTICS_STORE_ID);
+    if (!held) {
       const foreign = await foreignRelations(db);
       if (foreign.length)
         throw new Error(
@@ -135,12 +143,14 @@ export async function provisionAnalyticsStore(options: { url: string; binding: A
         );
       await inTransaction(db, async () => {
         if (dialect === 'postgres') await ensurePostgresRuntimeSchema(postgresQueryOf(db));
-        await db.script(dialect === 'postgres' ? postgresAnalyticsDdl() : sqliteAnalyticsDdl());
-        await db.run(`INSERT INTO ${quoted(dialect, 'meta')} (singleton, version, app_id, deployment_id) VALUES (1, ?, ?, ?)`, [
+        await upsertStoreMetaInDb(
+          db,
+          ANALYTICS_STORE_ID,
           ANALYTICS_STORE_VERSION,
-          binding.appId,
-          binding.deploymentId,
-        ]);
+          JSON.stringify({ appId: binding.appId, deploymentId: binding.deploymentId }),
+        );
+        await ensureAppSettingInDb(db);
+        await db.script(dialect === 'postgres' ? postgresAnalyticsDdl() : sqliteAnalyticsDdl());
       });
     }
     await attest(db, binding);
@@ -169,18 +179,19 @@ const COLUMNS = [
 
 async function attest(db: MigrationDb, binding: AnalyticsBinding): Promise<void> {
   const dialect = db.dialect;
-  let meta: Array<{ version: unknown; app_id: string; deployment_id: string }>;
-  try {
-    meta = await db.all(`SELECT version, app_id, deployment_id FROM ${quoted(dialect, 'meta')}`);
-  } catch {
-    throw new AnalyticsStoreUnavailable('no analytics store marker');
-  }
-  if (meta.length !== 1 || Number(meta[0].version) !== ANALYTICS_STORE_VERSION)
+  const meta = await readStoreMetaRowFromDb(db, ANALYTICS_STORE_ID).catch(() => null);
+  if (!meta) throw new AnalyticsStoreUnavailable('no analytics store marker');
+  if (meta.version !== ANALYTICS_STORE_VERSION)
     throw new AnalyticsStoreUnavailable(
-      layoutRefusal('The analytics store', meta.length === 1 ? meta[0].version : undefined, ANALYTICS_STORE_VERSION) ??
-        'the store is not version 1',
+      layoutRefusal('The analytics store', meta.version, ANALYTICS_STORE_VERSION) ?? 'the store is not version 1',
     );
-  if (meta[0].app_id !== binding.appId || meta[0].deployment_id !== binding.deploymentId)
+  let storedBinding: Record<string, unknown> | null = null;
+  try {
+    storedBinding = meta.bindingJson ? (JSON.parse(meta.bindingJson) as Record<string, unknown>) : null;
+  } catch {
+    storedBinding = null;
+  }
+  if (!storedBinding || storedBinding.appId !== binding.appId || storedBinding.deploymentId !== binding.deploymentId)
     throw new AnalyticsStoreUnavailable('the store is bound to another deployment');
   const columns =
     dialect === 'postgres'
@@ -206,8 +217,14 @@ async function attest(db: MigrationDb, binding: AnalyticsBinding): Promise<void>
   const foreign = await foreignRelations(db);
   if (foreign.length) throw new AnalyticsStoreUnavailable(`the database also holds ${foreign[0]}: the store must be dedicated`);
   if (dialect === 'postgres') {
-    const problems = await postgresRuntimeSchemaProblems(postgresQueryOf(db), POSTGRES_ANALYTICS_PREFIX);
+    const query = postgresQueryOf(db);
+    if (!(await postgresStoreMetaTableReady(query)) || !(await postgresAppSettingTableReady(query)))
+      throw new AnalyticsStoreUnavailable('shared runtime tables are not the layout this build provisions');
+    const problems = await postgresRuntimeSchemaProblems(query, POSTGRES_ANALYTICS_PREFIX);
     if (problems.length) throw new AnalyticsStoreUnavailable(`the analytics store is not solely this role's: ${problems.join('; ')}`);
+  } else {
+    const hasSetting = await db.all(`SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?`, [APP_SETTING_TABLE]);
+    if (!hasSetting.length) throw new AnalyticsStoreUnavailable('shared app_setting table is absent');
   }
 }
 
@@ -232,7 +249,7 @@ export async function openAnalyticsStore(options: { url: string; binding: Analyt
     return next;
   };
   const events = quoted(dialect, 'events'),
-    cursors = quoted(dialect, 'sink_cursors');
+    settings = settingsTable(dialect);
   const json = dialect === 'postgres' ? '?::jsonb' : '?';
   const store: AnalyticsStore = {
     dialect,
@@ -298,16 +315,29 @@ export async function openAnalyticsStore(options: { url: string; binding: Analyt
       }),
     ensureCursor: (sinkId, now = Date.now()) =>
       serial(async () => {
-        await db.run(`INSERT INTO ${cursors} (sink_id, after_id, updated_at) VALUES (?, 0, ?) ON CONFLICT DO NOTHING`, [sinkId, now]);
-        return safe((await db.all<{ after_id: unknown }>(`SELECT after_id FROM ${cursors} WHERE sink_id = ?`, [sinkId]))[0].after_id);
+        await db.run(
+          `INSERT INTO ${settings} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+           VALUES (?, '', '', '', ?, ?, 0, ?) ON CONFLICT DO NOTHING`,
+          [ANALYTICS_CURSOR_NAMESPACE, sinkId, JSON.stringify({ afterId: 0, updatedAt: now }), String(now)],
+        );
+        return safe(
+          (
+            await db.all<{ after_id: unknown }>(
+              `SELECT revision AS after_id FROM ${settings}
+               WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = ?`,
+              [ANALYTICS_CURSOR_NAMESPACE, sinkId],
+            )
+          )[0].after_id,
+        );
       }),
     advanceCursor: (sinkId, from, to, now = Date.now()) =>
       serial(() =>
         inTransaction(db, async () => {
           if (to < from) throw new Error('A sink position only moves forward.');
           const moved = await db.all(
-            `UPDATE ${cursors} SET after_id = ?, updated_at = ? WHERE sink_id = ? AND after_id = ? RETURNING sink_id`,
-            [to, now, sinkId, from],
+            `UPDATE ${settings} SET value_json = ?, revision = ?, updated_at = ?
+             WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = ? AND revision = ? RETURNING key`,
+            [JSON.stringify({ afterId: to, updatedAt: now }), to, String(now), ANALYTICS_CURSOR_NAMESPACE, sinkId, from],
           );
           return moved.length === 1;
         }),
@@ -316,10 +346,19 @@ export async function openAnalyticsStore(options: { url: string; binding: Analyt
     prune: (before) =>
       serial(() =>
         inTransaction(db, async () => {
-          const [floor] = await db.all<{ floor: unknown }>(`SELECT MIN(after_id) AS floor FROM ${cursors}`);
+          const [floor] = await db.all<{ floor: unknown }>(
+            `SELECT MIN(revision) AS floor FROM ${settings}
+             WHERE namespace = ? AND app = '' AND tenant = '' AND owner = ''`,
+            [ANALYTICS_CURSOR_NAMESPACE],
+          );
           const limit = floor?.floor === null || floor?.floor === undefined ? null : safe(floor.floor);
           if (dialect === 'postgres') await db.run(`SELECT set_config('mistri.analytics_prune', 'on', true)`);
-          else await db.run(`INSERT INTO ${quoted(dialect, 'prune')} (singleton) VALUES (1)`);
+          else
+            await db.run(
+              `INSERT INTO ${settings} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+               VALUES (?, '', '', '', 'active', '{}', 0, '0')`,
+              [ANALYTICS_PRUNE_NAMESPACE],
+            );
           const where = `occurred_at < ?${limit === null ? '' : ' AND id <= ?'}`,
             params = limit === null ? [before] : [before, limit];
           let gone: number;
@@ -335,7 +374,9 @@ export async function openAnalyticsStore(options: { url: string; binding: Analyt
           else {
             await db.run(`DELETE FROM ${events} WHERE ${where}`, params);
             gone = safe((await db.all<{ n: unknown }>('SELECT changes() AS n'))[0].n);
-            await db.run(`DELETE FROM ${quoted(dialect, 'prune')}`);
+            await db.run(`DELETE FROM ${settings} WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = 'active'`, [
+              ANALYTICS_PRUNE_NAMESPACE,
+            ]);
           }
           return gone;
         }),

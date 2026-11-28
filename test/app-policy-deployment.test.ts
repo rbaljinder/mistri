@@ -783,8 +783,9 @@ test('commands and receipts retain verified actor ownership and current row auth
    and a refused command spends none. */
 test('a command under a row policy numbers from a sequence the scope does not hide', async (t) => {
   const f = await fixture(t, { commands: true });
-  f.db.exec(`INSERT INTO __mistri_sequence_number VALUES ('deployment-app', '', '', 'tenant', '', 'assignment', '1', 3),
-    ('deployment-app', '', '', 'tenant', '', 'assignment', '2', 5)`);
+  f.db.exec(`INSERT INTO __mistri_app_setting (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES
+    ('sequence', 'deployment-app', '', '["","","tenant"]', 'assignment:1', '{}', 3, '2026-01-01T00:00:00.000Z'),
+    ('sequence', 'deployment-app', '', '["","","tenant"]', 'assignment:2', '{}', 5, '2026-01-01T00:00:00.000Z')`);
   let refuse = false,
     desks: unknown[] = [];
   const handle = async (context: BusinessCommandContext) => {
@@ -817,12 +818,12 @@ test('a command under a row policy numbers from a sequence the scope does not hi
   assert.equal(f.loan(), 'A-4');
   assert.deepEqual(
     f.db
-      .prepare('SELECT per, value FROM __mistri_sequence_number ORDER BY per')
+      .prepare("SELECT key, revision FROM __mistri_app_setting WHERE namespace = 'sequence' ORDER BY key")
       .all()
       .map((row) => ({ ...row })),
     [
-      { per: '1', value: 4 },
-      { per: '2', value: 5 },
+      { key: 'assignment:1', revision: 4 },
+      { key: 'assignment:2', revision: 5 },
     ],
   );
 });

@@ -125,8 +125,8 @@ test('scoped command capability requires explicit migration before entering the 
   assert.equal(called, false);
   assert.equal(db.prepare('SELECT name FROM sqlite_master WHERE name LIKE ?').all('__mistri_command_%').length, 0);
   assert.equal(name(db), 'Original');
-  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: true });
-  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 6, migrated: false });
+  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: true });
+  assert.deepEqual(migrateSqliteCommandJournal(path), { version: 1, migrated: false });
   await commandsOf(adapter).scopeCommandTransaction(scopeA(), async (tx, journal) => {
     await tx.update(update);
     await journal.commit(receipt, audit);
@@ -139,7 +139,7 @@ test('scoped command capability requires explicit migration before entering the 
 for (const [label, sql] of [
   ['missing receipt table', `DROP TABLE "${tables.receipt}"`],
   ['altered receipt schema', `ALTER TABLE "${tables.receipt}" ADD COLUMN injected TEXT`],
-  ['missing version row', `DELETE FROM "${tables.meta}"`],
+  ['missing version row', `DELETE FROM "__mistri_store_meta" WHERE store_id = 'command-journal'`],
   ['unexpected journal trigger', `CREATE TRIGGER journal_trigger AFTER INSERT ON "${tables.receipt}" BEGIN SELECT 1; END`],
   ['extra reserved table', 'CREATE TABLE __mistri_command_extra (id INTEGER PRIMARY KEY)'],
 ] as const) {

@@ -17,10 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
-import { COMMAND_JOURNAL_TABLES as tables, migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
+import { migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { migratePostgresCommandJournal } from '../packages/mistri/src/adapters/commands/postgresCommandJournal.js';
 import type { PgQuery } from '../packages/engine/src/adapters/postgresPool.js';
-import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { loadAppRuntimeResources } from '../packages/mistri/src/server/app/appRuntimeResources.js';
 import { bindBusinessCommands } from '../packages/mistri/src/server/commands/businessCommandAccess.js';
@@ -140,12 +139,7 @@ describe('PostgreSQL reads the same wheres', { skip: liveSkip('postgres', LIVE) 
     const pg = (await import(specifier)) as { default?: { Client: new (c: unknown) => Control }; Client?: new (c: unknown) => Control };
     const control = new (pg.Client ?? pg.default!.Client)({ connectionString: LIVE });
     await control.connect();
-    const reset = [
-      `DROP TABLE IF EXISTS public.claim, public.coverage CASCADE`,
-      `DROP TABLE IF EXISTS ${Object.values(tables)
-        .map((table) => runtimeTable('postgres', table))
-        .join(', ')} CASCADE`,
-    ];
+    const reset = [`DROP TABLE IF EXISTS public.claim, public.coverage CASCADE`, `DROP SCHEMA IF EXISTS mistri CASCADE`];
     const registry = new Registry();
     try {
       for (const statement of reset) await control.query(statement);

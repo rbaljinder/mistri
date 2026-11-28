@@ -19,7 +19,8 @@ import { provisionSqliteRecordHistory } from '../packages/mistri/src/adapters/hi
 import { openSqliteJobStore } from '../packages/mistri/src/adapters/jobs/jobStore.js';
 import { JOB_TABLES, provisionSqliteJobStore } from '../packages/mistri/src/adapters/jobs/jobStoreSchema.js';
 import type { JobPolicyInput } from '../packages/mistri/src/adapters/jobs/jobStoreTypes.js';
-import { READ_AUDIT_TABLES } from '../packages/mistri/src/adapters/readAudit/readAudit.js';
+import { APP_SETTING_TABLE } from '../packages/engine/src/adapters/appSetting.js';
+import { READ_AUDIT_PRUNE_NAMESPACE, READ_AUDIT_TABLES } from '../packages/mistri/src/adapters/readAudit/readAudit.js';
 import {
   appendSqliteReadAudit,
   provisionSqliteReadAudit,
@@ -266,7 +267,7 @@ describe('the stores', () => {
     await f.seed('receipt-001'); // events, finished 2026-09-08
     await plain('receipt-002', NOW - 60 * DAY);
     await f.open().discover(); // the destination takes up both, marking each
-    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.receipt}"`).get()!.n), 2);
+    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`).get()!.n), 2);
     await plain('receipt-003', NOW - 60 * DAY);
     await plain('receipt-004', NOW - 5 * DAY);
     assert.deepEqual(await pruneAll(sqlitePruneDb(f.db), rules, windows, { now: () => NOW, sleep: async () => {} }), [
@@ -361,7 +362,10 @@ describe('the stores', () => {
             remaining.map((row) => row.record),
             ['2'],
           );
-          assert.equal(Number(db.prepare(`SELECT count(*) AS n FROM "${READ_AUDIT_TABLES.prune}"`).get()!.n), 0);
+          assert.equal(
+            Number(db.prepare(`SELECT count(*) AS n FROM "${APP_SETTING_TABLE}" WHERE namespace = ?`).get(READ_AUDIT_PRUNE_NAMESPACE)!.n),
+            0,
+          );
           // Direct deletes are still refused afterwards.
           assert.throws(() => db.exec(`DELETE FROM "${READ_AUDIT_TABLES.row}"`), /append-only/);
         } finally {

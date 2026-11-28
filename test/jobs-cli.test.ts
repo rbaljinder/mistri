@@ -178,7 +178,11 @@ describe('mistri check with --jobs, over Ignition on the SQLite mirror of its sc
      weaker than it was, and deliberately marked so rather than quietly dropped. */
   test('refuses a source whose job store was never provisioned', async (t) => {
     const seeded = await fixture(t);
-    seeded.db().exec(`DROP TABLE "${JOB_TABLES.attempt}"; DROP TABLE "${JOB_TABLES.job}"; DROP TABLE "${JOB_TABLES.policy}"`);
+    seeded
+      .db()
+      .exec(
+        `DROP TABLE "${JOB_TABLES.attempt}"; DROP TABLE "${JOB_TABLES.job}"; DELETE FROM "__mistri_store_meta" WHERE store_id = 'jobs'`,
+      );
     const ran = await check(seeded.config);
     assert.equal(ran.code, 1);
     assert.match(ran.err, /Tenant startup error: .*existing tenant store, ownership and command\/administration journals/);
@@ -194,7 +198,8 @@ describe('mistri check with --jobs, over Ignition on the SQLite mirror of its sc
       .map((row) => String(row.name))
       .sort()
       .reverse();
-    for (const table of [...delivery, COMMAND_EVENT_TABLES.event, COMMAND_EVENT_TABLES.meta]) db.exec(`DROP TABLE "${table}"`);
+    for (const table of [...delivery, COMMAND_EVENT_TABLES.event]) db.exec(`DROP TABLE "${table}"`);
+    db.exec(`DELETE FROM "__mistri_store_meta" WHERE store_id IN ('command-events', 'event-delivery')`);
     const ran = await check(seeded.config, false);
     assert.equal(ran.code, 1);
     assert.match(ran.err, /Tenant startup error: .*existing tenant store, ownership and command\/administration journals/);

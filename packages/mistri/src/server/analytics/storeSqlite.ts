@@ -1,16 +1,12 @@
-/** The SQLite layout of the analytics store: `__mistri_analytics_*` tables and triggers that make events insert-only. */
+/** The SQLite layout of the analytics store: `__mistri_analytics_events` and triggers that make events insert-only. */
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import type { MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
 
 export const SQLITE_ANALYTICS_PREFIX = '__mistri_analytics_';
 const P = SQLITE_ANALYTICS_PREFIX;
 
 export const sqliteAnalyticsDdl = (): string => `
-CREATE TABLE "${P}meta" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = 1),
-  app_id TEXT NOT NULL CHECK (typeof(app_id) = 'text' AND length(CAST(app_id AS BLOB)) BETWEEN 1 AND 128),
-  deployment_id TEXT NOT NULL CHECK (typeof(deployment_id) = 'text' AND length(CAST(deployment_id AS BLOB)) BETWEEN 1 AND 128)
-);
 CREATE TABLE "${P}events" (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   occurred_at INTEGER NOT NULL CHECK (typeof(occurred_at) = 'integer' AND occurred_at BETWEEN 0 AND 9007199254740991),
@@ -28,24 +24,24 @@ CREATE TABLE "${P}events" (
 );
 CREATE INDEX "${P}events_name_unit" ON "${P}events" (name, unit_id, occurred_at);
 CREATE INDEX "${P}events_occurred_at" ON "${P}events" (occurred_at);
-CREATE TABLE "${P}sink_cursors" (
-  sink_id TEXT PRIMARY KEY CHECK (typeof(sink_id) = 'text' AND length(CAST(sink_id AS BLOB)) BETWEEN 1 AND 128),
-  after_id INTEGER NOT NULL CHECK (typeof(after_id) = 'integer' AND after_id >= 0),
-  updated_at INTEGER NOT NULL CHECK (typeof(updated_at) = 'integer' AND updated_at BETWEEN 0 AND 9007199254740991)
-);
-/* Retention's one door: prune holds a row here for the length of its delete. */
-CREATE TABLE "${P}prune" (singleton INTEGER PRIMARY KEY CHECK (singleton = 1));
 CREATE TRIGGER "${P}events_no_update" BEFORE UPDATE ON "${P}events"
 BEGIN SELECT RAISE(ABORT, 'Analytics events are append-only.'); END;
-CREATE TRIGGER "${P}events_no_delete" BEFORE DELETE ON "${P}events" WHEN NOT EXISTS (SELECT 1 FROM "${P}prune")
+/* Retention's one door: prune holds an app_setting marker row for the length of its delete. */
+CREATE TRIGGER "${P}events_no_delete" BEFORE DELETE ON "${P}events"
+WHEN NOT EXISTS (SELECT 1 FROM "${APP_SETTING_TABLE}" WHERE namespace = 'analytics_prune' AND app = '' AND tenant = '' AND owner = '' AND key = 'active')
 BEGIN SELECT RAISE(ABORT, 'Analytics events are append-only; retention goes through prune.'); END;
 `;
 
 /** Tables that are not the store's own: a business or identity database is not ours. */
 export async function sqliteForeignRelations(db: MigrationDb): Promise<string[]> {
   const rows = await db.all<{ name: string }>(
-    `SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE ? ESCAPE '\\' ORDER BY name`,
-    [`${P.replace(/_/g, '\\_')}%`],
+    `SELECT name FROM sqlite_schema
+     WHERE type IN ('table', 'view')
+       AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+       AND name NOT LIKE ? ESCAPE '\\'
+       AND name NOT IN (?, ?)
+     ORDER BY name`,
+    [`${P.replace(/_/g, '\\_')}%`, STORE_META_TABLE, APP_SETTING_TABLE],
   );
   return rows.map((row) => row.name);
 }

@@ -9,9 +9,16 @@
  */
 import { RUNTIME_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { ensurePostgresAiUsage, postgresAiUsageReady } from '../ai/aiUsage.js';
 import {
   describePostgresRelations,
   withPostgresMaintenanceTransaction,
@@ -23,6 +30,7 @@ import {
   DECISION_LIMITS,
   DECISION_PREFIX,
   DECISION_RECORD_INDEX,
+  DECISION_STORE_ID,
   DECISION_STORE_VERSION,
   DECISION_TABLES,
   DecisionStoreUnavailable,
@@ -33,14 +41,10 @@ import {
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { postgresTenantSwitchReady, provisionPostgresTenantSwitch } from '../switch/postgresTenantSwitch.js';
 
-const { meta, record, usage } = postgresRuntimeNames(DECISION_TABLES);
+const { record } = postgresRuntimeNames(DECISION_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${DECISION_STORE_VERSION})
-)`,
   `CREATE TABLE ${q(record)} (
   id text COLLATE "C" PRIMARY KEY,
   app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${DECISION_LIMITS.app}),
@@ -68,15 +72,6 @@ const definitions: readonly string[] = [
   cost_micros bigint NOT NULL,
   units integer NOT NULL,
   created_at text NOT NULL
-)`,
-  `CREATE TABLE ${q(usage)} (
-  app text COLLATE "C" NOT NULL,
-  tenant text COLLATE "C" NOT NULL,
-  day text NOT NULL,
-  calls bigint NOT NULL,
-  units bigint NOT NULL,
-  cost_micros bigint NOT NULL,
-  PRIMARY KEY (app, tenant, day)
 )`,
   `CREATE INDEX "${DECISION_RECORD_INDEX}" ON ${q(record)} (app, tenant, resource, record_key, created_at)`,
   `CREATE INDEX "${DECISION_AGE_INDEX}" ON ${q(record)} (app, created_at)`,
@@ -117,12 +112,6 @@ const table = (
 
 /* What the DDL above reads back as, pinned so the attestation is of this layout, kept in the catalog's name order. */
 const LAYOUT: readonly PostgresRelationDescription[] = [
-  table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${DECISION_STORE_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
   table(
     record,
     [
@@ -167,12 +156,6 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX ${record}_pkey ON ${runtimeSchema('postgres')}.${record} USING btree (id)`,
     ],
   ),
-  table(
-    usage,
-    [keyText('app'), keyText('tenant'), text('day'), column('calls', 'bigint'), column('units', 'bigint'), column('cost_micros', 'bigint')],
-    ['PRIMARY KEY (app, tenant, day)'],
-    [`CREATE UNIQUE INDEX ${usage}_pkey ON ${runtimeSchema('postgres')}.${usage} USING btree (app, tenant, day)`],
-  ),
 ].sort((a, b) => byCodeUnit(a.name, b.name));
 
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
@@ -190,10 +173,10 @@ export async function postgresDecisionsReady(client: PgQuery): Promise<boolean> 
   try {
     const actual = sortedDescription(await describePostgresRelations(client, DECISION_PREFIX));
     if (canonical(actual) !== canonical(LAYOUT)) return false;
+    if (!(await postgresAiUsageReady(client))) return false;
     /* The tenants' switches are a store of their own that the assistant store shares (adapters/switch). */
     if (!(await postgresTenantSwitchReady(client))) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === DECISION_STORE_VERSION;
+    return (await postgresStoreMetaReady(client, DECISION_STORE_ID, DECISION_STORE_VERSION)) !== null;
   } catch {
     return false;
   }
@@ -206,15 +189,23 @@ export async function provisionPostgresDecisions(url: string): Promise<{ version
     throw new Refusal('Decision store provisioning requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     let provisioned = false;
-    if (!(await describePostgresRelations(client, DECISION_PREFIX)).length) {
+    if (
+      (await describePostgresRelations(client, DECISION_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(client, DECISION_STORE_ID)) === null
+    ) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [DECISION_STORE_VERSION]);
+      await ensurePostgresStoreMeta(client, DECISION_STORE_ID, DECISION_STORE_VERSION);
       provisioned = true;
+    }
+    try {
+      if (await ensurePostgresAiUsage(client)) provisioned = true;
+    } catch (error) {
+      throw new DecisionStoreUnavailable(error instanceof Error ? error.message : undefined);
     }
     if (await provisionPostgresTenantSwitch(client)) provisioned = true;
     if (!(await postgresDecisionsReady(client)))
       throw new DecisionStoreUnavailable(
-        layoutRefusal('The decision store', await postgresLayoutVersion(client, q(meta)), DECISION_STORE_VERSION),
+        layoutRefusal('The decision store', await postgresStoreMetaVersion(client, DECISION_STORE_ID), DECISION_STORE_VERSION),
       );
     return { version: DECISION_STORE_VERSION, provisioned };
   });
@@ -233,7 +224,7 @@ export async function openPostgresDecisions(url: string): Promise<DecisionStore>
   if (!ready) {
     const message = await connections
       .withWriteClient(async (client) =>
-        layoutRefusal('The decision store', await postgresLayoutVersion(client, q(meta)), DECISION_STORE_VERSION),
+        layoutRefusal('The decision store', await postgresStoreMetaVersion(client, DECISION_STORE_ID), DECISION_STORE_VERSION),
       )
       .catch(() => undefined);
     await connections.close();

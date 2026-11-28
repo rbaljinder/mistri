@@ -425,9 +425,7 @@ suite('PostgreSQL', liveSkip('postgres', LIVE_PG), async () => {
   await migratePostgresWorkflowStore(url, 'engine');
   const control = await pgControl(url);
   // One instance per key is the store's rule, so each test starts from nothing.
-  await control.query(
-    `TRUNCATE ${['signal', 'action', 'step', 'instance'].map((name) => runtimeTable('postgres', `__mistri_workflow_${name}`)).join(', ')}`,
-  );
+  await control.query(`TRUNCATE ${['event', 'instance'].map((name) => runtimeTable('postgres', `__mistri_workflow_${name}`)).join(', ')}`);
   await control.end();
   const manager = new PgConnectionManager(url);
   const store = await openPostgresWorkflowStore(manager, 'engine');

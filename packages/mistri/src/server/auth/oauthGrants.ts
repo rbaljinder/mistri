@@ -33,7 +33,7 @@ import { OAUTH_ACCESS_SECONDS, OAUTH_GRANT_SECONDS } from '../api/oauthConfig.js
 import { issueAccountToken } from './apiTokenIssuance.js';
 
 /** The store's tables, as each engine names them. */
-export type OAuthTables = Readonly<{ client: string; code: string; grant: string; refresh: string; access: string; token: string }>;
+export type OAuthTables = Readonly<{ client: string; grant: string; credential: string; token: string }>;
 type Row = Record<string, unknown>;
 type AccountRoles = Readonly<{ accountId: string; roles: readonly string[] }> | null;
 /** One thing a driver does for an operation: `?` placeholders, in order. */
@@ -163,18 +163,15 @@ export function* readClient(t: OAuthTables, clientId: string): OAuthWork<OAuthCl
 
 /** What is past keeping: codes long expired and never exchanged, and grants revoked or expired with all they made. */
 function* prune(t: OAuthTables, now: number): OAuthWork<void> {
-  yield* run(`DELETE FROM ${t.code} WHERE grant_id IS NULL AND expires_at < ?`, now - 600_000);
+  yield* run(`DELETE FROM ${t.credential} WHERE kind = 'code' AND grant_id IS NULL AND expires_at < ?`, now - 600_000);
   const dead = yield* all(`SELECT grant_id FROM ${t.grant} WHERE revoked_at IS NOT NULL OR expires_at <= ? LIMIT 100`, now);
   for (const row of dead) yield* dropGrant(t, str(row.grant_id));
 }
 
 /** A grant gone with what it made: its codes, refresh tokens and access tokens (the token rows too). */
 function* dropGrant(t: OAuthTables, grantId: string): OAuthWork<void> {
-  const tokens = yield* all(`SELECT token_id FROM ${t.access} WHERE grant_id = ?`, grantId);
-  yield* run(`DELETE FROM ${t.access} WHERE grant_id = ?`, grantId);
-  for (const row of tokens) yield* run(`DELETE FROM ${t.token} WHERE token_id = ?`, str(row.token_id));
-  yield* run(`DELETE FROM ${t.refresh} WHERE grant_id = ?`, grantId);
-  yield* run(`DELETE FROM ${t.code} WHERE grant_id = ?`, grantId);
+  yield* run(`DELETE FROM ${t.token} WHERE oauth_grant_id = ?`, grantId);
+  yield* run(`DELETE FROM ${t.credential} WHERE grant_id = ?`, grantId);
   yield* run(`DELETE FROM ${t.grant} WHERE grant_id = ?`, grantId);
 }
 
@@ -219,8 +216,8 @@ export function* issueCode(
   );
   if (changed !== 1) return 'unknown_client';
   yield* run(
-    `INSERT INTO ${t.code} (code_digest, client_id, subject, redirect_uri, challenge, app_id, version, roles_json,
-      tenant_id, membership_id, membership_version, expires_at, used_at, grant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+    `INSERT INTO ${t.credential} (digest, kind, grant_id, client_id, subject, redirect_uri, challenge, app_id, version, roles_json,
+      tenant_id, membership_id, membership_version, issued_at, expires_at, used_at) VALUES (?, 'code', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
     input.codeDigest,
     input.clientId,
     input.subject,
@@ -289,15 +286,14 @@ function* mintFor(
   const minted = issue.mint();
   yield { kind: 'insert', stored: minted.stored };
   yield* run(
-    `INSERT INTO ${t.access} (token_id, grant_id, app_id, version) VALUES (?, ?, ?, ?)`,
-    issue.record.id,
+    `UPDATE ${t.token} SET oauth_grant_id = ?, oauth_api_version = ? WHERE token_id = ?`,
     grant.grantId,
-    app.id,
     app.api!.version,
+    issue.record.id,
   );
   const refreshToken = `twr1.${grant.grantId}.${randomBytes(32).toString('base64url')}`;
   yield* run(
-    `INSERT INTO ${t.refresh} (digest, grant_id, issued_at, used_at) VALUES (?, ?, ?, NULL)`,
+    `INSERT INTO ${t.credential} (digest, kind, grant_id, issued_at, used_at) VALUES (?, 'refresh', ?, ?, NULL)`,
     oauthDigest(refreshToken),
     grant.grantId,
     now,
@@ -321,11 +317,12 @@ export function* peekBinding(
   input: Readonly<{ codeDigest: string } | { refreshToken: string }>,
 ): OAuthWork<Readonly<{ subject: string; tenantId: string | null }> | null> {
   let rows: Row[];
-  if ('codeDigest' in input) rows = yield* all(`SELECT subject, tenant_id FROM ${t.code} WHERE code_digest = ?`, input.codeDigest);
+  if ('codeDigest' in input)
+    rows = yield* all(`SELECT subject, tenant_id FROM ${t.credential} WHERE digest = ? AND kind = 'code'`, input.codeDigest);
   else if (!isRefreshToken(input.refreshToken)) return null;
   else
     rows = yield* all(
-      `SELECT g.subject, g.tenant_id FROM ${t.refresh} r JOIN ${t.grant} g ON g.grant_id = r.grant_id WHERE r.digest = ?`,
+      `SELECT g.subject, g.tenant_id FROM ${t.credential} r JOIN ${t.grant} g ON g.grant_id = r.grant_id WHERE r.digest = ? AND r.kind = 'refresh'`,
       oauthDigest(input.refreshToken),
     );
   if (!rows.length) return null;
@@ -372,7 +369,7 @@ export function* exchangeCode(
   const { now } = input;
   const rows = yield* all(
     `SELECT c.client_id, c.subject, c.redirect_uri, c.challenge, c.app_id, c.version, c.roles_json, c.expires_at, c.used_at, c.grant_id,
-      c.tenant_id, c.membership_id, c.membership_version, k.name AS client_name FROM ${t.code} c JOIN ${t.client} k ON k.client_id = c.client_id WHERE c.code_digest = ?`,
+      c.tenant_id, c.membership_id, c.membership_version, k.name AS client_name FROM ${t.credential} c JOIN ${t.client} k ON k.client_id = c.client_id WHERE c.digest = ? AND c.kind = 'code'`,
     input.codeDigest,
   );
   if (!rows.length) return refusal('The code is unknown, spent or expired.');
@@ -382,7 +379,11 @@ export function* exchangeCode(
     return refusal('The code is unknown, spent or expired.');
   }
   // Spent now, whatever follows: a second try finds it used.
-  const claimed = yield* run(`UPDATE ${t.code} SET used_at = ? WHERE code_digest = ? AND used_at IS NULL`, now, input.codeDigest);
+  const claimed = yield* run(
+    `UPDATE ${t.credential} SET used_at = ? WHERE digest = ? AND kind = 'code' AND used_at IS NULL`,
+    now,
+    input.codeDigest,
+  );
   if (claimed !== 1) return refusal('The code is unknown, spent or expired.');
   if (str(code.client_id) !== input.clientId) return refusal('The code was issued to another client.');
   if (num(code.expires_at) <= now) return refusal('The code is unknown, spent or expired.');
@@ -418,7 +419,7 @@ export function* exchangeCode(
     now,
     expiresAt,
   );
-  yield* run(`UPDATE ${t.code} SET grant_id = ? WHERE code_digest = ?`, grantId, input.codeDigest);
+  yield* run(`UPDATE ${t.credential} SET grant_id = ? WHERE digest = ? AND kind = 'code'`, grantId, input.codeDigest);
   try {
     return yield* mintFor(
       t,
@@ -457,7 +458,7 @@ export function* refreshGrant(
   const rows = yield* all(
     `SELECT r.used_at, g.grant_id, g.client_id, g.subject, g.app_id, g.version, g.roles_json, g.tenant_id, g.membership_id,
       g.membership_version, g.expires_at, g.revoked_at, k.name AS client_name
-      FROM ${t.refresh} r JOIN ${t.grant} g ON g.grant_id = r.grant_id JOIN ${t.client} k ON k.client_id = g.client_id WHERE r.digest = ?`,
+      FROM ${t.credential} r JOIN ${t.grant} g ON g.grant_id = r.grant_id JOIN ${t.client} k ON k.client_id = g.client_id WHERE r.digest = ? AND r.kind = 'refresh'`,
     digest,
   );
   if (!rows.length) return refusal('The refresh token is unknown, spent or revoked.');
@@ -468,7 +469,7 @@ export function* refreshGrant(
     return refusal('The refresh token is unknown, spent or revoked.');
   }
   const claimed = yield* run(
-    `UPDATE ${t.refresh} SET used_at = CASE WHEN issued_at > ? THEN issued_at ELSE ? END WHERE digest = ? AND used_at IS NULL`,
+    `UPDATE ${t.credential} SET used_at = CASE WHEN issued_at > ? THEN issued_at ELSE ? END WHERE digest = ? AND kind = 'refresh' AND used_at IS NULL`,
     now,
     now,
     digest,
@@ -504,15 +505,7 @@ export function* refreshGrant(
     return refusal('The account no longer holds a role the grant gave.');
   }
   // The grant's access tokens that have expired go now: an hourly token would otherwise be kept for a month.
-  const stale = yield* all(
-    `SELECT a.token_id FROM ${t.access} a JOIN ${t.token} k ON k.token_id = a.token_id WHERE a.grant_id = ? AND k.expires_at <= ?`,
-    grantId,
-    now,
-  );
-  for (const token of stale) {
-    yield* run(`DELETE FROM ${t.access} WHERE token_id = ?`, str(token.token_id));
-    yield* run(`DELETE FROM ${t.token} WHERE token_id = ?`, str(token.token_id));
-  }
+  yield* run(`DELETE FROM ${t.token} WHERE oauth_grant_id = ? AND expires_at <= ?`, grantId, now);
   try {
     return yield* mintFor(
       t,
@@ -540,7 +533,7 @@ export function* revokeToken(
 ): OAuthWork<void> {
   if (isRefreshToken(input.token)) {
     const rows = yield* all(
-      `SELECT g.grant_id, g.client_id FROM ${t.refresh} r JOIN ${t.grant} g ON g.grant_id = r.grant_id WHERE r.digest = ?`,
+      `SELECT g.grant_id, g.client_id FROM ${t.credential} r JOIN ${t.grant} g ON g.grant_id = r.grant_id WHERE r.digest = ? AND r.kind = 'refresh'`,
       oauthDigest(input.token),
     );
     if (rows.length && str(rows[0].client_id) === input.clientId) yield* revokeGrant(t, str(rows[0].grant_id), input.now);
@@ -553,8 +546,8 @@ export function* revokeToken(
     return;
   }
   const rows = yield* all(
-    `SELECT g.client_id, k.digest FROM ${t.access} a JOIN ${t.grant} g ON g.grant_id = a.grant_id JOIN ${t.token} k ON k.token_id = a.token_id
-      WHERE a.token_id = ? AND k.app_id = ?`,
+    `SELECT g.client_id, k.digest FROM ${t.token} k JOIN ${t.grant} g ON g.grant_id = k.oauth_grant_id
+      WHERE k.token_id = ? AND k.app_id = ?`,
     tokenId,
     input.appId,
   );
@@ -565,7 +558,6 @@ export function* revokeToken(
   )
     return;
   // An hour's token, revoked: gone, which every observer refuses as surely as a revoked row.
-  yield* run(`DELETE FROM ${t.access} WHERE token_id = ?`, tokenId);
   yield* run(`DELETE FROM ${t.token} WHERE token_id = ?`, tokenId);
 }
 

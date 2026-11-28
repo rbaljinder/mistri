@@ -17,7 +17,6 @@ import {
 import { eventDeliveryPolicy } from './support/eventDeliveryFixture.js';
 import { deliveryEngines } from './support/eventDeliveryEngines.js';
 
-const rows = (table: string) => `SELECT count(*) AS n FROM "${table}"`;
 /** The same destination, its producer at another version. */
 const bumped = (policy: EventDeliveryPolicy, version = 3): EventDeliveryPolicy => ({
   ...policy,
@@ -61,7 +60,11 @@ for (const engine of deliveryEngines)
           error.undelivered === 1 &&
           /1 delivery is still undelivered/.test(error.message),
       );
-      assert.equal(await f.scalar(rows(delivery.delivery)), 1, 'a refused replacement changed nothing');
+      assert.equal(
+        await f.scalar(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='event'`),
+        1,
+        'a refused replacement changed nothing',
+      );
       const claim = (await store.claim(1_000))!;
       assert.ok(await store.complete(claim, 'accepted', 'accepted', 1_001));
       await store.close();
@@ -69,9 +72,13 @@ for (const engine of deliveryEngines)
       const replaced = await f.provision(next, { replace: true });
       assert.equal(replaced.destinationReplaced, true);
       assert.equal(replaced.destinationAdded, true);
-      assert.equal(await f.scalar(rows(delivery.destination)), 1);
-      assert.equal(await f.scalar(rows(delivery.delivery)), 0, 'what was kept for the old destination goes with it');
-      assert.equal(await f.scalar(rows(delivery.receipt)), 0);
+      assert.equal(await f.scalar(`SELECT count(*) AS n FROM "__mistri_app_setting" WHERE namespace='event_delivery_destination'`), 1);
+      assert.equal(
+        await f.scalar(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='event'`),
+        0,
+        'what was kept for the old destination goes with it',
+      );
+      assert.equal(await f.scalar(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`), 0);
       const opened = await f.open(next);
       assert.deepEqual(await opened.discover(), { scanned: 1, scheduled: 0, pressure: false });
 
@@ -112,7 +119,10 @@ for (const engine of deliveryEngines)
         assert.equal(made.destinationAdded, true);
         assert.deepEqual(made.retired, [`effect:hook@${version - 1}`]);
       }
-      assert.equal(await retired.scalar(rows(delivery.destination)), 1);
+      assert.equal(
+        await retired.scalar(`SELECT count(*) AS n FROM "__mistri_app_setting" WHERE namespace='event_delivery_destination'`),
+        1,
+      );
       await (await retired.open(effect(base, 20))).close();
     });
 
@@ -124,6 +134,6 @@ for (const engine of deliveryEngines)
       const next = effect(base, 2);
       const made = await f.provision(next, { retire: { prefix: 'effect:', keep: [next.destinationId] } });
       assert.deepEqual(made.retired, []);
-      assert.equal(await f.scalar(rows(delivery.destination)), 2);
+      assert.equal(await f.scalar(`SELECT count(*) AS n FROM "__mistri_app_setting" WHERE namespace='event_delivery_destination'`), 2);
     });
   });

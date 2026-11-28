@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { MemoryCacheStore, ValkeyCacheStore, scopedCache, CacheUnavailable } from '../packages/engine/src/adapters/cache/cacheStore.js';
-import { RespClient, decodeReply, encodeCommand } from '../packages/engine/src/adapters/cache/resp.js';
+import { RespClient, RespSubscriber, decodeReply, encodeCommand } from '../packages/engine/src/adapters/cache/resp.js';
 import { startFakeValkey, type FakeValkey } from './support/fakeValkey.js';
 
 const PERMISSIVE = { allowPrivate: true, allowLinkLocal: false };
@@ -133,4 +133,61 @@ test('valkey: the address policy holds — a link-local address is refused befor
   assert.equal(fake.commands.length, before);
   await literal.close();
   await rebinding.close();
+});
+
+const subscriber = (options: Partial<ConstructorParameters<typeof RespSubscriber>[0]> = {}) =>
+  new RespSubscriber({
+    host: '127.0.0.1',
+    port: fake.port,
+    tls: false,
+    password: 'fake-cache-secret',
+    policy: PERMISSIVE,
+    retryAfterMs: 30,
+    ...options,
+  });
+
+const waitFor = async (predicate: () => boolean, timeoutMs = 1_500) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  assert.ok(predicate(), 'timed out waiting for condition');
+};
+
+test('valkey: mget reads several keys in one round trip and returns undefined for misses', async () => {
+  const store = new ValkeyCacheStore(client());
+  await store.set('mistri:m1', 'a', 60_000);
+  await store.set('mistri:m3', 'c', 60_000);
+  assert.deepEqual(await store.mget(['mistri:m1', 'mistri:m2', 'mistri:m3']), ['a', undefined, 'c']);
+  assert.ok(fake.commands.some((cmd) => cmd[0] === 'MGET' && cmd[1] === 'mistri:m1'));
+  await store.close();
+});
+
+test('valkey: pub/sub delivers across connections, respects prefixes, and calls onReconnect after an outage', async () => {
+  const podA = new ValkeyCacheStore(client(), () => {}, subscriber());
+  const podB = new ValkeyCacheStore(client(), () => {}, subscriber());
+  const scopedA = scopedCache(podA, 'ns:');
+  const scopedB = scopedCache(podB, 'ns:');
+  const heard: string[] = [];
+  let reconnects = 0;
+  const unsub = scopedB.subscribe!('evict', (msg) => heard.push(msg), {
+    onReconnect: () => {
+      reconnects += 1;
+    },
+  });
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SUBSCRIBE' && cmd[1] === 'ns:evict'));
+  await scopedA.publish!('evict', 'hello');
+  await waitFor(() => heard.includes('hello'));
+  // Simulate Valkey drop and restart: subscriber reconnects, fires onReconnect, and resumes receiving messages.
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  await waitFor(() => reconnects >= 1);
+  // Wait for publisher retry window to clear, then publish again.
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await scopedA.publish!('evict', 'after-restart');
+  await waitFor(() => heard.includes('after-restart'));
+  unsub();
+  await Promise.all([podA.close(), podB.close()]);
 });

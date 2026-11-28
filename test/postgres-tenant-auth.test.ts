@@ -944,9 +944,8 @@ describe('the tenant host on a PostgreSQL authentication store, against a real s
       assert.equal(opened.status, 200, opened.text);
       const headers = { ...identity, [ADMINISTRATION_HTTP_HEADER]: String(object(opened.body.session).context) };
       if (present) {
-        await control.query(
-          `DROP TABLE ${runtimeTable('postgres', INVITATION_TABLES.invitation)}, ${runtimeTable('postgres', INVITATION_TABLES.meta)}`,
-        );
+        await control.query(`DROP TABLE ${runtimeTable('postgres', INVITATION_TABLES.invitation)}`);
+        await control.query(`DELETE FROM ${runtimeTable('postgres', '__mistri_store_meta')} WHERE store_id = 'tenant-invitations'`);
       } else await migratePostgresTenantInvitations(businessUrl, binding);
       const reply = await f.call(path('tenants'), undefined, headers);
       assert.ok(reply.status >= 400, reply.text);

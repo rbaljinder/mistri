@@ -289,7 +289,11 @@ export async function proposalsOverHttp(engine: ProposalEngine): Promise<void> {
       evidence: [],
     });
     const unmarked = async () =>
-      Number((await engine.all(`SELECT count(*) AS n FROM ${engine.table(tables.provenance)} WHERE confirmed_by IS NULL`))[0]!.n);
+      Number(
+        (
+          await engine.all(`SELECT count(*) AS n FROM ${engine.table(tables.proposal)} WHERE kind = 'provenance' AND decided_by IS NULL`)
+        )[0]!.n,
+      );
     assert.equal(await unmarked(), 1);
     // For review's second section: the mark, with the command it is confirmed through; nothing for a reader without one.
     const review = await post('account-bo', '/api/commands/proposals', { unconfirmed: true });
@@ -316,7 +320,10 @@ export async function proposalsOverHttp(engine: ProposalEngine): Promise<void> {
     assert.deepEqual(confirmed.body, { confirmed: 1, fields: ['title'] });
     assert.equal(await unmarked(), 0);
     assert.deepEqual((await post('account-bo', '/api/commands/proposals', { unconfirmed: true })).body.unconfirmed, []);
-    assert.equal((await engine.all(`SELECT confirmed_by FROM ${engine.table(tables.provenance)}`))[0]!.confirmed_by, 'account-ada');
+    assert.equal(
+      (await engine.all(`SELECT decided_by FROM ${engine.table(tables.proposal)} WHERE kind = 'provenance'`))[0]!.decided_by,
+      'account-ada',
+    );
   } finally {
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeAllConnections();

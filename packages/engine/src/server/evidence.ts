@@ -21,7 +21,9 @@ import { Refusal, recordRefusalCause, refusalCause } from '../shared/refusal.js'
 import type { DatabaseSchema } from '../shared/schema.js';
 import { isCapturedScopeCatalog } from '../shared/scopeCatalog.js';
 import { keepBreakdownsAgainst } from '../shared/breakdown.js';
+import { keepViewsAgainst } from '../shared/view.js';
 import { isRowScopeSnapshot } from '../shared/rowScope.js';
+import { keepScopedCaptured } from '../adapters/scoped/scopedReads.js';
 import { carryServerRequest } from './serverRequests.js';
 
 /** Private admission errors reveal neither membership existence nor provider data. */
@@ -144,6 +146,7 @@ interface Cost {
   nodes: number;
   characters: number;
   depth: number;
+  maxKeys: number;
 }
 const capturedData = new WeakMap<object, Cost>();
 /* A scope catalog (shared/scopeCatalog.ts) is detached, validated and deeply
@@ -154,16 +157,19 @@ const catalogCosts = new WeakMap<object, Cost>();
 function catalogCost(value: object): Cost {
   let cost = catalogCosts.get(value);
   if (cost) return cost;
-  cost = { nodes: 0, characters: 0, depth: 0 };
+  cost = { nodes: 0, characters: 0, depth: 0, maxKeys: 0 };
   const walk = (node: unknown, depth: number) => {
     cost!.nodes++;
     if (depth > cost!.depth) cost!.depth = depth;
     if (typeof node === 'string') cost!.characters += node.length;
-    else if (node && typeof node === 'object')
-      for (const key of Object.keys(node)) {
+    else if (node && typeof node === 'object') {
+      const keys = Object.keys(node);
+      if (keys.length > cost!.maxKeys) cost!.maxKeys = keys.length;
+      for (const key of keys) {
         if (!Array.isArray(node)) cost!.characters += key.length;
         walk((node as Record<string, unknown>)[key], depth + 1);
       }
+    }
   };
   walk(value, 0);
   catalogCosts.set(value, cost);
@@ -190,6 +196,15 @@ export function isCapturedTenantData(value: unknown): boolean {
 /* A breakdown compiled against such a catalog is kept with it (breakdown.ts compileBreakdown): a served tenant
    catalog is one, and an enter compiles each of its breakdowns against it for the access check and the SQL pane. */
 keepBreakdownsAgainst(isCapturedTenantData);
+keepViewsAgainst(isCapturedTenantData);
+/* Let snapshotScopedData reuse data captureTenantData already validated and deeply froze, and let read snapshots
+   register freshly-built frozen query result rows/columns so captureTenantData reuses them in O(1). */
+keepScopedCaptured(
+  (value) => capturedData.get(value),
+  (value, cost) => {
+    if (!capturedData.has(value)) capturedData.set(value, { ...cost });
+  },
+);
 
 /** Server evidence is data, never getters, proxies, thenables or inherited grants. */
 export function captureTenantData<T>(input: T): T {
@@ -200,6 +215,7 @@ export function captureTenantData<T>(input: T): T {
   let nodes = 0,
     characters = 0,
     reach = 0,
+    maxKeys = 0,
     bytes = 0,
     /* Objects copied that were not frozen as given: a subtree with none is the caller's constant. */
     thawed = 0;
@@ -211,22 +227,30 @@ export function captureTenantData<T>(input: T): T {
     // Exactly the counts a fresh copy of this value would have added.
     if ((nodes += cost.nodes) > 262_144 || depth + cost.depth > 24 || (characters += cost.characters) > 16_777_216) return denyTenant();
     if (depth + cost.depth > reach) reach = depth + cost.depth;
+    if (cost.maxKeys > maxKeys) maxKeys = cost.maxKeys;
     return value;
   };
   const copy = (value: unknown, depth = 0): unknown => {
-    if (value !== null && typeof value === 'object' && !isProxy(value)) {
-      const kept = reuse(frozenCaptures.get(value) ?? value, depth);
-      if (kept !== undefined) return kept;
+    if (value === undefined || value === null || typeof value === 'boolean') {
+      if (++nodes > 262_144 || depth > 24) return denyTenant();
+      if (depth > reach) reach = depth;
+      return value;
     }
-    if (++nodes > 262_144 || depth > 24) return denyTenant();
-    if (depth > reach) reach = depth;
-    if (value === undefined || value === null || typeof value === 'boolean') return value;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : denyTenant();
     if (typeof value === 'string') {
-      if ((characters += value.length) > 16_777_216) return denyTenant();
+      if (++nodes > 262_144 || depth > 24 || (characters += value.length) > 16_777_216) return denyTenant();
+      if (depth > reach) reach = depth;
+      return value;
+    }
+    if (typeof value === 'number') {
+      if (++nodes > 262_144 || depth > 24 || !Number.isFinite(value)) return denyTenant();
+      if (depth > reach) reach = depth;
       return value;
     }
     if (typeof value !== 'object' || isProxy(value)) return denyTenant();
+    const kept = reuse(frozenCaptures.get(value) ?? value, depth);
+    if (kept !== undefined) return kept;
+    if (++nodes > 262_144 || depth > 24) return denyTenant();
+    if (depth > reach) reach = depth;
     /* A file's bytes (a file resource's content column, read or written): a
        genuine byte array, copied, so nothing the caller still holds changes
        what was captured. Counted against the same budget as text. */
@@ -242,24 +266,33 @@ export function captureTenantData<T>(input: T): T {
     const keys = Reflect.ownKeys(value);
     if (keys.length > 65_537) return denyTenant();
     captureCounters.copied++;
-    const before = { nodes: nodes - 1, characters, reach, bytes, thawed };
-    // Counted after `before`: the value itself must have been frozen too, not only what it holds.
+    const prevNodes = nodes - 1,
+      prevChars = characters,
+      prevReach = reach,
+      prevMaxKeys = maxKeys,
+      prevBytes = bytes,
+      prevThawed = thawed;
+    // Counted after `prevThawed`: the value itself must have been frozen too, not only what it holds.
     if (!Object.isFrozen(value)) thawed++;
     reach = depth;
+    maxKeys = 0;
     let result: object;
     if (array) {
       const length = Object.getOwnPropertyDescriptor(value, 'length')?.value;
       if (!Number.isInteger(length) || length > 65_536 || keys.length !== length + 1) return denyTenant();
-      result = Object.freeze(
-        Array.from({ length }, (_, index) => {
-          const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-          if (!descriptor?.enumerable || !('value' in descriptor)) return denyTenant();
-          return copy(descriptor.value, depth + 1);
-        }),
-      );
+      if (length > maxKeys) maxKeys = length;
+      const out: unknown[] = [];
+      for (let index = 0; index < length; index++) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, index);
+        if (!descriptor?.enumerable || !('value' in descriptor)) return denyTenant();
+        out.push(copy(descriptor.value, depth + 1));
+      }
+      result = Object.freeze(out);
     } else {
+      if (keys.length > maxKeys) maxKeys = keys.length;
       const record: Record<string, unknown> = Object.create(null);
-      for (const key of keys) {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
         if (typeof key !== 'string' || (characters += key.length) > 16_777_216) return denyTenant();
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
         if (!descriptor?.enumerable || !('value' in descriptor)) return denyTenant();
@@ -267,15 +300,17 @@ export function captureTenantData<T>(input: T): T {
       }
       result = Object.freeze(record);
     }
-    if (bytes === before.bytes) {
+    if (bytes === prevBytes) {
       capturedData.set(result, {
-        nodes: nodes - before.nodes,
-        characters: characters - before.characters,
+        nodes: nodes - prevNodes,
+        characters: characters - prevChars,
         depth: reach - depth,
+        maxKeys,
       });
-      if (thawed === before.thawed) frozenCaptures.set(value, result);
+      if (thawed === prevThawed) frozenCaptures.set(value, result);
     }
-    reach = Math.max(reach, before.reach);
+    if (prevReach > reach) reach = prevReach;
+    if (prevMaxKeys > maxKeys) maxKeys = prevMaxKeys;
     return result;
   };
   try {
