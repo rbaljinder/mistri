@@ -65,13 +65,18 @@ export async function collectTenantAvailability(batch: TenantAvailabilityBatch):
   const { checks, ownership, scope, signal } = batch;
   const options = batch.requestId === undefined ? {} : { requestId: batch.requestId };
   const footprint = new Set<string>();
+  const authorized = new Map<string, BusinessCommandAuthorization>();
   let singleWave = true;
   const now = new Date();
   // A check this member may not run contributes no footprint; the same refusal
   // answers it below, one check at a time rather than for the whole batch.
   for (const check of checks) {
     try {
-      const auth = batch.authorize(check.command);
+      let auth = authorized.get(check.command);
+      if (!auth) {
+        auth = batch.authorize(check.command);
+        authorized.set(check.command, auth);
+      }
       for (const table of auth.read) footprint.add(table);
       if (singleWave) {
         const cmd = auth.command;
@@ -94,16 +99,41 @@ export async function collectTenantAvailability(batch: TenantAvailabilityBatch):
   if (!footprint.size) return collectCommandAvailability(checks, refuse, signal);
   const flags = await batch.captureFlags?.();
   return scope.advisoryReads(
-    (records) =>
-      collectCommandAvailability(
+    (records) => {
+      /* Every check in this batch reads inside the one REPEATABLE READ READ ONLY snapshot,
+         after each command's own column/table grants have already pruned its request.
+         Multiple commands targeting the same record (e.g. qualify/disqualify/convert on a lead)
+         share identical target-row queries instead of hitting the database once per verb. */
+      const inFlight = new Map<string, ReturnType<WriteTransaction['query']>>();
+      const sharedRecords: WriteTransaction = {
+        ...records,
+        query: (request) => {
+          const key = JSON.stringify([
+            request.table,
+            request.columns ?? null,
+            request.filter ?? null,
+            request.orderBy ?? null,
+            request.limit ?? null,
+            request.offset ?? null,
+            request.binary ?? false,
+          ]);
+          let pending = inFlight.get(key);
+          if (!pending) {
+            pending = records.query(request);
+            inFlight.set(key, pending);
+          }
+          return pending;
+        },
+      };
+      return collectCommandAvailability(
         checks,
         async (check) => {
-          const authorization = batch.authorize(check.command);
+          const authorization = authorized.get(check.command) ?? batch.authorize(check.command);
           return runTenantCommandTransaction(
             ownership,
             scope,
             authorization,
-            records,
+            sharedRecords,
             undefined,
             batch.extractor(check.command),
             (tx) =>
@@ -128,7 +158,8 @@ export async function collectTenantAvailability(batch: TenantAvailabilityBatch):
         // Each check reads through its own operations over the one snapshot, which sends a read as soon as it is
         // asked (tenantReadSource.ts readBatch): asked in turn, six action guards were six round trips per record page.
         { concurrent: true },
-      ),
+      );
+    },
     [...footprint],
     singleWave ? { lastWave: true } : undefined,
   );

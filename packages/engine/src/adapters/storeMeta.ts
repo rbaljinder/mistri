@@ -11,8 +11,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { Refusal } from './adapter.js';
-import { postgresRuntimeSchemaProblems } from './postgresMaintenance.js';
 import type { PgQuery } from './postgresPool.js';
+import { attestOnce } from './postgresTransactionHandle.js';
 import { RUNTIME_SCHEMA, runtimeName, runtimeTable } from '../shared/runtimeTables.js';
 
 export const STORE_META_TABLE = '__mistri_store_meta';
@@ -197,73 +197,95 @@ const PG_EXPECTED_CONSTRAINTS = JSON.stringify([
   'PRIMARY KEY (store_id)',
 ]);
 
+const NOT_READY = Symbol('store_meta_not_ready');
+const PG_EXPECTED_TRIGGERS = JSON.stringify([`${PG_TRIGGER}:${STORE_META_IMMUTABLE_FN}`]);
+
+async function checkPostgresStoreMetaTable(client: PgQuery): Promise<void> {
+  const rels = (
+    await client.query(
+      `SELECT c.relname AS name, c.relkind::text AS kind, c.relrowsecurity AS rls,
+              COALESCE((SELECT json_agg(
+                  a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' ||
+                  COALESCE((SELECT l.collname FROM pg_collation l WHERE l.oid = a.attcollation), '-') || ' ' ||
+                  CASE WHEN a.attnotnull THEN 't' ELSE 'f' END || ' ' ||
+                  COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
+                  ORDER BY a.attnum)
+                FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]'::json) AS columns,
+              COALESCE((SELECT json_agg(x.def ORDER BY x.def COLLATE "C") FROM (SELECT pg_get_constraintdef(co.oid) AS def
+                FROM pg_constraint co WHERE co.conrelid = c.oid AND co.contype <> 'n') x), '[]'::json) AS constraints,
+              (SELECT count(*) FROM pg_index i WHERE i.indrelid = c.oid)::int AS indexes,
+              (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)::int AS triggers,
+              COALESCE((SELECT json_agg(t.tgname || ':' || p.proname ORDER BY t.tgname COLLATE "C")
+                FROM pg_trigger t
+                JOIN pg_proc p ON p.oid = t.tgfoid
+                JOIN pg_namespace pn ON pn.oid = p.pronamespace
+                WHERE t.tgrelid = c.oid AND NOT t.tgisinternal AND pn.nspname = $1), '[]'::json) AS trigger_defs,
+              (SELECT count(*) FROM pg_rewrite r WHERE r.ev_class = c.oid)::int AS rules,
+              (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND lower(substr(c.relname, 1, $2)) = $3 AND c.relkind <> 'i'`,
+      [RUNTIME_SCHEMA, PG_RELNAME.length, PG_RELNAME],
+    )
+  ).rows as Array<{
+    name: string;
+    kind: string;
+    rls: boolean;
+    columns: string[];
+    constraints: string[];
+    indexes: number;
+    triggers: number;
+    trigger_defs: string[];
+    rules: number;
+    policies: number;
+  }>;
+  if (rels.length !== 1) throw NOT_READY;
+  const rel = rels[0];
+  if (
+    rel.name !== PG_RELNAME ||
+    rel.kind !== 'r' ||
+    rel.rls !== false ||
+    rel.indexes !== 1 ||
+    rel.triggers !== 1 ||
+    rel.rules !== 0 ||
+    rel.policies !== 0 ||
+    JSON.stringify(rel.columns) !== PG_EXPECTED_COLUMNS ||
+    JSON.stringify(rel.constraints) !== PG_EXPECTED_CONSTRAINTS ||
+    JSON.stringify(rel.trigger_defs) !== PG_EXPECTED_TRIGGERS
+  )
+    throw NOT_READY;
+}
+
 /** Whether `mistri.store_meta`, its immutability trigger, and its ownership match this build's exact layout. */
 export async function postgresStoreMetaTableReady(client: PgQuery): Promise<boolean> {
   try {
-    if ((await postgresRuntimeSchemaProblems(client, PG_RELNAME)).length > 0) return false;
-    const rels = (
-      await client.query(
-        `SELECT c.relname AS name, c.relkind::text AS kind, c.relrowsecurity AS rls,
-                COALESCE((SELECT json_agg(
-                    a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' ||
-                    COALESCE((SELECT l.collname FROM pg_collation l WHERE l.oid = a.attcollation), '-') || ' ' ||
-                    CASE WHEN a.attnotnull THEN 't' ELSE 'f' END || ' ' ||
-                    COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
-                    ORDER BY a.attnum)
-                  FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-                  WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]'::json) AS columns,
-                COALESCE((SELECT json_agg(x.def ORDER BY x.def COLLATE "C") FROM (SELECT pg_get_constraintdef(co.oid) AS def
-                  FROM pg_constraint co WHERE co.conrelid = c.oid AND co.contype <> 'n') x), '[]'::json) AS constraints,
-                (SELECT count(*) FROM pg_index i WHERE i.indrelid = c.oid)::int AS indexes,
-                (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)::int AS triggers,
-                (SELECT count(*) FROM pg_rewrite r WHERE r.ev_class = c.oid)::int AS rules,
-                (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
-           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = $1 AND lower(substr(c.relname, 1, $2)) = $3 AND c.relkind <> 'i'`,
-        [RUNTIME_SCHEMA, PG_RELNAME.length, PG_RELNAME],
-      )
-    ).rows as Array<{
-      name: string;
-      kind: string;
-      rls: boolean;
-      columns: string[];
-      constraints: string[];
-      indexes: number;
-      triggers: number;
-      rules: number;
-      policies: number;
-    }>;
-    if (rels.length !== 1) return false;
-    const rel = rels[0];
-    if (
-      rel.name !== PG_RELNAME ||
-      rel.kind !== 'r' ||
-      rel.rls !== false ||
-      rel.indexes !== 1 ||
-      rel.triggers !== 1 ||
-      rel.rules !== 0 ||
-      rel.policies !== 0 ||
-      JSON.stringify(rel.columns) !== PG_EXPECTED_COLUMNS ||
-      JSON.stringify(rel.constraints) !== PG_EXPECTED_CONSTRAINTS
-    )
-      return false;
-    const trig = (
-      await client.query(
-        `SELECT t.tgname, p.proname
-           FROM pg_trigger t
-           JOIN pg_class c ON c.oid = t.tgrelid
-           JOIN pg_namespace n ON n.oid = c.relnamespace
-           JOIN pg_proc p ON p.oid = t.tgfoid
-           JOIN pg_namespace pn ON pn.oid = p.pronamespace
-          WHERE n.nspname = $1 AND c.relname = $2 AND NOT t.tgisinternal
-            AND pn.nspname = $1`,
-        [RUNTIME_SCHEMA, PG_RELNAME],
-      )
-    ).rows as Array<{ tgname: string; proname: string }>;
-    return trig.length === 1 && trig[0].tgname === PG_TRIGGER && trig[0].proname === STORE_META_IMMUTABLE_FN;
+    await attestOnce(
+      client,
+      STORE_META_TABLE,
+      () => checkPostgresStoreMetaTable(client),
+      async () => true,
+    );
+    return true;
   } catch {
     return false;
   }
+}
+
+async function readPostgresStoreMetaRowDirect(client: PgQuery, storeId: string): Promise<StoreMetaRow | null> {
+  const rows = (await client.query(`SELECT store_id, version, binding_json, immutable FROM ${PG_TABLE} WHERE store_id = $1`, [storeId]))
+    .rows as Array<{ store_id?: unknown; version?: unknown; binding_json?: unknown; immutable?: unknown }>;
+  if (rows.length !== 1) return null;
+  const row = rows[0];
+  const version = Number(row.version);
+  if (typeof row.store_id !== 'string' || !Number.isInteger(version)) return null;
+  if (row.binding_json !== null && typeof row.binding_json !== 'string') return null;
+  if (typeof row.immutable !== 'boolean') return null;
+  return {
+    storeId: row.store_id,
+    version,
+    bindingJson: row.binding_json,
+    immutable: row.immutable,
+  };
 }
 
 /** Read one store's row from `mistri.store_meta`, or null when absent or unreadable. */
@@ -277,20 +299,7 @@ export async function postgresStoreMetaRow(client: PgQuery, storeId: string): Pr
       )
     ).rows.length;
     if (exists === 0) return null;
-    const rows = (await client.query(`SELECT store_id, version, binding_json, immutable FROM ${PG_TABLE} WHERE store_id = $1`, [storeId]))
-      .rows as Array<{ store_id?: unknown; version?: unknown; binding_json?: unknown; immutable?: unknown }>;
-    if (rows.length !== 1) return null;
-    const row = rows[0];
-    const version = Number(row.version);
-    if (typeof row.store_id !== 'string' || !Number.isInteger(version)) return null;
-    if (row.binding_json !== null && typeof row.binding_json !== 'string') return null;
-    if (typeof row.immutable !== 'boolean') return null;
-    return {
-      storeId: row.store_id,
-      version,
-      bindingJson: row.binding_json,
-      immutable: row.immutable,
-    };
+    return await readPostgresStoreMetaRowDirect(client, storeId);
   } catch {
     return null;
   }
@@ -299,9 +308,13 @@ export async function postgresStoreMetaRow(client: PgQuery, storeId: string): Pr
 /** Attest that `mistri.store_meta` has the exact expected layout and holds `storeId` at `expectedVersion`. */
 export async function postgresStoreMetaReady(client: PgQuery, storeId: string, expectedVersion: number): Promise<StoreMetaRow | null> {
   if (!(await postgresStoreMetaTableReady(client))) return null;
-  const row = await postgresStoreMetaRow(client, storeId);
-  if (!row || row.version !== expectedVersion) return null;
-  return row;
+  try {
+    const row = await readPostgresStoreMetaRowDirect(client, storeId);
+    if (!row || row.version !== expectedVersion) return null;
+    return row;
+  } catch {
+    return null;
+  }
 }
 
 /** Best-effort version read for `layoutRefusal(...)` diagnostics. */

@@ -75,7 +75,7 @@ import {
   tenantCatalogTrust,
 } from './tenantPostgresCatalog.js';
 import { postgresCatalogDigestStatement } from '@mistriwork/engine/adapters/postgresCatalogDigest.js';
-import { schemaMoved } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
+import { SCHEMA_EPOCH_TABLE, schemaEpochOf, schemaEpochStatement, schemaMoved } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
 import { SYSTEM_SCHEMAS } from '@mistriwork/engine/adapters/postgresCatalog.js';
 import { pipelinesAs, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { suspectsStores } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
@@ -328,9 +328,12 @@ export async function openPostgresTenantReadSource(
        LOCK, then the digest as its first query, where PostgreSQL takes the
        snapshot. One round trip where BEGIN, LOCK and digest were three. */
     const pin = pinPostgresTenantRelationsStatement(pinned) ?? denyTenant();
+    const pinProfile = owned.profile ? (pinPostgresTenantRelationsStatement([toPhysical(owned.profile)]) ?? pin) : pin;
     // The runtime schema stays in: the tenant store attested in this snapshot is in it, and a change there must move the digest.
     const digest = postgresCatalogDigestStatement(SYSTEM_SCHEMAS);
     const prologue = `${pin}; ${digest}`;
+    const epochSql = schemaEpochStatement();
+    const epochPrologue = `${pin}; ${epochSql}`;
     let definitions: string | undefined;
     /* Each database this source reads — the primary, and each replica — with
        the digest of its catalog as the last full attestation that passed
@@ -341,6 +344,8 @@ export async function openPostgresTenantReadSource(
       reader: PostgresAdapter;
       attested?: string;
       checked?: number;
+      /** Whether mistri.schema_epoch is provisioned and active on this target; avoids full pg_catalog scans every trust window. */
+      epochStore?: boolean;
       readonly owner?: true;
       /* The snapshot reading the digest again now that the window has passed, on `pool`: settled once its
          attestation lands, or once that snapshot ends without one. */
@@ -388,6 +393,7 @@ export async function openPostgresTenantReadSource(
       target: Target = primary,
       standing?: string,
       pool: PostgresAdapter = target.reader,
+      usingEpoch = false,
     ): Promise<PgQuery> => {
       /* Begun with the LOCK alone, on an attestation that still stands: unless another snapshot has attested since,
          which reads the digest here, after the LOCK and before any other query, where the snapshot is taken. */
@@ -395,9 +401,18 @@ export async function openPostgresTenantReadSource(
         if (snapshot.prologue?.length !== 1) return denyTenant();
         if (target.attested === standing) return attestedPostgresTenantStore(snapshot.client);
       } else if (snapshot.prologue?.length !== 2) return denyTenant();
-      const fingerprint = postgresCatalogFingerprintOf(
-        standing === undefined ? snapshot.prologue![1] : await snapshot.client.query(digest),
-      );
+      let fingerprint: string;
+      if (standing === undefined && usingEpoch) {
+        const ep = schemaEpochOf(snapshot.prologue![1]);
+        if (ep !== undefined) {
+          fingerprint = `epoch:${ep}`;
+        } else {
+          if (target.reader === pool) target.epochStore = false;
+          fingerprint = postgresCatalogFingerprintOf(await snapshot.client.query(digest));
+        }
+      } else {
+        fingerprint = postgresCatalogFingerprintOf(standing === undefined ? snapshot.prologue![1] : await snapshot.client.query(digest));
+      }
       if (fingerprint !== target.attested) {
         /* `owned` was captured and recursively frozen at construction. The
          * only fresh part of the former reconstructed ownership object is
@@ -416,6 +431,25 @@ export async function openPostgresTenantReadSource(
         if (definitions !== undefined && described !== definitions) return denyTenant();
         await assertPostgresTenantStore(snapshot.client, owner);
         definitions ??= described;
+        if (!usingEpoch && target.epochStore === undefined && target.reader === pool) {
+          const hasTrigger =
+            (
+              await snapshot.client.query(
+                `SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = '__mistri_schema_epoch' AND evtenabled = 'A'`,
+              )
+            ).rows.length === 1;
+          if (hasTrigger) {
+            try {
+              const ep = schemaEpochOf(await snapshot.client.query(epochSql));
+              if (ep !== undefined) {
+                target.epochStore = true;
+                fingerprint = `epoch:${ep}`;
+              } else target.epochStore = false;
+            } catch {
+              target.epochStore = false;
+            }
+          } else target.epochStore = false;
+        }
         /* Kept only for the pool it was read on: a snapshot that began on a
            pool since replaced (renew) does not hand its attestation to the
            new one, which attests in full. */
@@ -494,7 +528,7 @@ export async function openPostgresTenantReadSource(
       target.reader = target.owner
         ? tenantAdapter(target.url, 'Private tenant owner reader', false, 'owner')
         : tenantAdapter(target.url, target === primary ? 'Private tenant reader' : 'Private tenant replica reader', target !== primary);
-      target.attested = target.checked = undefined;
+      target.attested = target.checked = target.epochStore = undefined;
       if (lent.has(failed)) retired.add(failed);
       else void failed.close().catch(() => {});
     };
@@ -584,6 +618,7 @@ export async function openPostgresTenantReadSource(
           return publicFenceStatement(publicLookupOf(capturePublicEvidence(fence.evidence, owned)));
       }
     };
+    type WholeLock = 'all' | 'profile' | 'none';
     const on = async <T>(
       target: Target,
       work: (snapshot: Snapshot) => Promise<T>,
@@ -594,6 +629,9 @@ export async function openPostgresTenantReadSource(
       /* What the row policy reads under the backstop (tenantConnections.ts): the tenant this snapshot is for, `null`
          where it reads no tenant's rows. Without a backstop nothing is sent for it. */
       tenant?: string | null,
+      /* What this snapshot pins when the catalog attestation already stands and `question` answers the whole snapshot.
+         Store-only membership/fence snapshots touch no business relation at all, avoiding full-app LOCK TABLE contention. */
+      wholeLock: WholeLock = alone && fence !== undefined ? (fence.kind === 'public' ? 'profile' : 'none') : 'all',
     ): Promise<T> => {
       /* Once the window has passed, the first snapshot reads the digest again and the reads asked meanwhile wait for
          it, holding no connection, and begin on the attestation it leaves: a page's reads asked at once each read the
@@ -604,6 +642,8 @@ export async function openPostgresTenantReadSource(
       if (due !== undefined && due.pool === target.reader && trusted(target) === undefined) await due.done;
       const pool = target.reader;
       const standing = trusted(target);
+      const usingEpoch = standing === undefined && target.epochStore === true;
+      const activePrologue = usingEpoch ? epochPrologue : prologue;
       /* Where the snapshot carries a fence (tenant, platform, support, or public), its check rides in the
          message that begins it, after the LOCK (and the digest, where the attestation is due again), and the
          snapshot is handed over with that message still in flight (`ahead`), so the read leaves behind it:
@@ -631,17 +671,19 @@ export async function openPostgresTenantReadSource(
           flight = target.attesting = { pool, done, settle };
         }
         /* A fence that is the snapshot's whole question — an admission's, a release fence's — on an attestation
-           that stands: BEGIN, the LOCK, the fence and the COMMIT in one message (readSnapshot `whole`), one
+           that stands: BEGIN, optional LOCK, the fence and the COMMIT in one message (readSnapshot `whole`), one
            round trip where they were two or more. Its rows reach the work only once the BEGIN's answer has said
-           the LOCK was taken under the attestation it was asked on; another snapshot that attested a moved catalog
+           the snapshot ran under the attestation it was asked on; another snapshot that attested a moved catalog
            since has it asked again as below, where the catalog is attested in full first. */
         const question = membership !== undefined ? (alone ? membership : undefined) : lead;
         if (question !== undefined && standing !== undefined) {
+          const lockPrefix = wholeLock === 'none' ? undefined : wholeLock === 'profile' ? pinProfile : pin;
+          const leadStart = lockPrefix === undefined ? 0 : 1;
           const answered = await pool.readSnapshot(
             async (lease): Promise<T | typeof MOVED> => {
-              if (lease.prologue?.length !== 1 + (membership !== undefined ? 1 : leads!.length)) return denyTenant();
+              if (lease.prologue?.length !== leadStart + (membership !== undefined ? 1 : leads!.length)) return denyTenant();
               if (target.attested !== standing) return MOVED;
-              const rows = lease.prologue[1]!.rows;
+              const rows = lease.prologue[leadStart]!.rows;
               const result = await work(
                 Object.freeze({
                   client: lease.client,
@@ -649,14 +691,14 @@ export async function openPostgresTenantReadSource(
                   execute: lease.execute,
                   ...(membership !== undefined
                     ? { fenced: Object.freeze({ fence: fence!, rows: Promise.resolve(rows), ahead: true }) }
-                    : { lead: rows, leads: lease.prologue.slice(1).map((answer) => answer.rows) }),
+                    : { lead: rows, leads: lease.prologue.slice(leadStart).map((answer) => answer.rows) }),
                 }),
               );
               active();
               return result;
             },
             false,
-            `${pin}; ${question}`,
+            lockPrefix === undefined ? question : `${lockPrefix}; ${question}`,
             false,
             true,
             tenant,
@@ -679,6 +721,7 @@ export async function openPostgresTenantReadSource(
                   target,
                   standing,
                   pool,
+                  usingEpoch,
                 );
                 return { store, rows: results[begun]!.rows };
               });
@@ -716,7 +759,7 @@ export async function openPostgresTenantReadSource(
               return result;
             },
             false,
-            `${standing === undefined ? prologue : pin}; ${membership}`,
+            `${standing === undefined ? activePrologue : pin}; ${membership}`,
             true,
             false,
             tenant,
@@ -735,6 +778,7 @@ export async function openPostgresTenantReadSource(
                 target,
                 standing,
                 pool,
+                usingEpoch,
               );
               const rows = lease.prologue[begun]!.rows;
               const result = await work(
@@ -751,7 +795,7 @@ export async function openPostgresTenantReadSource(
               return result;
             },
             false,
-            `${standing === undefined ? prologue : pin}; ${lead}`,
+            `${standing === undefined ? activePrologue : pin}; ${lead}`,
             false,
             false,
             tenant,
@@ -803,18 +847,26 @@ export async function openPostgresTenantReadSource(
           );
         return await pool.readSnapshot(
           async (lease) => {
-            const store = await assertCatalog(lease, target, standing, pool);
+            const store = await assertCatalog(lease, target, standing, pool, usingEpoch);
             const result = await work(Object.freeze({ client: store, describe: lease.describe, execute: lease.execute }));
             active();
             return result;
           },
           false,
-          prologue,
+          activePrologue,
           false,
           false,
           tenant,
         );
       } catch (error) {
+        if (usingEpoch) {
+          const failure = error as { code?: unknown; message?: unknown };
+          if ((failure.code === '42P01' || failure.code === '42501') && String(failure.message).includes(SCHEMA_EPOCH_TABLE)) {
+            target.epochStore = false;
+            target.attested = target.checked = undefined;
+            return await on(target, work, fence, asked, alone, tenant, wholeLock);
+          }
+        }
         if (schemaMoved(error)) target.attested = target.checked = undefined;
         if (chosenBy && suspectsStores(error)) chosenBy.forget();
         if (error instanceof TransactionOutcomeUnknown) renew(target, pool);
@@ -838,9 +890,10 @@ export async function openPostgresTenantReadSource(
       lead?: Lead,
       alone = false,
       tenant?: string | null,
+      wholeLock?: WholeLock,
     ): Promise<T> => {
       try {
-        return await on(target, work, fence, lead, alone, tenant);
+        return await on(target, work, fence, lead, alone, tenant, wholeLock);
       } catch (error) {
         if (error instanceof StatementStopped) throw error;
         // Uncertain, as the primary's can be: `on` replaced that pool, not the source.
@@ -858,13 +911,14 @@ export async function openPostgresTenantReadSource(
       lead?: Lead,
       alone = false,
       route?: Route,
+      wholeLock?: WholeLock,
     ): Promise<T> => {
       active();
-      if (route === OWNER && ownerTarget) return on(ownerTarget, work, fence, lead, alone, null);
+      if (route === OWNER && ownerTarget) return on(ownerTarget, work, fence, lead, alone, null, wholeLock);
       const tenant = route === OWNER ? null : route;
       return standbys.read(
-        (target) => onReplica(target, work, fence, lead, alone, tenant),
-        () => on(primary, work, fence, lead, alone, tenant),
+        (target) => onReplica(target, work, fence, lead, alone, tenant, wholeLock),
+        () => on(primary, work, fence, lead, alone, tenant, wholeLock),
       );
     };
     /* `fence`: the realm evidence the work revalidates first, so the snapshot may read it as it begins. */
@@ -878,6 +932,7 @@ export async function openPostgresTenantReadSource(
       alone = false,
       /* Where the snapshot reads (`snapshot`'s `route`). Left out, a backstop's adapter refuses before anything is sent. */
       route?: (captured: A) => Route,
+      wholeLock?: WholeLock,
     ): Promise<R> => {
       let value: A;
       try {
@@ -893,7 +948,14 @@ export async function openPostgresTenantReadSource(
       pending.add(held);
       return (async () => {
         try {
-          const result = await snapshot(async (lease) => work(value, lease), fence?.(value), lead?.(value), alone, route?.(value));
+          const result = await snapshot(
+            async (lease) => work(value, lease),
+            fence?.(value),
+            lead?.(value),
+            alone,
+            route?.(value),
+            wholeLock,
+          );
           active();
           return result;
         }
@@ -1132,10 +1194,13 @@ export async function openPostgresTenantReadSource(
     }
     const sharing = new AsyncLocalStorage<Shared>();
     /* The release fence in the message that ends the shared snapshot (PostgresReadSnapshot.finish): its COMMIT, then
-       the LOCK and the realm's fence in a fresh snapshot of their own, after every read on this one has settled.
-       Only on an attestation that stands, as a whole snapshot is (`on`), and heard as one: a fence that no longer
-       holds refuses here. Where it cannot ride, the snapshot ends with a bare COMMIT and the caller fences as before. */
-    const fenceStatement = (fence: ReadFence) => `${pin}; ${fenceSql(fence)}`;
+       the realm's fence in a fresh snapshot of its own, after every read on this one has settled. Store-only fences
+       (tenant, platform, support) read only mistri.tenant_* / support_* and need no business-table LOCK TABLE; a
+       public fence reads the tenant profile's intake column and locks only that profile table. Only on an attestation
+       that stands, as a whole snapshot is (`on`), and heard as one: a fence that no longer holds refuses here. Where
+       it cannot ride, the snapshot ends with a bare COMMIT and the caller fences as before. */
+    const fenceNeedsPin = (fence: ReadFence) => fence.kind === 'public';
+    const fenceStatement = (fence: ReadFence) => (fenceNeedsPin(fence) ? `${pinProfile}; ${fenceSql(fence)}` : fenceSql(fence));
     /* The fence's answers, heard: an attestation replaced while it was out is no fence (the caller fences again). */
     const fenceHeld = (
       answers: Awaited<ReturnType<NonNullable<Snapshot['finish']>>>,
@@ -1143,9 +1208,10 @@ export async function openPostgresTenantReadSource(
       fence: ReadFence,
       target: Target,
     ): boolean => {
-      if (answers.length !== 2) return denyTenant();
+      const expected = fenceNeedsPin(fence) ? 2 : 1;
+      if (answers.length !== expected) return denyTenant();
       if (target.attested !== standing) return false;
-      assertFenceRows(fence, answers[1]!.rows);
+      assertFenceRows(fence, answers[expected - 1]!.rows);
       active();
       return true;
     };
@@ -1603,6 +1669,7 @@ export async function openPostgresTenantReadSource(
           false,
           // The membership store's rows, which no policy binds.
           () => null,
+          'none',
         ),
       readMemberships: (lookup: TenantMembershipListLookup) => {
         let asked: { readonly sql: string; readonly instant: number } | undefined;
@@ -1613,6 +1680,7 @@ export async function openPostgresTenantReadSource(
           (query) => (asked = postgresTenantMembershipsStatement(owner, query, clock)).sql,
           false,
           () => null,
+          'none',
         );
       },
       assertCurrent: (evidence: TenantMembershipEvidence) =>
@@ -1682,6 +1750,7 @@ export async function openPostgresTenantReadSource(
           (query) => postgresPlatformMembershipStatement(owner, query),
           false,
           () => null,
+          'none',
         ),
       /* Both statements in the message that begins the snapshot, each answer judged as its own read judges it: the
          two were asked at once on a snapshot apiece, a round trip and a reader more on every arrival. */
@@ -1706,6 +1775,7 @@ export async function openPostgresTenantReadSource(
           },
           false,
           () => null,
+          'none',
         );
       },
       /* The platform's realm reads every tenant's rows its scope reaches, so it reads as the owner. */
@@ -2013,6 +2083,7 @@ export async function openPostgresTenantReadSource(
           (query) => tenantProfileStatement(owned, query),
           false,
           () => OWNER,
+          'profile',
         ),
       readServiceAnchors: (tenantId: string | null) =>
         invoke(

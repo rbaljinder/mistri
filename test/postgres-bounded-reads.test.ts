@@ -56,7 +56,7 @@ const request = { cookie: 'alice' };
 const recipient = 'alice@north.example.invalid';
 const items = { table: 'item', limit: 20, offset: 0 };
 /* What the inbox's full attestation asks of its store, and only it (postgresInboxReady). */
-const READINESS = /SELECT singleton, version FROM/;
+const READINESS = /SELECT store_id, version, binding_json, immutable FROM mistri\."store_meta"/;
 const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 function gate() {
@@ -76,6 +76,7 @@ function denied(error: unknown): boolean {
 interface Sent {
   readonly lease: number;
   readonly text: string;
+  readonly values?: readonly unknown[];
 }
 /**
  * Every statement a source connection is asked, by the lease it was asked on: what the tenant sources send, and
@@ -101,8 +102,11 @@ function wire(
           const lease = ++leases;
           const query = async (...args: unknown[]) => {
             const text = typeof args[0] === 'string' ? args[0] : (args[0] as { text: string }).text;
+            const values = (typeof args[0] === 'string' ? args[1] : (args[0] as { values?: readonly unknown[] }).values) as
+              | readonly unknown[]
+              | undefined;
             if (hooks.before) await hooks.before(text, client);
-            sent.push({ lease, text });
+            sent.push({ lease, text, values });
             const result = await (client.query as (...values: unknown[]) => Promise<unknown>)(...args);
             if (hooks.after) await hooks.after(text);
             return result;
@@ -631,7 +635,7 @@ describe('bounded tenant reads on PostgreSQL', { skip: liveSkip('postgres', LIVE
     const readiness = async () => {
       const since = sent.length;
       assert.equal((await f.source.readInbox(f.inbox)).length, 3);
-      return sent.slice(since).filter((statement) => READINESS.test(statement.text)).length;
+      return sent.slice(since).filter((statement) => READINESS.test(statement.text) && statement.values?.[0] === 'inbox').length;
     };
     // Attested in full once, then read on the attestation that stands.
     assert.deepEqual([await readiness(), await readiness()], [1, 0]);

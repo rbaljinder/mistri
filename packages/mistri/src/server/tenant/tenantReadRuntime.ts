@@ -192,10 +192,12 @@ function delivered<T>(value: T | Promise<T>): T | Promise<T> {
     : captureTenantData(value);
 }
 
+const EMPTY_SQL = captureTenantData({ text: '', params: [] });
+
 /** Compiler diagnostics contain private predicates and physical names. A read
  * grant authorizes projected data, not SQL/bindings from server-owned policy. */
 function withoutDiagnostics<T extends { sql: unknown }>(result: T): T {
-  return { ...result, sql: { text: '', params: [] } };
+  return { ...result, sql: EMPTY_SQL };
 }
 
 /** Private read-only deployment. No HTTP enrollment, generic writer, command,

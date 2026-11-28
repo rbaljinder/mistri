@@ -31,10 +31,11 @@ import { cteReadReferences, type CteRequest } from '../shared/cte.js';
 import { checkedComputed } from '../shared/computedWhere.js';
 import { textToView } from '../shared/viewtext.js';
 import { textToBreakdown } from '../shared/breakdowntext.js';
-import { GRANTED_DERIVED, isJsonType, type DatabaseSchema, type ForeignKey } from '../shared/schema.js';
+import { findTable, GRANTED_DERIVED, isJsonType, type DatabaseSchema, type ForeignKey } from '../shared/schema.js';
 import { impliedEdges } from '../shared/declaredReferences.js';
 import { unformedColumns } from '../shared/form.js';
 import type { RowScope } from '../shared/rowScope.js';
+import { isCapturedTenantData } from './evidence.js';
 import { carryServerRequest, isConditionalExpected, isServerRequest } from './serverRequests.js';
 
 /**
@@ -346,10 +347,12 @@ export function requestData<T>(value: T, ancestors?: Set<object>): T {
     (typeof value === 'number' && Number.isFinite(value))
   )
     return value;
+  if (typeof value !== 'object') throw new AppAccessDenied();
+  // Captured tenant data is already detached, validated plain data (no bytes, getters, proxies or cycles) and deeply frozen.
+  if (isCapturedTenantData(value)) return value;
   // Bytes are data too (a file upload's content), copied so no caller keeps a handle on what is written.
   if (value instanceof Uint8Array && (Object.getPrototypeOf(value) === Uint8Array.prototype || Buffer.isBuffer(value)))
     return Buffer.from(value) as T;
-  if (typeof value !== 'object') throw new AppAccessDenied();
   const seen = ancestors ?? new Set<object>();
   if (seen.has(value)) throw new AppAccessDenied();
   const array = Array.isArray(value);
@@ -393,6 +396,49 @@ export function requestData<T>(value: T, ancestors?: Set<object>): T {
 
 /* A pruned catalog's full-catalog comparison (resourceChecks), kept per pruned catalog nothing can change. */
 const comparisons = new WeakMap<DatabaseSchema, DatabaseSchema>();
+/* Structural ViewDefs already proven valid (and identical against unprunedCatalog) on a fixed pruned catalog.
+   Simple scalar comparison values (=, <>, <, <=, >, >=) are replaced by their typeof tag so different record IDs
+   (e.g. every record page load) reuse the validation result without re-running compileView. */
+const validatedViews = new WeakMap<DatabaseSchema, Set<string>>();
+const VALIDATED_VIEWS = 512;
+const SCALAR_CMP_OPS = new Set(['=', '<>', '<', '<=', '>', '>=']);
+function structuralViewKey(view: ViewDef): string | undefined {
+  if (view.references !== undefined) return undefined;
+  const normFilter = view.filter
+    ? {
+        groups: view.filter.groups.map((group) =>
+          group.map((c) => {
+            if (
+              c.other === undefined &&
+              c.any === undefined &&
+              SCALAR_CMP_OPS.has(c.op) &&
+              (typeof c.value === 'string' || (typeof c.value === 'number' && Number.isFinite(c.value)) || typeof c.value === 'boolean')
+            )
+              return { path: c.path, op: c.op, collation: c.collation, vType: typeof c.value };
+            return c;
+          }),
+        ),
+      }
+    : undefined;
+  try {
+    return JSON.stringify([
+      view.base,
+      view.columns,
+      view.aggregates,
+      normFilter,
+      view.orderBy,
+      view.limit,
+      view.lanes,
+      view.labels,
+      view.computed,
+      view.expressions,
+      view.tagged,
+      view.covered,
+    ]);
+  } catch {
+    return undefined;
+  }
+}
 
 /** Every read and write check against one grant, over the catalog it prunes: an App role's (app/appAccess.ts) and a connection's hidden columns (hiddenColumns.ts) alike. */
 export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
@@ -448,7 +494,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
      may not have, unless the server built the request itself. */
   const assertFields = (table: string, columns: string[], mode: 'read' | 'write' = 'read', server = false) => {
     assertRead(table);
-    const declared = full.tables.find((item) => item.id === table);
+    const declared = findTable(full, table);
     const allowed = access.fields?.get(table);
     const internal = server ? undefined : access.internal?.get(table);
     for (const column of columns) {
@@ -467,8 +513,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
   const assertAllFields = (table: string, mode: 'read' | 'write' = 'read', owned = false) =>
     assertFields(
       table,
-      full.tables
-        .find((item) => item.id === table)
+      findTable(full, table)
         ?.columns.map((column) => column.name)
         .filter((column) => !owned || !access.internal?.get(table)?.has(column)) ?? [],
       mode,
@@ -664,8 +709,11 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
       view = { ...parsed.view, limit: view.limit ?? parsed.view.limit, source: view.source, connection: view.connection };
     }
     assertRead(view.base);
-    if (!view.columns?.length)
-      view.columns = schema.tables.find((table) => table.id === view.base)!.columns.map((column) => ({ path: column.name }));
+    if (!view.columns?.length) {
+      const baseTable = findTable(schema, view.base);
+      if (!baseTable) throw new AppAccessDenied();
+      view = { ...view, columns: baseTable.columns.map((column) => ({ path: column.name })) };
+    }
     if (!view.columns.length) throw new AppAccessDenied();
     for (const aggregate of view.aggregates ?? []) {
       if (aggregate.column !== undefined) assertFields(resolveAggregate(schema, view.base, aggregate).child.id, [aggregate.column]);
@@ -678,10 +726,24 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     if (view.lanes) assertFields(view.base, [view.lanes.by]);
     // Validate against the pruned graph before the underlying full catalog can
     // resolve a forbidden forward path, filter, sort or reverse aggregate.
+    const cacheable = isFixedScopeCatalog(schema) && isCapturedScopeCatalog(full);
+    const key = cacheable ? structuralViewKey(view) : undefined;
+    let validated = key ? validatedViews.get(schema) : undefined;
+    if (key && validated?.has(key)) return view;
     const compiled = compileView(schema, view, ANSI_STYLE);
     // Pruning can change hop disambiguation. Refuse if the full compiler would
     // execute a different relationship from the one checked above.
-    if (compiled.text !== compileView(unprunedCatalog(), view, ANSI_STYLE).text) throw new AppAccessDenied();
+    const unpruned = unprunedCatalog();
+    if (
+      (schema.tables.length !== unpruned.tables.length || schema.foreignKeys.length !== unpruned.foreignKeys.length) &&
+      compiled.text !== compileView(unpruned, view, ANSI_STYLE).text
+    )
+      throw new AppAccessDenied();
+    if (key) {
+      if (!validated) validatedViews.set(schema, (validated = new Set()));
+      if (validated.size >= VALIDATED_VIEWS) validated.clear();
+      validated.add(key);
+    }
     return view;
   };
   const breakdownFor = (input: BreakdownDef) => {
@@ -700,7 +762,12 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     assertAnyRows(breakdown.filter);
     for (const where of measureConditions(breakdown.measures)) assertAnyRows(where);
     const compiled = compileBreakdown(schema, breakdown, ANSI_STYLE);
-    if (compiled.text !== compileBreakdown(unprunedCatalog(), breakdown, ANSI_STYLE).text) throw new AppAccessDenied();
+    const unpruned = unprunedCatalog();
+    if (
+      (schema.tables.length !== unpruned.tables.length || schema.foreignKeys.length !== unpruned.foreignKeys.length) &&
+      compiled.text !== compileBreakdown(unpruned, breakdown, ANSI_STYLE).text
+    )
+      throw new AppAccessDenied();
     return breakdown;
   };
   const assertRelatedWrites = (table: string, fields?: string[]) => {

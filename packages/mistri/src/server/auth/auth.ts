@@ -1525,20 +1525,54 @@ export async function createAppAuth(
        (storeObserver.ts) is kept beside it from the same read, so the
        observations a request makes after it cost nothing. */
     const reads = handle.reads;
+    const credentialDigests = new WeakMap<
+      IncomingMessage,
+      { readonly cookie: unknown; readonly authorization: unknown; readonly digest: string }
+    >();
+    const credentialDigestOf = (req: IncomingMessage): string => {
+      const cookie = req.headers.cookie ?? null;
+      const authorization = req.headers.authorization ?? null;
+      const cached = credentialDigests.get(req);
+      if (cached && cached.cookie === cookie && cached.authorization === authorization) return cached.digest;
+      const digest = createHash('sha256')
+        .update(JSON.stringify([cookie, authorization]))
+        .digest('base64url');
+      credentialDigests.set(req, { cookie, authorization, digest });
+      return digest;
+    };
+    const cloneFlatRecord = (record: Record<string, unknown>): Record<string, unknown> | undefined => {
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(record)) {
+        if (value === null || typeof value !== 'object') out[key] = value;
+        else if (value instanceof Date) out[key] = new Date(value.getTime());
+        else return undefined;
+      }
+      return out;
+    };
+    const cloneSessionAnswer = <T>(answer: T): T => {
+      if (!answer || typeof answer !== 'object') return answer;
+      const obj = answer as Record<string, unknown>;
+      const keys = Object.keys(obj);
+      if (keys.length === 2 && obj.user && typeof obj.user === 'object' && obj.session && typeof obj.session === 'object') {
+        const user = cloneFlatRecord(obj.user as Record<string, unknown>);
+        const session = cloneFlatRecord(obj.session as Record<string, unknown>);
+        if (user && session) return { user, session } as T;
+      }
+      return structuredClone(answer);
+    };
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
-      const headers = fromNodeHeaders(req.headers);
       /* The store failing beneath it is that failure, not Better Auth's bare 500 over it (storeFailureBeneath): the
          tenant path answers it as the store not answering, never as the session refused. */
-      const ask = () =>
-        storeFailureBeneath(() =>
+      const ask = () => {
+        const headers = fromNodeHeaders(req.headers);
+        return storeFailureBeneath(() =>
           auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),
         );
+      };
       if (!reads) return ask();
-      const presented = createHash('sha256')
-        .update(JSON.stringify([req.headers.cookie ?? null, req.headers.authorization ?? null]))
-        .digest('base64url');
+      const presented = credentialDigestOf(req);
       const got = await reads.read(
         `get-session:${fixed ? 'fixed' : 'refreshing'}:${presented}`,
         async (mark) => {
@@ -1554,7 +1588,7 @@ export async function createAppAuth(
           tags: (answer) => sessionTagsOf(answer?.session),
         },
       );
-      return got && structuredClone(got);
+      return got && cloneSessionAnswer(got);
     };
     const stepUps = {
       instants: new WeakMap<VerifiedSessionInstance, number | null>(),
@@ -2160,7 +2194,10 @@ export async function createAppAuth(
         displayNames,
         stepUps,
       );
-    else
+    else {
+      let lookupAccountStmt: ReturnType<typeof database.prepare> | undefined;
+      let lookupEligibleStmt: ReturnType<typeof database.prepare> | undefined;
+      let checkSessionStmt: ReturnType<typeof database.prepare> | undefined;
       registerAppAuthRuntime(
         runtime,
         loaded.app.id,
@@ -2168,31 +2205,30 @@ export async function createAppAuth(
         {
           synchronous: true,
           lookupAccount: (accountId) => {
-            const row = database.prepare('SELECT id FROM "user" WHERE id = ? COLLATE BINARY').get(accountId);
+            lookupAccountStmt ??= database.prepare('SELECT id FROM "user" WHERE id = ? COLLATE BINARY');
+            const row = lookupAccountStmt.get(accountId);
             if (!row) return null;
             if (row.id !== accountId) return denyTenant();
             return { accountId };
           },
           lookupEligibleAccount: (accountId) => {
-            const row = captureTenantData(
-              database
-                .prepare(
-                  `SELECT id, banned, banExpires, instr(banExpires, char(0)) AS banExpiresNul
+            lookupEligibleStmt ??= database.prepare(
+              `SELECT id, banned, banExpires, instr(banExpires, char(0)) AS banExpiresNul
         FROM "user" WHERE id = ? COLLATE BINARY`,
-                )
-                .get(accountId),
             );
+            const row = captureTenantData(lookupEligibleStmt.get(accountId));
             if (!row) return null;
             if (row.id !== accountId) return denyTenant();
             return nativeAccountEligible(row) ? { accountId } : null;
           },
           lookupEligibleAccountRoles: (accountId) => readSqliteEligibleAccountRoles(database, accountId),
           checkSession: (proof, expectedCreatedAt) => {
-            const row = database
-              .prepare(`SELECT s.userId, s.expiresAt, s.createdAt, instr(s.createdAt, char(0)) AS createdAtNul, s.impersonatedBy, u.banned
+            checkSessionStmt ??= database.prepare(
+              `SELECT s.userId, s.expiresAt, s.createdAt, instr(s.createdAt, char(0)) AS createdAtNul, s.impersonatedBy, u.banned
         FROM "session" s JOIN "user" u ON u.id = s.userId
-        WHERE s.id = ? COLLATE BINARY`)
-              .get(proof.sessionId);
+        WHERE s.id = ? COLLATE BINARY`,
+            );
+            const row = checkSessionStmt.get(proof.sessionId);
             if (
               !row ||
               row.userId !== proof.identity.id ||
@@ -2213,6 +2249,7 @@ export async function createAppAuth(
         displayNames,
         stepUps,
       );
+    }
     return runtime;
   } catch (error) {
     close();

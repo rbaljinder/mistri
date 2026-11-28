@@ -5,8 +5,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { Refusal } from './adapter.js';
-import { postgresRuntimeSchemaProblems } from './postgresMaintenance.js';
 import type { PgQuery } from './postgresPool.js';
+import { attestOnce } from './postgresTransactionHandle.js';
 import { RUNTIME_SCHEMA, runtimeName, runtimeTable } from '../shared/runtimeTables.js';
 
 export const APP_BLOB_TABLE = '__mistri_app_blob';
@@ -128,60 +128,72 @@ const PG_EXPECTED_CONSTRAINTS = JSON.stringify([
   'PRIMARY KEY (kind, app, tenant, id)',
 ]);
 
+const NOT_READY = Symbol('app_blob_not_ready');
+const PG_EXPECTED_INDEXES = JSON.stringify([
+  `CREATE INDEX ${PG_EXPIRES_INDEX} ON ${RUNTIME_SCHEMA}.${PG_RELNAME} USING btree (kind, expires_at)`,
+  `CREATE UNIQUE INDEX ${PG_RELNAME}_pkey ON ${RUNTIME_SCHEMA}.${PG_RELNAME} USING btree (kind, app, tenant, id)`,
+]);
+
+async function checkPostgresAppBlobTable(client: PgQuery): Promise<void> {
+  const rels = (
+    await client.query(
+      `SELECT c.relname AS name, c.relkind::text AS kind, c.relrowsecurity AS rls,
+              COALESCE((SELECT json_agg(
+                  a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' ||
+                  COALESCE((SELECT l.collname FROM pg_collation l WHERE l.oid = a.attcollation), '-') || ' ' ||
+                  CASE WHEN a.attnotnull THEN 't' ELSE 'f' END || ' ' ||
+                  COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
+                  ORDER BY a.attnum)
+                FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]'::json) AS columns,
+              COALESCE((SELECT json_agg(x.def ORDER BY x.def COLLATE "C") FROM (SELECT pg_get_constraintdef(co.oid) AS def
+                FROM pg_constraint co WHERE co.conrelid = c.oid AND co.contype <> 'n') x), '[]'::json) AS constraints,
+              COALESCE((SELECT json_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid) COLLATE "C")
+                FROM pg_index i WHERE i.indrelid = c.oid), '[]'::json) AS indexes,
+              (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)::int AS triggers,
+              (SELECT count(*) FROM pg_rewrite r WHERE r.ev_class = c.oid)::int AS rules,
+              (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND lower(substr(c.relname, 1, $2)) = $3 AND c.relkind <> 'i'`,
+      [RUNTIME_SCHEMA, PG_RELNAME.length, PG_RELNAME],
+    )
+  ).rows as Array<{
+    name: string;
+    kind: string;
+    rls: boolean;
+    columns: string[];
+    constraints: string[];
+    indexes: string[];
+    triggers: number;
+    rules: number;
+    policies: number;
+  }>;
+  if (rels.length !== 1) throw NOT_READY;
+  const rel = rels[0];
+  if (
+    rel.name !== PG_RELNAME ||
+    rel.kind !== 'r' ||
+    rel.rls !== false ||
+    rel.triggers !== 0 ||
+    rel.rules !== 0 ||
+    rel.policies !== 0 ||
+    JSON.stringify(rel.columns) !== PG_EXPECTED_COLUMNS ||
+    JSON.stringify(rel.constraints) !== PG_EXPECTED_CONSTRAINTS ||
+    JSON.stringify(rel.indexes) !== PG_EXPECTED_INDEXES
+  )
+    throw NOT_READY;
+}
+
 /** Whether `mistri.app_blob`, its expiry index, and its ownership match this build's exact layout. */
 export async function postgresAppBlobTableReady(client: PgQuery): Promise<boolean> {
   try {
-    if ((await postgresRuntimeSchemaProblems(client, PG_RELNAME)).length > 0) return false;
-    const rels = (
-      await client.query(
-        `SELECT c.relname AS name, c.relkind::text AS kind, c.relrowsecurity AS rls,
-                COALESCE((SELECT json_agg(
-                    a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' ||
-                    COALESCE((SELECT l.collname FROM pg_collation l WHERE l.oid = a.attcollation), '-') || ' ' ||
-                    CASE WHEN a.attnotnull THEN 't' ELSE 'f' END || ' ' ||
-                    COALESCE(pg_get_expr(d.adbin, d.adrelid), '-')
-                    ORDER BY a.attnum)
-                  FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-                  WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]'::json) AS columns,
-                COALESCE((SELECT json_agg(x.def ORDER BY x.def COLLATE "C") FROM (SELECT pg_get_constraintdef(co.oid) AS def
-                  FROM pg_constraint co WHERE co.conrelid = c.oid AND co.contype <> 'n') x), '[]'::json) AS constraints,
-                COALESCE((SELECT json_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid) COLLATE "C")
-                  FROM pg_index i WHERE i.indrelid = c.oid), '[]'::json) AS indexes,
-                (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)::int AS triggers,
-                (SELECT count(*) FROM pg_rewrite r WHERE r.ev_class = c.oid)::int AS rules,
-                (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
-           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = $1 AND lower(substr(c.relname, 1, $2)) = $3 AND c.relkind <> 'i'`,
-        [RUNTIME_SCHEMA, PG_RELNAME.length, PG_RELNAME],
-      )
-    ).rows as Array<{
-      name: string;
-      kind: string;
-      rls: boolean;
-      columns: string[];
-      constraints: string[];
-      indexes: string[];
-      triggers: number;
-      rules: number;
-      policies: number;
-    }>;
-    if (rels.length !== 1) return false;
-    const rel = rels[0];
-    const expectedIndexes = JSON.stringify([
-      `CREATE INDEX ${PG_EXPIRES_INDEX} ON ${RUNTIME_SCHEMA}.${PG_RELNAME} USING btree (kind, expires_at)`,
-      `CREATE UNIQUE INDEX ${PG_RELNAME}_pkey ON ${RUNTIME_SCHEMA}.${PG_RELNAME} USING btree (kind, app, tenant, id)`,
-    ]);
-    return (
-      rel.name === PG_RELNAME &&
-      rel.kind === 'r' &&
-      rel.rls === false &&
-      rel.triggers === 0 &&
-      rel.rules === 0 &&
-      rel.policies === 0 &&
-      JSON.stringify(rel.columns) === PG_EXPECTED_COLUMNS &&
-      JSON.stringify(rel.constraints) === PG_EXPECTED_CONSTRAINTS &&
-      JSON.stringify(rel.indexes) === expectedIndexes
+    await attestOnce(
+      client,
+      APP_BLOB_TABLE,
+      () => checkPostgresAppBlobTable(client),
+      async () => true,
     );
+    return true;
   } catch {
     return false;
   }

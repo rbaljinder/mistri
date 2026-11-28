@@ -859,6 +859,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         /* The App and its pages as this context is offered them (tenantProjection.ts): what `/api/app` and `/api/pages`
            answer from, and what the page's boot plans its room from. */
         const { projected, variantOf } = platform ? platformRealmProjection : tenantRealmProjection;
+        const topPath = path;
         /* A batch of the page's own reads (`POST /api/boot` with `reads`) every one of which is a bounded read
            (BOUNDED_READS) is answered as each would be alone, bounded: the one snapshot of the batch and its release
            fence in the message that ends it, where it took the unbounded path — a fence snapshot of its own — after
@@ -868,6 +869,21 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           (platform || !search) &&
           input.reads !== undefined &&
           (tenantBatchRequest(input)?.every((read) => BOUNDED_READS.has(read.path.split('?')[0]!)) ?? false);
+        /* A page boot with no custom loaders, external search, branding/assistant/picks/choose side stores runs purely
+           bounded DB reads (metadata + room reads / compose) on one snapshot, verifying the session before and after
+           the snapshot instead of before and after every sub-query. */
+        const boundedPageBoot =
+          path === TENANT_BOOT_PATH &&
+          !onSupport &&
+          (platform || !search) &&
+          input.reads === undefined &&
+          !app.choose &&
+          !tenantBranding &&
+          app.ui.branding === undefined &&
+          !assistantSwitch &&
+          !picks &&
+          !(tenantBootRequest(input, app.id)?.loaders?.length ?? 0);
+        const boundedBoot = boundedBatch || boundedPageBoot;
         /* One read on this context, as its own request is answered: the
            metadata posts and the resource reads. A composed record page asks
            each of its parts through this, under the one context it holds. */
@@ -1491,8 +1507,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               now: () => zonedNow(appZone(app.ui, context.zone), appNow()),
               weekStart: localeWeekStart(app.ui.locale),
               me: () => tenantPerson(context, schema),
-              lastWave: bounded && !boundedBatch ? context.lastWave : undefined,
-              ...(bounded || path === TENANT_BOOT_PATH ? { concurrency: BREAKDOWN_BATCH } : {}),
+              lastWave: bounded && !boundedBoot && topPath !== '/api/pages/compose' ? context.lastWave : undefined,
+              ...(bounded || topPath === TENANT_BOOT_PATH ? { concurrency: BREAKDOWN_BATCH } : {}),
             });
           const result = await (hasReplicas() && toleratesLag(path, input) ? lagTolerantReads(dispatch) : dispatch());
           if (!result) return denyTenant();
@@ -1514,7 +1530,11 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               });
         /* Bounded reads run on one snapshot whose end carries the release fence (`withBoundedReads`), across tenant,
            platform and support leases, except where a search engine filters rows outside the database. */
-        const bounded = boundedBatch || (!onSupport && path === '/api/inbox') || ((platform || !search) && BOUNDED_READS.has(path));
+        const bounded =
+          boundedBoot ||
+          (!onSupport && path === '/api/inbox') ||
+          ((platform || !search) &&
+            (BOUNDED_READS.has(path) || path === '/api/pages/compose' || path === '/api/pages/plan' || path === '/api/references'));
         /* A computed column that says `me` is this reader's: their session is
            asked only where one does, since asking it costs a store read; and for a bounded request, before its
            snapshot opens (sessionOf). */
@@ -1550,7 +1570,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
             readKey(method, tenantReadAddress(target, app.id, leaseTenant), tenantReadBody(body));
           const following = liveSyncOn() && app.live && !platform;
           const withinBoot = <R>(run: (context: ReadContext) => Promise<R>) =>
-            boundedBatch ? withBoundedReads(() => within(run)) : within(run);
+            boundedBoot ? withBoundedReads(() => within(run)) : within(run);
           /* A record page's verbs, started the moment its compose has said which they are, beside the rest of the
              boot's snapshot rather than after its end: advice read in a snapshot that keeps its own fence
              (`withVerbs`), three flights that waited on the boot's. They run as this request's own, outside the boot's

@@ -180,6 +180,7 @@ export async function postgresRuntimeSchemaProblems(
           rt AS (SELECT (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = COALESCE($6::text, (SELECT bk.rt FROM bk))) AS oid),`
     : `me AS (SELECT r.oid, r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = CURRENT_USER),
           rt AS (SELECT (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = $6::text) AS oid),`;
+  const sharedRelations = options.delegated ? '' : ` OR pg_catalog.lower(c.relname) IN ('store_meta', 'app_setting', 'app_blob')`;
   const row = (
     await client.query(
       `WITH ${roles}
@@ -188,7 +189,7 @@ export async function postgresRuntimeSchemaProblems(
           control AS (SELECT DISTINCT c.relowner AS role FROM ns, pg_catalog.pg_class c
                        WHERE c.relnamespace = ns.oid AND pg_catalog.lower(c.relname) LIKE ANY ($4::text[])),
           rel AS (SELECT c.oid, c.relowner, c.relacl FROM ns, pg_catalog.pg_class c
-                   WHERE c.relnamespace = ns.oid AND pg_catalog.lower(pg_catalog.substr(c.relname, 1, $3)) = $2)
+                   WHERE c.relnamespace = ns.oid AND (pg_catalog.lower(pg_catalog.substr(c.relname, 1, $3)) = $2${sharedRelations}))
      SELECT EXISTS (SELECT 1 FROM ns) AS present,
             COALESCE((SELECT ${ours('ns.nspowner')} FROM ns, me), false) AS owned,
             COALESCE((SELECT pg_catalog.has_schema_privilege(ns.oid, 'CREATE') AND pg_catalog.has_schema_privilege(ns.oid, 'USAGE') FROM ns), false) AS granted,

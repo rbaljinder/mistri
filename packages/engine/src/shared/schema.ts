@@ -410,12 +410,49 @@ export function columnOrRollup(table: TableMeta, name: string): boolean {
   );
 }
 
+const fkIndexes = new WeakMap<
+  readonly ForeignKey[],
+  Readonly<{ from: ReadonlyMap<string, ForeignKey[]>; to: ReadonlyMap<string, ForeignKey[]> }> | null
+>();
+const fixedFk = (fk: ForeignKey) => Object.isFrozen(fk) && Object.isFrozen(fk.from) && Object.isFrozen(fk.to);
+
+function fkIndexOf(fks: readonly ForeignKey[]) {
+  let index = fkIndexes.get(fks);
+  if (index === undefined) {
+    if (Object.isFrozen(fks) && fks.every(fixedFk)) {
+      const from = new Map<string, ForeignKey[]>();
+      const to = new Map<string, ForeignKey[]>();
+      for (const fk of fks) {
+        let fList = from.get(fk.from.table);
+        if (!fList) from.set(fk.from.table, (fList = []));
+        fList.push(fk);
+        let tList = to.get(fk.to.table);
+        if (!tList) to.set(fk.to.table, (tList = []));
+        tList.push(fk);
+      }
+      index = { from, to };
+    } else index = null;
+    fkIndexes.set(fks, index);
+  }
+  return index;
+}
+
 export function referencesTo(schema: DatabaseSchema, tableId: string): ForeignKey[] {
+  const index = fkIndexOf(schema.foreignKeys);
+  if (index) {
+    const list = index.to.get(tableId);
+    return list ? [...list] : [];
+  }
   return schema.foreignKeys.filter((fk) => fk.to.table === tableId);
 }
 
 /** Columns on this table that point elsewhere. */
 export function referencesFrom(schema: DatabaseSchema, tableId: string): ForeignKey[] {
+  const index = fkIndexOf(schema.foreignKeys);
+  if (index) {
+    const list = index.from.get(tableId);
+    return list ? [...list] : [];
+  }
   return schema.foreignKeys.filter((fk) => fk.from.table === tableId);
 }
 

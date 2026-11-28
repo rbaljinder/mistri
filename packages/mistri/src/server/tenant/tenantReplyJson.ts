@@ -21,6 +21,22 @@ const capturedJson = new WeakMap<object, string>();
 const ENVELOPE_DEPTH = 5,
   ENVELOPE_WIDTH = 64,
   CAPTURED_DEPTH = 3;
+function hasNestedObject(value: object): boolean {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      if (item !== null && typeof item === 'object') return true;
+    }
+    return false;
+  }
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    const item = (value as Record<string, unknown>)[key];
+    if (item !== null && typeof item === 'object') return true;
+  }
+  return false;
+}
+
 /** `inside` is how many levels into captured data `value` lies; 0 outside it. */
 function jsonOf(value: unknown, depth: number, inside: number): string | undefined {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -36,11 +52,15 @@ function jsonOf(value: unknown, depth: number, inside: number): string | undefin
     (Array.isArray(value)
       ? prototype !== Array.prototype || (!captured && value.length > ENVELOPE_WIDTH)
       : prototype !== Object.prototype && prototype !== null) ||
-    typeof (value as { toJSON?: unknown }).toJSON === 'function'
+    typeof (value as { toJSON?: unknown }).toJSON === 'function' ||
+    !hasNestedObject(value)
   )
     json = JSON.stringify(value);
-  else if (Array.isArray(value)) json = `[${value.map((item) => jsonOf(item, depth + 1, below) ?? 'null').join(',')}]`;
-  else {
+  else if (Array.isArray(value)) {
+    const out: string[] = [];
+    for (let i = 0; i < value.length; i++) out.push(jsonOf(value[i], depth + 1, below) ?? 'null');
+    json = `[${out.join(',')}]`;
+  } else {
     const said: string[] = [];
     for (const key of Object.keys(value)) {
       const inner = jsonOf((value as Record<string, unknown>)[key], depth + 1, below);
