@@ -105,11 +105,11 @@ async function cellsPerKeystroke(count: number, onRowClick = false): Promise<num
   return perKey;
 }
 
-test('typing above a grid redraws no cell, at 20 rows or 250', async () => {
+test('typing above a grid redraws no cell, at 20 rows or 150', async () => {
   expect(await cellsPerKeystroke(20)).toBe(0);
-  expect(await cellsPerKeystroke(250)).toBe(0);
+  expect(await cellsPerKeystroke(150)).toBe(0);
   // A caller's fresh row callback on every paint changes nothing either.
-  expect(await cellsPerKeystroke(250, true)).toBe(0);
+  expect(await cellsPerKeystroke(150, true)).toBe(0);
 });
 
 test('a refetch that changed one row redraws that row, not the page', async () => {
@@ -137,9 +137,9 @@ test('a refetch that changed one row redraws that row, not the page', async () =
     return counted.cells;
   };
   /* Column sizing re-reads a fixed sample of the rows; past that, the one
-     changed cell. The same at 50 rows as at 250. */
+     changed cell. The same at 50 rows as at 150 (the largest unvirtualized page). */
   const fifty = await cost(50);
-  expect(await cost(250)).toBe(fifty);
+  expect(await cost(150)).toBe(fifty);
   expect(fifty).toBeLessThan(250);
 });
 
@@ -171,7 +171,7 @@ test('a sorted response with fresh row objects does not redraw unchanged plain c
   // Sizing inspects its bounded sample; changed identities alone must not
   // redraw every value. Custom renderers and editors still receive the row.
   const fifty = await cost(50);
-  expect(await cost(250)).toBe(fifty);
+  expect(await cost(150)).toBe(fifty);
   expect(fifty).toBeLessThan(250);
 });
 
