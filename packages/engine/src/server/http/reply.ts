@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { brotliCompress, brotliCompressSync, constants as zlib, gzip, gzipSync } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { isCapturedTenantData } from '../evidence.js';
 import { ResourceReadError } from '../resourceReadOperations.js';
 import type { ResourceHttpPath, ResourceHttpReply } from '../../shared/resourceHttp.js';
 import { ROW_LOCKED_MESSAGE, ROW_LOCKED_RETRY_AFTER_SECONDS } from '../../adapters/writeLanes.js';
@@ -18,6 +19,30 @@ import { ERROR_CLAIM_HEADER } from '../../shared/retry.js';
 // Policy callbacks may catch an operation failure, but the context still owns
 // its outcome. Do not publish a partial success before that context settles.
 export const policyResponses = new WeakMap<ServerResponse, { reply?: () => void }>();
+
+interface FrozenReplyCache {
+  readonly json: Buffer;
+  tags?: Map<string, string>;
+  br?: Buffer;
+  gzip?: Buffer;
+}
+
+const MAX_TAGS_PER_BODY = 32;
+/* Deeply frozen captured payloads (catalogs, projected Apps/pages, frozen read results) never mutate:
+   cache their serialized UTF-8 buffer, per-principal ETags, and compressed bytes on the object itself so
+   repeated requests skip JSON.stringify, SHA-256, and Brotli/gzip compression, and GC drops them on reload. */
+const frozenReplies = new WeakMap<object, FrozenReplyCache>();
+
+function frozenEntryOf(body: unknown): FrozenReplyCache | undefined {
+  if (!isCapturedTenantData(body)) return undefined;
+  const obj = body as object;
+  let entry = frozenReplies.get(obj);
+  if (!entry) {
+    entry = { json: Buffer.from(JSON.stringify(body)) };
+    frozenReplies.set(obj, entry);
+  }
+  return entry;
+}
 
 export function sendResource<Path extends ResourceHttpPath>(
   res: ServerResponse,
@@ -105,6 +130,13 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
     traceLink && status >= 400 && body && typeof body === 'object' && !Array.isArray(body)
       ? traceLink(currentSpan()?.traceId, res.req)
       : undefined;
+  if (!observe) {
+    const frozen = frozenEntryOf(body);
+    if (frozen) {
+      writeJson(res, status, frozen.json, undefined, undefined, frozen);
+      return;
+    }
+  }
   writeJson(res, status, Buffer.from(JSON.stringify(observe ? { ...(body as object), observe } : body)));
 }
 
@@ -131,12 +163,21 @@ export function sendRevalidated(res: ServerResponse, body: unknown, principal: s
     return;
   }
   if (res.destroyed || res.writableEnded) return;
-  const json = Buffer.from(JSON.stringify(body));
+  const frozen = frozenEntryOf(body);
+  const json = frozen ? frozen.json : Buffer.from(JSON.stringify(body));
   if (String(res.getHeader('cache-control') ?? '').includes('no-store')) {
-    writeJson(res, 200, json);
+    writeJson(res, 200, json, undefined, undefined, frozen);
     return;
   }
-  const tag = `"${createHash('sha256').update(principal).update('\0').update(json).digest('base64url').slice(0, 32)}"`;
+  let tag = frozen?.tags?.get(principal);
+  if (tag === undefined) {
+    tag = `"${createHash('sha256').update(principal).update('\0').update(json).digest('base64url').slice(0, 32)}"`;
+    if (frozen) {
+      frozen.tags ??= new Map();
+      if (frozen.tags.size >= MAX_TAGS_PER_BODY) frozen.tags.delete(frozen.tags.keys().next().value!);
+      frozen.tags.set(principal, tag);
+    }
+  }
   const headers = { 'cache-control': 'private, no-cache', etag: tag };
   addVary(res, 'Cookie');
   const asked = res.req?.headers['if-none-match'];
@@ -146,7 +187,7 @@ export function sendRevalidated(res: ServerResponse, body: unknown, principal: s
     res.end();
     return;
   }
-  writeJson(res, 200, json, headers, tag);
+  writeJson(res, 200, json, headers, tag, frozen);
 }
 
 /** JSON this size or larger is compressed when the request accepts it. Below
@@ -171,10 +212,14 @@ const COMPRESSED_KEPT = 64;
  * it is sent.
  */
 export function acceptedEncoding(res: ServerResponse): 'br' | 'gzip' | undefined {
+  const raw = res.req?.headers['accept-encoding'];
+  if (!raw) return undefined;
+  const header = typeof raw === 'string' ? raw : String(raw);
+  // Fast path for standard browser headers (no q-weights, no Map/split allocations).
+  if (header === 'gzip, deflate, br, zstd' || header === 'gzip, deflate, br' || header === 'br, gzip' || header === 'br') return 'br';
+  if (header === 'gzip, deflate' || header === 'gzip') return 'gzip';
   const weights = new Map<string, number>();
-  for (const part of String(res.req?.headers['accept-encoding'] ?? '')
-    .toLowerCase()
-    .split(',')) {
+  for (const part of header.toLowerCase().split(',')) {
     const [token, ...params] = part.trim().split(';');
     const name = token.trim();
     if (!name) continue;
@@ -200,7 +245,14 @@ function addVary(res: ServerResponse, name: string): void {
   if (!names.some((part) => part.toLowerCase() === name.toLowerCase())) res.setHeader('vary', [...names, name].join(', '));
 }
 
-function writeJson(res: ServerResponse, status: number, json: Buffer, extra?: OutgoingHttpHeaders, tag?: string): void {
+function writeJson(
+  res: ServerResponse,
+  status: number,
+  json: Buffer,
+  extra?: OutgoingHttpHeaders,
+  tag?: string,
+  frozen?: FrozenReplyCache,
+): void {
   if (json.length < COMPRESS_FROM && !extra) {
     if (res.destroyed || res.writableEnded) return;
     res.writeHead(status, {
@@ -224,10 +276,16 @@ function writeJson(res: ServerResponse, status: number, json: Buffer, extra?: Ou
     res.end(bytes);
   };
   if (!encoding) return finish(json);
+  const frozenKept = frozen ? (encoding === 'br' ? frozen.br : frozen.gzip) : undefined;
+  if (frozenKept) return finish(frozenKept, encoding);
   const key = tag && `${tag}:${encoding}`;
   const kept = key ? compressed.get(key) : undefined;
   if (kept) return finish(kept, encoding);
   const keep = (bytes: Buffer) => {
+    if (frozen) {
+      if (encoding === 'br') frozen.br = bytes;
+      else frozen.gzip = bytes;
+    }
     if (!key) return;
     if (compressed.size >= COMPRESSED_KEPT) compressed.delete(compressed.keys().next().value!);
     compressed.set(key, bytes);

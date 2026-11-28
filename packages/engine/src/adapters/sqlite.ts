@@ -122,6 +122,7 @@ import { cancellation, statementCap, throwIfCancelled } from './statementControl
 import { refuseReservedText, reservedRefusal } from './reservedSql.js';
 import { runInStatementProcess } from './sqliteStatementProcess.js';
 import { heavyRelations, readInProcess, stalls } from './sqliteCostlyReads.js';
+import { sqliteAllBigInts, sqliteGetBigInts, sqliteRun } from './sqlitePrepared.js';
 import { scaleArrays, scaleRows, scalesOf } from './sqliteDecimals.js';
 import { compileView, compileViewCount, type ViewDef } from '../shared/view.js';
 import { roundTrip } from './dbLatency.js';
@@ -672,11 +673,9 @@ export class SqliteAdapter implements Adapter {
     return createScopedReads(schema, scope, ANSI_STYLE, async (compiled, hint) => {
       await roundTrip();
       const started = performance.now();
-      const statement = this.db.prepare(compiled.text);
-      statement.setReadBigInts(true);
-      const described = statement.columns();
+      const { rows: raw, columns: described } = sqliteAllBigInts(this.db, compiled.text, sqliteParams(compiled.params));
       const rows = scaleRows(
-        statement.all(...sqliteParams(compiled.params)) as Array<Record<string, unknown>>,
+        raw,
         described.map((c) => c.name),
         scalesOf(described),
       );
@@ -1049,11 +1048,9 @@ export class SqliteAdapter implements Adapter {
     const bound = sqliteParams(params);
     if (db === this.db && typeof this.writeIdentity === 'string' && stalls(db, text, bound, heavyRelations(this.cachedSchema), aggregate))
       return readInProcess(this.file, text, bound);
-    const statement = db.prepare(text);
-    statement.setReadBigInts(true);
-    const described = statement.columns();
+    const { rows, columns: described } = sqliteAllBigInts(db, text, bound);
     return scaleRows(
-      statement.all(...bound) as Array<Record<string, unknown>>,
+      rows,
       described.map((c) => c.name),
       scalesOf(described),
     );
@@ -1122,7 +1119,7 @@ export class SqliteAdapter implements Adapter {
     const params = [...Object.values(applied), ...where.params, ...guard.params];
 
     const write = read === this.db ? this.writeHandle() : read;
-    const result = write.prepare(text).run(...sqliteParams(params));
+    const result = sqliteRun(write, text, sqliteParams(params));
     const changes = Number(result.changes);
     if (changes === 0 && isConditionalExpected(request.expected)) return { affected: 0, applied, sql: { text, params } };
     if (request.expected !== undefined && changes === 0) throw new WriteConflict();
@@ -1278,13 +1275,11 @@ export class SqliteAdapter implements Adapter {
     const params = Object.values(applied);
 
     const write = read === this.db ? this.writeHandle() : read;
-    const inserted = write.prepare(text);
     /* The RETURNING row can carry a 64-bit id — most often exactly here, on a
        table whose key is one — so it is read as BigInt rather than throwing,
        and normalised on the way out like every other read. */
-    inserted.setReadBigInts(true);
-    const described = inserted.columns();
-    const stored = inserted.get(...sqliteParams(params)) as Record<string, unknown>;
+    const { row: storedRow, columns: described } = sqliteGetBigInts(write, text, sqliteParams(params));
+    const stored = storedRow as Record<string, unknown>;
     // The key as stored (a scoped write reads its row back by it); the row as a person reads it, a decimal with its scale.
     const raw = toJsonSafe(stored);
     const row = scaleRows(
@@ -1353,10 +1348,7 @@ export class SqliteAdapter implements Adapter {
           for (const plan of chunk) results.push(this.insertOne(pk, text, [], plan.applied, handle));
           continue;
         }
-        const inserted = handle.prepare(text);
-        inserted.setReadBigInts(true);
-        const described = inserted.columns();
-        const stored = inserted.all(...sqliteParams(params)) as Array<Record<string, unknown>>;
+        const { rows: stored, columns: described } = sqliteAllBigInts(handle, text, sqliteParams(params));
         const rows = batchedRows(
           chunk.map((plan) => plan.applied),
           stored,
@@ -1378,10 +1370,8 @@ export class SqliteAdapter implements Adapter {
   }
 
   private insertOne(pk: string[], text: string, params: unknown[], applied: InsertResult['applied'], handle: DatabaseSync): InsertResult {
-    const inserted = handle.prepare(text);
-    inserted.setReadBigInts(true);
-    const described = inserted.columns();
-    const stored = inserted.get(...sqliteParams(params)) as Record<string, unknown>;
+    const { row: storedRow, columns: described } = sqliteGetBigInts(handle, text, sqliteParams(params));
+    const stored = storedRow as Record<string, unknown>;
     const safe = toJsonSafe(
       scaleRows(
         [{ ...stored }],
@@ -1646,7 +1636,7 @@ export class SqliteAdapter implements Adapter {
     const where = buildWhere(filter, ANSI_STYLE);
     const text = `DELETE FROM ${ANSI_STYLE.quote(table)}${where.text}`;
     const write = read === this.db ? this.writeHandle() : read;
-    const result = write.prepare(text).run(...sqliteParams(where.params));
+    const result = sqliteRun(write, text, sqliteParams(where.params));
     if (transactional && Number(result.changes) !== 1) refuseMatches(Number(result.changes));
     return { affected: Number(result.changes), sql: { text, params: where.params } };
   }
@@ -1905,10 +1895,7 @@ export class SqliteAdapter implements Adapter {
           const scopedReads = (guard: boolean, within: RowScope = scope) =>
             createScopedReads(catalog.schema, within, ANSI_STYLE, async (sql, hint) => {
               const started = performance.now();
-              const statement = handle.prepare(sql.text);
-              statement.setReadBigInts(true);
-              const described = statement.columns();
-              const read = statement.all(...sqliteParams(sql.params)) as Record<string, unknown>[];
+              const { rows: read, columns: described } = sqliteAllBigInts(handle, sql.text, sqliteParams(sql.params));
               /* A guard's row is what a check names rows by: the value as stored, never said with a decimal's scale
                  (19.987 said as "19.99" named another row). Only what a person reads is said so. */
               const rows = guard

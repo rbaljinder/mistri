@@ -61,10 +61,17 @@ export function preparedStatementsEnabled(env: NodeJS.ProcessEnv = process.env):
   return raw !== 'off' && raw !== '0' && raw !== 'false';
 }
 
+const arrayModeClients = new WeakSet<object>();
+
 /** True for a real `node-postgres` Client (carries `connection.parsedStatements`). */
 export function isRealPgClient(client: object): boolean {
   const conn = (client as { connection?: { parsedStatements?: unknown } }).connection;
   return Boolean(conn && typeof conn === 'object' && 'parsedStatements' in conn);
+}
+
+/** True when a client (raw or wrapped by `preparedClient`) supports `node-postgres` `rowMode: 'array'`. */
+export function supportsArrayRowMode(client: object): boolean {
+  return isRealPgClient(client) || arrayModeClients.has(client);
 }
 
 /** Invalidate cached prepared statements across all pooled direct clients (e.g., after DDL). */
@@ -219,5 +226,7 @@ export function preparedClient(client: PgQuery): PgQuery {
       throw error;
     });
   }
-  return Object.freeze({ query });
+  const wrapped = Object.freeze({ query });
+  if (isRealPgClient(client)) arrayModeClients.add(wrapped);
+  return wrapped;
 }

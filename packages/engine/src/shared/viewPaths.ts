@@ -4,7 +4,16 @@
  * columns it names. view.ts compiles what resolves here into SQL.
  */
 import { type AnyRows, type Op } from './filter.js';
-import { findTable, isJsonType, referencesFrom, type ColumnMeta, type DatabaseSchema, type ForeignKey, type TableMeta } from './schema.js';
+import {
+  findColumn,
+  findTable,
+  isJsonType,
+  referencesFrom,
+  type ColumnMeta,
+  type DatabaseSchema,
+  type ForeignKey,
+  type TableMeta,
+} from './schema.js';
 import { nearest, shortList } from './suggest.js';
 import { LABEL_SEGMENT } from './recordLabel.js';
 import { rollupColumnMeta, type ComputedPath, type Rollup } from './rollups.js';
@@ -440,7 +449,7 @@ function resolvePathFresh(schema: DatabaseSchema, baseId: string, path: string):
     }
     return { path: raw, hops, hopNames, table, column: labelColumnMeta() };
   }
-  const column = table.columns.find((c) => c.name === last) ?? table.columns.find((c) => c.name.toLowerCase() === last.toLowerCase());
+  const column = findColumn(table, last) ?? table.columns.find((c) => c.name.toLowerCase() === last.toLowerCase());
   /* A rollup is found by its exact name only, and after the columns: the
      catalog never serves one that shares a column's name, so this order
      only matters to a hand-made catalog, where the column wins. */

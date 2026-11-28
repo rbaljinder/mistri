@@ -35,15 +35,22 @@ export interface UpdatePlan extends InsertPlan {
   pk: string[];
 }
 
+/** Explicit column list for RETURNING so PG prepared statements never trip 0A000 on external ADD COLUMN. */
+export function returningColumns(meta: readonly { readonly name: string }[]): string {
+  return meta.length ? meta.map((c) => POSTGRES_STYLE.quote(c.name)).join(', ') : '*';
+}
+
 /**
  * Rows added inside a transaction, each as the adapter's single insert adds one: one multi-row
- * `INSERT … RETURNING *` for each run of rows naming the same columns, its rows matched back to the
+ * `INSERT … RETURNING` for each run of rows naming the same columns, its rows matched back to the
  * requests that wrote them (batchedRows).
  */
 export async function insertPlanned(plans: readonly InsertPlan[], write: PgQuery, scoped = false): Promise<InsertResult[]> {
   sameTable(plans.map((plan) => `${plan.found.schema}.${plan.found.name}`));
   const found = plans[0]!.found;
-  const pk = plans[0]!.meta.filter((c) => c.is_pk).map((c) => c.name);
+  const meta = plans[0]!.meta;
+  const pk = meta.filter((c) => c.is_pk).map((c) => c.name);
+  const returning = returningColumns(meta);
   const results: InsertResult[] = [];
   for (const run of runsOfColumns(plans)) {
     const columns = Object.keys(run[0]!.applied);
@@ -57,7 +64,7 @@ export async function insertPlanned(plans: readonly InsertPlan[], write: PgQuery
               .map((_, row) => `(${columns.map((_, i) => POSTGRES_STYLE.placeholder(row * columns.length + i + 1)).join(', ')})`)
               .join(', ')}`
           : ' DEFAULT VALUES') +
-        ' RETURNING *';
+        ` RETURNING ${returning}`;
       const result = await write.query(text, params);
       batchedRows(
         chunk.map((plan) => plan.applied),

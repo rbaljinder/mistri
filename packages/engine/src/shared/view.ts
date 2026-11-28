@@ -68,7 +68,14 @@ import {
 import { TENANT_FIELD } from './queryOperands.js';
 import { stitchedListProblem } from './stitchedPaths.js';
 import { qualifiedTable } from './sqlRelation.js';
-import { ScopedRelations, type RowScope } from './rowScope.js';
+import {
+  applyScopeBindings,
+  rowScopeShapeKey,
+  ScopedRelations,
+  snapshotRowScope,
+  type RowScope,
+  type ScopeParamBinding,
+} from './rowScope.js';
 import { isFixedScopeCatalog } from './scopeCatalog.js';
 import { slug } from './slug.js';
 import { maskQuoted } from './maskQuoted.js';
@@ -333,8 +340,11 @@ function viewCacheText(view: ViewDef): string | undefined {
   return plain ? text : undefined;
 }
 
-const viewsKept = new WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CompiledView>>>();
-const viewCountsKept = new WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, SqlFragment>>>();
+type CachedView = { readonly compiled: CompiledView; readonly bindings: readonly ScopeParamBinding[] | undefined };
+type CachedViewCount = { readonly fragment: SqlFragment; readonly bindings: readonly ScopeParamBinding[] | undefined };
+
+const viewsKept = new WeakMap<DatabaseSchema, WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CachedView>>>>();
+const viewCountsKept = new WeakMap<DatabaseSchema, WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CachedViewCount>>>>();
 const VIEWS_KEPT = 256;
 const viewScopeOrdinals = new WeakMap<RowScope, number>();
 let viewScopesSeen = 0;
@@ -353,29 +363,45 @@ export function compileView(
   /** The catalog a row scope's `via` targets resolve in, where the reader's own is pruned (rowScope.ts ScopedRelations). */
   policy: DatabaseSchema = schema,
 ): CompiledView {
-  const text = typeof offset === 'number' && policy === schema && fixedViewCatalog(schema) ? viewCacheText(view) : undefined;
+  const text =
+    typeof offset === 'number' && fixedViewCatalog(schema) && (policy === schema || fixedViewCatalog(policy))
+      ? viewCacheText(view)
+      : undefined;
   if (text === undefined) return compileViewFresh(schema, view, style, offset, scope, policy);
-  let byStyle = viewsKept.get(schema);
-  if (!byStyle) viewsKept.set(schema, (byStyle = new WeakMap()));
+  const checkedScope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
+  const shapeKey = checkedScope ? rowScopeShapeKey(checkedScope) : '';
+  const scopePart = checkedScope ? (shapeKey !== null ? `s:${shapeKey}` : `o:${scopeOrdinal(checkedScope)}`) : '0';
+  let byPolicy = viewsKept.get(schema);
+  if (!byPolicy) viewsKept.set(schema, (byPolicy = new WeakMap()));
+  let byStyle = byPolicy.get(policy);
+  if (!byStyle) byPolicy.set(policy, (byStyle = new WeakMap()));
   let kept = byStyle.get(style);
   if (!kept) byStyle.set(style, (kept = new Map()));
-  const key = `${scope ? scopeOrdinal(scope) : 0}\0${offset as number}\0${text}`;
+  const key = `${scopePart}\0${text}`;
   let found = kept.get(key);
   if (found) {
     kept.delete(key);
     kept.set(key, found);
   } else {
-    const read = readsOf(() => compileViewFresh(schema, view, style, offset, scope, policy));
-    if (read.clock !== 0 || read.reader) return read.value;
-    found = read.value;
+    const bindings: ScopeParamBinding[] | undefined = shapeKey ? [] : undefined;
+    const read = readsOf(() => compileViewFresh(schema, view, style, 0, checkedScope, policy, bindings));
+    if (read.clock !== 0 || read.reader) {
+      const params = [...read.value.params];
+      params[params.length - 1] = clampOffset(offset);
+      return { ...read.value, params };
+    }
+    found = { compiled: read.value, bindings };
     kept.set(key, found);
     if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
   }
+  const params = [...found.compiled.params];
+  if (checkedScope && found.bindings?.length) applyScopeBindings(params, checkedScope, found.bindings);
+  params[params.length - 1] = clampOffset(offset);
   return {
-    ...found,
-    params: [...found.params],
-    columns: found.columns.map((column) => ({ ...column })),
-    joins: found.joins.map((join) => ({ ...join })),
+    ...found.compiled,
+    params,
+    columns: found.compiled.columns.map((column) => ({ ...column })),
+    joins: found.compiled.joins.map((join) => ({ ...join })),
   };
 }
 
@@ -386,6 +412,7 @@ function compileViewFresh(
   offset: number | unknown = 0,
   scope?: RowScope,
   policy: DatabaseSchema = schema,
+  bindings?: ScopeParamBinding[],
 ): CompiledView {
   // The App's soft keys, where this catalog is the database's own (declaredReferences.ts).
   schema = withViewReferences(schema, view.references);
@@ -394,7 +421,7 @@ function compileViewFresh(
     throw new PathError(`No table called "${view.base}" in this database, so the view has nothing to start from.`, view.base, view.base, 0);
   }
 
-  const relations = new ScopedRelations(schema, style, scope, policy);
+  const relations = new ScopedRelations(schema, style, scope, policy, bindings);
   const baseRelation = relations.table(base.id);
   const plan = new JoinPlan(schema, base, style, relations.table);
 
@@ -1059,25 +1086,33 @@ export function compileViewCount(
   limit?: number,
   policy: DatabaseSchema = schema,
 ): SqlFragment {
-  const text = policy === schema && fixedViewCatalog(schema) ? viewCacheText(view) : undefined;
+  const text = fixedViewCatalog(schema) && (policy === schema || fixedViewCatalog(policy)) ? viewCacheText(view) : undefined;
   if (text === undefined) return compileViewCountFresh(schema, view, style, scope, limit, policy);
-  let byStyle = viewCountsKept.get(schema);
-  if (!byStyle) viewCountsKept.set(schema, (byStyle = new WeakMap()));
+  const checkedScope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
+  const shapeKey = checkedScope ? rowScopeShapeKey(checkedScope) : '';
+  const scopePart = checkedScope ? (shapeKey !== null ? `s:${shapeKey}` : `o:${scopeOrdinal(checkedScope)}`) : '0';
+  let byPolicy = viewCountsKept.get(schema);
+  if (!byPolicy) viewCountsKept.set(schema, (byPolicy = new WeakMap()));
+  let byStyle = byPolicy.get(policy);
+  if (!byStyle) byPolicy.set(policy, (byStyle = new WeakMap()));
   let kept = byStyle.get(style);
   if (!kept) byStyle.set(style, (kept = new Map()));
-  const key = `${scope ? scopeOrdinal(scope) : 0}\0${limit ?? ''}\0${text}`;
+  const key = `${scopePart}\0${limit ?? ''}\0${text}`;
   let found = kept.get(key);
   if (found) {
     kept.delete(key);
     kept.set(key, found);
   } else {
-    const read = readsOf(() => compileViewCountFresh(schema, view, style, scope, limit, policy));
+    const bindings: ScopeParamBinding[] | undefined = shapeKey ? [] : undefined;
+    const read = readsOf(() => compileViewCountFresh(schema, view, style, checkedScope, limit, policy, bindings));
     if (read.clock !== 0 || read.reader) return read.value;
-    found = read.value;
+    found = { fragment: read.value, bindings };
     kept.set(key, found);
     if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
   }
-  return { text: found.text, params: [...found.params] };
+  const params = [...found.fragment.params];
+  if (checkedScope && found.bindings?.length) applyScopeBindings(params, checkedScope, found.bindings);
+  return { text: found.fragment.text, params };
 }
 
 function compileViewCountFresh(
@@ -1087,13 +1122,14 @@ function compileViewCountFresh(
   scope?: RowScope,
   limit?: number,
   policy: DatabaseSchema = schema,
+  bindings?: ScopeParamBinding[],
 ): SqlFragment {
   schema = withViewReferences(schema, view.references);
   const base = findTable(schema, view.base);
   if (!base) {
     throw new PathError(`No table called "${view.base}" in this database, so the view has nothing to start from.`, view.base, view.base, 0);
   }
-  const relations = new ScopedRelations(schema, style, scope, policy);
+  const relations = new ScopedRelations(schema, style, scope, policy, bindings);
   const baseRelation = relations.table(base.id);
   const plan = new JoinPlan(schema, base, style, relations.table);
   const { qualify, membership, exists, typeOf } = viewPaths(schema, view, plan, style, relations);
