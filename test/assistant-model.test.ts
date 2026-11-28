@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { ASSISTANT_STORE_VERSION, ASSISTANT_TABLES } from '../packages/mistri/src/adapters/assistant/assistantStore.js';
+import { ASSISTANT_STORE_VERSION } from '../packages/mistri/src/adapters/assistant/assistantStore.js';
 import { provisionSqliteAssistant } from '../packages/mistri/src/adapters/assistant/sqliteAssistant.js';
 import { assistantStoreAt } from '../packages/mistri/src/server/assistant/assistantStores.js';
 import type { AppDef } from '../packages/mistri/src/shared/appModel.js';
@@ -224,8 +224,7 @@ test('a store of another layout version says which way to go, and only a missing
   new DatabaseSync(newer).close();
   provisionSqliteAssistant(newer);
   const db = new DatabaseSync(newer);
-  db.exec(`DROP TABLE "${ASSISTANT_TABLES.meta}"; CREATE TABLE "${ASSISTANT_TABLES.meta}" (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL);
-    INSERT INTO "${ASSISTANT_TABLES.meta}" VALUES (1, ${ASSISTANT_STORE_VERSION + 1});`);
+  db.exec(`UPDATE "__mistri_store_meta" SET version = ${ASSISTANT_STORE_VERSION + 1} WHERE store_id = 'assistant'`);
   db.close();
   await assert.rejects(assistantStoreAt(app, { path: newer }), (error: Error) => {
     assert.match(error.message, /^Leads declares an assistant\. The assistant store is at layout version \d+, newer/);

@@ -19,12 +19,10 @@
  */
 import { isRuntimeTable } from '../../shared/runtimeTables.js';
 import { RESERVED_SCHEMAS } from '../../adapters/reservedSql.js';
+import { readStoreMetaRowFromDb, upsertStoreMetaInDb } from '../../adapters/storeMeta.js';
 import type { MigrationDb } from './database.js';
-import { qualified } from './history.js';
 
 export type Objects = Record<string, string>;
-
-const SNAPSHOT_TABLE = '__mistri_schema_snapshot';
 
 /* A plain name stays plain; one with a dot, a space, a capital or a quote is
    quoted, so a key never reads as a different path. */
@@ -265,35 +263,23 @@ export interface StoredSnapshot {
   readonly objects: Objects;
 }
 
+const snapshotKey = (db: MigrationDb, history: string): string =>
+  db.dialect === 'postgres' && db.home ? `schema-snapshot:${db.home}.${history}` : `schema-snapshot:${history}`;
+
 export async function readSnapshot(db: MigrationDb, history: string): Promise<StoredSnapshot | undefined> {
-  const exists =
-    db.dialect === 'sqlite'
-      ? await db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [SNAPSHOT_TABLE])
-      : db.dialect === 'postgres'
-        ? await db.all('SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = ? AND tablename = ?', [db.home, SNAPSHOT_TABLE])
-        : [];
-  if (!exists.length) return undefined;
-  const [row] = await db.all<{ installed_rank: number; taken_on: string; objects: string }>(
-    `SELECT installed_rank, taken_on, objects FROM ${qualified(db, SNAPSHOT_TABLE)} WHERE history_table = ?`,
-    [history],
-  );
-  return row ? { rank: Number(row.installed_rank), takenOn: row.taken_on, objects: JSON.parse(row.objects) as Objects } : undefined;
+  const row = await readStoreMetaRowFromDb(db, snapshotKey(db, history));
+  if (!row?.bindingJson) return undefined;
+  const parsed = JSON.parse(row.bindingJson) as { rank: number; takenOn: string; objects: Objects };
+  return { rank: Number(parsed.rank), takenOn: parsed.takenOn, objects: parsed.objects };
 }
 
 export async function writeSnapshot(db: MigrationDb, history: string, rank: number, objects: Objects): Promise<void> {
-  const table = qualified(db, SNAPSHOT_TABLE);
-  await db.run(
-    `CREATE TABLE IF NOT EXISTS ${table} (history_table TEXT NOT NULL PRIMARY KEY, installed_rank INT NOT NULL, taken_on VARCHAR(32) NOT NULL, objects TEXT NOT NULL)`,
-  );
-  // One statement, so two runs finishing together cannot both find the row gone and both insert it.
-  const upsert =
-    'ON CONFLICT (history_table) DO UPDATE SET installed_rank = excluded.installed_rank, taken_on = excluded.taken_on, objects = excluded.objects';
-  await db.run(`INSERT INTO ${table} (history_table, installed_rank, taken_on, objects) VALUES (?, ?, ?, ?) ${upsert}`, [
-    history,
+  const payload = JSON.stringify({
     rank,
-    new Date().toISOString().replace('T', ' ').slice(0, 19),
-    JSON.stringify(sorted(objects)),
-  ]);
+    takenOn: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    objects: sorted(objects),
+  });
+  await upsertStoreMetaInDb(db, snapshotKey(db, history), 1, payload);
 }
 
 export const sorted = (objects: Objects): Objects =>

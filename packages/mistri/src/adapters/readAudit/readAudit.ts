@@ -16,16 +16,13 @@
  * read only through that tenant's own fenced source.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 
-/** Version 2 adds the `command` route and the command's id beside it: a command's handler and lookup read audited
-    rows too (version 1 never saw them). Version 3 adds the reader's roles and, on a tenant App, the membership it read
-    through: an account id alone could not say what the reader was let read, nor which membership held a token.
-    Version 4 adds a row-scoped API token's scope (`api.scopes`), `name:key`: the actor names the token, and the
-    scope says which one row's world it read. An older store is upgraded in place by `mistri migrate stores up`. */
-export const READ_AUDIT_VERSION = 4;
+export const READ_AUDIT_STORE_ID = 'read-audit';
+export const READ_AUDIT_VERSION = 1;
 export const READ_AUDIT_PREFIX = '__mistri_read_audit_';
 export const READ_AUDIT_TABLES = Object.freeze({
-  meta: `${READ_AUDIT_PREFIX}meta`,
+  meta: STORE_META_TABLE,
   row: `${READ_AUDIT_PREFIX}row`,
 });
 /** One record's readers, newest last: what `mistri audit reads --record` asks. */

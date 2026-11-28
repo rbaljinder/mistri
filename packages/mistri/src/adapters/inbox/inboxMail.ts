@@ -16,7 +16,8 @@
  * One statement shape on every engine: the engines hand in how to run one.
  */
 import { createHash } from 'node:crypto';
-import { INBOX_TABLES } from './inboxTables.js';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
+import { INBOX_OPTOUT_NAMESPACE, INBOX_TABLES } from './inboxTables.js';
 
 /** A due row with what the message is made from. */
 export interface QueuedMail {
@@ -105,30 +106,26 @@ export function inboxMailStore(
   table: (name: string) => string,
   through: <T>(work: (sql: MailSql) => Promise<T>) => Promise<T>,
 ): InboxMailStore {
-  const mail = table(INBOX_TABLES.mail),
-    notice = table(INBOX_TABLES.notice),
-    optout = table(INBOX_TABLES.optout);
+  const notice = table(INBOX_TABLES.notice),
+    settings = table(APP_SETTING_TABLE);
   const store: InboxMailStore = {
     claimMail: (app: string, now: string, until: string, limit: number) =>
       through(async (sql) => {
         const bound = Math.max(1, Math.min(100, Math.trunc(limit)));
         const due = await sql.all(
-          `SELECT m.notice AS notice, m.attempts AS attempts, m.due_at AS due_at, n.app AS app, n.recipient AS recipient,
-          n.resource AS resource, n.key_json AS key_json, n.title AS title, n.uses_json AS uses_json, n.actor_name AS actor_name,
-          m.words AS words
-        FROM ${mail} m JOIN ${notice} n ON n.id = m.notice
-        WHERE m.state = 'queued' AND m.due_at <= ? AND n.app = ? ORDER BY m.due_at, m.notice LIMIT ${bound}`,
+          `SELECT id AS notice, mail_attempts AS attempts, mail_due_at AS due_at, app, recipient,
+          resource, key_json, title, uses_json, actor_name, mail_words AS words
+        FROM ${notice}
+        WHERE mail_state = 'queued' AND mail_due_at <= ? AND app = ? ORDER BY mail_due_at, id LIMIT ${bound}`,
           [now, app],
         );
         const claimed: QueuedMail[] = [];
         for (const row of due) {
           const attempts = Number(row.attempts);
-          const taken = await sql.run(`UPDATE ${mail} SET due_at = ?, attempts = ? WHERE notice = ? AND state = 'queued' AND due_at = ?`, [
-            until,
-            attempts + 1,
-            String(row.notice),
-            String(row.due_at),
-          ]);
+          const taken = await sql.run(
+            `UPDATE ${notice} SET mail_due_at = ?, mail_attempts = ? WHERE id = ? AND mail_state = 'queued' AND mail_due_at = ?`,
+            [until, attempts + 1, String(row.notice), String(row.due_at)],
+          );
           if (taken !== 1) continue;
           claimed.push({
             notice: Number(row.notice),
@@ -150,8 +147,8 @@ export function inboxMailStore(
       through(async (sql) => {
         const under = `${app}/`;
         const due = await sql.all(
-          `SELECT DISTINCT n.app AS app FROM ${mail} m JOIN ${notice} n ON n.id = m.notice
-        WHERE m.state = 'queued' AND m.due_at <= ? AND (n.app = ? OR substr(n.app, 1, ${under.length}) = ?)`,
+          `SELECT DISTINCT app FROM ${notice}
+        WHERE mail_state = 'queued' AND mail_due_at <= ? AND (app = ? OR substr(app, 1, ${under.length}) = ?)`,
           [now, app, under],
         );
         return due.map((row) => String(row.app)).sort();
@@ -159,27 +156,46 @@ export function inboxMailStore(
     settleMail: (held, outcome) =>
       through(async (sql) => {
         const at = [String(held.notice), held.claim];
-        if (outcome.kind === 'sent' || outcome.kind === 'skipped') await sql.run(`DELETE FROM ${mail} WHERE notice = ? AND due_at = ?`, at);
+        if (outcome.kind === 'sent' || outcome.kind === 'skipped')
+          await sql.run(
+            `UPDATE ${notice} SET mail_state = NULL, mail_attempts = NULL, mail_due_at = NULL, mail_last_error = NULL, mail_words = NULL WHERE id = ? AND mail_due_at = ?`,
+            at,
+          );
         else if (outcome.kind === 'retry') {
-          await sql.run(`UPDATE ${mail} SET due_at = ?, last_error = ? WHERE notice = ? AND due_at = ?`, [
+          await sql.run(`UPDATE ${notice} SET mail_due_at = ?, mail_last_error = ? WHERE id = ? AND mail_due_at = ?`, [
             outcome.at,
             outcome.error.slice(0, ERROR_CHARS),
             ...at,
           ]);
         } else
           // A mail that will not be sent no longer holds its words, sealed or not.
-          await sql.run(`UPDATE ${mail} SET state = 'failed', last_error = ?, words = NULL WHERE notice = ? AND due_at = ?`, [
-            outcome.error.slice(0, ERROR_CHARS),
-            ...at,
-          ]);
+          await sql.run(
+            `UPDATE ${notice} SET mail_state = 'failed', mail_last_error = ?, mail_words = NULL WHERE id = ? AND mail_due_at = ?`,
+            [outcome.error.slice(0, ERROR_CHARS), ...at],
+          );
       }),
     emailOff: (app, recipient) =>
-      through(async (sql) => (await sql.all(`SELECT holder FROM ${optout} WHERE holder = ?`, [optoutHolder(app, recipient)])).length > 0),
+      through(
+        async (sql) =>
+          (
+            await sql.all(`SELECT key FROM ${settings} WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = ?`, [
+              INBOX_OPTOUT_NAMESPACE,
+              optoutHolder(app, recipient),
+            ])
+          ).length > 0,
+      ),
     setEmailOff: (app, recipient, off, at) =>
       through(async (sql) => {
         const holder = optoutHolder(app, recipient);
-        await sql.run(`DELETE FROM ${optout} WHERE holder = ?`, [holder]);
-        if (off) await sql.run(`INSERT INTO ${optout} (holder, at) VALUES (?, ?)`, [holder, at]);
+        await sql.run(`DELETE FROM ${settings} WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = ?`, [
+          INBOX_OPTOUT_NAMESPACE,
+          holder,
+        ]);
+        if (off)
+          await sql.run(
+            `INSERT INTO ${settings} (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, '', '', '', ?, ?, 1, ?)`,
+            [INBOX_OPTOUT_NAMESPACE, holder, JSON.stringify({ at }), at],
+          );
       }),
   };
   return Object.freeze(store);

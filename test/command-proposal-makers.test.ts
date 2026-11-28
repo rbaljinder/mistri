@@ -186,7 +186,11 @@ test(
       assert.equal(runs, 0);
       await executeBusinessCommand(binding, ada, { ...request('assign', 2, { reviewer: 'Ada' }), expectedVersion: 0 });
       assert.equal(runs, 1);
-      assert.deepEqual(rows(`SELECT actor_kind FROM "${tables.provenance}"`), [], "a person's own write is marked by nobody");
+      assert.deepEqual(
+        rows(`SELECT actor_kind FROM "${tables.proposal}" WHERE kind = 'provenance'`),
+        [],
+        "a person's own write is marked by nobody",
+      );
 
       // A job asked to run it proposes it instead, under its own name; its retry finds the same proposal.
       const module = pinJobs(
@@ -223,20 +227,23 @@ test(
       };
       assert.equal(retried.proposalId, first.proposalId);
       // The platform says why: the record the job ran on, and the job's name.
-      assert.deepEqual(rows(`SELECT evidence, reason FROM "${tables.proposal}"`), [
+      assert.deepEqual(rows(`SELECT evidence, reason FROM "${tables.proposal}" WHERE kind = 'proposal'`), [
         { evidence: '[{"kind":"record","ref":"loan/{\\"id\\":1}","label":"loan 1"}]', reason: 'The job "assignLater" proposed this.' },
       ]);
-      assert.deepEqual(rows(`SELECT id, command, target, input, actor_kind, actor, state FROM "${tables.proposal}"`), [
-        {
-          id: first.proposalId,
-          command: 'assign',
-          target: '{"id":1}',
-          input: '{"reviewer":"Dee"}',
-          actor_kind: 'job',
-          actor: 'job:assignLater',
-          state: 'proposed',
-        },
-      ]);
+      assert.deepEqual(
+        rows(`SELECT id, command, target, input, actor_kind, actor, state FROM "${tables.proposal}" WHERE kind = 'proposal'`),
+        [
+          {
+            id: first.proposalId,
+            command: 'assign',
+            target: '{"id":1}',
+            input: '{"reviewer":"Dee"}',
+            actor_kind: 'job',
+            actor: 'job:assignLater',
+            state: 'proposed',
+          },
+        ],
+      );
       // The job's input is judged when the proposal is made, not when it is approved.
       await assert.rejects(
         async () => handlers.assignLater.handle(context('assignLater', 1), { key: { id: 1 }, input: {} }),
@@ -256,7 +263,7 @@ test(
       });
       const marks = () =>
         rows<{ row_key: string; field: string; actor_kind: string; actor: string; confirmed_by: string | null }>(
-          `SELECT row_key, field, actor_kind, actor, confirmed_by FROM "${tables.provenance}" WHERE resource = 'loan' AND row_key = '{"id":2}' ORDER BY field`,
+          `SELECT row_key, field, actor_kind, actor, decided_by AS confirmed_by FROM "${tables.proposal}" WHERE kind = 'provenance' AND resource = 'loan' AND row_key = '{"id":2}' ORDER BY field`,
         );
       assert.deepEqual(marks(), [
         { row_key: '{"id":2}', field: 'note', actor_kind: 'job', actor: 'job:retitleLater', confirmed_by: null },

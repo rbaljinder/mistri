@@ -25,8 +25,22 @@ import { isPromise, isProxy } from 'node:util/types';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import { captureTenantData, denyTenant } from '@mistriwork/engine/server/evidence.js';
 import { assertSqliteTenantStore } from './tenantStore.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
-import { denyAgain, denyLayout, type TenantStoreBinding } from './tenantStoreContract.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  STORE_META_TABLE,
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import {
+  TENANT_SUPPORT_STORE_ID,
+  denyAgain,
+  denyLayout,
+  encodeTenantMetaBinding,
+  parseTenantMetaBinding,
+  type TenantStoreBinding,
+} from './tenantStoreContract.js';
 import { identifier } from './tenantAdministrationJournalValidation.js';
 import {
   auditKeyDiffers,
@@ -79,17 +93,6 @@ const digest = (name: string) =>
   `${name} TEXT COLLATE BINARY NOT NULL CHECK (typeof(${name}) = 'text' AND length(${name}) = 64 AND ${name} NOT GLOB '*[^0-9a-f]*')`;
 const oneOf = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 const definitions = new Map<string, string>([
-  [
-    tables.meta,
-    `CREATE TABLE "${tables.meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${SUPPORT_AUDIT_VERSION}),
-  ${text('app_id', 1024)},
-  ${text('source_id')},
-  ${text('store_id', 1024)},
-  ${text('key_id', 16)}
-)`,
-  ],
   [
     tables.session,
     `CREATE TABLE "${tables.session}" (
@@ -157,7 +160,7 @@ interface CatalogEntry {
 }
 const namedText = (names: readonly string[]) => names.map((name) => [name, name] as const);
 const catalogText = namedText(['type', 'name', 'tbl_name', 'sql']);
-const metaText = namedText(['app_id', 'source_id', 'store_id', 'key_id']);
+const metaText = namedText(['store_id', 'binding_json']);
 const idText = namedText(['id']);
 const camelText = (names: readonly string[], numeric: readonly string[]) =>
   names
@@ -188,6 +191,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding, key: SupportAuditKe
   // trigger, view or other index under the prefix is something this layout did not create.
   if (
     catalog(db, 'temp').length ||
+    !sqliteStoreMetaTableReady(db) ||
     entries.filter((entry) => entry.type === 'table').length !== definitions.size ||
     entries.filter((entry) => entry.type === 'index' && entry.sql !== null).length !== indexes.size ||
     entries.some((entry) =>
@@ -196,27 +200,40 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding, key: SupportAuditKe
         : entry.type !== 'index' || (entry.sql === null ? !definitions.has(entry.tbl_name) : indexes.get(entry.name) !== entry.sql),
     )
   )
-    return denyLayout(layoutRefusal('The support audit', sqliteLayoutVersion(db, tables.meta), SUPPORT_AUDIT_VERSION));
+    return denyLayout(layoutRefusal('The support audit', sqliteStoreMetaVersion(db, TENANT_SUPPORT_STORE_ID), SUPPORT_AUDIT_VERSION));
   const rows = exactRows(
     db
-      .prepare(`SELECT singleton, version, app_id, source_id, store_id, key_id,
-    ${auditTextProjection(metaText)} FROM main."${tables.meta}"`)
-      .all(),
+      .prepare(
+        `SELECT store_id, version, binding_json, immutable, ${auditTextProjection(metaText)} FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
+      )
+      .all(TENANT_SUPPORT_STORE_ID),
     metaText,
   );
+  const metaRow = rows.length === 1 ? rows[0] : undefined;
+  const parsed = typeof metaRow?.binding_json === 'string' ? parseTenantMetaBinding(metaRow.binding_json, true) : null;
+  const metaShape =
+    metaRow && metaRow.immutable === 0 && parsed
+      ? {
+          singleton: 1,
+          version: metaRow.version,
+          app_id: parsed.app_id,
+          source_id: parsed.source_id,
+          store_id: parsed.store_id,
+          key_id: parsed.key_id,
+        }
+      : undefined;
   if (
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== SUPPORT_AUDIT_VERSION ||
-    rows[0].app_id !== owner.appId ||
-    rows[0].source_id !== owner.source.id ||
-    rows[0].store_id !== owner.storeId ||
-    rows[0].key_id !== keyId(key)
+    !metaShape ||
+    metaShape.version !== SUPPORT_AUDIT_VERSION ||
+    metaShape.app_id !== owner.appId ||
+    metaShape.source_id !== owner.source.id ||
+    metaShape.store_id !== owner.storeId ||
+    metaShape.key_id !== keyId(key)
   )
     denyLayout(
-      auditKeyDiffers(rows[0], owner, key, SUPPORT_AUDIT_VERSION)
+      auditKeyDiffers(metaShape, owner, key, SUPPORT_AUDIT_VERSION)
         ? SUPPORT_AUDIT_KEY_DIFFERS
-        : layoutRefusal('The support audit', rows.length === 1 ? rows[0].version : undefined, SUPPORT_AUDIT_VERSION),
+        : layoutRefusal('The support audit', metaRow?.version, SUPPORT_AUDIT_VERSION),
     );
 }
 /* The sessions whose rows no longer hang together: an entry whose session is
@@ -316,13 +333,13 @@ export function provisionSqliteSupportAudit(
     db.exec('BEGIN IMMEDIATE');
     assertSqliteTenantStore(db, owner);
     if (catalog(db, 'temp').length) return denyTenant();
-    const provisioned = catalog(db, 'main').length === 0;
+    const provisioned = catalog(db, 'main').length === 0 && sqliteStoreMetaRow(db, TENANT_SUPPORT_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of definitions.values()) db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.'));
       for (const [name, ddl] of indexes) db.exec(ddl.replace(`CREATE INDEX "${name}"`, `CREATE INDEX main."${name}"`));
-      db.prepare(
-        `INSERT INTO main."${tables.meta}" (singleton, version, app_id, source_id, store_id, key_id) VALUES (1, ?, ?, ?, ?, ?)`,
-      ).run(SUPPORT_AUDIT_VERSION, owner.appId, owner.source.id, owner.storeId, keyId(key));
+      ensureSqliteStoreMeta(db, TENANT_SUPPORT_STORE_ID, SUPPORT_AUDIT_VERSION, {
+        bindingJson: encodeTenantMetaBinding(owner, keyId(key)),
+      });
     }
     attest(db, owner, key);
     if (broken(db).length) return denyTenant();

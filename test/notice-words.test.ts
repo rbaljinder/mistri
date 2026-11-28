@@ -12,17 +12,15 @@
  */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { liveSkip } from './live.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { refusalCause } from '../packages/engine/src/server/evidence.js';
 import { clearJournal } from '../packages/engine/src/server/journal.js';
 import { attributeWrites } from '../packages/engine/src/adapters/writeAttribution.js';
-import { openMigrationDb, type MigrationDb } from '../packages/engine/src/server/migrate/database.js';
 import { createApp } from './support/createApp.js';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
@@ -32,8 +30,6 @@ import { ensureAppInbox } from '../packages/mistri/src/server/inbox.js';
 import { createEmailOutbox } from '../packages/mistri/src/server/email/outbox.js';
 import { EmailFailure, type EmailMessage, type EmailTransport } from '../packages/mistri/src/server/email/email.js';
 import { assertNoticeWordsKey, noticeWordsSeal, openNoticeWords } from '../packages/mistri/src/server/app/noticeWordsSeal.js';
-import { STORES, storeStatuses, upgradeStores } from '../packages/mistri/src/server/storeLayouts.js';
-import { ENGINES, LIVE, PROVISION, applyFixture, describeUrl, fixtureFiles, scratch, type Engine } from './support/storeLayouts.js';
 
 /* A test's own secret, at least 32 bytes; never a deployment's. */
 process.env.MISTRI_SECRETS_KEY = 'notice-words-test-secret-0123456789abcdef';
@@ -178,7 +174,7 @@ const notices = (db: DatabaseSync) =>
     .map((row) => (row as { title: string }).title);
 const queued = (db: DatabaseSync) =>
   db
-    .prepare(`SELECT state, words FROM "${INBOX_TABLES.mail}" ORDER BY notice`)
+    .prepare(`SELECT mail_state AS state, mail_words AS words FROM "${INBOX_TABLES.notice}" WHERE mail_state IS NOT NULL ORDER BY id`)
     .all()
     .map((row) => ({ ...(row as { state: string; words: string | null }) }));
 
@@ -236,7 +232,9 @@ test("a provider's reason that quotes the message is neither kept nor logged whe
     await write('Sign me in again.', { code: '731905' });
     assert.deepEqual(await outbox.runOnce(), { sent: 0, skipped: 0, retried: 0, failed: 1 });
     const kept = db
-      .prepare(`SELECT state, last_error FROM "${INBOX_TABLES.mail}" ORDER BY notice`)
+      .prepare(
+        `SELECT mail_state AS state, mail_last_error AS last_error FROM "${INBOX_TABLES.notice}" WHERE mail_state IS NOT NULL ORDER BY id`,
+      )
       .all()
       .map((row) => ({ ...(row as { state: string; last_error: string }) }));
     assert.deepEqual(
@@ -251,119 +249,6 @@ test('an App whose notices say words does not start without MISTRI_SECRETS_KEY',
   fixture(async ({ registry, host }) => {
     await withoutKey(() => assert.rejects(ensureAppInbox(registry, host), /MISTRI_SECRETS_KEY/));
   }));
-
-/* The version 2 layouts: the outbox's and the channel queue's sealed `words`, taken in place by `migrate stores up`. */
-async function withDb<T>(url: string, work: (db: MigrationDb) => Promise<T>): Promise<T> {
-  const db = await openMigrationDb(url, [], false);
-  try {
-    return await work(db);
-  } finally {
-    await db.close();
-  }
-}
-
-const UPGRADES = {
-  inbox: {
-    attest: async (engine: Engine, url: string) =>
-      engine === 'sqlite'
-        ? (await import('../packages/mistri/src/adapters/inbox/sqliteInbox.js')).provisionSqliteInbox(url)
-        : (await import('../packages/mistri/src/adapters/inbox/postgresInbox.js')).provisionPostgresInbox(url),
-    seed: async (engine: Engine, db: MigrationDb) => {
-      const [notice, mail] =
-        engine === 'sqlite' ? ['"__mistri_inbox_notice"', '"__mistri_inbox_mail"'] : ['mistri.inbox_notice', 'mistri.inbox_mail'];
-      // The notice id is an identity Postgres generates; the mail row names it, so the seed gives it.
-      const given = engine === 'sqlite' ? '' : 'OVERRIDING SYSTEM VALUE';
-      await db.run(
-        `INSERT INTO ${notice} (id, app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action) ${given}
-         VALUES (1, 'desk', 'ann@example.test', '2026-01-01T00:00:00.000Z', 'post', '{"id":1}', 'New reply', '[]', 'bob', 'Bob', 'insert')`,
-      );
-      await db.run(
-        `INSERT INTO ${mail} (notice, state, attempts, due_at, last_error) VALUES (1, 'queued', 2, '2026-01-01T00:00:00.000Z', 'relay said 451')`,
-      );
-    },
-    kept: [[1, 'queued', 2, 'relay said 451', null]] as unknown[][],
-  },
-  integrations: {
-    attest: async (engine: Engine, url: string) => {
-      const store = await import('../packages/mistri/src/adapters/integrations/integrationStore.js');
-      return engine === 'sqlite' ? store.provisionSqliteIntegrations(url) : store.provisionPostgresIntegrations(url);
-    },
-    seed: async (engine: Engine, db: MigrationDb) => {
-      const message = engine === 'sqlite' ? '"__mistri_integration_message"' : 'mistri.integration_message';
-      await db.run(
-        `INSERT INTO ${message} (app, key, tenant, channel, recipient, text, state, attempts, at) VALUES ('desk', 'k1', 't1', 'sms', '+15550100', 'Hello', 'held', 0, 1)`,
-      );
-    },
-    kept: [['k1', 'Hello', 'held', null]] as unknown[][],
-  },
-} as const;
-
-for (const id of ['inbox', 'integrations'] as const)
-  for (const engine of ENGINES)
-    test(
-      `${engine}: a version 1 ${id} store with rows upgrades in place to version 2, every row kept, and a start accepts it`,
-      { skip: engine === 'postgres' ? liveSkip('postgres', LIVE) : false },
-      async () => {
-        const layouts = STORES.filter((store) => store.id === id);
-        const { attest, seed, kept } = UPGRADES[id];
-        const where = await scratch(engine, `${id}_words_up`),
-          fresh = await scratch(engine, `${id}_words_fresh`);
-        try {
-          const targetVersion = id === 'integrations' ? 3 : 2;
-          const v1 = fixtureFiles(id, engine).find((file) => file.version === 1)!;
-          await applyFixture(engine, where.url, readFileSync(v1.path, 'utf8'));
-          await withDb(where.url, async (db) => {
-            await seed(engine, db);
-            const [status] = await storeStatuses(db, layouts);
-            assert.equal(status.found, 1);
-            assert.deepEqual(status.pending, id === 'integrations' ? [1, 2] : [1]);
-          });
-          await assert.rejects(attest(engine, where.url), /migrate stores up/);
-          const done = await withDb(where.url, (db) => upgradeStores(db, where.url, layouts));
-          assert.deepEqual(done.failed, []);
-          assert.deepEqual(
-            done.applied.map((each) => [each.id, each.from, each.to]),
-            id === 'integrations'
-              ? [
-                  [id, 1, 2],
-                  [id, 2, 3],
-                ]
-              : [[id, 1, 2]],
-          );
-          assert.deepEqual(await attest(engine, where.url), { version: targetVersion, provisioned: false });
-          await PROVISION[id][engine]!(fresh.url);
-          assert.deepEqual(await describeUrl(where.url), await describeUrl(fresh.url));
-          await withDb(where.url, async (db) => {
-            assert.deepEqual(await keptRows(engine, db, id), kept, 'every row kept, with no words');
-          });
-          assert.deepEqual((await withDb(where.url, (db) => upgradeStores(db, where.url, layouts))).applied, []);
-        } finally {
-          await where.drop();
-          await fresh.drop();
-        }
-      },
-    );
-
-/* The seeded rows as the upgraded store holds them. */
-async function keptRows(engine: Engine, db: MigrationDb, id: 'inbox' | 'integrations'): Promise<unknown[][]> {
-  if (id === 'inbox') {
-    const mail = engine === 'sqlite' ? '"__mistri_inbox_mail"' : 'mistri.inbox_mail';
-    return (await db.all<Record<string, unknown>>(`SELECT notice, state, attempts, last_error, words FROM ${mail}`)).map((row) => [
-      Number(row.notice),
-      row.state,
-      Number(row.attempts),
-      row.last_error,
-      row.words,
-    ]);
-  }
-  const message = engine === 'sqlite' ? '"__mistri_integration_message"' : 'mistri.integration_message';
-  return (await db.all<Record<string, unknown>>(`SELECT key, text, state, words FROM ${message}`)).map((row) => [
-    row.key,
-    row.text,
-    row.state,
-    row.words,
-  ]);
-}
 
 test("a command's write gives its words as { words }, and its notice waits sealed like any other", { timeout: 10_000 }, async () => {
   const { migrateSqliteCommandJournal } = await import('../packages/mistri/src/adapters/commands/commandJournal.js');

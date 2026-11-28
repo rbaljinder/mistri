@@ -10,8 +10,9 @@
  * transaction; the read runs on a reader, like any other read.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { beforeCommit } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
@@ -24,6 +25,7 @@ import {
   RECORD_HISTORY_INDEX,
   RECORD_HISTORY_LIMITS,
   RECORD_HISTORY_PREFIX,
+  RECORD_HISTORY_STORE_ID,
   RECORD_HISTORY_TABLES,
   RECORD_HISTORY_VERSION,
   RecordHistoryUnavailable,
@@ -40,17 +42,13 @@ import {
 import type { WriteVia } from '@mistriwork/engine/adapters/writeAttribution.js';
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
-const { meta, change } = postgresRuntimeNames(RECORD_HISTORY_TABLES);
+const { change } = postgresRuntimeNames(RECORD_HISTORY_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 /** Why the layout was refused, when the version row says: a newer or an older store (see layoutRefusal.ts). */
 const layoutMessage = async (client: PgQuery) =>
-  layoutRefusal('The record history store', await postgresLayoutVersion(client, q(meta)), RECORD_HISTORY_VERSION);
+  layoutRefusal('The record history store', await postgresStoreMetaVersion(client, RECORD_HISTORY_STORE_ID), RECORD_HISTORY_VERSION);
 
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${RECORD_HISTORY_VERSION})
-)`,
   `CREATE TABLE ${q(change)} (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   write_id text COLLATE "C" NOT NULL,
@@ -138,25 +136,19 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX ${change}_pkey ON ${runtimeSchema('postgres')}.${change} USING btree (id)`,
     ],
   ),
-  table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${RECORD_HISTORY_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
 ];
 
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
 
-/** Whether the reserved relations are exactly this version's layout. */
+/** Whether the reserved relations and `store_meta` row are exactly this version's layout. */
 export async function postgresRecordHistoryReady(client: PgQuery): Promise<boolean> {
   try {
     const actual = (await describePostgresRelations(client, RECORD_HISTORY_PREFIX)).filter(
       (relation) => !(relation.kind === 'S' && relation.schema === runtimeSchema('postgres') && relation.name === `${change}_id_seq`),
     );
     if (canonical(actual) !== canonical(LAYOUT)) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === RECORD_HISTORY_VERSION;
+    const row = await postgresStoreMetaReady(client, RECORD_HISTORY_STORE_ID, RECORD_HISTORY_VERSION);
+    return row !== null && row.bindingJson === null && !row.immutable;
   } catch {
     return false;
   }
@@ -173,22 +165,16 @@ export async function provisionPostgresRecordHistory(
     let provisioned = false;
     if (!(await describePostgresRelations(client, RECORD_HISTORY_PREFIX)).length) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [RECORD_HISTORY_VERSION]);
+      try {
+        await ensurePostgresStoreMeta(client, RECORD_HISTORY_STORE_ID, RECORD_HISTORY_VERSION);
+      } catch {
+        throw new RecordHistoryUnavailable(await layoutMessage(client));
+      }
       provisioned = true;
     }
     if (!(await postgresRecordHistoryReady(client))) throw new RecordHistoryUnavailable(await layoutMessage(client));
     return { version: RECORD_HISTORY_VERSION, provisioned };
   });
-}
-
-/** Version 1 to 2: who made a command's write and the proposal it carried out. Added columns read as a fresh store's. */
-export function postgresRecordHistoryUpgradeFrom1(): readonly string[] {
-  return Object.freeze([
-    `ALTER TABLE ${q(change)} ADD COLUMN actor_kind text COLLATE "C", ADD COLUMN proposal_id text COLLATE "C"`,
-    `ALTER TABLE ${q(meta)} DROP CONSTRAINT ${meta}_version_check`,
-    `UPDATE ${q(meta)} SET version = ${RECORD_HISTORY_VERSION}`,
-    `ALTER TABLE ${q(meta)} ADD CONSTRAINT ${meta}_version_check CHECK (version = ${RECORD_HISTORY_VERSION})`,
-  ]);
 }
 
 /** One row, on the business write's leased client, inside its transaction. */

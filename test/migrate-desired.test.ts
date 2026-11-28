@@ -153,11 +153,7 @@ describe('the chain against schema.sql, on a scratch database', () => {
     assert.equal(same.code, 0, same.err);
     assert.match(same.out, /db\/schema\.sql matches the migrations in .*db\/migrations\./);
     const [call] = calls(p.log);
-    assert.deepEqual(
-      call.tables,
-      ['__mistri_schema_history', '__mistri_schema_snapshot', 'task'],
-      'the scratch database is the chain applied',
-    );
+    assert.deepEqual(call.tables, ['__mistri_schema_history', '__mistri_store_meta', 'task'], 'the scratch database is the chain applied');
     const at = (flag: string) => call.args[call.args.indexOf(flag) + 1];
     assert.deepEqual(call.args.slice(0, 2), ['schema', 'diff']);
     assert.equal(at('--to'), `file://${join(p.root, 'db', 'schema.sql')}`);

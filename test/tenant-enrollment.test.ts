@@ -310,7 +310,12 @@ for (const reason of [
     if (reason === 'unknown role') options.roles = ['unknown'];
     await assert.rejects(createTenantEnrollment(options), safe);
     assert.equal(f.db.prepare('SELECT count(*) AS n FROM db_item').get()!.n, 2);
-    assert.equal(f.db.prepare(`SELECT store_id FROM "${tables.meta}"`).get()!.store_id, 'private-store');
+    assert.equal(
+      f.db
+        .prepare(`SELECT json_extract(binding_json, '$.store_id') AS store_id FROM "__mistri_store_meta" WHERE store_id = 'tenant-store'`)
+        .get()!.store_id,
+      'private-store',
+    );
     await (await f.open()).retire();
   });
 }

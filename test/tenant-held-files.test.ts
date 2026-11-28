@@ -343,7 +343,7 @@ async function publicFixture(t: TestContext, options: { challenge?: boolean } = 
       reader.close();
     }
   };
-  const held = () => Number(rows(`SELECT count(*) AS n FROM ${COMMAND_STAGED_TABLE}`)[0].n);
+  const held = () => Number(rows(`SELECT count(*) AS n FROM ${COMMAND_STAGED_TABLE} WHERE kind = 'command_staged'`)[0].n);
   return { request, post, hold, send, rows, held };
 }
 

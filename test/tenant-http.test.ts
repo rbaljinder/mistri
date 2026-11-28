@@ -1087,7 +1087,7 @@ test("a tenant's emailed notices go to its own members as their own membership, 
     names: async (tenants) => Object.fromEntries(tenants.map((tenant) => [tenant, `${tenant[0].toUpperCase()}${tenant.slice(1)} branch`])),
     warn: () => {},
   });
-  const queued = () => Number(f.db.prepare('SELECT count(*) AS n FROM __mistri_inbox_mail').get()!.n);
+  const queued = () => Number(f.db.prepare('SELECT count(*) AS n FROM __mistri_inbox_notice WHERE mail_state IS NOT NULL').get()!.n);
   const aliceNorth = await f.open('north'),
     aliceSouth = await f.open('south');
   const rename = async (context: Awaited<ReturnType<typeof f.open>>, id: string, name: string) =>
@@ -1111,11 +1111,10 @@ test("a tenant's emailed notices go to its own members as their own membership, 
   assert.equal(queued(), 0);
   /* A row planted in north's outbox about south's record is read as Bob's north
      membership, which cannot read it: dropped, never sent. */
-  f.db.exec(`INSERT INTO __mistri_inbox_notice (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action)
-    SELECT app, recipient, at, resource, '{"id":"south-item"}', 'Planted', uses_json, actor, actor_name, action
-    FROM __mistri_inbox_notice WHERE key_json = '{"id":"north-item"}';
-    INSERT INTO __mistri_inbox_mail (notice, state, due_at, attempts)
-    SELECT id, 'queued', '2000-01-01T00:00:00.000Z', 0 FROM __mistri_inbox_notice WHERE title = 'Planted';`);
+  f.db
+    .exec(`INSERT INTO __mistri_inbox_notice (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action, mail_state, mail_due_at, mail_attempts)
+    SELECT app, recipient, at, resource, '{"id":"south-item"}', 'Planted', uses_json, actor, actor_name, action, 'queued', '2000-01-01T00:00:00.000Z', 0
+    FROM __mistri_inbox_notice WHERE key_json = '{"id":"north-item"}';`);
   sent.length = 0;
   assert.deepEqual(await sender.runOnce(), { sent: 0, skipped: 1, retried: 0, failed: 0 });
   assert.equal(sent.length, 0);
@@ -1178,18 +1177,19 @@ test("a public link a tenant's notice holds is mailed as that tenant's URL, and 
   );
   // The notice's title is what a command's words would hold: a reference to a public view, said only at delivery.
   const plant = (title = `Book a visit: ${new PublicLinkRef('request-visit', f.app.id)}`) =>
-    f.db.exec(`UPDATE __mistri_inbox_notice SET title = '${title}';
-      UPDATE __mistri_inbox_mail SET state = 'queued', due_at = '2000-01-01T00:00:00.000Z', attempts = 0, last_error = NULL;`);
+    f.db.exec(
+      `UPDATE __mistri_inbox_notice SET title = '${title}', mail_state = 'queued', mail_due_at = '2000-01-01T00:00:00.000Z', mail_attempts = 0, mail_last_error = NULL;`,
+    );
   // A capability link the App made, left in a mail's words, fails the mail: it is never sent as a raw reference.
   plant(`Open ${new LinkRef('C'.repeat(22), f.app.id)}`);
   assert.deepEqual(await open().runOnce(), { sent: 0, skipped: 0, retried: 0, failed: 1 });
   assert.equal(sent.length, 0);
-  assert.equal(String(f.db.prepare('SELECT last_error FROM __mistri_inbox_mail').get()!.last_error), LINK_REF_UNSAID);
+  assert.equal(String(f.db.prepare('SELECT mail_last_error FROM __mistri_inbox_notice').get()!.mail_last_error), LINK_REF_UNSAID);
   plant();
   const unsaid = open();
   assert.deepEqual(await unsaid.runOnce(), { sent: 0, skipped: 0, retried: 0, failed: 1 });
   assert.equal(sent.length, 0, 'a mail whose public link has no address is never sent with the reference');
-  assert.match(String(f.db.prepare('SELECT last_error FROM __mistri_inbox_mail').get()!.last_error), /public link/);
+  assert.match(String(f.db.prepare('SELECT mail_last_error FROM __mistri_inbox_notice').get()!.mail_last_error), /public link/);
   // A visitor's look-alikes beside it are the text they are: said literally, never rendered, never a reason not to send.
   plant(`Book a visit: ${new PublicLinkRef('request-visit', f.app.id)} (typed: mistri-public:apply, mistri-public:nope)`);
   const sender = open(async (view, tenant) => (said.push([view, tenant]), `https://north.example/${view}?via=${tenant}-public`));
@@ -4735,8 +4735,8 @@ test("every lease route answers another tenant's key and selector exactly as a m
      approve targets a task of its own, so no other door's run of the north task moves the version it expects. */
   f.db.exec(`INSERT INTO db_task VALUES ('north-proposed','north','proposed','North proposed',0)`);
   const proposal = f.db.prepare(
-    `INSERT INTO "${COMMAND_JOURNAL_TABLES.proposal}" (id, app_id, tenant_id, command, target, input, actor_kind, actor, evidence, reason, state, created_at, expires_at)
-     VALUES (?, ?, ?, 'advance', ?, '{}', 'job', 'job:fence', '[]', 'Fence', 'proposed', 1, 4102444800000)`,
+    `INSERT INTO "${COMMAND_JOURNAL_TABLES.proposal}" (id, kind, app_id, tenant_id, command, target, input, actor_kind, actor, evidence, reason, state, created_at, expires_at)
+     VALUES (?, 'proposal', ?, ?, 'advance', ?, '{}', 'job', 'job:fence', '[]', 'Fence', 'proposed', 1, 4102444800000)`,
   );
   for (const [id, tenant, task] of [
     ['north-proposal-approve', 'north', 'north-proposed'],
@@ -4745,8 +4745,8 @@ test("every lease route answers another tenant's key and selector exactly as a m
   ])
     proposal.run(id, appId, tenant, JSON.stringify({ id: task }));
   const mark = f.db.prepare(
-    `INSERT INTO "${COMMAND_JOURNAL_TABLES.provenance}" (id, app_id, tenant_id, resource, row_key, field, actor_kind, actor, evidence, created_at)
-     VALUES (?, ?, ?, 'task', ?, NULL, 'job', 'job:fence', '[]', 1)`,
+    `INSERT INTO "${COMMAND_JOURNAL_TABLES.proposal}" (id, kind, app_id, tenant_id, resource, row_key, field, actor_kind, actor, evidence, created_at)
+     VALUES (?, 'provenance', ?, ?, 'task', ?, NULL, 'job', 'job:fence', '[]', 1)`,
   );
   for (const tenant of ['north', 'south']) mark.run(`${tenant}-mark`, appId, tenant, JSON.stringify({ id: `${tenant}-task` }));
   const tables = (f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map(
@@ -4756,9 +4756,10 @@ test("every lease route answers another tenant's key and selector exactly as a m
      command journal is counted instead, since a refusal may itself be journaled, alike for either key. */
   const kept = tables.filter(
     (name) =>
-      name.startsWith('db_') || /^__mistri_(history_change|inbox_(notice|mail)|staged_file|branding_value|tenant_membership)$/.test(name),
+      name.startsWith('db_') ||
+      /^__mistri_(history_change|inbox_notice|staged_file|app_(setting|blob)|store_meta|tenant_membership)$/.test(name),
   );
-  assert.equal(kept.length, 13, kept.join(','));
+  assert.equal(kept.length, 12, kept.join(','));
   const snapshot = () =>
     JSON.stringify(
       kept.map((name) => [

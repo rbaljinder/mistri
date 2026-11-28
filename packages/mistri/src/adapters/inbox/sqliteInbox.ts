@@ -10,11 +10,20 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   INBOX_INDEX,
   INBOX_LIMITS,
+  INBOX_MAIL_INDEX,
   INBOX_PREFIX,
+  INBOX_STORE_ID,
   INBOX_TABLES,
   INBOX_VERSION,
   InboxUnavailable,
@@ -29,16 +38,9 @@ import {
 } from './inbox.js';
 import { inboxMailStore, type InboxMailStore } from './inboxMail.js';
 
-const { meta, notice, mail, optout } = INBOX_TABLES;
+const { notice } = INBOX_TABLES;
 const bytes = (column: string, limit: number) => `length(CAST(${column} AS BLOB)) <= ${limit}`;
 const definitions = new Map<string, string>([
-  [
-    meta,
-    `CREATE TABLE "${meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${INBOX_VERSION})
-)`,
-  ],
   [
     notice,
     `CREATE TABLE "${notice}" (
@@ -53,29 +55,19 @@ const definitions = new Map<string, string>([
   actor TEXT COLLATE BINARY NOT NULL,
   actor_name TEXT NOT NULL,
   action TEXT NOT NULL,
-  read_at TEXT
-)`,
-  ],
-  [
-    mail,
-    `CREATE TABLE "${mail}" (
-  notice INTEGER PRIMARY KEY,
-  state TEXT COLLATE BINARY NOT NULL,
-  attempts INTEGER NOT NULL,
-  due_at TEXT NOT NULL,
-  last_error TEXT,
-  words TEXT
-)`,
-  ],
-  [
-    optout,
-    `CREATE TABLE "${optout}" (
-  holder TEXT COLLATE BINARY PRIMARY KEY,
-  at TEXT NOT NULL
+  read_at TEXT,
+  mail_state TEXT COLLATE BINARY,
+  mail_attempts INTEGER,
+  mail_due_at TEXT COLLATE BINARY,
+  mail_last_error TEXT,
+  mail_words TEXT
 )`,
   ],
 ]);
-const INDEX = `CREATE INDEX "${INBOX_INDEX}" ON "${notice}" (app, recipient, id)`;
+const INDEXES = new Map<string, string>([
+  [INBOX_INDEX, `CREATE INDEX "${INBOX_INDEX}" ON "${notice}" (app, recipient, id)`],
+  [INBOX_MAIL_INDEX, `CREATE INDEX "${INBOX_MAIL_INDEX}" ON "${notice}" (app, mail_due_at, id) WHERE mail_state = 'queued'`],
+]);
 
 interface CatalogEntry {
   type: string;
@@ -90,7 +82,7 @@ function catalog(db: DatabaseSync): CatalogEntry[] {
     .all(INBOX_PREFIX.length, INBOX_PREFIX, INBOX_PREFIX.length, INBOX_PREFIX) as unknown as CatalogEntry[];
 }
 
-/** Exactly this version's two tables and one index, nothing else under the prefix, and its version row. */
+/** Exactly this version's notice table and its two indexes, plus intact store_meta and app_setting tables. */
 export function sqliteInboxReady(db: DatabaseSync): boolean {
   if (
     db
@@ -106,19 +98,16 @@ export function sqliteInboxReady(db: DatabaseSync): boolean {
     tables.length !== definitions.size ||
     tables.some((entry) => definitions.get(entry.name) !== entry.sql) ||
     entries.some((entry) => entry.type !== 'table' && entry.type !== 'index') ||
-    indexes.some(
-      (entry) => !((entry.sql === null && definitions.has(entry.tbl_name)) || (entry.name === INBOX_INDEX && entry.sql === INDEX)),
-    ) ||
-    !indexes.some((entry) => entry.name === INBOX_INDEX)
+    indexes.some((entry) => !((entry.sql === null && definitions.has(entry.tbl_name)) || INDEXES.get(entry.name) === entry.sql)) ||
+    [...INDEXES.keys()].some((name) => !indexes.some((entry) => entry.name === name))
   )
     return false;
-  const rows = db.prepare(`SELECT singleton, version FROM main."${meta}"`).all();
-  return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === INBOX_VERSION;
+  return sqliteStoreMetaReady(db, INBOX_STORE_ID, INBOX_VERSION) !== null && sqliteAppSettingTableReady(db);
 }
 
 function assertSqliteInbox(db: DatabaseSync): void {
   if (!sqliteInboxReady(db))
-    throw new InboxUnavailable(layoutRefusal('The notification store', sqliteLayoutVersion(db, meta), INBOX_VERSION));
+    throw new InboxUnavailable(layoutRefusal('The notification store', sqliteStoreMetaVersion(db, INBOX_STORE_ID), INBOX_VERSION));
 }
 
 const inMain = (ddl: string) => ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.');
@@ -136,10 +125,11 @@ export function provisionSqliteInbox(existingPath: string): { version: typeof IN
     db.exec('BEGIN IMMEDIATE');
     try {
       let provisioned = false;
-      if (catalog(db).length === 0) {
+      if (catalog(db).length === 0 && sqliteStoreMetaRow(db, INBOX_STORE_ID) === null) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
-        db.exec(inMain(INDEX));
-        db.prepare(`INSERT INTO main."${meta}" (singleton, version) VALUES (1, ?)`).run(INBOX_VERSION);
+        for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
+        ensureSqliteAppSettingTable(db);
+        ensureSqliteStoreMeta(db, INBOX_STORE_ID, INBOX_VERSION);
         provisioned = true;
       }
       assertSqliteInbox(db);
@@ -158,38 +148,36 @@ export function provisionSqliteInbox(existingPath: string): { version: typeof IN
   }
 }
 
-/** One notice, on the business write's own handle, inside its transaction — and its place in the outbox when it is emailed too. */
+/** One notice, on the business write's own handle, inside its transaction — and its inline mail outbox columns when emailed too. */
 export function appendSqliteNotice(db: DatabaseSync, row: NoticeRow): void {
   const uses = assertNoticeRow(row);
-  const written = db
-    .prepare(`INSERT INTO main."${notice}" (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(row.app, row.recipient, row.at, row.resource, row.key, row.title, uses, row.actor, row.actorName, row.action);
   if (row.email) {
-    db.prepare(`INSERT INTO main."${mail}" (notice, state, attempts, due_at, last_error, words) VALUES (?, 'queued', 0, ?, NULL, ?)`).run(
-      written.lastInsertRowid,
-      row.at,
-      row.sealWords?.(Number(written.lastInsertRowid)) ?? null,
-    );
+    const written = db
+      .prepare(`INSERT INTO main."${notice}" (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action,
+      mail_state, mail_attempts, mail_due_at, mail_last_error, mail_words)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, NULL, NULL)`)
+      .run(row.app, row.recipient, row.at, row.resource, row.key, row.title, uses, row.actor, row.actorName, row.action, row.at);
+    if (row.sealWords) {
+      const sealed = row.sealWords(Number(written.lastInsertRowid));
+      if (sealed !== undefined) {
+        db.prepare(`UPDATE main."${notice}" SET mail_words = ? WHERE id = ?`).run(sealed, written.lastInsertRowid);
+      }
+    }
+    return;
   }
-}
-
-/**
- * Version 1 to 2, as statements for the store upgrade (storeLayouts.ts) to run in its one transaction: the outbox
- * gains `words`, a notice's said title sealed while it waits. SQLite keeps a table's CREATE text and the attestation
- * compares it whole, so the outbox is rebuilt rather than altered, every row kept with no words.
- */
-export function sqliteInboxUpgradeFrom1(): readonly string[] {
-  const kept = 'notice, state, attempts, due_at, last_error';
-  return [
-    `ALTER TABLE "${mail}" RENAME TO "${mail}_v1"`,
-    definitions.get(mail)!,
-    `INSERT INTO "${mail}" (${kept}) SELECT ${kept} FROM "${mail}_v1" ORDER BY notice`,
-    `DROP TABLE "${mail}_v1"`,
-    `DROP TABLE "${meta}"`,
-    definitions.get(meta)!,
-    `INSERT INTO "${meta}" (singleton, version) VALUES (1, 2)`,
-  ];
+  db.prepare(`INSERT INTO main."${notice}" (app, recipient, at, resource, key_json, title, uses_json, actor, actor_name, action)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    row.app,
+    row.recipient,
+    row.at,
+    row.resource,
+    row.key,
+    row.title,
+    uses,
+    row.actor,
+    row.actorName,
+    row.action,
+  );
 }
 
 /** One person's notices in one App, newest first. */

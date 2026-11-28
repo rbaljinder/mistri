@@ -10,22 +10,29 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
 CREATE TABLE mistri.undo_entry (
     connection text NOT NULL COLLATE pg_catalog."C",
     id bigint NOT NULL,
     at bigint NOT NULL,
     entry jsonb NOT NULL
 );
-CREATE TABLE mistri.undo_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT undo_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT undo_meta_version_check CHECK ((version = 1))
-);
-INSERT INTO mistri.undo_meta (singleton, version) VALUES (1, 1);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('undo-journal', 1, NULL, false);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
 ALTER TABLE ONLY mistri.undo_entry
     ADD CONSTRAINT undo_entry_pkey PRIMARY KEY (connection, id);
-ALTER TABLE ONLY mistri.undo_meta
-    ADD CONSTRAINT undo_meta_pkey PRIMARY KEY (singleton);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

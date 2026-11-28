@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { runtimeName, runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
+import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
 import { PostgresAdapter } from '../packages/engine/src/adapters/postgres.js';
 import type { PgQuery } from '../packages/engine/src/adapters/postgresPool.js';
 import type { StoredCommandReceipt } from '../packages/mistri/src/adapters/commands/commandJournalTypes.js';
@@ -12,9 +12,13 @@ import type {
   PublicPlacementOwner,
 } from '../packages/mistri/src/adapters/commands/publicPlacementTypes.js';
 import { provisionPostgresPublicPlacementJournal } from '../packages/mistri/src/adapters/commands/publicPlacementJournal.js';
-import { PUBLIC_PLACEMENT_TABLES as tables } from '../packages/mistri/src/adapters/commands/publicPlacementSchema.js';
+import { POSTGRES_STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
+import {
+  PUBLIC_PLACEMENT_PREFIX,
+  PUBLIC_PLACEMENT_STORE_ID,
+  PUBLIC_PLACEMENT_TABLES as tables,
+} from '../packages/mistri/src/adapters/commands/publicPlacementSchema.js';
 import { describePostgresRelations } from '../packages/mistri/src/adapters/commands/postgresRelations.js';
-import { PUBLIC_PLACEMENT_PREFIX } from '../packages/mistri/src/adapters/commands/publicPlacementSchema.js';
 import type { RowScope } from '../packages/engine/src/shared/rowScope.js';
 import { liveSkip } from './live.js';
 import { commandsOf } from '../packages/mistri/src/server/stores/commandStores.js';
@@ -113,30 +117,33 @@ test(
         assert.deepEqual(await provisionPostgresPublicPlacementJournal(url.href), { version: 1, provisioned: false });
       });
       const dropJournal = async () => {
-        for (const table of [tables.receipt, tables.meta]) await client.query(`DROP TABLE IF EXISTS ${runtimeTable('postgres', table)}`);
+        await client.query(`DROP TABLE IF EXISTS ${runtimeTable('postgres', tables.receipt)}`);
+        await client.query(`DROP TABLE IF EXISTS ${POSTGRES_STORE_META_TABLE}`);
       };
       await t.test('unowned identical tables, foreign marker, version, fingerprint and partial layout are never adopted', async () => {
         for (const alteration of [
-          `DROP TABLE ${runtimeTable('postgres', tables.meta)}`,
-          `DELETE FROM ${runtimeTable('postgres', tables.meta)}`,
-          `UPDATE ${runtimeTable('postgres', tables.meta)} SET format_owner='foreign-format'`,
-          `UPDATE ${runtimeTable('postgres', tables.meta)} SET version=2`,
-          `UPDATE ${runtimeTable('postgres', tables.meta)} SET schema_fingerprint='foreign-layout'`,
+          `DELETE FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
+          `UPDATE ${POSTGRES_STORE_META_TABLE} SET binding_json = '{"format_owner":"foreign-format","schema_fingerprint":"x"}' WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
+          `UPDATE ${POSTGRES_STORE_META_TABLE} SET version = 2 WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
+          `UPDATE ${POSTGRES_STORE_META_TABLE} SET binding_json = '{"format_owner":"mistri.public-placement","schema_fingerprint":"foreign-layout"}' WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
           `DROP TABLE ${runtimeTable('postgres', tables.receipt)}`,
         ]) {
           await dropJournal();
           await provisionPostgresPublicPlacementJournal(url.href);
           await client.query(alteration);
           const before = await describePostgresRelations(client, PUBLIC_PLACEMENT_PREFIX);
-          const hasMeta = before.some((table) => table.name === runtimeName('postgres', tables.meta));
-          const marker = hasMeta ? (await client.query(`SELECT * FROM ${runtimeTable('postgres', tables.meta)}`)).rows : undefined;
+          const marker = (await client.query(`SELECT * FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [PUBLIC_PLACEMENT_STORE_ID]))
+            .rows;
           await assert.rejects(
             commandsOf(adapter).publicPlacementCommandTransaction(scope, admission, async () => assert.fail('unowned journal served')),
           );
           await assert.rejects(commandsOf(adapter).publicPlacementReceipt(owner, receipt.idempotencyKey));
           await assert.rejects(provisionPostgresPublicPlacementJournal(url.href));
           assert.deepEqual(await describePostgresRelations(client, PUBLIC_PLACEMENT_PREFIX), before);
-          if (hasMeta) assert.deepEqual((await client.query(`SELECT * FROM ${runtimeTable('postgres', tables.meta)}`)).rows, marker);
+          assert.deepEqual(
+            (await client.query(`SELECT * FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [PUBLIC_PLACEMENT_STORE_ID])).rows,
+            marker,
+          );
         }
         await dropJournal();
         await provisionPostgresPublicPlacementJournal(url.href);
@@ -145,7 +152,7 @@ test(
         await dropJournal();
         // Constraint names are per schema, so the clash has to sit in the runtime schema beside the journal.
         await client.query('CREATE SCHEMA IF NOT EXISTS mistri');
-        await client.query('CREATE TABLE mistri.provision_conflict(id integer CONSTRAINT mistri_pp_meta_pk PRIMARY KEY)');
+        await client.query('CREATE TABLE mistri.provision_conflict(id integer CONSTRAINT mistri_pp_receipt_pk PRIMARY KEY)');
         await assert.rejects(provisionPostgresPublicPlacementJournal(url.href));
         assert.deepEqual(await describePostgresRelations(client, PUBLIC_PLACEMENT_PREFIX), []);
         await client.query('DROP TABLE mistri.provision_conflict');
@@ -182,8 +189,8 @@ test(
           for (const sql of [
             "UPDATE dealer SET active=false WHERE id='north'",
             "DELETE FROM storefront WHERE dealer='north' AND locale='en'",
-            `UPDATE ${runtimeTable('postgres', tables.meta)} SET format_owner='foreign-format'`,
-            `DELETE FROM ${runtimeTable('postgres', tables.meta)}`,
+            `UPDATE ${POSTGRES_STORE_META_TABLE} SET binding_json='{"format_owner":"foreign-format"}' WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
+            `DELETE FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = '${PUBLIC_PLACEMENT_STORE_ID}'`,
           ]) {
             await assert.rejects(other.query(sql), (error: unknown) => (error as { code?: string }).code === '55P03');
           }

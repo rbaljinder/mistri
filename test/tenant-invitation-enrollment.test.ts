@@ -438,21 +438,21 @@ for (const [name, stage] of [
   });
 }
 
-for (const [name, tables, partial] of [
-  ['tenant', TENANT_TABLES, TENANT_TABLES.membership],
-  ['administration', ADMINISTRATION_JOURNAL_TABLES, ADMINISTRATION_JOURNAL_TABLES.receipt],
-  ['invitation', INVITATION_TABLES, INVITATION_TABLES.invitation],
+for (const [name, storeId, partial] of [
+  ['tenant', 'tenant-store', TENANT_TABLES.membership],
+  ['administration', 'tenant-administration', ADMINISTRATION_JOURNAL_TABLES.receipt],
+  ['invitation', 'tenant-invitations', INVITATION_TABLES.invitation],
 ] as const)
   for (const fault of ['partial', 'foreign', 'future'] as const) {
     test(`${fault} ${name} storage refuses unchanged before writer acquisition`, async (t) => {
       const f = fixture(t);
       if (fault === 'partial') f.db.exec(`DROP TABLE "${partial}"`);
-      if (fault === 'foreign') f.db.prepare(`UPDATE "${tables.meta}" SET store_id = ?`).run('foreign-store');
+      if (fault === 'foreign')
+        f.db
+          .prepare(`UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', ?) WHERE store_id = ?`)
+          .run('foreign-store', storeId);
       if (fault === 'future') {
-        // One past whatever each store's current version is: the tenant store is v2.
-        f.db.exec(
-          `PRAGMA ignore_check_constraints = ON; UPDATE "${tables.meta}" SET version = version + 1; PRAGMA ignore_check_constraints = OFF`,
-        );
+        f.db.prepare(`UPDATE "__mistri_store_meta" SET version = version + 1 WHERE store_id = ?`).run(storeId);
       }
       const before = f.snapshot(),
         bytes = readFileSync(f.path);
@@ -681,7 +681,11 @@ test('genuine invitation-only enrollment opens the shared native owner without a
   await enrollment.retire();
   assert.throws(() => captureTenantAdministrationEnrollment(enrollment), TenantContextError);
   // Reattestation after enrollment prevents captured options adopting a changed store.
-  f.db.prepare(`UPDATE "${INVITATION_TABLES.meta}" SET store_id = ?`).run('foreign-store');
+  f.db
+    .prepare(
+      `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', ?) WHERE store_id = 'tenant-invitations'`,
+    )
+    .run('foreign-store');
   await assert.rejects(openSqliteTenantAdministration({ ...captured, auth: f.auth }), TenantAdministrationFailure);
   await assert.rejects(
     createTenantAuthenticatedHttpServer({
@@ -692,7 +696,11 @@ test('genuine invitation-only enrollment opens the shared native owner without a
     }),
     TenantContextError,
   );
-  f.db.prepare(`UPDATE "${INVITATION_TABLES.meta}" SET store_id = ?`).run(f.binding.storeId);
+  f.db
+    .prepare(
+      `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', ?) WHERE store_id = 'tenant-invitations'`,
+    )
+    .run(f.binding.storeId);
   const host = await createTenantAuthenticatedHttpServer({
     loaded,
     auth: f.auth,

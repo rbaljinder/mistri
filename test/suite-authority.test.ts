@@ -42,7 +42,7 @@ test('recognition refuses foreign schemas, bindings, attached databases, temp sh
     'CREATE TABLE unexpected(id TEXT)',
     "ATTACH DATABASE ':memory:' AS other",
     'CREATE TEMP TABLE suite_authority(id INTEGER)',
-    "UPDATE suite_authority_binding SET suite_id = 'foreign'",
+    `UPDATE "__mistri_store_meta" SET binding_json = '{"suiteId":"foreign"}' WHERE store_id = 'suite-authority'`,
     'CREATE INDEX extra ON suite_authority(recorded_at)',
   ]) {
     const db = new DatabaseSync(':memory:');

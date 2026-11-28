@@ -154,7 +154,7 @@ test('snapshot helper refuses borrowed ownership when no transaction exists and 
 });
 
 for (const sql of [
-  `UPDATE "${tables.meta}" SET store_id='replacement'`,
+  `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'replacement') WHERE store_id = 'tenant-store'`,
   `CREATE TRIGGER hostile AFTER UPDATE ON "${tables.membership}" BEGIN SELECT 1; END`,
   'ALTER TABLE item ADD COLUMN widened TEXT',
   'CREATE TABLE unknown_business(id TEXT)',

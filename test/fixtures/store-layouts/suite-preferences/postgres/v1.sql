@@ -10,23 +10,40 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.suite_preference (
-    subject_id text NOT NULL COLLATE pg_catalog."C",
-    default_app text COLLATE pg_catalog."C",
-    revision bigint NOT NULL,
-    CONSTRAINT suite_preference_revision_check CHECK ((revision > 0))
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
 );
-CREATE TABLE mistri.suite_preference_binding (
-    singleton integer NOT NULL,
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    suite_id text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT suite_preference_binding_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT suite_preference_binding_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-INSERT INTO mistri.suite_preference_binding (singleton, version, suite_id) VALUES (1, 1, 'layout-suite');
-ALTER TABLE ONLY mistri.suite_preference_binding
-    ADD CONSTRAINT suite_preference_binding_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.suite_preference
-    ADD CONSTRAINT suite_preference_pkey PRIMARY KEY (subject_id);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('suite-preferences', 1, '{"suiteId":"layout-suite"}', false);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

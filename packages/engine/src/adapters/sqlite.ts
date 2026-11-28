@@ -1564,7 +1564,7 @@ export class SqliteAdapter implements Adapter {
    * described again whenever it has moved.
    */
   private attestedStore<T>(store: StoreMeta, read: (attested: boolean) => T, db = this.db): T {
-    const epoch = storeEpoch(db, { table: store.table, version: store.version });
+    const epoch = storeEpoch(db, store);
     const attested = this.catalogCache.get(epoch, `store:${store.name}`) === true;
     const result = read(attested);
     // Unattested, `read` attested the layout itself, and threw if it was not this version's.
@@ -1805,7 +1805,10 @@ export class SqliteAdapter implements Adapter {
            the schema until COMMIT, and what is cached under this epoch is
            what the transaction will see. */
         const meta = journal?.meta;
-        const read = transactionEpoch(handle, meta && { table: meta.table, version: meta.version });
+        const read = transactionEpoch(
+          handle,
+          meta && { table: meta.table, version: meta.version, ...(meta.storeId ? { storeId: meta.storeId } : {}) },
+        );
         const epoch = read.epoch;
         /* A journal that names a meta row is attested once per epoch; one that does not, in every transaction. */
         if (journal && !meta) journal.attest(handle);

@@ -35,12 +35,14 @@ import {
   type UpdateResult,
 } from '@mistriwork/engine/adapters/adapter.js';
 import type { TriggerChange } from '@mistriwork/engine/adapters/storeHost.js';
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import { currentWriteAttribution } from '@mistriwork/engine/adapters/writeAttribution.js';
 
+export const LIVE_CHANGE_STORE_ID = 'live-change';
 export const LIVE_CHANGE_VERSION = 1;
 export const LIVE_CHANGE_PREFIX = '__mistri_live_';
 export const LIVE_CHANGE_TABLES = Object.freeze({
-  meta: `${LIVE_CHANGE_PREFIX}meta`,
+  meta: STORE_META_TABLE,
   change: `${LIVE_CHANGE_PREFIX}change`,
 });
 /** The one index the change table carries besides its key: what the reader seeks by on PostgreSQL ((xact, id)), what retention prunes by elsewhere (at). */

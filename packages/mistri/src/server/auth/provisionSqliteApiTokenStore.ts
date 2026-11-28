@@ -7,7 +7,15 @@ import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { API_TOKEN_STORE_VERSION, SQLITE_API_TOKEN_DDL, SQLITE_API_TOKEN_TABLES } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { STORE_META_TABLE, ensureSqliteStoreMeta } from '@mistriwork/engine/adapters/storeMeta.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  SQLITE_API_TOKEN_DDL,
+  SQLITE_API_TOKEN_TABLES,
+  encodeApiTokenStoreBinding,
+  parseApiTokenStoreBinding,
+} from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { assertSqliteAuthCoreLayout, assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { captureTenantData, tenantRecord } from '@mistriwork/engine/server/evidence.js';
@@ -49,36 +57,37 @@ export function provisionSqliteApiTokenStore(existingPath: string, rawOptions: P
     fence();
     db.exec('BEGIN IMMEDIATE');
     fence();
-    const existing = db.prepare('SELECT 1 FROM main.sqlite_schema WHERE name = ? COLLATE BINARY').get(SQLITE_API_TOKEN_TABLES.meta);
+    const existing = db.prepare('SELECT 1 FROM main.sqlite_schema WHERE name = ? COLLATE BINARY').get(SQLITE_API_TOKEN_TABLES.token);
+    const expectedBinding = encodeApiTokenStoreBinding(options.appId, options.storeId);
     let migrated = false;
     if (existing) {
       assertSqliteAuthTokenLayout(db);
     } else {
       assertSqliteAuthCoreLayout(db);
       for (const ddl of SQLITE_API_TOKEN_DDL) db.exec(ddl);
-      db.prepare(`INSERT INTO "${SQLITE_API_TOKEN_TABLES.meta}" (singleton, version, app_id, store_id, format)
-        VALUES (1, ?, ?, ?, 'twa1')`).run(API_TOKEN_STORE_VERSION, options.appId, options.storeId);
+      ensureSqliteStoreMeta(db, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION, { bindingJson: expectedBinding });
       migrated = true;
     }
     assertSqliteAuthTokenLayout(db);
     const rows = db
-      .prepare(`SELECT singleton, version, app_id, store_id, format,
-      (app_id = ? COLLATE BINARY AND store_id = ? COLLATE BINARY) AS binding_matches,
-      instr(app_id, char(0)) AS app_nul, instr(store_id, char(0)) AS store_nul,
-      instr(format, char(0)) AS format_nul FROM "${SQLITE_API_TOKEN_TABLES.meta}"`)
-      .all(options.appId, options.storeId);
+      .prepare(
+        `SELECT version, binding_json, immutable,
+        (binding_json = ? COLLATE BINARY) AS binding_matches,
+        instr(binding_json, char(0)) AS binding_nul
+        FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
+      )
+      .all(expectedBinding, API_TOKEN_STORE_ID);
     if (rows.length !== 1) return refuse();
     const meta = rows[0];
+    const parsed = parseApiTokenStoreBinding(typeof meta.binding_json === 'string' ? meta.binding_json : null);
     if (
-      meta.singleton !== 1 ||
       meta.version !== API_TOKEN_STORE_VERSION ||
-      meta.app_id !== options.appId ||
-      meta.store_id !== options.storeId ||
-      meta.format !== 'twa1' ||
+      meta.immutable !== 0 ||
       meta.binding_matches !== 1 ||
-      meta.app_nul !== 0 ||
-      meta.store_nul !== 0 ||
-      meta.format_nul !== 0
+      meta.binding_nul !== 0 ||
+      !parsed ||
+      parsed.app_id !== options.appId ||
+      parsed.store_id !== options.storeId
     )
       return refuse();
     fence();

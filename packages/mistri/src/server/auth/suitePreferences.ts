@@ -2,13 +2,26 @@
  * owner opens/closes `${identity.store}.preferences` and enforces separation
  * from identity, grant and business stores before passing this handle. */
 import type { DatabaseSync } from 'node:sqlite';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  APP_SETTING_PREFIX,
+  APP_SETTING_TABLE,
+  ensureSqliteAppSettingTable,
+  sqliteAppSettingTableReady,
+} from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  STORE_META_PREFIX,
+  STORE_META_TABLE,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { captureTenantData, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 
-const ddl = [
-  'CREATE TABLE suite_preferences_binding (suite_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL CHECK(version = 1))',
-  'CREATE TABLE suite_preference (subject_id TEXT PRIMARY KEY NOT NULL, default_app TEXT, revision INTEGER NOT NULL CHECK(revision > 0))',
-] as const;
+export const SUITE_PREFERENCES_STORE_ID = 'suite-preferences';
+export const SUITE_PREFERENCE_NAMESPACE = 'suite_preference';
+
 /** The message says which way the layout differs where the version row does (layoutRefusal.ts); otherwise only that the store is unavailable. */
 class SuitePreferencesUnavailable extends Error {
   constructor(message = 'Suite preferences storage is unavailable.') {
@@ -59,8 +72,8 @@ export function provisionSuitePreferencesStore(db: DatabaseSync, suiteId: string
   transaction(db, () => {
     isolated(db);
     if (db.prepare('SELECT 1 FROM main.sqlite_schema LIMIT 1').get()) return unavailable();
-    for (const sql of ddl) db.exec(sql);
-    db.prepare('INSERT INTO main.suite_preferences_binding VALUES (?, 1)').run(suiteId);
+    ensureSqliteStoreMeta(db, SUITE_PREFERENCES_STORE_ID, SUITE_PREFERENCES_VERSION, { bindingJson: JSON.stringify({ suiteId }) });
+    ensureSqliteAppSettingTable(db);
   });
 }
 
@@ -70,27 +83,50 @@ export class SuitePreferencesConflict extends Error {
   }
 }
 
+export function suiteBindingId(bindingJson: string | null): string | null {
+  if (typeof bindingJson !== 'string') return null;
+  try {
+    const parsed = JSON.parse(bindingJson) as Record<string, unknown>;
+    return typeof parsed === 'object' && parsed !== null && Object.keys(parsed).length === 1 && typeof parsed.suiteId === 'string'
+      ? parsed.suiteId
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Recognize exactly; opening never provisions, migrates or repairs storage. */
 export function openSuitePreferencesStore(db: DatabaseSync, suiteId: string) {
   if (!appName(suiteId)) return invalid();
   const recognize = () => {
     try {
       isolated(db);
-      const schema = db
-        .prepare('SELECT sql FROM main.sqlite_schema WHERE sql IS NOT NULL')
-        .all()
-        .map((row) => row.sql)
-        .sort();
-      const expected = [...ddl].sort();
-      if (schema.length !== expected.length || schema.some((sql, index) => sql !== expected[index]))
-        return unavailable(
-          layoutRefusal('The suite preferences store', sqliteLayoutVersion(db, 'suite_preferences_binding'), SUITE_PREFERENCES_VERSION),
+      const foreign = db
+        .prepare(
+          `SELECT 1 FROM main.sqlite_schema
+           WHERE sql IS NOT NULL
+             AND substr(name, 1, ?) <> ? COLLATE NOCASE AND substr(tbl_name, 1, ?) <> ? COLLATE NOCASE
+             AND substr(name, 1, ?) <> ? COLLATE NOCASE AND substr(tbl_name, 1, ?) <> ? COLLATE NOCASE
+           LIMIT 1`,
+        )
+        .get(
+          STORE_META_PREFIX.length,
+          STORE_META_PREFIX,
+          STORE_META_PREFIX.length,
+          STORE_META_PREFIX,
+          APP_SETTING_PREFIX.length,
+          APP_SETTING_PREFIX,
+          APP_SETTING_PREFIX.length,
+          APP_SETTING_PREFIX,
         );
-      const rows = db.prepare('SELECT suite_id, version FROM main.suite_preferences_binding').all();
-      if (rows.length !== 1 || rows[0].suite_id !== suiteId || rows[0].version !== SUITE_PREFERENCES_VERSION)
+      if (foreign || !sqliteStoreMetaTableReady(db) || !sqliteAppSettingTableReady(db))
         return unavailable(
-          layoutRefusal('The suite preferences store', rows.length === 1 ? rows[0].version : undefined, SUITE_PREFERENCES_VERSION),
+          layoutRefusal('The suite preferences store', sqliteStoreMetaVersion(db, SUITE_PREFERENCES_STORE_ID), SUITE_PREFERENCES_VERSION),
         );
+      const total = Number((db.prepare(`SELECT count(*) AS n FROM main."${STORE_META_TABLE}"`).get() as { n?: unknown })?.n ?? 0);
+      const meta = sqliteStoreMetaRow(db, SUITE_PREFERENCES_STORE_ID);
+      if (total !== 1 || !meta || meta.version !== SUITE_PREFERENCES_VERSION || suiteBindingId(meta.bindingJson) !== suiteId)
+        return unavailable(layoutRefusal('The suite preferences store', meta?.version, SUITE_PREFERENCES_VERSION));
     } catch (error) {
       if (error instanceof SuitePreferencesUnavailable) throw error;
       return unavailable();
@@ -101,16 +137,24 @@ export function openSuitePreferencesStore(db: DatabaseSync, suiteId: string) {
     if (!identifier(subjectId)) return invalid();
     recognize();
     try {
-      const row = db.prepare('SELECT default_app, revision FROM main.suite_preference WHERE subject_id = ?').get(subjectId);
+      const row = db
+        .prepare(
+          `SELECT value_json, revision FROM main."${APP_SETTING_TABLE}"
+           WHERE namespace = ? AND app = '' AND tenant = '' AND owner = '' AND key = ?`,
+        )
+        .get(SUITE_PREFERENCE_NAMESPACE, subjectId);
       if (!row) return Object.freeze({ defaultApp: null, revision: 0 });
+      if (typeof row.value_json !== 'string' || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 1)
+        return unavailable();
+      const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
       if (
-        (row.default_app !== null && !appName(row.default_app)) ||
-        typeof row.revision !== 'number' ||
-        !Number.isSafeInteger(row.revision) ||
-        row.revision < 1
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        !Object.hasOwn(parsed, 'defaultApp') ||
+        (parsed.defaultApp !== null && !appName(parsed.defaultApp))
       )
         return unavailable();
-      return Object.freeze({ defaultApp: row.default_app as string | null, revision: row.revision });
+      return Object.freeze({ defaultApp: parsed.defaultApp as string | null, revision: row.revision });
     } catch {
       return unavailable();
     }
@@ -134,12 +178,12 @@ export function openSuitePreferencesStore(db: DatabaseSync, suiteId: string) {
         const previous = read(value.subjectId);
         if (previous.revision !== value.expectedRevision) throw new SuitePreferencesConflict();
         const revision = previous.revision + 1;
-        db.prepare(`INSERT INTO main.suite_preference VALUES (?, ?, ?)
-          ON CONFLICT(subject_id) DO UPDATE SET default_app = excluded.default_app, revision = excluded.revision`).run(
-          value.subjectId,
-          value.defaultApp,
-          revision,
-        );
+        db.prepare(
+          `INSERT INTO main."${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+           VALUES (?, '', '', '', ?, ?, ?, ?)
+           ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE
+             SET value_json = excluded.value_json, revision = excluded.revision, updated_at = excluded.updated_at`,
+        ).run(SUITE_PREFERENCE_NAMESPACE, value.subjectId, JSON.stringify({ defaultApp: value.defaultApp }), revision, String(Date.now()));
         return revision;
       });
     },

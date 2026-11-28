@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 import { jobEnqueued } from '../events/commandEventSignal.js';
 import type { SQLOutputValue } from 'node:sqlite';
 import type { JobStore } from './jobStoreContract.js';
-import { assertSqliteJobStore, JOB_TABLES as t, openJobStoreFile } from './jobStoreSchema.js';
+import { assertSqliteJobStore, JOB_STATE_NAMESPACE, JOB_TABLES as t, openJobStoreFile, readSqliteJobState } from './jobStoreSchema.js';
 import {
   assertJobRedrivable,
   captureJobEnqueue,
@@ -56,6 +57,12 @@ export function openSqliteJobStore(existingPath: string, input: JobPolicyInput):
     file.verifyFile();
     assertSqliteJobStore(db, policy);
   };
+  const writeState = (lastClock: number, nextSeq: number) => {
+    db.prepare(
+      `UPDATE main."${APP_SETTING_TABLE}" SET value_json=?, revision=?, updated_at=?
+       WHERE namespace=? AND app='' AND tenant='' AND owner='' AND key='state'`,
+    ).run(JSON.stringify({ lastClock, nextSeq }), lastClock, String(lastClock), JOB_STATE_NAMESPACE);
+  };
   const transaction = <T>(write: boolean, work: () => T, now?: number): T => {
     try {
       if (closed || db.isTransaction) return jobFail();
@@ -64,11 +71,11 @@ export function openSqliteJobStore(existingPath: string, input: JobPolicyInput):
       check();
       if (now !== undefined) {
         jobInteger(now, 0, JOB_MAX_CLOCK);
-        const clock = db.prepare(`SELECT last_clock FROM main."${t.policy}"`).get()!.last_clock as number;
+        const state = readSqliteJobState(db);
         // A backward clock stops the store rather than shortening a lease or
         // reordering timers; the operator fixes the clock, not the data.
-        if (now < clock) return jobFail();
-        db.prepare(`UPDATE main."${t.policy}" SET last_clock=?`).run(now);
+        if (now < state.lastClock) return jobFail();
+        writeState(now, state.nextSeq);
       }
       const result = work();
       file.verifyFile();
@@ -181,8 +188,9 @@ export function openSqliteJobStore(existingPath: string, input: JobPolicyInput):
             }
             // Insertion order is an explicit sequence: SQLite's rowid is not durable
             // across VACUUM, and equal timers must still run first-come.
-            const seq = db.prepare(`SELECT next_seq FROM main."${t.policy}"`).get()!.next_seq as number;
-            db.prepare(`UPDATE main."${t.policy}" SET next_seq=?`).run(seq + 1);
+            const state = readSqliteJobState(db);
+            const seq = state.nextSeq;
+            writeState(state.lastClock, seq + 1);
             const id = randomUUID(),
               runAt = value.runAt ?? now;
             db.prepare(`INSERT INTO main."${t.job}"

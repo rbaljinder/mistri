@@ -6,7 +6,15 @@
  * PostgreSQL ledger's too (suiteStoresPostgres.ts), so the two cannot drift. */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  STORE_META_PREFIX,
+  STORE_META_TABLE,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { captureTenantData, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import {
   SUITE_INVITATIONS_MAX_OFFSET,
@@ -18,20 +26,21 @@ import {
   type SuiteInvitationStatus,
   type SuiteInvitationSummary,
 } from '../../shared/suiteAdministration.js';
+import { suiteBindingId } from './suitePreferences.js';
+
+export const SUITE_GRANTS_STORE_ID = 'suite-grants';
 
 const ddl = [
-  'CREATE TABLE suite_binding (suite_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL CHECK(version = 1))',
   'CREATE TABLE suite_grant (app_id TEXT NOT NULL, subject_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), roles TEXT NOT NULL, PRIMARY KEY(app_id, subject_id))',
-  'CREATE TABLE suite_grant_audit (id TEXT PRIMARY KEY NOT NULL, app_id TEXT NOT NULL, subject_id TEXT NOT NULL, actor_id TEXT NOT NULL, at INTEGER NOT NULL, revision INTEGER NOT NULL, before_roles TEXT NOT NULL, after_roles TEXT NOT NULL, UNIQUE(app_id, subject_id, revision))',
+  "CREATE TABLE suite_grant_audit (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('grant', 'invitation')), app_id TEXT NOT NULL, subject_id TEXT NOT NULL, actor_id TEXT NOT NULL, at INTEGER NOT NULL, revision INTEGER, before_roles TEXT, after_roles TEXT, invitation_id TEXT, event TEXT CHECK(event IS NULL OR event IN ('issue', 'accept', 'revoke')), CHECK((kind = 'grant' AND revision IS NOT NULL AND before_roles IS NOT NULL AND after_roles IS NOT NULL AND invitation_id IS NULL AND event IS NULL) OR (kind = 'invitation' AND revision IS NULL AND before_roles IS NULL AND after_roles IS NULL AND invitation_id IS NOT NULL AND event IS NOT NULL)))",
+  "CREATE UNIQUE INDEX suite_grant_audit_grant_rev ON suite_grant_audit (app_id, subject_id, revision) WHERE kind = 'grant'",
+  "CREATE UNIQUE INDEX suite_grant_audit_invitation_event ON suite_grant_audit (invitation_id, event) WHERE kind = 'invitation'",
   "CREATE TRIGGER suite_grant_audit_no_update BEFORE UPDATE ON suite_grant_audit BEGIN SELECT RAISE(ABORT, 'Suite grant audit is append-only.'); END",
   "CREATE TRIGGER suite_grant_audit_no_delete BEFORE DELETE ON suite_grant_audit BEGIN SELECT RAISE(ABORT, 'Suite grant audit is append-only.'); END",
-  'CREATE TABLE suite_invitation (id TEXT PRIMARY KEY NOT NULL, app_id TEXT NOT NULL, subject_id TEXT NOT NULL, expected_revision INTEGER NOT NULL CHECK(expected_revision >= 0), roles TEXT NOT NULL, issuer_id TEXT NOT NULL, administrator_revision INTEGER NOT NULL CHECK(administrator_revision > 0), issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL CHECK(expires_at > issued_at), token_hash TEXT UNIQUE NOT NULL, consumed_at INTEGER, revoked_at INTEGER, CHECK(consumed_at IS NULL OR revoked_at IS NULL))',
-  "CREATE TRIGGER suite_invitation_immutable BEFORE UPDATE OF id, app_id, subject_id, expected_revision, roles, issuer_id, administrator_revision, issued_at, expires_at, token_hash ON suite_invitation BEGIN SELECT RAISE(ABORT, 'Suite invitation is immutable.'); END",
-  "CREATE TRIGGER suite_invitation_terminal BEFORE UPDATE ON suite_invitation WHEN OLD.consumed_at IS NOT NULL OR OLD.revoked_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'Suite invitation is terminal.'); END",
-  "CREATE TRIGGER suite_invitation_no_delete BEFORE DELETE ON suite_invitation BEGIN SELECT RAISE(ABORT, 'Suite invitation tombstones are permanent.'); END",
-  "CREATE TABLE suite_invitation_audit (id TEXT PRIMARY KEY NOT NULL, invitation_id TEXT NOT NULL, app_id TEXT NOT NULL, subject_id TEXT NOT NULL, actor_id TEXT NOT NULL, at INTEGER NOT NULL, event TEXT NOT NULL CHECK(event IN ('issue', 'accept', 'revoke')), UNIQUE(invitation_id, event))",
-  "CREATE TRIGGER suite_invitation_audit_no_update BEFORE UPDATE ON suite_invitation_audit BEGIN SELECT RAISE(ABORT, 'Suite invitation audit is append-only.'); END",
-  "CREATE TRIGGER suite_invitation_audit_no_delete BEFORE DELETE ON suite_invitation_audit BEGIN SELECT RAISE(ABORT, 'Suite invitation audit is append-only.'); END",
+  'CREATE TABLE suite_grant_invitation (id TEXT PRIMARY KEY NOT NULL, app_id TEXT NOT NULL, subject_id TEXT NOT NULL, expected_revision INTEGER NOT NULL CHECK(expected_revision >= 0), roles TEXT NOT NULL, issuer_id TEXT NOT NULL, administrator_revision INTEGER NOT NULL CHECK(administrator_revision > 0), issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL CHECK(expires_at > issued_at), token_hash TEXT UNIQUE NOT NULL, consumed_at INTEGER, revoked_at INTEGER, CHECK(consumed_at IS NULL OR revoked_at IS NULL))',
+  "CREATE TRIGGER suite_grant_invitation_immutable BEFORE UPDATE OF id, app_id, subject_id, expected_revision, roles, issuer_id, administrator_revision, issued_at, expires_at, token_hash ON suite_grant_invitation BEGIN SELECT RAISE(ABORT, 'Suite invitation is immutable.'); END",
+  "CREATE TRIGGER suite_grant_invitation_terminal BEFORE UPDATE ON suite_grant_invitation WHEN OLD.consumed_at IS NOT NULL OR OLD.revoked_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'Suite invitation is terminal.'); END",
+  "CREATE TRIGGER suite_grant_invitation_no_delete BEFORE DELETE ON suite_grant_invitation BEGIN SELECT RAISE(ABORT, 'Suite invitation tombstones are permanent.'); END",
 ] as const;
 /** The actor of a grant derived from an identity provider's claims; reserved, so a hand-set grant is never mistaken for one. */
 export const PROVIDER_ACTOR = 'provider:';
@@ -87,8 +96,8 @@ export function provisionSuiteGrantStore(db: DatabaseSync, suiteId: string): voi
   if (!appName(suiteId)) return invalid();
   transaction(db, () => {
     if (db.prepare('SELECT 1 FROM main.sqlite_schema LIMIT 1').get()) return unavailable();
+    ensureSqliteStoreMeta(db, SUITE_GRANTS_STORE_ID, SUITE_GRANT_STORE_VERSION, { bindingJson: JSON.stringify({ suiteId }) });
     for (const sql of ddl) db.exec(sql);
-    db.prepare('INSERT INTO suite_binding VALUES (?, 1)').run(suiteId);
   });
 }
 
@@ -197,11 +206,10 @@ export function grantRoles(value: SuiteGrantChange): string[] {
 export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
   if (!appName(suiteId)) return invalid();
   const binding = () => {
-    const rows = db.prepare('SELECT suite_id, version FROM main.suite_binding').all();
-    if (rows.length !== 1 || rows[0].suite_id !== suiteId || rows[0].version !== SUITE_GRANT_STORE_VERSION)
-      return unavailable(
-        layoutRefusal('The suite grant store', rows.length === 1 ? rows[0].version : undefined, SUITE_GRANT_STORE_VERSION),
-      );
+    const total = Number((db.prepare(`SELECT count(*) AS n FROM main."${STORE_META_TABLE}"`).get() as { n?: unknown })?.n ?? 0);
+    const meta = sqliteStoreMetaRow(db, SUITE_GRANTS_STORE_ID);
+    if (total !== 1 || !meta || meta.version !== SUITE_GRANT_STORE_VERSION || suiteBindingId(meta.bindingJson) !== suiteId)
+      return unavailable(layoutRefusal('The suite grant store', meta?.version, SUITE_GRANT_STORE_VERSION));
   };
   try {
     if (
@@ -213,13 +221,19 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
     )
       return unavailable();
     const schema = db
-      .prepare('SELECT sql FROM main.sqlite_schema WHERE sql IS NOT NULL')
-      .all()
+      .prepare(
+        `SELECT sql FROM main.sqlite_schema
+         WHERE sql IS NOT NULL
+           AND substr(name, 1, ?) <> ? COLLATE NOCASE AND substr(tbl_name, 1, ?) <> ? COLLATE NOCASE`,
+      )
+      .all(STORE_META_PREFIX.length, STORE_META_PREFIX, STORE_META_PREFIX.length, STORE_META_PREFIX)
       .map((row) => row.sql)
       .sort();
     const expected = [...ddl].sort();
-    if (schema.length !== expected.length || schema.some((sql, i) => sql !== expected[i]))
-      return unavailable(layoutRefusal('The suite grant store', sqliteLayoutVersion(db, 'suite_binding'), SUITE_GRANT_STORE_VERSION));
+    if (!sqliteStoreMetaTableReady(db) || schema.length !== expected.length || schema.some((sql, i) => sql !== expected[i]))
+      return unavailable(
+        layoutRefusal('The suite grant store', sqliteStoreMetaVersion(db, SUITE_GRANTS_STORE_ID), SUITE_GRANT_STORE_VERSION),
+      );
     binding();
   } catch (error) {
     if (error instanceof SuiteGrantStoreUnavailable) throw error;
@@ -242,7 +256,9 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
   /** The identity provider a grant was derived from (its latest change was the provider's), or undefined for a hand-set grant. */
   const derivedFrom = (subjectId: string, appId: string): string | undefined => {
     const last = db
-      .prepare('SELECT actor_id FROM main.suite_grant_audit WHERE app_id = ? AND subject_id = ? ORDER BY revision DESC LIMIT 1')
+      .prepare(
+        "SELECT actor_id FROM main.suite_grant_audit WHERE kind = 'grant' AND app_id = ? AND subject_id = ? ORDER BY revision DESC LIMIT 1",
+      )
       .get(appId, subjectId);
     if (!last) return undefined;
     if (typeof last.actor_id !== 'string') return unavailable();
@@ -267,16 +283,10 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
       revision,
       after,
     );
-    db.prepare('INSERT INTO main.suite_grant_audit VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      randomUUID(),
-      value.appId,
-      value.subjectId,
-      value.actorId,
-      at,
-      revision,
-      JSON.stringify(previous.roles),
-      after,
-    );
+    db.prepare(
+      `INSERT INTO main.suite_grant_audit (id, kind, app_id, subject_id, actor_id, at, revision, before_roles, after_roles, invitation_id, event)
+       VALUES (?, 'grant', ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+    ).run(randomUUID(), value.appId, value.subjectId, value.actorId, at, revision, JSON.stringify(previous.roles), after);
     return Object.freeze({ revision, roles: Object.freeze([...roles]) });
   };
   const invitationAudit = (
@@ -287,15 +297,10 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
     at: number,
     event: 'issue' | 'accept' | 'revoke',
   ): void => {
-    db.prepare('INSERT INTO main.suite_invitation_audit VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      randomUUID(),
-      id,
-      appId,
-      subjectId,
-      actorId,
-      at,
-      event,
-    );
+    db.prepare(
+      `INSERT INTO main.suite_grant_audit (id, kind, app_id, subject_id, actor_id, at, revision, before_roles, after_roles, invitation_id, event)
+       VALUES (?, 'invitation', ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+    ).run(randomUUID(), appId, subjectId, actorId, at, id, event);
   };
   const authorizeRead = (value: SuiteAdministrationRead, revision: number) => {
     if (!appName(value.appId) || !identifier(value.subjectId) || !identifier(value.actorId)) return invalid();
@@ -356,7 +361,7 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
           .all(value.appId, SUITE_ACCESS_PAGE + 1);
         const changes = db
           .prepare(
-            'SELECT id, subject_id, actor_id, at, revision, before_roles, after_roles FROM main.suite_grant_audit WHERE app_id = ? ORDER BY at DESC, id DESC LIMIT ?',
+            "SELECT id, subject_id, actor_id, at, revision, before_roles, after_roles FROM main.suite_grant_audit WHERE kind = 'grant' AND app_id = ? ORDER BY at DESC, id DESC LIMIT ?",
           )
           .all(value.appId, SUITE_ACCESS_PAGE);
         return Object.freeze({
@@ -398,7 +403,7 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
         return invalid();
       return transaction(db, () => {
         authorizeRead({ ...value, subjectId: value.actorId }, revision);
-        const where = ['app_id = ?'],
+        const where = ["kind = 'grant'", 'app_id = ?'],
           params: (string | number)[] = [value.appId];
         const and = (clause: string, ...values: (string | number)[]) => {
           where.push(clause);
@@ -430,11 +435,11 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
         const declared = authorizeRead(value, revision),
           target = read(value.subjectId, value.appId);
         const total = db
-          .prepare('SELECT count(*) AS n FROM main.suite_invitation WHERE app_id = ? AND subject_id = ?')
+          .prepare('SELECT count(*) AS n FROM main.suite_grant_invitation WHERE app_id = ? AND subject_id = ?')
           .get(value.appId, value.subjectId)!.n as number;
         const rows = db
           .prepare(`SELECT id, roles, expected_revision, issuer_id, administrator_revision, issued_at, expires_at, consumed_at, revoked_at
-          FROM main.suite_invitation WHERE app_id = ? AND subject_id = ? ORDER BY issued_at DESC, id DESC LIMIT ? OFFSET ?`)
+          FROM main.suite_grant_invitation WHERE app_id = ? AND subject_id = ? ORDER BY issued_at DESC, id DESC LIMIT ? OFFSET ?`)
           .all(value.appId, value.subjectId, SUITE_INVITATIONS_PAGE, value.offset);
         const invitations: SuiteInvitationSummary[] = rows.map((row) => {
           if (
@@ -503,7 +508,9 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
       return transaction(db, () => {
         const current = read(value.subjectId, value.appId);
         const last = db
-          .prepare('SELECT actor_id FROM main.suite_grant_audit WHERE app_id = ? AND subject_id = ? ORDER BY revision DESC LIMIT 1')
+          .prepare(
+            "SELECT actor_id FROM main.suite_grant_audit WHERE kind = 'grant' AND app_id = ? AND subject_id = ? ORDER BY revision DESC LIMIT 1",
+          )
           .get(value.appId, value.subjectId);
         if (last && (typeof last.actor_id !== 'string' || !last.actor_id.startsWith(PROVIDER_ACTOR))) return current;
         const change = {
@@ -555,7 +562,7 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
         if (read(value.subjectId, value.appId).revision !== value.expectedRevision) throw new SuiteGrantConflict();
         const id = randomUUID(),
           token = randomBytes(32).toString('base64url');
-        db.prepare('INSERT INTO main.suite_invitation VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)').run(
+        db.prepare('INSERT INTO main.suite_grant_invitation VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)').run(
           id,
           value.appId,
           value.subjectId,
@@ -597,7 +604,7 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
       return transaction(db, () => {
         binding();
         const row = db
-          .prepare('SELECT * FROM main.suite_invitation WHERE app_id = ? AND subject_id = ? AND token_hash = ?')
+          .prepare('SELECT * FROM main.suite_grant_invitation WHERE app_id = ? AND subject_id = ? AND token_hash = ?')
           .get(value.appId, value.subjectId, tokenHash(value.token));
         if (!row || row.consumed_at !== null || row.revoked_at !== null) return refuseInvitation();
         if (
@@ -637,7 +644,7 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
           roles,
           now,
         );
-        db.prepare('UPDATE main.suite_invitation SET consumed_at = ? WHERE id = ?').run(now, row.id);
+        db.prepare('UPDATE main.suite_grant_invitation SET consumed_at = ? WHERE id = ?').run(now, row.id);
         invitationAudit(row.id, value.appId, value.subjectId, value.subjectId, now, 'accept');
         return grant;
       });
@@ -650,12 +657,12 @@ export function openSuiteGrantStore(db: DatabaseSync, suiteId: string) {
       transaction(db, () => {
         if (!isAdministrator(value.actorId, value.appId, revision)) return refuseInvitation();
         const row = db
-          .prepare('SELECT subject_id, issued_at, consumed_at, revoked_at FROM main.suite_invitation WHERE app_id = ? AND id = ?')
+          .prepare('SELECT subject_id, issued_at, consumed_at, revoked_at FROM main.suite_grant_invitation WHERE app_id = ? AND id = ?')
           .get(value.appId, value.id);
         if (!row || row.consumed_at !== null || row.revoked_at !== null) return refuseInvitation();
         if (!identifier(row.subject_id) || !timestamp(row.issued_at)) return unavailable();
         if (now < row.issued_at) return refuseInvitation();
-        db.prepare('UPDATE main.suite_invitation SET revoked_at = ? WHERE id = ?').run(now, value.id);
+        db.prepare('UPDATE main.suite_grant_invitation SET revoked_at = ? WHERE id = ?').run(now, value.id);
         invitationAudit(value.id, value.appId, row.subject_id, value.actorId, now, 'revoke');
       });
     },

@@ -22,9 +22,11 @@ import {
   AuthStoreUnavailable,
   POSTGRES_AUTH_PREFIX,
   POSTGRES_AUTH_SEARCH_PATH,
+  type PostgresAuthFeatures,
 } from '../../adapters/auth/postgresAuthStore.js';
-import { SQLITE_AUTH_META_DDL, SQLITE_AUTH_META_TABLE, SQLITE_AUTH_STORE_VERSION } from '../../adapters/auth/sqliteAuthStoreLayout.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION } from '../../adapters/auth/sqliteAuthStoreLayout.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaRow, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { holdConnections } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { postgresPoolDefaults, resolvePoolIdle, type PgPool, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { serverSettings } from '@mistriwork/engine/adapters/serverSettings.js';
@@ -87,23 +89,18 @@ export interface AuthStoreHandle {
 /**
  * Before Better Auth touches the file. Unlike the other stores, this one is
  * migrated at start: Better Auth owns these tables and makes them itself, so
- * the version row is written at that same point, for a new file. Only a
- * version row that says another version is refused, unchanged. Returns whether the file needs its row once Better Auth has run.
- * (`mistri migrate stores up` adds the row offline too.)
+ * the version row is written in `store_meta` at that same point, for a new file.
+ * Only a version row that says another version is refused, unchanged.
  */
 function checkSqliteAuthStore(db: DatabaseSync): boolean {
-  const catalog = db.prepare('SELECT type, name, tbl_name, sql FROM main.sqlite_schema').all() as {
-    type: string;
-    name: string;
-    tbl_name: string;
-    sql: string | null;
-  }[];
-  const refuse = (found: number | null) => {
-    const message = layoutRefusal('The SQLite authentication store', found, SQLITE_AUTH_STORE_VERSION);
+  const existing = sqliteStoreMetaRow(db, SQLITE_AUTH_STORE_ID);
+  if (existing !== null) {
+    const message = layoutRefusal(
+      'The SQLite authentication store',
+      sqliteStoreMetaVersion(db, SQLITE_AUTH_STORE_ID),
+      SQLITE_AUTH_STORE_VERSION,
+    );
     if (message) throw new AuthStoreUnavailable(message);
-  };
-  if (catalog.some((entry) => entry.type === 'table' && entry.name === SQLITE_AUTH_META_TABLE)) {
-    refuse(sqliteLayoutVersion(db, SQLITE_AUTH_META_TABLE));
     return false;
   }
   return true;
@@ -138,8 +135,7 @@ export function openSqliteAuthStore(path: string, fence: () => void): AuthStoreH
         const created = checkSqliteAuthStore(database);
         await migrate();
         if (created) {
-          database.exec(SQLITE_AUTH_META_DDL);
-          database.prepare(`INSERT INTO "${SQLITE_AUTH_META_TABLE}" (singleton, version) VALUES (1, ?)`).run(SQLITE_AUTH_STORE_VERSION);
+          ensureSqliteStoreMeta(database, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION);
         }
         database.exec('COMMIT');
       } catch (error) {
@@ -310,7 +306,7 @@ export function authPoolIdle(size: number): { idleTimeoutMillis: number; min: nu
   return { ...resolvePoolIdle({}, serverSettings(), 1, size), allowExitOnIdle: true };
 }
 
-export async function openPostgresAuthStore(url: string): Promise<AuthStoreHandle> {
+export async function openPostgresAuthStore(url: string, features?: PostgresAuthFeatures): Promise<AuthStoreHandle> {
   const specifier = 'pg';
   const pg = (await import(specifier).catch(() => {
     throw new Error('A postgres:// authentication store needs the "pg" package. Install it with: npm install pg');
@@ -372,7 +368,7 @@ export async function openPostgresAuthStore(url: string): Promise<AuthStoreHandl
     void pool.end().catch(() => {});
   };
   try {
-    await attestPostgresAuthStore(pool);
+    await attestPostgresAuthStore(pool, features);
   } catch (error) {
     close();
     throw error;
@@ -394,7 +390,7 @@ export async function openPostgresAuthStore(url: string): Promise<AuthStoreHandl
     /* Attested, not migrated: Better Auth's own migration is not run here.
        The layout it would plan against is exactly the one just attested. */
     prepare: async () => {
-      await attestPostgresAuthStore(pool);
+      await attestPostgresAuthStore(pool, features);
     },
     close,
   };

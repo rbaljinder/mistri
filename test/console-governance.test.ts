@@ -446,20 +446,13 @@ test('the audit reads a long change set whole: the fields only its continuation 
   const db = new DatabaseSync(path);
   db.prepare(`INSERT INTO "${COMMAND_JOURNAL_TABLES.receipt}" (id, app_id, store_id, source_id, realm, tenant_id, actor_id,
     command_id, command_version, idempotency_key, fingerprint, result_json, request_id, completed_at, membership_id, membership_version,
-    realm_version, roles_json, deployment, target, owners_json, keys_json, changes_json, actor_kind)
+    realm_version, roles_json, deployment, target, owners_json, keys_json, changes_json, audit_parts_json, actor_kind)
     VALUES ('receipt-long', 'depot', 'store', 'source', 'tenant', '', 'alice', 'count_item', 1, 'key-long', 'f', '{}', 'request',
-      '2026-10-01T09:00:00.000Z', '', '', '', '[]', 'production', 'items', '[""]', ?, ?, 'person')`).run(
+      '2026-10-01T09:00:00.000Z', '', '', '', '[]', 'production', 'items', '[""]', ?, ?, ?, 'person')`).run(
     JSON.stringify([JSON.stringify({ id: 1 })]),
     JSON.stringify([split.changesJson]),
+    JSON.stringify({ '0': split.changesParts ?? [] }),
   );
-  // Written out of order: the reader puts the pieces back in order.
-  const parts = [...(split.changesParts ?? [])].map((text, at) => [at + 1, text] as const).reverse();
-  for (const [part, text] of parts)
-    db.prepare(`INSERT INTO "${COMMAND_JOURNAL_TABLES.auditPart}" (receipt_id, target_index, part, changes_json) VALUES (?, 0, ?, ?)`).run(
-      'receipt-long',
-      part,
-      text,
-    );
   db.close();
   const rows = await consoleCommandAudit('depot', () => [{ name: 'main', url: path }])({ limit: 10 });
   assert.equal(rows.length, 1);

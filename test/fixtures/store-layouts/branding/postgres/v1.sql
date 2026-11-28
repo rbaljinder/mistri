@@ -10,37 +10,59 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.branding_logo (
-    app text NOT NULL COLLATE pg_catalog."C",
-    hash text NOT NULL COLLATE pg_catalog."C",
-    type text NOT NULL,
+CREATE TABLE mistri.app_blob (
+    kind text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    id text NOT NULL COLLATE pg_catalog."C",
+    content_type text NOT NULL,
     bytes bytea NOT NULL,
-    CONSTRAINT branding_logo_bytes_check CHECK ((octet_length(bytes) <= 262144))
+    meta_json text,
+    created_at text NOT NULL,
+    expires_at text,
+    CONSTRAINT app_blob_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_blob_id_check CHECK (((octet_length(id) >= 1) AND (octet_length(id) <= 256))),
+    CONSTRAINT app_blob_kind_check CHECK (((octet_length(kind) >= 1) AND (octet_length(kind) <= 64))),
+    CONSTRAINT app_blob_meta_json_check CHECK (((meta_json IS NULL) OR ((meta_json)::json IS NOT NULL))),
+    CONSTRAINT app_blob_tenant_check CHECK ((octet_length(tenant) <= 256))
 );
-CREATE TABLE mistri.branding_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT branding_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT branding_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.branding_value (
-    app text NOT NULL COLLATE pg_catalog."C",
-    tenant text NOT NULL COLLATE pg_catalog."C",
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
     value_json text NOT NULL,
-    logo_hash text COLLATE pg_catalog."C",
-    revision integer NOT NULL,
-    saved_by text NOT NULL,
-    saved_at text NOT NULL,
-    CONSTRAINT branding_value_app_check CHECK ((octet_length(app) <= 128)),
-    CONSTRAINT branding_value_tenant_check CHECK ((octet_length(tenant) <= 128)),
-    CONSTRAINT branding_value_value_json_check CHECK (((octet_length(value_json) <= 8192) AND ((value_json)::json IS NOT NULL)))
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
 );
-INSERT INTO mistri.branding_meta (singleton, version) VALUES (1, 1);
-ALTER TABLE ONLY mistri.branding_logo
-    ADD CONSTRAINT branding_logo_pkey PRIMARY KEY (app, hash);
-ALTER TABLE ONLY mistri.branding_meta
-    ADD CONSTRAINT branding_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.branding_value
-    ADD CONSTRAINT branding_value_pkey PRIMARY KEY (app, tenant);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('branding', 1, NULL, false);
+ALTER TABLE ONLY mistri.app_blob
+    ADD CONSTRAINT app_blob_pkey PRIMARY KEY (kind, app, tenant, id);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX app_blob_expires ON mistri.app_blob USING btree (kind, expires_at);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

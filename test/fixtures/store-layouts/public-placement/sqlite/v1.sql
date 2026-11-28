@@ -20,11 +20,12 @@ CREATE TABLE "__mistri_public_placement_receipt" (
   CONSTRAINT mistri_pp_receipt_pk PRIMARY KEY (id),
   CONSTRAINT mistri_pp_receipt_scope UNIQUE (issuer_id, source_identity, app_id, form, tenant, command_id, command_version, submission)
 );
-CREATE TABLE "__mistri_public_placement_meta" (
-  singleton INTEGER NOT NULL,
-  version INTEGER NOT NULL,
-  format_owner TEXT COLLATE BINARY NOT NULL,
-  schema_fingerprint TEXT COLLATE BINARY NOT NULL,
-  CONSTRAINT mistri_pp_meta_pk PRIMARY KEY (singleton)
+CREATE TABLE "__mistri_store_meta" (
+  store_id TEXT COLLATE BINARY PRIMARY KEY NOT NULL CHECK (typeof(store_id) = 'text' AND instr(store_id, char(0)) = 0 AND length(CAST(store_id AS BLOB)) BETWEEN 1 AND 256),
+  version INTEGER NOT NULL CHECK (typeof(version) = 'integer' AND version >= 1),
+  binding_json TEXT CHECK (binding_json IS NULL OR json_valid(binding_json)),
+  immutable INTEGER NOT NULL DEFAULT 0 CHECK (immutable IN (0, 1))
 );
-INSERT INTO "__mistri_public_placement_meta" ("singleton", "version", "format_owner", "schema_fingerprint") VALUES (1, 1, 'mistri.public-placement', '956e63bd57aa2b1e5703f47307c1f59de15a7e95c0a525ad119a263a4d55f9a0');
+CREATE TRIGGER "__mistri_store_meta_no_update" BEFORE UPDATE ON "__mistri_store_meta" WHEN OLD.immutable = 1 BEGIN SELECT RAISE(ABORT, 'Store metadata is immutable.'); END;
+CREATE TRIGGER "__mistri_store_meta_no_delete" BEFORE DELETE ON "__mistri_store_meta" WHEN OLD.immutable = 1 BEGIN SELECT RAISE(ABORT, 'Store metadata is immutable.'); END;
+INSERT INTO "__mistri_store_meta" ("store_id", "version", "binding_json", "immutable") VALUES ('public-placement', 1, '{"format_owner":"mistri.public-placement","schema_fingerprint":"a8be3dacfd12858258f797c5285d5c1822a7d16308e31cfe0d2c9bd81f0de20a"}', 0);

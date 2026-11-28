@@ -10,50 +10,54 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.mail_link (
-    nonce text NOT NULL,
-    tenant_id text NOT NULL,
-    resource text NOT NULL,
-    key_json text NOT NULL,
-    created_at bigint NOT NULL,
-    expires_at bigint NOT NULL,
-    revoked_at bigint
-);
-CREATE TABLE mistri.mail_log (
+CREATE TABLE mistri.mail_entry (
     id bigint NOT NULL,
+    kind text NOT NULL,
     at bigint NOT NULL,
     tenant_id text,
-    recipient text NOT NULL,
+    recipient text,
     sender text,
     message_id text,
-    outcome text NOT NULL,
+    outcome text,
     reason text,
-    CONSTRAINT mail_log_outcome_check CHECK ((outcome = ANY (ARRAY['applied'::text, 'replayed'::text, 'refused'::text, 'dropped'::text, 'unrouted'::text])))
+    nonce text,
+    resource text,
+    key_json text,
+    expires_at bigint,
+    revoked_at bigint,
+    CONSTRAINT mail_entry_kind_check CHECK ((kind = ANY (ARRAY['log'::text, 'link'::text]))),
+    CONSTRAINT mail_entry_outcome_check CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['applied'::text, 'replayed'::text, 'refused'::text, 'dropped'::text, 'unrouted'::text]))))
 );
-CREATE SEQUENCE mistri.mail_log_id_seq
+CREATE SEQUENCE mistri.mail_entry_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
-ALTER SEQUENCE mistri.mail_log_id_seq OWNED BY mistri.mail_log.id;
-CREATE TABLE mistri.mail_meta (
-    singleton integer NOT NULL,
+ALTER SEQUENCE mistri.mail_entry_id_seq OWNED BY mistri.mail_entry.id;
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    CONSTRAINT mail_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT mail_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-ALTER TABLE ONLY mistri.mail_log ALTER COLUMN id SET DEFAULT nextval('mistri.mail_log_id_seq'::regclass);
-INSERT INTO mistri.mail_meta (singleton, version) VALUES (1, 1);
-SELECT pg_catalog.setval('mistri.mail_log_id_seq', 1, false);
-ALTER TABLE ONLY mistri.mail_link
-    ADD CONSTRAINT mail_link_pkey PRIMARY KEY (nonce);
-ALTER TABLE ONLY mistri.mail_log
-    ADD CONSTRAINT mail_log_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.mail_meta
-    ADD CONSTRAINT mail_meta_pkey PRIMARY KEY (singleton);
-CREATE INDEX __mistri_mail_link_expires ON mistri.mail_link USING btree (expires_at);
-CREATE INDEX __mistri_mail_link_record ON mistri.mail_link USING btree (tenant_id, resource, key_json);
-CREATE INDEX __mistri_mail_log_at ON mistri.mail_log USING btree (at);
+ALTER TABLE ONLY mistri.mail_entry ALTER COLUMN id SET DEFAULT nextval('mistri.mail_entry_id_seq'::regclass);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('mail', 1, NULL, false);
+SELECT pg_catalog.setval('mistri.mail_entry_id_seq', 1, false);
+ALTER TABLE ONLY mistri.mail_entry
+    ADD CONSTRAINT mail_entry_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX __mistri_mail_entry_at ON mistri.mail_entry USING btree (at) WHERE (kind = 'log'::text);
+CREATE INDEX __mistri_mail_entry_expires ON mistri.mail_entry USING btree (expires_at) WHERE (kind = 'link'::text);
+CREATE UNIQUE INDEX __mistri_mail_entry_nonce ON mistri.mail_entry USING btree (nonce) WHERE (kind = 'link'::text);
+CREATE INDEX __mistri_mail_entry_record ON mistri.mail_entry USING btree (tenant_id, resource, key_json) WHERE (kind = 'link'::text);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

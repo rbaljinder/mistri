@@ -1,15 +1,19 @@
 /**
- * PostgreSQL control-plane routing directory (`mistri.shard_*` tables).
+ * PostgreSQL control-plane routing directory (`mistri.shard_node`,
+ * `mistri.shard_route`, and binding in `mistri.store_meta`).
  *
  * Lives in a dedicated PostgreSQL control-plane database (mirroring `auth.store`
  * and `suite-*`). Holds shard node registrations, tenant-to-shard placements,
  * account-to-tenant discovery indexes, custom-domain/subdomain host mappings,
- * and opt-in non-tenant lookup vindex entries. Emits `NOTIFY mistri_shard_topology`
- * on mutations so every pod's `CachedShardDirectory` invalidates immediately.
+ * and opt-in non-tenant lookup vindex entries in a unified typed `shard_route`
+ * table. Emits `NOTIFY mistri_shard_topology` on mutations so every pod's
+ * `CachedShardDirectory` invalidates immediately.
  */
 import { sharedPgConnections, type PgConnectionManager, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { SMALL_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
-import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { ensurePostgresRuntimeSchema } from '@mistriwork/engine/adapters/postgresMaintenance.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import {
   createShardRouter,
   DEFAULT_SHARD_BUCKETS,
@@ -21,6 +25,7 @@ import {
 } from '@mistriwork/engine/shared/sharding.js';
 import { listenForWake, type CommandEventListener } from '../events/postgresCommandEventWake.js';
 import {
+  SHARD_DIRECTORY_STORE_ID,
   SHARD_DIRECTORY_TABLES,
   SHARD_DIRECTORY_VERSION,
   SHARD_TOPOLOGY_CHANNEL,
@@ -36,14 +41,37 @@ import {
 
 const q = (logical: string): string => runtimeTable('postgres', logical);
 
-const META = q(SHARD_DIRECTORY_TABLES.meta);
 const NODE = q(SHARD_DIRECTORY_TABLES.node);
-const TENANT = q(SHARD_DIRECTORY_TABLES.tenant);
-const ACCOUNT_TENANT = q(SHARD_DIRECTORY_TABLES.accountTenant);
-const HOST = q(SHARD_DIRECTORY_TABLES.host);
-const LOOKUP = q(SHARD_DIRECTORY_TABLES.lookup);
+const ROUTE = q(SHARD_DIRECTORY_TABLES.route);
 
-/** Provision the `mistri.shard_*` control-plane directory tables idempotently on `url`. */
+interface ShardDirectoryMeta {
+  readonly app_id: string;
+  readonly source_id: string;
+  readonly store_id: string;
+  readonly strategy: ShardStrategy;
+  readonly buckets: number;
+  readonly created_at: number;
+}
+
+function parseMeta(bindingJson: string | null): ShardDirectoryMeta | null {
+  if (!bindingJson) return null;
+  try {
+    const parsed = JSON.parse(bindingJson) as Partial<ShardDirectoryMeta>;
+    if (
+      typeof parsed.app_id !== 'string' ||
+      typeof parsed.source_id !== 'string' ||
+      typeof parsed.store_id !== 'string' ||
+      typeof parsed.strategy !== 'string' ||
+      typeof parsed.buckets !== 'number'
+    )
+      return null;
+    return parsed as ShardDirectoryMeta;
+  } catch {
+    return null;
+  }
+}
+
+/** Provision the `mistri.shard_node`, `mistri.shard_route`, and `store_meta` control-plane directory idempotently on `url`. */
 export async function provisionPostgresShardDirectory(
   url: string,
   binding: ShardDirectoryBinding,
@@ -53,19 +81,7 @@ export async function provisionPostgresShardDirectory(
     return await manager.withWriteClient(async (client) => {
       await client.query('BEGIN');
       try {
-        await client.query(`CREATE SCHEMA IF NOT EXISTS "${RUNTIME_SCHEMA}"`);
-        await client.query(`
-          CREATE TABLE IF NOT EXISTS ${META} (
-            singleton integer PRIMARY KEY CHECK (singleton = 1),
-            version integer NOT NULL,
-            app_id text COLLATE "C" NOT NULL,
-            source_id text COLLATE "C" NOT NULL,
-            store_id text COLLATE "C" NOT NULL,
-            strategy text COLLATE "C" NOT NULL,
-            buckets integer NOT NULL,
-            created_at bigint NOT NULL
-          )
-        `);
+        await ensurePostgresRuntimeSchema(client);
         await client.query(`
           CREATE TABLE IF NOT EXISTS ${NODE} (
             shard_id text COLLATE "C" PRIMARY KEY,
@@ -77,77 +93,48 @@ export async function provisionPostgresShardDirectory(
           )
         `);
         await client.query(`
-          CREATE TABLE IF NOT EXISTS ${TENANT} (
-            tenant_id text COLLATE "C" PRIMARY KEY,
+          CREATE TABLE IF NOT EXISTS ${ROUTE} (
+            kind text COLLATE "C" NOT NULL CHECK (kind IN ('tenant', 'account_tenant', 'host', 'lookup')),
+            route_key text COLLATE "C" NOT NULL,
+            sub_key text COLLATE "C" NOT NULL DEFAULT '',
             shard_id text COLLATE "C" NOT NULL REFERENCES ${NODE}(shard_id) ON DELETE RESTRICT,
-            status text COLLATE "C" NOT NULL CHECK (status IN ('active', 'suspended', 'migrating', 'closed')),
-            display_name text,
+            tenant_id text COLLATE "C",
+            status text COLLATE "C" NOT NULL DEFAULT 'active',
             version integer NOT NULL DEFAULT 1,
-            updated_at bigint NOT NULL
+            meta_json text,
+            updated_at bigint NOT NULL DEFAULT 0,
+            PRIMARY KEY (kind, route_key, sub_key)
           )
         `);
         await client.query(`
-          CREATE INDEX IF NOT EXISTS shard_tenant_shard_idx ON ${TENANT} (shard_id, status)
+          CREATE INDEX IF NOT EXISTS shard_route_shard_idx ON ${ROUTE} (kind, shard_id, status)
         `);
         await client.query(`
-          CREATE TABLE IF NOT EXISTS ${ACCOUNT_TENANT} (
-            account_id text COLLATE "C" NOT NULL,
-            tenant_id text COLLATE "C" NOT NULL,
-            shard_id text COLLATE "C" NOT NULL REFERENCES ${NODE}(shard_id) ON DELETE RESTRICT,
-            status text COLLATE "C" NOT NULL CHECK (status IN ('active', 'revoked')),
-            PRIMARY KEY (account_id, tenant_id)
-          )
+          CREATE INDEX IF NOT EXISTS shard_route_tenant_idx ON ${ROUTE} (tenant_id) WHERE tenant_id IS NOT NULL
         `);
-        await client.query(`
-          CREATE INDEX IF NOT EXISTS shard_account_tenant_tenant_idx ON ${ACCOUNT_TENANT} (tenant_id)
-        `);
-        await client.query(`
-          CREATE TABLE IF NOT EXISTS ${HOST} (
-            host text COLLATE "C" PRIMARY KEY,
-            tenant_id text COLLATE "C" NOT NULL,
-            shard_id text COLLATE "C" NOT NULL REFERENCES ${NODE}(shard_id) ON DELETE RESTRICT,
-            app text COLLATE "C" NOT NULL,
-            kind text COLLATE "C" NOT NULL CHECK (kind IN ('subdomain', 'custom')),
-            status text COLLATE "C" NOT NULL CHECK (status IN ('active', 'pending', 'failed')),
-            is_primary boolean NOT NULL DEFAULT false
-          )
-        `);
-        await client.query(`
-          CREATE INDEX IF NOT EXISTS shard_host_tenant_idx ON ${HOST} (tenant_id)
-        `);
-        await client.query(`
-          CREATE TABLE IF NOT EXISTS ${LOOKUP} (
-            resource text COLLATE "C" NOT NULL,
-            lookup_key text COLLATE "C" NOT NULL,
-            shard_id text COLLATE "C" NOT NULL REFERENCES ${NODE}(shard_id) ON DELETE RESTRICT,
-            vbucket integer NOT NULL,
-            PRIMARY KEY (resource, lookup_key)
-          )
-        `);
-        const existing = await client.query(`SELECT version, app_id, source_id, store_id FROM ${META} WHERE singleton = 1`);
+        const existing = await postgresStoreMetaRow(client, SHARD_DIRECTORY_STORE_ID);
         let provisioned = false;
-        if (existing.rows.length === 0) {
-          await client.query(
-            `INSERT INTO ${META} (singleton, version, app_id, source_id, store_id, strategy, buckets, created_at)
-             VALUES (1, $1, $2, $3, $4, $5, $6, $7)`,
-            [
-              SHARD_DIRECTORY_VERSION,
-              binding.appId,
-              binding.sourceId,
-              binding.storeId,
-              binding.strategy ?? 'directory',
-              binding.buckets ?? DEFAULT_SHARD_BUCKETS,
-              Date.now(),
-            ],
-          );
+        if (!existing) {
+          const payload: ShardDirectoryMeta = {
+            app_id: binding.appId,
+            source_id: binding.sourceId,
+            store_id: binding.storeId,
+            strategy: binding.strategy ?? 'directory',
+            buckets: binding.buckets ?? DEFAULT_SHARD_BUCKETS,
+            created_at: Date.now(),
+          };
+          await ensurePostgresStoreMeta(client, SHARD_DIRECTORY_STORE_ID, SHARD_DIRECTORY_VERSION, {
+            bindingJson: JSON.stringify(payload),
+          });
           provisioned = true;
         } else {
-          const row = existing.rows[0] as Record<string, unknown>;
+          const parsed = parseMeta(existing.bindingJson);
           if (
-            Number(row.version) !== SHARD_DIRECTORY_VERSION ||
-            row.app_id !== binding.appId ||
-            row.source_id !== binding.sourceId ||
-            row.store_id !== binding.storeId
+            existing.version !== SHARD_DIRECTORY_VERSION ||
+            !parsed ||
+            parsed.app_id !== binding.appId ||
+            parsed.source_id !== binding.sourceId ||
+            parsed.store_id !== binding.storeId
           ) {
             throw new Error(`Shard directory at "${binding.storeId}" is bound to another application, source, or layout version.`);
           }
@@ -167,8 +154,8 @@ export async function provisionPostgresShardDirectory(
 /** Check whether the `shard-directory` layout is present at the current version on `client`. */
 export async function postgresShardDirectoryReady(client: PgQuery): Promise<boolean> {
   try {
-    const { rows } = await client.query(`SELECT version FROM ${META} WHERE singleton = 1`);
-    return rows.length > 0 && Number((rows[0] as Record<string, unknown>).version) === SHARD_DIRECTORY_VERSION;
+    const row = await postgresStoreMetaReady(client, SHARD_DIRECTORY_STORE_ID, SHARD_DIRECTORY_VERSION);
+    return parseMeta(row?.bindingJson ?? null) !== null;
   } catch (error) {
     const code = typeof error === 'object' && error !== null ? (error as { code?: string }).code : undefined;
     if (code === '42P01' || code === '3F000') return false;
@@ -190,25 +177,27 @@ function parseNodeRow(row: Record<string, unknown>): DirectoryShardNode {
 }
 
 function parseTenantRow(row: Record<string, unknown>): DirectoryTenantPlacement {
+  const meta = typeof row.meta_json === 'string' && row.meta_json ? (JSON.parse(row.meta_json) as { displayName?: string | null }) : {};
   return Object.freeze({
-    tenantId: row.tenant_id as string,
+    tenantId: row.route_key as string,
     shardId: row.shard_id as string,
     status: row.status as DirectoryTenantStatus,
-    displayName: (row.display_name as string | null) ?? null,
+    displayName: meta.displayName ?? null,
     version: Number(row.version),
     updatedAt: Number(row.updated_at),
   });
 }
 
 function parseHostRow(row: Record<string, unknown>): DirectoryHostEntry {
+  const meta = JSON.parse(String(row.meta_json)) as { app: string; kind: 'subdomain' | 'custom'; primary: boolean };
   return Object.freeze({
-    host: row.host as string,
+    host: row.route_key as string,
     tenantId: row.tenant_id as string,
     shardId: row.shard_id as string,
-    app: row.app as string,
-    kind: row.kind as 'subdomain' | 'custom',
+    app: meta.app,
+    kind: meta.kind,
     status: row.status as 'active' | 'pending' | 'failed',
-    primary: Boolean(row.is_primary),
+    primary: Boolean(meta.primary),
   });
 }
 
@@ -247,13 +236,14 @@ export async function openPostgresShardDirectory(
 
   try {
     const meta = await manager.withReadClient(async (client) => {
-      if (!(await postgresShardDirectoryReady(client))) {
+      const row = await postgresStoreMetaReady(client, SHARD_DIRECTORY_STORE_ID, SHARD_DIRECTORY_VERSION);
+      const parsed = parseMeta(row?.bindingJson ?? null);
+      if (!parsed) {
         throw new Error(`Shard directory store is missing or not at version ${SHARD_DIRECTORY_VERSION}.`);
       }
-      const { rows } = await client.query(`SELECT strategy, buckets FROM ${META} WHERE singleton = 1`);
-      return rows[0] as Record<string, unknown>;
+      return parsed;
     });
-    strategy = (meta.strategy as ShardStrategy) ?? 'directory';
+    strategy = meta.strategy ?? 'directory';
     buckets = Number(meta.buckets) || DEFAULT_SHARD_BUCKETS;
   } catch (error) {
     await manager.close();
@@ -338,12 +328,12 @@ export async function openPostgresShardDirectory(
         await manager.read()
       ).query(
         `SELECT n.shard_id, n.weight,
-                COUNT(t.tenant_id) FILTER (WHERE t.status <> 'closed')::int AS active_tenants
+                COUNT(r.route_key) FILTER (WHERE r.status <> 'closed')::int AS active_tenants
          FROM ${NODE} n
-         LEFT JOIN ${TENANT} t ON t.shard_id = n.shard_id
+         LEFT JOIN ${ROUTE} r ON r.kind = 'tenant' AND r.shard_id = n.shard_id
          WHERE n.status = 'active' AND n.weight > 0
          GROUP BY n.shard_id, n.weight
-         ORDER BY (COUNT(t.tenant_id) FILTER (WHERE t.status <> 'closed')::double precision / n.weight) ASC, n.shard_id COLLATE "C" ASC
+         ORDER BY (COUNT(r.route_key) FILTER (WHERE r.status <> 'closed')::double precision / n.weight) ASC, n.shard_id COLLATE "C" ASC
          LIMIT 1`,
       );
       if (!rows.length) throw new Error('No active shard with positive placement weight is available for new tenants.');
@@ -353,31 +343,38 @@ export async function openPostgresShardDirectory(
     async getTenant(tenantId) {
       const { rows } = await (
         await manager.read()
-      ).query(`SELECT tenant_id, shard_id, status, display_name, version, updated_at FROM ${TENANT} WHERE tenant_id = $1`, [tenantId]);
+      ).query(
+        `SELECT route_key, shard_id, status, meta_json, version, updated_at FROM ${ROUTE}
+         WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''`,
+        [tenantId],
+      );
       return rows.length ? parseTenantRow(rows[0] as Record<string, unknown>) : undefined;
     },
 
     async shardForTenant(tenantId) {
-      const { rows } = await (await manager.read()).query(`SELECT shard_id FROM ${TENANT} WHERE tenant_id = $1`, [tenantId]);
+      const { rows } = await (
+        await manager.read()
+      ).query(`SELECT shard_id FROM ${ROUTE} WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''`, [tenantId]);
       return rows.length ? ((rows[0] as Record<string, unknown>).shard_id as string) : undefined;
     },
 
     async placeTenant(input) {
       const updatedAt = now();
+      const metaJson = input.displayName !== undefined ? JSON.stringify({ displayName: input.displayName }) : null;
       const placed = await manager.withWriteClient(async (client) => {
         await client.query('BEGIN');
         try {
           const { rows } = await client.query(
-            `INSERT INTO ${TENANT} (tenant_id, shard_id, status, display_name, version, updated_at)
-             VALUES ($1, $2, $3, $4, 1, $5)
-             ON CONFLICT (tenant_id) DO UPDATE
+            `INSERT INTO ${ROUTE} AS r (kind, route_key, sub_key, shard_id, tenant_id, status, version, meta_json, updated_at)
+             VALUES ('tenant', $1, '', $2, $1, $3, 1, $4, $5)
+             ON CONFLICT (kind, route_key, sub_key) DO UPDATE
                SET status = EXCLUDED.status,
-                   display_name = COALESCE(EXCLUDED.display_name, ${TENANT}.display_name),
-                   version = ${TENANT}.version + 1,
+                   meta_json = COALESCE(EXCLUDED.meta_json, r.meta_json),
+                   version = r.version + 1,
                    updated_at = EXCLUDED.updated_at
-             WHERE ${TENANT}.shard_id = EXCLUDED.shard_id
-             RETURNING tenant_id, shard_id, status, display_name, version, updated_at`,
-            [input.tenantId, input.shardId, input.status ?? 'active', input.displayName ?? null, updatedAt],
+             WHERE r.shard_id = EXCLUDED.shard_id
+             RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
+            [input.tenantId, input.shardId, input.status ?? 'active', metaJson, updatedAt],
           );
           if (!rows.length) {
             throw new Error(`Tenant "${input.tenantId}" is already placed on another shard.`);
@@ -400,10 +397,10 @@ export async function openPostgresShardDirectory(
         await client.query('BEGIN');
         try {
           const { rows } = await client.query(
-            `UPDATE ${TENANT}
+            `UPDATE ${ROUTE}
              SET status = $2, version = version + 1, updated_at = $3
-             WHERE tenant_id = $1
-             RETURNING tenant_id, shard_id, status, display_name, version, updated_at`,
+             WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
+             RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
             [tenantId, status, updatedAt],
           );
           if (rows.length) await notifyInTx(client);
@@ -424,15 +421,17 @@ export async function openPostgresShardDirectory(
         await client.query('BEGIN');
         try {
           const { rows } = await client.query(
-            `UPDATE ${TENANT}
+            `UPDATE ${ROUTE}
              SET shard_id = $2, status = $3, version = version + 1, updated_at = $4
-             WHERE tenant_id = $1
-             RETURNING tenant_id, shard_id, status, display_name, version, updated_at`,
+             WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
+             RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
             [tenantId, targetShardId, status, updatedAt],
           );
           if (!rows.length) throw new Error(`Unknown tenant "${tenantId}".`);
-          await client.query(`UPDATE ${ACCOUNT_TENANT} SET shard_id = $2 WHERE tenant_id = $1`, [tenantId, targetShardId]);
-          await client.query(`UPDATE ${HOST} SET shard_id = $2 WHERE tenant_id = $1`, [tenantId, targetShardId]);
+          await client.query(`UPDATE ${ROUTE} SET shard_id = $2 WHERE tenant_id = $1 AND kind IN ('account_tenant', 'host')`, [
+            tenantId,
+            targetShardId,
+          ]);
           await notifyInTx(client);
           await client.query('COMMIT');
           return parseTenantRow(rows[0] as Record<string, unknown>);
@@ -448,9 +447,9 @@ export async function openPostgresShardDirectory(
     async indexAccountTenant(entry: DirectoryAccountTenant) {
       await manager.withWriteClient(async (client) => {
         await client.query(
-          `INSERT INTO ${ACCOUNT_TENANT} (account_id, tenant_id, shard_id, status)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (account_id, tenant_id) DO UPDATE SET shard_id = EXCLUDED.shard_id, status = EXCLUDED.status`,
+          `INSERT INTO ${ROUTE} (kind, route_key, sub_key, shard_id, tenant_id, status)
+           VALUES ('account_tenant', $1, $2, $3, $2, $4)
+           ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, status = EXCLUDED.status`,
           [entry.accountId, entry.tenantId, entry.shardId, entry.status],
         );
       });
@@ -458,7 +457,7 @@ export async function openPostgresShardDirectory(
 
     async removeAccountTenant(accountId, tenantId) {
       await manager.withWriteClient(async (client) => {
-        await client.query(`DELETE FROM ${ACCOUNT_TENANT} WHERE account_id = $1 AND tenant_id = $2`, [accountId, tenantId]);
+        await client.query(`DELETE FROM ${ROUTE} WHERE kind = 'account_tenant' AND route_key = $1 AND sub_key = $2`, [accountId, tenantId]);
       });
     },
 
@@ -466,9 +465,9 @@ export async function openPostgresShardDirectory(
       const { rows } = await (
         await manager.read()
       ).query(
-        `SELECT account_id, tenant_id, shard_id, status FROM ${ACCOUNT_TENANT}
-         WHERE account_id = $1 AND status = 'active'
-         ORDER BY tenant_id COLLATE "C"`,
+        `SELECT route_key AS account_id, sub_key AS tenant_id, shard_id, status FROM ${ROUTE}
+         WHERE kind = 'account_tenant' AND route_key = $1 AND status = 'active'
+         ORDER BY sub_key COLLATE "C"`,
         [accountId],
       );
       return Object.freeze(
@@ -486,16 +485,17 @@ export async function openPostgresShardDirectory(
 
     async upsertHost(entry) {
       const host = entry.host.toLowerCase();
+      const metaJson = JSON.stringify({ app: entry.app, kind: entry.kind, primary: entry.primary });
       await manager.withWriteClient(async (client) => {
         await client.query('BEGIN');
         try {
           await client.query(
-            `INSERT INTO ${HOST} (host, tenant_id, shard_id, app, kind, status, is_primary)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (host) DO UPDATE
-               SET tenant_id = EXCLUDED.tenant_id, shard_id = EXCLUDED.shard_id, app = EXCLUDED.app,
-                   kind = EXCLUDED.kind, status = EXCLUDED.status, is_primary = EXCLUDED.is_primary`,
-            [host, entry.tenantId, entry.shardId, entry.app, entry.kind, entry.status, entry.primary],
+            `INSERT INTO ${ROUTE} (kind, route_key, sub_key, shard_id, tenant_id, status, meta_json)
+             VALUES ('host', $1, '', $2, $3, $4, $5)
+             ON CONFLICT (kind, route_key, sub_key) DO UPDATE
+               SET shard_id = EXCLUDED.shard_id, tenant_id = EXCLUDED.tenant_id,
+                   status = EXCLUDED.status, meta_json = EXCLUDED.meta_json`,
+            [host, entry.shardId, entry.tenantId, entry.status, metaJson],
           );
           await notifyInTx(client);
           await client.query('COMMIT');
@@ -511,7 +511,9 @@ export async function openPostgresShardDirectory(
       const removed = await manager.withWriteClient(async (client) => {
         await client.query('BEGIN');
         try {
-          const res = await client.query(`DELETE FROM ${HOST} WHERE host = $1`, [host.toLowerCase()]);
+          const res = await client.query(`DELETE FROM ${ROUTE} WHERE kind = 'host' AND route_key = $1 AND sub_key = ''`, [
+            host.toLowerCase(),
+          ]);
           if (res.rowCount) await notifyInTx(client);
           await client.query('COMMIT');
           return Boolean(res.rowCount);
@@ -527,24 +529,32 @@ export async function openPostgresShardDirectory(
     async getHost(host) {
       const { rows } = await (
         await manager.read()
-      ).query(`SELECT host, tenant_id, shard_id, app, kind, status, is_primary FROM ${HOST} WHERE host = $1`, [host.toLowerCase()]);
+      ).query(
+        `SELECT route_key, tenant_id, shard_id, status, meta_json FROM ${ROUTE}
+         WHERE kind = 'host' AND route_key = $1 AND sub_key = ''`,
+        [host.toLowerCase()],
+      );
       return rows.length ? parseHostRow(rows[0] as Record<string, unknown>) : undefined;
     },
 
     async listHosts() {
       const { rows } = await (
         await manager.read()
-      ).query(`SELECT host, tenant_id, shard_id, app, kind, status, is_primary FROM ${HOST} ORDER BY host COLLATE "C"`);
+      ).query(
+        `SELECT route_key, tenant_id, shard_id, status, meta_json FROM ${ROUTE}
+         WHERE kind = 'host' ORDER BY route_key COLLATE "C"`,
+      );
       return Object.freeze(rows.map((row) => parseHostRow(row as Record<string, unknown>)));
     },
 
     async putLookup(entry: DirectoryLookupEntry) {
+      const metaJson = JSON.stringify({ vbucket: entry.vbucket });
       await manager.withWriteClient(async (client) => {
         await client.query(
-          `INSERT INTO ${LOOKUP} (resource, lookup_key, shard_id, vbucket)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (resource, lookup_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, vbucket = EXCLUDED.vbucket`,
-          [entry.resource, entry.lookupKey, entry.shardId, entry.vbucket],
+          `INSERT INTO ${ROUTE} (kind, route_key, sub_key, shard_id, tenant_id, status, meta_json)
+           VALUES ('lookup', $1, $2, $3, NULL, 'active', $4)
+           ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, meta_json = EXCLUDED.meta_json`,
+          [entry.resource, entry.lookupKey, entry.shardId, metaJson],
         );
       });
     },
@@ -552,23 +562,25 @@ export async function openPostgresShardDirectory(
     async getLookup(resource, lookupKey) {
       const { rows } = await (
         await manager.read()
-      ).query(`SELECT resource, lookup_key, shard_id, vbucket FROM ${LOOKUP} WHERE resource = $1 AND lookup_key = $2`, [
-        resource,
-        lookupKey,
-      ]);
+      ).query(
+        `SELECT route_key, sub_key, shard_id, meta_json FROM ${ROUTE}
+         WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`,
+        [resource, lookupKey],
+      );
       if (!rows.length) return undefined;
       const r = rows[0] as Record<string, unknown>;
+      const meta = JSON.parse(String(r.meta_json)) as { vbucket: number };
       return Object.freeze({
-        resource: r.resource as string,
-        lookupKey: r.lookup_key as string,
+        resource: r.route_key as string,
+        lookupKey: r.sub_key as string,
         shardId: r.shard_id as string,
-        vbucket: Number(r.vbucket),
+        vbucket: Number(meta.vbucket),
       });
     },
 
     async removeLookup(resource, lookupKey) {
       const res = await manager.withWriteClient((client) =>
-        client.query(`DELETE FROM ${LOOKUP} WHERE resource = $1 AND lookup_key = $2`, [resource, lookupKey]),
+        client.query(`DELETE FROM ${ROUTE} WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`, [resource, lookupKey]),
       );
       return Boolean(res.rowCount);
     },

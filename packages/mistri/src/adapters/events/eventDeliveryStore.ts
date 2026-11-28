@@ -15,7 +15,15 @@ import {
   inspectDeliveryRow,
   verifyDeliveryHistory,
 } from './eventDeliveryRules.js';
-import { assertSqliteEventDeliveryStore, EVENT_DELIVERY_TABLES as t, openEventDeliveryFile } from './eventDeliverySchema.js';
+import {
+  assertSqliteEventDeliveryStore,
+  EVENT_DELIVERY_TABLES as t,
+  openEventDeliveryFile,
+  readSqliteDeliveryClock,
+  readSqliteDeliveryDestination,
+  writeSqliteDeliveryClock,
+  writeSqliteDeliveryDestination,
+} from './eventDeliverySchema.js';
 import { readEventDeliveryReceipt } from './eventDeliverySource.js';
 import {
   EventDeliveryUnavailable,
@@ -61,10 +69,10 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
       check();
       if (now !== undefined) {
         deliveryInteger(now, 0, DELIVERY_MAX_CLOCK);
-        const clock = db.prepare(`SELECT last_clock FROM main."${t.meta}"`).get()!.last_clock as number;
+        const clock = readSqliteDeliveryClock(db);
         // Backward clocks stop publication rather than shortening leases.
-        if (now < clock) return deliveryFail();
-        db.prepare(`UPDATE main."${t.meta}" SET last_clock=?`).run(now);
+        if (clock === null || now < clock) return deliveryFail();
+        writeSqliteDeliveryClock(db, now);
       }
       const result = work();
       file.verifyFile();
@@ -106,7 +114,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
     // corruption, never permission to skip an earlier declaration.
     const siblings = db
       .prepare(`SELECT event_id,ordinal FROM main."${t.delivery}"
-      WHERE destination_id=? AND receipt_id=? ORDER BY ordinal LIMIT 33`)
+      WHERE kind='event' AND destination_id=? AND receipt_id=? ORDER BY ordinal LIMIT 33`)
       .all(destination, envelope.receiptId);
     if (siblings.length !== events.length || siblings.some((sibling, i) => sibling.ordinal !== i || sibling.event_id !== events[i].eventId))
       return deliveryFail();
@@ -114,7 +122,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
     return envelope;
   };
   const rowOf = (eventId: string) =>
-    db.prepare(`SELECT * FROM main."${t.delivery}" WHERE destination_id=? AND event_id=?`).get(destination, eventId);
+    db.prepare(`SELECT * FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND event_id=?`).get(destination, eventId);
   const settle = (row: Row, outcome: EventDeliveryOutcome, code: EventDeliveryCode, now: number, nextAt: number) => {
     const state = deliveryStateAfter(row, outcome);
     const attempt = db
@@ -124,7 +132,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
     if (attempt.changes !== 1) return deliveryFail();
     const changed = db
       .prepare(`UPDATE main."${t.delivery}" SET state=?,next_at=?,token=NULL,lease_until=NULL,last_code=?
-      WHERE destination_id=? AND event_id=? AND state='leased' AND token=? AND attempts=?`)
+      WHERE kind='event' AND destination_id=? AND event_id=? AND state='leased' AND token=? AND attempts=?`)
       .run(state, nextAt, code, destination, row.event_id, row.token, row.attempts);
     if (changed.changes !== 1) return deliveryFail();
   };
@@ -141,8 +149,9 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
     discover: () =>
       later(() =>
         transaction(true, () => {
-          let scannedCount = db.prepare(`SELECT scanned_count FROM main."${t.destination}" WHERE id=?`).get(destination)!
-            .scanned_count as number;
+          const dest = readSqliteDeliveryDestination(db, destination);
+          if (!dest) return deliveryFail();
+          let scannedCount = dest.scannedCount;
           // Receipt IDs are durable; SQLite's implicit rowid is not (VACUUM can
           // renumber it). An App-scope receipt keeps the empty namespace. The
           // platform realm's receipts share the store and source but never carry
@@ -151,11 +160,11 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           const rows = db
             .prepare(`SELECT r.id FROM main."${COMMAND_JOURNAL_TABLES.receipt}" r
         WHERE r.app_id=? AND r.realm='tenant' AND ((r.store_id=? AND r.source_id=?) OR (r.store_id='' AND r.source_id='' AND r.tenant_id='')) AND NOT EXISTS
-          (SELECT 1 FROM main."${t.receipt}" seen WHERE seen.destination_id=? AND seen.receipt_id=r.id)
+          (SELECT 1 FROM main."${t.delivery}" seen WHERE seen.kind='receipt' AND seen.destination_id=? AND seen.receipt_id=r.id)
         ORDER BY r.id LIMIT ?`)
             .all(policy.source.appId, policy.source.storeId, policy.source.sourceId, destination, limits.scanBatch);
           let open = db
-            .prepare(`SELECT count(*) AS n FROM main."${t.delivery}" WHERE destination_id=? AND state IN (${OPEN})`)
+            .prepare(`SELECT count(*) AS n FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state IN (${OPEN})`)
             .get(destination)!.n as number;
           if (!Number.isSafeInteger(open) || open > limits.maxRetained) return deliveryFail();
           let scanned = 0,
@@ -164,7 +173,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             const events = readEventDeliveryReceipt(db, policy, row.id as string);
             const existing = db
               .prepare(`SELECT event_id,ordinal FROM main."${t.delivery}"
-          WHERE destination_id=? AND receipt_id=? ORDER BY ordinal LIMIT 33`)
+          WHERE kind='event' AND destination_id=? AND receipt_id=? ORDER BY ordinal LIMIT 33`)
               .all(destination, row.id);
             if (
               existing.length &&
@@ -178,11 +187,12 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             if (!existing.length)
               for (const event of events) {
                 db.prepare(`INSERT INTO main."${t.delivery}"
-            (destination_id,event_id,receipt_id,ordinal,state,attempts,redrives,attempt_limit,next_at,token,lease_until,last_code)
-            VALUES (?,?,?,?,'pending',0,0,?,0,NULL,NULL,NULL)`).run(
+            (kind,destination_id,entry_id,receipt_id,event_id,ordinal,state,attempts,redrives,attempt_limit,next_at,token,lease_until,last_code)
+            VALUES ('event',?,?,?,?,?,'pending',0,0,?,0,NULL,NULL,NULL)`).run(
                   destination,
                   event.eventId,
                   event.receiptId,
+                  event.eventId,
                   event.ordinal,
                   limits.maxAttempts,
                 );
@@ -190,12 +200,10 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             open += additional;
             scheduled += additional;
             scanned++;
-            db.prepare(`INSERT INTO main."${t.receipt}" (destination_id,receipt_id,event_count,pruned_at) VALUES (?,?,?,NULL)`).run(
-              destination,
-              row.id,
-              events.length,
-            );
-            db.prepare(`UPDATE main."${t.destination}" SET scanned_count=? WHERE id=?`).run(++scannedCount, destination);
+            db.prepare(
+              `INSERT INTO main."${t.delivery}" (kind,destination_id,entry_id,receipt_id,event_count,pruned_at) VALUES ('receipt',?,?,?,?,NULL)`,
+            ).run(destination, row.id, row.id, events.length);
+            writeSqliteDeliveryDestination(db, destination, { ...dest, scannedCount: ++scannedCount });
           }
           return { scanned, scheduled, pressure: false };
         }),
@@ -207,7 +215,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           () => {
             // Recover a bounded number of abandoned attempts, retaining ambiguity.
             const expired = db
-              .prepare(`SELECT * FROM main."${t.delivery}" WHERE destination_id=?
+              .prepare(`SELECT * FROM main."${t.delivery}" WHERE kind='event' AND destination_id=?
         AND state='leased' AND lease_until<=? ORDER BY lease_until,event_id LIMIT 8`)
               .all(destination, now);
             for (const row of expired) {
@@ -215,9 +223,9 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
               settle(row, 'unknown', 'lease_expired', now, (row.lease_until as number) + scheduleDeliveryBackoff(policy, row));
             }
             const row = db
-              .prepare(`SELECT d.* FROM main."${t.delivery}" d WHERE d.destination_id=?
+              .prepare(`SELECT d.* FROM main."${t.delivery}" d WHERE d.kind='event' AND d.destination_id=?
         AND d.state IN ('pending','retry','unknown') AND d.next_at<=? AND d.attempts<d.attempt_limit
-        AND NOT EXISTS (SELECT 1 FROM main."${t.delivery}" prior WHERE prior.destination_id=d.destination_id
+        AND NOT EXISTS (SELECT 1 FROM main."${t.delivery}" prior WHERE prior.kind='event' AND prior.destination_id=d.destination_id
           AND prior.receipt_id=d.receipt_id AND prior.ordinal<d.ordinal AND prior.state<>'delivered')
         ORDER BY d.next_at,d.receipt_id,d.ordinal LIMIT 1`)
               .get(destination, now);
@@ -227,7 +235,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
               token = randomUUID(),
               deadline = now + limits.leaseMs;
             db.prepare(`UPDATE main."${t.delivery}" SET state='leased',attempts=?,token=?,lease_until=?
-        WHERE destination_id=? AND event_id=?`).run(attempt, token, deadline, destination, envelope.eventId);
+        WHERE kind='event' AND destination_id=? AND event_id=?`).run(attempt, token, deadline, destination, envelope.eventId);
             db.prepare(`INSERT INTO main."${t.attempt}" (destination_id,event_id,attempt,token,started_at,deadline,outcome,code,finished_at,operator)
         VALUES (?,?,?,?,?,?,'leased',NULL,NULL,NULL)`).run(destination, envelope.eventId, attempt, token, now, deadline);
             return Object.freeze({ destinationId: destination, eventId: envelope.eventId, attempt, token, deadline, envelope });
@@ -266,7 +274,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           Object.freeze(
             db
               .prepare(`SELECT * FROM main."${t.delivery}"
-        WHERE destination_id=? AND event_id>? ${state === undefined ? '' : 'AND state=?'} ORDER BY event_id LIMIT ?`)
+        WHERE kind='event' AND destination_id=? AND event_id>? ${state === undefined ? '' : 'AND state=?'} ORDER BY event_id LIMIT ?`)
               .all(...(state === undefined ? [destination, afterEventId, limit] : [destination, afterEventId, state, limit]))
               .map((row) => {
                 verifyRow(row);
@@ -284,10 +292,10 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             at: now,
             ...db
               .prepare(
-                `SELECT EXISTS (SELECT 1 FROM main."${t.delivery}" WHERE destination_id=? AND state='failed') AS failed,
-                (SELECT min(next_at) FROM main."${t.delivery}" WHERE destination_id=? AND state IN ('pending','retry','unknown')) AS waiting,
-                (SELECT min(next_at) FROM main."${t.delivery}" WHERE destination_id=? AND state IN ('pending','retry','unknown') AND next_at > ?) AS due,
-                (SELECT min(lease_until) FROM main."${t.delivery}" WHERE destination_id=? AND state='leased' AND lease_until > ?) AS lease`,
+                `SELECT EXISTS (SELECT 1 FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state='failed') AS failed,
+                (SELECT min(next_at) FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state IN ('pending','retry','unknown')) AS waiting,
+                (SELECT min(next_at) FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state IN ('pending','retry','unknown') AND next_at > ?) AS due,
+                (SELECT min(lease_until) FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state='leased' AND lease_until > ?) AS lease`,
               )
               .get(destination, destination, destination, now, destination, now)!,
           }),
@@ -314,7 +322,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           VALUES (?,?,?,NULL,?,NULL,'redriven','redriven',?,?)`).run(destination, id, attempt, now, now, who);
             const changed = db
               .prepare(`UPDATE main."${t.delivery}" SET state='retry',attempts=?,redrives=redrives+1,attempt_limit=?,next_at=?,
-          token=NULL,lease_until=NULL,last_code='redriven' WHERE destination_id=? AND event_id=? AND attempts=?`)
+          token=NULL,lease_until=NULL,last_code='redriven' WHERE kind='event' AND destination_id=? AND event_id=? AND attempts=?`)
               .run(attempt, attempt + limits.maxAttempts, now, destination, id, row.attempts);
             if (changed.changes !== 1) return deliveryFail();
             const after = rowOf(id)!;
@@ -333,25 +341,33 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             // Whole receipts only: every declared fact delivered, the last of
             // them long enough ago. A partly delivered receipt keeps its order.
             const receipts = db
-              .prepare(`SELECT receipt_id FROM main."${t.delivery}" WHERE destination_id=? GROUP BY receipt_id
+              .prepare(`SELECT receipt_id FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? GROUP BY receipt_id
           HAVING sum(state<>'delivered')=0 AND max(next_at)<? ORDER BY max(next_at),receipt_id LIMIT ?`)
               .all(destination, now - olderThanMs, limit);
             let deliveries = 0;
             for (const { receipt_id: receiptId } of receipts) {
               const marker = db
-                .prepare(`SELECT event_count FROM main."${t.receipt}" WHERE destination_id=? AND receipt_id=? AND pruned_at IS NULL`)
+                .prepare(
+                  `SELECT event_count FROM main."${t.delivery}" WHERE kind='receipt' AND destination_id=? AND receipt_id=? AND pruned_at IS NULL`,
+                )
                 .get(destination, receiptId);
               if (!marker) return deliveryFail();
               db.prepare(`DELETE FROM main."${t.attempt}" WHERE destination_id=? AND event_id IN
-            (SELECT event_id FROM main."${t.delivery}" WHERE destination_id=? AND receipt_id=?)`).run(destination, destination, receiptId);
+            (SELECT event_id FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND receipt_id=?)`).run(
+                destination,
+                destination,
+                receiptId,
+              );
               const gone = Number(
                 db
-                  .prepare(`DELETE FROM main."${t.delivery}" WHERE destination_id=? AND receipt_id=? AND state='delivered'`)
+                  .prepare(
+                    `DELETE FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND receipt_id=? AND state='delivered'`,
+                  )
                   .run(destination, receiptId).changes,
               );
               if (gone !== marker.event_count) return deliveryFail();
               deliveries += gone;
-              db.prepare(`UPDATE main."${t.receipt}" SET pruned_at=? WHERE destination_id=? AND receipt_id=?`).run(
+              db.prepare(`UPDATE main."${t.delivery}" SET pruned_at=? WHERE kind='receipt' AND destination_id=? AND receipt_id=?`).run(
                 now,
                 destination,
                 receiptId,

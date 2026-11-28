@@ -835,7 +835,7 @@ test("a tenant command numbers from its own tenant's sequence", async (t) => {
   assert.deepEqual(taken, [100, 100, 101]);
   assert.deepEqual(
     f.db
-      .prepare('SELECT tenant_id, value FROM __mistri_sequence_number ORDER BY tenant_id')
+      .prepare("SELECT tenant AS tenant_id, revision AS value FROM __mistri_app_setting WHERE namespace = 'sequence' ORDER BY tenant")
       .all()
       .map((row) => ({ ...row })),
     [
@@ -1424,11 +1424,8 @@ for (const journal of ['missing', 'version 1'] as const) {
     const f = await fixture(t),
       service = await f.issue();
     if (journal === 'missing') {
-      f.db.exec(`DROP TABLE "${tables.receipt}"; DROP TABLE "${tables.meta}";`);
-    } else
-      f.db
-        .exec(`DROP TABLE "${tables.meta}"; CREATE TABLE "${tables.meta}" (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version=1));
-      INSERT INTO "${tables.meta}" VALUES(1,1);`);
+      f.db.exec(`DROP TABLE "${tables.receipt}"; DELETE FROM "__mistri_store_meta" WHERE store_id = 'command-journal';`);
+    } else f.db.exec(`UPDATE "__mistri_store_meta" SET version = 99 WHERE store_id = 'command-journal';`);
     await assert.rejects(service.prepare(request, north, f.prepare()), refused('not_applied'));
     for (const run of [service.execute, service.status]) await assert.rejects(run(request, north, f.body()), refused('unknown'));
     assert.equal(f.control.calls, 0);

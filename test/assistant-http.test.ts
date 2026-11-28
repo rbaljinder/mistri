@@ -2350,9 +2350,11 @@ test('Wave 3B: external HTTP/MCP tools enforce egress, approval checkpoints, and
         // Wait briefly for the detached webhook background run to complete in SQLite.
         let statusRow: { status: string; summary: string } | undefined;
         for (let attempt = 0; attempt < 40; attempt++) {
-          statusRow = db.prepare('SELECT status, summary FROM __mistri_assistant_run WHERE id = ?').get(hookJson.run.id) as
-            | { status: string; summary: string }
-            | undefined;
+          statusRow = db
+            .prepare(
+              `SELECT state AS status, json_extract(run_json, '$.summary') AS summary FROM __mistri_assistant_conversation WHERE id = ? AND kind = 'run'`,
+            )
+            .get(hookJson.run.id) as { status: string; summary: string } | undefined;
           if (statusRow?.status === 'completed') break;
           await new Promise((r) => setTimeout(r, 50));
         }

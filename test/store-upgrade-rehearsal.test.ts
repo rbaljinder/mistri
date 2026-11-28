@@ -46,8 +46,8 @@ async function withDb<T>(url: string, work: (db: MigrationDb) => Promise<T>): Pr
 
 const names = (engine: Engine) =>
   engine === 'sqlite'
-    ? { change: '"__mistri_history_change"', meta: '"__mistri_history_meta"' }
-    : { change: 'mistri.history_change', meta: 'mistri.history_meta' };
+    ? { change: '"__mistri_history_change"', meta: '"__mistri_store_meta"' }
+    : { change: 'mistri.history_change', meta: 'mistri.store_meta' };
 
 async function seed(db: MigrationDb, engine: Engine): Promise<void> {
   const { change } = names(engine);
@@ -73,7 +73,9 @@ async function reading(db: MigrationDb, engine: Engine) {
   const rows = await db.all<{ write_id: string; via: string; source?: string }>(
     `SELECT write_id, via${hasSource ? ', source' : ''} FROM ${change} ORDER BY id`,
   );
-  const versions = (await db.all<{ version: number }>(`SELECT version FROM ${meta}`)).map((row) => Number(row.version));
+  const versions = (await db.all<{ version: number }>(`SELECT version FROM ${meta} WHERE store_id = 'record-history'`)).map((row) =>
+    Number(row.version),
+  );
   return { hasSource, rows, versions };
 }
 

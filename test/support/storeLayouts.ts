@@ -593,12 +593,12 @@ export async function applyFixture(engine: Engine, url: string, text: string): P
  * held by its own fixtures and version, so a comparison with this store's fixture leaves its objects out of both sides. */
 const SEQUENCES = { store: 'command-sequences', only: /^(\w+\.)?(__mistri_)?sequence_/ } as const;
 const STAGING = { store: 'command-staging', only: /^(\w+\.)?(__mistri_)?staged_/ } as const;
-const EVENTS = { store: 'command-events', only: /^(\w+\.)?(__mistri_)?event_(meta|event)$/ } as const;
+const EVENTS = { store: 'command-events', only: /^(\w+\.)?(__mistri_)?event_event$/ } as const;
 const JOURNAL = {
   store: 'command-journal',
-  only: /^(\w+\.)?(__mistri_)?command_(meta|receipt|audit_part|link|proposal|provenance)$/,
+  only: /^(\w+\.)?(__mistri_)?command_(receipt|audit_part|link)$/,
 } as const;
-const JOBS = { store: 'jobs', only: /^(\w+\.)?(__mistri_)?job_(policy|job|attempt)$/ } as const;
+const JOBS = { store: 'jobs', only: /^(\w+\.)?(__mistri_)?job_(job|attempt|seq)$/ } as const;
 const BENEATH: Readonly<Record<string, readonly { readonly store: string; readonly only?: RegExp }[]>> = {
   'api-tokens': [{ store: 'auth' }],
   // Provisioning a journal also leaves its sequences and its held files, which have versions of their own; the

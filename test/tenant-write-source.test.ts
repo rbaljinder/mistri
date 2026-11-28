@@ -1110,7 +1110,7 @@ for (const { dialect, skip } of TENANT_DIALECTS)
     test('construction never provisions a missing membership namespace', async (t) => {
       const f = await fixture(t, dialect);
       await f.engine.exec(
-        `DROP TABLE "${TENANT_TABLES.host}"; DROP TABLE "${TENANT_TABLES.membership}"; DROP TABLE "${TENANT_TABLES.tenant}"; DROP TABLE "${TENANT_TABLES.meta}";`,
+        `DROP TABLE "${TENANT_TABLES.host}"; DROP TABLE "${TENANT_TABLES.membership}"; DROP TABLE "${TENANT_TABLES.tenant}"; DELETE FROM ${postgres ? 'mistri.store_meta' : '"__mistri_store_meta"'} WHERE store_id = 'tenant-store';`,
       );
       await assert.rejects(() => f.open());
       assert.deepEqual(await f.engine.layout('__mistri_tenant_'), []);

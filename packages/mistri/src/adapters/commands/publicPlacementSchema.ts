@@ -4,22 +4,33 @@ import { statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import {
+  POSTGRES_STORE_META_TABLE,
+  ensurePostgresStoreMeta,
+  ensureSqliteStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+  type StoreMetaRow,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { describePostgresRelations, type PostgresRelationDescription } from './postgresRelations.js';
 import { withPostgresMaintenanceTransaction } from './postgresCommandJournal.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
+export const PUBLIC_PLACEMENT_STORE_ID = 'public-placement';
 export const PUBLIC_PLACEMENT_PREFIX = '__mistri_public_placement_';
 export const PUBLIC_PLACEMENT_TABLES = Object.freeze({
   receipt: `${PUBLIC_PLACEMENT_PREFIX}receipt`,
-  meta: `${PUBLIC_PLACEMENT_PREFIX}meta`,
 });
-const { receipt, meta } = PUBLIC_PLACEMENT_TABLES;
+const { receipt } = PUBLIC_PLACEMENT_TABLES;
 const FORMAT_OWNER = 'mistri.public-placement';
 const VERSION = 1;
-const metaColumns = ['singleton', 'version', 'format_owner', 'schema_fingerprint'] as const;
 export const placementNamespaceColumns = [
   'issuer_id',
   'source_identity',
@@ -45,7 +56,7 @@ export const placementReceiptColumns = [
   'keys_json',
   'changes_json',
 ] as const;
-const integer = (name: string) => ['command_version', 'ordinal', 'singleton', 'version'].includes(name);
+const integer = (name: string) => ['command_version', 'ordinal'].includes(name);
 const q = (name: string) => `"${name}"`;
 export const placementTable = (dialect: 'sqlite' | 'postgres', name: string) => runtimeTable(dialect, name);
 const fail = (message?: string): never => {
@@ -61,10 +72,6 @@ function definitions(dialect: 'sqlite' | 'postgres'): ReadonlyMap<string, string
       receipt,
       `CREATE TABLE ${at(receipt)} (\n  ${placementReceiptColumns.map(column).join(',\n  ')},\n  CONSTRAINT mistri_pp_receipt_pk PRIMARY KEY (id),\n  CONSTRAINT mistri_pp_receipt_scope UNIQUE (${placementNamespaceColumns.join(', ')})\n)`,
     ],
-    [
-      meta,
-      `CREATE TABLE ${at(meta)} (\n  ${metaColumns.map(column).join(',\n  ')},\n  CONSTRAINT mistri_pp_meta_pk PRIMARY KEY (singleton)\n)`,
-    ],
   ]);
 }
 
@@ -77,16 +84,26 @@ const fingerprintOf = (dialect: 'sqlite' | 'postgres', entries: unknown[]) =>
 const fingerprints = Object.fromEntries(
   (['sqlite', 'postgres'] as const).map((dialect) => [dialect, fingerprintOf(dialect, [...definitions(dialect)])]),
 );
+const bindingFor = (dialect: 'sqlite' | 'postgres') =>
+  JSON.stringify({ format_owner: FORMAT_OWNER, schema_fingerprint: fingerprints[dialect] });
 const layoutMessage = (found: unknown) => layoutRefusal('The public placement journal', found, VERSION);
-function attestMarker(rows: Record<string, unknown>[], dialect: 'sqlite' | 'postgres'): void {
+function attestMarker(row: StoreMetaRow | null, dialect: 'sqlite' | 'postgres'): void {
+  if (!row || row.immutable || row.version !== VERSION || typeof row.bindingJson !== 'string') return fail(layoutMessage(row?.version));
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(row.bindingJson) as Record<string, unknown>;
+  } catch {
+    return fail(layoutMessage(row.version));
+  }
   if (
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== VERSION ||
-    rows[0].format_owner !== FORMAT_OWNER ||
-    rows[0].schema_fingerprint !== fingerprints[dialect]
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    Object.keys(parsed).length !== 2 ||
+    parsed.format_owner !== FORMAT_OWNER ||
+    parsed.schema_fingerprint !== fingerprints[dialect]
   )
-    fail(layoutMessage(rows.length === 1 ? rows[0].version : undefined));
+    fail(layoutMessage(row.version));
 }
 
 interface Entry {
@@ -121,8 +138,10 @@ export function assertSqlitePublicPlacementJournal(db: DatabaseSync): void {
     tables.some((entry) => layout.get(entry.name) !== entry.sql) ||
     entries.some((entry) => entry.type !== 'table' && !(entry.type === 'index' && entry.sql === null && layout.has(entry.tbl_name)))
   )
-    fail(layoutMessage(sqliteLayoutVersion(db, meta)));
-  attestMarker(db.prepare(`SELECT ${metaColumns.join(', ')} FROM ${placementTable('sqlite', meta)}`).all(), 'sqlite');
+    fail(layoutMessage(sqliteStoreMetaVersion(db, PUBLIC_PLACEMENT_STORE_ID)));
+  const row = sqliteStoreMetaReady(db, PUBLIC_PLACEMENT_STORE_ID, VERSION);
+  if (!row) fail(layoutMessage(sqliteStoreMetaVersion(db, PUBLIC_PLACEMENT_STORE_ID)));
+  attestMarker(row, 'sqlite');
 }
 
 export function provisionSqlitePublicPlacementJournal(path: string): {
@@ -136,15 +155,10 @@ export function provisionSqlitePublicPlacementJournal(path: string): {
     db.exec('PRAGMA busy_timeout = 5000');
     db.exec('BEGIN IMMEDIATE');
     try {
-      const provisioned = sqliteEntries(db, 'main').length === 0;
+      const provisioned = sqliteEntries(db, 'main').length === 0 && sqliteStoreMetaRow(db, PUBLIC_PLACEMENT_STORE_ID) === null;
       if (provisioned) {
         for (const ddl of definitions('sqlite').values()) db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-        db.prepare(`INSERT INTO ${placementTable('sqlite', meta)} (${metaColumns.join(', ')}) VALUES (?, ?, ?, ?)`).run(
-          1,
-          VERSION,
-          FORMAT_OWNER,
-          fingerprints.sqlite,
-        );
+        ensureSqliteStoreMeta(db, PUBLIC_PLACEMENT_STORE_ID, VERSION, { bindingJson: bindingFor('sqlite') });
       }
       assertSqlitePublicPlacementJournal(db);
       db.exec('COMMIT');
@@ -185,15 +199,8 @@ function pgTable(name: string, columns: readonly string[], constraints: string[]
 }
 // Expected catalog shape derived from our fixed DDL, never learned from the
 // installed database. Deliberately separate from parameterized receipt SQL.
-const pgMeta = runtimeName('postgres', meta),
-  pgReceipt = runtimeName('postgres', receipt);
+const pgReceipt = runtimeName('postgres', receipt);
 const pgLayout = [
-  pgTable(
-    pgMeta,
-    metaColumns,
-    ['PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX mistri_pp_meta_pk ON ${runtimeSchema('postgres')}.${pgMeta} USING btree (singleton)`],
-  ),
   pgTable(
     pgReceipt,
     placementReceiptColumns,
@@ -208,29 +215,28 @@ const pgLayout = [
 export async function assertPostgresPublicPlacementJournal(db: PgQuery): Promise<void> {
   const actual = await describePostgresRelations(db, PUBLIC_PLACEMENT_PREFIX);
   if (canonicalCommandJson(actual, 1_048_576) !== canonicalCommandJson(pgLayout, 1_048_576))
-    fail(layoutMessage(await postgresLayoutVersion(db, placementTable('postgres', meta))));
-  attestMarker((await db.query(`SELECT ${metaColumns.join(', ')} FROM ${placementTable('postgres', meta)}`)).rows, 'postgres');
+    fail(layoutMessage(await postgresStoreMetaVersion(db, PUBLIC_PLACEMENT_STORE_ID)));
+  const row = await postgresStoreMetaReady(db, PUBLIC_PLACEMENT_STORE_ID, VERSION);
+  if (!row) fail(layoutMessage(await postgresStoreMetaVersion(db, PUBLIC_PLACEMENT_STORE_ID)));
+  attestMarker(row, 'postgres');
 }
 
 /** DDL pin before introspection, held through transaction completion. */
 export async function pinPostgresPublicPlacementJournal(db: PgQuery): Promise<void> {
-  await db.query(`LOCK TABLE ${placementTable('postgres', meta)}, ${placementTable('postgres', receipt)} IN ROW EXCLUSIVE MODE`);
+  await db.query(`LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${placementTable('postgres', receipt)} IN ROW EXCLUSIVE MODE`);
   // A marker is a data fact too: hold it against UPDATE/DELETE through commit.
-  await db.query(`SELECT singleton FROM ${placementTable('postgres', meta)} FOR SHARE`);
+  await db.query(`SELECT version FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1 FOR SHARE`, [PUBLIC_PLACEMENT_STORE_ID]);
   await assertPostgresPublicPlacementJournal(db);
 }
 
 export function provisionPostgresPublicPlacementJournal(url: string): Promise<{ version: 1; provisioned: boolean }> {
   return withPostgresMaintenanceTransaction(url, async (db) => {
-    const provisioned = (await describePostgresRelations(db, PUBLIC_PLACEMENT_PREFIX)).length === 0;
+    const provisioned =
+      (await describePostgresRelations(db, PUBLIC_PLACEMENT_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(db, PUBLIC_PLACEMENT_STORE_ID)) === null;
     if (provisioned) {
       for (const ddl of definitions('postgres').values()) await db.query(ddl);
-      await db.query(`INSERT INTO ${placementTable('postgres', meta)} (${metaColumns.join(', ')}) VALUES ($1, $2, $3, $4)`, [
-        1,
-        VERSION,
-        FORMAT_OWNER,
-        fingerprints.postgres,
-      ]);
+      await ensurePostgresStoreMeta(db, PUBLIC_PLACEMENT_STORE_ID, VERSION, { bindingJson: bindingFor('postgres') });
     }
     await pinPostgresPublicPlacementJournal(db);
     return { version: 1, provisioned };

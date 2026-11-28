@@ -168,11 +168,12 @@ test('SQLite branding: provisioned by maintenance, saved with a revision, logos 
       write: (write) => appStoresOf(adapter).writeBranding(write),
       read: async (app, tenant) => readSqliteBranding(db, { app, tenant }),
       logo: async (app, hash) => readSqliteBrandingLogo(db, { app, hash }),
-      rows: async () => Number((db.prepare(`SELECT count(*) AS n FROM "${BRANDING_TABLES.logo}"`).get() as { n: number }).n),
+      rows: async () =>
+        Number((db.prepare(`SELECT count(*) AS n FROM "${BRANDING_TABLES.blob}" WHERE kind = 'branding_logo'`).get() as { n: number }).n),
       foreign: async () => {
         const other = join(dir, 'foreign.db');
         const foreign = new DatabaseSync(other);
-        foreign.exec(`CREATE TABLE "${BRANDING_TABLES.value}" (app TEXT)`);
+        foreign.exec(`CREATE TABLE "${BRANDING_TABLES.setting}" (app TEXT)`);
         foreign.close();
         assert.throws(() => provisionSqliteBranding(other), BrandingUnavailable);
         const again = new DatabaseSync(other);
@@ -180,7 +181,7 @@ test('SQLite branding: provisioned by maintenance, saved with a revision, logos 
         again.close();
         assert.deepEqual(
           tables.map((row) => row.name),
-          [BRANDING_TABLES.value],
+          [BRANDING_TABLES.setting],
         );
         assert.equal(await appStoresOf(new SqliteAdapter(other)).brandingReady(), false);
       },
@@ -214,7 +215,7 @@ test('PostgreSQL branding: the same store, attested and written in one transacti
   const adapter = new PostgresAdapter(url, 'branding');
   try {
     await control.query(
-      `DROP TABLE IF EXISTS ${runtimeTable('postgres', BRANDING_TABLES.logo)}, ${runtimeTable('postgres', BRANDING_TABLES.value)}, ${runtimeTable('postgres', BRANDING_TABLES.meta)}`,
+      `DROP TABLE IF EXISTS ${runtimeTable('postgres', BRANDING_TABLES.blob)}, ${runtimeTable('postgres', BRANDING_TABLES.setting)}, ${runtimeTable('postgres', '__mistri_store_meta')}`,
     );
     await exercise({
       ready: () => appStoresOf(adapter).brandingReady(),
@@ -223,16 +224,22 @@ test('PostgreSQL branding: the same store, attested and written in one transacti
       read: (app, tenant) => readPostgresBranding(control, { app, tenant }),
       logo: (app, hash) => readPostgresBrandingLogo(control, { app, hash }),
       rows: async () =>
-        Number((await control.query(`SELECT count(*)::int AS n FROM ${runtimeTable('postgres', BRANDING_TABLES.logo)}`)).rows[0].n),
+        Number(
+          (
+            await control.query(
+              `SELECT count(*)::int AS n FROM ${runtimeTable('postgres', BRANDING_TABLES.blob)} WHERE kind = 'branding_logo'`,
+            )
+          ).rows[0].n,
+        ),
       foreign: async () => {
-        await control.query(`DROP TABLE ${runtimeTable('postgres', BRANDING_TABLES.logo)}`);
+        await control.query(`DROP TABLE ${runtimeTable('postgres', BRANDING_TABLES.blob)}`);
         await assert.rejects(provisionPostgresBranding(url), BrandingUnavailable);
         assert.equal(await appStoresOf(adapter).brandingReady(), false);
       },
     });
   } finally {
     await control.query(
-      `DROP TABLE IF EXISTS ${runtimeTable('postgres', BRANDING_TABLES.logo)}, ${runtimeTable('postgres', BRANDING_TABLES.value)}, ${runtimeTable('postgres', BRANDING_TABLES.meta)}`,
+      `DROP TABLE IF EXISTS ${runtimeTable('postgres', BRANDING_TABLES.blob)}, ${runtimeTable('postgres', BRANDING_TABLES.setting)}, ${runtimeTable('postgres', '__mistri_store_meta')}`,
     );
     await control.end();
     await adapter.close?.();

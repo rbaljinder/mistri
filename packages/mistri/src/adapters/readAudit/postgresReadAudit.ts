@@ -8,8 +8,9 @@
  * a request that never meant to touch it.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { describePostgresRelations, type PostgresRelationDescription } from '../commands/postgresRelations.js';
 import { withPostgresMaintenanceTransaction } from '@mistriwork/engine/adapters/postgresMaintenance.js';
@@ -18,6 +19,7 @@ import {
   READ_AUDIT_LIMITS,
   READ_AUDIT_PREFIX,
   READ_AUDIT_RECORD_INDEX,
+  READ_AUDIT_STORE_ID,
   READ_AUDIT_TABLES,
   READ_AUDIT_VERSION,
   READ_ROUTES,
@@ -32,17 +34,13 @@ import {
 } from './readAudit.js';
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
-const { meta, row: log } = postgresRuntimeNames(READ_AUDIT_TABLES);
+const { row: log } = postgresRuntimeNames(READ_AUDIT_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 const layoutMessage = async (client: PgQuery) =>
-  layoutRefusal('The read audit store', await postgresLayoutVersion(client, q(meta)), READ_AUDIT_VERSION);
+  layoutRefusal('The read audit store', await postgresStoreMetaVersion(client, READ_AUDIT_STORE_ID), READ_AUDIT_VERSION);
 
 const routes = READ_ROUTES.map((route) => `'${route}'`).join(', ');
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${READ_AUDIT_VERSION})
-)`,
   `CREATE TABLE ${q(log)} (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at timestamptz NOT NULL,
@@ -106,12 +104,6 @@ const bytes = (name: string, limit: number) => `CHECK ((octet_length(${name}) <=
 /* What the DDL above reads back as, pinned so the attestation is of this layout. */
 const LAYOUT: readonly PostgresRelationDescription[] = [
   table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${READ_AUDIT_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
-  table(
     log,
     [
       column('id', 'bigint'),
@@ -158,61 +150,17 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
   ),
 ];
 
-/**
- * Version 1 to 2, as statements for the store upgrade (storeLayouts.ts) to run in its one transaction under the
- * store's lock: the route check widened to `command`, the `command` column added last (where a fresh store has it,
- * so the catalog reads the same either way), the check that pairs them, and the version row's own check moved on.
- * Constraints are named as PostgreSQL named version 1's; every existing row meets the new checks (no command, no
- * `command` route), so none is touched.
- */
-export function postgresReadAuditUpgradeFrom1(): readonly string[] {
-  return [
-    `ALTER TABLE ${q(log)} DROP CONSTRAINT ${log}_route_check`,
-    `ALTER TABLE ${q(log)} ADD CONSTRAINT ${log}_route_check CHECK (route IN (${routes}))`,
-    `ALTER TABLE ${q(log)} ADD COLUMN command text COLLATE "C" CHECK (octet_length(command) <= ${READ_AUDIT_LIMITS.command})`,
-    `ALTER TABLE ${q(log)} ADD CONSTRAINT ${log}_check CHECK ((command IS NULL) <> (route = 'command'))`,
-    ...nextVersion(2),
-  ];
-}
-
-/**
- * Version 2 to 3: the reader's roles and membership added last, where a fresh store has them. Every existing row
- * keeps them empty: version 2 never recorded them, and nothing now can say what they were.
- */
-export function postgresReadAuditUpgradeFrom2(): readonly string[] {
-  return [
-    `ALTER TABLE ${q(log)} ADD COLUMN roles_json text CHECK (octet_length(roles_json) <= ${READ_AUDIT_LIMITS.roles})`,
-    `ALTER TABLE ${q(log)} ADD COLUMN membership text COLLATE "C" CHECK (octet_length(membership) <= ${READ_AUDIT_LIMITS.membership})`,
-    ...nextVersion(3),
-  ];
-}
-
-/** Version 3 to 4: a row-scoped token's scope added last. Every existing row keeps it empty: version 3 never recorded it. */
-export function postgresReadAuditUpgradeFrom3(): readonly string[] {
-  return [
-    `ALTER TABLE ${q(log)} ADD COLUMN scope text COLLATE "C" CHECK (octet_length(scope) <= ${READ_AUDIT_LIMITS.scope})`,
-    ...nextVersion(4),
-  ];
-}
-
-/* The version row's own check moved on, pinned to the step's version so an older step never writes a later one. */
-const nextVersion = (to: number) => [
-  `ALTER TABLE ${q(meta)} DROP CONSTRAINT ${meta}_version_check`,
-  `UPDATE ${q(meta)} SET version = ${to}`,
-  `ALTER TABLE ${q(meta)} ADD CONSTRAINT ${meta}_version_check CHECK (version = ${to})`,
-];
-
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
 
-/** Whether the reserved relations are exactly this version's layout, rules included. */
+/** Whether the reserved relations and `store_meta` row are exactly this version's layout, rules included. */
 export async function postgresReadAuditReady(client: PgQuery): Promise<boolean> {
   try {
     const actual = (await describePostgresRelations(client, READ_AUDIT_PREFIX)).filter(
       (relation) => !(relation.kind === 'S' && relation.schema === runtimeSchema('postgres') && relation.name === `${log}_id_seq`),
     );
     if (canonical(actual) !== canonical(LAYOUT)) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === READ_AUDIT_VERSION;
+    const row = await postgresStoreMetaReady(client, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
+    return row !== null && row.bindingJson === null && !row.immutable;
   } catch {
     return false;
   }
@@ -227,7 +175,11 @@ export async function provisionPostgresReadAudit(url: string): Promise<{ version
     let provisioned = false;
     if (!(await describePostgresRelations(client, READ_AUDIT_PREFIX)).length) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [READ_AUDIT_VERSION]);
+      try {
+        await ensurePostgresStoreMeta(client, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
+      } catch {
+        throw new ReadAuditUnavailable(await layoutMessage(client));
+      }
       provisioned = true;
     }
     if (!(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));

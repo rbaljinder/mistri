@@ -17,8 +17,9 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgClient, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
+import { postgresStoreMetaRow, sqliteStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
-import { SQLITE_API_TOKEN_TABLES } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { API_TOKEN_STORE_ID, SQLITE_API_TOKEN_TABLES, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { ApiTokenStoreUnavailable, throughApiTokenStore, throughApiTokenStoreAsync } from './apiTokenStoreFailure.js';
@@ -32,18 +33,14 @@ export type OAuthStore = <T>(work: (tables: OAuthTables) => OAuthWork<T>) => Pro
 
 const SQLITE_TABLES: OAuthTables = Object.freeze({
   client: `main."${SQLITE_API_TOKEN_TABLES.client}"`,
-  code: `main."${SQLITE_API_TOKEN_TABLES.code}"`,
   grant: `main."${SQLITE_API_TOKEN_TABLES.grant}"`,
-  refresh: `main."${SQLITE_API_TOKEN_TABLES.refresh}"`,
-  access: `main."${SQLITE_API_TOKEN_TABLES.access}"`,
+  credential: `main."${SQLITE_API_TOKEN_TABLES.credential}"`,
   token: `main."${SQLITE_API_TOKEN_TABLES.token}"`,
 });
 const POSTGRES_TABLES: OAuthTables = Object.freeze({
   client: runtimeTable('postgres', 'auth_oauth_client'),
-  code: runtimeTable('postgres', 'auth_oauth_code'),
   grant: runtimeTable('postgres', 'auth_oauth_grant'),
-  refresh: runtimeTable('postgres', 'auth_oauth_refresh'),
-  access: runtimeTable('postgres', 'auth_oauth_access'),
+  credential: runtimeTable('postgres', 'auth_oauth_credential'),
   token: runtimeTable('postgres', 'auth_api_token'),
 });
 
@@ -64,9 +61,9 @@ export function sqliteOAuthStore(db: DatabaseSync, appId: string): OAuthStore {
         if (!db.isTransaction) throw new Error('The OAuth transaction ended early.');
       };
       assertSqliteAuthTokenLayout(db);
-      const meta = db.prepare(`SELECT store_id FROM main."${SQLITE_API_TOKEN_TABLES.meta}"`).all();
-      if (meta.length !== 1) throw new Error('The API token store is not provisioned.');
-      const storeId = meta[0].store_id;
+      const binding = parseApiTokenStoreBinding(sqliteStoreMetaRow(db, API_TOKEN_STORE_ID)?.bindingJson ?? null);
+      if (!binding) throw new Error('The API token store is not provisioned.');
+      const storeId = binding.store_id;
       assertApiTokenSecretId(storeId);
       const store = createSqliteApiTokenStore(db, { appId, storeId }, current);
       // The shared attestation: layout, version and this App's binding.
@@ -117,9 +114,9 @@ export function postgresOAuthStore(pool: PgPool, appId: string): OAuthStore {
         throw new ApiTokenStoreUnavailable();
       }
       const operations = new TransactionOperations();
-      const meta = (await client.query(`SELECT store_id FROM ${runtimeTable('postgres', 'auth_api_token_meta')}`)).rows;
-      if (meta.length !== 1) throw new Error('The API token store is not provisioned.');
-      const storeId = meta[0].store_id;
+      const binding = parseApiTokenStoreBinding((await postgresStoreMetaRow(client, API_TOKEN_STORE_ID))?.bindingJson ?? null);
+      if (!binding) throw new Error('The API token store is not provisioned.');
+      const storeId = binding.store_id;
       assertApiTokenSecretId(storeId);
       const store = createPostgresApiTokenStore(client, operations, { appId, storeId }, () => undefined);
       await store.lookup(storeId);

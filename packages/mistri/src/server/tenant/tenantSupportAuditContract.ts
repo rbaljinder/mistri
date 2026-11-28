@@ -35,7 +35,6 @@ import type { TenantStoreBinding } from './tenantStoreContract.js';
 export const SUPPORT_AUDIT_VERSION = 1;
 export const SUPPORT_AUDIT_PREFIX = '__mistri_support_';
 export const SUPPORT_AUDIT_TABLES = Object.freeze({
-  meta: `${SUPPORT_AUDIT_PREFIX}meta`,
   session: `${SUPPORT_AUDIT_PREFIX}session`,
   entry: `${SUPPORT_AUDIT_PREFIX}entry`,
 });

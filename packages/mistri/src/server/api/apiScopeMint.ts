@@ -73,7 +73,11 @@ function* mintChild(
   if (parent.subject.kind !== 'account' || parent.revokedAt !== undefined || !(parent.expiresAt > now)) return { kind: 'unauthenticated' };
   if (parent.rowScope) return { kind: 'scope_fixed' };
   // An OAuth-issued token answers to its grant and the operator's ceiling, which a child would not: it mints none.
-  const access = (yield { kind: 'all', sql: `SELECT 1 AS one FROM ${t.access} WHERE token_id = ?`, params: [id] }) as unknown[];
+  const access = (yield {
+    kind: 'all',
+    sql: `SELECT 1 AS one FROM ${t.token} WHERE token_id = ? AND oauth_grant_id IS NOT NULL`,
+    params: [id],
+  }) as unknown[];
   if (access.length) return { kind: 'forbidden' };
   const person = (yield { kind: 'eligible', accountId: parent.subject.id }) as Readonly<{
     accountId: string;

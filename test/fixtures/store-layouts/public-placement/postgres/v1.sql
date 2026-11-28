@@ -10,14 +10,12 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.public_placement_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    format_owner text NOT NULL COLLATE pg_catalog."C",
-    schema_fingerprint text NOT NULL COLLATE pg_catalog."C"
-);
 CREATE TABLE mistri.public_placement_receipt (
     id text NOT NULL COLLATE pg_catalog."C",
     issuer_id text NOT NULL COLLATE pg_catalog."C",
@@ -37,10 +35,19 @@ CREATE TABLE mistri.public_placement_receipt (
     keys_json text NOT NULL COLLATE pg_catalog."C",
     changes_json text NOT NULL COLLATE pg_catalog."C"
 );
-INSERT INTO mistri.public_placement_meta (singleton, version, format_owner, schema_fingerprint) VALUES (1, 1, 'mistri.public-placement', '9d33c55e79435b34abdc4b0f284ae907c32e590c17af20aeef816a42a117b734');
-ALTER TABLE ONLY mistri.public_placement_meta
-    ADD CONSTRAINT mistri_pp_meta_pk PRIMARY KEY (singleton);
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
+);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('public-placement', 1, '{"format_owner":"mistri.public-placement","schema_fingerprint":"386bf1952f64f4d897a525c59e97741e2ce2e96c0aeac1a7541f89f8a5e00d6c"}', false);
 ALTER TABLE ONLY mistri.public_placement_receipt
     ADD CONSTRAINT mistri_pp_receipt_pk PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.public_placement_receipt
     ADD CONSTRAINT mistri_pp_receipt_scope UNIQUE (issuer_id, source_identity, app_id, form, tenant, command_id, command_version, submission);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

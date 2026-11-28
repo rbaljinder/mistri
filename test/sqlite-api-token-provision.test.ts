@@ -113,7 +113,7 @@ test('explicit provision is idempotent, preserves native accounts and allows coo
   const body = (await signup.json()) as { user: { id: string } };
   f.stop();
   const before = f.inspect(coreRows);
-  assert.deepEqual(provisionSqliteApiTokenStore(f.path, options()), { migrated: true, version: 3, appId: 'layout', storeId });
+  assert.deepEqual(provisionSqliteApiTokenStore(f.path, options()), { migrated: true, version: 1, appId: 'layout', storeId });
   assert.deepEqual(f.inspect(coreRows), before);
   assert.equal(provisionSqliteApiTokenStore(f.path, options()).migrated, false);
   assert.deepEqual(f.inspect(coreRows), before);
@@ -249,7 +249,7 @@ test('identity replacement after acquisition refuses before writing the replacem
   );
   const old = new DatabaseSync(displaced);
   try {
-    assert.equal(old.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(SQLITE_API_TOKEN_TABLES.meta), undefined);
+    assert.equal(old.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?').get(SQLITE_API_TOKEN_TABLES.token), undefined);
   } finally {
     old.close();
   }

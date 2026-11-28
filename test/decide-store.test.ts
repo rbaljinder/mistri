@@ -216,8 +216,8 @@ for (const engine of ENGINES) {
     const fixture = await engine.open(t);
     await fixture.exec(
       engine.name === 'postgres'
-        ? `CREATE INDEX decision_extra ON ${runtimeTable('postgres', '__mistri_decision_usage')} (day)`
-        : 'CREATE INDEX __mistri_decision_extra ON __mistri_decision_usage (day)',
+        ? `CREATE INDEX decision_extra ON ${runtimeTable('postgres', '__mistri_decision_record')} (created_at)`
+        : 'CREATE INDEX __mistri_decision_extra ON __mistri_decision_record (created_at)',
     );
     await assert.rejects(() => fixture.reopen(), { name: 'DecisionStoreUnavailable' });
   });

@@ -12,11 +12,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { layoutRefusal } from '../packages/engine/src/adapters/layoutRefusal.js';
-import { BRANDING_TABLES, BRANDING_VERSION } from '../packages/mistri/src/adapters/branding/branding.js';
+import { STORE_META_TABLE } from '../packages/engine/src/adapters/storeMeta.js';
+import { BRANDING_STORE_ID, BRANDING_VERSION } from '../packages/mistri/src/adapters/branding/branding.js';
 import { provisionSqliteBranding } from '../packages/mistri/src/adapters/branding/sqliteBranding.js';
-import { INBOX_TABLES, INBOX_VERSION } from '../packages/mistri/src/adapters/inbox/inbox.js';
+import { INBOX_STORE_ID, INBOX_VERSION } from '../packages/mistri/src/adapters/inbox/inbox.js';
 import { provisionSqliteInbox } from '../packages/mistri/src/adapters/inbox/sqliteInbox.js';
-import { RECORD_HISTORY_TABLES, RECORD_HISTORY_VERSION } from '../packages/mistri/src/adapters/history/recordHistory.js';
+import { RECORD_HISTORY_VERSION } from '../packages/mistri/src/adapters/history/recordHistory.js';
 import { provisionSqliteRecordHistory } from '../packages/mistri/src/adapters/history/sqliteRecordHistory.js';
 
 test('the message names the store, both versions and the way forward, and is silent when the version explains nothing', () => {
@@ -37,21 +38,24 @@ const stores = [
   {
     name: 'branding',
     label: 'The branding store',
-    meta: BRANDING_TABLES.meta,
+    storeId: BRANDING_STORE_ID,
+    meta: STORE_META_TABLE,
     version: BRANDING_VERSION,
     provision: provisionSqliteBranding,
   },
   {
     name: 'inbox',
     label: 'The notification store',
-    meta: INBOX_TABLES.meta,
+    storeId: INBOX_STORE_ID,
+    meta: STORE_META_TABLE,
     version: INBOX_VERSION,
     provision: provisionSqliteInbox,
   },
   {
     name: 'record history',
     label: 'The record history store',
-    meta: RECORD_HISTORY_TABLES.meta,
+    storeId: 'record-history',
+    meta: STORE_META_TABLE,
     version: RECORD_HISTORY_VERSION,
     provision: provisionSqliteRecordHistory,
   },
@@ -67,7 +71,13 @@ for (const store of stores) {
       const setVersion = (version: number) => {
         const db = new DatabaseSync(path);
         // The table's own CHECK pins the version it was made for; a store of another version has another CHECK.
-        db.exec(`PRAGMA ignore_check_constraints = ON; UPDATE "${store.meta}" SET version = ${version}`);
+        if (store.storeId) {
+          db.exec(
+            `PRAGMA ignore_check_constraints = ON; UPDATE "${store.meta}" SET version = ${version} WHERE store_id = '${store.storeId}'`,
+          );
+        } else {
+          db.exec(`PRAGMA ignore_check_constraints = ON; UPDATE "${store.meta}" SET version = ${version}`);
+        }
         db.close();
       };
       setVersion(store.version + 1);

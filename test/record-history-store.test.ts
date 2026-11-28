@@ -43,8 +43,8 @@ const history = (adapter: SqliteAdapter, id = 1, before?: number) =>
 test('provisioning is explicit, idempotent and refuses a foreign layout unchanged', async () => {
   await fixture(async (adapter, db, path) => {
     assert.equal(await appStoresOf(adapter).recordHistoryReady(), false);
-    assert.deepEqual(provisionSqliteRecordHistory(path), { version: 2, provisioned: true });
-    assert.deepEqual(provisionSqliteRecordHistory(path), { version: 2, provisioned: false });
+    assert.deepEqual(provisionSqliteRecordHistory(path), { version: 1, provisioned: true });
+    assert.deepEqual(provisionSqliteRecordHistory(path), { version: 1, provisioned: false });
     assert.equal(await appStoresOf(adapter).recordHistoryReady(), true);
     // A trigger could rewrite or drop what a write appends.
     db.exec(`CREATE TRIGGER "${RECORD_HISTORY_TABLES.change}_scrub" AFTER INSERT ON "${RECORD_HISTORY_TABLES.change}" BEGIN SELECT 1; END`);

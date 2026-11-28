@@ -110,7 +110,8 @@ export default { appId: 'desk-mail',
       action: 'insert',
       email: true,
     });
-  const queued = () => db.prepare(`SELECT state, attempts FROM "${INBOX_TABLES.mail}"`).all();
+  const queued = () =>
+    db.prepare(`SELECT mail_state AS state, mail_attempts AS attempts FROM "${INBOX_TABLES.notice}" WHERE mail_state IS NOT NULL`).all();
   return { outbox, mail, notice, queued, clock, unserve: () => (served = undefined), serve: () => (served = policy) };
 }
 

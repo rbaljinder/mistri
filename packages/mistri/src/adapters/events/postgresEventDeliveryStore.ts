@@ -25,6 +25,13 @@
  */
 import { asBackgroundWork } from '@mistriwork/engine/adapters/writeLanes.js';
 import { randomUUID } from 'node:crypto';
+import { APP_SETTING_TABLE, ensurePostgresAppSettingTable, postgresAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import {
+  ensurePostgresStoreMeta,
+  POSTGRES_STORE_META_TABLE,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { COMMAND_JOURNAL_TABLES as journal } from '../commands/commandJournal.js';
 import {
   describePostgresRelations,
@@ -52,10 +59,21 @@ import {
   verifyDeliveryHistory,
   type DeliveryRow,
 } from './eventDeliveryRules.js';
-import { EVENT_DELIVERY_PREFIX, EVENT_DELIVERY_TABLES as t, type EventDeliveryProvisionOptions } from './eventDeliverySchema.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  EVENT_DELIVERY_CLOCK_NS,
+  EVENT_DELIVERY_DEST_NS,
+  EVENT_DELIVERY_PREFIX,
+  EVENT_DELIVERY_TABLES as t,
+  encodeDeliveryClock,
+  encodeDeliveryDestination,
+  eventDeliveryPostgresStoreId,
+  parseDeliveryClock,
+  parseDeliveryDestination,
+  type EventDeliveryProvisionOptions,
+  type StoredDeliveryDestination,
+} from './eventDeliverySchema.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { EVENT_DELIVERY_RECEIPT_BOUNDS, eventDeliveryReceiptContext, eventDeliveryRouteFor, firstTargetOf } from './eventDeliverySource.js';
-import type { ConcurrentIndex } from '../postgresConcurrentIndex.js';
 import { COMPLETED_AT } from '../commands/postgresCommandJournalSchema.js';
 import {
   captureEventDeliveryPolicy,
@@ -82,6 +100,8 @@ import { assertPostgresCommandEventStore, assertPostgresCommandEvents } from './
 import { runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
 const q = (name: string) => runtimeTable('postgres', name);
+const PG_SETTING = q(APP_SETTING_TABLE);
+const SETTING_UPDATED_AT = '1970-01-01T00:00:00.000Z';
 // Index and constraint names are PostgreSQL's own, so they take the table names' Postgres spelling.
 const PG_PREFIX = runtimeName('postgres', EVENT_DELIVERY_PREFIX);
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
@@ -90,57 +110,41 @@ const OPEN = list(EVENT_DELIVERY_OPEN);
 /* A CHECK that evaluates to NULL passes, so every conditional column is
    tested with IS [NOT] NULL first. A destination's cursor starts below
    every transaction id, so a new destination takes the store from its start. */
-/* PostgreSQL: a meta row per App, as the event store beneath
-   keeps one (postgresCommandEventStore.ts), each with the App's source
-   binding and its own clock floor. A destination's policy names its App's
-   source, discovery reads only that App's batches, and the sixteen
-   destinations are per App. SQLite keeps one App per file. */
-const POSTGRES_EVENT_DELIVERY_STORE_VERSION = 2;
+/* PostgreSQL: a `store_meta` row per App (`event-delivery:<appId>`), as the
+   event store beneath keeps one, and per-App clock/destination rows in
+   `app_setting`. A destination's policy names its App's source, discovery
+   reads only that App's batches, and the sixteen destinations are per App. */
+const POSTGRES_EVENT_DELIVERY_STORE_VERSION = 1;
 const VERSION = POSTGRES_EVENT_DELIVERY_STORE_VERSION;
-const META_DDL = `CREATE TABLE ${q(t.meta)} (
-  app_id text COLLATE "C" PRIMARY KEY CHECK (octet_length(app_id) BETWEEN 1 AND 128),
-  version integer NOT NULL CHECK (version = ${VERSION}),
-  binding_json text COLLATE "C" NOT NULL CHECK (octet_length(binding_json) BETWEEN 1 AND 2048),
-  last_clock bigint NOT NULL CHECK (last_clock >= 0)
-)`;
-const RECEIPT_RECEIPT_INDEX_DDL = `CREATE INDEX "${PG_PREFIX}receipt_receipt" ON ${q(t.receipt)} (receipt_id)`;
 const DELIVERY_RECEIPT_INDEX_DDL = `CREATE INDEX "${PG_PREFIX}delivery_receipt" ON ${q(t.delivery)} (receipt_id)`;
 const ATTEMPT_FINISHED_INDEX_DDL = `CREATE INDEX "${PG_PREFIX}attempt_finished" ON ${q(t.attempt)} (finished_at)`;
 const EVENT_DELIVERY_POSTGRES_DEFINITIONS: readonly string[] = [
-  META_DDL,
-  `CREATE TABLE ${q(t.destination)} (
-  id text COLLATE "C" PRIMARY KEY CHECK (octet_length(id) BETWEEN 1 AND 128),
-  policy_json text COLLATE "C" NOT NULL CHECK (octet_length(policy_json) BETWEEN 1 AND 65536),
-  scanned_count bigint NOT NULL CHECK (scanned_count >= 0),
-  cursor_xact xid8 NOT NULL
-)`,
-  `CREATE TABLE ${q(t.receipt)} (
-  destination_id text COLLATE "C" NOT NULL REFERENCES ${q(t.destination)} (id) ON DELETE RESTRICT,
-  receipt_id text COLLATE "C" NOT NULL REFERENCES ${q(journal.receipt)} (id) ON DELETE RESTRICT,
-  event_count integer NOT NULL CHECK (event_count BETWEEN 0 AND 32),
-  pruned_at bigint CHECK (pruned_at IS NULL OR (pruned_at >= 0 AND event_count > 0)),
-  PRIMARY KEY (destination_id, receipt_id)
-)`,
   `CREATE TABLE ${q(t.delivery)} (
-  destination_id text COLLATE "C" NOT NULL REFERENCES ${q(t.destination)} (id) ON DELETE RESTRICT,
-  event_id text COLLATE "C" NOT NULL REFERENCES ${q(eventTables.event)} (event_id) ON DELETE RESTRICT,
+  kind text COLLATE "C" NOT NULL CHECK (kind IN ('receipt', 'event')),
+  destination_id text COLLATE "C" NOT NULL CHECK (octet_length(destination_id) BETWEEN 1 AND 128),
+  entry_id text COLLATE "C" NOT NULL CHECK (octet_length(entry_id) BETWEEN 1 AND 128),
   receipt_id text COLLATE "C" NOT NULL REFERENCES ${q(journal.receipt)} (id) ON DELETE RESTRICT,
-  ordinal integer NOT NULL CHECK (ordinal BETWEEN 0 AND 31),
-  state text COLLATE "C" NOT NULL CHECK (state IN (${list(EVENT_DELIVERY_STATES)})),
-  attempts integer NOT NULL CHECK (attempts BETWEEN 0 AND ${EVENT_DELIVERY_HISTORY_LIMIT}),
-  redrives integer NOT NULL CHECK (redrives BETWEEN 0 AND ${EVENT_DELIVERY_REDRIVE_LIMIT}),
-  attempt_limit integer NOT NULL CHECK (attempt_limit BETWEEN 1 AND ${EVENT_DELIVERY_HISTORY_LIMIT}),
-  next_at bigint NOT NULL CHECK (next_at >= 0),
+  event_id text COLLATE "C" REFERENCES ${q(eventTables.event)} (event_id) ON DELETE RESTRICT CHECK (event_id IS NULL OR octet_length(event_id) = 36),
+  event_count integer CHECK (event_count IS NULL OR event_count BETWEEN 0 AND 32),
+  pruned_at bigint CHECK (pruned_at IS NULL OR (pruned_at >= 0 AND event_count > 0)),
+  ordinal integer CHECK (ordinal IS NULL OR ordinal BETWEEN 0 AND 31),
+  state text COLLATE "C" CHECK (state IS NULL OR state IN (${list(EVENT_DELIVERY_STATES)})),
+  attempts integer CHECK (attempts IS NULL OR attempts BETWEEN 0 AND ${EVENT_DELIVERY_HISTORY_LIMIT}),
+  redrives integer CHECK (redrives IS NULL OR redrives BETWEEN 0 AND ${EVENT_DELIVERY_REDRIVE_LIMIT}),
+  attempt_limit integer CHECK (attempt_limit IS NULL OR attempt_limit BETWEEN 1 AND ${EVENT_DELIVERY_HISTORY_LIMIT}),
+  next_at bigint CHECK (next_at IS NULL OR next_at >= 0),
   token text COLLATE "C",
   lease_until bigint,
-  last_code text COLLATE "C" CHECK (last_code IN (${list(EVENT_DELIVERY_CODES)})),
-  PRIMARY KEY (destination_id, event_id),
+  last_code text COLLATE "C" CHECK (last_code IS NULL OR last_code IN (${list(EVENT_DELIVERY_CODES)})),
+  PRIMARY KEY (destination_id, kind, entry_id),
+  CONSTRAINT "${PG_PREFIX}delivery_destination_id_event_id_key" UNIQUE (destination_id, event_id),
   -- Named: the name PostgreSQL would choose depends on the prefix's length (cut at 63 bytes).
   CONSTRAINT "${PG_PREFIX}delivery_destination_id_receipt_id_ord_key" UNIQUE (destination_id, receipt_id, ordinal),
-  CHECK (attempts <= attempt_limit),
-  CHECK ((state = 'leased' AND token IS NOT NULL AND octet_length(token) = 36 AND lease_until IS NOT NULL AND lease_until >= 0 AND attempts > 0)
-    OR (state <> 'leased' AND token IS NULL AND lease_until IS NULL)),
-  CHECK ((state = 'pending' AND attempts = 0 AND last_code IS NULL) OR (state <> 'pending' AND attempts > 0))
+  CHECK ((kind = 'receipt' AND entry_id = receipt_id AND event_id IS NULL AND event_count IS NOT NULL AND ordinal IS NULL AND state IS NULL AND attempts IS NULL AND redrives IS NULL AND attempt_limit IS NULL AND next_at IS NULL AND token IS NULL AND lease_until IS NULL AND last_code IS NULL)
+    OR (kind = 'event' AND event_id IS NOT NULL AND entry_id = event_id AND event_count IS NULL AND pruned_at IS NULL AND ordinal IS NOT NULL AND state IS NOT NULL AND attempts IS NOT NULL AND redrives IS NOT NULL AND attempt_limit IS NOT NULL AND next_at IS NOT NULL AND attempts <= attempt_limit
+      AND ((state = 'leased' AND token IS NOT NULL AND octet_length(token) = 36 AND lease_until IS NOT NULL AND lease_until >= 0 AND attempts > 0)
+        OR (state <> 'leased' AND token IS NULL AND lease_until IS NULL))
+      AND ((state = 'pending' AND attempts = 0 AND last_code IS NULL) OR (state <> 'pending' AND attempts > 0))))
 )`,
   `CREATE TABLE ${q(t.attempt)} (
   destination_id text COLLATE "C" NOT NULL,
@@ -161,25 +165,10 @@ const EVENT_DELIVERY_POSTGRES_DEFINITIONS: readonly string[] = [
       AND ((outcome = 'leased' AND code IS NULL AND finished_at IS NULL)
         OR (outcome <> 'leased' AND code IS NOT NULL AND code <> 'redriven' AND finished_at IS NOT NULL AND finished_at >= started_at))))
 )`,
-  `CREATE INDEX "${PG_PREFIX}ready" ON ${q(t.delivery)} (destination_id, state, next_at)`,
-  `CREATE INDEX "${PG_PREFIX}live" ON ${q(t.receipt)} (destination_id) WHERE pruned_at IS NULL AND event_count > 0`,
-  RECEIPT_RECEIPT_INDEX_DDL,
+  `CREATE INDEX "${PG_PREFIX}ready" ON ${q(t.delivery)} (destination_id, state, next_at) WHERE kind = 'event'`,
+  `CREATE INDEX "${PG_PREFIX}live" ON ${q(t.delivery)} (destination_id) WHERE kind = 'receipt' AND pruned_at IS NULL AND event_count > 0`,
   DELIVERY_RECEIPT_INDEX_DDL,
   ATTEMPT_FINISHED_INDEX_DDL,
-];
-
-/** What the upgrade from version 1 builds first, concurrently: the receipt_id and finished_at pruning indexes. */
-export const postgresEventDeliveryUpgradeIndexes: readonly ConcurrentIndex[] = [
-  { name: `${PG_PREFIX}receipt_receipt`, table: q(t.receipt), create: RECEIPT_RECEIPT_INDEX_DDL },
-  { name: `${PG_PREFIX}delivery_receipt`, table: q(t.delivery), create: DELIVERY_RECEIPT_INDEX_DDL },
-  { name: `${PG_PREFIX}attempt_finished`, table: q(t.attempt), create: ATTEMPT_FINISHED_INDEX_DDL },
-];
-
-/** What the upgrade from version 1 runs after its indexes: bumps version to 2. */
-export const postgresEventDeliveryUpgradeFrom1 = (): readonly string[] => [
-  `ALTER TABLE ${q(t.meta)} DROP CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check`,
-  `UPDATE ${q(t.meta)} SET version = ${VERSION}`,
-  `ALTER TABLE ${q(t.meta)} ADD CONSTRAINT ${runtimeName('postgres', t.meta)}_version_check CHECK (version = ${VERSION})`,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -207,7 +196,7 @@ const column = (name: string, type: string, notnull: boolean, collation: string 
   collation,
   default: fallback,
 });
-/* Read back from a PostgreSQL 18 catalog after the DDL above ran. Pinned
+/* Read back from a PostgreSQL catalog after the DDL above ran. Pinned
    rather than derived at runtime, so attestation is of this layout and not
    of whatever is there. */
 const LAYOUT: readonly PostgresRelationDescription[] = [
@@ -246,95 +235,51 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
   relation(
     'delivery_delivery',
     [
+      column('kind', 'text', true, 'C'),
       column('destination_id', 'text', true, 'C'),
-      column('event_id', 'text', true, 'C'),
+      column('entry_id', 'text', true, 'C'),
       column('receipt_id', 'text', true, 'C'),
-      column('ordinal', 'integer', true, null),
-      column('state', 'text', true, 'C'),
-      column('attempts', 'integer', true, null),
-      column('redrives', 'integer', true, null),
-      column('attempt_limit', 'integer', true, null),
-      column('next_at', 'bigint', true, null),
+      column('event_id', 'text', false, 'C'),
+      column('event_count', 'integer', false, null),
+      column('pruned_at', 'bigint', false, null),
+      column('ordinal', 'integer', false, null),
+      column('state', 'text', false, 'C'),
+      column('attempts', 'integer', false, null),
+      column('redrives', 'integer', false, null),
+      column('attempt_limit', 'integer', false, null),
+      column('next_at', 'bigint', false, null),
       column('token', 'text', false, 'C'),
       column('lease_until', 'bigint', false, null),
       column('last_code', 'text', false, 'C'),
     ],
     [
-      "CHECK ((((state = 'leased'::text) AND (token IS NOT NULL) AND (octet_length(token) = 36) AND (lease_until IS NOT NULL) AND (lease_until >= 0) AND (attempts > 0)) OR ((state <> 'leased'::text) AND (token IS NULL) AND (lease_until IS NULL))))",
-      "CHECK ((((state = 'pending'::text) AND (attempts = 0) AND (last_code IS NULL)) OR ((state <> 'pending'::text) AND (attempts > 0))))",
-      'CHECK (((attempt_limit >= 1) AND (attempt_limit <= 67)))',
-      'CHECK (((attempts >= 0) AND (attempts <= 67)))',
-      'CHECK (((ordinal >= 0) AND (ordinal <= 31)))',
-      'CHECK (((redrives >= 0) AND (redrives <= 3)))',
-      'CHECK ((attempts <= attempt_limit))',
-      "CHECK ((last_code = ANY (ARRAY['accepted'::text, 'rejected'::text, 'transport'::text, 'timeout'::text, 'shutdown'::text, 'lease_expired'::text, 'redriven'::text])))",
-      'CHECK ((next_at >= 0))',
-      "CHECK ((state = ANY (ARRAY['pending'::text, 'leased'::text, 'retry'::text, 'unknown'::text, 'delivered'::text, 'failed'::text])))",
-      'FOREIGN KEY (destination_id) REFERENCES delivery_destination(id) ON DELETE RESTRICT',
+      "CHECK ((((kind = 'receipt'::text) AND (entry_id = receipt_id) AND (event_id IS NULL) AND (event_count IS NOT NULL) AND (ordinal IS NULL) AND (state IS NULL) AND (attempts IS NULL) AND (redrives IS NULL) AND (attempt_limit IS NULL) AND (next_at IS NULL) AND (token IS NULL) AND (lease_until IS NULL) AND (last_code IS NULL)) OR ((kind = 'event'::text) AND (event_id IS NOT NULL) AND (entry_id = event_id) AND (event_count IS NULL) AND (pruned_at IS NULL) AND (ordinal IS NOT NULL) AND (state IS NOT NULL) AND (attempts IS NOT NULL) AND (redrives IS NOT NULL) AND (attempt_limit IS NOT NULL) AND (next_at IS NOT NULL) AND (attempts <= attempt_limit) AND (((state = 'leased'::text) AND (token IS NOT NULL) AND (octet_length(token) = 36) AND (lease_until IS NOT NULL) AND (lease_until >= 0) AND (attempts > 0)) OR ((state <> 'leased'::text) AND (token IS NULL) AND (lease_until IS NULL))) AND (((state = 'pending'::text) AND (attempts = 0) AND (last_code IS NULL)) OR ((state <> 'pending'::text) AND (attempts > 0))))))",
+      'CHECK (((attempt_limit IS NULL) OR ((attempt_limit >= 1) AND (attempt_limit <= 67))))',
+      'CHECK (((attempts IS NULL) OR ((attempts >= 0) AND (attempts <= 67))))',
+      'CHECK (((event_count IS NULL) OR ((event_count >= 0) AND (event_count <= 32))))',
+      'CHECK (((event_id IS NULL) OR (octet_length(event_id) = 36)))',
+      "CHECK (((last_code IS NULL) OR (last_code = ANY (ARRAY['accepted'::text, 'rejected'::text, 'transport'::text, 'timeout'::text, 'shutdown'::text, 'lease_expired'::text, 'redriven'::text]))))",
+      'CHECK (((next_at IS NULL) OR (next_at >= 0)))',
+      'CHECK (((octet_length(destination_id) >= 1) AND (octet_length(destination_id) <= 128)))',
+      'CHECK (((octet_length(entry_id) >= 1) AND (octet_length(entry_id) <= 128)))',
+      'CHECK (((ordinal IS NULL) OR ((ordinal >= 0) AND (ordinal <= 31))))',
+      'CHECK (((pruned_at IS NULL) OR ((pruned_at >= 0) AND (event_count > 0))))',
+      'CHECK (((redrives IS NULL) OR ((redrives >= 0) AND (redrives <= 3))))',
+      "CHECK (((state IS NULL) OR (state = ANY (ARRAY['pending'::text, 'leased'::text, 'retry'::text, 'unknown'::text, 'delivered'::text, 'failed'::text]))))",
+      "CHECK ((kind = ANY (ARRAY['receipt'::text, 'event'::text])))",
       'FOREIGN KEY (event_id) REFERENCES event_event(event_id) ON DELETE RESTRICT',
       'FOREIGN KEY (receipt_id) REFERENCES command_receipt(id) ON DELETE RESTRICT',
-      'PRIMARY KEY (destination_id, event_id)',
+      'PRIMARY KEY (destination_id, kind, entry_id)',
+      'UNIQUE (destination_id, event_id)',
       'UNIQUE (destination_id, receipt_id, ordinal)',
     ],
     [
       `CREATE INDEX delivery_delivery_receipt ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (receipt_id)`,
-      `CREATE INDEX delivery_ready ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, state, next_at)`,
+      `CREATE INDEX delivery_live ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id) WHERE ((kind = 'receipt'::text) AND (pruned_at IS NULL) AND (event_count > 0))`,
+      `CREATE INDEX delivery_ready ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, state, next_at) WHERE (kind = 'event'::text)`,
+      `CREATE UNIQUE INDEX delivery_delivery_destination_id_event_id_key ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, event_id)`,
       `CREATE UNIQUE INDEX delivery_delivery_destination_id_receipt_id_ord_key ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, receipt_id, ordinal)`,
-      `CREATE UNIQUE INDEX delivery_delivery_pkey ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, event_id)`,
-    ],
-  ),
-  relation(
-    'delivery_destination',
-    [
-      column('id', 'text', true, 'C'),
-      column('policy_json', 'text', true, 'C'),
-      column('scanned_count', 'bigint', true, null),
-      column('cursor_xact', 'xid8', true, null),
-    ],
-    [
-      'CHECK (((octet_length(id) >= 1) AND (octet_length(id) <= 128)))',
-      'CHECK (((octet_length(policy_json) >= 1) AND (octet_length(policy_json) <= 65536)))',
-      'CHECK ((scanned_count >= 0))',
-      'PRIMARY KEY (id)',
-    ],
-    [`CREATE UNIQUE INDEX delivery_destination_pkey ON ${runtimeSchema('postgres')}.delivery_destination USING btree (id)`],
-  ),
-  relation(
-    'delivery_meta',
-    [
-      column('app_id', 'text', true, 'C'),
-      column('version', 'integer', true, null),
-      column('binding_json', 'text', true, 'C'),
-      column('last_clock', 'bigint', true, null),
-    ],
-    [
-      'CHECK (((octet_length(app_id) >= 1) AND (octet_length(app_id) <= 128)))',
-      'CHECK (((octet_length(binding_json) >= 1) AND (octet_length(binding_json) <= 2048)))',
-      'CHECK ((last_clock >= 0))',
-      `CHECK ((version = ${VERSION}))`,
-      'PRIMARY KEY (app_id)',
-    ],
-    [`CREATE UNIQUE INDEX delivery_meta_pkey ON ${runtimeSchema('postgres')}.delivery_meta USING btree (app_id)`],
-  ),
-  relation(
-    'delivery_receipt',
-    [
-      column('destination_id', 'text', true, 'C'),
-      column('receipt_id', 'text', true, 'C'),
-      column('event_count', 'integer', true, null),
-      column('pruned_at', 'bigint', false, null),
-    ],
-    [
-      'CHECK (((event_count >= 0) AND (event_count <= 32)))',
-      'CHECK (((pruned_at IS NULL) OR ((pruned_at >= 0) AND (event_count > 0))))',
-      'FOREIGN KEY (destination_id) REFERENCES delivery_destination(id) ON DELETE RESTRICT',
-      'FOREIGN KEY (receipt_id) REFERENCES command_receipt(id) ON DELETE RESTRICT',
-      'PRIMARY KEY (destination_id, receipt_id)',
-    ],
-    [
-      `CREATE INDEX delivery_live ON ${runtimeSchema('postgres')}.delivery_receipt USING btree (destination_id) WHERE ((pruned_at IS NULL) AND (event_count > 0))`,
-      `CREATE INDEX delivery_receipt_receipt ON ${runtimeSchema('postgres')}.delivery_receipt USING btree (receipt_id)`,
-      `CREATE UNIQUE INDEX delivery_receipt_pkey ON ${runtimeSchema('postgres')}.delivery_receipt USING btree (destination_id, receipt_id)`,
+      `CREATE UNIQUE INDEX delivery_delivery_pkey ON ${runtimeSchema('postgres')}.delivery_delivery USING btree (destination_id, kind, entry_id)`,
     ],
   ),
 ];
@@ -368,16 +313,54 @@ const read = async (client: PgQuery, text: string, values: unknown[] = []): Prom
 const safe = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const canonical = (value: readonly PostgresRelationDescription[]) => canonicalCommandJson(foldRelations(value), 1_048_576);
 
+async function readPgClock(client: PgQuery, appId: string): Promise<number | null> {
+  const rows = (
+    await client.query(
+      `SELECT value_json FROM ${PG_SETTING} WHERE namespace = $1 AND app = $2 AND tenant = '' AND owner = '' AND key = 'last_clock'`,
+      [EVENT_DELIVERY_CLOCK_NS, appId],
+    )
+  ).rows as Array<{ value_json?: unknown }>;
+  if (rows.length !== 1) return null;
+  return parseDeliveryClock(rows[0].value_json);
+}
+
+async function readPgDestination(client: PgQuery, destinationId: string, lock = false): Promise<StoredDeliveryDestination | null> {
+  const rows = (
+    await client.query(
+      `SELECT value_json FROM ${PG_SETTING} WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND key = $2${lock ? ' FOR UPDATE' : ''}`,
+      [EVENT_DELIVERY_DEST_NS, destinationId],
+    )
+  ).rows as Array<{ value_json?: unknown }>;
+  if (rows.length !== 1) return null;
+  return parseDeliveryDestination(rows[0].value_json, true);
+}
+
+async function writePgDestination(client: PgQuery, destinationId: string, value: StoredDeliveryDestination): Promise<void> {
+  await client.query(
+    `INSERT INTO ${PG_SETTING} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+     VALUES ($1, '', '', '', $2, $3, 1, $4)
+     ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json`,
+    [EVENT_DELIVERY_DEST_NS, destinationId, encodeDeliveryDestination(value), SETTING_UPDATED_AT],
+  );
+}
+
 /** Rows of a destination still to deliver, or awaiting an operator's redrive: everything but `delivered`. */
 const undelivered = async (client: PgQuery, id: string): Promise<number> =>
   Number(
-    (await client.query(`SELECT count(*)::int AS n FROM ${q(t.delivery)} WHERE destination_id = $1 AND state <> 'delivered'`, [id])).rows[0]
-      .n,
+    (
+      await client.query(
+        `SELECT count(*)::int AS n FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND state <> 'delivered'`,
+        [id],
+      )
+    ).rows[0].n,
   );
 /** A destination and everything kept for it, children first (the keys restrict). */
 async function dropDestination(client: PgQuery, id: string): Promise<void> {
-  for (const table of [t.attempt, t.delivery, t.receipt]) await client.query(`DELETE FROM ${q(table)} WHERE destination_id = $1`, [id]);
-  await client.query(`DELETE FROM ${q(t.destination)} WHERE id = $1`, [id]);
+  for (const table of [t.attempt, t.delivery]) await client.query(`DELETE FROM ${q(table)} WHERE destination_id = $1`, [id]);
+  await client.query(`DELETE FROM ${PG_SETTING} WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND key = $2`, [
+    EVENT_DELIVERY_DEST_NS,
+    id,
+  ]);
 }
 /** The destinations among `policies` that the store holds under a different policy, read and changed by nothing. */
 export async function changedPostgresDestinations(
@@ -385,27 +368,22 @@ export async function changedPostgresDestinations(
   policies: readonly EventDeliveryPolicy[],
 ): Promise<EventDeliveryDestinationChanged[]> {
   const changed: EventDeliveryDestinationChanged[] = [];
-  if (!(await client.query(`SELECT to_regclass($1) AS r`, [q(t.destination)])).rows[0].r) return changed;
+  if (!(await client.query(`SELECT to_regclass($1) AS r`, [PG_SETTING])).rows[0].r) return changed;
   for (const policy of policies) {
-    const row = (await client.query(`SELECT policy_json FROM ${q(t.destination)} WHERE id = $1`, [policy.destinationId])).rows[0];
-    if (row && row.policy_json !== canonicalCommandJson(policy, 65_536))
+    const dest = await readPgDestination(client, policy.destinationId);
+    if (dest && dest.policyJson !== canonicalCommandJson(policy, 65_536))
       changed.push(
-        new EventDeliveryDestinationChanged(
-          policy.destinationId,
-          String(row.policy_json),
-          policy,
-          await undelivered(client, policy.destinationId),
-        ),
+        new EventDeliveryDestinationChanged(policy.destinationId, dest.policyJson, policy, await undelivered(client, policy.destinationId)),
       );
   }
   return changed;
 }
 async function replaceChangedDestination(client: PgQuery, policy: EventDeliveryPolicy): Promise<boolean> {
-  const row = (await client.query(`SELECT policy_json FROM ${q(t.destination)} WHERE id = $1`, [policy.destinationId])).rows[0];
-  if (!row || row.policy_json === canonicalCommandJson(policy, 65_536)) return false;
+  const dest = await readPgDestination(client, policy.destinationId);
+  if (!dest || dest.policyJson === canonicalCommandJson(policy, 65_536)) return false;
   const changed = new EventDeliveryDestinationChanged(
     policy.destinationId,
-    String(row.policy_json),
+    dest.policyJson,
     policy,
     await undelivered(client, policy.destinationId),
   );
@@ -421,13 +399,15 @@ async function retireDrainedDestinations(
   const retired: string[] = [];
   // This App's own: another App's destinations on this database are not this one's to retire.
   const rows = (
-    await client.query(`SELECT id FROM ${q(t.destination)} WHERE left(id, $1) = $2 AND (policy_json::json -> 'source' ->> 'appId') = $3`, [
-      retire.prefix.length,
-      retire.prefix,
-      appId,
-    ])
-  ).rows as { id: string }[];
-  for (const { id } of rows) {
+    await client.query(
+      `SELECT key AS id, value_json FROM ${PG_SETTING}
+       WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND left(key, $2) = $3`,
+      [EVENT_DELIVERY_DEST_NS, retire.prefix.length, retire.prefix],
+    )
+  ).rows as { id: string; value_json: string }[];
+  for (const { id, value_json } of rows) {
+    const dest = parseDeliveryDestination(value_json, true);
+    if (!dest || dest.appId !== appId) continue;
     if (retire.keep.includes(id) || (await undelivered(client, id))) continue;
     await dropDestination(client, id);
     retired.push(id);
@@ -446,38 +426,41 @@ export async function assertPostgresEventDeliveryStore(
 ): Promise<void> {
   try {
     const policy = captureEventDeliveryPolicy(input);
+    const storeId = eventDeliveryPostgresStoreId(policy.source.appId);
     await assertPostgresCommandEventStore(client, policy.source, trust);
     const described = async () => {
       if (canonical(await describePostgresRelations(client, EVENT_DELIVERY_PREFIX)) !== canonical(LAYOUT))
-        return deliveryFail(layoutRefusal('The event delivery store', await postgresLayoutVersion(client, q(t.meta)), VERSION));
+        return deliveryFail(layoutRefusal('The event delivery store', await postgresStoreMetaVersion(client, storeId), VERSION));
+      if (!(await postgresStoreMetaTableReady(client)) || !(await postgresAppSettingTableReady(client)))
+        return deliveryFail(layoutRefusal('The event delivery store', await postgresStoreMetaVersion(client, storeId), VERSION));
     };
     await (trust ? trust.through(EVENT_DELIVERY_PREFIX, described) : described());
-    const meta = await read(client, `SELECT version, binding_json, last_clock FROM ${q(t.meta)} WHERE app_id = $1`, [policy.source.appId]);
+    const metaRows = (await client.query(`SELECT version, binding_json FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [storeId]))
+      .rows;
     if (
-      meta.length !== 1 ||
-      meta[0].version !== VERSION ||
-      meta[0].binding_json !== canonicalCommandJson(policy.source) ||
-      !safe(meta[0].last_clock)
+      metaRows.length !== 1 ||
+      Number(metaRows[0].version) !== VERSION ||
+      metaRows[0].binding_json !== canonicalCommandJson(policy.source)
     )
-      return deliveryFail(layoutRefusal('The event delivery store', meta.length === 1 ? meta[0].version : undefined, VERSION));
-    const destination = await read(client, `SELECT policy_json, scanned_count FROM ${q(t.destination)} WHERE id = $1`, [
-      policy.destinationId,
-    ]);
-    if (!destination.length && allowNewDestination) return;
+      return deliveryFail(layoutRefusal('The event delivery store', metaRows.length === 1 ? metaRows[0].version : undefined, VERSION));
+    if ((await readPgClock(client, policy.source.appId)) === null) return deliveryFail();
+    const rawDest = (
+      await client.query(`SELECT 1 FROM ${PG_SETTING} WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND key = $2`, [
+        EVENT_DELIVERY_DEST_NS,
+        policy.destinationId,
+      ])
+    ).rows;
+    if (!rawDest.length && allowNewDestination) return;
+    const destination = await readPgDestination(client, policy.destinationId);
+    if (!destination) return deliveryFail();
     /* A destination made for another policy: said as that, with its producer versions, and not as a store nobody can read. */
-    if (destination.length === 1 && destination[0].policy_json !== canonicalCommandJson(policy, 65_536))
+    if (destination.policyJson !== canonicalCommandJson(policy, 65_536))
       throw new EventDeliveryDestinationChanged(
         policy.destinationId,
-        String(destination[0].policy_json),
+        destination.policyJson,
         policy,
         await undelivered(client, policy.destinationId),
       );
-    if (
-      destination.length !== 1 ||
-      destination[0].policy_json !== canonicalCommandJson(policy, 65_536) ||
-      !safe(destination[0].scanned_count)
-    )
-      return deliveryFail();
   } catch (error) {
     if (error instanceof EventDeliveryUnavailable) throw error;
     return deliveryFail();
@@ -492,45 +475,54 @@ export async function provisionPostgresEventDeliveryStore(
   url: string,
   input: EventDeliveryPolicy,
   options: EventDeliveryProvisionOptions = {},
-): Promise<{ version: 2; provisioned: boolean; destinationAdded: boolean; destinationReplaced: boolean; retired: readonly string[] }> {
+): Promise<{ version: 1; provisioned: boolean; destinationAdded: boolean; destinationReplaced: boolean; retired: readonly string[] }> {
   const policy = captureEventDeliveryPolicy(input);
+  const storeId = eventDeliveryPostgresStoreId(policy.source.appId);
   try {
     return await withPostgresMaintenanceTransaction(url, async (client) => {
       await assertPostgresCommandEventStore(client, policy.source);
       if (!(await describePostgresRelations(client, EVENT_DELIVERY_PREFIX)).length) {
         for (const ddl of EVENT_DELIVERY_POSTGRES_DEFINITIONS) await client.query(ddl);
       }
-      const provisioned =
-        (
-          await client.query(
-            `INSERT INTO ${q(t.meta)} (app_id, version, binding_json, last_clock) VALUES ($1, $2, $3, 0)
-        ON CONFLICT (app_id) DO NOTHING`,
-            [policy.source.appId, VERSION, canonicalCommandJson(policy.source)],
-          )
-        ).rowCount === 1;
+      await ensurePostgresAppSettingTable(client);
+      const meta = await ensurePostgresStoreMeta(client, storeId, VERSION, {
+        bindingJson: canonicalCommandJson(policy.source),
+      });
+      const provisioned = meta.created;
+      await client.query(
+        `INSERT INTO ${PG_SETTING} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+         VALUES ($1, $2, '', '', 'last_clock', $3, 0, $4)
+         ON CONFLICT (namespace, app, tenant, owner, key) DO NOTHING`,
+        [EVENT_DELIVERY_CLOCK_NS, policy.source.appId, encodeDeliveryClock(0), SETTING_UPDATED_AT],
+      );
       const destinationReplaced = options.replace === true && (await replaceChangedDestination(client, policy));
       const retired = options.retire ? await retireDrainedDestinations(client, policy.source.appId, options.retire) : [];
       await assertPostgresEventDeliveryStore(client, policy, true);
-      const present = (await client.query(`SELECT 1 FROM ${q(t.destination)} WHERE id = $1`, [policy.destinationId])).rows.length > 0;
+      const present =
+        (
+          await client.query(`SELECT 1 FROM ${PG_SETTING} WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = '' AND key = $2`, [
+            EVENT_DELIVERY_DEST_NS,
+            policy.destinationId,
+          ])
+        ).rows.length > 0;
       if (!present) {
         // Sixteen per App: another App's destinations on this database are not this one's to count.
-        const count = Number(
-          (
-            await client.query(
-              `SELECT count(*)::int AS n FROM ${q(t.destination)}
-          WHERE (policy_json::json -> 'source' ->> 'appId') = $1`,
-              [policy.source.appId],
-            )
-          ).rows[0].n,
-        );
+        const destRows = (
+          await client.query(`SELECT value_json FROM ${PG_SETTING} WHERE namespace = $1 AND app = '' AND tenant = '' AND owner = ''`, [
+            EVENT_DELIVERY_DEST_NS,
+          ])
+        ).rows as Array<{ value_json: string }>;
+        const count = destRows.filter((row) => parseDeliveryDestination(row.value_json, true)?.appId === policy.source.appId).length;
         if (!Number.isSafeInteger(count) || count >= 16) return deliveryFail();
-        await client.query(`INSERT INTO ${q(t.destination)} (id, policy_json, scanned_count, cursor_xact) VALUES ($1, $2, 0, '0'::xid8)`, [
-          policy.destinationId,
-          canonicalCommandJson(policy, 65_536),
-        ]);
+        await writePgDestination(client, policy.destinationId, {
+          appId: policy.source.appId,
+          policyJson: canonicalCommandJson(policy, 65_536),
+          scannedCount: 0,
+          cursorXact: '0',
+        });
       }
       await assertPostgresEventDeliveryStore(client, policy);
-      return { version: VERSION as 2, provisioned, destinationAdded: !present, destinationReplaced, retired };
+      return { version: VERSION as 1, provisioned, destinationAdded: !present, destinationReplaced, retired };
     });
   } catch (error) {
     /* The one refusal that names its cause: the others stay as unreadable as they were. */
@@ -615,18 +607,18 @@ export async function openPostgresEventDeliveryStore(
             let now = 0;
             if (host !== undefined) {
               // Floor first, clock second, as in the job store.
-              const floor = (await read(client, `SELECT last_clock FROM ${q(t.meta)} WHERE app_id = $1`, [policy.source.appId]))[0]
-                ?.last_clock;
+              const floor = await readPgClock(client, policy.source.appId);
               now =
                 clock === 'caller'
                   ? host
                   : ((await read(client, 'SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now'))[0].now as number);
               if (!safe(floor) || !safe(now) || now > DELIVERY_MAX_CLOCK || now < floor) return deliveryFail();
               if (bump)
-                await client.query(`UPDATE ${q(t.meta)} SET last_clock = $1 WHERE app_id = $2 AND last_clock < $1`, [
-                  now,
-                  policy.source.appId,
-                ]);
+                await client.query(
+                  `UPDATE ${PG_SETTING} SET value_json = $1, revision = $2
+                   WHERE namespace = $3 AND app = $4 AND tenant = '' AND owner = '' AND key = 'last_clock' AND revision < $2`,
+                  [encodeDeliveryClock(now), now, EVENT_DELIVERY_CLOCK_NS, policy.source.appId],
+                );
             }
             const value = await work(client, now);
             await client.query('COMMIT');
@@ -668,7 +660,7 @@ export async function openPostgresEventDeliveryStore(
       await read(
         client,
         `SELECT * FROM ${q(t.delivery)}
-    WHERE destination_id = $1 AND event_id = $2${lock ? ' FOR UPDATE' : ''}`,
+    WHERE kind = 'event' AND destination_id = $1 AND event_id = $2${lock ? ' FOR UPDATE' : ''}`,
         [destination, eventId],
       )
     )[0];
@@ -682,7 +674,7 @@ export async function openPostgresEventDeliveryStore(
     const siblings = await read(
       client,
       `SELECT event_id, ordinal FROM ${q(t.delivery)}
-      WHERE destination_id = $1 AND receipt_id = $2 ORDER BY ordinal LIMIT 33`,
+      WHERE kind = 'event' AND destination_id = $1 AND receipt_id = $2 ORDER BY ordinal LIMIT 33`,
       [destination, envelope.receiptId],
     );
     if (siblings.length !== events.length || siblings.some((sibling, i) => sibling.ordinal !== i || sibling.event_id !== events[i].eventId))
@@ -707,13 +699,13 @@ export async function openPostgresEventDeliveryStore(
     if (attempt.rowCount !== 1) return deliveryFail();
     const changed = await client.query(
       `UPDATE ${q(t.delivery)} SET state = $1, next_at = $2, token = NULL, lease_until = NULL, last_code = $3
-      WHERE destination_id = $4 AND event_id = $5 AND state = 'leased' AND token = $6 AND attempts = $7`,
+      WHERE kind = 'event' AND destination_id = $4 AND event_id = $5 AND state = 'leased' AND token = $6 AND attempts = $7`,
       [state, nextAt, code, destination, row.event_id, row.token, row.attempts],
     );
     if (changed.rowCount !== 1) return deliveryFail();
   };
   /* A batch is its receipt row's, and this App's when the row is: the journal is shared by every App on the database. */
-  const unseen = `b.app_id = $4 AND NOT EXISTS (SELECT 1 FROM ${q(t.receipt)} seen WHERE seen.destination_id = $2 AND seen.receipt_id = b.id)`;
+  const unseen = `b.app_id = $4 AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
 
   const store: EventDeliveryStore = {
     policy,
@@ -722,16 +714,14 @@ export async function openPostgresEventDeliveryStore(
         // Read first: every transaction below this id had finished by then, so
         // any of its batches that committed is visible to what follows.
         const horizon = String((await client.query('SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS horizon')).rows[0].horizon);
-        const own = (
-          await client.query(`SELECT cursor_xact::text AS cursor FROM ${q(t.destination)} WHERE id = $1 FOR UPDATE`, [destination])
-        ).rows[0];
-        if (!own) return deliveryFail();
-        const cursor = String(own.cursor);
+        const own = await readPgDestination(client, destination, true);
+        if (!own || !own.cursorXact) return deliveryFail();
+        const cursor = own.cursorXact;
         let open = Number(
           (
             await client.query(
               `SELECT count(*)::int AS n FROM ${q(t.delivery)}
-        WHERE destination_id = $1 AND state IN (${OPEN})`,
+        WHERE kind = 'event' AND destination_id = $1 AND state IN (${OPEN})`,
               [destination],
             )
           ).rows[0].n,
@@ -752,7 +742,7 @@ export async function openPostgresEventDeliveryStore(
           const existing = await read(
             client,
             `SELECT event_id, ordinal FROM ${q(t.delivery)}
-          WHERE destination_id = $1 AND receipt_id = $2 ORDER BY ordinal LIMIT 33`,
+          WHERE kind = 'event' AND destination_id = $1 AND receipt_id = $2 ORDER BY ordinal LIMIT 33`,
             [destination, receiptId],
           );
           if (
@@ -770,31 +760,37 @@ export async function openPostgresEventDeliveryStore(
             for (const event of events) {
               await client.query(
                 `INSERT INTO ${q(t.delivery)}
-            (destination_id, event_id, receipt_id, ordinal, state, attempts, redrives, attempt_limit, next_at, token, lease_until, last_code)
-            VALUES ($1, $2, $3, $4, 'pending', 0, 0, $5, 0, NULL, NULL, NULL)`,
+            (kind, destination_id, entry_id, receipt_id, event_id, ordinal, state, attempts, redrives, attempt_limit, next_at, token, lease_until, last_code)
+            VALUES ('event', $1, $2, $3, $2, $4, 'pending', 0, 0, $5, 0, NULL, NULL, NULL)`,
                 [destination, event.eventId, event.receiptId, event.ordinal, limits.maxAttempts],
               );
             }
           open += additional;
           scheduled += additional;
           scanned++;
-          await client.query(`INSERT INTO ${q(t.receipt)} (destination_id, receipt_id, event_count, pruned_at) VALUES ($1, $2, $3, NULL)`, [
-            destination,
-            receiptId,
-            events.length,
-          ]);
+          await client.query(
+            `INSERT INTO ${q(t.delivery)} (kind, destination_id, entry_id, receipt_id, event_count, pruned_at) VALUES ('receipt', $1, $2, $2, $3, NULL)`,
+            [destination, receiptId, events.length],
+          );
         }
-        if (scanned)
-          await client.query(`UPDATE ${q(t.destination)} SET scanned_count = scanned_count + $1 WHERE id = $2`, [scanned, destination]);
         // Past every batch this destination has seen, but never past one a
         // transaction still in flight may yet commit.
-        await client.query(
-          `UPDATE ${q(t.destination)} SET cursor_xact = next.xact
-        FROM (SELECT LEAST($1::xid8, COALESCE((SELECT min(b.xact_id) FROM ${q(journal.receipt)} b WHERE b.xact_id >= $3::xid8 AND ${unseen}),
-          $1::xid8)) AS xact) next
-        WHERE id = $2 AND cursor_xact < next.xact`,
-          [horizon, destination, cursor, policy.source.appId],
+        const nextCursor = String(
+          (
+            await client.query(
+              `SELECT GREATEST($3::xid8, LEAST($1::xid8, COALESCE((SELECT min(b.xact_id) FROM ${q(journal.receipt)} b WHERE b.xact_id >= $3::xid8 AND ${unseen}),
+                $1::xid8)))::text AS xact`,
+              [horizon, destination, cursor, policy.source.appId],
+            )
+          ).rows[0].xact,
         );
+        if (scanned || nextCursor !== cursor) {
+          await writePgDestination(client, destination, {
+            ...own,
+            scannedCount: own.scannedCount + scanned,
+            cursorXact: nextCursor,
+          });
+        }
         return { scanned, scheduled, pressure };
       }),
     claim: (now) =>
@@ -805,7 +801,7 @@ export async function openPostgresEventDeliveryStore(
           // Recover a bounded number of abandoned attempts, retaining ambiguity.
           const expired = await read(
             client,
-            `SELECT * FROM ${q(t.delivery)} WHERE destination_id = $1
+            `SELECT * FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1
         AND state = 'leased' AND lease_until <= $2 ORDER BY lease_until, event_id LIMIT 8 FOR UPDATE SKIP LOCKED`,
             [destination, at],
           );
@@ -816,9 +812,9 @@ export async function openPostgresEventDeliveryStore(
           const row = (
             await read(
               client,
-              `SELECT d.* FROM ${q(t.delivery)} d WHERE d.destination_id = $1
+              `SELECT d.* FROM ${q(t.delivery)} d WHERE d.kind = 'event' AND d.destination_id = $1
         AND d.state IN ('pending', 'retry', 'unknown') AND d.next_at <= $2 AND d.attempts < d.attempt_limit
-        AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} prior WHERE prior.destination_id = d.destination_id
+        AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} prior WHERE prior.kind = 'event' AND prior.destination_id = d.destination_id
           AND prior.receipt_id = d.receipt_id AND prior.ordinal < d.ordinal AND prior.state <> 'delivered')
         ORDER BY d.next_at, d.receipt_id, d.ordinal LIMIT 1 FOR UPDATE OF d SKIP LOCKED`,
               [destination, at],
@@ -831,9 +827,9 @@ export async function openPostgresEventDeliveryStore(
             if (
               (
                 await client.query(
-                  `SELECT 1 FROM ${q(t.receipt)} seen WHERE seen.destination_id = $1 AND seen.pruned_at IS NULL
+                  `SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $1 AND seen.pruned_at IS NULL
           AND seen.event_count > 0 AND seen.event_count <> (SELECT count(*) FROM ${q(t.delivery)} d
-            WHERE d.destination_id = seen.destination_id AND d.receipt_id = seen.receipt_id) LIMIT 1`,
+            WHERE d.kind = 'event' AND d.destination_id = seen.destination_id AND d.receipt_id = seen.receipt_id) LIMIT 1`,
                   [destination],
                 )
               ).rows.length
@@ -847,7 +843,7 @@ export async function openPostgresEventDeliveryStore(
             deadline = at + limits.leaseMs;
           await client.query(
             `UPDATE ${q(t.delivery)} SET state = 'leased', attempts = $1, token = $2, lease_until = $3
-        WHERE destination_id = $4 AND event_id = $5`,
+        WHERE kind = 'event' AND destination_id = $4 AND event_id = $5`,
             [attempt, token, deadline, destination, envelope.eventId],
           );
           await client.query(
@@ -890,7 +886,7 @@ export async function openPostgresEventDeliveryStore(
       return transaction('read', undefined, async (client) => {
         const rows = await read(
           client,
-          `SELECT * FROM ${q(t.delivery)} WHERE destination_id = $1 AND event_id > $2
+          `SELECT * FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND event_id > $2
           ${state === undefined ? '' : 'AND state = $4'} ORDER BY event_id LIMIT $3`,
           state === undefined ? [destination, afterEventId, limit] : [destination, afterEventId, limit, state],
         );
@@ -910,10 +906,10 @@ export async function openPostgresEventDeliveryStore(
           client,
           `WITH c AS (SELECT ${clock === 'caller' ? '$2::bigint' : 'floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint'} AS at)
           SELECT c.at,
-            EXISTS (SELECT 1 FROM ${q(t.delivery)} WHERE destination_id = $1 AND state = 'failed') AS failed,
-            (SELECT min(next_at) FROM ${q(t.delivery)} WHERE destination_id = $1 AND state IN ('pending', 'retry', 'unknown')) AS waiting,
-            least((SELECT min(next_at) FROM ${q(t.delivery)} WHERE destination_id = $1 AND state IN ('pending', 'retry', 'unknown') AND next_at > c.at),
-              (SELECT min(lease_until) FROM ${q(t.delivery)} WHERE destination_id = $1 AND state = 'leased' AND lease_until > c.at)) AS next
+            EXISTS (SELECT 1 FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND state = 'failed') AS failed,
+            (SELECT min(next_at) FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND state IN ('pending', 'retry', 'unknown')) AS waiting,
+            least((SELECT min(next_at) FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND state IN ('pending', 'retry', 'unknown') AND next_at > c.at),
+              (SELECT min(lease_until) FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND state = 'leased' AND lease_until > c.at)) AS next
           FROM c`,
           clock === 'caller' ? [destination, now] : [destination],
         );
@@ -943,7 +939,7 @@ export async function openPostgresEventDeliveryStore(
         const changed = await client.query(
           `UPDATE ${q(t.delivery)} SET state = 'retry', attempts = $1, redrives = redrives + 1,
           attempt_limit = $2, next_at = $3, token = NULL, lease_until = NULL, last_code = 'redriven'
-          WHERE destination_id = $4 AND event_id = $5 AND attempts = $6`,
+          WHERE kind = 'event' AND destination_id = $4 AND event_id = $5 AND attempts = $6`,
           [attempt, attempt + limits.maxAttempts, at, destination, id, row.attempts],
         );
         if (changed.rowCount !== 1) return deliveryFail();
@@ -961,7 +957,7 @@ export async function openPostgresEventDeliveryStore(
         // them long enough ago. A partly delivered receipt keeps its order.
         const receipts = await read(
           client,
-          `SELECT receipt_id FROM ${q(t.delivery)} WHERE destination_id = $1 GROUP BY receipt_id
+          `SELECT receipt_id FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 GROUP BY receipt_id
           HAVING bool_and(state = 'delivered') AND max(next_at) < $2 ORDER BY max(next_at), receipt_id LIMIT $3`,
           [destination, at - olderThanMs, limit],
         );
@@ -970,28 +966,27 @@ export async function openPostgresEventDeliveryStore(
           const marker = (
             await read(
               client,
-              `SELECT event_count FROM ${q(t.receipt)}
-            WHERE destination_id = $1 AND receipt_id = $2 AND pruned_at IS NULL FOR UPDATE`,
+              `SELECT event_count FROM ${q(t.delivery)}
+            WHERE kind = 'receipt' AND destination_id = $1 AND receipt_id = $2 AND pruned_at IS NULL FOR UPDATE`,
               [destination, receiptId],
             )
           )[0];
           if (!marker) return deliveryFail();
           await client.query(
             `DELETE FROM ${q(t.attempt)} WHERE destination_id = $1 AND event_id IN
-            (SELECT event_id FROM ${q(t.delivery)} WHERE destination_id = $1 AND receipt_id = $2)`,
+            (SELECT event_id FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND receipt_id = $2)`,
             [destination, receiptId],
           );
           const gone = await client.query(
-            `DELETE FROM ${q(t.delivery)} WHERE destination_id = $1 AND receipt_id = $2 AND state = 'delivered'`,
+            `DELETE FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND receipt_id = $2 AND state = 'delivered'`,
             [destination, receiptId],
           );
           if (gone.rowCount !== marker.event_count) return deliveryFail();
           deliveries += gone.rowCount ?? 0;
-          await client.query(`UPDATE ${q(t.receipt)} SET pruned_at = $1 WHERE destination_id = $2 AND receipt_id = $3`, [
-            at,
-            destination,
-            receiptId,
-          ]);
+          await client.query(
+            `UPDATE ${q(t.delivery)} SET pruned_at = $1 WHERE kind = 'receipt' AND destination_id = $2 AND receipt_id = $3`,
+            [at, destination, receiptId],
+          );
         }
         return Object.freeze({
           receipts: receipts.length,

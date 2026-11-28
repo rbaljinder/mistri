@@ -183,8 +183,10 @@ async function fixture(
 
 const queued = (db: DatabaseSync) =>
   db
-    .prepare(`SELECT m.state, m.attempts, m.due_at, m.last_error, n.recipient FROM "${INBOX_TABLES.mail}" m
-  JOIN "${INBOX_TABLES.notice}" n ON n.id = m.notice ORDER BY m.notice`)
+    .prepare(
+      `SELECT mail_state AS state, mail_attempts AS attempts, mail_due_at AS due_at, mail_last_error AS last_error, recipient FROM "${INBOX_TABLES.notice}"
+  WHERE mail_state IS NOT NULL ORDER BY id`,
+    )
     .all()
     .map((row) => ({ ...row }));
 

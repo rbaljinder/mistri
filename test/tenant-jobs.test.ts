@@ -1616,12 +1616,16 @@ describe('tenant delivery routes and service provenance', () => {
     await until(host, clock, async () => (await jobs(lab)).length === 4 && (await jobs(lab)).every((row) => row.state === 'succeeded'));
     const tenantReceipts = await count(lab, journal.receipt, "realm = 'tenant'");
     assert.equal(await count(lab, journal.receipt, "realm = 'platform'"), 2);
-    assert.equal(await count(lab, deliveryTables.receipt), 2 * tenantReceipts, 'every tenant receipt, per destination, and no other');
+    assert.equal(
+      await count(lab, deliveryTables.delivery, "kind = 'receipt'"),
+      2 * tenantReceipts,
+      'every tenant receipt, per destination, and no other',
+    );
     assert.equal(
       Number(
         (
-          await lab.rows(`SELECT CAST(count(*) AS INTEGER) AS n FROM "${deliveryTables.receipt}" d
-      JOIN "${journal.receipt}" r ON r.id = d.receipt_id WHERE r.realm = 'platform'`)
+          await lab.rows(`SELECT CAST(count(*) AS INTEGER) AS n FROM "${deliveryTables.delivery}" d
+      JOIN "${journal.receipt}" r ON r.id = d.receipt_id WHERE d.kind = 'receipt' AND r.realm = 'platform'`)
         )[0].n,
       ),
       0,

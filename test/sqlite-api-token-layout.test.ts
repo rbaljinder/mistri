@@ -7,7 +7,11 @@ import {
   SQLITE_API_TOKEN_DDL,
   SQLITE_API_TOKEN_TABLES,
 } from '../packages/mistri/src/adapters/auth/sqliteApiTokenLayout.js';
-import { decodeApiTokenSqlRow, encodeApiTokenSqlRow } from '../packages/mistri/src/server/api/apiTokenStorageContract.js';
+import {
+  apiTokenSqlColumns,
+  decodeApiTokenSqlRow,
+  encodeApiTokenSqlRow,
+} from '../packages/mistri/src/server/api/apiTokenStorageContract.js';
 import { assertApiTokenAppId } from '../packages/mistri/src/server/api/apiTokenSecret.js';
 const id = '36c77f92-cf69-412d-ade3-3971490fb83a';
 const token = () => ({
@@ -41,20 +45,21 @@ function insert(db: DatabaseSync, row: Record<string, string | number | null>) {
       .join(',')})`,
   ).run(...Object.values(row));
 }
-test('fixed token extension DDL matches its exact native catalog and has no foreign keys', () =>
+test('fixed token extension DDL matches its exact native catalog and only references its own tables', () =>
   fixture((db) => {
     const actual = db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type COLLATE BINARY,name COLLATE BINARY').all();
     assert.deepEqual(
       actual.map((row) => ({ ...row })),
       SQLITE_API_TOKEN_CATALOG,
     );
-    assert.equal(db.prepare(`PRAGMA foreign_key_list('${SQLITE_API_TOKEN_TABLES.token}')`).all().length, 0);
+    const fks = db.prepare(`PRAGMA foreign_key_list('${SQLITE_API_TOKEN_TABLES.token}')`).all();
+    assert.equal(fks.length, 1);
+    assert.equal(fks[0].table, SQLITE_API_TOKEN_TABLES.grant);
     assert.ok(Object.isFrozen(SQLITE_API_TOKEN_DDL));
     assert.ok(Object.isFrozen(SQLITE_API_TOKEN_CATALOG));
   }));
-test('SQL extension roundtrips exact codec values, UUID metadata and NULL versus empty operations', () =>
+test('SQL extension roundtrips exact codec values and NULL versus empty operations', () =>
   fixture((db) => {
-    db.prepare(`INSERT INTO "${SQLITE_API_TOKEN_TABLES.meta}" VALUES(1,3,?,?,?)`).run('é'.repeat(128), id, 'twa1');
     for (const operations of [undefined, []]) {
       const value = token(),
         row = encodeApiTokenSqlRow({
@@ -63,7 +68,7 @@ test('SQL extension roundtrips exact codec values, UUID metadata and NULL versus
         });
       insert(db, row);
       assert.deepEqual(
-        decodeApiTokenSqlRow(db.prepare(`SELECT * FROM "${SQLITE_API_TOKEN_TABLES.token}"`).get()),
+        decodeApiTokenSqlRow(db.prepare(`SELECT ${apiTokenSqlColumns.join(',')} FROM "${SQLITE_API_TOKEN_TABLES.token}"`).get()),
         decodeApiTokenSqlRow(row),
       );
       db.exec(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.token}"`);
@@ -101,11 +106,11 @@ test('physical scalar constraints refuse malformed UUID/revision/digest/time/nul
   }));
 test('App metadata SQL trim/control and UTF8 limits match the private credential validator', () =>
   fixture((db) => {
-    const sql = db.prepare(`INSERT INTO "${SQLITE_API_TOKEN_TABLES.meta}" VALUES(1,3,?,?,?)`);
+    const row = encodeApiTokenSqlRow(token());
     for (const value of ['app', 'é'.repeat(128), '😀'.repeat(64), 'a\u200bb']) {
       assert.doesNotThrow(() => assertApiTokenAppId(value));
-      sql.run(value, id, 'twa1');
-      db.exec(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.meta}"`);
+      insert(db, { ...row, app_id: value });
+      db.exec(`DELETE FROM "${SQLITE_API_TOKEN_TABLES.token}"`);
     }
     for (const value of [
       '',
@@ -120,10 +125,10 @@ test('App metadata SQL trim/control and UTF8 limits match the private credential
       'é'.repeat(129),
     ]) {
       assert.throws(() => assertApiTokenAppId(value));
-      assert.throws(() => sql.run(value, id, 'twa1'));
+      assert.throws(() => insert(db, { ...row, app_id: value }));
     }
   }));
-test('the OAuth rows (v3) refuse a malformed client, an empty grant, a code or refresh token out of order', () =>
+test('the OAuth rows refuse a malformed client, an empty grant, a code or refresh token out of order', () =>
   fixture((db) => {
     db.exec('PRAGMA foreign_keys = ON');
     const t = SQLITE_API_TOKEN_TABLES;
@@ -181,7 +186,8 @@ test('the OAuth rows (v3) refuse a malformed client, an empty grant, a code or r
     addGrant();
     const code = (change: Record<string, string | number | null> = {}) => {
       const row = {
-        code_digest: 'cd'.repeat(32),
+        digest: 'cd'.repeat(32),
+        kind: 'code',
         client_id: client,
         subject: 'account',
         redirect_uri: 'https://a.example/cb',
@@ -193,7 +199,7 @@ test('the OAuth rows (v3) refuse a malformed client, an empty grant, a code or r
         ...change,
       };
       run(
-        `INSERT INTO "${t.code}" (${Object.keys(row).join(',')}) VALUES (${Object.keys(row)
+        `INSERT INTO "${t.credential}" (${Object.keys(row).join(',')}) VALUES (${Object.keys(row)
           .map(() => '?')
           .join(',')})`,
         ...Object.values(row),
@@ -204,20 +210,28 @@ test('the OAuth rows (v3) refuse a malformed client, an empty grant, a code or r
       { grant_id: grant },
       { challenge: 'a'.repeat(42) },
       { challenge: `${'a'.repeat(42)}=` },
-      { code_digest: 'CD'.repeat(32) },
+      { digest: 'CD'.repeat(32) },
     ];
     for (const change of codes) {
       assert.throws(() => code(change), JSON.stringify(change));
     }
     code({ grant_id: grant, used_at: 150 });
     assert.throws(() =>
-      run(`INSERT INTO "${t.refresh}" (digest, grant_id, issued_at, used_at) VALUES (?, ?, 150, 149)`, 'ef'.repeat(32), grant),
+      run(
+        `INSERT INTO "${t.credential}" (digest, kind, grant_id, issued_at, used_at) VALUES (?, 'refresh', ?, 150, 149)`,
+        'ef'.repeat(32),
+        grant,
+      ),
     );
-    run(`INSERT INTO "${t.refresh}" (digest, grant_id, issued_at, used_at) VALUES (?, ?, 150, NULL)`, 'ef'.repeat(32), grant);
-    // An access row is an issued token's, and goes with it.
-    assert.throws(() => run(`INSERT INTO "${t.access}" (token_id, grant_id, app_id, version) VALUES (?, ?, 'app', 1)`, id, grant));
+    run(
+      `INSERT INTO "${t.credential}" (digest, kind, grant_id, issued_at, used_at) VALUES (?, 'refresh', ?, 150, NULL)`,
+      'ef'.repeat(32),
+      grant,
+    );
+    // An OAuth access token binds oauth_grant_id and oauth_api_version together on the token row.
     insert(db, encodeApiTokenSqlRow(token()));
-    run(`INSERT INTO "${t.access}" (token_id, grant_id, app_id, version) VALUES (?, ?, 'app', 1)`, id, grant);
+    assert.throws(() => run(`UPDATE "${t.token}" SET oauth_grant_id = ? WHERE token_id = ?`, grant, id));
+    run(`UPDATE "${t.token}" SET oauth_grant_id = ?, oauth_api_version = 1 WHERE token_id = ?`, grant, id);
     run(`DELETE FROM "${t.token}" WHERE token_id = ?`, id);
-    assert.equal(db.prepare(`SELECT count(*) AS n FROM "${t.access}"`).get()!.n, 0);
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM "${t.token}" WHERE oauth_grant_id = ?`).get(grant)!.n, 0);
   }));

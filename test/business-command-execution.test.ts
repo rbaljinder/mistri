@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { migrateSqliteCommandJournal, COMMAND_JOURNAL_TABLES } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { sqliteAuditRows } from './support/commandTargets.js';
-import { groupAuditParts, stitchAudit } from '../packages/mistri/src/adapters/commands/commandAuditParts.js';
+import { parseAuditPartsJson, stitchAudit } from '../packages/mistri/src/adapters/commands/commandAuditParts.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { loadAppRuntimeResources } from '../packages/mistri/src/server/app/appRuntimeResources.js';
 import { bindBusinessCommands } from '../packages/mistri/src/server/commands/businessCommandAccess.js';
@@ -526,15 +526,15 @@ const insertRows =
     return { version: 1 };
   };
 const auditOf = (db: DatabaseSync) => {
-  const receipts = db.prepare(`SELECT id, changes_json FROM "${COMMAND_JOURNAL_TABLES.receipt}"`).all() as Array<Record<string, string>>;
+  const receipts = db.prepare(`SELECT id, changes_json, audit_parts_json FROM "${COMMAND_JOURNAL_TABLES.receipt}"`).all() as Array<{
+    id: string;
+    changes_json: string;
+    audit_parts_json: string | null;
+  }>;
   assert.equal(receipts.length, 1);
-  const parts = db
-    .prepare(
-      `SELECT target_index, part, changes_json FROM "${COMMAND_JOURNAL_TABLES.auditPart}" WHERE receipt_id = ? ORDER BY target_index, part`,
-    )
-    .all(receipts[0].id) as Array<Record<string, unknown>>;
+  const parts = parseAuditPartsJson(receipts[0].audit_parts_json).get(0) ?? [];
   const first = (JSON.parse(receipts[0].changes_json) as string[])[0];
-  return { first, parts, whole: JSON.parse(stitchAudit(first, groupAuditParts(parts).get(0))) as Array<Record<string, unknown>> };
+  return { first, parts, whole: JSON.parse(stitchAudit(first, parts)) as Array<Record<string, unknown>> };
 };
 
 test('a command that makes 300 changes keeps all of them: 256 in the receipt, 44 in its first audit part, read back in order', async () => {
@@ -544,7 +544,7 @@ test('a command that makes 300 changes keeps all of them: 256 in the receipt, 44
     const { first: head, parts, whole } = auditOf(f.db);
     assert.equal((JSON.parse(head) as unknown[]).length, 256);
     assert.deepEqual(
-      parts.map((part) => [Number(part.target_index), Number(part.part), (JSON.parse(part.changes_json as string) as unknown[]).length]),
+      parts.map((text, at) => [0, at + 1, (JSON.parse(text) as unknown[]).length]),
       [[0, 1, 44]],
     );
     assert.equal(whole.length, 300);
@@ -562,10 +562,7 @@ test('a command that makes 4,096 changes keeps them in sixteen pieces; one more 
   await fixture(async (f) => {
     await executeBusinessCommand(f.binding, actor, request());
     const { parts, whole } = auditOf(f.db);
-    assert.deepEqual(
-      parts.map((part) => Number(part.part)),
-      Array.from({ length: 15 }, (_, at) => at + 1),
-    );
+    assert.equal(parts.length, 15);
     assert.equal(whole.length, 4096);
   }, insertRows(4096));
   await fixture(async (f) => {
@@ -580,7 +577,6 @@ test('a command that makes 4,096 changes keeps them in sixteen pieces; one more 
     );
     assert.equal(rows(f.db, 'assignment_history').length, 0);
     assert.equal(rows(f.db, COMMAND_JOURNAL_TABLES.receipt).length, 0);
-    assert.equal(rows(f.db, COMMAND_JOURNAL_TABLES.auditPart).length, 0);
   }, insertRows(4097));
 });
 
@@ -623,7 +619,7 @@ test('the 4 MiB a target keeps is over its whole audit, the pieces after the fir
       );
       errorCode('invalid_result')(refused);
       assert.match(refusalReasons(refused).join('\n'), /changes to assignment_history are over the 4 MiB its audit keeps for one target/);
-      assert.equal(rows(f.db, COMMAND_JOURNAL_TABLES.auditPart).length, 0);
+      assert.equal(rows(f.db, COMMAND_JOURNAL_TABLES.receipt).length, 0);
     },
     // Each change is about 16 KB, so the first 256 fit (about 4.1 MB) and the target passes 4 MiB inside its second piece.
     insertRows(300, (at) => `${at}`.padEnd(16_000, 'x')),

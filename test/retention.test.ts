@@ -253,7 +253,7 @@ describe('the stores', () => {
     await f.seed('receipt-001'); // events, finished 2026-09-08
     await plain('receipt-002', NOW - 60 * DAY);
     await f.open().discover(); // the destination takes up both, marking each
-    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.receipt}"`).get()!.n), 2);
+    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`).get()!.n), 2);
     await plain('receipt-003', NOW - 60 * DAY);
     await plain('receipt-004', NOW - 5 * DAY);
     assert.deepEqual(await pruneAll(sqlitePruneDb(f.db), rules, windows, { now: () => NOW, sleep: async () => {} }), [

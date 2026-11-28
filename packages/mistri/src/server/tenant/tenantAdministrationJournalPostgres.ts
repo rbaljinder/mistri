@@ -45,7 +45,20 @@ import {
   type StoredAdministrationReceipt,
   type TenantAdministrationJournal,
 } from './tenantAdministrationJournalContract.js';
-import { denyAgain, denyLayout, type TenantStoreBinding } from './tenantStoreContract.js';
+import {
+  TENANT_ADMIN_STORE_ID,
+  denyAgain,
+  denyLayout,
+  encodeTenantMetaBinding,
+  parseTenantMetaBinding,
+  type TenantStoreBinding,
+} from './tenantStoreContract.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaRow,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { assertPostgresTenantStore, reservedTableOwnershipProblems } from './tenantStorePostgres.js';
 import { attestOnce } from './postgresStoreFence.js';
 
@@ -55,7 +68,7 @@ const q = (name: string) => runtimeTable('postgres', name);
 const SCHEMA = runtimeSchema('postgres');
 const SCOPE_KEY = `${tables.receipt}_scope`;
 
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
 export class TenantAdministrationJournalUnavailable extends Refusal {
@@ -73,13 +86,6 @@ export class TenantAdministrationJournalUnavailable extends Refusal {
 /* The SQLite journal's identifier columns, byte-bounded the same way. */
 const bounded = (name: string, maximum = 256) => `${name} text COLLATE "C" NOT NULL CHECK (octet_length(${name}) BETWEEN 1 AND ${maximum})`;
 const definitions: readonly string[] = [
-  `CREATE TABLE ${q(tables.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${POSTGRES_ADMINISTRATION_JOURNAL_VERSION}),
-  ${bounded('app_id', 1024)},
-  ${bounded('source_id')},
-  ${bounded('store_id', 1024)}
-)`,
   `CREATE TABLE ${q(tables.receipt)} (
   ${bounded('id', 1024)} PRIMARY KEY,
   ${bounded('actor_id', 1024)},
@@ -121,19 +127,6 @@ const table = (name: string, columns: Column[], constraints: string[], indexes: 
 });
 const pkey = (name: string, columns: string) => `CREATE UNIQUE INDEX ${name}_pkey ON ${SCHEMA}.${name} USING btree (${columns})`;
 const layout: readonly PostgresRelationDescription[] = [
-  table(
-    tables.meta,
-    [column('singleton', 'integer', null), column('version', 'integer', null), id('app_id'), id('source_id'), id('store_id')],
-    [
-      'CHECK ((singleton = 1))',
-      `CHECK ((version = ${POSTGRES_ADMINISTRATION_JOURNAL_VERSION}))`,
-      'PRIMARY KEY (singleton)',
-      size('app_id', 1024),
-      size('source_id'),
-      size('store_id', 1024),
-    ],
-    [pkey(tables.meta, 'singleton')],
-  ),
   table(
     tables.receipt,
     [
@@ -185,17 +178,20 @@ async function isLayout(client: PgQuery, owner: TenantStoreBinding): Promise<boo
   if (canonical(await describePostgresRelations(client, ADMINISTRATION_JOURNAL_PREFIX)) !== canonical(layout)) return false;
   return binds(client, owner);
 }
-/** Whether the meta row binds the journal to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
+/** Whether the `store_meta` row binds the journal to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
 async function binds(client: PgQuery, owner: TenantStoreBinding): Promise<boolean> {
-  const rows = (await client.query(`SELECT singleton, version, app_id, source_id, store_id FROM ${q(tables.meta)}`)).rows;
-  return rows.length === 1 && bound(owner)(rows[0]);
+  const row = await postgresStoreMetaRow(client, TENANT_ADMIN_STORE_ID);
+  const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
+  return Boolean(
+    row &&
+    !row.immutable &&
+    row.version === POSTGRES_ADMINISTRATION_JOURNAL_VERSION &&
+    parsed &&
+    parsed.app_id === owner.appId &&
+    parsed.source_id === owner.source.id &&
+    parsed.store_id === owner.storeId,
+  );
 }
-const bound = (owner: TenantStoreBinding) => (row: Record<string, unknown>) =>
-  row.singleton === 1 &&
-  row.version === POSTGRES_ADMINISTRATION_JOURNAL_VERSION &&
-  row.app_id === owner.appId &&
-  row.source_id === owner.source.id &&
-  row.store_id === owner.storeId;
 /* Attested in full when an adapter first uses it, after its tenant store (postgresStoreFence.ts). */
 async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void> {
   await assertPostgresTenantStore(client, owner);
@@ -208,11 +204,12 @@ async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void>
         return denyLayout(
           layoutRefusal(
             'The PostgreSQL tenant administration journal',
-            await postgresLayoutVersion(client, q(tables.meta)),
+            await postgresStoreMetaVersion(client, TENANT_ADMIN_STORE_ID),
             POSTGRES_ADMINISTRATION_JOURNAL_VERSION,
           ),
         );
       if ((await reservedTableOwnershipProblems(client, ADMINISTRATION_JOURNAL_PREFIX)).length) denyTenant();
+      if (!(await postgresStoreMetaTableReady(client))) denyTenant();
     },
     () => binds(client, owner),
   );
@@ -248,21 +245,20 @@ export async function migratePostgresTenantAdministrationJournal(
     } catch {
       throw new TenantAdministrationJournalUnavailable();
     }
-    const migrated = (await describePostgresRelations(client, ADMINISTRATION_JOURNAL_PREFIX)).length === 0;
+    const migrated =
+      (await describePostgresRelations(client, ADMINISTRATION_JOURNAL_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(client, TENANT_ADMIN_STORE_ID)) === null;
     if (migrated) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(tables.meta)} (singleton, version, app_id, source_id, store_id) VALUES (1, $1, $2, $3, $4)`, [
-        POSTGRES_ADMINISTRATION_JOURNAL_VERSION,
-        owner.appId,
-        owner.source.id,
-        owner.storeId,
-      ]);
+      await ensurePostgresStoreMeta(client, TENANT_ADMIN_STORE_ID, POSTGRES_ADMINISTRATION_JOURNAL_VERSION, {
+        bindingJson: encodeTenantMetaBinding(owner),
+      });
     }
     if (!(await isLayout(client, owner)))
       throw new TenantAdministrationJournalUnavailable(
         layoutRefusal(
           'The PostgreSQL tenant administration journal',
-          await postgresLayoutVersion(client, q(tables.meta)),
+          await postgresStoreMetaVersion(client, TENANT_ADMIN_STORE_ID),
           POSTGRES_ADMINISTRATION_JOURNAL_VERSION,
         ),
       );

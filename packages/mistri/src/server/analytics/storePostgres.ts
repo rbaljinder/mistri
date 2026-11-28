@@ -1,4 +1,4 @@
-/** The PostgreSQL layout of the analytics store: three `analytics_*` tables in the runtime schema, a trigger that makes
+/** The PostgreSQL layout of the analytics store: `analytics_events` in the runtime schema, with a trigger that makes
  * events insert-only. The schema itself is made by ensurePostgresRuntimeSchema (adapters/postgresMaintenance.ts). */
 import type { MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
@@ -9,12 +9,6 @@ const S = RUNTIME_SCHEMA;
 export const POSTGRES_ANALYTICS_PREFIX = 'analytics_';
 
 export const postgresAnalyticsDdl = (): string => `
-CREATE TABLE ${S}.analytics_meta (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = 1),
-  app_id text COLLATE "C" NOT NULL CHECK (octet_length(app_id) BETWEEN 1 AND 128),
-  deployment_id text COLLATE "C" NOT NULL CHECK (octet_length(deployment_id) BETWEEN 1 AND 128)
-);
 CREATE TABLE ${S}.analytics_events (
   id bigserial PRIMARY KEY,
   occurred_at bigint NOT NULL CHECK (occurred_at BETWEEN 0 AND 9007199254740991),
@@ -32,11 +26,6 @@ CREATE TABLE ${S}.analytics_events (
 );
 CREATE INDEX analytics_events_occurred_at ON ${S}.analytics_events USING brin (occurred_at);
 CREATE INDEX analytics_events_name_unit ON ${S}.analytics_events USING btree (name, unit_id, occurred_at);
-CREATE TABLE ${S}.analytics_sink_cursors (
-  sink_id text COLLATE "C" PRIMARY KEY CHECK (octet_length(sink_id) BETWEEN 1 AND 128),
-  after_id bigint NOT NULL CHECK (after_id >= 0),
-  updated_at bigint NOT NULL CHECK (updated_at BETWEEN 0 AND 9007199254740991)
-);
 CREATE FUNCTION ${S}.analytics_append_only() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $body$
 BEGIN
   IF TG_OP = 'DELETE' AND current_setting('mistri.analytics_prune', true) = 'on' THEN RETURN OLD; END IF;
@@ -52,7 +41,7 @@ export async function postgresForeignRelations(db: MigrationDb): Promise<string[
   const rows = await db.all<{ name: string }>(
     `SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
-      AND NOT (n.nspname = ? AND lower(c.relname) LIKE 'analytics\\_%') ORDER BY 1`,
+      AND NOT (n.nspname = ? AND (lower(c.relname) LIKE 'analytics\\_%' OR lower(c.relname) IN ('store_meta', 'app_setting'))) ORDER BY 1`,
     [RUNTIME_SCHEMA],
   );
   return rows.map((row) => row.name);

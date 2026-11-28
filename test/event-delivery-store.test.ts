@@ -236,7 +236,7 @@ for (const engine of deliveryEngines)
       assert.deepEqual(await store.discover(), { scanned: 1, scheduled: 32, pressure: true });
       assert.deepEqual(await store.discover(), { scanned: 0, scheduled: 0, pressure: true });
       assert.equal((await store.inspect()).length, 32);
-      assert.equal(await f.scalar(count(delivery.receipt)), 1);
+      assert.equal(await f.scalar(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`), 1);
     });
 
     test('publication authority is explicit routing, independent of historical membership roles', async (t) => {
@@ -302,7 +302,7 @@ for (const engine of deliveryEngines)
       await f.seed();
       const store = await f.open();
       await store.discover();
-      await f.exec(`DELETE FROM "${delivery.delivery}"`);
+      await f.exec(`DELETE FROM "${delivery.delivery}" WHERE kind='event'`);
       await assert.rejects(store.claim(1000), EventDeliveryUnavailable);
     });
 
@@ -349,7 +349,7 @@ describe('event delivery store on SQLite only', () => {
     `CREATE TRIGGER extra AFTER UPDATE ON "${delivery.delivery}" BEGIN SELECT 1; END`,
     `DROP INDEX __mistri_delivery_ready`,
     `DROP TABLE "${delivery.attempt}"`,
-    `UPDATE "${delivery.meta}" SET version=99`,
+    `UPDATE "__mistri_store_meta" SET version=99 WHERE store_id='event-delivery'`,
   ])
     test(`changed delivery schema is refused: ${sql}`, (t) => {
       const f = eventDeliveryFixture(t);

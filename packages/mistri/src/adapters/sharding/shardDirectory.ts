@@ -19,16 +19,13 @@ import {
   type ShardStrategy,
 } from '@mistriwork/engine/shared/sharding.js';
 
+export const SHARD_DIRECTORY_STORE_ID = 'shard-directory';
 export const SHARD_DIRECTORY_VERSION = 1;
 export const SHARD_TOPOLOGY_CHANNEL = 'mistri_shard_topology';
 
 export const SHARD_DIRECTORY_TABLES = Object.freeze({
-  meta: '__mistri_shard_meta',
   node: '__mistri_shard_node',
-  tenant: '__mistri_shard_tenant',
-  accountTenant: '__mistri_shard_account_tenant',
-  host: '__mistri_shard_host',
-  lookup: '__mistri_shard_lookup',
+  route: '__mistri_shard_route',
 });
 
 export interface ShardDirectoryBinding {

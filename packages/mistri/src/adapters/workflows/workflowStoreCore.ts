@@ -76,12 +76,12 @@ const instanceOf = (row: Row): WorkflowInstance => ({
 const stepOf = (row: Row): WorkflowStep => ({
   name: String(row.name),
   ordinal: num(row.ordinal),
-  kind: row.kind as WorkflowStep['kind'],
+  kind: row.step_kind as WorkflowStep['kind'],
   hash: String(row.hash),
   status: row.status as WorkflowStep['status'],
   attempts: num(row.attempts),
   wakeAt: maybeNum(row.wake_at),
-  resultJson: maybeStr(row.result_json),
+  resultJson: maybeStr(row.payload_json),
   eventId: maybeStr(row.event_id),
   errorCode: maybeStr(row.error_code),
   createdAt: num(row.created_at),
@@ -137,7 +137,13 @@ export function createWorkflowStore(
   const instance = async (db: Db, id: string, lock = true): Promise<Row | undefined> =>
     (await db.all(`SELECT * FROM ${table(t.instance)} WHERE id=?${and}${lock ? forUpdate : ''}`, id, ...ns))[0];
   const record = (db: Db, id: string, action: 'cancel' | 'retry', operator: string, now: number) =>
-    db.run(`INSERT INTO ${table(t.action)} (instance_id,action,operator,at) VALUES (?,?,?,?)`, id, action, operator, now);
+    db.run(
+      `INSERT INTO ${table(t.event)} (kind,instance_id,name,operator,created_at) VALUES ('action',?,?,?,?)`,
+      id,
+      action,
+      operator,
+      now,
+    );
   /** The row this run still owns: the epoch it holds, still running. */
   const owned = async (db: Db, id: string, epoch: number): Promise<Row | undefined> => {
     const row = await instance(db, id);
@@ -172,7 +178,7 @@ export function createWorkflowStore(
         const id = randomUUID();
         await db.run(
           `INSERT INTO ${table(t.instance)} (id,workflow,version,key,state,epoch,start_event_id,start_json,signal_floor,created_at,updated_at${col})
-        VALUES (?,?,?,?,'running',0,?,?,(SELECT COALESCE(MAX(seq),0) FROM ${table(t.signal)}),?,?${val})`,
+        VALUES (?,?,?,?,'running',0,?,?,(SELECT COALESCE(MAX(seq),0) FROM ${table(t.event)}),?,?${val})`,
           id,
           input.workflow,
           input.version,
@@ -196,8 +202,8 @@ export function createWorkflowStore(
         );
         if (!instances.length) return [];
         await db.run(
-          `INSERT INTO ${table(t.signal)} (workflow,event_id,name,version,payload_json,recorded_at${col}) VALUES (?,?,?,?,?,?${val})
-        ON CONFLICT (${scoped ? 'namespace,' : ''}workflow,event_id) DO NOTHING`,
+          `INSERT INTO ${table(t.event)} (kind,workflow,event_id,name,version,payload_json,created_at${col}) VALUES ('signal',?,?,?,?,?,?${val})
+        ON CONFLICT (${scoped ? 'namespace,' : ''}workflow,event_id) WHERE kind='signal' DO NOTHING`,
           input.workflow,
           input.eventId,
           input.name,
@@ -221,7 +227,7 @@ export function createWorkflowStore(
           id,
           ...ns,
         );
-        const steps = await db.all(`SELECT * FROM ${table(t.step)} WHERE instance_id=? ORDER BY ordinal`, id);
+        const steps = await db.all(`SELECT * FROM ${table(t.event)} WHERE kind='step' AND instance_id=? ORDER BY ordinal`, id);
         return { instance: instanceOf((await instance(db, id, false))!), steps: steps.map(stepOf) };
       }),
 
@@ -229,7 +235,7 @@ export function createWorkflowStore(
       transaction(false, async (db) =>
         (
           await db.all(
-            `SELECT seq,event_id,name,version,payload_json FROM ${table(t.signal)} WHERE workflow=? AND name=? AND version=? AND seq>?${and}
+            `SELECT seq,event_id,name,version,payload_json FROM ${table(t.event)} WHERE kind='signal' AND workflow=? AND name=? AND version=? AND seq>?${and}
         ORDER BY seq LIMIT ${SIGNAL_PAGE}`,
             workflow,
             name,
@@ -250,11 +256,13 @@ export function createWorkflowStore(
       transaction(true, async (db) => {
         if (!(await owned(db, id, epoch))) return undefined;
         const result = write.resultJson === null ? null : captureJson(write.resultJson);
-        const existing = (await db.all(`SELECT name FROM ${table(t.step)} WHERE instance_id=? AND name=?`, id, write.name))[0];
+        const existing = (
+          await db.all(`SELECT name FROM ${table(t.event)} WHERE kind='step' AND instance_id=? AND name=?`, id, write.name)
+        )[0];
         if (existing) {
           await db.run(
-            `UPDATE ${table(t.step)} SET kind=?,hash=?,status=?,attempts=?,wake_at=?,result_json=?,event_id=?,error_code=?,updated_at=?
-          WHERE instance_id=? AND name=?`,
+            `UPDATE ${table(t.event)} SET step_kind=?,hash=?,status=?,attempts=?,wake_at=?,payload_json=?,event_id=?,error_code=?,updated_at=?
+          WHERE kind='step' AND instance_id=? AND name=?`,
             write.kind,
             write.hash,
             write.status,
@@ -269,8 +277,8 @@ export function createWorkflowStore(
           );
         } else {
           await db.run(
-            `INSERT INTO ${table(t.step)} (instance_id,name,ordinal,kind,hash,status,attempts,wake_at,result_json,event_id,error_code,created_at,updated_at)
-          VALUES (?,?,(SELECT COALESCE(MAX(ordinal)+1,0) FROM ${table(t.step)} WHERE instance_id=?),?,?,?,?,?,?,?,?,?,?)`,
+            `INSERT INTO ${table(t.event)} (kind,instance_id,name,ordinal,step_kind,hash,status,attempts,wake_at,payload_json,event_id,error_code,created_at,updated_at)
+          VALUES ('step',?,?,(SELECT COALESCE(MAX(ordinal)+1,0) FROM ${table(t.event)} WHERE kind='step' AND instance_id=?),?,?,?,?,?,?,?,?,?,?)`,
             id,
             write.name,
             id,
@@ -299,7 +307,7 @@ export function createWorkflowStore(
           if (
             (
               await db.all(
-                `SELECT seq FROM ${table(t.signal)} WHERE workflow=? AND name=? AND version=? AND seq>?${and} LIMIT 1`,
+                `SELECT seq FROM ${table(t.event)} WHERE kind='signal' AND workflow=? AND name=? AND version=? AND seq>?${and} LIMIT 1`,
                 row.workflow,
                 wait.event.name,
                 wait.event.version,
@@ -390,8 +398,11 @@ export function createWorkflowStore(
         const stopped =
           row.problem_step === null
             ? undefined
-            : (await db.all(`SELECT ordinal FROM ${table(t.step)} WHERE instance_id=? AND name=?`, id, row.problem_step))[0];
-        if (stopped) await db.run(`DELETE FROM ${table(t.step)} WHERE instance_id=? AND ordinal>=?`, id, num(stopped.ordinal));
+            : (
+                await db.all(`SELECT ordinal FROM ${table(t.event)} WHERE kind='step' AND instance_id=? AND name=?`, id, row.problem_step)
+              )[0];
+        if (stopped)
+          await db.run(`DELETE FROM ${table(t.event)} WHERE kind='step' AND instance_id=? AND ordinal>=?`, id, num(stopped.ordinal));
         await db.run(
           `UPDATE ${table(t.instance)} SET state='running',epoch=epoch+1,problem=NULL,problem_step=NULL,problem_json=NULL,wait_event=NULL,wake_at=NULL,updated_at=? WHERE id=?`,
           now,
@@ -442,7 +453,7 @@ export function createWorkflowStore(
       transaction(false, async (db) =>
         (
           await db.all(
-            `SELECT * FROM ${table(t.step)} WHERE instance_id=?${scoped ? ` AND instance_id IN (SELECT id FROM ${table(t.instance)} WHERE namespace=?)` : ''}
+            `SELECT * FROM ${table(t.event)} WHERE kind='step' AND instance_id=?${scoped ? ` AND instance_id IN (SELECT id FROM ${table(t.instance)} WHERE namespace=?)` : ''}
         ORDER BY ordinal`,
             captureId(id),
             ...ns,
@@ -457,7 +468,7 @@ export function createWorkflowStore(
       transaction(false, async (db) =>
         (
           await db.all(
-            `SELECT action,operator,at FROM ${table(t.action)} WHERE instance_id=?${scoped ? ` AND instance_id IN (SELECT id FROM ${table(t.instance)} WHERE namespace=?)` : ''}
+            `SELECT name AS action,operator,created_at AS at FROM ${table(t.event)} WHERE kind='action' AND instance_id=?${scoped ? ` AND instance_id IN (SELECT id FROM ${table(t.instance)} WHERE namespace=?)` : ''}
         ORDER BY seq`,
             captureId(id),
             ...ns,
@@ -481,8 +492,8 @@ export function createWorkflowStore(
         for (const row of old) await db.run(`DELETE FROM ${table(t.instance)} WHERE id=?`, row.id);
         // A signal no live instance can still read: at or below every live floor, or no instance of its workflow is live.
         await db.run(
-          `DELETE FROM ${table(t.signal)} WHERE seq<=COALESCE((SELECT MIN(i.signal_floor) FROM ${table(t.instance)} i
-        WHERE i.workflow=${table(t.signal)}.workflow${scoped ? ` AND i.namespace=${table(t.signal)}.namespace` : ''} AND i.state IN (${live})),9007199254740991)${and}`,
+          `DELETE FROM ${table(t.event)} WHERE kind='signal' AND seq<=COALESCE((SELECT MIN(i.signal_floor) FROM ${table(t.instance)} i
+        WHERE i.workflow=${table(t.event)}.workflow${scoped ? ` AND i.namespace=${table(t.event)}.namespace` : ''} AND i.state IN (${live})),9007199254740991)${and}`,
           ...ns,
         );
         return { pruned: old.length, more: old.length === limit };

@@ -382,7 +382,12 @@ for (const fault of ['missing', 'partial', 'wrong binding', 'extra object'] as c
   test(`startup and direct enrollment refuse ${fault} administration journal without repair or auth acquisition`, async (t) => {
     const f = fixture(t, true, fault !== 'missing');
     if (fault === 'partial') f.db.exec(`DROP TABLE "${journal.receipt}"`);
-    if (fault === 'wrong binding') f.db.prepare(`UPDATE "${journal.meta}" SET store_id = ?`).run('other-store');
+    if (fault === 'wrong binding')
+      f.db
+        .prepare(
+          `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', ?) WHERE store_id = 'tenant-administration'`,
+        )
+        .run('other-store');
     if (fault === 'extra object') f.db.exec('CREATE TABLE __mistri_admin_unexpected(id TEXT)');
     const before = f.snapshot(),
       bytes = readFileSync(f.path);
@@ -508,7 +513,11 @@ test('genuine enrolled options open a native administration owner with no busine
   f.addCleanup(owner.retire);
   assert.equal(f.db.prepare(`SELECT count(*) AS n FROM "${TENANT_TABLES.membership}"`).get()!.n, 0);
   await owner.retire();
-  f.db.prepare(`UPDATE "${journal.meta}" SET store_id = ?`).run('replaced-store');
+  f.db
+    .prepare(
+      `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', ?) WHERE store_id = 'tenant-administration'`,
+    )
+    .run('replaced-store');
   await assert.rejects(openSqliteTenantAdministration({ ...options, auth: f.auth }), TenantAdministrationFailure);
   assert.equal(f.db.prepare('SELECT value FROM business_record').get()!.value, 'original');
 });

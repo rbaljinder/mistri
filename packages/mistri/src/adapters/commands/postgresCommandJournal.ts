@@ -31,6 +31,7 @@ import { isProxy } from 'node:util/types';
 import { Refusal, type TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { beforeCommit } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
+import { ensurePostgresStoreMeta, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import { commandJournalValidation as rules } from './commandJournal.js';
 import {
   assertPostgresCommandJournal,
@@ -44,7 +45,7 @@ import {
   withPostgresMaintenanceTransaction,
   type PostgresRelationDescription,
 } from './postgresCommandJournalSchema.js';
-import { CommandJournalUnavailable, type ProposalState } from './commandJournalSchema.js';
+import { COMMAND_JOURNAL_STORE_ID, CommandJournalUnavailable, type ProposalState } from './commandJournalSchema.js';
 export {
   assertPostgresCommandJournal,
   describePostgresRelations,
@@ -87,9 +88,9 @@ export async function migratePostgresCommandJournal(url: string): Promise<{ vers
   return withPostgresMaintenanceTransaction(url, async (client) => {
     const described = await describePostgresRelations(client, PREFIX);
     let result: { version: typeof JOURNAL_VERSION; migrated: boolean } = { version: JOURNAL_VERSION, migrated: false };
-    if (!described.length) {
+    if (!described.length && (await postgresStoreMetaRow(client, COMMAND_JOURNAL_STORE_ID)) === null) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(tables.meta)} (singleton, version) VALUES (1, $1)`, [JOURNAL_VERSION]);
+      await ensurePostgresStoreMeta(client, COMMAND_JOURNAL_STORE_ID, JOURNAL_VERSION);
       result = { version: JOURNAL_VERSION, migrated: true };
     }
     await assertPostgresCommandJournal(client);
@@ -121,18 +122,6 @@ const FIND_RECEIPT = `SELECT ${rules.receiptRowColumns(COMPLETED_AT)} FROM ${q(t
           AND actor_id = $6 AND command_id = $7 AND command_version = $8 AND idempotency_key = $9`;
 
 type JournalOwner = CommandJournalTenant | CommandJournalPlatform | CommandJournalAppScope;
-
-/** The statement that writes a receipt's audit-part rows, one INSERT for all of them; none for a receipt with none. */
-function auditPartStatement(receiptId: string, audits: readonly CommandAudit[]) {
-  const rows = rules.auditPartRows(receiptId, audits);
-  if (!rows.length) return undefined;
-  return {
-    text: `INSERT INTO ${q(tables.auditPart)} (${rules.AUDIT_PART_COLUMNS}) VALUES ${rows
-      .map((_, at) => `($${at * 4 + 1}, $${at * 4 + 2}, $${at * 4 + 3}, $${at * 4 + 4})`)
-      .join(', ')}`,
-    values: rows.flat(),
-  };
-}
 
 /** A receipt scope's uniqueness columns under `owner`: refused (thrown) for a scope of another App or actor. */
 function receiptValues(owner: JournalOwner | undefined) {
@@ -282,15 +271,12 @@ export function createPostgresCommandJournal(client: PgQuery, operations: Transa
         const columns = events ? `${rules.RECEIPT_COLUMNS}, manifest_json, event_count, digest, xact_id` : rules.RECEIPT_COLUMNS;
         const placeholders = row.map((_, at) => `$${at + 1}`);
         if (events) placeholders.push(...events.batch.map((_, at) => `$${row.length + at + 1}`), 'pg_current_xact_id()');
-        const parts = auditPartStatement(receipt.id, audits);
         return [
           ...(lockedScopes.has(lockKey) ? [] : [{ text: SCOPE_LOCK, values: [lockKey] }]),
           {
             text: `INSERT INTO ${q(tables.receipt)} (${columns}) VALUES (${placeholders.join(', ')})`,
             values: events ? [...row, ...events.batch] : row,
           },
-          // After the receipt, in its transaction: the pieces name it.
-          ...(parts ? [parts] : []),
           ...(events?.statements ?? []),
         ];
       };
@@ -527,11 +513,7 @@ export function createPostgresCommandJournal(client: PgQuery, operations: Transa
           VALUES (${row.map((_, at) => `$${at + 1}`).join(', ')}) ON CONFLICT DO NOTHING RETURNING id`,
           row,
         );
-        // The receipt's pieces only where its receipt is: a replay found it taken and writes none of them.
-        if (Number(written.rowCount ?? 0) !== 1) return false;
-        const parts = auditPartStatement(receipt.id, audits);
-        if (parts) await client.query(parts.text, parts.values);
-        return true;
+        return Number(written.rowCount ?? 0) === 1;
       });
     },
   });

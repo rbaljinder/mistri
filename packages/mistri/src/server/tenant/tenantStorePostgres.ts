@@ -53,7 +53,6 @@ import {
   type PostgresRelationDescription,
 } from '../../adapters/commands/postgresCommandJournal.js';
 import { canonicalCommandJson } from '../commands/commandPayload.js';
-import type { ConcurrentIndex } from '../../adapters/postgresConcurrentIndex.js';
 import { attestOnce } from './postgresStoreFence.js';
 import { captureTenantData, denyTenant, denyTenantFor, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import {
@@ -76,13 +75,16 @@ import {
   assertCurrentRecord,
   binding,
   clock,
+  encodeTenantMetaBinding,
   evidenceQuery,
   lookup,
   membershipRecord,
   nextRevision,
+  parseTenantMetaBinding,
   revision,
   roles,
   time,
+  TENANT_STORE_ID,
   TENANT_STORE_PREFIX,
   TENANT_TABLES,
   TenantStoreOfAnotherApp,
@@ -104,7 +106,7 @@ import {
    membership says its kind, with the support columns the support owner fills
    (tenantSupportTransaction.ts).
    Every member read takes tenant rows and member rows only. */
-const POSTGRES_TENANT_STORE_VERSION = 3;
+const POSTGRES_TENANT_STORE_VERSION = 1;
 const tables = postgresRuntimeNames(TENANT_TABLES);
 const LIVE_INDEX = `${TENANT_STORE_PREFIX}live_membership`;
 const LIVE_SUPPORT_INDEX = `${TENANT_STORE_PREFIX}live_support`;
@@ -113,7 +115,13 @@ const PLATFORM_INDEX = `${TENANT_STORE_PREFIX}platform`;
 const q = (name: string) => runtimeTable('postgres', name);
 const SCHEMA = runtimeSchema('postgres');
 
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaRow,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { postgresRuntimeNames, runtimeName, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 
@@ -128,7 +136,7 @@ export class TenantStoreUnavailable extends Refusal {
   }
 }
 
-/* Version 2 adds the host table (tenantStore.ts says why it has no foreign key and an integer flag). */
+/* Host table (tenantStore.ts says why it has no foreign key and an integer flag). */
 const hostDefinition = () => `CREATE TABLE ${q(tables.host)} (
   host text COLLATE "C" PRIMARY KEY,
   tenant_id text COLLATE "C" NOT NULL,
@@ -143,27 +151,9 @@ const hostDefinition = () => `CREATE TABLE ${q(tables.host)} (
   created_at bigint NOT NULL,
   unavailable_since bigint
 )`;
-/** Version 1 to 2, as storeLayouts.ts runs it: the host table, and the meta row's version, which its CHECK names. */
-export function postgresTenantStoreUpgradeFrom1(): readonly string[] {
-  const check = `${tables.meta}_version_check`;
-  return [
-    hostDefinition(),
-    `ALTER TABLE ${q(tables.meta)} DROP CONSTRAINT "${check}"`,
-    // The row moves before the new CHECK is added: ADD CONSTRAINT validates the rows already there, and version 1 fails it.
-    `UPDATE ${q(tables.meta)} SET version = 2`,
-    `ALTER TABLE ${q(tables.meta)} ADD CONSTRAINT "${check}" CHECK (version = 2)`,
-  ];
-}
 
 const definitions: readonly string[] = [
   hostDefinition(),
-  `CREATE TABLE ${q(tables.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${POSTGRES_TENANT_STORE_VERSION}),
-  app_id text COLLATE "C" NOT NULL,
-  source_id text COLLATE "C" NOT NULL,
-  store_id text COLLATE "C" NOT NULL
-)`,
   `CREATE TABLE ${q(tables.tenant)} (
   id text COLLATE "C" PRIMARY KEY,
   status text COLLATE "C" NOT NULL CHECK (status IN ('active', 'suspended', 'closed')),
@@ -191,25 +181,6 @@ const definitions: readonly string[] = [
   `CREATE INDEX "${MEMBER_ACCOUNT_INDEX}" ON ${q(tables.membership)} (account_id) WHERE kind = 'member'`,
   `CREATE UNIQUE INDEX "${PLATFORM_INDEX}" ON ${q(tables.tenant)} (kind) WHERE kind = 'platform'`,
 ];
-
-/** Version 2 to 3, built first and concurrently: the account_id lookup index for member discovery, on the membership table. */
-export const postgresTenantStoreUpgradeIndexes: readonly ConcurrentIndex[] = [
-  {
-    name: MEMBER_ACCOUNT_INDEX,
-    table: q(tables.membership),
-    create: `CREATE INDEX "${MEMBER_ACCOUNT_INDEX}" ON ${q(tables.membership)} (account_id) WHERE kind = 'member'`,
-  },
-];
-
-/** Version 2 to 3, as storeLayouts.ts runs it after the index: bumps version to 3. */
-export function postgresTenantStoreUpgradeFrom2(): readonly string[] {
-  const check = `${tables.meta}_version_check`;
-  return [
-    `ALTER TABLE ${q(tables.meta)} DROP CONSTRAINT "${check}"`,
-    `UPDATE ${q(tables.meta)} SET version = ${POSTGRES_TENANT_STORE_VERSION}`,
-    `ALTER TABLE ${q(tables.meta)} ADD CONSTRAINT "${check}" CHECK (version = ${POSTGRES_TENANT_STORE_VERSION})`,
-  ];
-}
 
 /* ---------- catalog description ---------- */
 
@@ -296,12 +267,6 @@ const layout: readonly PostgresRelationDescription[] = [
     ],
   ),
   table(
-    tables.meta,
-    [column('singleton', 'integer', null), column('version', 'integer', null), id('app_id'), id('source_id'), id('store_id')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${POSTGRES_TENANT_STORE_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [pkey(tables.meta, 'singleton')],
-  ),
-  table(
     tables.tenant,
     [id('id'), id('status'), id('version'), id('kind')],
     [
@@ -335,12 +300,20 @@ async function isLayout(client: PgQuery, owner: TenantStoreBinding): Promise<boo
   if (canonical(await describePostgresRelations(client, TENANT_STORE_PREFIX)) !== canonical(layout)) return false;
   return binds(client, owner);
 }
-/** Whether the meta row binds the store to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
+/** Whether the `store_meta` row binds the store to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
 async function binds(client: PgQuery, owner: TenantStoreBinding): Promise<boolean> {
-  const rows = (await client.query(`SELECT singleton, version, app_id, source_id, store_id FROM ${q(tables.meta)}`)).rows;
-  if (rows.length === 1 && typeof rows[0].app_id === 'string' && rows[0].app_id !== owner.appId)
-    throw new TenantStoreOfAnotherApp(rows[0].app_id, owner.appId);
-  return rows.length === 1 && bound(owner)(rows[0]);
+  const row = await postgresStoreMetaRow(client, TENANT_STORE_ID);
+  const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
+  if (parsed && parsed.app_id !== owner.appId) throw new TenantStoreOfAnotherApp(parsed.app_id, owner.appId);
+  return Boolean(
+    row &&
+    !row.immutable &&
+    row.version === POSTGRES_TENANT_STORE_VERSION &&
+    parsed &&
+    parsed.app_id === owner.appId &&
+    parsed.source_id === owner.source.id &&
+    parsed.store_id === owner.storeId,
+  );
 }
 /* Clients a read snapshot has already attested the store on, with its
    relations locked ACCESS SHARE for the rest of that snapshot. Each is a
@@ -367,13 +340,6 @@ export function attestedPostgresTenantStore(client: PgQuery): PgQuery {
 }
 
 /* Attested in full when an adapter first uses it (postgresStoreFence.ts): what a fence reads after that is rows. */
-const bound = (owner: TenantStoreBinding) => (row: Record<string, unknown>) =>
-  row.singleton === 1 &&
-  row.version === POSTGRES_TENANT_STORE_VERSION &&
-  row.app_id === owner.appId &&
-  row.source_id === owner.source.id &&
-  row.store_id === owner.storeId;
-
 async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void> {
   // A read snapshot's handle says it attested already.
   if (attestedStores.has(client)) return;
@@ -391,9 +357,14 @@ async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void>
       }
       if (!layout)
         return denyLayout(
-          layoutRefusal('The PostgreSQL tenant store', await postgresLayoutVersion(client, q(tables.meta)), POSTGRES_TENANT_STORE_VERSION),
+          layoutRefusal(
+            'The PostgreSQL tenant store',
+            await postgresStoreMetaVersion(client, TENANT_STORE_ID),
+            POSTGRES_TENANT_STORE_VERSION,
+          ),
         );
       if ((await reservedTableOwnershipProblems(client, TENANT_STORE_PREFIX)).length) denyTenant();
+      if (!(await postgresStoreMetaTableReady(client))) denyTenant();
     },
     () => binds(client, owner),
   );
@@ -429,21 +400,29 @@ export async function migratePostgresTenantStore(
     throw new Refusal('Tenant store migration requires a binding: { appId, source: { id, connection }, storeId }.');
   }
   return withPostgresMaintenanceTransaction(url, async (client) => {
-    const migrated = (await describePostgresRelations(client, TENANT_STORE_PREFIX)).length === 0;
+    const migrated =
+      (await describePostgresRelations(client, TENANT_STORE_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(client, TENANT_STORE_ID)) === null;
     if (migrated) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(tables.meta)} (singleton, version, app_id, source_id, store_id) VALUES (1, $1, $2, $3, $4)`, [
-        POSTGRES_TENANT_STORE_VERSION,
-        owner.appId,
-        owner.source.id,
-        owner.storeId,
-      ]);
+      await ensurePostgresStoreMeta(client, TENANT_STORE_ID, POSTGRES_TENANT_STORE_VERSION, {
+        bindingJson: encodeTenantMetaBinding(owner),
+      });
     }
     if (!(await isLayout(client, owner)))
       throw new TenantStoreUnavailable(
-        layoutRefusal('The PostgreSQL tenant store', await postgresLayoutVersion(client, q(tables.meta)), POSTGRES_TENANT_STORE_VERSION),
+        layoutRefusal(
+          'The PostgreSQL tenant store',
+          await postgresStoreMetaVersion(client, TENANT_STORE_ID),
+          POSTGRES_TENANT_STORE_VERSION,
+        ),
       );
-    const problems = await reservedTableOwnershipProblems(client, TENANT_STORE_PREFIX);
+    const problems = [
+      ...new Set([
+        ...(await reservedTableOwnershipProblems(client, TENANT_STORE_PREFIX)),
+        ...(await postgresRuntimeSchemaProblems(client, 'store_meta')),
+      ]),
+    ];
     if (problems.length) {
       throw new TenantStoreUnavailable(
         `The PostgreSQL tenant store is refused, not altered: ${problems.join('; ')}. ` +
@@ -451,6 +430,7 @@ export async function migratePostgresTenantStore(
           `PUBLIC included, may hold a privilege on them (check ALTER DEFAULT PRIVILEGES in "${SCHEMA}").`,
       );
     }
+    if (!(await postgresStoreMetaTableReady(client))) throw new TenantStoreUnavailable();
     return { version: POSTGRES_TENANT_STORE_VERSION, migrated };
   });
 }

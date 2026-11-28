@@ -491,7 +491,7 @@ export function consoleCommandAudit(
       import('@mistriwork/engine/server/migrate/database.js'),
       import('../../adapters/commands/commandJournalSchema.js'),
     ]);
-    const { groupAuditParts, stitchAudit } = await import('../../adapters/commands/commandAuditParts.js');
+    const { parseAuditPartsJson, stitchAudit } = await import('../../adapters/commands/commandAuditParts.js');
     const found: ConsoleAuditRow[] = [];
     for (const { name, url } of databases()) {
       if (url === undefined) continue;
@@ -528,37 +528,17 @@ export function consoleCommandAudit(
           target: string | null;
           keys_json: string | null;
           changes_json: string | null;
+          audit_parts_json: string | null;
         }>(
           `SELECT r.id AS id, ${dialect === 'postgres' ? `to_char(r.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')` : 'r.completed_at'} AS at,
             r.actor_id AS actor, r.command_id AS command, r.command_version AS version,
-            r.tenant_id AS tenant, r.target AS target, r.keys_json AS keys_json, r.changes_json AS changes_json
+            r.tenant_id AS tenant, r.target AS target, r.keys_json AS keys_json, r.changes_json AS changes_json,
+            r.audit_parts_json AS audit_parts_json
           FROM ${table(tables.receipt)} r
           WHERE ${where.join(' AND ')}
           ORDER BY r.completed_at DESC, r.id DESC LIMIT ${Math.max(1, Math.min(query.limit, 500))}`,
           params,
         );
-        /* The first target's continuation pieces, for the receipts read: a long audit's later entries name fields its
-           first pieces do not, so they are stitched on, in order, before the names are taken. A journal laid out before
-           the audit-part table has none. */
-        const parts = new Map<string, Array<Readonly<Record<string, unknown>>>>();
-        if (rows.length) {
-          const partsPresent = await db.all(
-            dialect === 'postgres'
-              ? `SELECT 1 AS present FROM pg_catalog.pg_tables WHERE schemaname = '${runtimeRelation('postgres', tables.auditPart).schema}' AND tablename = ?`
-              : `SELECT 1 AS present FROM main.sqlite_schema WHERE type = 'table' AND name = ?`,
-            [tables.auditPart],
-          );
-          if (partsPresent.length)
-            for (const part of await db.all<{ receipt_id: string; target_index: number; part: number; changes_json: string }>(
-              `SELECT receipt_id, target_index, part, changes_json FROM ${table(tables.auditPart)}
-                WHERE target_index = 0 AND receipt_id IN (${rows.map(() => '?').join(', ')})`,
-              rows.map((row) => row.id),
-            )) {
-              const held = parts.get(part.receipt_id) ?? [];
-              held.push(part);
-              parts.set(part.receipt_id, held);
-            }
-        }
         for (const row of rows) {
           const parse = (text: string | null): unknown => {
             try {
@@ -576,7 +556,7 @@ export function consoleCommandAudit(
           const first = typeof list(row.changes_json)[0] === 'string' ? (list(row.changes_json)[0] as string) : null;
           let whole: string | null = first;
           try {
-            if (first !== null) whole = stitchAudit(first, groupAuditParts(parts.get(row.id) ?? []).get(0));
+            if (first !== null) whole = stitchAudit(first, parseAuditPartsJson(row.audit_parts_json).get(0));
           } catch {
             // A damaged continuation names what the first pieces do, and no more.
           }

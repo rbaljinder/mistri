@@ -2,10 +2,16 @@ import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isPromise, isProxy } from 'node:util/types';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { captureTenantData, denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { assertSqliteTenantStore, type TenantStoreBinding } from './tenantStore.js';
-import { denyAgain, denyLayout } from './tenantStoreContract.js';
+import { TENANT_ADMIN_STORE_ID, denyAgain, denyLayout, encodeTenantMetaBinding, parseTenantMetaBinding } from './tenantStoreContract.js';
 import {
   ADMINISTRATION_JOURNAL_PREFIX,
   ADMINISTRATION_JOURNAL_TABLES,
@@ -37,16 +43,6 @@ const tables = ADMINISTRATION_JOURNAL_TABLES;
 const identifierColumn = (name: string, maximum = 256) =>
   `${name} TEXT COLLATE BINARY NOT NULL CHECK (typeof(${name}) = 'text' AND length(CAST(${name} AS BLOB)) BETWEEN 1 AND ${maximum})`;
 const definitions = new Map<string, string>([
-  [
-    tables.meta,
-    `CREATE TABLE "${tables.meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = 1),
-  ${identifierColumn('app_id', 1024)},
-  ${identifierColumn('source_id')},
-  ${identifierColumn('store_id', 1024)}
-)`,
-  ],
   [
     tables.receipt,
     `CREATE TABLE "${tables.receipt}" (
@@ -87,6 +83,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
   const entries = catalog(db, 'main');
   if (
     catalog(db, 'temp').length ||
+    !sqliteStoreMetaTableReady(db) ||
     entries.filter((entry) => entry.type === 'table').length !== definitions.size ||
     entries.some((entry) =>
       entry.type === 'table'
@@ -94,17 +91,19 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
         : entry.type !== 'index' || entry.sql !== null || !definitions.has(entry.tbl_name),
     )
   )
-    return denyLayout(layoutRefusal('The tenant administration journal', sqliteLayoutVersion(db, tables.meta), 1));
-  const rows = db.prepare(`SELECT singleton, version, app_id, source_id, store_id FROM main."${tables.meta}"`).all();
+    return denyLayout(layoutRefusal('The tenant administration journal', sqliteStoreMetaVersion(db, TENANT_ADMIN_STORE_ID), 1));
+  const row = sqliteStoreMetaRow(db, TENANT_ADMIN_STORE_ID);
+  const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
   if (
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== 1 ||
-    rows[0].app_id !== owner.appId ||
-    rows[0].source_id !== owner.source.id ||
-    rows[0].store_id !== owner.storeId
+    !row ||
+    row.immutable ||
+    row.version !== 1 ||
+    !parsed ||
+    parsed.app_id !== owner.appId ||
+    parsed.source_id !== owner.source.id ||
+    parsed.store_id !== owner.storeId
   )
-    denyLayout(layoutRefusal('The tenant administration journal', rows.length === 1 ? rows[0].version : undefined, 1));
+    denyLayout(layoutRefusal('The tenant administration journal', row?.version, 1));
 }
 export function assertSqliteTenantAdministrationJournal(db: DatabaseSync, input: TenantStoreBinding): void {
   try {
@@ -128,14 +127,10 @@ export function provisionSqliteTenantAdministrationJournal(
     db.exec('BEGIN IMMEDIATE');
     assertSqliteTenantStore(db, owner);
     if (catalog(db, 'temp').length) return denyTenant();
-    const provisioned = catalog(db, 'main').length === 0;
+    const provisioned = catalog(db, 'main').length === 0 && sqliteStoreMetaRow(db, TENANT_ADMIN_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of definitions.values()) db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.'));
-      db.prepare(`INSERT INTO main."${tables.meta}" (singleton, version, app_id, source_id, store_id) VALUES (1, 1, ?, ?, ?)`).run(
-        owner.appId,
-        owner.source.id,
-        owner.storeId,
-      );
+      ensureSqliteStoreMeta(db, TENANT_ADMIN_STORE_ID, 1, { bindingJson: encodeTenantMetaBinding(owner) });
     }
     attest(db, owner);
     db.exec('COMMIT');

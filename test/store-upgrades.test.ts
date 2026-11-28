@@ -195,22 +195,28 @@ for (const engine of ENGINES)
       try {
         await PROVISION['record-history'][engine]!(where.url);
         await withDb(where.url, async (db) => {
-          const table = db.dialect === 'sqlite' ? '"__mistri_history_meta"' : 'mistri.history_meta';
+          const table = db.dialect === 'sqlite' ? '"__mistri_store_meta"' : 'mistri.store_meta';
           for (const [version, why] of [
             [0, /no upgrade from version 0/],
             [3, /newer than this mistri/],
           ] as const) {
-            // The marker's own CHECK pins the version, so a forged marker is a table of the same name without it.
+            // The marker's own CHECK pins version >= 1, so a forged marker is a table of the same name without it.
             await db.run(`DROP TABLE ${table}`);
-            await db.run(`CREATE TABLE ${table} (singleton integer PRIMARY KEY, version integer NOT NULL)`);
-            await db.run(`INSERT INTO ${table} (singleton, version) VALUES (1, ?)`, [version]);
+            await db.run(
+              `CREATE TABLE ${table} (store_id text PRIMARY KEY, version integer NOT NULL, binding_json text, immutable ${db.dialect === 'sqlite' ? 'integer NOT NULL DEFAULT 0' : 'boolean NOT NULL DEFAULT false'})`,
+            );
+            await db.run(`INSERT INTO ${table} (store_id, version) VALUES ('record-history', ?)`, [version]);
             const status = await statusOf(db, 'record-history');
             assert.equal(status.found, version);
             assert.match(status.refused!, why);
             const result = await upgradeStores(db, where.url);
             assert.deepEqual(result.applied, []);
             assert.equal(result.refused.find((each) => each.id === 'record-history')!.message, status.refused);
-            assert.equal((await db.all<{ version: number }>(`SELECT version FROM ${table}`))[0].version, version, 'untouched');
+            assert.equal(
+              (await db.all<{ version: number }>(`SELECT version FROM ${table} WHERE store_id = 'record-history'`))[0].version,
+              version,
+              'untouched',
+            );
           }
         });
       } finally {
@@ -231,7 +237,7 @@ test('migrate stores status and up, on a SQLite file', async (t) => {
       await PROVISION['record-history'].sqlite!(where.url);
       const status = await run('stores', 'status', '--no-config', where.url);
       assert.equal(status.code, 0);
-      assert.match(status.text, /record-history\s+v2\s+current v2\s+up to date/);
+      assert.match(status.text, /record-history\s+v1\s+current v1\s+up to date/);
       assert.match(status.text, /inbox\s+absent/);
       const up = await run('stores', 'up', '--no-config', where.url);
       assert.equal(up.code, 0);

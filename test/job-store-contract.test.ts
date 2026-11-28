@@ -604,8 +604,8 @@ describe('job store on SQLite only', () => {
     `CREATE TABLE __MISTRI_JOB_lookalike (id TEXT)`,
     `CREATE TRIGGER extra AFTER UPDATE ON "${tables.job}" BEGIN SELECT 1; END`,
     `DROP INDEX __mistri_job_due`,
-    `UPDATE "${tables.policy}" SET version=99`,
-    `UPDATE "${tables.policy}" SET policy_json='{}'`,
+    `UPDATE "__mistri_store_meta" SET version=99 WHERE store_id='jobs'`,
+    `UPDATE "__mistri_store_meta" SET binding_json='{}' WHERE store_id='jobs'`,
   ])
     test(`changed reserved schema is refused: ${sql}`, (t) => {
       const { path } = file(t);

@@ -190,7 +190,7 @@ const hold = (
     { ...(options.visitor ? { visitor: options.visitor } : {}), ...(options.now ? { now: options.now } : {}) },
   );
 const count = (sql: string) => Number((db.prepare(sql).get() as { n: number }).n);
-const heldCount = () => count(`SELECT count(*) AS n FROM "${COMMAND_STAGED_TABLE}"`);
+const heldCount = () => count(`SELECT count(*) AS n FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged'`);
 const rows = (table: string) => count(`SELECT count(*) AS n FROM ${table}`);
 const refusedAt = (code: string, field?: string) => (error: unknown) =>
   (error as { code?: string }).code === code && (field === undefined || (error as { field?: string }).field === field);
@@ -206,7 +206,9 @@ describe('a signed-in form', () => {
     // The type is read from the bytes, not the name or the claim.
     assert.deepEqual({ ...second, id: undefined }, { id: undefined, name: 'back.jpg', type: 'image/png', size: 32 });
     // Only the id's hash is kept: nothing in the store is the id a request would send.
-    const kept = db.prepare(`SELECT id_hash FROM "${COMMAND_STAGED_TABLE}"`).all() as Array<{ id_hash: string }>;
+    const kept = db.prepare(`SELECT id AS id_hash FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged'`).all() as Array<{
+      id_hash: string;
+    }>;
     assert.deepEqual(kept.map((row) => row.id_hash).sort(), [stagedIdHash(first.id), stagedIdHash(second.id)].sort());
     const before = rows('repair_photo');
     await run('fileReport', { title: 'Leaking tap', photos: [first.id, second.id] });
@@ -356,7 +358,7 @@ describe('a signed-in form', () => {
     await hold(PNG(12), { now: () => new Date(Date.now() - day - 1000) });
     await hold(PNG(13), { actor: publicPrincipal(APP, 'report'), command: 'report', visitor: newVisitorToken() });
     assert.equal(heldCount(), 1);
-    db.exec(`DELETE FROM "${COMMAND_STAGED_TABLE}"`);
+    db.exec(`DELETE FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged'`);
   });
 });
 
@@ -386,9 +388,10 @@ describe('a public form', () => {
     // The answer is the id, name, type and size: never the bytes; and no route reads a held file.
     assert.deepEqual(Object.keys(held[0]!).sort(), ['id', 'name', 'size', 'type']);
     // Every visitor together: the store refuses a file past the form's share, whoever sends it.
-    const namespace = (db.prepare(`SELECT store_id, source_id, realm, tenant_id FROM "${COMMAND_STAGED_TABLE}" LIMIT 1`).get() ??
-      {}) as Record<string, string>;
-    const ns = [namespace.store_id, namespace.source_id, namespace.realm, namespace.tenant_id] as unknown as StagedNamespace;
+    const row = (db.prepare(`SELECT tenant, meta_json FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged' LIMIT 1`).get() ??
+      {}) as { tenant?: string; meta_json?: string };
+    const meta = row.meta_json ? (JSON.parse(row.meta_json) as Record<string, string>) : {};
+    const ns = [meta.store_id, meta.source_id, meta.realm, row.tenant] as unknown as StagedNamespace;
     const now = Date.now();
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -418,7 +421,7 @@ describe('a public form', () => {
       db.exec('ROLLBACK');
     }
     await send({ title: 'Full', photos: held.slice(0, 3).map((each) => each.id) }, token);
-    db.exec(`DELETE FROM "${COMMAND_STAGED_TABLE}"`);
+    db.exec(`DELETE FROM "${COMMAND_STAGED_TABLE}" WHERE kind = 'command_staged'`);
   });
 });
 

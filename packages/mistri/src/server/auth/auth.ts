@@ -1322,8 +1322,9 @@ export async function createAppAuth(
 
   /* The directories that provision this App (scimConfig.ts), judged before the store opens: none where no one signs in. */
   const directories = sessions ? scimEntriesFor(loaded.app, opts.scim ?? [], opts.identity ?? [], at) : [];
+  const authFeatures = { federation: Boolean(federation), scim: directories.length > 0 };
   separate();
-  const handle: AuthStoreHandle = postgres ? await openPostgresAuthStore(store) : openSqliteAuthStore(store, separate);
+  const handle: AuthStoreHandle = postgres ? await openPostgresAuthStore(store, authFeatures) : openSqliteAuthStore(store, separate);
   separate();
   let closed = false;
   const close = () => {
@@ -1400,8 +1401,8 @@ export async function createAppAuth(
         admin({ defaultRole: spec.defaultRole }),
         accountAuditPlugin(),
         signInLockoutPlugin({ appId: loaded.app.id, createAuthMiddleware, APIError }),
-        // Always: the store's layout is the mistri version's, never the configuration's (identityStore.ts).
-        identityStorePlugin(),
+        // Modular, opt-in: only create idpSession / SCIM tables when federation or SCIM is configured.
+        ...(federation || provisioning ? [identityStorePlugin({ federation: Boolean(federation), scim: Boolean(provisioning) })] : []),
         ...(federation ? [federation.plugin] : []),
         ...(federation?.saml ? [federation.saml] : []),
         ...(embedPlugin ? [embedPlugin] : []),

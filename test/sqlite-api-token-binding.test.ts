@@ -393,7 +393,9 @@ test('metadata pins UUID and inspect remains explicitly nonfresh; fresh observat
   assert.equal(capability.inspect(handle).version, '1', 'inspection is not a new token observation');
   assert.throws(() => capability.observe(issued.token), unavailable);
   const db = new DatabaseSync(f.path);
-  db.prepare('UPDATE __mistri_api_token_meta SET store_id=?').run('36c77f92-cf69-412d-ade3-3971490fb83a');
+  db.prepare(`UPDATE __mistri_store_meta SET binding_json = ? WHERE store_id = 'api-tokens'`).run(
+    JSON.stringify({ app_id: 'app', format: 'twa1', store_id: '36c77f92-cf69-412d-ade3-3971490fb83a' }),
+  );
   db.close();
   assert.throws(() => capability.observe(issued.token), unavailable);
   const expiry = capability.inspect(handle).expiresAt;

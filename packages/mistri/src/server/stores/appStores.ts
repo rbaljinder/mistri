@@ -11,18 +11,12 @@ import type { PostgresAdapter } from '@mistriwork/engine/adapters/postgres.js';
 import type { SqliteAdapter } from '@mistriwork/engine/adapters/sqlite.js';
 import { storeHostOf, type PostgresStoreHost, type SqliteStoreHost, type StoreMeta } from '@mistriwork/engine/adapters/storeHost.js';
 import { storeDef } from '../storeLayouts.js';
-import { INBOX_TABLES } from '../../adapters/inbox/inboxTables.js';
+import { INBOX_STORE_ID } from '../../adapters/inbox/inboxTables.js';
 import { INBOX_VERSION, type InboxMark, type InboxQuery, type StoredNotice } from '../../adapters/inbox/inbox.js';
 import type { InboxMailStore } from '../../adapters/inbox/inboxMail.js';
 import { markPostgresInboxRead, postgresInboxMail, readPostgresInbox } from '../../adapters/inbox/postgresInbox.js';
 import { markSqliteInboxRead, readSqliteInbox, sqliteInboxMail } from '../../adapters/inbox/sqliteInbox.js';
-import {
-  BRANDING_TABLES,
-  BRANDING_VERSION,
-  type BrandingQuery,
-  type BrandingWrite,
-  type StoredBranding,
-} from '../../adapters/branding/branding.js';
+import { BRANDING_VERSION, type BrandingQuery, type BrandingWrite, type StoredBranding } from '../../adapters/branding/branding.js';
 import { readPostgresBranding, writePostgresBranding } from '../../adapters/branding/postgresBranding.js';
 import { readSqliteBranding, writeSqliteBranding } from '../../adapters/branding/sqliteBranding.js';
 import {
@@ -46,15 +40,27 @@ import { groupCommit } from '../../adapters/readAudit/groupCommit.js';
 import { appendPostgresReadAudits, readPostgresReadAudit } from '../../adapters/readAudit/postgresReadAudit.js';
 import { appendSqliteReadAudits, readSqliteReadAudit } from '../../adapters/readAudit/sqliteReadAudit.js';
 
+import { STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
+
 /* The meta rows the host's epoch read names; `name` keys the attestation as the adapters always did. */
-const INBOX: StoreMeta = Object.freeze({ name: 'inbox', table: INBOX_TABLES.meta, version: INBOX_VERSION });
-const BRANDING: StoreMeta = Object.freeze({ name: 'branding', table: BRANDING_TABLES.meta, version: BRANDING_VERSION });
+const INBOX: StoreMeta = Object.freeze({ name: 'inbox', table: STORE_META_TABLE, storeId: INBOX_STORE_ID, version: INBOX_VERSION });
+const BRANDING: StoreMeta = Object.freeze({ name: 'branding', table: STORE_META_TABLE, version: BRANDING_VERSION, storeId: 'branding' });
 /* Whether a database holds each store is the store list's to say (server/storeLayouts.ts). */
 const INBOX_ATTEST = storeDef('inbox').attest!,
   BRANDING_ATTEST = storeDef('branding').attest!,
   HISTORY_ATTEST = storeDef('record-history').attest!;
-const HISTORY: StoreMeta = Object.freeze({ name: 'history', table: RECORD_HISTORY_TABLES.meta, version: RECORD_HISTORY_VERSION });
-const READ_AUDIT: StoreMeta = Object.freeze({ name: 'read-audit', table: READ_AUDIT_TABLES.meta, version: READ_AUDIT_VERSION });
+const HISTORY: StoreMeta = Object.freeze({
+  name: 'history',
+  table: RECORD_HISTORY_TABLES.meta,
+  version: RECORD_HISTORY_VERSION,
+  storeId: 'record-history',
+});
+const READ_AUDIT: StoreMeta = Object.freeze({
+  name: 'read-audit',
+  table: READ_AUDIT_TABLES.meta,
+  version: READ_AUDIT_VERSION,
+  storeId: 'read-audit',
+});
 const READ_AUDIT_ATTEST = storeDef('read-audit').attest!;
 
 /** Private runtime capabilities over one database, for the server to project for its readers; none is on the public Adapter. */

@@ -31,18 +31,28 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal, type Adapter } from '../adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion, sqliteLayoutVersion } from '../adapters/layoutRefusal.js';
+import { layoutRefusal } from '../adapters/layoutRefusal.js';
 import { withPostgresMaintenanceTransaction } from '../adapters/postgresMaintenance.js';
 import type { PgQuery } from '../adapters/postgresPool.js';
 import { storeHostOf, writeViewOf, type StoreHost } from '../adapters/storeHost.js';
+import {
+  ensurePostgresStoreMeta,
+  ensureSqliteStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaVersion,
+} from '../adapters/storeMeta.js';
 import { runtimeName, runtimeSchema, runtimeTable } from '../shared/runtimeTables.js';
 import { attachJournalStore, type JournalEntry, type JournalStore } from './journal.js';
 import { product } from './product.js';
 
+const WRITE_JOURNAL_STORE_ID = 'undo-journal';
 const WRITE_JOURNAL_VERSION = 1;
 /** The reserved prefix of its tables (`mistri.undo_*` on PostgreSQL). */
 const WRITE_JOURNAL_PREFIX = '__mistri_undo_';
-const META = '__mistri_undo_meta';
 const ENTRY = '__mistri_undo_entry';
 
 /** How much is kept: the journal's depth per connection, a week, and an entry of at most 4 MiB. */
@@ -60,13 +70,6 @@ class WriteJournalUnavailable extends Refusal {
 /* ---------- SQLite ---------- */
 
 const sqliteDefinitions = new Map<string, string>([
-  [
-    META,
-    `CREATE TABLE "${META}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${WRITE_JOURNAL_VERSION})
-)`,
-  ],
   [
     ENTRY,
     `CREATE TABLE "${ENTRY}" (
@@ -92,7 +95,7 @@ const sqliteCatalog = (db: DatabaseSync): CatalogEntry[] =>
     .prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema WHERE ${underPrefix}`)
     .all(...prefixArgs) as unknown as CatalogEntry[];
 
-/** Exactly this version's two tables and their key indexes, nothing else under the prefix, and its version row. */
+/** Exactly this version's entry table and key index, nothing else under the prefix, and its store_meta version row. */
 export function sqliteWriteJournalReady(db: DatabaseSync): boolean {
   try {
     if (db.prepare(`SELECT 1 FROM temp.sqlite_schema WHERE ${underPrefix} LIMIT 1`).get(...prefixArgs)) return false;
@@ -106,8 +109,7 @@ export function sqliteWriteJournalReady(db: DatabaseSync): boolean {
       )
     )
       return false;
-    const rows = db.prepare(`SELECT singleton, version FROM main."${META}"`).all();
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === WRITE_JOURNAL_VERSION;
+    return sqliteStoreMetaReady(db, WRITE_JOURNAL_STORE_ID, WRITE_JOURNAL_VERSION) !== null;
   } catch {
     return false;
   }
@@ -128,13 +130,15 @@ export function provisionSqliteWriteJournal(existingPath: string): { version: ty
     db.exec('BEGIN IMMEDIATE');
     try {
       let provisioned = false;
-      if (sqliteCatalog(db).length === 0) {
+      if (sqliteCatalog(db).length === 0 && sqliteStoreMetaRow(db, WRITE_JOURNAL_STORE_ID) === null) {
         for (const ddl of sqliteDefinitions.values()) db.exec(inMain(ddl));
-        db.prepare(`INSERT INTO main."${META}" (singleton, version) VALUES (1, ?)`).run(WRITE_JOURNAL_VERSION);
+        ensureSqliteStoreMeta(db, WRITE_JOURNAL_STORE_ID, WRITE_JOURNAL_VERSION);
         provisioned = true;
       }
       if (!sqliteWriteJournalReady(db))
-        throw new WriteJournalUnavailable(layoutRefusal('The write journal store', sqliteLayoutVersion(db, META), WRITE_JOURNAL_VERSION));
+        throw new WriteJournalUnavailable(
+          layoutRefusal('The write journal store', sqliteStoreMetaVersion(db, WRITE_JOURNAL_STORE_ID), WRITE_JOURNAL_VERSION),
+        );
       db.exec('COMMIT');
       return { version: WRITE_JOURNAL_VERSION, provisioned };
     } catch (error) {
@@ -152,14 +156,9 @@ export function provisionSqliteWriteJournal(existingPath: string): { version: ty
 
 /* ---------- PostgreSQL ---------- */
 
-const pgMeta = runtimeTable('postgres', META);
 const pgEntry = runtimeTable('postgres', ENTRY);
 const pgPrefix = runtimeName('postgres', WRITE_JOURNAL_PREFIX.slice(0, -1)) + '_';
 const pgDefinitions: readonly string[] = [
-  `CREATE TABLE ${pgMeta} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${WRITE_JOURNAL_VERSION})
-)`,
   `CREATE TABLE ${pgEntry} (
   connection text COLLATE "C" NOT NULL,
   id bigint NOT NULL,
@@ -181,18 +180,6 @@ const PG_LAYOUT = JSON.stringify([
     name: `${runtimeName('postgres', ENTRY)}_pkey`,
     kind: 'i',
     columns: ['connection text C f', 'id bigint - f'],
-    constraints: [],
-  },
-  {
-    name: runtimeName('postgres', META),
-    kind: 'r',
-    columns: ['singleton integer - t', 'version integer - t'],
-    constraints: ['CHECK ((singleton = 1))', `CHECK ((version = ${WRITE_JOURNAL_VERSION}))`, 'PRIMARY KEY (singleton)'],
-  },
-  {
-    name: `${runtimeName('postgres', META)}_pkey`,
-    kind: 'i',
-    columns: ['singleton integer - f'],
     constraints: [],
   },
 ]);
@@ -224,12 +211,11 @@ async function pgRelations(client: PgQuery): Promise<{ text: string; count: numb
   };
 }
 
-/** Whether the reserved relations are exactly this version's layout with its version row. */
+/** Whether the reserved relations are exactly this version's layout with its store_meta version row. */
 export async function postgresWriteJournalReady(client: PgQuery): Promise<boolean> {
   try {
     if ((await pgRelations(client)).text !== PG_LAYOUT) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${pgMeta}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === WRITE_JOURNAL_VERSION;
+    return (await postgresStoreMetaReady(client, WRITE_JOURNAL_STORE_ID, WRITE_JOURNAL_VERSION)) !== null;
   } catch {
     return false;
   }
@@ -242,14 +228,14 @@ export async function provisionPostgresWriteJournal(url: string): Promise<{ vers
     throw new Refusal('Write journal provisioning requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     let provisioned = false;
-    if (!(await pgRelations(client)).count) {
+    if (!(await pgRelations(client)).count && (await postgresStoreMetaRow(client, WRITE_JOURNAL_STORE_ID)) === null) {
       for (const ddl of pgDefinitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${pgMeta} (singleton, version) VALUES (1, $1)`, [WRITE_JOURNAL_VERSION]);
+      await ensurePostgresStoreMeta(client, WRITE_JOURNAL_STORE_ID, WRITE_JOURNAL_VERSION);
       provisioned = true;
     }
     if (!(await postgresWriteJournalReady(client)))
       throw new WriteJournalUnavailable(
-        layoutRefusal('The write journal store', await postgresLayoutVersion(client, pgMeta), WRITE_JOURNAL_VERSION),
+        layoutRefusal('The write journal store', await postgresStoreMetaVersion(client, WRITE_JOURNAL_STORE_ID), WRITE_JOURNAL_VERSION),
       );
     return { version: WRITE_JOURNAL_VERSION, provisioned };
   });
@@ -382,16 +368,18 @@ async function writeJournalStoreOf(adapter: Adapter): Promise<JournalStore | typ
   if (!host) return undefined;
   if (host.dialect === 'sqlite') {
     const db = host.reader();
-    if (!sqliteCatalog(db).length) return NOT_PROVISIONED;
+    if (!sqliteCatalog(db).length && sqliteStoreMetaRow(db, WRITE_JOURNAL_STORE_ID) === null) return NOT_PROVISIONED;
     if (!sqliteWriteJournalReady(db))
-      throw new WriteJournalUnavailable(layoutRefusal('The write journal store', sqliteLayoutVersion(db, META), WRITE_JOURNAL_VERSION));
+      throw new WriteJournalUnavailable(
+        layoutRefusal('The write journal store', sqliteStoreMetaVersion(db, WRITE_JOURNAL_STORE_ID), WRITE_JOURNAL_VERSION),
+      );
     return sqliteStore(host);
   }
   return host.withReadClient(async (client) => {
-    if (!(await pgRelations(client)).count) return NOT_PROVISIONED;
+    if (!(await pgRelations(client)).count && (await postgresStoreMetaRow(client, WRITE_JOURNAL_STORE_ID)) === null) return NOT_PROVISIONED;
     if (!(await postgresWriteJournalReady(client)))
       throw new WriteJournalUnavailable(
-        layoutRefusal('The write journal store', await postgresLayoutVersion(client, pgMeta), WRITE_JOURNAL_VERSION),
+        layoutRefusal('The write journal store', await postgresStoreMetaVersion(client, WRITE_JOURNAL_STORE_ID), WRITE_JOURNAL_VERSION),
       );
     return postgresStore(host);
   });

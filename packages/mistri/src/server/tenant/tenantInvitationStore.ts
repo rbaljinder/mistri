@@ -3,10 +3,23 @@ import { DatabaseSync } from 'node:sqlite';
 import { isPromise, isProxy } from 'node:util/types';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import { assertSqliteTenantAdministrationJournal } from './tenantAdministrationJournal.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  STORE_META_TABLE,
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { captureTenantData, denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import type { TenantStoreBinding } from './tenantStore.js';
-import { denyAgain, denyLayout } from './tenantStoreContract.js';
+import {
+  TENANT_INVITATION_STORE_ID,
+  denyAgain,
+  denyLayout,
+  encodeTenantMetaBinding,
+  parseTenantMetaBinding,
+} from './tenantStoreContract.js';
 import { invitationUuid as uuid, invitationRevision as revision, planInvitationTransition } from './tenantInvitationTransition.js';
 import {
   captureStoredTenantInvitation,
@@ -20,7 +33,7 @@ import {
 export { captureStoredTenantInvitation, type StoredTenantInvitation } from './tenantInvitationStoreContract.js';
 
 const prefix = '__mistri_invitation_';
-export const INVITATION_TABLES = Object.freeze({ meta: `${prefix}meta`, invitation: `${prefix}invitation` });
+export const INVITATION_TABLES = Object.freeze({ invitation: `${prefix}invitation` });
 const tables = INVITATION_TABLES;
 const textColumns = columns.filter((column) => !['created_at', 'redeem_until', 'valid_until'].includes(column));
 const textColumn = (name: string, maximum: number) =>
@@ -29,16 +42,6 @@ const revisionColumn = (name: string) => `${textColumn(name, 128)} CHECK (${name
 const timeColumn = (name: string) =>
   `${name} INTEGER NOT NULL CHECK (typeof(${name}) = 'integer' AND ${name} BETWEEN 0 AND 9007199254740991)`;
 const definitions = new Map<string, string>([
-  [
-    tables.meta,
-    `CREATE TABLE "${tables.meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = 1),
-  ${textColumn('app_id', 1024)},
-  ${textColumn('source_id', 256)},
-  ${textColumn('store_id', 1024)}
-)`,
-  ],
   [
     tables.invitation,
     `CREATE TABLE "${tables.invitation}" (
@@ -97,6 +100,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
   const entries = catalog(db, 'main');
   if (
     catalog(db, 'temp').length ||
+    !sqliteStoreMetaTableReady(db) ||
     entries.filter((entry) => entry.type === 'table').length !== definitions.size ||
     entries.filter((entry) => entry.type === 'index' && entry.sql !== null).length !== indexes.size ||
     entries.some((entry) =>
@@ -105,21 +109,26 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
         : entry.type !== 'index' || (entry.sql === null ? !definitions.has(entry.tbl_name) : indexes.get(entry.name) !== entry.sql),
     )
   )
-    return denyLayout(layoutRefusal('The tenant invitation store', sqliteLayoutVersion(db, tables.meta), 1));
-  const rows = db
-    .prepare(`SELECT singleton, version, app_id, source_id, store_id,
-    ${intactText(['app_id', 'source_id', 'store_id'])} AS intact_text FROM main."${tables.meta}"`)
-    .all();
+    return denyLayout(layoutRefusal('The tenant invitation store', sqliteStoreMetaVersion(db, TENANT_INVITATION_STORE_ID), 1));
+  const row = db
+    .prepare(
+      `SELECT version, binding_json, immutable, ${intactText(['store_id', 'binding_json'])} AS intact_text FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
+    )
+    .get(TENANT_INVITATION_STORE_ID) as
+    | { version?: unknown; binding_json?: unknown; immutable?: unknown; intact_text?: unknown }
+    | undefined;
+  const parsed = typeof row?.binding_json === 'string' ? parseTenantMetaBinding(row.binding_json) : null;
   if (
-    rows.length !== 1 ||
-    rows[0].singleton !== 1 ||
-    rows[0].version !== 1 ||
-    rows[0].intact_text !== 1 ||
-    rows[0].app_id !== owner.appId ||
-    rows[0].source_id !== owner.source.id ||
-    rows[0].store_id !== owner.storeId
+    !row ||
+    row.immutable !== 0 ||
+    row.version !== 1 ||
+    row.intact_text !== 1 ||
+    !parsed ||
+    parsed.app_id !== owner.appId ||
+    parsed.source_id !== owner.source.id ||
+    parsed.store_id !== owner.storeId
   )
-    denyLayout(layoutRefusal('The tenant invitation store', rows.length === 1 ? rows[0].version : undefined, 1));
+    denyLayout(layoutRefusal('The tenant invitation store', typeof row?.version === 'number' ? row.version : undefined, 1));
   // Linked invitation/member consistency belongs to the owner's entry/final
   // fences. Checking it here would reject the midpoint of an atomic transition.
 }
@@ -142,15 +151,11 @@ export function provisionSqliteTenantInvitations(existingPath: string, input: Te
     db.exec('BEGIN IMMEDIATE');
     assertSqliteTenantAdministrationJournal(db, owner);
     if (catalog(db, 'temp').length) return denyTenant();
-    const provisioned = catalog(db, 'main').length === 0;
+    const provisioned = catalog(db, 'main').length === 0 && sqliteStoreMetaRow(db, TENANT_INVITATION_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of definitions.values()) db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.'));
       for (const [name, ddl] of indexes) db.exec(ddl.replace(`CREATE INDEX "${name}"`, `CREATE INDEX main."${name}"`));
-      db.prepare(`INSERT INTO main."${tables.meta}" (singleton, version, app_id, source_id, store_id) VALUES (1, 1, ?, ?, ?)`).run(
-        owner.appId,
-        owner.source.id,
-        owner.storeId,
-      );
+      ensureSqliteStoreMeta(db, TENANT_INVITATION_STORE_ID, 1, { bindingJson: encodeTenantMetaBinding(owner) });
     }
     attest(db, owner);
     db.exec('COMMIT');

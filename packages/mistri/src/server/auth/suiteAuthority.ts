@@ -7,10 +7,20 @@
  * preference and business stores before passing this handle. */
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  STORE_META_PREFIX,
+  STORE_META_TABLE,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { suiteBindingId } from './suitePreferences.js';
+
+export const SUITE_AUTHORITY_STORE_ID = 'suite-authority';
 
 const ddl = [
-  'CREATE TABLE suite_authority_binding (suite_id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL CHECK(version = 1))',
   'CREATE TABLE suite_authority (id INTEGER PRIMARY KEY, app_id TEXT NOT NULL, recorded_at INTEGER NOT NULL, sha256 TEXT NOT NULL, report TEXT NOT NULL)',
   'CREATE INDEX suite_authority_app ON suite_authority (app_id, id)',
   "CREATE TRIGGER suite_authority_no_update BEFORE UPDATE ON suite_authority BEGIN SELECT RAISE(ABORT, 'Suite authority history is append-only.'); END",
@@ -65,8 +75,8 @@ export function provisionSuiteAuthorityStore(db: DatabaseSync, suiteId: string):
   transaction(db, () => {
     isolated(db);
     if (db.prepare('SELECT 1 FROM main.sqlite_schema LIMIT 1').get()) return unavailable();
+    ensureSqliteStoreMeta(db, SUITE_AUTHORITY_STORE_ID, SUITE_AUTHORITY_VERSION, { bindingJson: JSON.stringify({ suiteId }) });
     for (const sql of ddl) db.exec(sql);
-    db.prepare('INSERT INTO main.suite_authority_binding VALUES (?, 1)').run(suiteId);
   });
 }
 
@@ -82,20 +92,23 @@ export function openSuiteAuthorityStore(db: DatabaseSync, suiteId: string) {
     try {
       isolated(db);
       const schema = db
-        .prepare('SELECT sql FROM main.sqlite_schema WHERE sql IS NOT NULL')
-        .all()
+        .prepare(
+          `SELECT sql FROM main.sqlite_schema
+           WHERE sql IS NOT NULL
+             AND substr(name, 1, ?) <> ? COLLATE NOCASE AND substr(tbl_name, 1, ?) <> ? COLLATE NOCASE`,
+        )
+        .all(STORE_META_PREFIX.length, STORE_META_PREFIX, STORE_META_PREFIX.length, STORE_META_PREFIX)
         .map((row) => row.sql)
         .sort();
       const expected = [...ddl].sort();
-      if (schema.length !== expected.length || schema.some((sql, index) => sql !== expected[index]))
+      if (!sqliteStoreMetaTableReady(db) || schema.length !== expected.length || schema.some((sql, index) => sql !== expected[index]))
         return unavailable(
-          layoutRefusal('The suite authority store', sqliteLayoutVersion(db, 'suite_authority_binding'), SUITE_AUTHORITY_VERSION),
+          layoutRefusal('The suite authority store', sqliteStoreMetaVersion(db, SUITE_AUTHORITY_STORE_ID), SUITE_AUTHORITY_VERSION),
         );
-      const rows = db.prepare('SELECT suite_id, version FROM main.suite_authority_binding').all();
-      if (rows.length !== 1 || rows[0].suite_id !== suiteId || rows[0].version !== SUITE_AUTHORITY_VERSION)
-        return unavailable(
-          layoutRefusal('The suite authority store', rows.length === 1 ? rows[0].version : undefined, SUITE_AUTHORITY_VERSION),
-        );
+      const total = Number((db.prepare(`SELECT count(*) AS n FROM main."${STORE_META_TABLE}"`).get() as { n?: unknown })?.n ?? 0);
+      const meta = sqliteStoreMetaRow(db, SUITE_AUTHORITY_STORE_ID);
+      if (total !== 1 || !meta || meta.version !== SUITE_AUTHORITY_VERSION || suiteBindingId(meta.bindingJson) !== suiteId)
+        return unavailable(layoutRefusal('The suite authority store', meta?.version, SUITE_AUTHORITY_VERSION));
     } catch (error) {
       if (error instanceof SuiteAuthorityUnavailable) throw error;
       return unavailable();

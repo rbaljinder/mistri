@@ -80,7 +80,7 @@ function safe(outcome: 'not_applied' | 'unknown') {
 
 // Exact prior schemas, intentionally not upgraded by a request or by migration.
 const v1 = {
-  sqlite: `CREATE TABLE "${tables.meta}" (
+  sqlite: `CREATE TABLE "__mistri_command_meta" (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
   version INTEGER NOT NULL CHECK (version = 1)
 );
@@ -103,10 +103,10 @@ CREATE TABLE "__mistri_command_audit" (
   key_json TEXT NOT NULL CHECK (json_valid(key_json) AND length(CAST(key_json AS BLOB)) <= 8192),
   changes_json TEXT NOT NULL CHECK (json_valid(changes_json) AND length(CAST(changes_json AS BLOB)) <= 65536)
 );
-INSERT INTO "${tables.meta}" VALUES (1,1);`,
+INSERT INTO "__mistri_command_meta" VALUES (1,1);`,
   postgres: `CREATE SCHEMA IF NOT EXISTS mistri;
-CREATE TABLE ${runtimeTable('postgres', tables.meta)} (singleton integer PRIMARY KEY CHECK (singleton = 1), version integer NOT NULL CHECK (version = 1));
-INSERT INTO ${runtimeTable('postgres', tables.meta)} VALUES (1, 1);`,
+CREATE TABLE ${runtimeTable('postgres', '__mistri_command_meta')} (singleton integer PRIMARY KEY CHECK (singleton = 1), version integer NOT NULL CHECK (version = 1));
+INSERT INTO ${runtimeTable('postgres', '__mistri_command_meta')} VALUES (1, 1);`,
 };
 
 const SCHEMA = {
@@ -148,7 +148,7 @@ async function fixture(t: TestContext, dialect: TenantDialect, journal: 'v2' | '
     }
   });
   await engine.provisionStore(owner);
-  if (journal === 'v2') assert.deepEqual(await engine.migrateCommandJournal(), { version: 6, migrated: true });
+  if (journal === 'v2') assert.deepEqual(await engine.migrateCommandJournal(), { version: 1, migrated: true });
   if (journal === 'v1') await engine.exec(v1[dialect]);
   const maintenance = (run: (admin: TenantStoreAdministration) => Promise<void>) => engine.maintenance(owner, run);
   const grant = {

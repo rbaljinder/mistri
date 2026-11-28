@@ -70,7 +70,7 @@ async function fixture(work: (db: DatabaseSync, path: string) => void | Promise<
     db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 0;
       CREATE TABLE business_record(id TEXT PRIMARY KEY, value TEXT NOT NULL);
       INSERT INTO business_record VALUES ('one', 'original')`);
-    if (provision) assert.deepEqual(provisionSqliteTenantStore(path, binding()), { version: 3, provisioned: true });
+    if (provision) assert.deepEqual(provisionSqliteTenantStore(path, binding()), { version: 1, provisioned: true });
     await work(db, path);
   } finally {
     db.close();
@@ -126,7 +126,7 @@ function evidence(db: DatabaseSync): TenantMembershipEvidence {
 test('explicit provisioning is idempotent, source-bound, and preserves existing business data', async () => {
   await fixture((db, path) => {
     const before = catalog(db);
-    assert.deepEqual(provisionSqliteTenantStore(path, binding()), { version: 3, provisioned: false });
+    assert.deepEqual(provisionSqliteTenantStore(path, binding()), { version: 1, provisioned: false });
     assert.doesNotThrow(() => assertSqliteTenantStore(db, binding()));
     assert.deepEqual(catalog(db), before);
     assert.equal(db.prepare('SELECT value FROM business_record').get()?.value, 'original');
@@ -177,7 +177,7 @@ test('connection registry handles may rotate but each lookup must match its capt
   await fixture(async (db, path) => {
     await seed(db);
     const rebound = { ...binding(), source: { ...binding().source, connection: 'new-registry-handle' } };
-    assert.deepEqual(provisionSqliteTenantStore(path, rebound), { version: 3, provisioned: false });
+    assert.deepEqual(provisionSqliteTenantStore(path, rebound), { version: 1, provisioned: false });
     assert.doesNotThrow(() => assertSqliteTenantStore(db, rebound));
     await denied(() => readSqliteTenantMembership(db, rebound, lookup()));
     assert.equal(readSqliteTenantMembership(db, rebound, { ...lookup(), source: rebound.source })?.membershipId, 'grant-1');
@@ -581,7 +581,7 @@ for (const schema of ['main', 'temp']) {
 
 test('partial preexisting private schema refuses provisioning without filling missing tables', async () => {
   await fixture(async (db, path) => {
-    db.exec(`CREATE TABLE "${tables.meta}"(singleton INTEGER, version INTEGER)`);
+    db.exec(`CREATE TABLE "${tables.tenant}"(id TEXT)`);
     const before = catalog(db);
     await denied(() => provisionSqliteTenantStore(path, binding()));
     assert.deepEqual(catalog(db), before);
@@ -606,9 +606,9 @@ test('foreign key enforcement and durable metadata are required without automati
     await denied(() => readSqliteTenantMembership(db, binding(), lookup()));
     assert.equal(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys, 0);
     db.exec('PRAGMA foreign_keys = ON');
-    db.exec(`DELETE FROM main."${tables.meta}"`);
+    db.exec(`DELETE FROM main."__mistri_store_meta" WHERE store_id = 'tenant-store'`);
     await denied(() => assertSqliteTenantStore(db, binding()));
-    assert.equal(count(db, tables.meta), 0);
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM main."__mistri_store_meta" WHERE store_id = 'tenant-store'`).get()?.n, 0);
   });
 });
 

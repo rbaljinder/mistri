@@ -144,7 +144,7 @@ function evidence(f: Fixture) {
       history: read('physical_assignment_history'),
       receipts: read(journalTables.receipt),
       audits: read(sqliteAuditRows, 'receipt_id'),
-      meta: read(eventTables.meta, 'singleton'),
+      meta: read(`(SELECT store_id, version, binding_json FROM "__mistri_store_meta" WHERE store_id = 'command-events')`, 'store_id'),
       batches: read(sqliteBatchRows, 'receipt_id'),
       events: read(eventTables.event, 'event_id'),
     };
@@ -250,7 +250,10 @@ function committed(
   assert.ok(batch);
   const event = after.events.find((row) => row.receipt_id === receipt.id);
   assert.ok(event);
-  assert.deepEqual(after.meta, [{ singleton: 1, version: 2, app_id: f.appId, store_id: 'cross-app-proof', source_id: 'business' }]);
+  assert.deepEqual(
+    after.meta.map((row) => ({ store_id: row.store_id, version: row.version, binding: JSON.parse(String(row.binding_json)) })),
+    [{ store_id: 'command-events', version: 1, binding: { appId: f.appId, sourceId: 'business', storeId: 'cross-app-proof' } }],
+  );
   assert.deepEqual(JSON.parse(String(batch.manifest_json)), manifest);
   assert.equal(batch.event_count, 1);
   assert.equal(event.ordinal, 0);

@@ -74,6 +74,7 @@ export const isRuntimeRelation = (dialect: RuntimeDialect, schema: string | null
  * unqualified names through this schema. */
 export const RUNTIME_SCHEMA_FUNCTIONS: readonly string[] = Object.freeze([
   'schema_epoch_bump',
+  'store_meta_immutable',
   'flag_immutable',
   'experiment_immutable',
   'analytics_append_only',

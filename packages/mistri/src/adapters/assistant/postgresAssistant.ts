@@ -9,9 +9,16 @@
  */
 import { RUNTIME_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { ensurePostgresAiUsage, postgresAiUsageReady } from '../ai/aiUsage.js';
 import {
   describePostgresRelations,
   withPostgresMaintenanceTransaction,
@@ -22,7 +29,7 @@ import {
   ASSISTANT_LIMITS,
   ASSISTANT_MEMORY_INDEX,
   ASSISTANT_PREFIX,
-  ASSISTANT_RUN_INDEX,
+  ASSISTANT_STORE_ID,
   ASSISTANT_STORE_VERSION,
   ASSISTANT_TABLES,
   AssistantStoreUnavailable,
@@ -34,14 +41,9 @@ import {
 import { postgresRuntimeNames, runtimeSchema, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { postgresTenantSwitchReady, provisionPostgresTenantSwitch } from '../switch/postgresTenantSwitch.js';
 
-const { meta, conversation, event, usage, memory, run, automation } = postgresRuntimeNames(ASSISTANT_TABLES);
+const { conversation, event, memory } = postgresRuntimeNames(ASSISTANT_TABLES);
 const q = (name: string) => runtimeTable('postgres', name);
 
-/** The version row's table, which pins this version: the upgrade (storeLayouts.ts) rebuilds it to pin the next. */
-const ASSISTANT_META_POSTGRES = `CREATE TABLE ${q(meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = ${ASSISTANT_STORE_VERSION})
-)`;
 const MEMORY_TABLE_POSTGRES = `CREATE TABLE ${q(memory)} (
   id text COLLATE "C" PRIMARY KEY,
   app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${ASSISTANT_LIMITS.app}),
@@ -55,49 +57,19 @@ const MEMORY_TABLE_POSTGRES = `CREATE TABLE ${q(memory)} (
   updated_at text NOT NULL
 )`;
 const MEMORY_INDEX_POSTGRES = `CREATE INDEX "${ASSISTANT_MEMORY_INDEX}" ON ${q(memory)} (app, tenant, scope, account, updated_at)`;
-const RUN_TABLE_POSTGRES = `CREATE TABLE ${q(run)} (
-  id text COLLATE "C" PRIMARY KEY,
-  app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${ASSISTANT_LIMITS.app}),
-  tenant text COLLATE "C" NOT NULL CHECK (octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}),
-  account text COLLATE "C" NOT NULL CHECK (octet_length(account) <= ${ASSISTANT_LIMITS.account}),
-  conversation text COLLATE "C" NOT NULL,
-  agent text COLLATE "C" NOT NULL CHECK (octet_length(agent) <= ${ASSISTANT_LIMITS.memoryAgent}),
-  source text COLLATE "C" NOT NULL CHECK (octet_length(source) <= ${ASSISTANT_LIMITS.runSource}),
-  title text NOT NULL CHECK (octet_length(title) <= ${ASSISTANT_LIMITS.title}),
-  prompt text NOT NULL CHECK (octet_length(prompt) <= ${ASSISTANT_LIMITS.runPrompt}),
-  status text NOT NULL CHECK (status IN ('queued', 'running', 'awaiting', 'completed', 'failed', 'cancelled')),
-  steps integer NOT NULL,
-  tokens bigint NOT NULL,
-  summary text NOT NULL CHECK (octet_length(summary) <= ${ASSISTANT_LIMITS.runSummary}),
-  created_at text NOT NULL,
-  updated_at text NOT NULL,
-  finished_at text NOT NULL
-)`;
-const RUN_INDEX_POSTGRES = `CREATE INDEX "${ASSISTANT_RUN_INDEX}" ON ${q(run)} (app, tenant, account, updated_at)`;
-const AUTOMATION_TABLE_POSTGRES = `CREATE TABLE ${q(automation)} (
-  app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${ASSISTANT_LIMITS.app}),
-  tenant text COLLATE "C" NOT NULL CHECK (octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}),
-  account text COLLATE "C" NOT NULL CHECK (octet_length(account) <= ${ASSISTANT_LIMITS.account}),
-  kind text NOT NULL CHECK (kind IN ('schedule', 'trigger')),
-  automation_id text COLLATE "C" NOT NULL CHECK (octet_length(automation_id) <= ${ASSISTANT_LIMITS.automationId}),
-  enabled integer NOT NULL CHECK (enabled IN (0, 1)),
-  last_slot text NOT NULL,
-  last_run_id text COLLATE "C" NOT NULL,
-  last_run_at text NOT NULL,
-  updated_at text NOT NULL,
-  PRIMARY KEY (app, tenant, account, kind, automation_id)
-)`;
 const definitions: readonly string[] = [
-  ASSISTANT_META_POSTGRES,
   `CREATE TABLE ${q(conversation)} (
   id text COLLATE "C" PRIMARY KEY,
+  kind text COLLATE "C" NOT NULL CHECK (kind IN ('conversation', 'run')),
   app text COLLATE "C" NOT NULL CHECK (octet_length(app) <= ${ASSISTANT_LIMITS.app}),
   tenant text COLLATE "C" NOT NULL CHECK (octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}),
   account text COLLATE "C" NOT NULL CHECK (octet_length(account) <= ${ASSISTANT_LIMITS.account}),
   title text NOT NULL CHECK (octet_length(title) <= ${ASSISTANT_LIMITS.title}),
-  state text NOT NULL CHECK (state IN ('idle', 'awaiting')),
+  state text NOT NULL CHECK (state IN ('idle', 'awaiting', 'queued', 'running', 'completed', 'failed', 'cancelled')),
+  run_json text CHECK (run_json IS NULL OR (octet_length(run_json) <= ${ASSISTANT_LIMITS.runPayload} AND run_json::json IS NOT NULL)),
   created_at text NOT NULL,
-  updated_at text NOT NULL
+  updated_at text NOT NULL,
+  CHECK ((kind = 'run') = (run_json IS NOT NULL))
 )`,
   `CREATE TABLE ${q(event)} (
   conversation text COLLATE "C" NOT NULL,
@@ -107,27 +79,21 @@ const definitions: readonly string[] = [
   at text NOT NULL,
   PRIMARY KEY (conversation, seq)
 )`,
-  `CREATE TABLE ${q(usage)} (
-  app text COLLATE "C" NOT NULL,
-  tenant text COLLATE "C" NOT NULL,
-  account text COLLATE "C" NOT NULL,
-  day text NOT NULL,
-  tokens bigint NOT NULL,
-  PRIMARY KEY (app, tenant, account, day)
-)`,
   MEMORY_TABLE_POSTGRES,
-  RUN_TABLE_POSTGRES,
-  AUTOMATION_TABLE_POSTGRES,
-  `CREATE INDEX "${ASSISTANT_INDEX}" ON ${q(conversation)} (app, tenant, account, updated_at)`,
+  `CREATE INDEX "${ASSISTANT_INDEX}" ON ${q(conversation)} (kind, app, tenant, account, updated_at)`,
   MEMORY_INDEX_POSTGRES,
-  RUN_INDEX_POSTGRES,
 ];
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-const column = (name: string, type: string, collation: string | null = null): PostgresRelationDescription['columns'][number] => ({
+const column = (
+  name: string,
+  type: string,
+  collation: string | null = null,
+  notnull = true,
+): PostgresRelationDescription['columns'][number] => ({
   name,
   type,
-  notnull: true,
+  notnull,
   collation,
   default: null,
 });
@@ -153,20 +119,16 @@ const table = (
    layout, kept in the catalog's name order. */
 const LAYOUT: readonly PostgresRelationDescription[] = [
   table(
-    meta,
-    [column('singleton', 'integer'), column('version', 'integer')],
-    ['CHECK ((singleton = 1))', `CHECK ((version = ${ASSISTANT_STORE_VERSION}))`, 'PRIMARY KEY (singleton)'],
-    [`CREATE UNIQUE INDEX ${meta}_pkey ON ${runtimeSchema('postgres')}.${meta} USING btree (singleton)`],
-  ),
-  table(
     conversation,
     [
       column('id', 'text', 'C'),
+      column('kind', 'text', 'C'),
       column('app', 'text', 'C'),
       column('tenant', 'text', 'C'),
       column('account', 'text', 'C'),
       column('title', 'text', 'default'),
       column('state', 'text', 'default'),
+      column('run_json', 'text', 'default', false),
       column('created_at', 'text', 'default'),
       column('updated_at', 'text', 'default'),
     ],
@@ -175,11 +137,14 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CHECK ((octet_length(app) <= ${ASSISTANT_LIMITS.app}))`,
       `CHECK ((octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}))`,
       `CHECK ((octet_length(title) <= ${ASSISTANT_LIMITS.title}))`,
-      "CHECK ((state = ANY (ARRAY['idle'::text, 'awaiting'::text])))",
+      `CHECK (((run_json IS NULL) OR ((octet_length(run_json) <= ${ASSISTANT_LIMITS.runPayload}) AND ((run_json)::json IS NOT NULL))))`,
+      "CHECK ((kind = ANY (ARRAY['conversation'::text, 'run'::text])))",
+      "CHECK ((state = ANY (ARRAY['idle'::text, 'awaiting'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))",
+      "CHECK (((kind = 'run'::text) = (run_json IS NOT NULL)))",
       'PRIMARY KEY (id)',
     ],
     [
-      `CREATE INDEX ${ASSISTANT_INDEX} ON ${runtimeSchema('postgres')}.${conversation} USING btree (app, tenant, account, updated_at)`,
+      `CREATE INDEX ${ASSISTANT_INDEX} ON ${runtimeSchema('postgres')}.${conversation} USING btree (kind, app, tenant, account, updated_at)`,
       `CREATE UNIQUE INDEX ${conversation}_pkey ON ${runtimeSchema('postgres')}.${conversation} USING btree (id)`,
     ],
   ),
@@ -197,18 +162,6 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       'PRIMARY KEY (conversation, seq)',
     ],
     [`CREATE UNIQUE INDEX ${event}_pkey ON ${runtimeSchema('postgres')}.${event} USING btree (conversation, seq)`],
-  ),
-  table(
-    usage,
-    [
-      column('app', 'text', 'C'),
-      column('tenant', 'text', 'C'),
-      column('account', 'text', 'C'),
-      column('day', 'text', 'default'),
-      column('tokens', 'bigint'),
-    ],
-    ['PRIMARY KEY (app, tenant, account, day)'],
-    [`CREATE UNIQUE INDEX ${usage}_pkey ON ${runtimeSchema('postgres')}.${usage} USING btree (app, tenant, account, day)`],
   ),
   table(
     memory,
@@ -239,70 +192,6 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CREATE UNIQUE INDEX ${memory}_pkey ON ${runtimeSchema('postgres')}.${memory} USING btree (id)`,
     ],
   ),
-  table(
-    run,
-    [
-      column('id', 'text', 'C'),
-      column('app', 'text', 'C'),
-      column('tenant', 'text', 'C'),
-      column('account', 'text', 'C'),
-      column('conversation', 'text', 'C'),
-      column('agent', 'text', 'C'),
-      column('source', 'text', 'C'),
-      column('title', 'text', 'default'),
-      column('prompt', 'text', 'default'),
-      column('status', 'text', 'default'),
-      column('steps', 'integer'),
-      column('tokens', 'bigint'),
-      column('summary', 'text', 'default'),
-      column('created_at', 'text', 'default'),
-      column('updated_at', 'text', 'default'),
-      column('finished_at', 'text', 'default'),
-    ],
-    [
-      `CHECK ((octet_length(account) <= ${ASSISTANT_LIMITS.account}))`,
-      `CHECK ((octet_length(agent) <= ${ASSISTANT_LIMITS.memoryAgent}))`,
-      `CHECK ((octet_length(app) <= ${ASSISTANT_LIMITS.app}))`,
-      `CHECK ((octet_length(prompt) <= ${ASSISTANT_LIMITS.runPrompt}))`,
-      `CHECK ((octet_length(source) <= ${ASSISTANT_LIMITS.runSource}))`,
-      `CHECK ((octet_length(summary) <= ${ASSISTANT_LIMITS.runSummary}))`,
-      `CHECK ((octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}))`,
-      `CHECK ((octet_length(title) <= ${ASSISTANT_LIMITS.title}))`,
-      "CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'awaiting'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))",
-      'PRIMARY KEY (id)',
-    ],
-    [
-      `CREATE INDEX ${ASSISTANT_RUN_INDEX} ON ${runtimeSchema('postgres')}.${run} USING btree (app, tenant, account, updated_at)`,
-      `CREATE UNIQUE INDEX ${run}_pkey ON ${runtimeSchema('postgres')}.${run} USING btree (id)`,
-    ],
-  ),
-  table(
-    automation,
-    [
-      column('app', 'text', 'C'),
-      column('tenant', 'text', 'C'),
-      column('account', 'text', 'C'),
-      column('kind', 'text', 'default'),
-      column('automation_id', 'text', 'C'),
-      column('enabled', 'integer'),
-      column('last_slot', 'text', 'default'),
-      column('last_run_id', 'text', 'C'),
-      column('last_run_at', 'text', 'default'),
-      column('updated_at', 'text', 'default'),
-    ],
-    [
-      `CHECK ((octet_length(account) <= ${ASSISTANT_LIMITS.account}))`,
-      `CHECK ((octet_length(app) <= ${ASSISTANT_LIMITS.app}))`,
-      `CHECK ((octet_length(automation_id) <= ${ASSISTANT_LIMITS.automationId}))`,
-      `CHECK ((octet_length(tenant) <= ${ASSISTANT_LIMITS.tenant}))`,
-      'CHECK ((enabled = ANY (ARRAY[0, 1])))',
-      "CHECK ((kind = ANY (ARRAY['schedule'::text, 'trigger'::text])))",
-      'PRIMARY KEY (app, tenant, account, kind, automation_id)',
-    ],
-    [
-      `CREATE UNIQUE INDEX ${automation}_pkey ON ${runtimeSchema('postgres')}.${automation} USING btree (app, tenant, account, kind, automation_id)`,
-    ],
-  ),
 ].sort((a, b) => byCodeUnit(a.name, b.name));
 
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
@@ -315,29 +204,15 @@ const sortedDescription = (relations: PostgresRelationDescription[]) =>
     }))
     .sort((a, b) => byCodeUnit(a.name, b.name));
 
-/** Version 1 to 2: adds the scoped durable memory table, durable background runs table, automation state table, and their owner indexes. */
-export function postgresAssistantUpgradeFrom1(): readonly string[] {
-  return Object.freeze([
-    MEMORY_TABLE_POSTGRES,
-    MEMORY_INDEX_POSTGRES,
-    RUN_TABLE_POSTGRES,
-    RUN_INDEX_POSTGRES,
-    AUTOMATION_TABLE_POSTGRES,
-    `ALTER TABLE ${q(meta)} DROP CONSTRAINT ${meta}_version_check`,
-    `UPDATE ${q(meta)} SET version = ${ASSISTANT_STORE_VERSION}`,
-    `ALTER TABLE ${q(meta)} ADD CONSTRAINT ${meta}_version_check CHECK (version = ${ASSISTANT_STORE_VERSION})`,
-  ]);
-}
-
 /** Whether the reserved relations are exactly this version's layout. */
 export async function postgresAssistantReady(client: PgQuery): Promise<boolean> {
   try {
     const actual = sortedDescription(await describePostgresRelations(client, ASSISTANT_PREFIX));
     if (canonical(actual) !== canonical(LAYOUT)) return false;
-    /* The tenants' switches are a store of their own that the decision store shares (adapters/switch). */
+    if (!(await postgresAiUsageReady(client))) return false;
+    /* The tenants' switches (and automation settings) share app_setting (adapters/switch). */
     if (!(await postgresTenantSwitchReady(client))) return false;
-    const rows = (await client.query(`SELECT singleton, version FROM ${q(meta)}`)).rows;
-    return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === ASSISTANT_STORE_VERSION;
+    return (await postgresStoreMetaReady(client, ASSISTANT_STORE_ID, ASSISTANT_STORE_VERSION)) !== null;
   } catch {
     return false;
   }
@@ -350,15 +225,23 @@ export async function provisionPostgresAssistant(url: string): Promise<{ version
     throw new Refusal('Assistant store provisioning requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     let provisioned = false;
-    if (!(await describePostgresRelations(client, ASSISTANT_PREFIX)).length) {
+    if (
+      (await describePostgresRelations(client, ASSISTANT_PREFIX)).length === 0 &&
+      (await postgresStoreMetaRow(client, ASSISTANT_STORE_ID)) === null
+    ) {
       for (const ddl of definitions) await client.query(ddl);
-      await client.query(`INSERT INTO ${q(meta)} (singleton, version) VALUES (1, $1)`, [ASSISTANT_STORE_VERSION]);
+      await ensurePostgresStoreMeta(client, ASSISTANT_STORE_ID, ASSISTANT_STORE_VERSION);
       provisioned = true;
+    }
+    try {
+      if (await ensurePostgresAiUsage(client)) provisioned = true;
+    } catch (error) {
+      throw new AssistantStoreUnavailable(error instanceof Error ? error.message : undefined);
     }
     if (await provisionPostgresTenantSwitch(client)) provisioned = true;
     if (!(await postgresAssistantReady(client)))
       throw new AssistantStoreUnavailable(
-        layoutRefusal('The assistant store', await postgresLayoutVersion(client, q(meta)), ASSISTANT_STORE_VERSION),
+        layoutRefusal('The assistant store', await postgresStoreMetaVersion(client, ASSISTANT_STORE_ID), ASSISTANT_STORE_VERSION),
       );
     return { version: ASSISTANT_STORE_VERSION, provisioned };
   });
@@ -377,7 +260,7 @@ export async function openPostgresAssistant(url: string): Promise<AssistantStore
   if (!ready) {
     const message = await connections
       .withWriteClient(async (client) =>
-        layoutRefusal('The assistant store', await postgresLayoutVersion(client, q(meta)), ASSISTANT_STORE_VERSION),
+        layoutRefusal('The assistant store', await postgresStoreMetaVersion(client, ASSISTANT_STORE_ID), ASSISTANT_STORE_VERSION),
       )
       .catch(() => undefined);
     await connections.close();

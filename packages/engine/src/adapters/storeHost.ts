@@ -33,6 +33,8 @@ export interface StoreMeta {
   readonly name: string;
   readonly table: string;
   readonly version: number;
+  /** Row key in `__mistri_store_meta` when the store uses the shared metadata table instead of a per-store singleton table. */
+  readonly storeId?: string;
 }
 
 /**

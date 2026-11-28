@@ -40,29 +40,31 @@ CREATE TABLE mistri.experiment_conversions (
     CONSTRAINT experiment_conversions_source_key_check CHECK ((octet_length(source_key) <= 128)),
     CONSTRAINT experiment_conversions_unit_key_check CHECK ((octet_length(unit_key) <= 128))
 );
-CREATE TABLE mistri.experiment_decisions (
-    epoch_key text NOT NULL COLLATE pg_catalog."C",
-    decision_id text NOT NULL COLLATE pg_catalog."C",
-    document text NOT NULL,
-    CONSTRAINT experiment_decisions_decision_id_check CHECK ((octet_length(decision_id) <= 128)),
-    CONSTRAINT experiment_decisions_document_check CHECK ((octet_length(document) <= 1048576)),
-    CONSTRAINT experiment_decisions_epoch_key_check CHECK ((octet_length(epoch_key) <= 128))
-);
 CREATE TABLE mistri.experiment_epochs (
     epoch_key text NOT NULL COLLATE pg_catalog."C",
     fingerprint text NOT NULL COLLATE pg_catalog."C",
     declaration text NOT NULL,
     registered_at bigint NOT NULL,
+    coverage_started_at bigint NOT NULL,
+    CONSTRAINT experiment_epochs_coverage_started_at_check CHECK (((coverage_started_at >= 0) AND (coverage_started_at <= '9007199254740991'::bigint))),
     CONSTRAINT experiment_epochs_declaration_check CHECK ((octet_length(declaration) <= 1048576)),
     CONSTRAINT experiment_epochs_epoch_key_check CHECK ((octet_length(epoch_key) <= 128)),
     CONSTRAINT experiment_epochs_fingerprint_check CHECK ((octet_length(fingerprint) <= 128)),
     CONSTRAINT experiment_epochs_registered_at_check CHECK (((registered_at >= 0) AND (registered_at <= '9007199254740991'::bigint)))
 );
-CREATE TABLE mistri.experiment_exposure_coverage (
+CREATE TABLE mistri.experiment_evidence (
     epoch_key text NOT NULL COLLATE pg_catalog."C",
-    started_at bigint NOT NULL,
-    CONSTRAINT experiment_exposure_coverage_epoch_key_check CHECK ((octet_length(epoch_key) <= 128)),
-    CONSTRAINT experiment_exposure_coverage_started_at_check CHECK (((started_at >= 0) AND (started_at <= '9007199254740991'::bigint)))
+    kind text NOT NULL COLLATE pg_catalog."C",
+    entry_id text NOT NULL COLLATE pg_catalog."C",
+    revision bigint NOT NULL,
+    document text NOT NULL,
+    CONSTRAINT experiment_evidence_check CHECK ((((kind = 'result'::text) AND (revision > 0)) OR ((kind = 'decision'::text) AND (revision = 0)))),
+    CONSTRAINT experiment_evidence_document_check CHECK ((octet_length(document) <= 1048576)),
+    CONSTRAINT experiment_evidence_entry_id_check CHECK ((octet_length(entry_id) <= 128)),
+    CONSTRAINT experiment_evidence_epoch_key_check CHECK ((octet_length(epoch_key) <= 128)),
+    CONSTRAINT experiment_evidence_kind_check CHECK (((kind = 'result'::text) OR (kind = 'decision'::text))),
+    CONSTRAINT experiment_evidence_kind_check1 CHECK ((octet_length(kind) <= 128)),
+    CONSTRAINT experiment_evidence_revision_check CHECK (((revision >= 0) AND (revision <= '9007199254740991'::bigint)))
 );
 CREATE TABLE mistri.experiment_exposure_obligations (
     epoch_key text NOT NULL COLLATE pg_catalog."C",
@@ -96,39 +98,25 @@ CREATE TABLE mistri.experiment_progress (
     CONSTRAINT experiment_progress_evidence_revision_check CHECK (((evidence_revision >= 0) AND (evidence_revision <= '9007199254740991'::bigint))),
     CONSTRAINT experiment_progress_exposures_check CHECK (((exposures >= 0) AND (exposures <= '9007199254740991'::bigint)))
 );
-CREATE TABLE mistri.experiment_results (
-    epoch_key text NOT NULL COLLATE pg_catalog."C",
-    revision bigint NOT NULL,
-    document text NOT NULL,
-    CONSTRAINT experiment_results_document_check CHECK ((octet_length(document) <= 1048576)),
-    CONSTRAINT experiment_results_epoch_key_check CHECK ((octet_length(epoch_key) <= 128)),
-    CONSTRAINT experiment_results_revision_check CHECK (((revision >= 0) AND (revision <= '9007199254740991'::bigint)))
-);
 INSERT INTO mistri.experiment_binding (singleton, version, suite_id, deployment_id) VALUES (1, 1, 'layout-suite', 'layout-deployment');
 ALTER TABLE ONLY mistri.experiment_binding
     ADD CONSTRAINT experiment_binding_pkey PRIMARY KEY (singleton);
 ALTER TABLE ONLY mistri.experiment_conversions
     ADD CONSTRAINT experiment_conversions_pkey PRIMARY KEY (epoch_key, source_key, metric_id);
-ALTER TABLE ONLY mistri.experiment_decisions
-    ADD CONSTRAINT experiment_decisions_pkey PRIMARY KEY (epoch_key, decision_id);
 ALTER TABLE ONLY mistri.experiment_epochs
     ADD CONSTRAINT experiment_epochs_pkey PRIMARY KEY (epoch_key);
-ALTER TABLE ONLY mistri.experiment_exposure_coverage
-    ADD CONSTRAINT experiment_exposure_coverage_pkey PRIMARY KEY (epoch_key);
+ALTER TABLE ONLY mistri.experiment_evidence
+    ADD CONSTRAINT experiment_evidence_pkey PRIMARY KEY (epoch_key, kind, entry_id);
 ALTER TABLE ONLY mistri.experiment_exposure_obligations
     ADD CONSTRAINT experiment_exposure_obligations_pkey PRIMARY KEY (epoch_key, unit_key);
 ALTER TABLE ONLY mistri.experiment_exposures
     ADD CONSTRAINT experiment_exposures_pkey PRIMARY KEY (epoch_key, unit_key);
 ALTER TABLE ONLY mistri.experiment_progress
     ADD CONSTRAINT experiment_progress_pkey PRIMARY KEY (epoch_key);
-ALTER TABLE ONLY mistri.experiment_results
-    ADD CONSTRAINT experiment_results_pkey PRIMARY KEY (epoch_key, revision);
 CREATE INDEX experiment_conversions_unit ON mistri.experiment_conversions USING btree (epoch_key, unit_key, metric_id, occurred_at);
 CREATE INDEX experiment_exposures_maturity ON mistri.experiment_exposures USING btree (epoch_key, used_at, arm_id);
 CREATE TRIGGER experiment_binding_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_binding FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
 CREATE TRIGGER experiment_conversions_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_conversions FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
-CREATE TRIGGER experiment_decisions_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_decisions FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
 CREATE TRIGGER experiment_epochs_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_epochs FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
-CREATE TRIGGER experiment_exposure_coverage_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_exposure_coverage FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
+CREATE TRIGGER experiment_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_evidence FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
 CREATE TRIGGER experiment_exposure_obligations_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_exposure_obligations FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();
-CREATE TRIGGER experiment_results_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON mistri.experiment_results FOR EACH STATEMENT EXECUTE FUNCTION mistri.experiment_immutable();

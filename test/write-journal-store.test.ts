@@ -324,8 +324,8 @@ test('a layout that is not this build’s is said once and the journal stays in 
   const file = join(dir, 'foreign.db');
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE __mistri_undo_meta (singleton INTEGER PRIMARY KEY, version INTEGER NOT NULL);
-    INSERT INTO __mistri_undo_meta VALUES (1, 2);`);
+    CREATE TABLE __mistri_store_meta (store_id TEXT PRIMARY KEY, version INTEGER NOT NULL, binding_json TEXT, immutable INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO __mistri_store_meta VALUES ('undo-journal', 2, NULL, 0);`);
   db.close();
   const said: string[] = [];
   const registry = new Registry();

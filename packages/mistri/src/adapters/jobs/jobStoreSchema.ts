@@ -1,6 +1,13 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { APP_SETTING_TABLE, ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensureSqliteStoreMeta,
+  sqliteStoreMetaRow,
+  sqliteStoreMetaTableReady,
+  sqliteStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { registerPrune } from '../retention/pruner.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
@@ -21,8 +28,10 @@ import {
    (shared/runtimeTables.ts), so a job store provisioned into a business
    database never surfaces as a table an App could browse or write. */
 export const JOB_PREFIX = '__mistri_job_';
+export const JOB_STORE_ID = 'jobs';
+export const JOB_STATE_NAMESPACE = 'job_state';
 const prefix = JOB_PREFIX;
-export const JOB_TABLES = Object.freeze({ policy: `${prefix}policy`, job: `${prefix}job`, attempt: `${prefix}attempt` });
+export const JOB_TABLES = Object.freeze({ job: `${prefix}job`, attempt: `${prefix}attempt` });
 const t = JOB_TABLES;
 
 /* The tries of a job that finished (succeeded or cancelled) go with the job's
@@ -43,18 +52,8 @@ const string = (name: string, max: number) =>
   `${name} TEXT COLLATE BINARY NOT NULL CHECK (typeof(${name})='text' AND instr(${name},char(0))=0 AND length(CAST(${name} AS BLOB)) BETWEEN 1 AND ${max})`;
 const integer = (name: string, max = Number.MAX_SAFE_INTEGER) =>
   `${name} INTEGER NOT NULL CHECK (typeof(${name})='integer' AND ${name} BETWEEN 0 AND ${max})`;
-const SQLITE_JOB_STORE_VERSION = 2;
+const SQLITE_JOB_STORE_VERSION = 1;
 const definitions = new Map([
-  [
-    t.policy,
-    `CREATE TABLE "${t.policy}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-  version INTEGER NOT NULL CHECK (version=${SQLITE_JOB_STORE_VERSION}),
-  ${string('policy_json', 4096)},
-  ${integer('last_clock')},
-  ${integer('next_seq')}
-)`,
-  ],
   [
     t.job,
     `CREATE TABLE "${t.job}" (
@@ -111,16 +110,6 @@ const definitions = new Map([
   [`${prefix}attempt_finished`, `CREATE INDEX "${prefix}attempt_finished" ON "${t.attempt}" (finished_at)`],
 ]);
 
-/** What the upgrade from version 1 runs: adds the attempt finished_at pruning index and bumps version to 2. */
-export const sqliteJobStoreUpgradeFrom1 = (): readonly string[] => [
-  definitions.get(`${prefix}attempt_finished`)!,
-  `CREATE TABLE "${t.policy}_v1" AS SELECT singleton, policy_json, last_clock, next_seq FROM "${t.policy}"`,
-  `DROP TABLE "${t.policy}"`,
-  definitions.get(t.policy)!,
-  `INSERT INTO "${t.policy}" (singleton, version, policy_json, last_clock, next_seq) SELECT singleton, ${SQLITE_JOB_STORE_VERSION}, policy_json, last_clock, next_seq FROM "${t.policy}_v1"`,
-  `DROP TABLE "${t.policy}_v1"`,
-];
-
 type Catalog = { type: string; name: string; tbl_name: string; sql: string | null };
 function catalog(db: DatabaseSync, schema: 'main' | 'temp'): Catalog[] {
   return db
@@ -128,6 +117,27 @@ function catalog(db: DatabaseSync, schema: 'main' | 'temp'): Catalog[] {
     WHERE substr(name,1,?)=? COLLATE NOCASE OR substr(tbl_name,1,?)=? COLLATE NOCASE`)
     .all(prefix.length, prefix, prefix.length, prefix) as unknown as Catalog[];
 }
+
+export function readSqliteJobState(db: DatabaseSync): { lastClock: number; nextSeq: number } {
+  const row = db
+    .prepare(`SELECT value_json FROM main."${APP_SETTING_TABLE}" WHERE namespace=? AND app='' AND tenant='' AND owner='' AND key='state'`)
+    .get(JOB_STATE_NAMESPACE) as { value_json?: unknown } | undefined;
+  if (!row || typeof row.value_json !== 'string') return jobFail();
+  const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    typeof parsed.lastClock !== 'number' ||
+    !Number.isSafeInteger(parsed.lastClock) ||
+    parsed.lastClock < 0 ||
+    typeof parsed.nextSeq !== 'number' ||
+    !Number.isSafeInteger(parsed.nextSeq) ||
+    parsed.nextSeq < 0
+  )
+    return jobFail();
+  return { lastClock: parsed.lastClock, nextSeq: parsed.nextSeq };
+}
+
 /** The reserved namespace must be exactly the known objects, and the captured
  * policy must be the one the file was provisioned with. Nothing else in the
  * file is read: business tables are not this store's concern. */
@@ -141,26 +151,15 @@ export function assertSqliteJobStore(db: DatabaseSync, policy: JobPolicy): void 
       entries.filter((entry) => entry.sql !== null).length !== definitions.size ||
       entries.some((entry) =>
         entry.sql === null ? entry.type !== 'index' || !definitions.has(entry.tbl_name) : definitions.get(entry.name) !== entry.sql,
-      )
+      ) ||
+      !sqliteStoreMetaTableReady(db) ||
+      !sqliteAppSettingTableReady(db)
     )
-      return jobFail(layoutRefusal('The job store', sqliteLayoutVersion(db, t.policy), SQLITE_JOB_STORE_VERSION));
-    const meta = db
-      .prepare(`SELECT singleton,version,policy_json,last_clock,next_seq FROM main."${t.policy}"
-      WHERE typeof(policy_json)='text' AND instr(policy_json,char(0))=0 AND length(CAST(policy_json AS BLOB))<=4096`)
-      .all();
-    if (
-      meta.length !== 1 ||
-      meta[0].singleton !== 1 ||
-      meta[0].version !== SQLITE_JOB_STORE_VERSION ||
-      meta[0].policy_json !== canonicalCommandJson(policy) ||
-      typeof meta[0].last_clock !== 'number' ||
-      !Number.isSafeInteger(meta[0].last_clock) ||
-      meta[0].last_clock < 0 ||
-      typeof meta[0].next_seq !== 'number' ||
-      !Number.isSafeInteger(meta[0].next_seq) ||
-      meta[0].next_seq < 0
-    )
-      return jobFail(layoutRefusal('The job store', meta.length === 1 ? meta[0].version : undefined, SQLITE_JOB_STORE_VERSION));
+      return jobFail(layoutRefusal('The job store', sqliteStoreMetaVersion(db, JOB_STORE_ID), SQLITE_JOB_STORE_VERSION));
+    const meta = sqliteStoreMetaRow(db, JOB_STORE_ID);
+    if (!meta || meta.version !== SQLITE_JOB_STORE_VERSION || meta.bindingJson !== canonicalCommandJson(policy))
+      return jobFail(layoutRefusal('The job store', meta?.version, SQLITE_JOB_STORE_VERSION));
+    readSqliteJobState(db);
   } catch (error) {
     if (error instanceof JobStoreUnavailable) throw error;
     return jobFail(undefined, error);
@@ -222,17 +221,23 @@ export function openJobStoreFile(existingPath: string): { db: DatabaseSync; veri
 /** Explicit provisioning of an existing file, idempotent for the same policy.
  * A different namespace or bound for the same file is refused: there is no
  * repair, no migration and no startup hook. */
-export function provisionSqliteJobStore(existingPath: string, input: JobPolicyInput): { version: 2; provisioned: boolean } {
+export function provisionSqliteJobStore(existingPath: string, input: JobPolicyInput): { version: 1; provisioned: boolean } {
   const policy = captureJobPolicy(input);
   const file = openJobStoreFile(existingPath),
     db = file.db;
   try {
     db.exec('BEGIN IMMEDIATE');
-    const provisioned = !catalog(db, 'main').length && !catalog(db, 'temp').length;
+    const provisioned = !catalog(db, 'main').length && !catalog(db, 'temp').length && sqliteStoreMetaRow(db, JOB_STORE_ID) === null;
     if (provisioned) {
       for (const ddl of definitions.values())
         db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.'));
-      db.prepare(`INSERT INTO main."${t.policy}" VALUES (1,${SQLITE_JOB_STORE_VERSION},?,0,0)`).run(canonicalCommandJson(policy));
+      ensureSqliteStoreMeta(db, JOB_STORE_ID, SQLITE_JOB_STORE_VERSION, { bindingJson: canonicalCommandJson(policy) });
+      ensureSqliteAppSettingTable(db);
+      db.prepare(
+        `INSERT INTO main."${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+         VALUES (?, '', '', '', 'state', ?, 0, '0')
+         ON CONFLICT (namespace, app, tenant, owner, key) DO NOTHING`,
+      ).run(JOB_STATE_NAMESPACE, JSON.stringify({ lastClock: 0, nextSeq: 0 }));
     }
     assertSqliteJobStore(db, policy);
     file.verifyFile();

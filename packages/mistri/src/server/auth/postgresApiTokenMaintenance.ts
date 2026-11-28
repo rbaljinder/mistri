@@ -9,6 +9,8 @@ import type { PgQuery, PgResult } from '@mistriwork/engine/adapters/postgresPool
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { withPostgresMaintenanceTransaction } from '../../adapters/commands/postgresCommandJournal.js';
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
+import { API_TOKEN_STORE_ID, encodeApiTokenStoreBinding, parseApiTokenStoreBinding } from '../../adapters/auth/postgresApiTokenLayout.js';
+import { POSTGRES_STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { issueAccountToken, issueServiceToken, type IssueCatalog } from './apiTokenIssuance.js';
@@ -25,8 +27,7 @@ import { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
 const refuse = (): never => {
   throw new Error('PostgreSQL API token maintenance is unavailable.');
 };
-const meta = runtimeTable('postgres', 'auth_api_token_meta'),
-  tokens = runtimeTable('postgres', 'auth_api_token'),
+const tokens = runtimeTable('postgres', 'auth_api_token'),
   accountTable = runtimeTable('postgres', 'auth_user');
 interface Owner {
   appId: string;
@@ -135,11 +136,22 @@ async function transaction<T>(
       current();
       // The advisory lock only coordinates maintenance. Native account writers
       // do not take it, so actual row locks must fence ban/demotion/deletion.
-      await query(`LOCK TABLE ${meta}, ${tokens}, ${accountTable} IN ROW EXCLUSIVE MODE`);
+      await query(`LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${tokens}, ${accountTable} IN ROW EXCLUSIVE MODE`);
       await assertPostgresAuthStore(client);
       current();
-      const rows = (await query(`SELECT app_id,store_id FROM ${meta} WHERE singleton=1 FOR SHARE`)).rows;
-      if (rows.length !== 1 || rows[0].app_id !== binding.appId || rows[0].store_id !== binding.storeId) return refuse();
+      const expectedBinding = encodeApiTokenStoreBinding(binding.appId, binding.storeId);
+      const rows = (
+        await query(`SELECT binding_json FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1 COLLATE "C" FOR SHARE`, [API_TOKEN_STORE_ID])
+      ).rows;
+      const parsed = rows.length === 1 && typeof rows[0].binding_json === 'string' ? parseApiTokenStoreBinding(rows[0].binding_json) : null;
+      if (
+        rows.length !== 1 ||
+        rows[0].binding_json !== expectedBinding ||
+        !parsed ||
+        parsed.app_id !== binding.appId ||
+        parsed.store_id !== binding.storeId
+      )
+        return refuse();
       // Deduplicate subject==actor; every caller uses the same UTF16 ordering.
       for (const id of [...new Set(accounts)].sort()) {
         const locked = (await query(`SELECT id FROM ${accountTable} WHERE id=$1 COLLATE "C" FOR UPDATE`, [id])).rows;

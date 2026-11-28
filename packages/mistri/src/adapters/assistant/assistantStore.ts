@@ -13,22 +13,23 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { ASSISTANT_FEATURE, TENANT_SWITCH_TABLES } from '../switch/tenantSwitch.js';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
+import { AI_USAGE_TABLE } from '../ai/aiUsage.js';
+import { ASSISTANT_FEATURE, TENANT_SWITCH_NAMESPACE, TENANT_SWITCH_TABLES } from '../switch/tenantSwitch.js';
 
-export const ASSISTANT_STORE_VERSION = 2;
+export const ASSISTANT_STORE_ID = 'assistant';
+export const ASSISTANT_STORE_VERSION = 1;
 export const ASSISTANT_PREFIX = '__mistri_assistant_';
+const ASSISTANT_AUTOMATION_NAMESPACE = 'assistant_automation';
 export const ASSISTANT_TABLES = Object.freeze({
-  meta: `${ASSISTANT_PREFIX}meta`,
   conversation: `${ASSISTANT_PREFIX}conversation`,
   event: `${ASSISTANT_PREFIX}event`,
-  usage: `${ASSISTANT_PREFIX}usage`,
   memory: `${ASSISTANT_PREFIX}memory`,
-  run: `${ASSISTANT_PREFIX}run`,
-  automation: `${ASSISTANT_PREFIX}automation`,
+  usage: AI_USAGE_TABLE,
+  setting: APP_SETTING_TABLE,
 });
 export const ASSISTANT_INDEX = `${ASSISTANT_PREFIX}conversation_owner`;
 export const ASSISTANT_MEMORY_INDEX = `${ASSISTANT_PREFIX}memory_owner`;
-export const ASSISTANT_RUN_INDEX = `${ASSISTANT_PREFIX}run_owner`;
 
 /** Bounds, the same on every engine. An event is the model's content or a tool's result, kept whole. */
 export const ASSISTANT_LIMITS = Object.freeze({
@@ -37,6 +38,8 @@ export const ASSISTANT_LIMITS = Object.freeze({
   account: 1024,
   title: 200,
   body: 512 * 1024,
+  /** Serialized run metadata payload on a `kind = 'run'` row, in bytes. */
+  runPayload: 16 * 1024,
   /** The consent reference the platform owner wrote when turning it on, in bytes: words, not a document. */
   consent: 2000,
   /** One remembered fact, in bytes. */
@@ -257,12 +260,62 @@ const title = (text: string) => {
 
 /** The store's rules over one engine's transaction; `t` names a reserved table as the engine qualifies it. */
 export function createAssistantStore(transaction: Transaction, t: (name: string) => string, close: () => Promise<void>): AssistantStore {
-  const { conversation, event, usage } = ASSISTANT_TABLES;
+  const { conversation, event, usage, setting } = ASSISTANT_TABLES;
+  interface RunPayload {
+    conversation: string;
+    agent: string;
+    source: string;
+    prompt: string;
+    steps: number;
+    tokens: number;
+    summary: string;
+    finishedAt: string;
+  }
+  const runOf = (row: Row): StoredRun => {
+    const data = JSON.parse(String(row.run_json)) as Partial<RunPayload>;
+    return {
+      id: String(row.id),
+      conversation: String(data.conversation ?? ''),
+      agent: String(data.agent ?? ''),
+      source: String(data.source ?? 'manual'),
+      title: String(row.title),
+      prompt: String(data.prompt ?? ''),
+      status: String(row.state) as RunStatus,
+      steps: num(data.steps ?? 0),
+      tokens: num(data.tokens ?? 0),
+      summary: String(data.summary ?? ''),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+      finishedAt: String(data.finishedAt ?? ''),
+    };
+  };
+  const automationKey = (kind: AutomationKind, automationId: string) => `${kind}:${automationId}`;
+  const automationOf = (row: Row): StoredAutomationState => {
+    const key = String(row.key);
+    const sep = key.indexOf(':');
+    const kind: AutomationKind = sep >= 0 && key.slice(0, sep) === 'trigger' ? 'trigger' : 'schedule';
+    const automationId = sep >= 0 ? key.slice(sep + 1) : key;
+    const data = JSON.parse(String(row.value_json)) as {
+      enabled?: unknown;
+      lastSlot?: unknown;
+      lastRunId?: unknown;
+      lastRunAt?: unknown;
+    };
+    return {
+      kind,
+      automationId,
+      enabled: data.enabled === true || num(data.enabled) === 1,
+      lastSlot: String(data.lastSlot ?? ''),
+      lastRunId: String(data.lastRunId ?? ''),
+      lastRunAt: String(data.lastRunAt ?? ''),
+      updatedAt: String(row.updated_at),
+    };
+  };
   const owned = async (db: Db, owner: AssistantOwner, id: string) =>
     typeof id === 'string' && id.length <= 64
       ? (
           await db.all(
-            `SELECT id FROM ${t(conversation)} WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
+            `SELECT id FROM ${t(conversation)} WHERE id = ? AND kind = 'conversation' AND app = ? AND tenant = ? AND account = ?`,
             id,
             owner.app,
             owner.tenant,
@@ -276,7 +329,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       const rows = await transaction((db) =>
         db.all(
           `SELECT id, title, state, created_at, updated_at FROM ${t(conversation)}
-          WHERE app = ? AND tenant = ? AND account = ? ORDER BY updated_at DESC, id DESC LIMIT ?`,
+          WHERE kind = 'conversation' AND app = ? AND tenant = ? AND account = ? ORDER BY updated_at DESC, id DESC LIMIT ?`,
           owner.app,
           owner.tenant,
           owner.account,
@@ -290,7 +343,8 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       const row = { id: randomUUID(), title: title(text), state: 'idle' as const, createdAt: at, updatedAt: at };
       await transaction((db) =>
         db.run(
-          `INSERT INTO ${t(conversation)} (id, app, tenant, account, title, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'idle', ?, ?)`,
+          `INSERT INTO ${t(conversation)} (id, kind, app, tenant, account, title, state, run_json, created_at, updated_at)
+          VALUES (?, 'conversation', ?, ?, ?, ?, 'idle', NULL, ?, ?)`,
           row.id,
           owner.app,
           owner.tenant,
@@ -307,7 +361,8 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       if (typeof id !== 'string' || id.length > 64) return null;
       const rows = await transaction((db) =>
         db.all(
-          `SELECT id, title, state, created_at, updated_at FROM ${t(conversation)} WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
+          `SELECT id, title, state, created_at, updated_at FROM ${t(conversation)}
+          WHERE id = ? AND kind = 'conversation' AND app = ? AND tenant = ? AND account = ?`,
           id,
           owner.app,
           owner.tenant,
@@ -351,7 +406,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
             at,
           );
         }
-        await db.run(`UPDATE ${t(conversation)} SET state = ?, updated_at = ? WHERE id = ?`, state, at, id);
+        await db.run(`UPDATE ${t(conversation)} SET state = ?, updated_at = ? WHERE id = ? AND kind = 'conversation'`, state, at, id);
         return true;
       });
     },
@@ -360,7 +415,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       return transaction(async (db) => {
         if (!(await owned(db, owner, id))) return false;
         await db.run(`DELETE FROM ${t(event)} WHERE conversation = ? AND seq >= ?`, id, Math.trunc(seq));
-        await db.run(`UPDATE ${t(conversation)} SET state = 'idle', updated_at = ? WHERE id = ?`, at, id);
+        await db.run(`UPDATE ${t(conversation)} SET state = 'idle', updated_at = ? WHERE id = ? AND kind = 'conversation'`, at, id);
         return true;
       });
     },
@@ -369,7 +424,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       return transaction(async (db) => {
         if (!(await owned(db, owner, id))) return false;
         await db.run(`DELETE FROM ${t(event)} WHERE conversation = ?`, id);
-        await db.run(`DELETE FROM ${t(conversation)} WHERE id = ?`, id);
+        await db.run(`DELETE FROM ${t(conversation)} WHERE id = ? AND kind = 'conversation'`, id);
         return true;
       });
     },
@@ -377,7 +432,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       assertOwner(owner);
       return transaction(async (db) => {
         if (!(await owned(db, owner, id))) return false;
-        await db.run(`UPDATE ${t(conversation)} SET title = ? WHERE id = ?`, title(text), id);
+        await db.run(`UPDATE ${t(conversation)} SET title = ? WHERE id = ? AND kind = 'conversation'`, title(text), id);
         return true;
       });
     },
@@ -392,7 +447,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
         db.all(
           `SELECT c.id, c.title, c.state, c.created_at, c.updated_at, e.kind, e.body_json
           FROM ${t(conversation)} c JOIN ${t(event)} e ON e.conversation = c.id
-          WHERE c.app = ? AND c.tenant = ? AND c.account = ? AND e.kind IN ('person', 'assistant')
+          WHERE c.kind = 'conversation' AND c.app = ? AND c.tenant = ? AND c.account = ? AND e.kind IN ('person', 'assistant')
             AND lower(e.body_json) LIKE ? ESCAPE '!'
           ORDER BY c.updated_at DESC, c.id DESC, e.seq LIMIT 400`,
           owner.app,
@@ -417,8 +472,9 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       // One statement, so two turns finishing together both count.
       await transaction((db) =>
         db.run(
-          `INSERT INTO ${t(usage)} (app, tenant, account, day, tokens) VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT (app, tenant, account, day) DO UPDATE SET tokens = ${t(usage)}.tokens + excluded.tokens`,
+          `INSERT INTO ${t(usage)} (kind, app, tenant, account, day, calls, tokens, units, cost_micros)
+          VALUES ('assistant', ?, ?, ?, ?, 0, ?, 0, 0)
+          ON CONFLICT (kind, app, tenant, account, day) DO UPDATE SET tokens = ${t(usage)}.tokens + excluded.tokens`,
           owner.app,
           owner.tenant,
           owner.account,
@@ -430,7 +486,7 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     async spent(owner, day) {
       assertOwner(owner);
       const rows = await transaction((db) =>
-        db.all(`SELECT tenant, account, tokens FROM ${t(usage)} WHERE app = ? AND day = ?`, owner.app, day),
+        db.all(`SELECT tenant, account, tokens FROM ${t(usage)} WHERE kind = 'assistant' AND app = ? AND day = ?`, owner.app, day),
       );
       let person = 0;
       let tenant = 0;
@@ -599,41 +655,25 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     },
     async listRuns(owner, limit) {
       assertOwner(owner);
-      const runs = t(ASSISTANT_TABLES.run);
       const rows = await transaction((db) =>
         db.all(
-          `SELECT id, conversation, agent, source, title, prompt, status, steps, tokens, summary, created_at, updated_at, finished_at
-          FROM ${runs} WHERE app = ? AND tenant = ? AND account = ? ORDER BY updated_at DESC, id DESC LIMIT ?`,
+          `SELECT id, title, state, run_json, created_at, updated_at
+          FROM ${t(conversation)} WHERE kind = 'run' AND app = ? AND tenant = ? AND account = ? ORDER BY updated_at DESC, id DESC LIMIT ?`,
           owner.app,
           owner.tenant,
           owner.account,
           Math.max(1, Math.min(100, Math.trunc(limit))),
         ),
       );
-      return rows.map((row): StoredRun => ({
-        id: String(row.id),
-        conversation: String(row.conversation),
-        agent: String(row.agent),
-        source: String(row.source),
-        title: String(row.title),
-        prompt: String(row.prompt),
-        status: String(row.status) as RunStatus,
-        steps: num(row.steps),
-        tokens: num(row.tokens),
-        summary: String(row.summary),
-        createdAt: String(row.created_at),
-        updatedAt: String(row.updated_at),
-        finishedAt: String(row.finished_at),
-      }));
+      return rows.map(runOf);
     },
     async getRun(owner, id) {
       assertOwner(owner);
       if (typeof id !== 'string' || !id || id.length > 64) return null;
-      const runs = t(ASSISTANT_TABLES.run);
       const rows = await transaction((db) =>
         db.all(
-          `SELECT id, conversation, agent, source, title, prompt, status, steps, tokens, summary, created_at, updated_at, finished_at
-          FROM ${runs} WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
+          `SELECT id, title, state, run_json, created_at, updated_at
+          FROM ${t(conversation)} WHERE id = ? AND kind = 'run' AND app = ? AND tenant = ? AND account = ?`,
           id,
           owner.app,
           owner.tenant,
@@ -641,61 +681,45 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
         ),
       );
       if (rows.length !== 1) return null;
-      const row = rows[0]!;
-      return {
-        id: String(row.id),
-        conversation: String(row.conversation),
-        agent: String(row.agent),
-        source: String(row.source),
-        title: String(row.title),
-        prompt: String(row.prompt),
-        status: String(row.status) as RunStatus,
-        steps: num(row.steps),
-        tokens: num(row.tokens),
-        summary: String(row.summary),
-        createdAt: String(row.created_at),
-        updatedAt: String(row.updated_at),
-        finishedAt: String(row.finished_at),
-      };
+      return runOf(rows[0]!);
     },
     async createRun(owner, input, at) {
       assertOwner(owner);
-      const runs = t(ASSISTANT_TABLES.run);
       const id = randomUUID();
       const agent = (input.agent ?? '').trim().slice(0, ASSISTANT_LIMITS.memoryAgent);
       const source = (input.source ?? 'manual').trim().slice(0, ASSISTANT_LIMITS.runSource) || 'manual';
       const cleanTitle = title(input.title);
       let prompt = input.prompt.trim();
       while (bytes(prompt) > ASSISTANT_LIMITS.runPrompt) prompt = prompt.slice(0, -1);
-      const row: StoredRun = {
-        id,
+      const payload: RunPayload = {
         conversation: input.conversation,
         agent,
         source,
-        title: cleanTitle,
         prompt,
-        status: 'queued',
         steps: 0,
         tokens: 0,
         summary: '',
+        finishedAt: '',
+      };
+      const row: StoredRun = {
+        id,
+        ...payload,
+        title: cleanTitle,
+        status: 'queued',
         createdAt: at,
         updatedAt: at,
-        finishedAt: '',
       };
       await transaction((db) =>
         db.run(
-          `INSERT INTO ${runs} (id, app, tenant, account, conversation, agent, source, title, prompt, status, steps, tokens, summary, created_at, updated_at, finished_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', ?, ?, '')`,
+          `INSERT INTO ${t(conversation)} (id, kind, app, tenant, account, title, state, run_json, created_at, updated_at)
+          VALUES (?, 'run', ?, ?, ?, ?, ?, ?, ?, ?)`,
           row.id,
           owner.app,
           owner.tenant,
           owner.account,
-          row.conversation,
-          row.agent,
-          row.source,
           row.title,
-          row.prompt,
           row.status,
+          JSON.stringify(payload),
           at,
           at,
         ),
@@ -705,50 +729,50 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     async updateRun(owner, id, patch, at) {
       assertOwner(owner);
       if (typeof id !== 'string' || !id || id.length > 64) return null;
-      const runs = t(ASSISTANT_TABLES.run);
       return transaction(async (db) => {
         const rows = await db.all(
-          `SELECT id, conversation, agent, source, title, prompt, status, steps, tokens, summary, created_at, updated_at, finished_at
-          FROM ${runs} WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
+          `SELECT id, title, state, run_json, created_at, updated_at
+          FROM ${t(conversation)} WHERE id = ? AND kind = 'run' AND app = ? AND tenant = ? AND account = ?`,
           id,
           owner.app,
           owner.tenant,
           owner.account,
         );
         if (rows.length !== 1) return null;
-        const cur = rows[0]!;
-        const status = patch.status ?? (String(cur.status) as RunStatus);
-        const steps = patch.steps !== undefined ? Math.max(0, Math.trunc(patch.steps)) : num(cur.steps);
-        const tokens = patch.tokens !== undefined ? Math.max(0, Math.trunc(patch.tokens)) : num(cur.tokens);
-        let summary = patch.summary !== undefined ? patch.summary.trim() : String(cur.summary);
+        const cur = runOf(rows[0]!);
+        const status = patch.status ?? cur.status;
+        const steps = patch.steps !== undefined ? Math.max(0, Math.trunc(patch.steps)) : cur.steps;
+        const tokens = patch.tokens !== undefined ? Math.max(0, Math.trunc(patch.tokens)) : cur.tokens;
+        let summary = patch.summary !== undefined ? patch.summary.trim() : cur.summary;
         while (bytes(summary) > ASSISTANT_LIMITS.runSummary) summary = summary.slice(0, -1);
-        const finishedAt = patch.finishedAt !== undefined ? patch.finishedAt : String(cur.finished_at);
-        await db.run(
-          `UPDATE ${runs} SET status = ?, steps = ?, tokens = ?, summary = ?, updated_at = ?, finished_at = ?
-          WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
-          status,
+        const finishedAt = patch.finishedAt !== undefined ? patch.finishedAt : cur.finishedAt;
+        const payload: RunPayload = {
+          conversation: cur.conversation,
+          agent: cur.agent,
+          source: cur.source,
+          prompt: cur.prompt,
           steps,
           tokens,
           summary,
-          at,
           finishedAt,
+        };
+        await db.run(
+          `UPDATE ${t(conversation)} SET state = ?, run_json = ?, updated_at = ?
+          WHERE id = ? AND kind = 'run' AND app = ? AND tenant = ? AND account = ?`,
+          status,
+          JSON.stringify(payload),
+          at,
           id,
           owner.app,
           owner.tenant,
           owner.account,
         );
         return {
-          id,
-          conversation: String(cur.conversation),
-          agent: String(cur.agent),
-          source: String(cur.source),
-          title: String(cur.title),
-          prompt: String(cur.prompt),
+          ...cur,
           status,
           steps,
           tokens,
           summary,
-          createdAt: String(cur.created_at),
           updatedAt: at,
           finishedAt,
         };
@@ -757,11 +781,10 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     async deleteRun(owner, id) {
       assertOwner(owner);
       if (typeof id !== 'string' || !id || id.length > 64) return false;
-      const runs = t(ASSISTANT_TABLES.run);
       return transaction(
         async (db) =>
           (await db.run(
-            `DELETE FROM ${runs} WHERE id = ? AND app = ? AND tenant = ? AND account = ?`,
+            `DELETE FROM ${t(conversation)} WHERE id = ? AND kind = 'run' AND app = ? AND tenant = ? AND account = ?`,
             id,
             owner.app,
             owner.tenant,
@@ -771,10 +794,10 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     },
     async countActiveRuns(owner) {
       assertOwner(owner);
-      const runs = t(ASSISTANT_TABLES.run);
       const rows = await transaction((db) =>
         db.all(
-          `SELECT COUNT(*) AS n FROM ${runs} WHERE app = ? AND tenant = ? AND account = ? AND status IN ('queued', 'running')`,
+          `SELECT COUNT(*) AS n FROM ${t(conversation)}
+          WHERE kind = 'run' AND app = ? AND tenant = ? AND account = ? AND state IN ('queued', 'running')`,
           owner.app,
           owner.tenant,
           owner.account,
@@ -784,100 +807,77 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
     },
     async listAutomations(owner) {
       assertOwner(owner);
-      const automations = t(ASSISTANT_TABLES.automation);
       const rows = await transaction((db) =>
         db.all(
-          `SELECT kind, automation_id, enabled, last_slot, last_run_id, last_run_at, updated_at
-          FROM ${automations} WHERE app = ? AND tenant = ? AND account = ? ORDER BY kind ASC, automation_id ASC`,
+          `SELECT key, value_json, updated_at
+          FROM ${t(setting)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? ORDER BY key ASC`,
+          ASSISTANT_AUTOMATION_NAMESPACE,
           owner.app,
           owner.tenant,
           owner.account,
         ),
       );
-      return rows.map((row): StoredAutomationState => ({
-        kind: row.kind === 'trigger' ? 'trigger' : 'schedule',
-        automationId: String(row.automation_id),
-        enabled: num(row.enabled) === 1,
-        lastSlot: String(row.last_slot),
-        lastRunId: String(row.last_run_id),
-        lastRunAt: String(row.last_run_at),
-        updatedAt: String(row.updated_at),
-      }));
+      return rows.map(automationOf);
     },
     async getAutomation(owner, kind, automationId) {
       assertOwner(owner);
       if (typeof automationId !== 'string' || !automationId || bytes(automationId) > ASSISTANT_LIMITS.automationId) return null;
-      const automations = t(ASSISTANT_TABLES.automation);
       const rows = await transaction((db) =>
         db.all(
-          `SELECT kind, automation_id, enabled, last_slot, last_run_id, last_run_at, updated_at
-          FROM ${automations} WHERE app = ? AND tenant = ? AND account = ? AND kind = ? AND automation_id = ?`,
+          `SELECT key, value_json, updated_at
+          FROM ${t(setting)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+          ASSISTANT_AUTOMATION_NAMESPACE,
           owner.app,
           owner.tenant,
           owner.account,
-          kind,
-          automationId,
+          automationKey(kind, automationId),
         ),
       );
       if (rows.length !== 1) return null;
-      const row = rows[0]!;
-      return {
-        kind: row.kind === 'trigger' ? 'trigger' : 'schedule',
-        automationId: String(row.automation_id),
-        enabled: num(row.enabled) === 1,
-        lastSlot: String(row.last_slot),
-        lastRunId: String(row.last_run_id),
-        lastRunAt: String(row.last_run_at),
-        updatedAt: String(row.updated_at),
-      };
+      return automationOf(rows[0]!);
     },
     async upsertAutomation(owner, input, at) {
       assertOwner(owner);
       const automationId = input.automationId.trim().slice(0, ASSISTANT_LIMITS.automationId);
-      const automations = t(ASSISTANT_TABLES.automation);
+      const key = automationKey(input.kind, automationId);
       return transaction(async (db) => {
         const existingRows = await db.all(
-          `SELECT enabled, last_slot, last_run_id, last_run_at
-          FROM ${automations} WHERE app = ? AND tenant = ? AND account = ? AND kind = ? AND automation_id = ?`,
+          `SELECT key, value_json, updated_at
+          FROM ${t(setting)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+          ASSISTANT_AUTOMATION_NAMESPACE,
           owner.app,
           owner.tenant,
           owner.account,
-          input.kind,
-          automationId,
+          key,
         );
-        const existing = existingRows[0];
-        const enabled = input.enabled !== undefined ? input.enabled : existing ? num(existing.enabled) === 1 : true;
-        const lastSlot = input.lastSlot !== undefined ? input.lastSlot : existing ? String(existing.last_slot) : '';
-        const lastRunId = input.lastRunId !== undefined ? input.lastRunId : existing ? String(existing.last_run_id) : '';
-        const lastRunAt = input.lastRunAt !== undefined ? input.lastRunAt : existing ? String(existing.last_run_at) : '';
+        const existing = existingRows[0] ? automationOf(existingRows[0]) : undefined;
+        const enabled = input.enabled !== undefined ? input.enabled : existing ? existing.enabled : true;
+        const lastSlot = input.lastSlot !== undefined ? input.lastSlot : existing ? existing.lastSlot : '';
+        const lastRunId = input.lastRunId !== undefined ? input.lastRunId : existing ? existing.lastRunId : '';
+        const lastRunAt = input.lastRunAt !== undefined ? input.lastRunAt : existing ? existing.lastRunAt : '';
+        const payload = JSON.stringify({ enabled, lastSlot, lastRunId, lastRunAt });
         if (existing) {
           await db.run(
-            `UPDATE ${automations} SET enabled = ?, last_slot = ?, last_run_id = ?, last_run_at = ?, updated_at = ?
-            WHERE app = ? AND tenant = ? AND account = ? AND kind = ? AND automation_id = ?`,
-            enabled ? 1 : 0,
-            lastSlot,
-            lastRunId,
-            lastRunAt,
+            `UPDATE ${t(setting)} SET value_json = ?, revision = revision + 1, updated_at = ?
+            WHERE namespace = ? AND app = ? AND tenant = ? AND owner = ? AND key = ?`,
+            payload,
             at,
+            ASSISTANT_AUTOMATION_NAMESPACE,
             owner.app,
             owner.tenant,
             owner.account,
-            input.kind,
-            automationId,
+            key,
           );
         } else {
           await db.run(
-            `INSERT INTO ${automations} (app, tenant, account, kind, automation_id, enabled, last_slot, last_run_id, last_run_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO ${t(setting)} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+            ASSISTANT_AUTOMATION_NAMESPACE,
             owner.app,
             owner.tenant,
             owner.account,
-            input.kind,
-            automationId,
-            enabled ? 1 : 0,
-            lastSlot,
-            lastRunId,
-            lastRunAt,
+            key,
+            payload,
             at,
           );
         }
@@ -888,24 +888,31 @@ export function createAssistantStore(transaction: Transaction, t: (name: string)
       if (typeof app !== 'string' || typeof tenant !== 'string' || !app || !tenant) return false;
       const rows = await transaction((db) =>
         db.all(
-          `SELECT enabled FROM ${t(TENANT_SWITCH_TABLES.tenant)} WHERE app = ? AND tenant = ? AND feature = ?`,
+          `SELECT value_json FROM ${t(TENANT_SWITCH_TABLES.setting)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = '' AND key = ?`,
+          TENANT_SWITCH_NAMESPACE,
           app,
           tenant,
           ASSISTANT_FEATURE,
         ),
       );
-      return rows.length === 1 && num(rows[0].enabled) === 1;
+      if (rows.length !== 1 || typeof rows[0].value_json !== 'string') return false;
+      try {
+        const parsed = JSON.parse(rows[0].value_json) as { enabled?: unknown };
+        return parsed.enabled === true || num(parsed.enabled) === 1;
+      } catch {
+        return false;
+      }
     },
     async purge(app, before) {
       if (typeof app !== 'string' || !app || typeof before !== 'string' || !Number.isFinite(Date.parse(before))) return 0;
       return transaction(async (db) => {
-        await db.run(`DELETE FROM ${t(ASSISTANT_TABLES.run)} WHERE app = ? AND updated_at < ?`, app, before);
+        await db.run(`DELETE FROM ${t(conversation)} WHERE kind = 'run' AND app = ? AND updated_at < ?`, app, before);
         await db.run(
-          `DELETE FROM ${t(event)} WHERE conversation IN (SELECT id FROM ${t(conversation)} WHERE app = ? AND updated_at < ?)`,
+          `DELETE FROM ${t(event)} WHERE conversation IN (SELECT id FROM ${t(conversation)} WHERE kind = 'conversation' AND app = ? AND updated_at < ?)`,
           app,
           before,
         );
-        return db.run(`DELETE FROM ${t(conversation)} WHERE app = ? AND updated_at < ?`, app, before);
+        return db.run(`DELETE FROM ${t(conversation)} WHERE kind = 'conversation' AND app = ? AND updated_at < ?`, app, before);
       });
     },
     close,

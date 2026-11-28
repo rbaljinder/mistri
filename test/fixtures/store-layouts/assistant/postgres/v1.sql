@@ -10,20 +10,58 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
+CREATE TABLE mistri.ai_usage (
+    kind text NOT NULL COLLATE pg_catalog."C",
+    app text NOT NULL COLLATE pg_catalog."C",
+    tenant text NOT NULL COLLATE pg_catalog."C",
+    account text NOT NULL COLLATE pg_catalog."C",
+    day text NOT NULL,
+    calls bigint NOT NULL,
+    tokens bigint NOT NULL,
+    units bigint NOT NULL,
+    cost_micros bigint NOT NULL,
+    CONSTRAINT ai_usage_kind_check CHECK ((kind = ANY (ARRAY['assistant'::text, 'decision'::text])))
+);
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
 CREATE TABLE mistri.assistant_conversation (
     id text NOT NULL COLLATE pg_catalog."C",
+    kind text NOT NULL COLLATE pg_catalog."C",
     app text NOT NULL COLLATE pg_catalog."C",
     tenant text NOT NULL COLLATE pg_catalog."C",
     account text NOT NULL COLLATE pg_catalog."C",
     title text NOT NULL,
     state text NOT NULL,
+    run_json text,
     created_at text NOT NULL,
     updated_at text NOT NULL,
     CONSTRAINT assistant_conversation_account_check CHECK ((octet_length(account) <= 1024)),
     CONSTRAINT assistant_conversation_app_check CHECK ((octet_length(app) <= 128)),
-    CONSTRAINT assistant_conversation_state_check CHECK ((state = ANY (ARRAY['idle'::text, 'awaiting'::text]))),
+    CONSTRAINT assistant_conversation_check CHECK (((kind = 'run'::text) = (run_json IS NOT NULL))),
+    CONSTRAINT assistant_conversation_kind_check CHECK ((kind = ANY (ARRAY['conversation'::text, 'run'::text]))),
+    CONSTRAINT assistant_conversation_run_json_check CHECK (((run_json IS NULL) OR ((octet_length(run_json) <= 16384) AND ((run_json)::json IS NOT NULL)))),
+    CONSTRAINT assistant_conversation_state_check CHECK ((state = ANY (ARRAY['idle'::text, 'awaiting'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text]))),
     CONSTRAINT assistant_conversation_tenant_check CHECK ((octet_length(tenant) <= 128)),
     CONSTRAINT assistant_conversation_title_check CHECK ((octet_length(title) <= 200))
 );
@@ -35,50 +73,47 @@ CREATE TABLE mistri.assistant_event (
     at text NOT NULL,
     CONSTRAINT assistant_event_body_json_check CHECK (((octet_length(body_json) <= 524288) AND ((body_json)::json IS NOT NULL)))
 );
-CREATE TABLE mistri.assistant_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT assistant_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT assistant_meta_version_check CHECK ((version = 1))
-);
-CREATE TABLE mistri.assistant_usage (
+CREATE TABLE mistri.assistant_memory (
+    id text NOT NULL COLLATE pg_catalog."C",
     app text NOT NULL COLLATE pg_catalog."C",
     tenant text NOT NULL COLLATE pg_catalog."C",
     account text NOT NULL COLLATE pg_catalog."C",
-    day text NOT NULL,
-    tokens bigint NOT NULL
+    scope text NOT NULL,
+    agent text NOT NULL COLLATE pg_catalog."C",
+    content text NOT NULL,
+    source text NOT NULL,
+    created_at text NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT assistant_memory_account_check CHECK ((octet_length(account) <= 1024)),
+    CONSTRAINT assistant_memory_agent_check CHECK ((octet_length(agent) <= 64)),
+    CONSTRAINT assistant_memory_app_check CHECK ((octet_length(app) <= 128)),
+    CONSTRAINT assistant_memory_content_check CHECK ((octet_length(content) <= 1000)),
+    CONSTRAINT assistant_memory_scope_check CHECK ((scope = ANY (ARRAY['person'::text, 'app'::text]))),
+    CONSTRAINT assistant_memory_source_check CHECK ((source = ANY (ARRAY['assistant'::text, 'person'::text]))),
+    CONSTRAINT assistant_memory_tenant_check CHECK ((octet_length(tenant) <= 128))
 );
-CREATE TABLE mistri.switch_meta (
-    singleton integer NOT NULL,
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    CONSTRAINT switch_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT switch_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.switch_tenant (
-    app text NOT NULL COLLATE pg_catalog."C",
-    tenant text NOT NULL COLLATE pg_catalog."C",
-    feature text NOT NULL COLLATE pg_catalog."C",
-    enabled integer NOT NULL,
-    consent text NOT NULL,
-    changed_at text NOT NULL,
-    CONSTRAINT switch_tenant_app_check CHECK ((octet_length(app) <= 128)),
-    CONSTRAINT switch_tenant_consent_check CHECK ((octet_length(consent) <= 2000)),
-    CONSTRAINT switch_tenant_enabled_check CHECK ((enabled = ANY (ARRAY[0, 1]))),
-    CONSTRAINT switch_tenant_feature_check CHECK ((octet_length(feature) <= 64)),
-    CONSTRAINT switch_tenant_tenant_check CHECK ((octet_length(tenant) <= 128))
-);
-INSERT INTO mistri.assistant_meta (singleton, version) VALUES (1, 1);
-INSERT INTO mistri.switch_meta (singleton, version) VALUES (1, 1);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('assistant', 1, NULL, false);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('tenant-switch', 1, NULL, false);
+ALTER TABLE ONLY mistri.ai_usage
+    ADD CONSTRAINT ai_usage_pkey PRIMARY KEY (kind, app, tenant, account, day);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
 ALTER TABLE ONLY mistri.assistant_conversation
     ADD CONSTRAINT assistant_conversation_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY mistri.assistant_event
     ADD CONSTRAINT assistant_event_pkey PRIMARY KEY (conversation, seq);
-ALTER TABLE ONLY mistri.assistant_meta
-    ADD CONSTRAINT assistant_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.assistant_usage
-    ADD CONSTRAINT assistant_usage_pkey PRIMARY KEY (app, tenant, account, day);
-ALTER TABLE ONLY mistri.switch_meta
-    ADD CONSTRAINT switch_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.switch_tenant
-    ADD CONSTRAINT switch_tenant_pkey PRIMARY KEY (app, tenant, feature);
-CREATE INDEX __mistri_assistant_conversation_owner ON mistri.assistant_conversation USING btree (app, tenant, account, updated_at);
+ALTER TABLE ONLY mistri.assistant_memory
+    ADD CONSTRAINT assistant_memory_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX __mistri_assistant_conversation_owner ON mistri.assistant_conversation USING btree (kind, app, tenant, account, updated_at);
+CREATE INDEX __mistri_assistant_memory_owner ON mistri.assistant_memory USING btree (app, tenant, scope, account, updated_at);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

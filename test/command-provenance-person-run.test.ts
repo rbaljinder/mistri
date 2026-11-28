@@ -128,11 +128,11 @@ async function personRunConfirms(engine: Engine): Promise<{ confirming: number; 
       evidence: [],
     });
   const marks = async () =>
-    (await engine.all(`SELECT row_key, confirmed_by, confirmed_at FROM ${engine.table(tables.provenance)} ORDER BY row_key`)).map((row) => [
-      row.row_key,
-      row.confirmed_by,
-      row.confirmed_at === null ? null : 'stamped',
-    ]);
+    (
+      await engine.all(
+        `SELECT row_key, decided_by AS confirmed_by, decided_at AS confirmed_at FROM ${engine.table(tables.proposal)} WHERE kind = 'provenance' ORDER BY row_key`,
+      )
+    ).map((row) => [row.row_key, row.confirmed_by, row.confirmed_at === null ? null : 'stamped']);
   assert.deepEqual(await marks(), [
     ['{"id":1}', null, null],
     ['{"id":2}', null, null],

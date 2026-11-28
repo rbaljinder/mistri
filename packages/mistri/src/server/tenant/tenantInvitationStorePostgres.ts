@@ -4,7 +4,13 @@
 import { isPromise, isProxy } from 'node:util/types';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { layoutRefusal, postgresLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaRow,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   describePostgresRelations,
   withPostgresMaintenanceTransaction,
@@ -16,7 +22,13 @@ import { reservedTableOwnershipProblems } from './tenantStorePostgres.js';
 import { attestOnce } from './postgresStoreFence.js';
 import { captureTenantData, denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import type { TenantStoreBinding } from './tenantStore.js';
-import { denyAgain, denyLayout } from './tenantStoreContract.js';
+import {
+  TENANT_INVITATION_STORE_ID,
+  denyAgain,
+  denyLayout,
+  encodeTenantMetaBinding,
+  parseTenantMetaBinding,
+} from './tenantStoreContract.js';
 import { INVITATION_TABLES } from './tenantInvitationStore.js';
 import {
   captureStoredTenantInvitation,
@@ -54,11 +66,6 @@ const widths: Readonly<Record<string, number>> = {
 
 // Exported privately for the owned native catalog test, not package authoring.
 export const postgresInvitationDefinitions = Object.freeze([
-  `CREATE TABLE ${q(tables.meta)} (
-  singleton integer PRIMARY KEY CHECK (singleton = 1),
-  version integer NOT NULL CHECK (version = 1),
-  ${bounded('app_id', 1024)}, ${bounded('source_id', 256)}, ${bounded('store_id', 1024)}
-)`,
   `CREATE TABLE ${q(tables.invitation)} (
   ${bounded('invitation_id', 36)} PRIMARY KEY,
   ${revision('version')}, ${bounded('tenant_id', 128)},
@@ -107,23 +114,6 @@ const pkey = (name: string, key: string) => `CREATE UNIQUE INDEX ${name}_pkey ON
  * No enrollment/public capability consumes this module. */
 export const postgresInvitationLayout = [
   table(
-    tables.meta,
-    [
-      column('singleton', 'integer', null),
-      column('version', 'integer', null),
-      ...['app_id', 'source_id', 'store_id'].map((name) => column(name, 'text', 'C')),
-    ],
-    [
-      'PRIMARY KEY (singleton)',
-      'CHECK ((singleton = 1))',
-      'CHECK ((version = 1))',
-      size('app_id', 1024),
-      size('source_id', 256),
-      size('store_id', 1024),
-    ],
-    [pkey(tables.meta, 'singleton')],
-  ),
-  table(
     tables.invitation,
     invitationColumns.map((name) => column(name, name in widths ? 'text' : 'bigint', name in widths ? 'C' : null)),
     [
@@ -161,16 +151,18 @@ async function layoutMatches(client: PgQuery, owner: TenantStoreBinding): Promis
   if (canonical(await describePostgresRelations(client, prefix)) !== canonical(postgresInvitationLayout)) return false;
   return binds(client, owner);
 }
-/** Whether the meta row binds the store to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
+/** Whether the `store_meta` row binds the store to `owner`: read in every attestation, a shared one too (postgresStoreFence.ts). */
 async function binds(client: PgQuery, owner: TenantStoreBinding): Promise<boolean> {
-  const rows = (await client.query(`SELECT singleton,version,app_id,source_id,store_id FROM ${q(tables.meta)}`)).rows;
-  return (
-    rows.length === 1 &&
-    rows[0].singleton === 1 &&
-    rows[0].version === 1 &&
-    rows[0].app_id === owner.appId &&
-    rows[0].source_id === owner.source.id &&
-    rows[0].store_id === owner.storeId
+  const row = await postgresStoreMetaRow(client, TENANT_INVITATION_STORE_ID);
+  const parsed = parseTenantMetaBinding(row?.bindingJson ?? null);
+  return Boolean(
+    row &&
+    !row.immutable &&
+    row.version === 1 &&
+    parsed &&
+    parsed.app_id === owner.appId &&
+    parsed.source_id === owner.source.id &&
+    parsed.store_id === owner.storeId,
   );
 }
 /* Attested in full when an adapter first uses it, after the administration journal (postgresStoreFence.ts). */
@@ -182,8 +174,11 @@ async function attest(client: PgQuery, owner: TenantStoreBinding): Promise<void>
     canonical(owner),
     async () => {
       if (!(await layoutMatches(client, owner)))
-        return denyLayout(layoutRefusal('The PostgreSQL tenant invitation store', await postgresLayoutVersion(client, q(tables.meta)), 1));
+        return denyLayout(
+          layoutRefusal('The PostgreSQL tenant invitation store', await postgresStoreMetaVersion(client, TENANT_INVITATION_STORE_ID), 1),
+        );
       if ((await reservedTableOwnershipProblems(client, prefix)).length) denyTenant();
+      if (!(await postgresStoreMetaTableReady(client))) denyTenant();
     },
     () => binds(client, owner),
   );
@@ -203,14 +198,12 @@ export async function migratePostgresTenantInvitations(url: string, input: Tenan
     const owner = invitationBinding(input);
     return await withPostgresMaintenanceTransaction(url, async (client) => {
       await assertPostgresTenantAdministrationJournal(client, owner);
-      const migrated = (await describePostgresRelations(client, prefix)).length === 0;
+      const migrated =
+        (await describePostgresRelations(client, prefix)).length === 0 &&
+        (await postgresStoreMetaRow(client, TENANT_INVITATION_STORE_ID)) === null;
       if (migrated) {
         for (const ddl of postgresInvitationDefinitions) await client.query(ddl);
-        await client.query(`INSERT INTO ${q(tables.meta)}(singleton,version,app_id,source_id,store_id) VALUES(1,1,$1,$2,$3)`, [
-          owner.appId,
-          owner.source.id,
-          owner.storeId,
-        ]);
+        await ensurePostgresStoreMeta(client, TENANT_INVITATION_STORE_ID, 1, { bindingJson: encodeTenantMetaBinding(owner) });
       }
       await attest(client, owner);
       return { version: 1, migrated };

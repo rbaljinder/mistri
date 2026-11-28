@@ -170,7 +170,9 @@ test('ready DTO contains only account/app and ordered tenant IDs; global auth ro
 test('only genuine null session returns signed_out without requiring a membership lookup', async (t) => {
   const f = fixture(t),
     reader = f.open();
-  f.db.exec(`UPDATE "${tables.meta}" SET store_id='wrong'`);
+  f.db.exec(
+    `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'wrong') WHERE store_id = 'tenant-store'`,
+  );
   const service = createTenantBootstrap({ ...options(reader), verifySession: () => null });
   assert.deepEqual(await service.read({}), { status: 'signed_out' });
   await service.retire();
@@ -386,7 +388,9 @@ test('source attestation failure never becomes an empty discovery result', async
   const f = fixture(t);
   f.add('north');
   const service = createTenantBootstrap(options(f.open()));
-  f.db.exec(`UPDATE "${tables.meta}" SET store_id='secret-other-store'`);
+  f.db.exec(
+    `UPDATE "__mistri_store_meta" SET binding_json = json_set(binding_json, '$.store_id', 'secret-other-store') WHERE store_id = 'tenant-store'`,
+  );
   await assert.rejects(service.read({}), safe);
   await service.retire();
 });

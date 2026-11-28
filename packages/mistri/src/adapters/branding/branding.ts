@@ -14,13 +14,16 @@
  * of its App that no tenant's value names any more, in the same transaction.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
+import { APP_BLOB_TABLE } from '@mistriwork/engine/adapters/appBlob.js';
+import { APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 
+export const BRANDING_STORE_ID = 'branding';
 export const BRANDING_VERSION = 1;
-export const BRANDING_PREFIX = '__mistri_branding_';
+export const BRANDING_NAMESPACE = 'branding';
+export const BRANDING_LOGO_KIND = 'branding_logo';
 export const BRANDING_TABLES = Object.freeze({
-  meta: `${BRANDING_PREFIX}meta`,
-  value: `${BRANDING_PREFIX}value`,
-  logo: `${BRANDING_PREFIX}logo`,
+  setting: APP_SETTING_TABLE,
+  blob: APP_BLOB_TABLE,
 });
 
 /** Bounds, the same on every engine. A logo's are brandingLogo.ts's, the larger of raster and SVG. */

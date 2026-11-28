@@ -17,14 +17,15 @@
  * as the reader may read them.
  */
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { DECIDE_FEATURES, decideFeature, providerOf, TENANT_SWITCH_TABLES } from '../switch/tenantSwitch.js';
+import { AI_USAGE_TABLE } from '../ai/aiUsage.js';
+import { DECIDE_FEATURES, TENANT_SWITCH_NAMESPACE, TENANT_SWITCH_TABLES, decideFeature, providerOf } from '../switch/tenantSwitch.js';
 
+export const DECISION_STORE_ID = 'decisions';
 export const DECISION_STORE_VERSION = 1;
 export const DECISION_PREFIX = '__mistri_decision_';
 export const DECISION_TABLES = Object.freeze({
-  meta: `${DECISION_PREFIX}meta`,
   record: `${DECISION_PREFIX}record`,
-  usage: `${DECISION_PREFIX}usage`,
+  usage: AI_USAGE_TABLE,
 });
 /** A record's decisions, newest last: what the record page and the list read. */
 export const DECISION_RECORD_INDEX = `${DECISION_PREFIX}record_on`;
@@ -256,7 +257,7 @@ const MOVES: Readonly<Record<DecisionSettled['outcome'], readonly DecisionOutcom
 /** The store's rules over one engine's transaction; `t` names a reserved table as the engine qualifies it. */
 export function createDecisionStore(transaction: Transaction, t: (name: string) => string, close: () => Promise<void>): DecisionStore {
   const { record, usage } = DECISION_TABLES;
-  const switches = TENANT_SWITCH_TABLES.tenant;
+  const switches = TENANT_SWITCH_TABLES.setting;
   const one = async (db: Db, owner: DecisionOwner, id: string) => {
     const rows = await db.all(`SELECT ${COLUMNS} FROM ${t(record)} WHERE id = ? AND app = ? AND tenant = ?`, id, owner.app, owner.tenant);
     return rows.length ? rowOf(rows[0]) : null;
@@ -385,8 +386,9 @@ export function createDecisionStore(transaction: Transaction, t: (name: string) 
       // One statement, so two calls finishing together both count.
       await transaction((db) =>
         db.run(
-          `INSERT INTO ${t(usage)} (app, tenant, day, calls, units, cost_micros) VALUES (?, ?, ?, 1, ?, ?)
-          ON CONFLICT (app, tenant, day) DO UPDATE SET calls = ${t(usage)}.calls + 1, units = ${t(usage)}.units + excluded.units,
+          `INSERT INTO ${t(usage)} (kind, app, tenant, account, day, calls, tokens, units, cost_micros)
+          VALUES ('decision', ?, ?, '', ?, 1, 0, ?, ?)
+          ON CONFLICT (kind, app, tenant, account, day) DO UPDATE SET calls = ${t(usage)}.calls + 1, units = ${t(usage)}.units + excluded.units,
             cost_micros = ${t(usage)}.cost_micros + excluded.cost_micros`,
           owner.app,
           owner.tenant,
@@ -398,7 +400,9 @@ export function createDecisionStore(transaction: Transaction, t: (name: string) 
     },
     async calls(owner, day) {
       assertOwner(owner);
-      const rows = await transaction((db) => db.all(`SELECT tenant, calls FROM ${t(usage)} WHERE app = ? AND day = ?`, owner.app, day));
+      const rows = await transaction((db) =>
+        db.all(`SELECT tenant, calls FROM ${t(usage)} WHERE kind = 'decision' AND app = ? AND day = ?`, owner.app, day),
+      );
       let tenant = 0,
         app = 0;
       for (const row of rows) {
@@ -412,12 +416,12 @@ export function createDecisionStore(transaction: Transaction, t: (name: string) 
       const rows = await transaction((db) =>
         tenant === undefined
           ? db.all(
-              `SELECT tenant, day, calls, units, cost_micros FROM ${t(usage)} WHERE app = ? AND day >= ? ORDER BY day, tenant`,
+              `SELECT tenant, day, calls, units, cost_micros FROM ${t(usage)} WHERE kind = 'decision' AND app = ? AND day >= ? ORDER BY day, tenant`,
               app,
               from,
             )
           : db.all(
-              `SELECT tenant, day, calls, units, cost_micros FROM ${t(usage)} WHERE app = ? AND tenant = ? AND day >= ? ORDER BY day`,
+              `SELECT tenant, day, calls, units, cost_micros FROM ${t(usage)} WHERE kind = 'decision' AND app = ? AND tenant = ? AND day >= ? ORDER BY day`,
               app,
               tenant,
               from,
@@ -435,33 +439,38 @@ export function createDecisionStore(transaction: Transaction, t: (name: string) 
       assertOwner({ app, tenant });
       const rows = await transaction((db) =>
         db.all(
-          `SELECT feature, enabled, consent, changed_at FROM ${t(switches)} WHERE app = ? AND tenant = ? AND feature LIKE ? ORDER BY feature`,
+          `SELECT key, value_json, updated_at FROM ${t(switches)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = '' AND key LIKE ? ORDER BY key`,
+          TENANT_SWITCH_NAMESPACE,
           app,
           tenant,
           DECIDE_FEATURES,
         ),
       );
-      return rows.map((row) => ({
-        provider: providerOf(String(row.feature)),
-        enabled: num(row.enabled) === 1,
-        consent: String(row.consent),
-        changedAt: String(row.changed_at),
-      }));
+      return rows.map((row) => {
+        const parsed = JSON.parse(String(row.value_json)) as { enabled?: unknown; consent?: unknown };
+        return {
+          provider: providerOf(String(row.key)),
+          enabled: parsed.enabled === true || num(parsed.enabled) === 1,
+          consent: String(parsed.consent ?? ''),
+          changedAt: String(row.updated_at),
+        };
+      });
     },
     async setSwitch(app, tenant, provider, enabled, consent, at) {
       assertOwner({ app, tenant });
       if (!tenant || !/^[a-z]{1,32}$/.test(provider) || bytes(consent) > DECISION_LIMITS.consent)
         throw new Refusal('The decision store refuses a switch past its bounds.');
+      const payload = JSON.stringify({ enabled, consent });
       await transaction((db) =>
         db.run(
-          `INSERT INTO ${t(switches)} (app, tenant, feature, enabled, consent, changed_at) VALUES (?, ?, ?, ?, ?, ?)
-          ON CONFLICT (app, tenant, feature) DO UPDATE SET enabled = excluded.enabled, consent = excluded.consent,
-            changed_at = excluded.changed_at`,
+          `INSERT INTO ${t(switches)} AS s (namespace, app, tenant, owner, key, value_json, revision, updated_at) VALUES (?, ?, ?, '', ?, ?, 1, ?)
+          ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, revision = s.revision + 1,
+            updated_at = excluded.updated_at`,
+          TENANT_SWITCH_NAMESPACE,
           app,
           tenant,
           decideFeature(provider),
-          enabled ? 1 : 0,
-          consent,
+          payload,
           at,
         ),
       );
@@ -471,7 +480,13 @@ export function createDecisionStore(transaction: Transaction, t: (name: string) 
       if (!tenant) return 0;
       return transaction(async (db) => {
         const removed = await db.run(`DELETE FROM ${t(record)} WHERE app = ? AND tenant = ?`, app, tenant);
-        await db.run(`DELETE FROM ${t(switches)} WHERE app = ? AND tenant = ? AND feature LIKE ?`, app, tenant, DECIDE_FEATURES);
+        await db.run(
+          `DELETE FROM ${t(switches)} WHERE namespace = ? AND app = ? AND tenant = ? AND owner = '' AND key LIKE ?`,
+          TENANT_SWITCH_NAMESPACE,
+          app,
+          tenant,
+          DECIDE_FEATURES,
+        );
         return removed;
       });
     },

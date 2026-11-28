@@ -15,16 +15,44 @@ import { openMigrationDb, type MigrationDb } from '../packages/engine/src/server
 import { configurePostgresPools } from '../packages/engine/src/adapters/postgresPool.js';
 import { MIGRATION_LOCK } from '../packages/mistri/src/adapters/commands/postgresCommandJournalSchema.js';
 import { concurrentStatement } from '../packages/mistri/src/adapters/postgresConcurrentIndex.js';
-import { STORES, upgradeStores } from '../packages/mistri/src/server/storeLayouts.js';
+import { STORES, upgradeStores, type StoreDef } from '../packages/mistri/src/server/storeLayouts.js';
 import { LIVE, applyFixture, fixturePath, scratch } from './support/storeLayouts.js';
 
 const skip = liveSkip('postgres', LIVE);
 
-/** What each store's step builds concurrently, and the version its fixture is at before the step. */
+function syntheticV2(id: string, table: string, index: string, column: string): StoreDef {
+  const base = STORES.find((each) => each.id === id)!;
+  return {
+    ...base,
+    current: { ...base.current, postgres: 2 },
+    upgrades: {
+      postgres: {
+        1: {
+          says: `adds ${index} concurrently`,
+          indexes: async () => [{ name: index, table, create: `CREATE INDEX "${index}" ON ${table} (${column})` }],
+          run: async ({ db }) => {
+            await db.run(`UPDATE mistri.store_meta SET version = 2 WHERE store_id = ?`, [id]);
+          },
+        },
+      },
+    },
+  };
+}
+
+/** Synthetic v1 -> v2 concurrent-index steps exercising the upgrade engine on real v1 fixtures. */
 const CASES = [
-  { store: 'live-change', from: 1, index: '__mistri_live_change_at' },
-  { store: 'command-staging', from: 1, index: 'staged_file_expires' },
-  { store: 'tenant-store', from: 2, index: '__mistri_tenant_member_account' },
+  {
+    store: 'live-change',
+    from: 1,
+    index: 'live_change_at_rehearsal',
+    layout: () => [syntheticV2('live-change', 'mistri.live_change', 'live_change_at_rehearsal', 'at')],
+  },
+  {
+    store: 'tenant-store',
+    from: 1,
+    index: 'tenant_member_account_rehearsal',
+    layout: () => [syntheticV2('tenant-store', 'mistri.tenant_membership', 'tenant_member_account_rehearsal', 'account_id')],
+  },
 ] as const;
 
 async function withDb<T>(url: string, work: (db: MigrationDb) => Promise<T>): Promise<T> {
@@ -68,13 +96,13 @@ function recording(db: MigrationDb) {
   return { wrapped, log };
 }
 
-for (const { store, from, index } of CASES) {
+for (const { store, from, index, layout: makeLayout } of CASES) {
   test(`postgres: ${store} builds its index concurrently outside a transaction, then bumps the version in one`, { skip }, async () => {
     const where = await olderDatabase(store, from, index, `ci_${store}`);
     try {
       await withDb(where.url, async (db) => {
         const { wrapped, log } = recording(db);
-        const layout = STORES.filter((each) => each.id === store);
+        const layout = makeLayout();
         const result = await upgradeStores(wrapped, where.url, layout);
         assert.deepEqual(result.failed, []);
         assert.deepEqual(
@@ -100,11 +128,11 @@ test(
   'postgres: a build interrupted before it finished leaves an invalid index, and the next run drops and rebuilds it',
   { skip },
   async () => {
-    const { store, from, index } = CASES[0];
+    const { store, from, index, layout: makeLayout } = CASES[0];
     const where = await olderDatabase(store, from, index, 'ci_invalid');
     try {
       await withDb(where.url, async (db) => {
-        const layout = STORES.filter((each) => each.id === store);
+        const layout = makeLayout();
         // What a cancelled `CREATE INDEX CONCURRENTLY` leaves: the index is in the catalog and marked invalid.
         const { indexes } = layout[0].upgrades.postgres![from];
         const [built] = await indexes!();
@@ -130,11 +158,11 @@ test(
 );
 
 test('postgres: a concurrent build that really fails leaves an invalid index, and a rerun repairs it', { skip }, async () => {
-  const { store, from, index } = CASES[0];
+  const { store, from, index, layout: makeLayout } = CASES[0];
   const where = await olderDatabase(store, from, index, 'ci_real');
   try {
     await withDb(where.url, async (db) => {
-      const layout = STORES.filter((each) => each.id === store);
+      const layout = makeLayout();
       const [built] = await layout[0].upgrades.postgres![from].indexes!();
       for (const key of [1, 1]) await db.run(`INSERT INTO ${built.table} (at, actor, entries) VALUES (?, 'someone', '[]'::jsonb)`, [key]);
       // A unique build over duplicate data fails after the catalog entry exists: the state an interrupted build leaves.
@@ -149,11 +177,11 @@ test('postgres: a concurrent build that really fails leaves an invalid index, an
 });
 
 test('postgres: rerunning an upgrade that already finished builds nothing and changes nothing', { skip }, async () => {
-  const { store, from, index } = CASES[1];
+  const { store, from, index, layout: makeLayout } = CASES[0];
   const where = await olderDatabase(store, from, index, 'ci_again');
   try {
     await withDb(where.url, async (db) => {
-      const layout = STORES.filter((each) => each.id === store);
+      const layout = makeLayout();
       assert.equal((await upgradeStores(db, where.url, layout)).applied.length, 1);
       const oid = await db.all(`SELECT indexrelid FROM pg_index WHERE indexrelid = to_regclass('mistri."${index}"')`);
       const { wrapped, log } = recording(db);
@@ -168,16 +196,12 @@ test('postgres: rerunning an upgrade that already finished builds nothing and ch
 });
 
 test('postgres: a tenant store step takes the maintenance lock for its transactional rest, after the store lock', { skip }, async () => {
-  const { store, from, index } = CASES[2];
+  const { store, from, index, layout: makeLayout } = CASES[1];
   const where = await olderDatabase(store, from, index, 'ci_tenant');
   try {
     await withDb(where.url, async (db) => {
       const { wrapped, log } = recording(db);
-      const result = await upgradeStores(
-        wrapped,
-        where.url,
-        STORES.filter((each) => each.id === store),
-      );
+      const result = await upgradeStores(wrapped, where.url, makeLayout());
       assert.deepEqual(result.failed, []);
       const build = log.findIndex((entry) => entry.sql.includes('CREATE INDEX CONCURRENTLY'));
       const locks = log.map((entry, at) => ({ entry, at })).filter(({ entry }) => entry.sql.includes('pg_advisory_xact_lock'));
@@ -197,17 +221,13 @@ test(
   'postgres: behind a transaction-mode pooler the step is refused with the session-lock error, and nothing is built',
   { skip },
   async () => {
-    const { store, from, index } = CASES[0];
+    const { store, from, index, layout: makeLayout } = CASES[0];
     const where = await olderDatabase(store, from, index, 'ci_pooler');
     try {
       await withDb(where.url, async (db) => {
         configurePostgresPools({ pooler: 'transaction' });
         try {
-          const result = await upgradeStores(
-            db,
-            where.url,
-            STORES.filter((each) => each.id === store),
-          );
+          const result = await upgradeStores(db, where.url, makeLayout());
           assert.equal(result.applied.length, 0);
           assert.match(result.failed[0].message, /session lock, which a transaction-mode pooler does not keep/);
         } finally {

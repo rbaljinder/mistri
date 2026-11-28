@@ -271,7 +271,7 @@ describe('starts of Ignition on PostgreSQL with a validation record', { skip: li
     const { start, ddl, row } = await deployment(t);
     const live = fingerprints('1', '2');
     await (await start(live)).prepared.validation!.commit();
-    await ddl('DROP TABLE mistri.validation_record');
+    await ddl('DROP TABLE mistri.app_setting');
     const gone = await start(live);
     assert.equal(gone.prepared.validation?.plan.mode, 'full');
     assert.equal(gone.prepared.validation?.plan.unreadable, true);

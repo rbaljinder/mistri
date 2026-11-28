@@ -134,7 +134,7 @@ async function sustainedOutage(t: TestContext, engine: DeliveryEngine) {
   assert.equal((await rows()).length, 30);
   await drive(publisher, 'unknown', 8);
   assert.deepEqual(await publisher.tick(), { status: 'idle', pressure: true });
-  assert.equal(await f.scalar(counted(delivery.receipt)), 10);
+  assert.equal(await f.scalar(counted(delivery.delivery, " WHERE kind='receipt'")), 10);
   assert.equal(scripted.log.length, 10);
   assert.deepEqual(scripted.keys('threw'), heads);
   assert.equal(await shape('unknown', 1, 1010, 'transport'), 10);
@@ -237,7 +237,7 @@ for (const engine of deliveryEngines)
       assert.equal((await o.rows()).filter((row) => row.state === 'delivered').length, 36);
       // Delivered rows no longer count toward retention: receipts 11 and 12
       // were scheduled as soon as rows still to deliver made room for them.
-      assert.equal(await o.f.scalar(counted(delivery.receipt)), 12);
+      assert.equal(await o.f.scalar(counted(delivery.delivery, " WHERE kind='receipt'")), 12);
       assert.equal(await o.f.scalar(counted(delivery.attempt, " WHERE outcome='accepted'")), 36);
       assert.deepEqual(
         o.leasedDuringSend,
@@ -640,7 +640,12 @@ for (const engine of deliveryEngines)
       assert.equal(scripted.log.length, 2);
       assert.deepEqual((await store.inspect())[0], paused);
       await assert.rejects(store.claim(1009), EventDeliveryUnavailable);
-      assert.equal(await f.scalar(`SELECT last_clock FROM "${delivery.meta}"`), 1010);
+      assert.equal(
+        JSON.parse(
+          String((await f.rows(`SELECT value_json FROM "__mistri_app_setting" WHERE namespace='event_delivery_clock'`))[0].value_json),
+        ).lastClock,
+        1010,
+      );
       // Honest forward time resumes only from a fresh instance; the schedule is intact.
       now = 1030;
       const second = createEventPublisher(await f.open(), scripted.transport, () => now);

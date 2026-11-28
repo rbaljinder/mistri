@@ -372,11 +372,14 @@ test("each tenant's secrets are its own: North's call uses North's key, South is
   assert.equal(lab.rows("SELECT status FROM orders WHERE id = 's1'")[0].status, 'open');
 
   // Sealed under the App, the tenant, the integration and the name: moved to South's row, it opens as nothing.
-  const [row] = lab.rows("SELECT sealed FROM __mistri_integration_secret WHERE tenant = 'north' AND name = 'apiKey'");
-  assert.doesNotMatch(String(row.sealed), /sk_north/, 'the value is not kept in the clear');
+  const [row] = lab.rows(
+    "SELECT value_json FROM __mistri_app_setting WHERE namespace = 'integration_secret' AND tenant = 'north' AND key = 'apiKey'",
+  );
+  const sealed = String((JSON.parse(String(row.value_json)) as { sealed: string }).sealed);
+  assert.doesNotMatch(sealed, /sk_north/, 'the value is not kept in the clear');
   const place = { app: binding.appId, integration: 'fakepay', name: 'apiKey' };
-  assert.equal(openSecret({ ...place, tenant: 'north' }, String(row.sealed)), 'sk_north');
-  assert.equal(openSecret({ ...place, tenant: 'south' }, String(row.sealed)), undefined);
+  assert.equal(openSecret({ ...place, tenant: 'north' }, sealed), 'sk_north');
+  assert.equal(openSecret({ ...place, tenant: 'south' }, sealed), undefined);
   assert.equal(openSecret({ ...place, tenant: 'north', name: 'webhookSecret' }, sealSecret({ ...place, tenant: 'north' }, 'x')), undefined);
 
   // The settings screen says which are set, and when; never a value.
@@ -414,7 +417,9 @@ test('a call is journaled and idempotent: a replayed command and a retried call 
   const first = await shop.run('north', 'chargeOrder', 'n1', 'charge-n1-key-0002-000000');
   assert.equal(provider.calls, 3);
   assert.equal(provider.charges.length, 1);
-  const [call] = lab.rows('SELECT tenant, integration, action, command, state, attempts, result_json FROM __mistri_integration_call');
+  const [call] = lab.rows(
+    "SELECT tenant, integration, action, command, state, attempts, result_json FROM __mistri_integration_log WHERE kind = 'call'",
+  );
   assert.deepEqual(
     { ...call, result_json: JSON.parse(String(call.result_json)) },
     {
@@ -450,7 +455,7 @@ test('a call is journaled and idempotent: a replayed command and a retried call 
     return true;
   });
   assert.equal(provider.calls, calls, 'the recorded refusal is the answer');
-  assert.equal(lab.rows("SELECT state FROM __mistri_integration_call WHERE state = 'refused'").length, 1);
+  assert.equal(lab.rows("SELECT state FROM __mistri_integration_log WHERE kind = 'call' AND state = 'refused'").length, 1);
 });
 
 test('the webhook: signed by the tenant, run as the service principal in that tenant, a replay refused, another tenant blocked', async (t) => {

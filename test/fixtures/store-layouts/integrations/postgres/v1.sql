@@ -10,31 +10,44 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.integration_call (
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
+);
+CREATE TABLE mistri.integration_log (
+    kind text NOT NULL,
     app text NOT NULL,
     key text NOT NULL,
-    tenant text NOT NULL,
-    integration text NOT NULL,
-    action text NOT NULL,
-    command text NOT NULL,
-    state text NOT NULL,
+    at bigint NOT NULL,
+    tenant text,
+    integration text,
+    action text,
+    command text,
+    state text,
     result_json text,
     reason text,
-    attempts integer NOT NULL,
-    at bigint NOT NULL,
-    CONSTRAINT integration_call_state_check CHECK ((state = ANY (ARRAY['done'::text, 'refused'::text])))
-);
-CREATE TABLE mistri.integration_consent (
-    app text NOT NULL,
-    tenant text NOT NULL,
-    channel text NOT NULL,
-    holder text NOT NULL,
-    state text NOT NULL,
-    source text NOT NULL,
-    at bigint NOT NULL,
-    CONSTRAINT integration_consent_state_check CHECK ((state = ANY (ARRAY['out'::text, 'in'::text])))
+    attempts integer,
+    CONSTRAINT integration_log_kind_check CHECK ((kind = ANY (ARRAY['call'::text, 'seen'::text]))),
+    CONSTRAINT integration_log_state_check CHECK (((state IS NULL) OR (state = ANY (ARRAY['done'::text, 'refused'::text]))))
 );
 CREATE TABLE mistri.integration_message (
     app text NOT NULL,
@@ -52,45 +65,33 @@ CREATE TABLE mistri.integration_message (
     attempts integer NOT NULL,
     at bigint NOT NULL,
     actor_kind text,
+    words text,
+    reference text,
+    settle integer,
     CONSTRAINT integration_message_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['account'::text, 'service'::text, 'public'::text, 'proven'::text]))),
     CONSTRAINT integration_message_consent_check CHECK ((consent = ANY (ARRAY[0, 1]))),
     CONSTRAINT integration_message_state_check CHECK ((state = ANY (ARRAY['sent'::text, 'held'::text, 'suppressed'::text, 'failed'::text])))
 );
-CREATE TABLE mistri.integration_meta (
-    singleton integer NOT NULL,
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
     version integer NOT NULL,
-    CONSTRAINT integration_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT integration_meta_version_check CHECK ((version = 1))
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-CREATE TABLE mistri.integration_secret (
-    app text NOT NULL,
-    tenant text NOT NULL,
-    integration text NOT NULL,
-    name text NOT NULL,
-    sealed text NOT NULL,
-    saved_by text NOT NULL,
-    saved_at bigint NOT NULL
-);
-CREATE TABLE mistri.integration_seen (
-    app text NOT NULL,
-    key text NOT NULL,
-    expires_at bigint NOT NULL
-);
-INSERT INTO mistri.integration_meta (singleton, version) VALUES (1, 1);
-ALTER TABLE ONLY mistri.integration_call
-    ADD CONSTRAINT integration_call_pkey PRIMARY KEY (app, key);
-ALTER TABLE ONLY mistri.integration_consent
-    ADD CONSTRAINT integration_consent_pkey PRIMARY KEY (app, tenant, channel, holder);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('integrations', 1, NULL, false);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
+ALTER TABLE ONLY mistri.integration_log
+    ADD CONSTRAINT integration_log_pkey PRIMARY KEY (kind, app, key);
 ALTER TABLE ONLY mistri.integration_message
     ADD CONSTRAINT integration_message_pkey PRIMARY KEY (app, key);
-ALTER TABLE ONLY mistri.integration_meta
-    ADD CONSTRAINT integration_meta_pkey PRIMARY KEY (singleton);
-ALTER TABLE ONLY mistri.integration_secret
-    ADD CONSTRAINT integration_secret_pkey PRIMARY KEY (app, tenant, integration, name);
-ALTER TABLE ONLY mistri.integration_seen
-    ADD CONSTRAINT integration_seen_pkey PRIMARY KEY (app, key);
-CREATE INDEX __mistri_integration_call_at ON mistri.integration_call USING btree (at);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX __mistri_integration_log_at ON mistri.integration_log USING btree (kind, at);
 CREATE INDEX __mistri_integration_message_at ON mistri.integration_message USING btree (at);
 CREATE INDEX __mistri_integration_message_due ON mistri.integration_message USING btree (app, state, due_at);
 CREATE INDEX __mistri_integration_message_recipient ON mistri.integration_message USING btree (app, channel, recipient, at);
-CREATE INDEX __mistri_integration_seen_expires ON mistri.integration_seen USING btree (expires_at);
+CREATE INDEX __mistri_integration_message_settle ON mistri.integration_message USING btree (app, settle, at);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

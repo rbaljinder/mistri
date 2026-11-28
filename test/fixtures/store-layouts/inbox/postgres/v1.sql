@@ -10,20 +10,28 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 CREATE SCHEMA mistri;
+CREATE FUNCTION mistri.store_meta_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$BEGIN RAISE EXCEPTION 'Store metadata is immutable.'; END$$;
 SET default_tablespace = '';
 SET default_table_access_method = heap;
-CREATE TABLE mistri.inbox_mail (
-    notice bigint NOT NULL,
-    state text NOT NULL COLLATE pg_catalog."C",
-    attempts integer NOT NULL,
-    due_at text NOT NULL COLLATE pg_catalog."C",
-    last_error text
-);
-CREATE TABLE mistri.inbox_meta (
-    singleton integer NOT NULL,
-    version integer NOT NULL,
-    CONSTRAINT inbox_meta_singleton_check CHECK ((singleton = 1)),
-    CONSTRAINT inbox_meta_version_check CHECK ((version = 1))
+CREATE TABLE mistri.app_setting (
+    namespace text NOT NULL COLLATE pg_catalog."C",
+    app text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    tenant text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    owner text DEFAULT ''::text NOT NULL COLLATE pg_catalog."C",
+    key text NOT NULL COLLATE pg_catalog."C",
+    value_json text NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at text NOT NULL,
+    CONSTRAINT app_setting_app_check CHECK ((octet_length(app) <= 256)),
+    CONSTRAINT app_setting_key_check CHECK (((octet_length(key) >= 1) AND (octet_length(key) <= 512))),
+    CONSTRAINT app_setting_namespace_check CHECK (((octet_length(namespace) >= 1) AND (octet_length(namespace) <= 64))),
+    CONSTRAINT app_setting_owner_check CHECK ((octet_length(owner) <= 1024)),
+    CONSTRAINT app_setting_revision_check CHECK ((revision >= 0)),
+    CONSTRAINT app_setting_tenant_check CHECK ((octet_length(tenant) <= 256)),
+    CONSTRAINT app_setting_value_json_check CHECK (((value_json)::json IS NOT NULL))
 );
 CREATE TABLE mistri.inbox_notice (
     id bigint NOT NULL,
@@ -38,6 +46,11 @@ CREATE TABLE mistri.inbox_notice (
     actor_name text NOT NULL,
     action text NOT NULL,
     read_at text,
+    mail_state text COLLATE pg_catalog."C",
+    mail_attempts integer,
+    mail_due_at text COLLATE pg_catalog."C",
+    mail_last_error text,
+    mail_words text,
     CONSTRAINT inbox_notice_app_check CHECK ((octet_length(app) <= 128)),
     CONSTRAINT inbox_notice_key_json_check CHECK (((octet_length(key_json) <= 2048) AND ((key_json)::json IS NOT NULL))),
     CONSTRAINT inbox_notice_recipient_check CHECK ((octet_length(recipient) <= 320)),
@@ -53,18 +66,22 @@ ALTER TABLE mistri.inbox_notice ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
     NO MAXVALUE
     CACHE 1
 );
-CREATE TABLE mistri.inbox_optout (
-    holder text NOT NULL COLLATE pg_catalog."C",
-    at text NOT NULL
+CREATE TABLE mistri.store_meta (
+    store_id text NOT NULL COLLATE pg_catalog."C",
+    version integer NOT NULL,
+    binding_json text,
+    immutable boolean DEFAULT false NOT NULL,
+    CONSTRAINT store_meta_store_id_check CHECK (((octet_length(store_id) >= 1) AND (octet_length(store_id) <= 256))),
+    CONSTRAINT store_meta_version_check CHECK ((version >= 1))
 );
-INSERT INTO mistri.inbox_meta (singleton, version) VALUES (1, 1);
+INSERT INTO mistri.store_meta (store_id, version, binding_json, immutable) VALUES ('inbox', 1, NULL, false);
 SELECT pg_catalog.setval('mistri.inbox_notice_id_seq', 1, false);
-ALTER TABLE ONLY mistri.inbox_mail
-    ADD CONSTRAINT inbox_mail_pkey PRIMARY KEY (notice);
-ALTER TABLE ONLY mistri.inbox_meta
-    ADD CONSTRAINT inbox_meta_pkey PRIMARY KEY (singleton);
+ALTER TABLE ONLY mistri.app_setting
+    ADD CONSTRAINT app_setting_pkey PRIMARY KEY (namespace, app, tenant, owner, key);
 ALTER TABLE ONLY mistri.inbox_notice
     ADD CONSTRAINT inbox_notice_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY mistri.inbox_optout
-    ADD CONSTRAINT inbox_optout_pkey PRIMARY KEY (holder);
+ALTER TABLE ONLY mistri.store_meta
+    ADD CONSTRAINT store_meta_pkey PRIMARY KEY (store_id);
+CREATE INDEX __mistri_inbox_notice_mail_due ON mistri.inbox_notice USING btree (app, mail_due_at, id) WHERE (mail_state = 'queued'::text);
 CREATE INDEX __mistri_inbox_notice_recipient ON mistri.inbox_notice USING btree (app, recipient, id);
+CREATE TRIGGER store_meta_immutable BEFORE DELETE OR UPDATE ON mistri.store_meta FOR EACH ROW WHEN (old.immutable) EXECUTE FUNCTION mistri.store_meta_immutable();

@@ -144,7 +144,7 @@ const postgres: Engine = {
     const url = await ownedPostgresDatabase();
     const control = await pgControl(url);
     for (const sql of [
-      `DROP TABLE IF EXISTS ${runtimeTable('postgres', eventTables.event)}, ${runtimeTable('postgres', eventTables.meta)} CASCADE`,
+      `DROP TABLE IF EXISTS ${runtimeTable('postgres', eventTables.event)}, mistri.store_meta, mistri.app_setting, mistri.app_blob CASCADE`,
       `DROP TABLE IF EXISTS ${Object.values(journal)
         .map((table) => runtimeTable('postgres', table))
         .join(', ')} CASCADE`,

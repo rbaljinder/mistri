@@ -12,12 +12,14 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { layoutRefusal, sqliteLayoutVersion } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import { ensureSqliteStoreMeta, sqliteStoreMetaReady, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import {
   RECORD_HISTORY_AT_INDEX,
   RECORD_HISTORY_INDEX,
   RECORD_HISTORY_LIMITS,
   RECORD_HISTORY_PREFIX,
+  RECORD_HISTORY_STORE_ID,
   RECORD_HISTORY_TABLES,
   RECORD_HISTORY_VERSION,
   RecordHistoryUnavailable,
@@ -33,15 +35,8 @@ import {
 } from './recordHistory.js';
 import type { WriteVia } from '@mistriwork/engine/adapters/writeAttribution.js';
 
-const { meta, change } = RECORD_HISTORY_TABLES;
+const { change } = RECORD_HISTORY_TABLES;
 const definitions = new Map<string, string>([
-  [
-    meta,
-    `CREATE TABLE "${meta}" (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  version INTEGER NOT NULL CHECK (version = ${RECORD_HISTORY_VERSION})
-)`,
-  ],
   [
     change,
     `CREATE TABLE "${change}" (
@@ -84,7 +79,7 @@ function catalog(db: DatabaseSync): CatalogEntry[] {
     ) as unknown as CatalogEntry[];
 }
 
-/** Exactly this version's two tables and two indexes, nothing else under the prefix, and its version row. */
+/** Exactly this version's change table and two indexes, nothing else under the prefix, and its `store_meta` row. */
 export function sqliteRecordHistoryReady(db: DatabaseSync): boolean {
   if (
     db
@@ -104,13 +99,15 @@ export function sqliteRecordHistoryReady(db: DatabaseSync): boolean {
     [...INDEXES.keys()].some((name) => !indexes.some((entry) => entry.name === name))
   )
     return false;
-  const rows = db.prepare(`SELECT singleton, version FROM main."${meta}"`).all();
-  return rows.length === 1 && rows[0].singleton === 1 && rows[0].version === RECORD_HISTORY_VERSION;
+  const row = sqliteStoreMetaReady(db, RECORD_HISTORY_STORE_ID, RECORD_HISTORY_VERSION);
+  return row !== null && row.bindingJson === null && !row.immutable;
 }
 
 function assertSqliteRecordHistory(db: DatabaseSync): void {
   if (!sqliteRecordHistoryReady(db))
-    throw new RecordHistoryUnavailable(layoutRefusal('The record history store', sqliteLayoutVersion(db, meta), RECORD_HISTORY_VERSION));
+    throw new RecordHistoryUnavailable(
+      layoutRefusal('The record history store', sqliteStoreMetaVersion(db, RECORD_HISTORY_STORE_ID), RECORD_HISTORY_VERSION),
+    );
 }
 
 const inMain = (ddl: string) => ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.');
@@ -131,7 +128,13 @@ export function provisionSqliteRecordHistory(existingPath: string): { version: t
       if (catalog(db).length === 0) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
-        db.prepare(`INSERT INTO main."${meta}" (singleton, version) VALUES (1, ?)`).run(RECORD_HISTORY_VERSION);
+        try {
+          ensureSqliteStoreMeta(db, RECORD_HISTORY_STORE_ID, RECORD_HISTORY_VERSION);
+        } catch {
+          throw new RecordHistoryUnavailable(
+            layoutRefusal('The record history store', sqliteStoreMetaVersion(db, RECORD_HISTORY_STORE_ID), RECORD_HISTORY_VERSION),
+          );
+        }
         provisioned = true;
       }
       assertSqliteRecordHistory(db);
@@ -148,28 +151,6 @@ export function provisionSqliteRecordHistory(existingPath: string): { version: t
   } finally {
     db.close();
   }
-}
-
-/**
- * Version 1 to 2: who made a command's write and the proposal it carried out
- * (`actor_kind`, `proposal_id`). SQLite keeps the CREATE text, which an added
- * column would leave reading unlike a fresh store's, so both tables are made
- * again and the rows copied, ids and all.
- */
-export function sqliteRecordHistoryUpgradeFrom1(): readonly string[] {
-  const parked = (name: string) => `${name}_v1`;
-  const kept = 'id, write_id, at, resource, key_json, kind, changes_json, actor, actor_name, via, action';
-  return Object.freeze([
-    ...[...INDEXES.keys()].map((name) => `DROP INDEX "${name}"`),
-    `ALTER TABLE "${change}" RENAME TO "${parked(change)}"`,
-    `ALTER TABLE "${meta}" RENAME TO "${parked(meta)}"`,
-    ...definitions.values(),
-    `INSERT INTO "${change}" (${kept}) SELECT ${kept} FROM "${parked(change)}"`,
-    `INSERT INTO "${meta}" (singleton, version) VALUES (1, ${RECORD_HISTORY_VERSION})`,
-    `DROP TABLE "${parked(change)}"`,
-    `DROP TABLE "${parked(meta)}"`,
-    ...INDEXES.values(),
-  ]);
 }
 
 /** One row, on the business write's own handle, inside its transaction. */
