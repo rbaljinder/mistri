@@ -687,10 +687,10 @@ describe('the Postgres adapter, against a real server', { skip: liveSkip('postgr
       // The key is the database's to assign, and only the returned row knows it.
       assert.equal(typeof result.key.id, 'string', 'a bigint comes back as text, not a lossy number');
       assert.ok(Number(result.key.id) > 0);
-      // RETURNING * rather than a re-read: the default is filled in the answer.
+      // Explicit RETURNING column list rather than a re-read: the default is filled in the answer and prepared plans stay valid.
       assert.equal(result.row?.tag, 'plain');
       assert.equal(result.row?.body, 'first');
-      assert.match(result.sql.text, /RETURNING \*/);
+      assert.match(result.sql.text, /RETURNING "id", "body", "tag"/);
       assert.deepEqual(result.sql.params, ['first']);
     });
 

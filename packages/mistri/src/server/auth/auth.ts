@@ -76,6 +76,7 @@ import {
 } from './authStoreSeparation.js';
 import { isPostgresAuthStore, openPostgresAuthStore, openSqliteAuthStore, storeFailureBeneath, type AuthStoreHandle } from './authStore.js';
 import { cloneSessionAnswer, createCredentialDigestCache } from './authStoreReads.js';
+import { readPostgresSessionDirect } from './fastSessionRead.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import type { PgQuery, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js';
@@ -1525,13 +1526,18 @@ export async function createAppAuth(
        (storeObserver.ts) is kept beside it from the same read, so the
        observations a request makes after it cost nothing. */
     const reads = handle.reads;
+    const postgresPool = handle.kind === 'postgres' ? (handle.database as PgQuery) : undefined;
     const credentialDigestOf = createCredentialDigestCache();
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
       /* The store failing beneath it is that failure, not Better Auth's bare 500 over it (storeFailureBeneath): the
          tenant path answers it as the store not answering, never as the session refused. */
-      const ask = () => {
+      const ask = async () => {
+        if (fixed && postgresPool) {
+          const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret);
+          if (direct !== undefined) return direct;
+        }
         const headers = fromNodeHeaders(req.headers);
         return storeFailureBeneath(() =>
           auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),

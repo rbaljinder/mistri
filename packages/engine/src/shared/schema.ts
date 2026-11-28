@@ -463,7 +463,9 @@ export function referencesFrom(schema: DatabaseSchema, tableId: string): Foreign
    catalog that can still change (one being built) is scanned as before, and
    is never indexed, even once frozen later. The first of an id, as the scan finds it. */
 const tableIndexes = new WeakMap<readonly TableMeta[], ReadonlyMap<string, TableMeta> | null>();
+const columnIndexes = new WeakMap<readonly ColumnMeta[], ReadonlyMap<string, ColumnMeta> | null>();
 const fixed = (table: TableMeta) => Object.isFrozen(table) && 'value' in (Object.getOwnPropertyDescriptor(table, 'id') ?? {});
+const fixedColumn = (column: ColumnMeta) => Object.isFrozen(column) && 'value' in (Object.getOwnPropertyDescriptor(column, 'name') ?? {});
 
 /** Whether the reader only adds rows to this table (`appendOnly`): every editor and every Delete is withheld, New stays. */
 export function isAppendOnly(table: Pick<TableMeta, 'appendOnly'> | null | undefined): boolean {
@@ -482,6 +484,22 @@ export function findTable(schema: DatabaseSchema, tableId: string): TableMeta | 
     tableIndexes.set(tables, index);
   }
   return index ? index.get(tableId) : tables.find((t) => t.id === tableId);
+}
+
+/** O(1) column lookup on frozen table catalogs, falling back to linear scan on mutable catalogs. */
+export function findColumn(table: TableMeta | undefined, columnName: string): ColumnMeta | undefined {
+  if (!table) return undefined;
+  const columns = table.columns;
+  let index = columnIndexes.get(columns);
+  if (index === undefined) {
+    if (Object.isFrozen(columns) && columns.every(fixedColumn)) {
+      const byName = new Map<string, ColumnMeta>();
+      for (const column of columns) if (!byName.has(column.name)) byName.set(column.name, column);
+      index = byName;
+    } else index = null;
+    columnIndexes.set(columns, index);
+  }
+  return index ? index.get(columnName) : columns.find((c) => c.name === columnName);
 }
 
 /**

@@ -35,7 +35,14 @@ import { buildWhere, type Condition, type DateUnit, type Filter, type SqlStyle }
 import { clampLimit, clampOffset, countStatement } from './reads.js';
 import { aggregateInput, columnKind, findTable, labelPath, type DatabaseSchema, type ForeignKey } from './schema.js';
 import { JoinPlan, PathError, sqlLiteral, type ViewFilter } from './view.js';
-import { ScopedRelations, type RowScope } from './rowScope.js';
+import {
+  applyScopeBindings,
+  rowScopeShapeKey,
+  ScopedRelations,
+  snapshotRowScope,
+  type RowScope,
+  type ScopeParamBinding,
+} from './rowScope.js';
 import { readsOf } from './query.js';
 import { isFixedScopeCatalog } from './scopeCatalog.js';
 import { viewPaths, withViewComputed } from './viewLabels.js';
@@ -250,31 +257,44 @@ export function compileBreakdown(
      whose text says all of it (breakdownText), and only where compiling read neither the clock nor the reader
      (query.ts readsOf): a statement that wrote a request's instant, day or email is that request's, and is never
      handed to another. */
-  // A scope read through another catalog than the one it is kept against is no key of it: compiled afresh.
-  const text = typeof offset === 'number' && policy === schema && fixedCatalog(schema) ? breakdownText(def) : undefined;
+  const text =
+    typeof offset === 'number' && fixedCatalog(schema) && (policy === schema || fixedCatalog(policy)) ? breakdownText(def) : undefined;
   if (text === undefined) {
     breakdownsCompiled++;
     return compileBreakdownFresh(schema, def, style, offset, scope, policy);
   }
-  let byStyle = breakdownsKept.get(schema);
-  if (!byStyle) breakdownsKept.set(schema, (byStyle = new WeakMap()));
+  const checkedScope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
+  const shapeKey = checkedScope ? rowScopeShapeKey(checkedScope) : '';
+  const scopePart = checkedScope ? (shapeKey !== null ? `s:${shapeKey}` : `o:${scopeOrdinal(checkedScope)}`) : '0';
+  let byPolicy = breakdownsKept.get(schema);
+  if (!byPolicy) breakdownsKept.set(schema, (byPolicy = new WeakMap()));
+  let byStyle = byPolicy.get(policy);
+  if (!byStyle) byPolicy.set(policy, (byStyle = new WeakMap()));
   let kept = byStyle.get(style);
   if (!kept) byStyle.set(style, (kept = new Map()));
-  const key = `${scope ? scopeOrdinal(scope) : 0}\0${offset as number}\0${text}`;
+  const key = `${scopePart}\0${text}`;
   let found = kept.get(key);
   if (found) {
     kept.delete(key);
     kept.set(key, found);
   } else {
     breakdownsCompiled++;
-    const read = readsOf(() => compileBreakdownFresh(schema, def, style, offset, scope, policy));
-    if (read.clock !== 0 || read.reader) return read.value;
-    found = read.value;
+    const bindings: ScopeParamBinding[] | undefined = shapeKey ? [] : undefined;
+    const read = readsOf(() => compileBreakdownFresh(schema, def, style, 0, checkedScope, policy, bindings));
+    if (read.clock !== 0 || read.reader) {
+      const params = [...read.value.params];
+      params[params.length - 1] = clampOffset(offset);
+      return { ...read.value, params };
+    }
+    found = { compiled: read.value, bindings };
     kept.set(key, found);
     if (kept.size > BREAKDOWNS_KEPT) kept.delete(kept.keys().next().value!);
   }
   // Each caller's own arrays: a driver or a caller may add to what it is handed.
-  return { ...found, params: [...found.params], columns: found.columns.map((column) => ({ ...column })) };
+  const params = [...found.compiled.params];
+  if (checkedScope && found.bindings?.length) applyScopeBindings(params, checkedScope, found.bindings);
+  params[params.length - 1] = clampOffset(offset);
+  return { ...found.compiled, params, columns: found.compiled.columns.map((column) => ({ ...column })) };
 }
 /* A catalog nothing can change: a captured scope catalog (scopeCatalog.ts), or whatever the server says it froze
    all the way down (evidence.ts captureTenantData, which registers itself here: a shared module cannot import it). */
@@ -315,7 +335,8 @@ function breakdownText(def: BreakdownDef): string | undefined {
   return plain ? text : undefined;
 }
 
-const breakdownsKept = new WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CompiledBreakdown>>>();
+type CachedBreakdown = { readonly compiled: CompiledBreakdown; readonly bindings: readonly ScopeParamBinding[] | undefined };
+const breakdownsKept = new WeakMap<DatabaseSchema, WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CachedBreakdown>>>>();
 const BREAKDOWNS_KEPT = 256;
 let breakdownsCompiled = 0;
 /** For tests: how many breakdowns were compiled rather than found. */
@@ -337,6 +358,7 @@ function compileBreakdownFresh(
   offset: number | unknown,
   scope: RowScope | undefined,
   policy: DatabaseSchema,
+  bindings?: ScopeParamBinding[],
 ): CompiledBreakdown {
   // The App's soft keys, where this catalog is the database's own (declaredReferences.ts).
   schema = withViewReferences(schema, def.references);
@@ -362,7 +384,7 @@ function compileBreakdownFresh(
     throw new PathError('A breakdown needs something to measure — `count`, or `sum total`.', '', '', 0);
   }
 
-  const relations = new ScopedRelations(schema, style, scope, policy);
+  const relations = new ScopedRelations(schema, style, scope, policy, bindings);
   const baseRelation = relations.table(base.id);
   const plan = new JoinPlan(schema, base, style, relations.table);
   /* The view compiler's paths, so a rollup — the base's or through a

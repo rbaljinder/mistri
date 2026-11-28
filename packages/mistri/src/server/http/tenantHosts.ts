@@ -1,6 +1,7 @@
 /** Operator-owned host routing is presentation intent, never identity or tenant authority. */
 import type { IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
+import { activeSharedCache, onSharedInvalidation } from '../cache/sharedCache.js';
 
 /** A hostname that shows a tenant's public pages (below). Presentation only: a row names whose pages a
  * host draws and never admits anyone, so it carries no version and takes no part in the membership fence. */
@@ -218,10 +219,20 @@ export interface TenantHostSource {
 }
 
 const hostChangeListeners = new Set<() => void>();
-/** Called after a host row is written, so a router in this process reads the change now rather than at its next
- * refresh. Another process's change waits for the refresh interval. */
-export function notifyTenantHostsChanged(): void {
+let hostPubSubWired = false;
+function notifyLocalTenantHostsChanged(): void {
   for (const listener of hostChangeListeners) listener();
+}
+function wireHostInvalidation(): void {
+  if (hostPubSubWired) return;
+  hostPubSubWired = true;
+  onSharedInvalidation('tenant-hosts.evict', notifyLocalTenantHostsChanged, notifyLocalTenantHostsChanged);
+}
+/** Called after a host row is written, so routers in this process and across shared-cache peers refresh immediately. */
+export function notifyTenantHostsChanged(): void {
+  notifyLocalTenantHostsChanged();
+  const shared = activeSharedCache();
+  if (shared) void shared.publish('tenant-hosts.evict', {});
 }
 
 /** How long a router trusts what it last read, when no write in its own process says otherwise. */
@@ -306,6 +317,7 @@ export function createTenantHostRouter(
     return inflight;
   };
   const changed = () => void refresh();
+  wireHostInvalidation();
   hostChangeListeners.add(changed);
   let timer: NodeJS.Timeout | undefined;
   return {

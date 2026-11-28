@@ -97,33 +97,92 @@ export function createTenantBrandingService(options: {
   if (!declaration) throw new Error('Branding is served only for an App that declares it.');
   const now = options.now ?? Date.now;
   const key = (tenant: string) => `mistri:branding:${app.id}:${tenant}`;
+  const evictChannel = `mistri:branding:evict:${app.id}`;
+  const useRemoteL1 = cache.kind !== 'memory' && typeof cache.publish === 'function' && typeof cache.subscribe === 'function';
+  const L1_TTL_MS = 30_000;
+  const L1_MAX = 512;
 
   const inFlight = new Map<string, Promise<TenantBrandingState>>();
   const presentations = new Map<string, BrandingPresentation | undefined>();
+  const localStates = new Map<string, { readonly state: TenantBrandingState; readonly until: number }>();
+  const parsedByTenant = new Map<string, { readonly raw: string; readonly state: TenantBrandingState }>();
   const PRESENTATION_MAX = 256;
+
+  const dropLocal = (tenant: string) => {
+    localStates.delete(tenant);
+    parsedByTenant.delete(tenant);
+    for (const memoKey of presentations.keys()) if (memoKey.startsWith(`${tenant}\0`)) presentations.delete(memoKey);
+  };
+  const clearLocal = () => {
+    localStates.clear();
+    parsedByTenant.clear();
+    presentations.clear();
+  };
+  if (useRemoteL1) {
+    cache.subscribe!(
+      evictChannel,
+      (tenant) => {
+        if (tenant) dropLocal(tenant);
+      },
+      { onReconnect: clearLocal },
+    );
+  }
+  const keepLocal = (tenant: string, state: TenantBrandingState) => {
+    if (!useRemoteL1) return;
+    localStates.delete(tenant);
+    if (localStates.size >= L1_MAX) localStates.delete(localStates.keys().next().value!);
+    localStates.set(tenant, { state, until: now() + L1_TTL_MS });
+  };
+  const parseStored = (tenant: string, raw: string): TenantBrandingState | null => {
+    const memo = parsedByTenant.get(tenant);
+    if (memo && memo.raw === raw) return memo.state;
+    let stored: { value: string; revision: number } | null = null;
+    try {
+      stored = JSON.parse(raw) as { value: string; revision: number } | null;
+    } catch {
+      return null;
+    }
+    if (!stored || typeof stored.value !== 'string' || typeof stored.revision !== 'number') return null;
+    let state: TenantBrandingState;
+    try {
+      state = { value: parseTenantBranding(JSON.parse(stored.value), declaration), revision: stored.revision };
+    } catch {
+      state = { value: {}, revision: stored.revision };
+    }
+    if (parsedByTenant.size >= L1_MAX) parsedByTenant.delete(parsedByTenant.keys().next().value!);
+    parsedByTenant.set(tenant, { raw, state });
+    return state;
+  };
 
   /** The stored value, parsed against today's declaration; a value it no longer admits is none. */
   const load = (tenant: string): Promise<TenantBrandingState> => {
+    if (useRemoteL1) {
+      const hit = localStates.get(tenant);
+      if (hit && hit.until > now()) return Promise.resolve(hit.state);
+      if (hit) localStates.delete(tenant);
+    }
     const running = inFlight.get(tenant);
     if (running) return running;
     const work = (async (): Promise<TenantBrandingState> => {
-      let stored: { value: string; revision: number } | null = null;
       try {
         const cached = await cache.get(key(tenant));
-        if (cached !== undefined) stored = JSON.parse(cached) as { value: string; revision: number } | null;
+        if (cached !== undefined) {
+          const parsed = parseStored(tenant, cached);
+          if (parsed !== null) {
+            keepLocal(tenant, parsed);
+            return parsed;
+          }
+        }
       } catch {
-        stored = null;
+        /* cache read failure degrades to store lookup */
       }
-      if (stored === null) {
-        const row = await store.read({ app: app.id, tenant });
-        stored = row ? { value: row.value, revision: row.revision } : { value: '{}', revision: 0 };
-        void cache.set(key(tenant), JSON.stringify(stored), TTL_MS).catch(() => {});
-      }
-      try {
-        return { value: parseTenantBranding(JSON.parse(stored.value), declaration), revision: stored.revision };
-      } catch {
-        return { value: {}, revision: stored.revision };
-      }
+      const row = await store.read({ app: app.id, tenant });
+      const stored = row ? { value: row.value, revision: row.revision } : { value: '{}', revision: 0 };
+      const raw = JSON.stringify(stored);
+      void cache.set(key(tenant), raw, TTL_MS).catch(() => {});
+      const state = parseStored(tenant, raw) ?? { value: {}, revision: stored.revision };
+      keepLocal(tenant, state);
+      return state;
     })().finally(() => {
       if (inFlight.get(tenant) === work) inFlight.delete(tenant);
     });
@@ -235,8 +294,9 @@ export function createTenantBrandingService(options: {
         at: new Date(now()).toISOString(),
       });
       // Every instance reads the new value on its next page: the copy they share is gone.
-      for (const memoKey of presentations.keys()) if (memoKey.startsWith(`${tenant}\0`)) presentations.delete(memoKey);
+      dropLocal(tenant);
       await cache.delete(key(tenant)).catch(() => {});
+      if (useRemoteL1) void cache.publish!(evictChannel, tenant).catch(() => {});
       return { value, revision };
     },
     logo: (hash: string) => store.logo({ app: app.id, hash }),

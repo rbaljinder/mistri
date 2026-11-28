@@ -7,7 +7,7 @@
  */
 import type { Condition } from './filter.js';
 import { ANYONE, parseQuery } from './query.js';
-import { columnKind, type DatabaseSchema, type TableMeta } from './schema.js';
+import { columnKind, findColumn, type DatabaseSchema, type TableMeta } from './schema.js';
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -31,7 +31,7 @@ function met(table: TableMeta, row: Readonly<Record<string, Cell>>, condition: C
   if (condition.other !== undefined || condition.any !== undefined || condition.within !== undefined || condition.column.includes('.'))
     return false;
   if (!Object.hasOwn(row, condition.column)) return false;
-  const column = table.columns.find((candidate) => candidate.name === condition.column);
+  const column = findColumn(table, condition.column);
   if (!column) return false;
   const value = row[condition.column];
   const empty = value === null || value === undefined;

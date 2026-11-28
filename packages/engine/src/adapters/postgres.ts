@@ -94,7 +94,7 @@ import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { captureScopeCatalog, mapScopeCatalog } from '../shared/scopeCatalog.js';
 import { createPinnedPostgresReadOwner, type PinnedPostgresReadOwner, type PostgresReadDependency } from './postgresReadCatalog.js';
-import { batchesThrough, gatheredBatches, insertPlanned, updatePlanned, type InsertPlan, type UpdatePlan } from './postgresBatchWrites.js';
+import * as batchWrites from './postgresBatchWrites.js';
 import { isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
@@ -1069,7 +1069,7 @@ export class PostgresAdapter implements Adapter {
     /* Inside a transaction the row comes back with the write, as insert's does: an App that validates the stored
        row after its save (appValidation.ts validateStoredPostImage) read it again, a round trip of its own between
        the UPDATE and the COMMIT. Outside one nothing validates after, so nothing comes back. */
-    const text = `UPDATE ${qualified(found)} SET ${assignments}${where.text}${guard.text}${transactional ? ' RETURNING *' : ''}`;
+    const text = `UPDATE ${qualified(found)} SET ${assignments}${where.text}${guard.text}${transactional ? ` RETURNING ${batchWrites.returningColumns(meta)}` : ''}`;
     const params = [...Object.values(applied), ...where.params, ...guard.params];
 
     const result = await write.query(text, params);
@@ -1094,7 +1094,7 @@ export class PostgresAdapter implements Adapter {
    * refusal to make, and its message names the column better than a paraphrase
    * would.
    *
-   * `RETURNING *` rather than a re-read by key: one statement gives back the
+   * `RETURNING` rather than a re-read by key: one statement gives back the
    * row as stored, defaults filled and the assigned key included, with no
    * window for another write to land in between.
    */
@@ -1125,16 +1125,16 @@ export class PostgresAdapter implements Adapter {
 
   /** Several rows of one table added by one statement inside a transaction, each refused as `insert` refuses one (postgresBatchWrites). */
   private async insertManyNow(requests: readonly InsertRequest[], write: PgQuery, scoped = false): Promise<InsertResult[]> {
-    const plans: InsertPlan[] = [];
+    const plans: batchWrites.InsertPlan[] = [];
     for (const request of requests) plans.push(await this.insertPlan(request, write));
-    return insertPlanned(plans, write, scoped);
+    return batchWrites.insertPlanned(plans, write, scoped);
   }
 
   /** Several rows of one table changed by one statement inside a transaction, each refused as `update` refuses one. */
   private async updateManyNow(requests: readonly UpdateRequest[], write: PgQuery): Promise<UpdateResult[]> {
-    const plans: UpdatePlan[] = [];
+    const plans: batchWrites.UpdatePlan[] = [];
     for (const request of requests) plans.push({ request, ...(await this.updatePlan(request, write)) });
-    return updatePlanned(plans, write);
+    return batchWrites.updatePlanned(plans, write);
   }
 
   private async insertNow(request: InsertRequest, write: PgQuery, read?: PgQuery, scoped = false): Promise<InsertResult> {
@@ -1147,7 +1147,7 @@ export class PostgresAdapter implements Adapter {
       (columns.length
         ? ` (${columns.map((c) => POSTGRES_STYLE.quote(c)).join(', ')}) VALUES (${columns.map((_, i) => POSTGRES_STYLE.placeholder(i + 1)).join(', ')})`
         : ' DEFAULT VALUES') +
-      ' RETURNING *';
+      ` RETURNING ${batchWrites.returningColumns(meta)}`;
     const params = Object.values(applied);
 
     const result = await write.query(text, params);
@@ -1244,7 +1244,7 @@ export class PostgresAdapter implements Adapter {
       insert: (r) => history.insert(r, base.insert),
       update: (r) => history.update(r, base.update),
       remove: (r) => history.remove(r, base.remove),
-      ...gatheredBatches(base, history),
+      ...batchWrites.gatheredBatches(base, history),
       tell: (r) => history.tell(r),
       ...(history.noted ? { noted: (r: NoteRequest) => history.noted!(r) } : {}),
       finish: () => finishWriteCapture(history),
@@ -1351,7 +1351,7 @@ export class PostgresAdapter implements Adapter {
                   insert: (r) => operations.run(() => writes.insert(r)),
                   remove: (r) => operations.run(() => writes.remove(r)),
                   update: (r) => operations.run(() => writes.update(r)),
-                  ...batchesThrough(writes, (work) => operations.run(work)),
+                  ...batchWrites.batchesThrough(writes, (work) => operations.run(work)),
                   ...(writes.tell ? { tell: (r: TellRequest) => operations.run(() => writes.tell!(r)) } : {}),
                   ...(writes.noted ? { noted: (r: NoteRequest) => operations.run(() => writes.noted!(r)) } : {}),
                 }),
@@ -1556,7 +1556,7 @@ export class PostgresAdapter implements Adapter {
               insert: (r) => operations.run(() => writes.insert(r)),
               remove: (r) => operations.run(() => writes.remove(r)),
               update: (r) => operations.run(() => writes.update(r)),
-              ...batchesThrough(writes, (work) => operations.run(work)),
+              ...batchWrites.batchesThrough(writes, (work) => operations.run(work)),
               ...(writes.tell ? { tell: (r: TellRequest) => operations.run(() => writes.tell!(r)) } : {}),
               ...(writes.noted ? { noted: (r: NoteRequest) => operations.run(() => writes.noted!(r)) } : {}),
             };

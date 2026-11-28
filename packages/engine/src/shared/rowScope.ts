@@ -6,7 +6,7 @@
  */
 import { buildWhere, OPS, POSTGRES_STYLE, type Condition, type Filter, type SqlFragment, type SqlStyle } from './filter.js';
 import { Refusal } from './refusal.js';
-import { findTable, type DatabaseSchema, type TableMeta } from './schema.js';
+import { findColumn, findTable, type DatabaseSchema, type TableMeta } from './schema.js';
 import { isFixedScopeCatalog } from './scopeCatalog.js';
 import { qualifiedTable } from './sqlRelation.js';
 import { plainType, tryResolvePath } from './viewPaths.js';
@@ -150,7 +150,7 @@ const columnFamily = (table: TableMeta, name: string): string | undefined => {
   if (!built) return undefined;
   return ['int2', 'int4', 'int8', 'numeric', 'float4', 'float8'].includes(built.name) ? 'number' : built.text ? 'text' : built.name;
 };
-const typeOfColumn = (table: TableMeta, name: string): string => table.columns.find((column) => column.name === name)?.type ?? '';
+const typeOfColumn = (table: TableMeta, name: string): string => findColumn(table, name)?.type ?? '';
 
 const isVia = (condition: unknown): condition is ViaCondition =>
   !!condition && typeof condition === 'object' && Object.hasOwn(condition, 'via');
@@ -541,6 +541,90 @@ function reservedNames(schema: DatabaseSchema): readonly string[] {
   return names;
 }
 
+/** Parameter slot produced by a templateable row-scope equality predicate. */
+export interface ScopeParamBinding {
+  readonly paramIndex: number;
+  readonly table: string;
+  readonly condIndex: number;
+}
+
+const scopeShapeKeys = new WeakMap<RowScope, string | null>();
+
+/**
+ * Structural key of a snapshotted row scope independent of scalar equality
+ * values, or `null` when the scope contains multi-group OR rules, recursive
+ * walks, `via.where`, or non-equality predicates. Two scopes with the same
+ * shape key compile to identical SQL and differ only in the bound parameter
+ * slots recorded by `ScopedRelations`.
+ */
+export function rowScopeShapeKey(scope: RowScope): string | null {
+  if (!isRowScopeSnapshot(scope)) return null;
+  const cached = scopeShapeKeys.get(scope);
+  if (cached !== undefined) return cached;
+  const parts: unknown[] = [];
+  for (const table of Object.keys(scope).sort()) {
+    const rule = scope[table];
+    if (typeof rule === 'boolean') {
+      parts.push([table, rule ? 1 : 0]);
+      continue;
+    }
+    if (!rule || !Array.isArray(rule.groups) || rule.groups.length !== 1) {
+      scopeShapeKeys.set(scope, null);
+      return null;
+    }
+    const group = rule.groups[0];
+    const seenCols = new Set<string>();
+    const seenVias = new Set<string>();
+    const conds: unknown[] = [];
+    for (const c of group) {
+      if (isVia(c)) {
+        if (c.via.resource === table || c.via.where !== undefined) {
+          scopeShapeKeys.set(scope, null);
+          return null;
+        }
+        const viaKey = JSON.stringify([c.column, c.via.resource, c.via.column]);
+        if (seenVias.has(viaKey)) {
+          scopeShapeKeys.set(scope, null);
+          return null;
+        }
+        seenVias.add(viaKey);
+        conds.push(['v', c.column, c.via.resource, c.via.column]);
+      } else {
+        const value = c.value;
+        const scalar = typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+        if (
+          c.op !== '=' ||
+          !scalar ||
+          c.other !== undefined ||
+          c.any !== undefined ||
+          c.within !== undefined ||
+          c.equality !== undefined ||
+          c.via !== undefined ||
+          seenCols.has(c.column)
+        ) {
+          scopeShapeKeys.set(scope, null);
+          return null;
+        }
+        seenCols.add(c.column);
+        conds.push(['=', c.column, c.collation ?? null]);
+      }
+    }
+    parts.push([table, rule.binary ?? null, conds]);
+  }
+  const key = JSON.stringify(parts);
+  scopeShapeKeys.set(scope, key);
+  return key;
+}
+
+/** Substitute a scope's scalar equality values into a cloned parameter array using recorded bindings. */
+export function applyScopeBindings(params: unknown[], scope: RowScope, bindings: readonly ScopeParamBinding[]): void {
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = bindings[i];
+    const rule = scope[binding.table] as RowScopeFilter;
+    params[binding.paramIndex] = (rule.groups[0][binding.condIndex] as Condition).value;
+  }
+}
+
 /** Every occurrence of a resource reads the same filtered relation, including
  * LEFT JOIN targets and correlated aggregate children. CTE bindings precede
  * outer filters, independent of SQL SELECT/FROM expression order. Call finish
@@ -561,16 +645,19 @@ export class ScopedRelations {
   private readonly whole: DatabaseSchema;
   private recursive = false;
   private readonly building = new Set<string>();
+  private readonly bindings: ScopeParamBinding[] | undefined;
 
   constructor(
     private schema: DatabaseSchema,
     private style: SqlStyle,
     scope?: RowScope,
     policy: DatabaseSchema = schema,
+    bindings?: ScopeParamBinding[],
   ) {
     this.whole = policy;
     this.scope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
     this.reserved = new Set(reservedNames(schema));
+    this.bindings = bindings;
   }
 
   /** A table's meta, from the read's catalog and failing that the policy's (a `via` target the reader cannot read). */
@@ -599,7 +686,7 @@ export class ScopedRelations {
       : this.relation(target.id);
     const from = columnsOf(condition.column);
     const to = columnsOf(condition.via.column);
-    const typed = (meta: TableMeta, name: string) => this.style.builtin?.(meta.columns.find((column) => column.name === name)?.type ?? '');
+    const typed = (meta: TableMeta, name: string) => this.style.builtin?.(findColumn(meta, name)?.type ?? '');
     const pairs = to.map((key, at) => {
       /* The database's own operator where both sides are built-in types, as a column compared with a column is
          (filter.ts): a bare `=` resolves through the search_path. */
@@ -644,7 +731,7 @@ export class ScopedRelations {
       group.map((c) => (isVia(c) ? (c.via.resource === id ? c : this.related(table, c)) : c));
     const groups = policy.groups.map(resolve);
     this.building.delete(id);
-    const typeOf = (column: string) => table.columns.find((c) => c.name === column)?.type;
+    const typeOf = (column: string) => findColumn(table, column)?.type;
     const builtIn = (column: string) => this.style.builtin?.(typeOf(column) ?? '');
     const own = (alias?: string) => (column: string) =>
       (alias ? `${q(alias)}.` : '') + q(column) + (policy.binary?.includes(column) ? ' COLLATE BINARY' : '');
@@ -724,8 +811,18 @@ export class ScopedRelations {
     );
     // The style's hint (cteHint) goes between AS and the body: Postgres inlines the CTE, so the
     // scope's predicate meets the read's own filter, sort and limit instead of a copied slice.
+    const start = this.params.length;
     this.definitions.push(`${q(name)} AS${hint} (SELECT ${columns} FROM ${qualified}${related ? ` ${q('_tw_o')}` : ''}${where.text})`);
     this.params.push(...where.params);
+    if (this.bindings && policy.groups.length === 1) {
+      let at = 0;
+      const group = policy.groups[0];
+      for (let condIndex = 0; condIndex < group.length; condIndex++) {
+        if (!isVia(group[condIndex])) {
+          this.bindings.push({ paramIndex: start + at++, table: id, condIndex });
+        }
+      }
+    }
     return q(name);
   }
 

@@ -72,23 +72,46 @@ test('a breakdown against a fixed catalog is compiled once, and each caller gets
   assert.deepEqual(again.params, first.params);
   assert.notEqual(again.params, first.params);
   assert.notEqual(again.columns, first.columns);
-  // Another page, another scope or a catalog that can still change is compiled for itself.
+  // Another page reuses the compiled template with only the offset parameter updated.
+  let pageTwo!: ReturnType<typeof compileBreakdown>;
   assert.equal(
     compiled(() => {
-      compileBreakdown(schema, by(schema, 'late'), POSTGRES_STYLE, 50);
-      compileBreakdown(
+      pageTwo = compileBreakdown(schema, by(schema, 'late'), POSTGRES_STYLE, 50);
+    }),
+    0,
+  );
+  assert.equal(pageTwo.text, first.text);
+  assert.equal(pageTwo.params[pageTwo.params.length - 1], 50);
+  assert.equal(first.params[first.params.length - 1], 0);
+  // A scoped breakdown compiles once for its scope shape, then reuses the template across values;
+  // an open catalog that can still change is always compiled afresh.
+  let mine!: ReturnType<typeof compileBreakdown>, yours!: ReturnType<typeof compileBreakdown>;
+  assert.equal(
+    compiled(() => {
+      mine = compileBreakdown(
         schema,
         by(schema, 'late'),
         POSTGRES_STYLE,
         0,
         snapshotRowScope(schema, { task: { groups: [[{ column: 'subject', op: '=', value: 'mine' }]] } } as never),
       );
+      yours = compileBreakdown(
+        schema,
+        by(schema, 'late'),
+        POSTGRES_STYLE,
+        10,
+        snapshotRowScope(schema, { task: { groups: [[{ column: 'subject', op: '=', value: 'yours' }]] } } as never),
+      );
       const open = structuredClone(schema);
       compileBreakdown(open, by(open, 'late'), POSTGRES_STYLE);
       compileBreakdown(open, by(open, 'late'), POSTGRES_STYLE);
     }),
-    4,
+    3,
   );
+  assert.equal(yours.text, mine.text);
+  assert.equal(mine.params[0], 'mine');
+  assert.equal(yours.params[0], 'yours');
+  assert.equal(yours.params[yours.params.length - 1], 10);
 });
 
 test('a breakdown that writes the instant is compiled for every statement, each with its own', () => {
