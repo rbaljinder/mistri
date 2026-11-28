@@ -14,6 +14,7 @@
  */
 import type { AttributeValue } from './trace.js';
 import type { Metric, MetricPoint } from './otlpEncode.js';
+import { setPoolTelemetrySink } from '../poolMetrics.js';
 
 type Attrs = Readonly<Record<string, AttributeValue | undefined>>;
 type Kind = Metric['kind'];
@@ -130,6 +131,17 @@ export function observeGauges(read: (typeof gauges)[number]): () => void {
 
 export function enableMetrics(): void {
   on = true;
+  setPoolTelemetrySink({
+    cacheOp(layer, result) {
+      metrics.cacheOps.record(1, { layer, result });
+    },
+    poolWait(role, seconds) {
+      metrics.poolWaitDuration.record(seconds, { role });
+    },
+    poolRefusal(role, reason) {
+      metrics.poolRefusals.record(1, { role, reason });
+    },
+  });
 }
 
 export function snapshotMetrics(): Metric[] {

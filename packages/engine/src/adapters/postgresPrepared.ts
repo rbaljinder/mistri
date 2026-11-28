@@ -28,7 +28,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { PgQuery, PgResult } from './postgresPool.js';
-import { metrics } from './telemetry/metrics.js';
+import { recordCacheOp } from './poolMetrics.js';
 
 const MAX_PREPARED_PER_CLIENT = 256;
 const MAX_SEEN_PER_CLIENT = 512;
@@ -153,7 +153,7 @@ export async function syncPreparedClient(client: PgQuery): Promise<void> {
   state.gen = globalGen;
   state.prefix = ++globalPrefix;
   if (hadPrepared) {
-    metrics.cacheOps.record(1, { layer: 'pg_prepared', result: 'evict' });
+    recordCacheOp('pg_prepared', 'evict');
     await client.query('DEALLOCATE ALL');
   }
 }
@@ -215,7 +215,7 @@ export function preparedClient(client: PgQuery): PgQuery {
         state.seen.add(text);
       }
     }
-    metrics.cacheOps.record(1, { layer: 'pg_prepared', result: wasPrepared ? 'hit' : 'miss' });
+    recordCacheOp('pg_prepared', wasPrepared ? 'hit' : 'miss');
     if (name === undefined) {
       return isString ? client.query(request, params) : client.query(request);
     }
@@ -225,7 +225,7 @@ export function preparedClient(client: PgQuery): PgQuery {
         PgResult<Record<string, unknown>> | PgResult<unknown[]>
       >
     ).catch((error: unknown) => {
-      if (state.prepared.delete(text)) metrics.cacheOps.record(1, { layer: 'pg_prepared', result: 'evict' });
+      if (state.prepared.delete(text)) recordCacheOp('pg_prepared', 'evict');
       state.needsReset = true;
       const code = (error as { code?: unknown } | null)?.code;
       if (typeof code === 'string' && PLAN_INVALIDATED_CODES.has(code)) invalidatePreparedStatements();

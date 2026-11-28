@@ -47,8 +47,7 @@
  * with everything else before.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { PoolBusy } from './poolMetrics.js';
-import { metrics } from './telemetry/metrics.js';
+import { PoolBusy, recordPoolRefusal, recordPoolWait } from './poolMetrics.js';
 
 /** Who a request's checkouts wait for: settled at arrival, refined in place once its session names the account or tenant. */
 interface Admission {
@@ -149,7 +148,7 @@ export class PoolAdmission {
     const store = admissions.getStore();
     const signal = store?.signal;
     if (signal?.aborted) {
-      metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
+      recordPoolRefusal(this.role, 'queue_timeout');
       return Promise.reject(new PoolBusy(this.role, 'queue_timeout'));
     }
     if (this.inUse < this.size && this.waiting === 0) {
@@ -162,7 +161,7 @@ export class PoolAdmission {
     const held = this.lines.get(key)?.length ?? 0;
     const tenantHeld = tenant ? (this.tenantWaiting.get(tenant) ?? 0) : 0;
     const full = (reason: 'queue_full' | 'tenant_cap' | 'retry_shed') => {
-      metrics.poolRefusals.record(1, { role: this.role, reason });
+      recordPoolRefusal(this.role, reason);
       return Promise.reject(new PoolBusy(this.role, 'queue_full'));
     };
     // Under heavy pressure (>=75% full), shed retries first so fresh first attempts keep making progress.
@@ -177,7 +176,7 @@ export class PoolAdmission {
         clearTimeout(waiter.timer);
         waiter.cleanup = undefined;
         this.leave(key, waiter);
-        metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
+        recordPoolRefusal(this.role, 'queue_timeout');
         reject(new PoolBusy(this.role, 'queue_timeout'));
       };
       if (signal) {
@@ -188,7 +187,7 @@ export class PoolAdmission {
         waiter.cleanup?.();
         waiter.cleanup = undefined;
         this.leave(key, waiter);
-        metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_timeout' });
+        recordPoolRefusal(this.role, 'queue_timeout');
         reject(new PoolBusy(this.role, 'queue_timeout'));
       }, waitMs);
       const line = this.lines.get(key);
@@ -217,7 +216,7 @@ export class PoolAdmission {
       waiter.cleanup?.();
       waiter.cleanup = undefined;
       const waitedMs = Date.now() - waiter.enteredAt;
-      metrics.poolWaitDuration.record(waitedMs > 0 ? waitedMs / 1000 : 0, { role: this.role });
+      recordPoolWait(this.role, waitedMs > 0 ? waitedMs / 1000 : 0);
       waiter.resolve(this.place());
     }
   }
@@ -303,7 +302,7 @@ export class PoolAdmission {
     waiter.cleanup?.();
     waiter.cleanup = undefined;
     this.leave(key, waiter);
-    metrics.poolRefusals.record(1, { role: this.role, reason: 'queue_full' });
+    recordPoolRefusal(this.role, 'queue_full');
     waiter.reject(new PoolBusy(this.role, 'queue_full'));
     return true;
   }

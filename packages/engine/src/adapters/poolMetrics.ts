@@ -233,3 +233,28 @@ export class PoolMeter {
     });
   }
 }
+
+interface PoolTelemetrySink {
+  cacheOp(layer: string, result: string): void;
+  poolWait(role: 'read' | 'write', seconds: number): void;
+  poolRefusal(role: 'read' | 'write', reason: string): void;
+}
+
+let poolTelemetrySink: PoolTelemetrySink | undefined;
+
+/** Registered by telemetry/metrics.ts when metrics are loaded, keeping CLI flag parsing free of telemetry imports. */
+export function setPoolTelemetrySink(sink: PoolTelemetrySink | undefined): void {
+  poolTelemetrySink = sink;
+}
+
+export function recordCacheOp(layer: string, result: string): void {
+  poolTelemetrySink?.cacheOp(layer, result);
+}
+
+export function recordPoolWait(role: 'read' | 'write', seconds: number): void {
+  poolTelemetrySink?.poolWait(role, seconds);
+}
+
+export function recordPoolRefusal(role: 'read' | 'write', reason: string): void {
+  poolTelemetrySink?.poolRefusal(role, reason);
+}
