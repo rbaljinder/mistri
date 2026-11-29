@@ -24,10 +24,10 @@ const TENANT_USAGE = `mistri tenant init [<tenant>...] [--app <dir>] --policy <f
        mistri tenant host verify <tenant> <host> --suite <suite.json> [--app <dir>] --policy <file>
        mistri tenant host remove <host> [--suite <suite.json>] [--app <dir>] --policy <file>
        mistri tenant host primary <tenant> <host> [--app <dir>] --policy <file>
-       mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>]
+       mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>] [--store <path|url>]
                  [--app <dir>] --policy <file>
-       mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--app <dir>] --policy <file>
-       mistri tenant grant --from <file.csv> [--days <n>] [--app <dir>] --policy <file>
+       mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
+       mistri tenant grant --from <file.csv> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
        mistri tenant brand <tenant> [--name <name>] [--preset <theme>] [--file <branding.json>]
                  [--app <dir>] --policy <file>
        mistri tenant clone <source> <sandbox> [--app <dir>] --policy <file> [--samples]
@@ -59,9 +59,10 @@ const HELP = `${TENANT_USAGE}
           --days days (default 180, at most 366). An address with no
           account yet gets one in the App's auth store, with the password
           in MISTRI_ACCOUNT_PASSWORD (never on the command line) and
-          --name (default: the address before its @). The store is the
-          one the App names, else mistri dev's once dev has started the
-          App there, else a plain start's; grant says which.
+          --name (default: the address before its @). The store is --store
+          when given, else the one mistri.json or the App names, else
+          mistri dev's once dev has started the App there (outside
+          NODE_ENV=production), else a plain start's; grant says which.
           Several at once: repeat --account and --tenant (each account in
           each tenant), or --from names a CSV with the header
           account,tenant,role (an empty tenant is the platform realm;
@@ -120,6 +121,7 @@ const FLAGS = [
   '--custom',
   '--account',
   '--from',
+  '--store',
 ];
 /** Flags that may be given more than once: grant's accounts and tenants. */
 const REPEATED = new Set(['--account', '--tenant']);
@@ -234,6 +236,7 @@ export async function runTenantCommand(
   }
   if (command !== 'grant' && ['--roles', '--tenant', '--days', '--account', '--from'].some((flag) => flags[flag] !== undefined))
     return fail(`--roles, --tenant, --days, --account and --from are grant's.\n${TENANT_USAGE}`);
+  if (command !== 'grant' && flags['--store'] !== undefined) return fail(`--store is grant's.\n${TENANT_USAGE}`);
   if (command !== 'grant' && command !== 'brand' && flags['--name'] !== undefined)
     return fail(`--name is grant's and brand's.\n${TENANT_USAGE}`);
   if (command !== 'brand' && (flags['--preset'] !== undefined || flags['--file'] !== undefined))
@@ -325,15 +328,21 @@ export async function runTenantCommand(
     const { CONFIG_SECTIONS } = await import('../serviceConnections.js');
     const config = await readStartupConfig(opts, registry, CONFIG_SECTIONS);
     if (opts.target) registry.add({ name: redact(opts.target), url: opts.target, schemas: opts.schemas, source: 'argument' });
-    const [{ loadApp }, { prepareTenantStartup }] = await Promise.all([import('../app/apps.js'), import('../tenant/tenantStartup.js')]);
+    const [{ loadApp }, { prepareTenantStartup }, { deploymentAuthOf }] = await Promise.all([
+      import('../app/apps.js'),
+      import('../tenant/tenantStartup.js'),
+      import('./apps.js'),
+    ]);
     // Awaited on its own, so the names read from it are ones knip can follow.
     const maintenance = await import('../tenant/tenantMaintenance.js');
+    const deploymentAuth = deploymentAuthOf(config);
     let loaded: Awaited<ReturnType<typeof loadApp>>;
     try {
       loaded = await loadApp(appDir, {
         ...(opts.appEntry !== undefined ? { entry: opts.appEntry } : {}),
         ...(config.appEnv[appDir] ? { env: config.appEnv[appDir] } : {}),
         ...(opts.commands !== undefined ? { commands: opts.commands } : {}),
+        ...(deploymentAuth ? { deploymentAuth } : {}),
       });
     } catch (error) {
       return fail(`the App in ${flags['--app']} did not load: ${(error as Error).message.split('\n')[0]}`);
@@ -385,18 +394,42 @@ export async function runTenantCommand(
     }
     if (command === 'grant') {
       const app = appDir;
-      /* The account is made, found and checked in the store mistri dev signs in to, once dev has started the App
-         here, else a plain start's (auth.ts localAuthStore): the same rule shot --as reads by. The store follows
-         XDG_CONFIG_HOME, so it is set for this step alone, as shot's own grant does (shotTenant.ts). */
+      /* An explicit --store overrides mistri.json, auth.store, and mistri dev's store detection. Relative file paths
+         resolve against the operator's working directory (PostgreSQL URLs and ${VAR} references pass through). */
+      let grantAuth = deploymentAuth;
+      let grantLoaded = loaded;
+      if (flags['--store'] !== undefined) {
+        const rawStore = flags['--store'];
+        const store = /^\$\{|^postgres(ql)?:\/\//i.test(rawStore) ? rawStore : resolve(rawStore);
+        grantAuth = {
+          ...(deploymentAuth?.file ? { file: deploymentAuth.file } : {}),
+          apps: { ...(deploymentAuth?.apps ?? {}), [loaded.app.id]: { store } },
+        };
+        try {
+          grantLoaded = await loadApp(appDir, {
+            ...(opts.appEntry !== undefined ? { entry: opts.appEntry } : {}),
+            ...(config.appEnv[appDir] ? { env: config.appEnv[appDir] } : {}),
+            ...(opts.commands !== undefined ? { commands: opts.commands } : {}),
+            deploymentAuth: grantAuth,
+          });
+        } catch (error) {
+          return fail(`--store ${rawStore} is not valid: ${(error as Error).message.split('\n')[0]}`);
+        }
+      }
+      /* The account is made, found and checked in --store when given, else mistri.json / auth.store, else the store
+         mistri dev signs in to once dev has started the App here (outside NODE_ENV=production), else a plain start's
+         (auth.ts localAuthStore). The store follows XDG_CONFIG_HOME, so it is set for this step alone. */
       const { localAuthStore } = await import('../auth/auth.js');
-      const local = localAuthStore(loaded);
+      const local = localAuthStore(grantLoaded);
       const id = loaded.app.id;
       const kept =
-        local.kept === 'named'
-          ? `the store ${id} names (${local.store})`
-          : local.kept === 'dev'
-            ? `the store mistri dev keeps for ${id} (${local.store})`
-            : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own once it has started the App, so grant again then to sign in there`;
+        flags['--store'] !== undefined
+          ? `--store (${local.store})`
+          : local.kept === 'named'
+            ? `the store ${id} names (${local.store})`
+            : local.kept === 'dev'
+              ? `the store mistri dev keeps for ${id} (${local.store})`
+              : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own once it has started the App, so grant again then to sign in there`;
       const saved = process.env.XDG_CONFIG_HOME;
       if (local.env.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
       else process.env.XDG_CONFIG_HOME = local.env.XDG_CONFIG_HOME;
@@ -419,14 +452,17 @@ export async function runTenantCommand(
             if (!membershipRole(loaded.app, role, realm))
               problems.push(`${row.where}: "${role}" is not a ${realm}-realm role a person holds.`);
         }
+        const authOpt = grantAuth ? { deploymentAuth: grantAuth } : undefined;
         const found = new Map<string, string | null>();
         for (const address of new Set(plan.map((row) => row.account))) {
-          const id = await maintenance.findAppAccount(app, address).catch((error: Error) => {
+          const id = await maintenance.findAppAccount(app, address, authOpt).catch((error: Error) => {
             // The store grant was pointed at could not be opened: where dev has not started the App, the one command that
             // makes dev's store is the way on, rather than the store's own error alone.
             throw new GrantStoreRefusal(
               `the sign-in store could not be opened (${local.store}): ${error.message.split('\n')[0]}` +
-                (local.kept === 'dev' ? '' : `\nStart the App's dev server, then grant again: mistri dev --app ${flags['--app']}`),
+                (local.kept === 'dev' || flags['--store'] !== undefined
+                  ? ''
+                  : `\nStart the App's dev server, then grant again: mistri dev --app ${flags['--app']}`),
             );
           });
           found.set(address, id);
@@ -447,6 +483,7 @@ export async function runTenantCommand(
                 name: flags['--name'] ?? address.split('@')[0],
                 password: process.env.MISTRI_ACCOUNT_PASSWORD!,
               })),
+              authOpt,
             );
             batch.forEach((address, index) => {
               found.set(address, ids[index]);
@@ -458,7 +495,7 @@ export async function runTenantCommand(
             // Another `tenant grant` running beside this one may have just made one of these accounts: adopt what is there now.
             const still: string[] = [];
             for (const address of batch) {
-              const existing = await maintenance.findAppAccount(app, address).catch(() => null);
+              const existing = await maintenance.findAppAccount(app, address, authOpt).catch(() => null);
               if (existing !== null) found.set(address, existing);
               else still.push(address);
             }
@@ -485,6 +522,7 @@ export async function runTenantCommand(
               grants: rows.map((row) => ({ accountId: found.get(row.account)!, roles: row.roles })),
               validUntil,
               operator,
+              ...(grantAuth ? { deploymentAuth: grantAuth } : {}),
             });
           } catch (error) {
             if (plan.length > 1 && error instanceof maintenance.TenantMaintenanceRefusal)

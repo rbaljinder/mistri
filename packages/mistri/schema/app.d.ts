@@ -3713,6 +3713,12 @@ export interface AppUi {
   /** The tenant's profile column, listed in `auth.tenancy.shared`, whose value names a folder of the App's catalogs:
       `'tenant.wording'` with a tenant whose `wording` is `'clinic'` says `messages/clinic/en.ts` over `messages/en.ts`. */
   catalog?: `tenant.${string}`;
+  /** Which shipped catalogs signed-in readers are offered in Preferences (`languages: { signedIn: ['en'] }`).
+      Public forms and public pages continue to offer every shipped catalog under `messages/`. */
+  languages?: {
+    /** Language tags offered to signed-in readers in Preferences, drawn from the App's `messages/` catalogs. */
+    signedIn?: readonly string[];
+  };
   /** IANA zone the app's "today" is reckoned in ("Australia/Sydney"). A TIMESTAMP or DATETIME with no zone holds the wall clock in it (UTC when the App names none); a column with a zone holds the instant.
       `{ column: 'desk_setting.timezone', default: 'America/New_York' }` counts each reader's days — today, windows, the
       payload's zone — in the zone the first row of that text column they may read names (their tenant's, their

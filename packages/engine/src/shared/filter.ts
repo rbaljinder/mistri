@@ -687,12 +687,18 @@ export function buildWhere(
           case 'in': {
             const list = Array.isArray(c.value) ? c.value : [c.value];
             if (!list.length) return never; // an empty IN matches nothing
+            /* IN has no operator to name: the same rows as `= ANY` of the list read as the column's type.
+               Binding one array parameter (`= ANY ($1::pg_catalog.<type>[])`) keeps the SQL constant-size
+               regardless of list length instead of emitting N placeholders. */
+            const typed = builtin(c.column);
+            if (typed && typed.name !== 'bytea' && typed.name !== 'jsonb') {
+              params.push(list.map((v) => v ?? null));
+              return `${col} ${operator('=')} ANY (${next()}::pg_catalog.${typed.name}[])`;
+            }
             const holes = list.map((v) => {
               params.push(v ?? null);
               return next();
             });
-            /* IN has no operator to name: the same rows as `= ANY` of the list read as the column's type. */
-            const typed = builtin(c.column);
             if (typed) return `${col} ${operator('=')} ANY (ARRAY[${holes.join(', ')}]::pg_catalog.${typed.name}[])`;
             return `${col} IN (${holes.join(', ')})`;
           }

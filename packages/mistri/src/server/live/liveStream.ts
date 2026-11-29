@@ -25,7 +25,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LIVE_CHANGE_LIMITS, type LiveKey } from '../../adapters/live/liveChange.js';
 import type { LiveAuthority, LiveDelivery } from './liveFilter.js';
-import { guard, type LiveHub, type LiveTap } from './liveHub.js';
+import { guard, liveFault, type LiveHub, type LiveTap } from './liveHub.js';
 import type { LivePosition } from './liveStore.js';
 import { registerGauge } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 
@@ -41,6 +41,15 @@ const LIVE_LIMITS = Object.freeze({
   retryAfterSeconds: 30,
 });
 type LiveLimits = { readonly [K in keyof typeof LIVE_LIMITS]: number };
+
+/** Per-account live stream cap: `MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT` (1..2000), defaulting to 8. */
+export function livePerAccountLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT?.trim();
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return LIVE_LIMITS.perAccount;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) return LIVE_LIMITS.perAccount;
+  return Math.min(LIVE_LIMITS.streams, Math.max(1, parsed));
+}
 
 interface LiveStreamOptions {
   readonly req: IncomingMessage;
@@ -106,7 +115,7 @@ class LiveStream {
   }
 
   constructor(private readonly options: LiveStreamOptions) {
-    this.limits = { ...LIVE_LIMITS, ...options.limits };
+    this.limits = { ...LIVE_LIMITS, perAccount: livePerAccountLimit(), ...options.limits };
     this.now = options.now ?? Date.now;
     this.authority = options.authority;
     this.resolvedAt = this.now();
@@ -353,17 +362,23 @@ class LiveStream {
     if (!res.writableEnded) res.end();
   }
 
-  /** Counted against the caps, or refused. */
-  admit(): boolean {
+  /** Counted against the caps, or returns the reason it was refused. */
+  admit(): 'process' | 'account' | null {
     const limits = this.limits;
-    if (streams.size >= limits.streams || (byAccount.get(this.options.account) ?? 0) >= limits.perAccount) return false;
+    if (streams.size >= limits.streams) return 'process';
+    if ((byAccount.get(this.options.account) ?? 0) >= limits.perAccount) return 'account';
     streams.add(this);
     byAccount.set(this.options.account, (byAccount.get(this.options.account) ?? 0) + 1);
     heartbeat ??= setInterval(() => {
       for (const stream of streams) guard('stream', () => stream.heartbeat());
     }, LIVE_LIMITS.heartbeatMs);
     heartbeat.unref?.();
-    return true;
+    return null;
+  }
+
+  limitDetail(reason: 'process' | 'account'): string {
+    if (reason === 'process') return `process stream limit reached (${streams.size}/${this.limits.streams})`;
+    return `per-account stream limit reached (${byAccount.get(this.options.account) ?? 0}/${this.limits.perAccount}; set MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT to raise it)`;
   }
 }
 
@@ -374,7 +389,9 @@ class LiveStream {
  */
 export async function openLiveStream(options: LiveStreamOptions): Promise<void> {
   const stream = new LiveStream(options);
-  if (!stream.admit()) {
+  const refused = stream.admit();
+  if (refused) {
+    liveFault(`limit (${refused})`, stream.limitDetail(refused));
     const { res } = options;
     res.writeHead(503, {
       ...options.headers,

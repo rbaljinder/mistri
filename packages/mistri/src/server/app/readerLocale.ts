@@ -135,17 +135,29 @@ export function catalogLocales(app: AppDef): string[] {
   return catalogs ? Object.keys(catalogs.locales) : [];
 }
 
+/** The locales offered to signed-in readers: `ui.languages.signedIn` intersected with shipped catalogs, else all catalogs. */
+export function signedInLocales(app: AppDef): string[] {
+  const all = catalogLocales(app);
+  const configured = app.ui.languages?.signedIn;
+  if (!configured?.length) return all;
+  const wanted = new Set(configured.map((tag) => (canonicalLocale(tag) ?? tag).toLowerCase()));
+  return all.filter((tag) => wanted.has((canonicalLocale(tag) ?? tag).toLowerCase()));
+}
+
 /**
  * The language a reader picked in this browser (the picker's cookie,
- * shared/appLocale.ts `localeCookieName`), among the App's catalogs: read as
+ * shared/appLocale.ts `localeCookieName`), among the offered catalogs: read as
  * their own where the App names no column of their row, and only for an App
  * with words to choose between. Negotiated as a header is, so a tag outside
  * the catalogs is no choice and a region keeps its figures.
  */
-export function pickedLocale(app: AppDef, req: Pick<IncomingMessage, 'headers'> | undefined): string | undefined {
+export function pickedLocale(
+  app: AppDef,
+  req: Pick<IncomingMessage, 'headers'> | undefined,
+  offered: readonly string[] = catalogLocales(app),
+): string | undefined {
   const header = req?.headers.cookie;
   if (typeof header !== 'string' || header.length > 8192) return undefined;
-  const offered = catalogLocales(app);
   if (offered.length < 2) return undefined;
   const name = localeCookieName(app.id);
   for (const part of header.split(';')) {
@@ -193,8 +205,9 @@ export function requestLocale(
   const offered = options.visitor ? catalogLocales(app) : [];
   if (offered.length > 1 && options.res) varyOnLanguage(options.res);
   const header = options.req?.headers['accept-language'];
+  const pickOffered = options.visitor ? catalogLocales(app) : signedInLocales(app);
   return resolveLocale({
-    person: canonicalLocale(options.person) ?? pickedLocale(app, options.req),
+    person: canonicalLocale(options.person) ?? pickedLocale(app, options.req, pickOffered),
     tenant: options.tenant,
     browser: offered.length > 1 ? negotiateLocale(Array.isArray(header) ? header.join(',') : header, offered) : undefined,
     app: app.ui.locale,

@@ -687,6 +687,7 @@ export function compileWhere(
       options.anyRows &&
       (anyConditions(splitClauseTail(text).head).length ||
         namesComputed(table, text) ||
+        namesReferencePath(table, text) ||
         (options.rollups === true && namesRollup(table, text)))
     )
       return compileAnyWhere(table, text, now, options.rollups === true);
@@ -889,6 +890,14 @@ function compileInRows(table: CommandTable, column: string, value: InRowsValue, 
  * child's own table, read as this table is — by the same transaction, under the same scope or none. A reference path
  * (`customer_id.name`) stays refused here, in the child's conditions too.
  */
+function namesReferencePath(table: CommandTable, text: string): boolean {
+  const plain = splitClauseTail(text).head.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ' ');
+  for (const [, col] of plain.matchAll(/(?:^|[\s(])([A-Za-z_$][\w$]*)\.[A-Za-z_$][\w$]*/g)) {
+    if (col && Object.hasOwn(table.kinds, col)) return true;
+  }
+  return false;
+}
+
 function compileAnyWhere(table: CommandTable, text: string, now: Date, allowRollups = false): Compiled {
   const world = table.declared;
   const reads = world?.tables.map((each) => each.name) ?? [table.name];
@@ -926,11 +935,35 @@ function compileAnyWhere(table: CommandTable, text: string, now: Date, allowRoll
   const parsed = parseViewQuery(schema, table.name, text, zonedNow(table.zone, now), { columnValues: false });
   if (parsed.errors.length) throw new Error(`${table.name}: ${parsed.errors.map((error) => error.message).join(' ')}`);
   if (parsed.columns.length) throw new Error(`${table.name}: a where names rows, not columns; leave out "show".`);
-  /* A path is a column of another table, which the child's conditions and these do not read. */
+  /* A path inside `any` or `orderBy` stays refused; a 1-hop FK path on the base table lowers to Condition.within. */
   const own = (path: string): string => {
     if (path.includes('.'))
       throw new Error(`${table.name}: "${path}" is a path, and a condition here reads only ${table.name}'s own columns.`);
     return path;
+  };
+  const refTarget = (path: string): { column: string; inner: string; target: string } => {
+    const dot = path.indexOf('.');
+    const column = path.slice(0, dot),
+      innerCol = path.slice(dot + 1);
+    if (!column || !innerCol) throw new Error(`${table.name}: "${path}" is not a path; write it reference.column.`);
+    if (innerCol.includes('.'))
+      throw new Error(
+        `${table.name}: "${path}" crosses more than one reference; a where's path crosses one, so read the rows between first.`,
+      );
+    const fk = world?.foreignKeys.find(
+      (key) => key.from.table === table.name && key.from.columns.length === 1 && key.from.columns[0] === column,
+    );
+    if (!fk)
+      throw new Error(
+        `${table.name}: "${column}.…" follows "${column}", which is not a reference to a table this handle reads (${reads.join(', ')}); declare the table it points at in read or write.`,
+      );
+    const target = world!.tables.find((each) => each.name === fk.to.table);
+    const key = target?.columns.filter((each) => each.primaryKey) ?? [];
+    if (key.length !== 1 || key[0].name !== fk.to.columns[0])
+      throw new Error(
+        `${table.name}: "${column}.…" points at ${fk.to.table} by a column that is not its one key; read ${fk.to.table} first.`,
+      );
+    return { column, inner: innerCol, target: fk.to.table };
   };
   const used: Record<string, { type: ComputedType; expr: ComputedNode }> = {};
   let usesView = false;
@@ -976,21 +1009,38 @@ function compileAnyWhere(table: CommandTable, text: string, now: Date, allowRoll
       throw new Error(`${table.name}: a computed column or rollup in a where is compared with a value, not with another column.`);
     return other;
   };
-  const groups = parsed.filter.groups.map((group) =>
-    group.map((c): Condition => {
+  const groups = parsed.filter.groups.map((group) => {
+    const out: Condition[] = [];
+    const refs = new Map<string, { target: string; conditions: Condition[] }>();
+    for (const c of group) {
       if (c.any) {
         inner(c.any.filter);
-        return { column: c.path, op: c.op, any: c.any };
+        out.push({ column: c.path, op: c.op, any: c.any });
+      } else if (c.path.includes('.')) {
+        if (c.other !== undefined)
+          throw new Error(`${table.name}: "${c.path}" is a path, and a path in a where is compared with a value, not another column.`);
+        const ref = refTarget(c.path);
+        const bucket = refs.get(ref.column) ?? { target: ref.target, conditions: [] };
+        bucket.conditions.push({
+          column: ref.inner,
+          op: c.op,
+          ...(c.value === undefined ? {} : { value: c.value }),
+          ...(c.collation ? { collation: c.collation } : {}),
+        });
+        refs.set(ref.column, bucket);
+      } else {
+        out.push({
+          column: condition(c.path),
+          op: c.op,
+          ...(c.value === undefined ? {} : { value: c.value }),
+          ...(c.collation ? { collation: c.collation } : {}),
+          ...(c.other === undefined ? {} : { other: compared(c.path, c.other) }),
+        });
       }
-      return {
-        column: condition(c.path),
-        op: c.op,
-        ...(c.value === undefined ? {} : { value: c.value }),
-        ...(c.collation ? { collation: c.collation } : {}),
-        ...(c.other === undefined ? {} : { other: compared(c.path, c.other) }),
-      };
-    }),
-  );
+    }
+    for (const [column, ref] of refs) out.push({ column, op: 'in', within: { table: ref.target, filter: { groups: [ref.conditions] } } });
+    return out;
+  });
   return {
     filter: { groups, ...(Object.keys(used).length ? { computed: used } : {}) },
     none: false,

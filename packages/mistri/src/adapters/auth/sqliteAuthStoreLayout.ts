@@ -5,7 +5,8 @@
  * unrecognized spellings refuse here without rewriting their storage.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { SQLITE_STORE_META_CATALOG_ENTRIES, sqliteStoreMetaReady } from '@mistriwork/engine/adapters/storeMeta.js';
+import { pathToFileURL } from 'node:url';
+import { ensureSqliteStoreMeta, SQLITE_STORE_META_CATALOG_ENTRIES, sqliteStoreMetaReady } from '@mistriwork/engine/adapters/storeMeta.js';
 import { API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION, SQLITE_API_TOKEN_CATALOG } from './sqliteApiTokenLayout.js';
 
 /* The account-administration trail is append-only (server/auth/accountAudit.ts):
@@ -242,5 +243,90 @@ function assertLayout(db: DatabaseSync, tokens: boolean): void {
     }
   } catch {
     return refuse();
+  }
+}
+
+const LEGACY_AUTH_META_TABLE = '__mistri_auth_meta';
+const LEGACY_AUTH_META_DDL = `CREATE TABLE "${LEGACY_AUTH_META_TABLE}" (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  version INTEGER NOT NULL CHECK (version = ${SQLITE_AUTH_STORE_VERSION})
+)`;
+
+/**
+ * In-place migration of a pre-rc.94 SQLite authentication store whose version row
+ * still lives in `"__mistri_auth_meta"` into the unified `"__mistri_store_meta"` table.
+ * Must run inside an active write transaction; refuses tampered legacy tables by
+ * leaving them untouched so `assertSqliteAuthCoreLayout` still rejects them.
+ */
+export function migrateLegacySqliteAuthMeta(db: DatabaseSync): boolean {
+  if (!(db instanceof DatabaseSync) || !db.isTransaction) return false;
+  const legacy = db
+    .prepare('SELECT type, name, tbl_name, sql FROM main.sqlite_schema WHERE name = ? COLLATE BINARY')
+    .get(LEGACY_AUTH_META_TABLE) as { type?: unknown; name?: unknown; tbl_name?: unknown; sql?: unknown } | undefined;
+  if (!legacy || legacy.type !== 'table' || legacy.sql !== LEGACY_AUTH_META_DDL) return false;
+  const rows = db.prepare(`SELECT singleton, version FROM main."${LEGACY_AUTH_META_TABLE}"`).all() as Array<{
+    singleton?: unknown;
+    version?: unknown;
+  }>;
+  if (rows.length !== 1 || rows[0].singleton !== 1 || rows[0].version !== SQLITE_AUTH_STORE_VERSION) return false;
+  ensureSqliteStoreMeta(db, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION);
+  db.exec(`DROP TABLE main."${LEGACY_AUTH_META_TABLE}"`);
+  return true;
+}
+
+/**
+ * Read-only structural explanation for why a SQLite sign-in store failed token
+ * layout validation. Emits only SQLite catalog object names (tables, indexes,
+ * triggers, store_meta ids/versions) — never rows, account data, or file paths.
+ */
+export function diagnoseSqliteAuthLayout(filePath: string, tokens = false): string | undefined {
+  let db: DatabaseSync | undefined;
+  try {
+    const uri = pathToFileURL(filePath);
+    uri.searchParams.set('mode', 'ro');
+    db = new DatabaseSync(uri.href, { timeout: 2000 });
+    const actual = db
+      .prepare('SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type COLLATE BINARY, name COLLATE BINARY')
+      .all() as unknown as Entry[];
+    const variants = tokens ? TOKEN_VARIANTS : CORE_VARIANTS;
+    let bestDiff: { score: number; notes: string[] } | undefined;
+    for (const layout of variants) {
+      const actualMap = new Map(actual.map((row) => [`${row.type}:${row.name}`, row]));
+      const wantMap = new Map(layout.map((row) => [`${row.type}:${row.name}`, row]));
+      const notes: string[] = [];
+      for (const [key, row] of actualMap) {
+        const want = wantMap.get(key);
+        if (!want) notes.push(`unexpected ${row.type} "${row.name}"`);
+        else if (row.tbl_name !== want.tbl_name || row.sql !== want.sql) notes.push(`altered ${row.type} "${row.name}"`);
+      }
+      for (const [key, want] of wantMap) {
+        if (!actualMap.has(key)) notes.push(`missing ${want.type} "${want.name}"`);
+      }
+      if (!bestDiff || notes.length < bestDiff.score) bestDiff = { score: notes.length, notes };
+    }
+    if (bestDiff && bestDiff.score > 0) {
+      const shown = bestDiff.notes.slice(0, 4).join(', ');
+      const extra = bestDiff.notes.length > 4 ? ` (+${bestDiff.notes.length - 4} more)` : '';
+      return `layout mismatch: ${shown}${extra}`;
+    }
+    const authMeta = sqliteStoreMetaReady(db, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION);
+    if (!authMeta)
+      return `missing or mismatched __mistri_store_meta row for "${SQLITE_AUTH_STORE_ID}" (expected v${SQLITE_AUTH_STORE_VERSION})`;
+    if (authMeta.bindingJson !== null || authMeta.immutable) return `unexpected __mistri_store_meta flags for "${SQLITE_AUTH_STORE_ID}"`;
+    if (tokens) {
+      const tokenMeta = sqliteStoreMetaReady(db, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
+      if (!tokenMeta)
+        return `missing or mismatched __mistri_store_meta row for "${API_TOKEN_STORE_ID}" (expected v${API_TOKEN_STORE_VERSION})`;
+      if (tokenMeta.immutable) return `unexpected __mistri_store_meta immutable flag for "${API_TOKEN_STORE_ID}"`;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* read-only diagnostic handle */
+    }
   }
 }

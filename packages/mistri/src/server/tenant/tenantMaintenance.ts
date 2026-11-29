@@ -234,17 +234,17 @@ function validUntilOf(value: unknown, now: number): number {
 
 /* ---------- the App: its roles and its auth store ---------- */
 
-async function loadedApp(target: unknown): Promise<LoadedApp> {
+async function loadedApp(target: unknown, deploymentAuth?: LoadedApp['deploymentAuth']): Promise<LoadedApp> {
   const path = text(target, 4096, 'The App directory');
   try {
-    return await loadApp(path);
+    return await loadApp(path, deploymentAuth ? { deploymentAuth } : undefined);
   } catch (error) {
     return refuse(`The App could not be loaded: ${error instanceof Error ? error.message : 'unknown error'}`);
   }
 }
 /** The tenant App the binding names, whose roles are the grant's ceiling. */
-async function appOf(target: unknown, owner: TenantStoreBinding): Promise<LoadedApp> {
-  const loaded = await loadedApp(target);
+async function appOf(target: unknown, owner: TenantStoreBinding, deploymentAuth?: LoadedApp['deploymentAuth']): Promise<LoadedApp> {
+  const loaded = await loadedApp(target, deploymentAuth);
   if (loaded.app.id !== owner.appId) return refuse(`The App is "${loaded.app.id}", not "${owner.appId}", the App this binding names.`);
   if (loaded.app.auth?.rows !== 'tenant') return refuse("The App is not a tenant App (auth.rows: 'tenant').");
   return loaded;
@@ -1669,16 +1669,18 @@ export async function grantMemberships(
     grants: readonly Readonly<{ accountId: string; roles: readonly string[] }>[];
     validUntil: number;
     operator: string;
+    deploymentAuth?: LoadedApp['deploymentAuth'];
   }>,
 ): Promise<Readonly<{ granted: readonly { accountId: string; membershipId: string; receiptId: string }[]; held: readonly string[] }>> {
-  const value = request(input, ['app', 'tenantId', 'grants', 'validUntil', 'operator'], 'grantMemberships');
+  const { deploymentAuth, ...core } = (input ?? {}) as Record<string, unknown>;
+  const value = request(core, ['app', 'tenantId', 'grants', 'validUntil', 'operator'], 'grantMemberships');
   const owner = bindingOf(binding),
     operator = operatorOf(value.operator);
   const realm = value.tenantId === null ? 'platform' : 'tenant';
   const anchorId = value.tenantId === null ? PLATFORM_TENANT_ID : tenantOf(value.tenantId);
   if (!Array.isArray(value.grants) || !value.grants.length) return refuse('grants is a list of one or more accounts.');
   targetOf(where);
-  const loaded = await appOf(value.app, owner);
+  const loaded = await appOf(value.app, owner, deploymentAuth as LoadedApp['deploymentAuth'] | undefined);
   const ceiling = ceilingOf(loaded, realm);
   const validUntil = validUntilOf(value.validUntil, Date.now());
   const grants = (value.grants as { accountId: string; roles: readonly string[] }[]).map((grant) => ({
@@ -1797,8 +1799,12 @@ export async function revokeTenantMembership(
 
 /** The native account with this email in the App's own auth store, or null: `mistri tenant grant` reuses one a
  * first run made, so a first boot that stopped part-way runs again. */
-export async function findAppAccount(appDir: string, email: string): Promise<string | null> {
-  const loaded = await loadedApp(appDir);
+export async function findAppAccount(
+  appDir: string,
+  email: string,
+  options?: { readonly deploymentAuth?: LoadedApp['deploymentAuth'] },
+): Promise<string | null> {
+  const loaded = await loadedApp(appDir, options?.deploymentAuth);
   return accountsOf(loaded, (runtime) => findNativeAccountByEmail(runtime, email));
 }
 
@@ -1825,7 +1831,7 @@ export async function setDevAccountPassword(appDir: string, accountId: string, p
 export async function createAppAccounts(
   appDir: string,
   accounts: readonly NativeAccountInput[],
-  options: { readonly verified?: true } = {},
+  options: { readonly verified?: true; readonly deploymentAuth?: LoadedApp['deploymentAuth'] } = {},
 ): Promise<readonly string[]> {
   if (!Array.isArray(accounts) || !accounts.length || accounts.length > 256)
     return refuse('accounts is a list of 1 to 256 { email, name, password }.');
@@ -1840,7 +1846,7 @@ export async function createAppAccounts(
     }
   });
   if (new Set(inputs.map((input) => input.email)).size !== inputs.length) refuse('The same email address is listed twice.');
-  const loaded = await loadedApp(appDir);
+  const loaded = await loadedApp(appDir, options.deploymentAuth);
   // Without email sign-in, the accounts could never sign in with their passwords.
   if (!signInOf(loaded.app.auth)?.providers.includes('email'))
     refuse('The App does not sign in with email (auth.providers), so these accounts could never sign in.');

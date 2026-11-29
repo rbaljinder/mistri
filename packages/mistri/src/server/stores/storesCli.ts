@@ -262,6 +262,8 @@ export function tenantStoresNeeded(
     ...(notifying.some((resource) => resource.notify!.some((rule) => rule.send?.channel === 'email')) ? ['integrations'] : []),
     ...(history(loaded.app, loaded.pages).size ? ['record-history'] : []),
     ...(Object.values(loaded.app.resources ?? {}).some((resource) => resource.audit?.reads) ? ['read-audit'] : []),
+    ...(loaded.app.branding ? ['branding'] : []),
+    ...(loaded.app.assistant ? ['assistant'] : []),
   ];
 }
 

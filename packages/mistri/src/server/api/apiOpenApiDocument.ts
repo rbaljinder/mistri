@@ -4,7 +4,7 @@
  * own. A command path always contains `/commands/`, which no read path can
  * (`commands` is a reserved resource name), and command components have their
  * own prefixes, so a document splits back into its halves without guessing. */
-import { MAX_JSON_DEPTH, snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { CommandInputError, MAX_JSON_DEPTH, snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
@@ -92,7 +92,29 @@ const canonical = (value: unknown) => {
         `Trim the exposed fields or remove entries from \`api\`.`,
     );
   }
-  return snapshot(value, MAX_API_DOCUMENT_BYTES, { maxNodes: MAX_API_DOCUMENT_NODES }).json;
+  try {
+    return snapshot(value, MAX_API_DOCUMENT_BYTES, { maxNodes: MAX_API_DOCUMENT_NODES }).json;
+  } catch (error) {
+    if (error instanceof CommandInputError) {
+      let bytes = 0;
+      try {
+        bytes = Buffer.byteLength(JSON.stringify(value), 'utf8');
+      } catch {
+        // Non-serializable input falls through to the original CommandInputError.
+      }
+      if (bytes > MAX_API_DOCUMENT_BYTES) {
+        const largest = largestExposures(value);
+        const named = largest.length
+          ? ` Largest entries: ${largest.map(([label, count]) => `${label} (${count.toLocaleString('en-US')})`).join(', ')}.`
+          : '';
+        throw new Error(
+          `The App's API document is ${bytes.toLocaleString('en-US')} bytes, past the ${MAX_API_DOCUMENT_BYTES.toLocaleString('en-US')}-byte limit a document is held to [api-document-size].${named} ` +
+            `Trim the exposed fields or remove entries from \`api\`.`,
+        );
+      }
+    }
+    throw error;
+  }
 };
 const freeze = (value: unknown): void => {
   if (!value || typeof value !== 'object') return;

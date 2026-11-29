@@ -1329,6 +1329,9 @@ export interface AppUi {
   /** `ui.locale: { column: 'person.locale' }`: the text column each reader's own tag is read from
       (`resource.column`, their first visible row). Never served. */
   localeColumn?: string;
+  /** Which shipped catalogs signed-in readers are offered in Preferences (`ui.languages: { signedIn: ['en'] }`).
+      Public forms and public pages continue to offer every shipped catalog. Never served as-is. */
+  languages?: { readonly signedIn?: readonly string[] };
   /** `ui.messages: fromRecord(...)`: a tenant's own words over the App's catalogs. Never served. */
   messages?: import('./branding.js').RecordMessagesSpec;
   /** `ui.catalog: 'tenant.<column>'`, as the profile column's name: its value names the tenant's messages/ folder.

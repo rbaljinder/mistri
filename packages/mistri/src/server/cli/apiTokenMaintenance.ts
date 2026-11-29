@@ -7,6 +7,7 @@ import { apiExposesCommands } from '../../shared/appApi.js';
 import { loadConfig, Registry } from '@mistriwork/engine/server/connections.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { loadBusinessCommands } from '../commands/businessCommandLoader.js';
+import { diagnoseSqliteAuthLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { provisionSqliteApiTokenStore } from '../auth/provisionSqliteApiTokenStore.js';
 import {
   inspectSqliteApiToken,
@@ -311,7 +312,14 @@ export async function runApiTokenMaintenance(
     step = WRITING;
     const owner = { appId: context.appId, storeId: args.storeId, exclusions: context.exclusions };
     if (args.verb === 'provision') {
-      return Object.freeze({ verb: args.verb, result: dependencies.provision(context.path, owner) });
+      try {
+        return Object.freeze({ verb: args.verb, result: dependencies.provision(context.path, owner) });
+      } catch (error) {
+        const detail = diagnoseSqliteAuthLayout(context.path, false);
+        const cause = describeFailure(error);
+        const why = detail ? `${cause ?? 'layout check failed'}; ${detail}` : cause;
+        return refuse(why ? `${step} (${why})` : step);
+      }
     }
     if (args.verb === 'inspect') {
       return Object.freeze({ verb: args.verb, result: dependencies.inspect(context.path, { ...owner, tokenId: args.tokenId }) });

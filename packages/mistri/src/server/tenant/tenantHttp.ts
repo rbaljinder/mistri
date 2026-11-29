@@ -5,7 +5,7 @@ import { toleratesLag } from '@mistriwork/engine/server/http/readRouting.js';
 import type { TenantBrandingService } from './tenantBranding.js';
 import { AppAccessDenied } from '../app/appAccessDenied.js';
 import { resolveLocale } from '@mistriwork/engine/shared/appLocale.js';
-import { pickedLocale } from '../app/readerLocale.js';
+import { pickedLocale, signedInLocales } from '../app/readerLocale.js';
 import { readTenantMessages } from '../app/recordMessages.js';
 import { tenantImporter } from './tenantImport.js';
 import { tenantProjection } from './tenantProjection.js';
@@ -990,7 +990,11 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                   ? asked(() => picks.picksFor(context.principal, !platform && !onSupport, schema, readAdapter(context)))
                   : undefined;
               const tenantDefault = await tenantDefaultAsked;
-              const locale = resolveLocale({ person: context.locale ?? pickedLocale(app, req), tenant: tenantDefault, app: app.ui.locale });
+              const locale = resolveLocale({
+                person: context.locale ?? pickedLocale(app, req, signedInLocales(app)),
+                tenant: tenantDefault,
+                app: app.ui.locale,
+              });
               const tenantWords = await tenantWordsAsked;
               const metadata = projected(context, schema, locale, tenantWords);
               /* Where each custom component is served, for the page to load it the first time it is drawn. */
@@ -1183,14 +1187,26 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 throw error;
               }
             }
-            if (readsRoute?.serves(path))
-              return await readsRoute.answer(input, context.principal, { platform, onSupport }, (parent, resolveOptions) =>
-                together(context, () => resolveTenantParentAuditTargets(readAdapter(context), schema, parent, resolveOptions)),
-              );
-            if (teamRoute?.serves(path)) return await teamRoute.answer(context.principal, { platform, onSupport });
-            if (domainsRoute?.serves(path)) {
-              const answered = await domainsRoute.answer(path, input, context.principal, { platform, onSupport }, () => verified(req));
-              return answered;
+            if (path === '/api/reads') {
+              if (readsRoute)
+                return await readsRoute.answer(input, context.principal, { platform, onSupport }, (parent, resolveOptions) =>
+                  together(context, () => resolveTenantParentAuditTargets(readAdapter(context), schema, parent, resolveOptions)),
+                );
+              /* Nothing is audited on this App: never fall through to a session-ending 403 tenant_context_unavailable. */
+              if (platform || onSupport || typeof (context.principal as { tenantId?: unknown }).tenantId !== 'string')
+                return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
+              return reply({ reads: [], resources: [] });
+            }
+            if (path === '/api/team') {
+              if (teamRoute) return await teamRoute.answer(context.principal, { platform, onSupport });
+              return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
+            }
+            if (path === '/api/domains' || path.startsWith('/api/domains/')) {
+              if (domainsRoute) {
+                const answered = await domainsRoute.answer(path, input, context.principal, { platform, onSupport }, () => verified(req));
+                return answered;
+              }
+              return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
             }
             if (path === '/api/integrations' || path === '/api/integrations/save' || path === '/api/integrations/check') {
               /* The lease's tenant's integrations: which secrets are set, never a value, read by any member and
@@ -1386,7 +1402,11 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
             const metadata = projected(
               context,
               schema,
-              resolveLocale({ person: context.locale ?? pickedLocale(app, req), tenant: undefined, app: app.ui.locale }),
+              resolveLocale({
+                person: context.locale ?? pickedLocale(app, req, signedInLocales(app)),
+                tenant: undefined,
+                app: app.ui.locale,
+              }),
               undefined,
             );
             tenantIdentifier(input.page, 1024);
@@ -1625,7 +1645,11 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 const projection = projected(
                   context,
                   schema,
-                  resolveLocale({ person: context.locale ?? pickedLocale(app, req), tenant: undefined, app: app.ui.locale }),
+                  resolveLocale({
+                    person: context.locale ?? pickedLocale(app, req, signedInLocales(app)),
+                    tenant: undefined,
+                    app: app.ui.locale,
+                  }),
                   undefined,
                 );
                 if (projection.app) {
@@ -1801,7 +1825,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           }
         }
         /* What this member picked (the cookie), for `ctx.locale` where their row names none (tenantCommands.ts scopedLocale). */
-        const picked = pickedLocale(app, req);
+        const picked = pickedLocale(app, req, signedInLocales(app));
         /* And who they are by name, off the verified session (`actor.name`): a window onto the sign-in store, never input. */
         const named = nameOf(req);
         const chosenHeader = req.headers[CHOICE_HEADER];

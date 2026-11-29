@@ -84,12 +84,13 @@ function wordColumns(schema: DatabaseSchema, table: TableMeta, text: string): st
   for (const [, path, word] of plain.matchAll(COMPARED_WORD)) {
     if (word === 'me' || /^(?:null|true|false|now)$/i.test(word)) continue;
     const { resolved } = tryResolvePath(schema, table.id, path!);
-    if (!resolved || columnKind(resolved.column.type) !== 'text') continue;
+    const kind = resolved ? columnKind(resolved.column.type) : undefined;
+    if (!resolved || (kind !== 'text' && kind !== 'other')) continue;
     if (!resolved.table.columns.some((column) => column.name === word)) continue;
     found.push(
       `[bare-word-column] "${path} … ${word}" compares ${resolved.table.name}.${resolved.column.name} with the text "${word}", ` +
         `though ${resolved.table.name} has a column "${word}": a bare word beside text is its value, never a column. ` +
-        `Quote it ("${word}") if the text is meant.`,
+        `Quote it ("${word}") if the text is meant, or write column(${word}) to compare with the column.`,
     );
   }
   return found;
@@ -145,6 +146,7 @@ export function appLiteralWarnings(app: AppDef, pages: readonly PageDef[], schem
       warnings.push(code ? `${where} [${code[1]}]: ${problem.slice(code[0].length)}` : `${where}: ${problem}`);
     }
   };
+  const usedSegments = new Set<string>();
   for (const [key, view] of Object.entries(app.views)) {
     if (isFormView(view) || 'landing' in view) continue;
     if ('sections' in view) {
@@ -164,7 +166,11 @@ export function appLiteralWarnings(app: AppDef, pages: readonly PageDef[], schem
     const table = tableOf(schema, list.table);
     if (!table) continue;
     say(`view "${key}"`, conditionLiterals(schema, table, list.query));
-    for (const tab of list.tabs ?? []) say(`view "${key}", tab "${tab.label}"`, conditionLiterals(schema, table, tab.query));
+    for (const tab of list.tabs ?? []) {
+      const trimmed = tab.query?.trim();
+      if (trimmed && table.segments && Object.hasOwn(table.segments, trimmed)) usedSegments.add(`${table.id}:${trimmed}`);
+      say(`view "${key}", tab "${tab.label}"`, conditionLiterals(schema, table, tab.query));
+    }
     const board = list.presentation;
     if (board?.kind === 'board' && board.by) {
       say(
@@ -185,6 +191,14 @@ export function appLiteralWarnings(app: AppDef, pages: readonly PageDef[], schem
           Object.entries(action.set).flatMap(([column, value]) => outside(table, column, value) ?? []),
         );
     }
+    if (resource.frozen) say(`resources "${name}", frozen`, conditionLiterals(schema, table, resource.frozen));
+    for (const [segment, rule] of Object.entries(resource.segments ?? {})) {
+      if (usedSegments.has(`${table.id}:${segment}`)) continue;
+      say(`resources "${name}", segment "${segment}"`, conditionLiterals(schema, table, rule.query));
+    }
+    for (const timer of resource.at ?? []) {
+      if (timer.when) say(`resources "${name}", at "${timer.column}"`, conditionLiterals(schema, table, timer.when));
+    }
     say(
       `resources "${name}", form defaults`,
       Object.entries(resource.form?.defaults ?? {}).flatMap(([column, value]) => outside(table, column, value) ?? []),
@@ -202,17 +216,21 @@ export function appLiteralWarnings(app: AppDef, pages: readonly PageDef[], schem
     const base = tableOf(schema, page.base);
     if (!base) continue;
     for (const [i, section] of page.sections.entries()) {
-      const { title, when, filter, from, workflow } = section as {
+      const { title, when, filter, query, from, workflow } = section as {
         title?: string;
         when?: string;
         filter?: string;
+        query?: string;
         from?: string;
         workflow?: { field: string; steps: ReadonlyArray<{ value: string }> };
       };
       const where = `page "${page.name}", ${title ? `section "${title}"` : `section ${i + 1}`}`;
       say(where, conditionLiterals(schema, base, when));
       const listed = tableOf(schema, from);
-      if (listed) say(where, conditionLiterals(schema, listed, filter));
+      if (listed) {
+        say(where, conditionLiterals(schema, listed, filter));
+        say(where, conditionLiterals(schema, listed, query));
+      }
       if (workflow)
         say(
           `${where}, workflow`,

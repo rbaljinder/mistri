@@ -27,7 +27,7 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { AppUpdateAction } from '../../shared/appModel.js';
 import { fieldAccessibleApp, fieldAccessiblePage, readablePage } from '../app/appFieldProjection.js';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
-import { catalogLocales } from '../app/readerLocale.js';
+import { catalogLocales, signedInLocales } from '../app/readerLocale.js';
 import type { TenantCapabilities } from './tenantCapabilities.js';
 import { appForRoles, pagesForRoles, parseOpenRoles } from '../../shared/appViewRoles.js';
 import { parseRoutePath } from '../../shared/appAddress.js';
@@ -511,7 +511,10 @@ function projectAfresh(
       : [];
   const answer: AppPayloadApp = {
     ...withGrantedCommandSections(signedOut ? withoutSignedInParts(served, schema) : served, [...granted]),
-    ui: { ...servedLanguages(servedLocale(servedZone(served.ui, zone), locale), catalogLocales(app)), export: false },
+    ui: {
+      ...servedLanguages(servedLocale(servedZone(served.ui, zone), locale), signedOut ? catalogLocales(app) : signedInLocales(app)),
+      export: false,
+    },
     writableTables: [...(capabilities?.writable ?? [])],
     ...(revokesLinks.length ? { revokesLinks: [...revokesLinks] } : {}),
     grantedCommands: [...granted],

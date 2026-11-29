@@ -338,6 +338,6 @@ test('a bare word beside a text column that is also a column of the table is sai
   );
   assert.deepEqual(appLiteralWarnings(app, [], withRollups(app, schema)), [
     'view "tickets", tab "Same" [bare-word-column]: "priority … subject" compares ticket.priority with the text "subject", ' +
-      'though ticket has a column "subject": a bare word beside text is its value, never a column. Quote it ("subject") if the text is meant.',
+      'though ticket has a column "subject": a bare word beside text is its value, never a column. Quote it ("subject") if the text is meant, or write column(subject) to compare with the column.',
   ]);
 });
