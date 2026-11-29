@@ -43,6 +43,7 @@ import {
   type FlagStore,
 } from './store.js';
 import { openPostgresFlagStore } from './storePostgres.js';
+import { createFlagSnapshotCache } from './flagSnapshotCache.js';
 
 export interface FlagDeploymentOptions {
   readonly suiteId: string;
@@ -215,6 +216,7 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
     await store.close();
     throw error;
   }
+  const flagCache = createFlagSnapshotCache();
   const targets = new Map(
     prepared.map(({ target, authority, auth }) => {
       const catalog = normalizeFlagCatalog({
@@ -239,21 +241,27 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
           pending.add(held);
           try {
             if (!store.readRequestScopes) throw new FlagStoreUnavailable();
-            const pair = await store.readRequestScopes(scope, catalog);
+            const pair = await flagCache.read(scope, async () => {
+              const raw = await store.readRequestScopes!(scope, catalog);
+              const global = normalizeFlagSnapshot(raw.global, catalog),
+                tenant = raw.tenant === null ? null : normalizeFlagSnapshot(raw.tenant, catalog);
+              if (
+                global.appId !== fixed.appId ||
+                global.environment !== fixed.environment ||
+                global.tenantId !== null ||
+                (scope.tenantId === null
+                  ? tenant !== null
+                  : !tenant ||
+                    tenant.appId !== fixed.appId ||
+                    tenant.environment !== fixed.environment ||
+                    tenant.tenantId !== scope.tenantId)
+              )
+                throw new FlagStoreUnavailable();
+              return Object.freeze({ global, tenant });
+            });
             active();
             target.assertCurrent();
-            const global = normalizeFlagSnapshot(pair.global, catalog),
-              tenant = pair.tenant === null ? null : normalizeFlagSnapshot(pair.tenant, catalog);
-            if (
-              global.appId !== fixed.appId ||
-              global.environment !== fixed.environment ||
-              global.tenantId !== null ||
-              (scope.tenantId === null
-                ? tenant !== null
-                : !tenant || tenant.appId !== fixed.appId || tenant.environment !== fixed.environment || tenant.tenantId !== scope.tenantId)
-            )
-              throw new FlagStoreUnavailable();
-            return Object.freeze({ global, tenant });
+            return pair;
           } finally {
             pending.delete(held);
             finish();
@@ -509,7 +517,7 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
                     guard();
                   });
                 }
-                return manager.change(
+                const ack = await manager.change(
                   input,
                   beforeCommit === undefined
                     ? undefined
@@ -519,6 +527,8 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
                         guard();
                       },
                 );
+                flagCache.invalidate(scopeOf(input.tenantId));
+                return ack;
               },
               async experimentCapabilities(input) {
                 const raw = flagStoreRecord(input, ['tenantId', 'flagId']),
@@ -548,7 +558,7 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
                 guard();
                 if (!decisions) throw new ExperimentStoreUnavailable();
                 if (beforeCommit !== undefined && typeof beforeCommit !== 'function') throw new FlagManagementDenied();
-                return decisions.decide(
+                const decided = await decisions.decide(
                   input,
                   beforeCommit === undefined
                     ? undefined
@@ -558,6 +568,8 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
                         guard();
                       },
                 );
+                flagCache.invalidate(scopeOf(input.tenantId));
+                return decided;
               },
             };
             const track =
@@ -612,6 +624,7 @@ async function build(options: ReturnType<typeof captureOptions>, acquire: () => 
      * settles before the shared store closes. Native auth remains host-owned. */
     close(): Promise<void> {
       retired = true;
+      flagCache.close();
       return (closing ??= (async () => {
         await Promise.allSettled([...pending]);
         await store.close();

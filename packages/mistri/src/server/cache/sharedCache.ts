@@ -16,6 +16,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { scopedCache, type CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import { registerCatalogSnapshotCache } from '@mistriwork/engine/adapters/catalogSnapshotCache.js';
 import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
 import { onCommandEvents } from '../../adapters/events/commandEventSignal.js';
 import { onLiveChanges } from '../../adapters/live/liveChange.js';
@@ -320,6 +321,7 @@ let unbindWakePublishers: (() => void) | undefined;
 const subscriptions = new Set<RegisteredSubscription>();
 
 function unbindAll(): void {
+  registerCatalogSnapshotCache(undefined);
   unbindWakePublishers?.();
   unbindWakePublishers = undefined;
   for (const sub of subscriptions) {
@@ -338,8 +340,23 @@ export function configureSharedCache(config: SharedCacheConfig | undefined): Sha
   unbindAll();
   active = config ? createSharedCache(config) : undefined;
   if (active) {
-    const liveWake = createWakePublisher(active, 'live.wake');
-    const jobsWake = createWakePublisher(active, 'jobs.wake');
+    const handle = active;
+    if (handle.canSeal) {
+      registerCatalogSnapshotCache({
+        async get(key) {
+          const l2Key = `pgcat:${handle.hashKey(key)}`;
+          const found = await handle.getSealed<import('@mistriwork/engine/shared/schema.js').DatabaseSchema>('pg-catalog', l2Key);
+          metrics.cacheOps.record(1, { layer: 'pg_catalog_l2', result: found ? 'hit' : 'miss' });
+          return found;
+        },
+        async set(key, schema, ttlMs) {
+          const l2Key = `pgcat:${handle.hashKey(key)}`;
+          await handle.setSealed('pg-catalog', l2Key, schema, ttlMs);
+        },
+      });
+    }
+    const liveWake = createWakePublisher(handle, 'live.wake');
+    const jobsWake = createWakePublisher(handle, 'jobs.wake');
     const unsubLive = onLiveChanges(liveWake.trigger);
     const unsubJobs = onCommandEvents(jobsWake.trigger);
     unbindWakePublishers = () => {
