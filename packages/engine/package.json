@@ -46,6 +46,10 @@
       "mistri-built": "./dist/adapters/cache/cacheStore.js",
       "default": "./src/adapters/cache/cacheStore.ts"
     },
+    "./adapters/catalogSnapshotCache.js": {
+      "mistri-built": "./dist/adapters/catalogSnapshotCache.js",
+      "default": "./src/adapters/catalogSnapshotCache.ts"
+    },
     "./adapters/commands/canonicalJson.js": {
       "mistri-built": "./dist/adapters/commands/canonicalJson.js",
       "default": "./src/adapters/commands/canonicalJson.ts"

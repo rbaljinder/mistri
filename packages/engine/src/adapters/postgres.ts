@@ -83,6 +83,7 @@ import {
   type PostgresScopeCatalog,
 } from './scoped/postgresScopeCatalog.js';
 import { readPostgresConstraints, readPostgresTriggerKeys, readPostgresTriggers } from './postgresMetadata.js';
+import { readSharedCatalogSnapshot, writeSharedCatalogSnapshot } from './catalogSnapshotCache.js';
 import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { captureScopeCatalog, mapScopeCatalog } from '../shared/scopeCatalog.js';
@@ -436,11 +437,24 @@ export class PostgresAdapter implements Adapter {
       if (shared) descriptionsKept++;
       return { ...structuredClone(kept), label: this.label };
     }
+    const sharedKey = shared ? `${this.describes}\u0000${version}` : undefined;
+    if (sharedKey) {
+      const fromL2 = await readSharedCatalogSnapshot(sharedKey);
+      if (fromL2) {
+        const frozen = Object.freeze(structuredClone(fromL2));
+        sharedDescriptions.set(version, this.describes, Object.freeze({ schema: frozen, at: Date.now() }));
+        descriptionsKept++;
+        return { ...structuredClone(frozen), label: this.label };
+      }
+    }
     const schema = await this.describe(db);
     // A write's version is read again: a description that saw DDL committed after it is not kept under it.
     if (shared) {
-      if (!reread || (await reread()) === version)
-        sharedDescriptions.set(version, this.describes, Object.freeze({ schema: Object.freeze(structuredClone(schema)), at: Date.now() }));
+      if (!reread || (await reread()) === version) {
+        const frozen = Object.freeze(structuredClone(schema));
+        sharedDescriptions.set(version, this.describes, Object.freeze({ schema: frozen, at: Date.now() }));
+        if (sharedKey) writeSharedCatalogSnapshot(sharedKey, frozen, SHARED_DESCRIPTION_MS);
+      }
     } else this.catalogCache.set(version, 'describe', Object.freeze(structuredClone(schema)));
     return schema;
   }
