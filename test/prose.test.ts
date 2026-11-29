@@ -44,7 +44,7 @@ describe('the prose agrees with the code it describes', () => {
   test('current-release prose names the latest completed changelog entry', () => {
     // The manifest may already name the next development version. Historical
     // release sections must remain historical, so check only current claims.
-    const released = /^## (\d+\.\d+\.\d+(?:-[\w.]+)?)\s*$/m.exec(read('CHANGELOG.md'))?.[1];
+    const released = /^## (\d+\.\d+\.\d+(?:-[\w.]+)?)(?:\s+—\s+\d{4}-\d{2}-\d{2})?\s*$/m.exec(read('CHANGELOG.md'))?.[1];
     assert.ok(released, 'The changelog needs a completed release entry.');
     for (const [path, pattern] of [
       ['packages/mistri/README.md', /These App features ship in mistri (\d+\.\d+\.\d+(?:-[\w.]+)?)[;,. ]/],

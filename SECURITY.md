@@ -1,14 +1,36 @@
 # Security
 
-## Reporting
+## Reporting & Advisory Process
 
 mistri opens databases. If you find a way for it to read, write or reach
 something it should not, please report it privately rather than in a public
-issue, by email to security@mistriwork.dev. You will get an acknowledgement
-within a few days and a fix or a reasoned answer as soon as one exists.
-Credit is given in the release notes unless you would rather it were not.
-The database browser, in its own repository
-(https://github.com/rbaljinder/tablewalk), is reported the same way.
+issue:
+
+- **GitHub Security Advisories (preferred):** [Report a vulnerability privately](https://github.com/rbaljinder/mistri/security/advisories/new)
+- **Email:** `security@mistriwork.dev`
+
+### Triage & Disclosure Timelines
+
+- **Acknowledgement:** within 48 business hours.
+- **Triage & initial assessment:** within 7 calendar days, including severity classification and target fix plan.
+- **Fix & coordinated disclosure:** security fixes ship as patch releases on the supported line; advisories (with CVE assignment via GitHub Security Advisories where applicable) are published upon release or no later than 90 days after report, coordinated with the reporter. Credit is given in the advisory and release notes unless you prefer to remain anonymous.
+
+### Supported Versions
+
+| Release line | Security fixes |
+| --- | --- |
+| `1.x` (current minor, from `1.0.0`) | Active — security patches released promptly as `1.x.z` |
+| `1.0.0-rc.*` | Upgrade to the latest release candidate / `1.0.0` |
+| `< 1.0` | Unsupported |
+
+When a future `2.0.0` major release ships, the final `1.x` minor continues receiving security fixes for at least 12 months. The standalone database browser, in [its own repository](https://github.com/rbaljinder/tablewalk), follows the same private reporting channels.
+
+## Compliance & Deployment Boundary
+
+- **Self-hosted MIT software with zero default sub-processors:** mistri runs in your own environment against your own PostgreSQL or SQLite databases. The framework phones home to no telemetry server, SaaS control plane, or third-party processor by default.
+- **Optional external services are operator-chosen:** outbound connections occur only when configured by the operator (SMTP email, S3/R2 object storage, OIDC/SAML/SCIM identity providers, webhooks, Valkey/Redis cache, OpenTelemetry collectors, or LLM providers for `assistant()`). Data residency stays wherever the operator hosts the database, bucket, and chosen services.
+- **Retention & deletion:** runtime audit and operational stores honor declarative `retention` windows (and append-only read-audit triggers open strictly for retention pruning), and tenant Apps support verifiable tenant export archives and tenant decommissioning.
+- **Honest compliance scoping:** mistri provides technical controls (RBAC, row policies, Postgres RLS tenant backstop with startup attestation, append-only read audit, signed revocable capability links, sealed multi-pod cache), but **the framework alone does not certify an application built with it** for SOC 2, ISO 27001, HIPAA, or PCI DSS. Compliance certification covers the deploying organization's infrastructure, operational processes, and application code.
 
 ## The model, in short
 
