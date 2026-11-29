@@ -66,7 +66,7 @@ operator: { read: true, operations: ['readiness', 'bundle', 'workflows'] },
 | `'workflows'` | The [workflows](/docs/events-and-jobs/#a-workflow) room |
 | `'jobs'`, `'deliveries'`, `'stores'`, `'analytics'` | That App in the Console's [Operations and Analytics rooms](/docs/suites/#operations-and-analytics-rooms), in a suite |
 
-These need an App that signs people in. `MISTRI_DIAGNOSTICS=1` adds an `X-Request-ID` per response and one JSONL `http.request` event per request on stderr. The dev observer's slow-query log automatically attaches `indexHint` (`CREATE INDEX CONCURRENTLY IF NOT EXISTS …`) advisories for eligible `SELECT` statements. For external SIEM ingestion, `registerReadAuditStreamSink` and `createBatchedNdjsonAuditSink` stream committed read-audit entries strictly after durable storage succeeds without affecting fail-closed audit guarantees.
+These need an App that signs people in. `MISTRI_DIAGNOSTICS=1` adds an `X-Request-ID` per response and one JSONL `http.request` event per request on stderr. The dev observer's slow-query log automatically attaches `indexHint` (`CREATE INDEX CONCURRENTLY IF NOT EXISTS …`) advisories for eligible `SELECT` statements.
 
 ### The capacity section
 

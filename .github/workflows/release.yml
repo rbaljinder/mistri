@@ -147,3 +147,34 @@ jobs:
       # A prerelease (1.0.0-rc.2) goes out under `next`, never `latest`: npm refuses one without a --tag, and the
       # script says it.
       - run: node scripts/publish-packages.mjs
+
+  # Publish the GitHub Release after npm succeeds, using the tagged version's section from CHANGELOG.md.
+  github-release:
+    needs: [npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists"
+            exit 0
+          fi
+          ver="${TAG#v}"
+          node -e "
+            const fs = require('node:fs');
+            const text = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const section = text.split(/^(?=## )/m).find((s) => s.startsWith('## ' + process.argv[1] + '\n'));
+            fs.writeFileSync('/tmp/release-notes.md', section ? section.replace(/^## [^\n]*\n+/, '').trim() + '\n' : 'Release ' + process.argv[1] + '\n');
+          " "$ver"
+          flags=()
+          if [[ "$ver" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md "${flags[@]}"

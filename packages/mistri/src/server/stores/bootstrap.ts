@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
 import type { Options } from '@mistriwork/engine/server/cli/args.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
+import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { BootstrapInput, PlanPhase } from '@mistriwork/engine/server/migrate/cli.js';
 import { openMigrationDb } from '@mistriwork/engine/server/migrate/database.js';
 import type { LoadedApp } from '../app/apps.js';
@@ -62,7 +63,7 @@ export async function bootstrapPhases(
     });
 
   /* Whether a PostgreSQL auth.store was there before the stores step, which makes it: `applied` or `done` after. */
-  const authBefore = await (await import('./storesCli.js')).signInStorePresent(loaded).catch(() => undefined);
+  const authBefore = await (await import('./storesCli.js')).signInStorePresent(loaded, registry).catch(() => undefined);
 
   /* 2: the stores this App uses. */
   let stores: PlanPhase;
@@ -124,7 +125,7 @@ export async function bootstrapPhases(
 
   /* 3: the sign-in store. SQLite's is made by the first start, in the place a command run on this machine reads
      (auth.ts localAuthStore); a PostgreSQL auth.store is made here, which was a `node -e` call (decision D4). */
-  const signIn = await signInPhase(loaded, input.mode, migrationsWait || stores.status === 'failed', authBefore);
+  const signIn = await signInPhase(loaded, registry, input.mode, migrationsWait || stores.status === 'failed', authBefore);
 
   /* 4: seed data, reported and never run (decision D3). */
   const seed = await seedPhase(loaded, appDir, input.target);
@@ -211,7 +212,13 @@ function upFlags(opts: Options, jobs: string | undefined) {
   };
 }
 
-async function signInPhase(loaded: LoadedApp, mode: 'plan' | 'up', wait: boolean, before: boolean | undefined): Promise<PlanPhase> {
+async function signInPhase(
+  loaded: LoadedApp,
+  registry: Registry,
+  mode: 'plan' | 'up',
+  wait: boolean,
+  before: boolean | undefined,
+): Promise<PlanPhase> {
   if (!loaded.app.auth) return { phase: 'sign-in store', status: '—', detail: 'the App has no sign-in', items: [] };
   const [{ localAuthStore }, { isPostgresAuthStore }, { authStoreFrom }] = await Promise.all([
     import('../auth/auth.js'),
@@ -232,7 +239,7 @@ async function signInPhase(loaded: LoadedApp, mode: 'plan' | 'up', wait: boolean
   const from = loaded.deploymentAuth?.apps[loaded.app.id] ? ` (${authStoreFrom(loaded)})` : '';
   let present: boolean | undefined;
   try {
-    present = await signInStorePresent(loaded);
+    present = await signInStorePresent(loaded, registry);
   } catch (error) {
     return {
       phase: 'sign-in store',
@@ -250,7 +257,7 @@ async function signInPhase(loaded: LoadedApp, mode: 'plan' | 'up', wait: boolean
     return { phase: 'sign-in store', status: 'pending', detail: `auth.store on PostgreSQL${from}: up makes its tables`, items: ['auth'] };
   if (wait) return { phase: 'sign-in store', status: 'waiting', detail: 'runs after 1 and 2', items: [] };
   const lines: string[] = [];
-  const code = await provisionSignInStore(loaded, (line) => lines.push(line.trim()));
+  const code = await provisionSignInStore(loaded, (line) => lines.push(line.trim()), registry);
   return code === 0
     ? { phase: 'sign-in store', status: 'applied', detail: 'auth.store on PostgreSQL: its tables are made', items: ['auth'] }
     : {

@@ -14,7 +14,8 @@ import { resolveConnection } from '@mistriwork/engine/server/auth/credentials.js
 import type { LoadedApp } from '../app/apps.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { STORES, storeStatuses, upgradeStores, type StoreStatus } from '../storeLayouts.js';
-import { dialectOf, openMigrationDb } from '@mistriwork/engine/server/migrate/database.js';
+import { dialectOf, openMigrationDb, type MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
+import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
 import { homeSourceOf, isTenantApp } from '../../shared/appModel.js';
 import { getCommandEffects, getCommandEvents } from '../commands/businessCommands.js';
 import { resolveTarget } from '@mistriwork/engine/server/migrate/target.js';
@@ -354,7 +355,7 @@ export async function runStores(sub: string, input: Parameters<typeof storeLocat
   }
   if (sub === 'up' && input.loaded && code !== EXIT.couldNot) {
     code = Math.max(code, await provisionAppStores(input.registry, input.loaded, input.jobs, input.policy, write));
-    code = Math.max(code, await provisionSignInStore(input.loaded, write));
+    code = Math.max(code, await provisionSignInStore(input.loaded, write, input.registry));
   }
   if (sub === 'status')
     write(
@@ -850,29 +851,64 @@ async function postgresSignInStore(loaded: LoadedApp): Promise<string | undefine
   return isPostgresAuthStore(store) ? store : undefined;
 }
 
-/** Whether the App's PostgreSQL `auth.store` holds the sign-in tables; undefined when it keeps none there. Throws when it cannot be read. */
-export async function signInStorePresent(loaded: LoadedApp): Promise<boolean | undefined> {
+export async function signInStoreFeatures(loaded: LoadedApp, registry?: Registry): Promise<{ federation?: true; scim?: true }> {
+  const providers = loaded.app.auth?.providers ?? [];
+  const federation = providers.some((provider) => provider.startsWith('oidc:') || provider.startsWith('saml:'));
+  let scim = false;
+  if (registry) {
+    const [{ identityProvidersOf, scimDirectoriesOf }, { scimEntriesFor }] = await Promise.all([
+      import('../serviceConnections.js'),
+      import('../auth/scimConfig.js'),
+    ]);
+    const directories = scimDirectoriesOf(registry);
+    if (directories.length > 0) {
+      const idps = identityProvidersOf(registry);
+      try {
+        scim = scimEntriesFor(loaded.app, directories, idps, loaded.path).length > 0;
+      } catch {
+        scim = directories.some((directory) => (directory.apps ? directory.apps.includes(loaded.app.id) : federation));
+      }
+    }
+  }
+  return { ...(federation ? { federation: true as const } : {}), ...(scim ? { scim: true as const } : {}) };
+}
+
+async function postgresRuntimeTableExists(db: MigrationDb, relname: string): Promise<boolean> {
+  const rows = await db.all(
+    `SELECT 1 AS found FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = ? AND c.relname = ? AND c.relkind IN ('r', 'p')`,
+    [RUNTIME_SCHEMA, relname],
+  );
+  return rows.length > 0;
+}
+
+/** Whether the App's PostgreSQL `auth.store` holds every sign-in table it requires (including opt-in federation/SCIM); undefined when it keeps none there. Throws when it cannot be read. */
+export async function signInStorePresent(loaded: LoadedApp, registry?: Registry): Promise<boolean | undefined> {
   const store = await postgresSignInStore(loaded);
   if (store === undefined) return undefined;
+  const features = await signInStoreFeatures(loaded, registry);
   const db = await openMigrationDb(store, [], false);
   try {
-    return (await storeStatuses(db)).some((status) => status.id === 'auth' && status.found !== null);
+    if (!(await storeStatuses(db)).some((status) => status.id === 'auth' && status.found !== null)) return false;
+    if (features.federation && !(await postgresRuntimeTableExists(db, 'auth_idp_session'))) return false;
+    if (features.scim && !(await postgresRuntimeTableExists(db, 'auth_scim_connection_binding'))) return false;
+    return true;
   } finally {
     await db.close().catch(() => {});
   }
 }
 
 /**
- * The App's PostgreSQL `auth.store`, made where it is absent (decision D4 of docs/bootstrap-plan.md): the one
- * bootstrap step that was a `node -e` call to migratePostgresAuthStore. In its own transaction; its URL is never said.
+ * The App's PostgreSQL `auth.store`, made where it is absent or missing opt-in federation/SCIM tables (decision D4 of
+ * docs/bootstrap-plan.md): the one bootstrap step that was a `node -e` call to migratePostgresAuthStore. In its own
+ * transaction; its URL is never said.
  */
-export async function provisionSignInStore(loaded: LoadedApp, write: (line: string) => void): Promise<number> {
+export async function provisionSignInStore(loaded: LoadedApp, write: (line: string) => void, registry?: Registry): Promise<number> {
   try {
-    if ((await signInStorePresent(loaded)) !== false) return EXIT.ok;
+    if ((await signInStorePresent(loaded, registry)) !== false) return EXIT.ok;
     const { migratePostgresAuthStore } = await import('../../adapters/auth/postgresAuthStore.js');
-    const providers = loaded.app.auth?.providers ?? [];
-    const federation = providers.some((provider) => provider.startsWith('oidc:') || provider.startsWith('saml:'));
-    await migratePostgresAuthStore((await postgresSignInStore(loaded))!, federation ? { federation: true } : undefined);
+    const features = await signInStoreFeatures(loaded, registry);
+    await migratePostgresAuthStore((await postgresSignInStore(loaded))!, features.federation || features.scim ? features : undefined);
     write('  auth.store: sign-in store provisioned');
     return EXIT.ok;
   } catch (error) {

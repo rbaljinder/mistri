@@ -24,7 +24,7 @@ BETTER_AUTH_SECRET="foundry-dev-secret-at-least-32-bytes-long" \
 MISTRI_FORM_KEY="foundry-dev-form-key" \
 MISTRI_AUTH_ADMIN_EMAIL="curator@foundry.test" \
 MISTRI_AUTH_ADMIN_PASSWORD="foundry-curator-password" \
-npx mistri --config /tmp/foundry.db.json --app examples/apps/foundry
+npx @mistriwork/mistri --config /tmp/foundry.db.json --app examples/apps/foundry
 ```
 
 Open `/` for the public marketplace door, `/browse` for faceted search, `/item?id=1` for the Leica M3 studio gallery & 48-hour atomic hold, `/catalog` for built-in cards routing into `/item`, and `/sign-in` for the curator desk.

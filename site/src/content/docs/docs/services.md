@@ -74,7 +74,7 @@ Search is an index, never a source of truth: it holds a copy of the declared fie
 
 ## Webhooks (`"kind": "webhook"`)
 
-Where a command's [effects](/docs/commands/#starting-values-other-sources-webhooks) go after it commits. `url` is https (plain http only to loopback); redirects and link-local addresses are refused. `auth` is `{ "bearer": "${TOKEN}" }`, `{ "header": "x-signature", "value": "${SECRET}" }`, or HMAC-SHA256 signing over the exact JSON wire bytes (`t=<unix-sec>.<body>`): `{ "hmac": "${WEBHOOK_SECRET}", "previousHmac": "${PREV_SECRET}" }` (emitting `x-mistri-signature-256` and `x-mistri-timestamp`, customizable via `header` / `timestampHeader`, with dual-secret rotation and `verifyWebhookSignature` for receivers).
+Where a command's [effects](/docs/commands/#starting-values-other-sources-webhooks) go after it commits. `url` is https (plain http only to loopback); redirects and link-local addresses are refused. `auth` is `{ "bearer": "${TOKEN}" }`, `{ "header": "x-signature", "value": "${SECRET}" }`, or HMAC-SHA256 signing over the exact JSON wire bytes (`t=<unix-sec>.<body>`): `{ "hmac": "${WEBHOOK_SECRET}", "previousHmac": "${PREV_SECRET}" }` (emitting `x-mistri-signature-256` and `x-mistri-timestamp`, customizable via `header` / `timestampHeader`, with dual-secret rotation).
 
 Each delivery is a JSON `POST` with an `Idempotency-Key` that is the same on every attempt; deduplicate by it. A 2xx is delivered; anything else is retried with backoff (1 s doubling to five minutes, eight attempts), then waits for an operator ([redrive](/docs/observe/#failed-jobs-and-deliveries)). Provision the delivery store once, with the server stopped: `provisionStores({ postgres: url }, { app: { id, commands } })` from `@mistriwork/mistri/maintenance`.
 

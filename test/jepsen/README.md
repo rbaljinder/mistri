@@ -72,4 +72,4 @@ ELLE_CLI_JAR=/path/to/elle-cli-0.1.11-standalone.jar npm run test:jepsen -- --wo
 ## Nightly CI & fast PR checks
 
 - **Fast PR gate** (`test/jepsen-harness.test.ts`, runs in `npm run test:node`, no Docker or PostgreSQL needed): proves EDN serialization, planted-anomaly detection across every checker, TCP `COMMIT`-cut interception, `postgresTransactionHandle` mid-`COMMIT` disconnect classification, and `RespClient` per-connection reply-queue isolation.
-- **Nightly / manual chaos workflow** (`.github/workflows/jepsen.yml`): sets up Java 21 + cached official `elle-cli` v0.1.11 JAR, starts PostgreSQL 16 primary + streaming replica + PgBouncer + Valkey via Docker Compose, and runs all 15 workloads, uploading `report.md`, `report.json`, and `.edn`/`.jsonl` histories as workflow artifacts.
+- **Nightly / manual chaos workflow** (`.github/workflows/jepsen.yml`): sets up Java 21 + cached official `elle-cli` v0.1.11 JAR, starts PostgreSQL 16 primary + streaming replica + PgBouncer + Valkey via Docker Compose, and runs all 17 workloads, uploading `report.md`, `report.json`, and `.edn`/`.jsonl` histories as workflow artifacts.

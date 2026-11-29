@@ -50,11 +50,14 @@ export const CARRIED = {
   cloudflare: EVERY,
 };
 
-/** What the repository's changelog becomes in a tarball: the 1.0 release line (including release candidates), then a link to all of it. */
+/** What the repository's changelog becomes in a tarball: stable 1.x+ sections once 1.0.0 ships (or 1.0.0-rc.* before GA), then a link to all of it. */
 export const CHANGELOG_URL = 'https://github.com/rbaljinder/mistri/blob/main/CHANGELOG.md';
-const RELEASE_SECTION = /^## (?:1\.0\.0-rc\.|[1-9]\d*\.\d+\.\d+)/;
+const STABLE_SECTION = /^## [1-9]\d*\.\d+\.\d+(?:\s|$)/;
+const RC_SECTION = /^## 1\.0\.0-rc\./;
 export function rcChangelog(changelog) {
-  const sections = changelog.split(/^(?=## )/m).filter((section) => RELEASE_SECTION.test(section));
+  const all = changelog.split(/^(?=## )/m);
+  const stable = all.filter((section) => STABLE_SECTION.test(section));
+  const sections = stable.length ? stable : all.filter((section) => RC_SECTION.test(section));
   return [
     '# Changelog',
     '',
