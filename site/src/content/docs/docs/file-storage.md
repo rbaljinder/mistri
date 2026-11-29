@@ -128,7 +128,11 @@ lookup's other reads, audited under the command and inside its one 50 MB.
 Files reach a command from outside through an inbound endpoint's
 [`files`](/docs/events-and-jobs/#a-signed-callback-inbound) or a tenant's
 [received mail](/docs/tenant-mail/): both check each one as an upload to the
-named resource and hand them to the handler as `ctx.files`.
+named resource and hand them to the handler as `ctx.files`. For direct-to-S3/R2
+uploads from a browser without proxying bytes through the server,
+`Bucket.presignPut(key, seconds, { contentType, contentLength, checksumSha256? })`
+issues a SigV4 presigned `PUT` URL that locks MIME type, byte length, and
+optional SHA-256 checksum at the storage provider.
 
 ## The sweep
 

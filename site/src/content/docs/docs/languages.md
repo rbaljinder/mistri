@@ -48,7 +48,7 @@ The tag is served as `ui.locale`, so numbers, money and dates are written the sa
 
 ## Picking a language
 
-Where the App has catalogs in more than one language, Preferences offers them. The pick goes to the reader's row when `ui.locale` names a column of the people table `auth.me` names; otherwise it is kept in this browser, per App, and read by the server as the reader's own choice. The framework's own words (menus, dialogs) follow: English is in the first page, and another language's are fetched only by a reader who reads it.
+Where the App has catalogs in more than one language, Preferences offers them. The pick goes to the reader's row when `ui.locale` names a column of the people table `auth.me` names; otherwise it is kept in this browser, per App, and read by the server as the reader's own choice. To limit signed-in Preferences and cookie negotiation to a subset of shipped catalogs (for example, keeping the operator desk in English while public forms serve English and Spanish), declare `ui: { languages: { signedIn: ['en'] } }`. The framework's own words (menus, dialogs) follow: English is in the first page, and another language's are fetched only by a reader who reads it.
 
 A public page (a form, a saved form, its status check, a capability link) whose App has catalogs in two languages or more draws a quiet switch at its foot, each language named in itself. A pick reloads the page with `?locale=` and keeps it in this browser, so the next visit opens in it too; a link may name the language itself, as `/<app>/forms/<form>?via=<tenant>&locale=es` does for a tenant's intake form. There is no `?lang=`, and nothing to declare: an App with one catalog draws no switch.
 

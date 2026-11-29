@@ -288,6 +288,7 @@ function per operation, and an `ApiError` for a refusal.
 
 ```sh
 mistri api client current-api.json --out ./src/ledger-client.ts
+mistri api client current-api.json --out ./src/ledger-client.ts --hooks ./src/ledger-hooks.ts
 ```
 
 ```ts
@@ -303,6 +304,8 @@ try {
   }
 }
 ```
+
+Pass `--hooks <hooks.ts>` alongside `--out` to emit matching TanStack Query hooks (`use<Op>`) and deterministic `apiQueryKeys` built from the same operation analysis, so parameter and result types stay in step with the fetch client.
 
 The same document gives the same bytes, so the file can be committed and
 reviewed beside `compare-openapi`'s report. Ids past 2^53 stay strings, as the

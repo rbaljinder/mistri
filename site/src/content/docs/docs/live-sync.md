@@ -61,7 +61,11 @@ as it does every read of a table that stays out with `live: false`; without
 it, it re-reads all its reads each minute while the tab is visible.
 `--no-live` turns live sync off for every App, even one that asks; a
 database without the store serves as before. Changes made outside mistri
-are not seen yet.
+are not seen yet. Behind a load balancer with a [cache service](/docs/services/#the-cache-kind-cache),
+committed changes wake other pods over Valkey Pub/Sub immediately (including
+behind PgBouncer in transaction pooling mode). Each signed-in account may hold
+up to 8 open live streams per process by default; set
+`MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT` (1 to 2000) to raise or lower the cap.
 
 <!-- no picture: a live refresh draws what the page already draws; the difference is that nobody asked for it. -->
 

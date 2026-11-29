@@ -37,7 +37,7 @@ invoice invoice_date = last 30 days
 | Intent             | Spelling                                                                                                                                                                          |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Compare            | `=`, `!=`, `<`, `<=`, `>`, `>=`, `between a and b`                                                                                                                                |
-| Compare two values | `qty < reorder_at`, `paid < owed` (a rollup): beside a number, a date or a flag, a bare word naming a column, rollup or computed column is its value; beside text it stays a word |
+| Compare two values | `qty < reorder_at`, `paid < owed` (a rollup), or `shipping_city != column(billing_city)`: beside a number, a date or a flag, a bare word naming a column, rollup or computed column is its value; wrap in `column(<name>)` beside text |
 | Match text         | `contains`, `startswith`, `endswith` (case-insensitive where the database allows)                                                                                                 |
 | Match a set        | `in (AU, NZ)`, `not in (AU, NZ)`                                                                                                                                                  |
 | Check null         | `is empty`, `is not empty`                                                                                                                                                        |

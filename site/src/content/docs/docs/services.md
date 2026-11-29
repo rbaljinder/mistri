@@ -56,9 +56,9 @@ Beside `connections`, the file may list `apps` (a directory, or `{ "dir", "env" 
 
 ## The cache (`"kind": "cache"`)
 
-A Valkey server (or Redis) every instance of a deployment shares. It holds cached answers for an HTTP connection with `"cache": { "ttl": 60 }`, and the rate-limit windows of public forms, sign-in lockouts and the sign-in routes' request budget, so instances behind a load balancer spend one budget. Records are never cached.
+A Valkey server (or Redis) every instance of a deployment shares. It holds cached answers for an HTTP connection with `"cache": { "ttl": 60 }`, and the rate-limit windows of public forms, sign-in lockouts and the sign-in routes' request budget, so instances behind a load balancer spend one budget. When configured alongside a 32+ byte sealing key (`MISTRI_CACHE_KEY`, falling back to `BETTER_AUTH_SECRET`), it also serves as an AES-256-GCM sealed L2 cache and Pub/Sub bus across pods — sharing attested PostgreSQL catalog snapshots, feature-flag snapshots, auth sessions, tenant admissions and tab contexts, tenant branding/hosts, and `live.wake` / `jobs.wake` notifications without polling lag behind PgBouncer (`pooler: "transaction"`). Business records are never cached.
 
-`url` is `valkeys://host:6379` (TLS) or `valkey://`; `rediss://` and `redis://` too, and `/2` picks a database. `auth` takes `password` and, for an ACL user, `username`. Plain `valkey://` needs `"insecure": true`. When the cache does not answer, reads miss and rate limits fall back to the process's own count, said on stderr at most once a minute.
+`url` is `valkeys://host:6379` (TLS) or `valkey://`; `rediss://` and `redis://` too, and `/2` picks a database. `auth` takes `password` and, for an ACL user, `username`. Plain `valkey://` needs `"insecure": true`. When the cache does not answer, reads miss, L1 flushes on reconnect, and rate limits fall back to the process's own count, said on stderr at most once a minute.
 
 ## Search
 
@@ -74,7 +74,7 @@ Search is an index, never a source of truth: it holds a copy of the declared fie
 
 ## Webhooks (`"kind": "webhook"`)
 
-Where a command's [effects](/docs/commands/#starting-values-other-sources-webhooks) go after it commits. `url` is https (plain http only to loopback); redirects and link-local addresses are refused. `auth` is `{ "bearer": "${TOKEN}" }` or `{ "header": "x-signature", "value": "${SECRET}" }`.
+Where a command's [effects](/docs/commands/#starting-values-other-sources-webhooks) go after it commits. `url` is https (plain http only to loopback); redirects and link-local addresses are refused. `auth` is `{ "bearer": "${TOKEN}" }`, `{ "header": "x-signature", "value": "${SECRET}" }`, or HMAC-SHA256 signing over the exact JSON wire bytes (`t=<unix-sec>.<body>`): `{ "hmac": "${WEBHOOK_SECRET}", "previousHmac": "${PREV_SECRET}" }` (emitting `x-mistri-signature-256` and `x-mistri-timestamp`, customizable via `header` / `timestampHeader`, with dual-secret rotation and `verifyWebhookSignature` for receivers).
 
 Each delivery is a JSON `POST` with an `Idempotency-Key` that is the same on every attempt; deduplicate by it. A 2xx is delivered; anything else is retried with backoff (1 s doubling to five minutes, eight attempts), then waits for an operator ([redrive](/docs/observe/#failed-jobs-and-deliveries)). Provision the delivery store once, with the server stopped: `provisionStores({ postgres: url }, { app: { id, commands } })` from `@mistriwork/mistri/maintenance`.
 

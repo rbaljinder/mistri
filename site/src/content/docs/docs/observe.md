@@ -37,7 +37,7 @@ Only the standard variables, over OTLP/HTTP (gRPC is not spoken, so point at the
 
 `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, the per-signal endpoints, samplers, `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` and `OTEL_SDK_DISABLED=true` are read too. W3C `traceparent` is read on requests and MCP calls and sent on webhooks and HTTP sources.
 
-Metrics: `http.server.request.duration`, `db.client.operation.duration`, `mistri.command.executions` and `.duration`, `mistri.job.attempts`, `mistri.outbound.calls`.
+Metrics: `http.server.request.duration`, `db.client.operation.duration`, `mistri.command.executions` and `.duration`, `mistri.job.attempts`, `mistri.job.lag`, `mistri.outbound.calls`, `mistri.cache.operations`, `mistri.pool.refusals`.
 
 ## Health and readiness
 
@@ -66,7 +66,7 @@ operator: { read: true, operations: ['readiness', 'bundle', 'workflows'] },
 | `'workflows'` | The [workflows](/docs/events-and-jobs/#a-workflow) room |
 | `'jobs'`, `'deliveries'`, `'stores'`, `'analytics'` | That App in the Console's [Operations and Analytics rooms](/docs/suites/#operations-and-analytics-rooms), in a suite |
 
-These need an App that signs people in. `MISTRI_DIAGNOSTICS=1` adds an `X-Request-ID` per response and one JSONL `http.request` event per request on stderr.
+These need an App that signs people in. `MISTRI_DIAGNOSTICS=1` adds an `X-Request-ID` per response and one JSONL `http.request` event per request on stderr. The dev observer's slow-query log automatically attaches `indexHint` (`CREATE INDEX CONCURRENTLY IF NOT EXISTS …`) advisories for eligible `SELECT` statements. For external SIEM ingestion, `registerReadAuditStreamSink` and `createBatchedNdjsonAuditSink` stream committed read-audit entries strictly after durable storage succeeds without affecting fail-closed audit guarantees.
 
 ### The capacity section
 
