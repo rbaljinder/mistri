@@ -1,5 +1,5 @@
 /**
- * Unit tests for below-the-fold dashboard section viewport gating (Wave E2).
+ * Unit tests for two-phase dashboard section viewport gating (Wave E2).
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
@@ -19,6 +19,7 @@ function Probe({ defer }: { defer: boolean }) {
 describe('useViewportGate', () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -34,6 +35,7 @@ describe('useViewportGate', () => {
   });
 
   test('defers off-screen sections until IntersectionObserver reports intersection, then latches open', () => {
+    vi.useFakeTimers();
     let fire: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     const disconnect = vi.fn();
     class MockObserver {
@@ -72,5 +74,34 @@ describe('useViewportGate', () => {
     });
     expect(getByTestId('probe').dataset.visible).toBe('true');
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  test('warms off-screen sections automatically in wave 2 after first paint without requiring scroll', () => {
+    vi.useFakeTimers();
+    class MockObserver {
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', MockObserver);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 1600,
+      bottom: 1900,
+      left: 0,
+      right: 600,
+      width: 600,
+      height: 300,
+      x: 0,
+      y: 1600,
+      toJSON: () => ({}),
+    });
+
+    const { getByTestId } = render(<Probe defer={true} />);
+    expect(getByTestId('probe').dataset.visible).toBe('false');
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(getByTestId('probe').dataset.visible).toBe('true');
   });
 });
