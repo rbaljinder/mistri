@@ -14,6 +14,7 @@
 import type { LogRecord, SpanRecord } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { statementShape } from '@mistriwork/engine/adapters/telemetry/statement.js';
 import type { Masker } from './mask.js';
+import { suggestIndexForSlowSql } from './indexAdvisory.js';
 
 interface SpanView {
   spanId: string;
@@ -478,10 +479,12 @@ export class ObserverStore {
       sql?: unknown;
       params?: unknown;
       rows?: unknown;
+      indexHint?: string;
     }> = [];
     for (const trace of this.traces.values())
       for (const span of trace.spans.values()) {
         if (!span.flags.slow) continue;
+        const indexHint = typeof span.detail.sql === 'string' ? suggestIndexForSlowSql(span.detail.sql) : undefined;
         all.push({
           traceId: trace.traceId,
           spanId: span.spanId,
@@ -490,6 +493,7 @@ export class ObserverStore {
           sql: span.detail.sql,
           params: span.detail.params,
           rows: span.detail.rows,
+          ...(indexHint ? { indexHint } : {}),
         });
       }
     all.sort((a, b) => b.durationMs - a.durationMs);

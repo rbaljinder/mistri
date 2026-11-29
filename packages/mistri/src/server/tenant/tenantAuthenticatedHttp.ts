@@ -1,6 +1,5 @@
 import { startTenantWarmup } from './tenantWarmup.js';
 import { dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { namedTenants } from './tenantNames.js';
 import { createTenantBrandingService, brandingLogoHeaders, BRANDING_LOGO_PATH } from './tenantBranding.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
@@ -54,15 +53,8 @@ import {
   type VerifiedSessionInstance,
 } from '../auth/auth.js';
 import { appTenantDirectories, bindTenantDirectories } from '../auth/scimDirectory.js';
-import {
-  hostSignInConfirmPage,
-  hostSignInPath,
-  hostSignInStaffPath,
-  isHostToken,
-  newHostToken,
-  safeReturnPath,
-  verifierHashOf,
-} from '../auth/hostHandoff.js';
+import { hostSignInPath } from '../auth/hostHandoff.js';
+import { createTenantHostSignIn } from './tenantHostSignIn.js';
 import { nativeAccountEmailOf, nativeAccountProfileOf, nativeAccountProfilesOf, nativeMailAccount } from '../auth/authAccounts.js';
 import { auditsReads } from './tenantReadAudit.js';
 import type { TenantReadsService } from './tenantReadsRoute.js';
@@ -279,23 +271,6 @@ export function pinnedRoute(path: string): boolean {
   if (path.split('/').some((segment) => segment === '.' || segment === '..')) return false;
   const lower = path.toLowerCase();
   return !NOT_FOR_PINNED.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));
-}
-
-/* The browser's half of a host sign-in: set on the tenant's host before it leaves for the deployment's own, read
-   back on the handoff, so a code carried to any other browser redeems nothing. `__Host-` wherever it can be. */
-const HOST_VERIFIER = { secure: '__Host-mistri-host-v', plain: 'mistri-host-v' } as const;
-function cookieOf(req: IncomingMessage, name: string): string | undefined {
-  const header = req.headers.cookie;
-  if (typeof header !== 'string') return undefined;
-  let found: string | undefined;
-  for (const part of header.split(';')) {
-    const at = part.indexOf('=');
-    if (at < 0 || part.slice(0, at).trim() !== name) continue;
-    // Two of the same name is no answer: either could be a neighbour's.
-    if (found !== undefined) return undefined;
-    found = part.slice(at + 1).trim();
-  }
-  return found;
 }
 
 /** One dedicated host composes native authentication with the existing tenant
@@ -1997,146 +1972,20 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     if (sourceClient) attachDevClient(server);
     const tenantNamesOf = enrollment.names;
     const readAudit = enrollment.deployment.readAudit;
-    /* Sign-in on a tenant's own host (auth/hostHandoff.ts), routed here by the suite ahead of any App's dispatch:
-       `sign-in`, `handoff` and `sign-out` on this App's mapped host, `staff` on the deployment's own. The mapped host
-       sets the browser's verifier and leaves for the deployment's host; that host, signed in, mints a code for the host
-       the router holds and sends the browser back with it; the handoff spends the code against the verifier. Every
-       answer is no-store and no-referrer, so the code's one hop leaves it in no cache and no next page's Referer. */
-    const hostSignIn = async (req: IncomingMessage, res: ServerResponse, route: 'sign-in' | 'handoff' | 'sign-out' | 'staff') => {
-      const answer = (status: number, extra: Record<string, string | string[]> = {}) => {
-        if (res.destroyed || res.writableEnded) return;
-        res.writeHead(status, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...extra }).end();
-      };
-      active();
-      if (!hostSignIns) return answer(404);
-      let url: URL;
-      try {
-        url = new URL(req.url ?? '/', 'http://localhost');
-      } catch {
-        return answer(400);
-      }
-      const once = (name: string) => {
-        const all = url.searchParams.getAll(name);
-        return all.length === 1 ? all[0] : undefined;
-      };
-      const to = url.searchParams.getAll('to');
-      if (to.length > 1) return answer(400);
-      const secure = new URL(linkOrigin).protocol === 'https:';
-      const verifierName = secure ? HOST_VERIFIER.secure : HOST_VERIFIER.plain;
-      // Path=/ and no Domain, as `__Host-` requires: the verifier is this host's alone, whatever the App's mount.
-      const verifierCookie = (value: string, age: number) =>
-        `${verifierName}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
-      if (route === 'staff') {
-        if (getTenantHostIntent(req)) return answer(404);
-        /* A POST is the custom domain's Continue (below), as a form's write: same-site and from this origin only. */
-        const confirming = req.method === 'POST';
-        if (req.method !== 'GET' && req.method !== 'HEAD' && !confirming) return answer(405);
-        if (doorRefusal(req, binding(), confirming ? { writing: true, origin: 'writes', sameSite: true, json: false } : { writing: false }))
-          return answer(403);
-        const host = once('host'),
-          verifierHash = once('v');
-        if (once('app') !== loaded.app.id || host === undefined || !isHostToken(verifierHash)) return answer(400);
-        const proof = await verify(req).catch(() => null);
-        active();
-        // Not signed in here yet: the deployment's own sign-in, which comes back to this address once it is.
-        if (!proof) return answer(303, { location: `${suiteBase}/_mistri/apps?next=${encodeURIComponent(req.url ?? '/')}` });
-        // Only a host the router holds for this App is a redirect's target; the address's own spelling goes no further.
-        const at = hostIntent?.(loaded.app.id, host);
-        if (!at || at.app !== loaded.app.id) return answer(404);
-        // Asked now, by account: a membership ended since this session began hands out nothing.
-        const member = await memberOf(proof.identity.id, at.tenant, 'host');
-        active();
-        if (!member) return answer(403);
-        const back = new URL(linkOrigin);
-        back.hostname = at.host;
-        /* A custom domain is a host the deployment does not name itself: whoever controls one can send a signed-in
-           person here with a link. So a link alone mints nothing for it: the person is asked, by name of the host, and
-           only their Continue — a same-site POST to this address — mints. A subdomain of the deployment's own is its
-           own, and goes straight back. */
-        if (!confirming && !platformHost?.(at.host)) {
-          const nonce = randomBytes(18).toString('base64');
-          res.writeHead(200, {
-            'content-type': 'text/html; charset=utf-8',
-            'cache-control': 'no-store',
-            // The Continue's answer is a redirect to the tenant's host, which a form's `form-action` must also allow.
-            'content-security-policy': `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self' ${back.origin}; base-uri 'none'; frame-ancestors 'none'`,
-            'x-content-type-options': 'nosniff',
-            /* same-origin, not no-referrer: under no-referrer a browser sends the Continue's POST with `Origin: null`, which
-               the door refuses. No Referer leaves for the tenant's host either way. */
-            'referrer-policy': 'same-origin',
-          });
-          res.end(
-            req.method === 'HEAD'
-              ? undefined
-              : hostSignInConfirmPage({
-                  host: at.host,
-                  who: proof.identity.name ? `${proof.identity.name} (${proof.identity.who})` : proof.identity.who,
-                  action: req.url ?? '/',
-                  cancel: `${suiteBase}/_mistri/apps`,
-                  nonce,
-                }),
-          );
-          return;
-        }
-        // The landing path goes into the code's row, not its address: what the handoff spends is all it follows.
-        const code = await hostSignIns.mint(
-          proof,
-          { app: at.app, tenant: at.tenant, host: at.host },
-          verifierHash,
-          safeReturnPath(to[0], appHome(mount, loaded.app.id)),
-        );
-        active();
-        back.pathname = hostSignInPath(mount, loaded.app.id, 'handoff');
-        back.search = new URLSearchParams({ code }).toString();
-        return answer(303, { location: back.href });
-      }
-      const intent = mappedHost(req);
-      if (!intent) return answer(404);
-      const place = { app: intent.app, tenant: intent.tenant, host: intent.host };
-      if (route === 'sign-in' || route === 'handoff') {
-        if (req.method !== 'GET' && req.method !== 'HEAD') return answer(405);
-        if (doorRefusal(req, binding(), { writing: false })) return answer(403);
-      }
-      if (route === 'sign-in') {
-        const verifier = newHostToken();
-        const staff = new URL(`${linkOrigin}${hostSignInStaffPath(suiteBase)}`);
-        staff.search = new URLSearchParams({
-          app: loaded.app.id,
-          host: intent.host,
-          v: verifierHashOf(verifier),
-          to: safeReturnPath(to[0], appHome(mount, loaded.app.id)),
-        }).toString();
-        return answer(303, { location: staff.href, 'set-cookie': verifierCookie(verifier, 300) });
-      }
-      if (route === 'handoff') {
-        const cleared = verifierCookie('', 0);
-        const code = once('code');
-        if (!isHostToken(code)) return answer(400, { 'set-cookie': cleared });
-        const spent = await hostSignIns.redeem(code, cookieOf(req, verifierName), place, String(req.headers['user-agent'] ?? ''));
-        active();
-        if (!spent) return answer(403, { 'set-cookie': cleared });
-        return answer(303, { location: spent.to, 'set-cookie': [...spent.cookies, cleared] });
-      }
-      if (req.method !== 'POST') return answer(405);
-      if (doorRefusal(req, binding(), { writing: true, origin: 'writes', sameSite: true, json: false })) return answer(403);
-      const proof = await verify(req).catch(() => null);
-      active();
-      const pin = proof && hostSignIns.pinned(proof);
-      if (!proof || !pin) return answer(204);
-      const everywhere = url.searchParams.get('everywhere') === '1';
-      /* The clearing lines first, and sent however the sign-out goes: a store that fails to end the sessions still
-         leaves this browser signed out of this host. */
-      const cleared = await hostSignIns.clearing(req.headers.cookie);
-      let ended = false;
-      try {
-        // Each before its session ends, as the native sign-out does: evidence kept for them goes however the sign-out goes.
-        await hostSignIns.signOut(proof, everywhere, (sessionIds) => sessionIds.forEach((id) => endAdmissionSession(id)));
-        ended = true;
-      } finally {
-        active();
-        answer(ended ? 204 : 500, { 'set-cookie': cleared });
-      }
-    };
+    const hostSignIn = createTenantHostSignIn({
+      appId: loaded.app.id,
+      linkOrigin,
+      suiteBase,
+      mount,
+      hostSignIns,
+      hostIntent,
+      platformHost,
+      active,
+      binding,
+      verify,
+      memberOf,
+      mappedHost,
+    });
     return Object.freeze({
       server,
       /** Sign-in on a tenant's own host: the suite routes its four addresses here, before any App's dispatch. */
