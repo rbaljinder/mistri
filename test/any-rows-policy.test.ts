@@ -94,8 +94,12 @@ test("a policy's any is bounded by the tables its db reads, as its handles are",
   );
 });
 
-test("a policy's reference path is still refused", async (t) => {
+test("a policy's 1-hop reference path works while multi-hop and inside-any paths stay refused", async (t) => {
   const { db } = await fixture(t);
-  await assert.rejects(async () => db.loan.where('customer_id.email = "a@example.com"'), /path|not a column/);
+  assert.deepEqual(
+    (await db.loan.where('customer_id.email = "a@example.com"')).map((row) => row.id),
+    [1, 2],
+  );
+  await assert.rejects(async () => db.loan.where('customer_id.account_id.x = "a"'), /not a reference|more than one reference|path/);
   await assert.rejects(async () => db.customer.where('any loan where customer_id.email = "a@example.com"'), /path|only/);
 });

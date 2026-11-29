@@ -253,9 +253,16 @@ function proofs(open: () => Promise<World>, label: string, skip: false | string 
     });
 
     // 5
-    test('a reference path is still refused, at the parent and inside the child', async () => {
+    test('a 1-hop reference path works at the parent while multi-hop and inside-child paths stay refused', async () => {
       const db = await handles(DECLARED);
-      await assert.rejects(async () => db.line.where('invoice_id.customer = ana'), /is a path|not a column|only/);
+      const anaLines = await db.line.where('invoice_id.customer = ana');
+      const byObject = await db.line.where({ 'invoice_id.customer': 'ana' });
+      assert.deepEqual(ids(anaLines), ids(byObject));
+      assert.deepEqual(ids(anaLines), [1, 2, 4, 5, 6]);
+      await assert.rejects(
+        async () => db.line.where('invoice_id.customer.name = ana'),
+        /not a reference|is a path|more than one reference|not a column/,
+      );
       await assert.rejects(async () => db.line.where('any invoice_id.customer'), /./);
       await assert.rejects(async () => db.invoice.where('any line where invoice_id.customer = ana'), /path|only|not a stored column/);
       await assert.rejects(async () => db.invoice.where('any line where any payment'), /no reference to line|own rows/);

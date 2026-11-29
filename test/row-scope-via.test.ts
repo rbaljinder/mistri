@@ -230,7 +230,13 @@ describe('a via compiles its targets first, so placeholders stay in text order',
       const relations = new ScopedRelations(programs, style, scope);
       const task = relations.table('program_task');
       const { text, params } = relations.finish();
-      assert.deepEqual(params, [7, 'active', 'EU', 'gold', 'silver', 'gold', 'done', 2], style.placeholder(1));
+      assert.deepEqual(
+        params,
+        style.placeholder(1) === '$1'
+          ? [7, 'active', 'EU', ['gold', 'silver'], 'gold', 'done', 2]
+          : [7, 'active', 'EU', 'gold', 'silver', 'gold', 'done', 2],
+        style.placeholder(1),
+      );
       if (style.placeholder(1) === '$1') {
         const written = [...text.matchAll(/(?<!\w)\$(\d+)/g)].map((match) => Number(match[1]));
         assert.deepEqual(
