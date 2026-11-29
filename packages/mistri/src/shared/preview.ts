@@ -121,11 +121,21 @@ export const PREVIEW_CLI: readonly string[] = [
   'flag --reindex',
   'flag --no-query-check', // the queries step of `mistri check`, new in rc.16
   'flag --errors', // `mistri observe --errors`: new in rc.16, one field report's use
+  'flag --pg-max-connections', // `mistri doctor`: new in rc.95
+  'flag --live', // `mistri doctor`: new in rc.95
+  'flag --role', // `mistri policy explain`: new in rc.95
+  'flag --table', // `mistri policy explain`: new in rc.95
+  'flag --column', // `mistri policy explain`: new in rc.95
+  'flag --command', // `mistri policy explain`: new in rc.95
+  'flag --fail-on-breaking', // `mistri diff`: new in rc.95
   'command flags',
   'command experiments',
   'command analytics',
   'command suite',
   'command deploy', // the Cloudflare roll (`@mistriwork/cloudflare` is Preview with it): one target, proven on one field deployment
+  'command doctor', // new in rc.95
+  'command policy', // new in rc.95
+  'command diff', // new in rc.95
 ];
 
 /** Check codes that are Preview: the finding follows a Preview feature (docs/status.md), so it is as free to change. */

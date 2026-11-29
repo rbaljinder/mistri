@@ -74,7 +74,7 @@ task needs with `npx @mistriwork/mistri docs <topic>` (`app-dsl` indexes every k
 - A `role=` written by hand in a custom component is almost always a bug: use the shipped primitive (`Dropdown`, `Select`, `Tabs`, `Modal`, `Drawer`); `mistri check` names it. A menu is `DropdownMenu` and a combobox `Combobox`, from `@mistriwork/mistri/primitives`.
 - A whole screen no view draws is a free-form page: `pages/<path>.page.tsx`, `definePage` from `@mistriwork/mistri/page`, declaring `reads`, `commands`, `params` and `loader`/`loaders` (`page.useLoader`); compose from `@mistriwork/mistri/page` primitives with zero or minimal token-only CSS ([design-language.md](references/design-language.md)), run `check --app . --warnings`, and write only through commands, never `fetch`.
 - Join related data server-side instead of client waterfalls or N+1 loops: `include` on `useRows`/`useRecord`, `.select()`/`getMany`/`by`/`.include()` and `ctx.cte` on `ctx.db`, and `defineQuery` (`derived`) for reusable CTE-backed resources ([choices.md](references/choices.md#joining-data-across-tables)); organize catalogs with nested `defineMessages`.
-- A branded public site, a React-owned flow, or a non-command route takes the general path, settled in step 2: [choices.md](references/choices.md#the-general-path), with Ladle and Foundry as its samples.
+- A branded public site, a React-owned flow, or a non-command route takes the general path, settled in step 2: [choices.md](references/choices.md#the-general-path), with Ladle, Foundry, and `@mistriwork/mistri/react/headless` (`useRows`, `useRecord`, `useCommand`).
 
 ## Reference files, loaded when the step needs them
 

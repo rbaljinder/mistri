@@ -277,7 +277,7 @@ yes or no; a no is fixed before the page is done.
 **List**
 - The first column names the row; no raw id, and a reference reads by name.
 - Four to seven columns fit at 1280 wide without cutting the status.
-- Tabs are counted, in working order, All last.
+- Tabs are in working order, All last (opt in with `tabCounts: true` when badge counts help).
 - Money has its currency, states are a tone and a word, due dates say how far.
 - The filters are the ways it is narrowed (a rail for three or more).
 - On a phone the rows read without a sideways scroll.
@@ -301,8 +301,9 @@ yes or no; a no is fixed before the page is done.
 - The folded rail and the phone menu still reach every entry.
 
 **Before calling it done**
-- The look was chosen on purpose (Workshop, Lumen, Mono, Sage or a theme of the App's
-  own), and a theme of its own passes `mistri check`.
+- The look was chosen on purpose (one of the nine built-in looks — Workshop,
+  Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom, Gallery — or a theme of
+  the App's own), and a theme of its own passes `mistri check`.
 - Home is a dashboard a person starts the day on.
 - Status, money, people and dates are drawn (a tone, a currency, an avatar, a
   relative date); no raw code, id or timestamp is printed anywhere.
