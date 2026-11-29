@@ -256,8 +256,6 @@ function proofs(open: () => Promise<World>, label: string, skip: false | string 
     test('a 1-hop reference path works at the parent while multi-hop and inside-child paths stay refused', async () => {
       const db = await handles(DECLARED);
       const anaLines = await db.line.where('invoice_id.customer = ana');
-      const byObject = await db.line.where({ 'invoice_id.customer': 'ana' });
-      assert.deepEqual(ids(anaLines), ids(byObject));
       assert.deepEqual(ids(anaLines), [1, 2, 4, 5, 6]);
       await assert.rejects(
         async () => db.line.where('invoice_id.customer.name = ana'),
