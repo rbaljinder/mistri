@@ -129,6 +129,7 @@ import { say as sayCopy } from '../copy/dashboards/components/Dashboard.js';
 import { WindowRow, ownWindowOf } from './DashboardWindow.js';
 import { changeTone, comparedWith, sayGroup } from './dashboardSay.js';
 import { TILE_FRESH, minuteTick } from './dashboardClock.js';
+import { EAGER_SECTION_COUNT, SectionVisibleContext, useSectionVisible, useViewportGate } from './dashboardViewport.js';
 
 /* An author's component, and the page's side of @mistriwork/mistri/ui with it: fetched
    the first time a dashboard holds one, never for a dashboard without. */
@@ -186,6 +187,7 @@ function currencySplit(section: Pick<Section, 'table' | 'measure' | 'format' | '
 
 /* `table`: the resource the read is over, whose own `live: false` keeps it on the minute tick on a live App. */
 function useBreakdown(text: string | null, table?: string, limit?: number) {
+  const visible = useSectionVisible();
   return useQuery<Breakdown>({
     queryKey: ['breakdown', text, limit ?? null],
     queryFn: () => {
@@ -193,7 +195,7 @@ function useBreakdown(text: string | null, table?: string, limit?: number) {
       // Asked with the other sections of this paint, in one request (breakdownBatch.ts).
       return batchedBreakdown<Breakdown>({ text, limit });
     },
-    enabled: Boolean(text),
+    enabled: visible && Boolean(text),
     refetchInterval: minuteTick(text, table),
     staleTime: TILE_FRESH,
     placeholderData: keepPreviousData,
@@ -201,6 +203,7 @@ function useBreakdown(text: string | null, table?: string, limit?: number) {
 }
 
 function useRows(q: string | null, limit: number, table?: string) {
+  const visible = useSectionVisible();
   return useQuery<Rows>({
     queryKey: ['run', q, limit],
     queryFn: () => {
@@ -208,7 +211,7 @@ function useRows(q: string | null, limit: number, table?: string) {
       // With the section's numbers, in one request (breakdownBatch.ts).
       return batchedRun<Rows>({ q, limit, offset: 0, count: 'none' });
     },
-    enabled: Boolean(q),
+    enabled: visible && Boolean(q),
     refetchInterval: minuteTick(q, table),
     staleTime: TILE_FRESH,
     placeholderData: keepPreviousData,
@@ -217,6 +220,7 @@ function useRows(q: string | null, limit: number, table?: string) {
 
 /** One measure over one query, as a number — the home card's fetch. */
 function useMeasure(section: Pick<Section, 'table' | 'measure' | 'format'>, query: string | undefined, enabled = true) {
+  const visible = useSectionVisible();
   /* Money each row says its own currency for is summed apart per currency (CurrencyFigures). */
   const split = currencySplit({ ...section, query });
   const text = split ? `${measureText(section, query)} by ${split}` : measureText(section, query);
@@ -236,7 +240,7 @@ function useMeasure(section: Pick<Section, 'table' | 'measure' | 'format'>, quer
       const row = data.rows?.[0];
       return row ? row[Object.keys(row)[0]] : null;
     },
-    enabled,
+    enabled: visible && enabled,
     refetchInterval: minuteTick(text, section.table),
     staleTime: TILE_FRESH,
     placeholderData: keepPreviousData,
@@ -269,13 +273,17 @@ function SectionShell({
   at,
   report,
   hidden,
+  defer = false,
 }: {
   className: string;
   children: ReactNode;
   at?: number;
   report?: (at: number, gone: boolean) => void;
   hidden?: boolean;
+  defer?: boolean;
 }) {
+  const hostRef = useRef<HTMLElement>(null);
+  const visible = useViewportGate(hostRef, defer);
   const [gone, setGone] = useState(false);
   const leave = useCallback(
     (now: boolean) => {
@@ -285,8 +293,10 @@ function SectionShell({
     [at, report],
   );
   return (
-    <section className={className} hidden={(report ? hidden : gone) || undefined}>
-      <LeaveOutContext.Provider value={leave}>{children}</LeaveOutContext.Provider>
+    <section ref={hostRef} className={className} hidden={(report ? hidden : gone) || undefined}>
+      <SectionVisibleContext.Provider value={visible}>
+        <LeaveOutContext.Provider value={leave}>{children}</LeaveOutContext.Provider>
+      </SectionVisibleContext.Provider>
     </section>
   );
 }
@@ -1316,10 +1326,12 @@ function AsideRows({
           return ` show ${[...have, ...toned.filter((c) => !have.includes(c))].join(', ')}${limit}`;
         })
       : query;
+  const visible = useSectionVisible();
   const rows = useQuery<Rows & { total?: number; exactTotal?: boolean; errors?: Array<{ message: string }> }>({
     queryKey: ['run', asked, section.limit ?? 5],
     queryFn: () =>
       batchedRun({ q: asked, limit: section.limit ?? 5, offset: 0, ...(section.counted === false ? { count: 'none' as const } : {}) }),
+    enabled: visible,
     refetchInterval: minuteTick(query, section.table),
     staleTime: TILE_FRESH,
     placeholderData: keepPreviousData,
@@ -1967,6 +1979,7 @@ const Sections = memo(function Sections({
       out.push(
         <SectionShell
           key={i}
+          defer={!gate && section.emptyMode !== 'hide' && i >= EAGER_SECTION_COUNT}
           {...(gate ? { at: i, report: gate.report, hidden: gate.settled.has(i) } : {})}
           className={`page-section width-${width}${section.kind === 'note' ? ` dash-note${section.variant ? ` dash-${section.variant}` : ''}` : ''}${cards ? ' dash-cards-section' : ''}${section.kind === 'custom' ? ' dash-custom' : ''}`}
         >

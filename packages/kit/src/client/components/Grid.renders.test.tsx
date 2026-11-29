@@ -203,3 +203,28 @@ test('a lead icon stands before the value, in the tone its tone column gives the
     rules.stage = was.stage;
   }
 });
+
+test('a grouped grid above VIRTUAL_THRESHOLD virtualizes and folds groups cleanly', async () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({
+    id: i + 1,
+    name: `Lead ${i + 1}`,
+    stage: i < 100 ? 'open' : 'won',
+    value: i,
+  }));
+  const { container } = render(
+    <Grid
+      table={lead}
+      data={{ table: 'lead', columns: ['id', 'name', 'stage', 'value'], rows }}
+      interactive={false}
+      group={{
+        column: 'stage',
+        head: (value) => ({ label: String(value), count: 100 }),
+      }}
+    />,
+  );
+  // Virtualization note and spacer rows are active for large grouped grids.
+  expect(container.querySelector('.virtual-note')).not.toBeNull();
+  expect(container.querySelectorAll('tr.virtual-spacer').length).toBe(2);
+  // Far fewer rows are mounted than the full 200-row dataset.
+  expect(container.querySelectorAll('tbody tr[data-row]').length).toBeLessThan(100);
+});

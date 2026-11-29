@@ -93,6 +93,7 @@ import { clearTextMeasures, fontLoaded, textMeasure } from './textMeasure.js';
 import { presentationColumns } from './columnPresentation.js';
 import { usePins } from './usePins.js';
 import { useStickyHead } from './useStickyHead.js';
+import { buildGroupedVirtualItems } from './gridVirtualItems.js';
 import type { TableSizing } from '@mistriwork/engine/shared/tableSizing.js';
 import {
   columnFloor,
@@ -891,12 +892,17 @@ export function Grid({
   const changedRows = useChangedRows(table?.id, rows, (row) => (table ? (keyOf(table, row) as Record<string, unknown> | null) : null));
   const openable = useMemo(() => rowKeys.filter((key): key is string => key !== null), [rowKeys]);
 
-  /* A grouped grid is drawn whole: its heads stand between rows, and the window's model is uniform rows. A list's page is
-     the most it holds. */
-  const virtual = mayVirtualise && rows.length > VIRTUAL_THRESHOLD && !group;
   /* The groups the reader folded, by value: kept across a page turn, so a group folded on one page stays folded on the
      next it continues on. */
   const [shutGroups, setShutGroups] = useState<ReadonlySet<string>>(() => new Set());
+  /* Grouped grids flatten visible group heads and unfolded rows into one linear item list so large grouped pages
+     virtualize with the same uniform-row window as ungrouped grids. */
+  const groupedItems = useMemo(
+    () => (group ? buildGroupedVirtualItems(rows, group.column, shutGroups, groupKey) : null),
+    [group, rows, shutGroups],
+  );
+  const totalVirtual = groupedItems ? groupedItems.length : rows.length;
+  const virtual = mayVirtualise && totalVirtual > VIRTUAL_THRESHOLD;
   const foldedRow = useCallback(
     (index: number) => Boolean(group) && shutGroups.has(groupKey(rows[index]?.[group!.column])),
     [group, shutGroups, rows],
@@ -1493,7 +1499,7 @@ export function Grid({
     setScroller((wrap.current.closest('.content') as HTMLElement | null) ?? (document.scrollingElement as HTMLElement | null));
   }, [virtual]);
   const virtualizer = useVirtualizer({
-    count: virtual ? rows.length : 0,
+    count: virtual ? totalVirtual : 0,
     getScrollElement: () => scroller,
     estimateSize: () => rowHeight,
     overscan: OVERSCAN,
@@ -1512,14 +1518,14 @@ export function Grid({
     if (actual && Math.abs(actual - rowHeight) >= 0.5) setRowHeight(actual);
     const top = tableRef.current.offsetTop;
     if (top !== margin) setMargin(top);
-  }, [virtual, scroller, rows.length, rowHeight, margin, sizing]);
+  }, [virtual, scroller, totalVirtual, rowHeight, margin, sizing]);
   useEffect(() => {
     if (virtual) virtualizer.measure();
-  }, [rowHeight, virtual]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rowHeight, virtual, totalVirtual]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = virtual ? items.map((it) => it.index) : rows.map((_, i) => i);
   const padTop = virtual && items.length ? items[0].start - margin : 0;
-  const padBottom = virtual && items.length ? Math.max(0, rows.length - items[items.length - 1].index - 1) * rowHeight : 0;
+  const padBottom = virtual && items.length ? Math.max(0, totalVirtual - items[items.length - 1].index - 1) * rowHeight : 0;
 
   /* ---------- pins and the keyboard ---------- */
   const lefts = usePins(wrap, ordered, pinned, shift, `${rows.length > 0}:${sizing}:${fit.columns.join(',')}`);
@@ -1918,6 +1924,55 @@ export function Grid({
           </tr>
         </thead>
         {(() => {
+          const toggleGroup = (named: string) =>
+            setShutGroups((was) => {
+              const next = new Set(was);
+              if (!next.delete(named)) next.add(named);
+              return next;
+            });
+          const drawRow = (i: number) => {
+            const record = rows[i];
+            if (!record) return null;
+            const key = rowKeys[i];
+            const open = expandable && key !== null && expanded.has(key);
+            return (
+              <Row
+                key={key === null ? `at:${i}` : `key:${key}`}
+                index={i}
+                rowKey={key}
+                slot={slotted}
+                hostRef={key === null ? undefined : hosts.ref(key)}
+                trail={trailing}
+                trailRef={key === null || !trailHosts ? undefined : trailHosts.ref(key)}
+                record={record}
+                navigable={navigable}
+                opensPage={navigable && !onRowClick && !opens}
+                onOpen={openOne}
+                open={open}
+                current={key !== null && key === currentKey}
+                changed={changedRows.get(record)}
+                table={table}
+                colSpan={colSpan}
+                columns={cellColumns}
+                editCell={editCell}
+                adornCell={adornCell}
+              />
+            );
+          };
+          const drawHead = (named: string, value: unknown, shut: boolean, reactKey?: string) => (
+            <GroupHeadRow
+              key={reactKey}
+              head={group!.head(value)}
+              hostRef={hosts.ref(groupHostKey(named))}
+              folded={shut}
+              onToggle={() => toggleGroup(named)}
+              slot={slotted}
+              trail={trailing}
+              columns={ordered}
+              away={sumsAway}
+              table={table}
+            />
+          );
           const body = (
             <tbody>
               {virtual && (
@@ -1932,65 +1987,32 @@ export function Grid({
                   />
                 </tr>
               )}
-              {shown.map((i, at) => {
-                const record = rows[i];
-                if (!record) return null;
-                const key = rowKeys[i];
-                const open = expandable && key !== null && expanded.has(key);
-                const drawn = (
-                  <Row
-                    key={key === null ? `at:${i}` : `key:${key}`}
-                    index={i}
-                    rowKey={key}
-                    slot={slotted}
-                    hostRef={key === null ? undefined : hosts.ref(key)}
-                    trail={trailing}
-                    trailRef={key === null || !trailHosts ? undefined : trailHosts.ref(key)}
-                    record={record}
-                    navigable={navigable}
-                    opensPage={navigable && !onRowClick && !opens}
-                    onOpen={openOne}
-                    open={open}
-                    current={key !== null && key === currentKey}
-                    changed={changedRows.get(record)}
-                    table={table}
-                    colSpan={colSpan}
-                    columns={cellColumns}
-                    editCell={editCell}
-                    adornCell={adornCell}
-                  />
-                );
-                if (!group) return drawn;
-                /* A head where a run of one value begins: the first row drawn, or one whose group the row above is not. */
-                const value = record[group.column];
-                const named = groupKey(value);
-                const starts = at === 0 || groupKey(rows[shown[at - 1]]?.[group.column]) !== named;
-                const shut = shutGroups.has(named);
-                return (
-                  <Fragment key={key === null ? `at:${i}` : `key:${key}`}>
-                    {starts && (
-                      <GroupHeadRow
-                        head={group.head(value)}
-                        hostRef={hosts.ref(groupHostKey(named))}
-                        folded={shut}
-                        onToggle={() =>
-                          setShutGroups((was) => {
-                            const next = new Set(was);
-                            if (!next.delete(named)) next.add(named);
-                            return next;
-                          })
-                        }
-                        slot={slotted}
-                        trail={trailing}
-                        columns={ordered}
-                        away={sumsAway}
-                        table={table}
-                      />
-                    )}
-                    {shut ? null : drawn}
-                  </Fragment>
-                );
-              })}
+              {virtual && groupedItems
+                ? shown.map((itemIndex) => {
+                    const item = groupedItems[itemIndex];
+                    if (!item) return null;
+                    return item.kind === 'head'
+                      ? drawHead(item.named, item.value, item.folded, `head:${item.named}:${item.firstRow}`)
+                      : drawRow(item.rowIndex);
+                  })
+                : shown.map((i, at) => {
+                    const record = rows[i];
+                    if (!record) return null;
+                    const drawn = drawRow(i);
+                    if (!group) return drawn;
+                    /* A head where a run of one value begins: the first row drawn, or one whose group the row above is not. */
+                    const key = rowKeys[i];
+                    const value = record[group.column];
+                    const named = groupKey(value);
+                    const starts = at === 0 || groupKey(rows[shown[at - 1]]?.[group.column]) !== named;
+                    const shut = shutGroups.has(named);
+                    return (
+                      <Fragment key={key === null ? `at:${i}` : `key:${key}`}>
+                        {starts && drawHead(named, value, shut)}
+                        {shut ? null : drawn}
+                      </Fragment>
+                    );
+                  })}
               {virtual && (
                 <tr className="virtual-spacer" aria-hidden="true">
                   <td

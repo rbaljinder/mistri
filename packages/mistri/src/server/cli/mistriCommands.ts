@@ -10,6 +10,8 @@ import type { Subcommands } from '@mistriwork/engine/server/cli/subcommand.js';
 const sections = async () => (await import('../serviceConnections.js')).CONFIG_SECTIONS;
 
 export const MISTRI_COMMANDS: Subcommands = {
+  /* Pre-flight runtime, secret, pool-sizing, and cache diagnostics. */
+  doctor: { run: async (argv) => (await import('./doctorCommand.js')).runDoctorCommand(argv) },
   virtual: { run: async (argv) => (await import('./virtualCommand.js')).runVirtualCommand(argv) },
   experiments: { run: async (argv) => (await import('./experimentsCommand.js')).runExperimentsCommand(argv) },
   /* A tenant App's sandboxes. */
