@@ -48,12 +48,26 @@
     animation: nx-ai-blink 1.6s var(--ease-out) infinite;
   }
 }
-.assistant-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.assistant-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+:is(.assistant-panel, .assistant-room) .nx-ai-surface-main {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+:is(.assistant-panel, .assistant-room) .nx-ai-surface-split > [data-slot='resizable-panel'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+  min-width: 0;
+}
 
 /* The assistant's room (placement: 'page'): the conversations a resizable rail beside it at a desk, a drawer on a
    phone; the composer at its foot, the room standing to the window's foot (its height measured). */
 .assistant-room {
   color: var(--ink);
+  overflow: hidden;
 }
 .assistant-room .assistant-title { font-size: var(--text-lg); }
 .assistant-rail-toggle { display: none; }

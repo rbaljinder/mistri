@@ -1261,10 +1261,8 @@
   .nx-ai-surface, .nx-ai-surface-rail { background: var(--surface); color: var(--ink); }
   .nx-ai-surface-main, .nx-ai-surface-inline, .nx-ai-surface-rail { flex-direction: column; }
   .nx-ai-surface-main, .nx-ai-surface-split { flex: 1 1 auto; }
-  .nx-ai-surface-inline, .nx-ai-surface-page, .nx-ai-surface-split, .nx-ai-surface-main { width: 100%; max-width: 100%; }
-  .nx-ai-surface-page, .nx-ai-surface-split, .nx-ai-surface-rail, .nx-ai-surface-main { height: 100%; }
-  .nx-ai-surface-page, .nx-ai-surface-main { overflow: hidden; }
-  .nx-ai-surface-split > [data-slot='resizable-panel'] { display: flex; flex-direction: column; overflow: hidden; min-height: 0; min-width: 0; }
+  .nx-ai-surface-inline, .nx-ai-surface-page, .nx-ai-surface-split { width: 100%; }
+  .nx-ai-surface-page, .nx-ai-surface-split, .nx-ai-surface-rail { height: 100%; }
   .nx-ai-surface-page { position: relative; border-top: 1px solid var(--line); }
   .nx-ai-surface-rail { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3h) var(--space-3) var(--space-4h); }
   .nx-ai-surface-rail[hidden] { display: none; }

@@ -347,7 +347,6 @@ describe('rc.95 open gap fixes', () => {
     const panelTsx = readRepo('packages/mistri/src/client/components/AssistantPanel.tsx');
     const panelCss = readRepo('packages/mistri/src/client/components/AssistantPanel.css');
     const visualThemesCss = readRepo('packages/kit/src/client/visualThemes.css');
-    const viewsAiCss = readRepo('packages/ui/src/styles/surfaces/views-ai.css');
     const styleCss = readRepo('packages/kit/src/client/style.css');
     const stickyHeadTs = readRepo('packages/kit/src/client/components/useStickyHead.ts');
 
@@ -363,10 +362,13 @@ describe('rc.95 open gap fixes', () => {
     assert.match(panelCss, /\.assistant-section :is\(\.dash-list, \.result-table, \.table-wrap\) \{[^}]*max-width:\s*100%;/);
 
     // #596: .nx-ai-surface-main fills height/width 100% and split resizable-panel does not scroll the whole column.
-    assert.match(viewsAiCss, /\.nx-ai-surface-main \{ height: 100%; \}/);
     assert.match(
-      viewsAiCss,
-      /\.nx-ai-surface-split > \[data-slot='resizable-panel'\] \{ display: flex; flex-direction: column; overflow: hidden;/,
+      panelCss,
+      /:is\(\.assistant-panel, \.assistant-room\) \.nx-ai-surface-main \{[^}]*height:\s*100%;[^}]*overflow:\s*hidden;/,
+    );
+    assert.match(
+      panelCss,
+      /:is\(\.assistant-panel, \.assistant-room\) \.nx-ai-surface-split > \[data-slot='resizable-panel'\] \{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/,
     );
 
     // #597: sticky headers disabled inside Assistant scroller and .assistant-block-wide no longer breaks past 760px.
