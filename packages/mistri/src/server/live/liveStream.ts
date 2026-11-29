@@ -109,6 +109,7 @@ class LiveStream {
   private stalledSince?: number;
   private readonly limits: LiveLimits;
   private readonly now: () => number;
+  private disconnectCleanups: Array<() => void> = [];
 
   get response(): ServerResponse {
     return this.options.res;
@@ -122,19 +123,41 @@ class LiveStream {
     this.positions = options.hubs.map(() => undefined);
   }
 
+  isDisconnected(): boolean {
+    const { req, res } = this.options;
+    return Boolean(req.aborted || req.destroyed || res.destroyed || res.writableEnded || res.socket?.destroyed);
+  }
+
   async open(): Promise<void> {
     const { res, req, hubs } = this.options;
+    if (this.isDisconnected()) return this.end(undefined);
+    req.socket?.setNoDelay?.(true);
     res.writeHead(200, {
       ...this.options.headers,
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-store',
+      connection: 'close',
       'x-accel-buffering': 'no',
     });
-    /* `retry`: a restarted server is back within a second or two (the client's own backoff governs after that). */
-    res.write('retry: 2000\n\n');
     const done = () => guard('stream', () => this.end(undefined));
-    req.once('close', done);
-    res.once('close', done);
+    const watch = (
+      emitter: { once?(event: string, fn: () => void): unknown; off?(event: string, fn: () => void): unknown } | null | undefined,
+      event: string,
+    ) => {
+      if (!emitter || typeof emitter.once !== 'function') return;
+      emitter.once(event, done);
+      this.disconnectCleanups.push(() => emitter.off?.(event, done));
+    };
+    watch(req, 'close');
+    watch(req, 'aborted');
+    watch(req, 'error');
+    watch(res, 'close');
+    watch(res, 'error');
+    watch(res.socket, 'close');
+    watch(res.socket, 'error');
+    /* `retry`: a restarted server is back within a second or two (the client's own backoff governs after that). */
+    this.writeRaw('retry: 2000\n\n');
+    if (this.ended || this.isDisconnected()) return this.end(undefined);
     res.on('drain', () => guard('stream', () => this.flush()));
     const cursors = this.cursorParts();
     hubs.forEach((_hub, index) => {
@@ -167,7 +190,7 @@ class LiveStream {
     } catch {
       return this.end('unavailable');
     }
-    if (this.ended) return;
+    if (this.ended || this.isDisconnected()) return this.end(undefined);
     this.opened = true;
     /* Before a replay, hello holds the cursor asked for: a client that drops before the replay's change asks for it again. */
     const replaying = Boolean(this.pending || this.wantsReset) && this.cursorParts() !== undefined;
@@ -319,17 +342,31 @@ class LiveStream {
     });
   }
 
-  private write(event: string, data: unknown): void {
+  private writeRaw(chunk: string): void {
     const { res } = this.options;
-    if (res.writableEnded || res.destroyed) return;
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (this.isDisconnected()) {
+      this.end(undefined);
+      return;
+    }
+    try {
+      res.write(chunk, (error?: Error | null) => {
+        if (error) guard('stream', () => this.end(undefined));
+      });
+    } catch {
+      this.end(undefined);
+    }
+  }
+
+  private write(event: string, data: unknown): void {
+    this.writeRaw(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
   heartbeat(): void {
     if (!this.opened || this.ended) return;
     const { res } = this.options;
+    if (this.isDisconnected()) return this.end(undefined);
     if (res.writableLength > this.limits.backlogBytes) return this.flush();
-    if (!res.writableEnded && !res.destroyed) res.write(': \n\n');
+    this.writeRaw(': \n\n');
   }
 
   /* A client that stopped reading: dropped without a word, since a word would wait behind the backlog too. */
@@ -342,6 +379,8 @@ class LiveStream {
   end(reason: 'stopping' | 'lifetime' | 'authority' | 'unavailable' | undefined): void {
     if (this.ended) return;
     this.ended = true;
+    for (const cleanup of this.disconnectCleanups) cleanup();
+    this.disconnectCleanups = [];
     streams.delete(this);
     const left = (byAccount.get(this.options.account) ?? 1) - 1;
     if (left > 0) byAccount.set(this.options.account, left);
@@ -364,6 +403,10 @@ class LiveStream {
 
   /** Counted against the caps, or returns the reason it was refused. */
   admit(): 'process' | 'account' | null {
+    /* Reclaim any streams whose underlying socket already closed before checking caps. */
+    for (const existing of [...streams]) {
+      if (existing.isDisconnected()) guard('stream', () => existing.end(undefined));
+    }
     const limits = this.limits;
     if (streams.size >= limits.streams) return 'process';
     if ((byAccount.get(this.options.account) ?? 0) >= limits.perAccount) return 'account';
@@ -389,6 +432,7 @@ class LiveStream {
  */
 export async function openLiveStream(options: LiveStreamOptions): Promise<void> {
   const stream = new LiveStream(options);
+  if (stream.isDisconnected()) return;
   const refused = stream.admit();
   if (refused) {
     liveFault(`limit (${refused})`, stream.limitDetail(refused));

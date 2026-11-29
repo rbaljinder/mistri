@@ -299,8 +299,8 @@
    and a record picker's trigger are fields too, and take the field's ring,
    not a button's. A picker's text box takes none: the ring is the picker's,
    around the whole field (below), and the box's own drew a second one inside it. */
-:root[data-visual-theme] :is(input, textarea, select):not(.palette-input, .picker-input):focus-visible,
-:root[data-visual-theme] :is(.picker, [data-slot='field-box'], [data-slot='input-group'], [data-slot='date-field']):focus-within {
+:root[data-visual-theme] :is(input, textarea, select):not(.palette-input, .picker-input, .assistant-compose-input, .nx-ai-composer-input):focus-visible,
+:root[data-visual-theme] :is(.picker, [data-slot='field-box'], [data-slot='input-group'], [data-slot='date-field'], .assistant-compose-box):focus-within {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: -1px;
   border-color: var(--focus);

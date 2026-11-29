@@ -619,7 +619,7 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
                 ridingOpen++;
                 ridden = false;
                 return source
-                  .togetherFenced(principal, () => riding.run(rideToken, work), { lastWave: true })
+                  .togetherFenced(principal, () => riding.run(rideToken, work), { lastWave: false })
                   .then((ran) => {
                     if (pending.size) beside = true;
                     ridden = ran.fenced;

@@ -31,8 +31,11 @@ export function mistriWorker(options: MistriWorkerOptions) {
   const instance = (env: Record<string, unknown>) => instanceOf(env, options.binding, options.instance, options.location);
   return {
     fetch(request: Request, env: Record<string, unknown>): Promise<Response> {
+      const stub = instance(env);
       const stamp = isProbe(request, env, options.restartTokenEnv ?? DEFAULT_RESTART_TOKEN_ENV);
-      return instance(env).fetch(stamp || request.headers.has(WORKER_VERSION_HEADER) ? stamped(request, env, stamp) : request);
+      const forwarded = stamp || request.headers.has(WORKER_VERSION_HEADER) ? stamped(request, env, stamp) : request;
+      if (!isEventStreamRequest(request)) return stub.fetch(forwarded);
+      return proxyEventStream(stub, forwarded, request.signal);
     },
     async scheduled(_controller: unknown, env: Record<string, unknown>): Promise<void> {
       const base = (env.MISTRI_PUBLIC_URL as string | undefined) ?? 'http://container';
@@ -40,6 +43,92 @@ export function mistriWorker(options: MistriWorkerOptions) {
       if (!answer.ok) console.warn(`/readyz answered ${answer.status}`);
     },
   };
+}
+
+function isEventStreamRequest(request: Request): boolean {
+  if (request.method !== 'GET') return false;
+  if ((request.headers.get('accept') ?? '').toLowerCase().includes('text/event-stream')) return true;
+  try {
+    return new URL(request.url).pathname.endsWith('/api/live');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Forward an SSE request to the Durable Object while bridging edge disconnects:
+ * Cloudflare Workers does not propagate `request.signal` across a DO stub RPC automatically,
+ * so we tie both `signal` abort and downstream `ReadableStream.cancel()` to an upstream
+ * `AbortController` and `reader.cancel()`.
+ */
+async function proxyEventStream(
+  stub: { fetch(request: Request): Promise<Response> },
+  request: Request,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const upstream = new AbortController();
+  const onAbort = () => upstream.abort();
+  if (signal?.aborted) upstream.abort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
+  let response: Response;
+  try {
+    response = await stub.fetch(new Request(request, { signal: upstream.signal }));
+  } catch (error) {
+    signal?.removeEventListener('abort', onAbort);
+    if (upstream.signal.aborted) return new Response(null, { status: 499 });
+    throw error;
+  }
+  if (!response.body) {
+    signal?.removeEventListener('abort', onAbort);
+    return response;
+  }
+  const reader = response.body.getReader();
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    signal?.removeEventListener('abort', onAbort);
+    signal?.removeEventListener('abort', close);
+    upstream.abort();
+    void reader.cancel().catch(() => {});
+  };
+  if (signal?.aborted) {
+    close();
+    return new Response(null, { status: 499 });
+  }
+  signal?.addEventListener('abort', close, { once: true });
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (closed) {
+        controller.close();
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          close();
+          controller.close();
+          return;
+        }
+        if (value) controller.enqueue(value);
+      } catch {
+        close();
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      }
+    },
+    cancel() {
+      close();
+    },
+  });
+  return new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 /** The request with this Worker's version id and upload time in WORKER_VERSION_HEADER when `stamp`, and with no such header otherwise. */

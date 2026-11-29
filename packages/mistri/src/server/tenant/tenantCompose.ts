@@ -23,6 +23,41 @@ import {
   type ReadSection,
 } from '@mistriwork/engine/shared/recordReads.js';
 import { withReadKind } from '../readAudit.js';
+import { textsMentionMe } from '../app/appMe.js';
+import { mentionsMe } from '../../shared/appMe.js';
+
+/** Matches `COUNT_WINDOW` in engine/server/resourceReadOperations.ts: batches above this run in sequential waves when `countEach` is unavailable. */
+const SINGLE_WAVE_COUNT_MAX = 4;
+/** Matches `ESTIMATE_ABOVE` in engine/server/resourceReadOperations.ts: unfiltered counts on tables at or above this run an estimate wave first. */
+const LARGE_TABLE_ESTIMATE_ABOVE = 100_000;
+
+/** Whether one read finishes in a single SQL wave and is therefore safe to precede with `lastWave()`. */
+function isSingleWaveRead(path: string, body?: Record<string, unknown>, schema?: DatabaseSchema): boolean {
+  const saysMe = (texts: readonly unknown[]) =>
+    schema ? textsMentionMe(texts, schema) : texts.some((value) => typeof value === 'string' && mentionsMe(value));
+  if (path === '/api/run') return !saysMe([body?.q]);
+  if (path === '/api/view/run') {
+    if (body?.include) return false;
+    return !saysMe([body?.text, body?.query]);
+  }
+  if (path === '/api/counts') {
+    if (body?.views) return false;
+    const items = body?.items;
+    if (!Array.isArray(items) || items.length > SINGLE_WAVE_COUNT_MAX) return false;
+    if (saysMe(items)) return false;
+    if (
+      schema &&
+      items.some(
+        (text) =>
+          typeof text === 'string' && (findTable(schema, text.trim().split(/\s+/)[0] ?? '')?.approxRows ?? 0) >= LARGE_TABLE_ESTIMATE_ABOVE,
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
 
 /** One part of the page and its answer, as the ordinary App's compose carries them. */
 interface ComposedRead extends ReadAsk {
@@ -116,7 +151,7 @@ export async function composeTenantRecordPage(options: {
     ...reads.filter((asked) => asked.path !== '/api/record-history'),
   ];
   const answered: ComposedRead[] = [];
-  if (ordered.every((asked) => asked.path !== '/api/breakdown' && asked.path !== '/api/record-history')) {
+  if (ordered.every((asked) => isSingleWaveRead(asked.path, asked.body, schema))) {
     options.lastWave?.();
   }
   await Promise.all(
@@ -157,7 +192,7 @@ export async function mergeComposeVerbs(
   return read ? { ...composed, reads: [...composed.reads, read] } : composed;
 }
 
-export function isSingleWaveBootRead(target: string, body?: Record<string, unknown>): boolean {
+export function isSingleWaveBootRead(target: string, body?: Record<string, unknown>, schema?: DatabaseSchema): boolean {
   const at = new URL(target, 'http://mistri.invalid').pathname;
-  return at === '/api/run' || (at === '/api/view/run' && !body?.include) || (at === '/api/counts' && !body?.views);
+  return isSingleWaveRead(at, body, schema);
 }
