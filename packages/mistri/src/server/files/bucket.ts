@@ -261,4 +261,47 @@ export class Bucket {
     url.searchParams.set('response-cache-control', 'private, no-store');
     return presignUrl({ method: 'GET', url, expiresSeconds: seconds }, await this.place()).href;
   }
+
+  /**
+   * A direct-to-bucket PUT anyone holding the URL and exact signed headers may
+   * perform until it expires. Signing `content-type` and `content-length` locks
+   * the MIME type and byte size at the storage provider so a browser cannot
+   * substitute an arbitrary payload or exceed its upload quota.
+   */
+  async presignPut(
+    key: string,
+    seconds: number,
+    upload: { readonly contentType: string; readonly contentLength: number; readonly checksumSha256?: string },
+  ): Promise<{
+    readonly url: string;
+    readonly method: 'PUT';
+    readonly headers: Readonly<Record<string, string>>;
+    readonly expiresAt: string;
+  }> {
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 604_800) {
+      throw new RangeError('Presigned upload expiry must be between 1 and 604800 seconds.');
+    }
+    const contentType = upload.contentType.trim();
+    if (!contentType || /[\r\n]/.test(contentType)) {
+      throw new RangeError('Presigned upload contentType must be a single-line non-empty MIME type.');
+    }
+    if (!Number.isSafeInteger(upload.contentLength) || upload.contentLength < 0) {
+      throw new RangeError('Presigned upload contentLength must be a non-negative safe integer.');
+    }
+    const headers: Record<string, string> = {
+      'content-type': contentType,
+      'content-length': String(upload.contentLength),
+    };
+    if (upload.checksumSha256 !== undefined) {
+      const checksum = upload.checksumSha256.trim();
+      if (!checksum || /[\r\n]/.test(checksum)) {
+        throw new RangeError('Presigned upload checksumSha256 must be a single-line non-empty value.');
+      }
+      headers['x-amz-checksum-sha256'] = checksum;
+    }
+    const place = await this.place();
+    const url = presignUrl({ method: 'PUT', url: this.url(key), expiresSeconds: Math.floor(seconds), headers }, place).href;
+    const expiresAt = new Date(place.now.getTime() + Math.floor(seconds) * 1000).toISOString();
+    return { url, method: 'PUT', headers: Object.freeze(headers), expiresAt };
+  }
 }

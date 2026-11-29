@@ -40,6 +40,7 @@ import type { ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
 import { PAGE_HEADER } from '@mistriwork/engine/shared/pageRoutes.js';
 import { DEFAULT_READ_AUDIT_COALESCE_MS, type ReadAuditPolicy } from '../shared/appModel.js';
 import { READ_AUDIT_LIMITS, type ReadAuditRow, type ReadRoute } from '../adapters/readAudit/readAudit.js';
+import { emitReadAuditRow } from './readAuditStream.js';
 
 /** Where audited rows are written, resolved with the reader's grant. */
 export interface ReadAuditSink {
@@ -306,10 +307,15 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   const now = Date.now();
   const pending = sink.held || coalesceMs <= 0 ? undefined : coalesced(key, now);
   if (pending) return pending;
-  const written = sink.append(row, read.connection, delivery).catch((error: unknown) => {
-    if (recent.get(key)?.written === written) recent.delete(key);
-    throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, { cause: error });
-  });
+  const written = sink
+    .append(row, read.connection, delivery)
+    .then(() => {
+      emitReadAuditRow(row, read.connection);
+    })
+    .catch((error: unknown) => {
+      if (recent.get(key)?.written === written) recent.delete(key);
+      throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, { cause: error });
+    });
   if (!sink.held && coalesceMs > 0) recent.set(key, { expiresAt: now + coalesceMs, written });
   return written;
 }

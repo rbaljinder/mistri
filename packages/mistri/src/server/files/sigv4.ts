@@ -104,29 +104,42 @@ export function signRequest(
 }
 
 /**
- * A URL anyone holding it may GET until it expires, signed over its query
- * string and the host alone. Whatever the URL already asks (an S3
- * `response-content-disposition`) is signed with it, so it cannot be changed.
+ * A URL anyone holding it may follow until it expires, signed over its query
+ * string, the host, and any caller-specified headers (`content-type`,
+ * `content-length`, `x-amz-checksum-sha256` for direct browser PUTs). Whatever
+ * the URL already asks (an S3 `response-content-disposition`) is signed with
+ * it, so it cannot be changed.
  */
 export function presignUrl(
-  request: { readonly method: string; readonly url: URL; readonly expiresSeconds: number },
+  request: {
+    readonly method: string;
+    readonly url: URL;
+    readonly expiresSeconds: number;
+    readonly headers?: Readonly<Record<string, string>>;
+  },
   place: SigningPlace,
 ): URL {
   const { amzDate, day } = stamps(place.now);
   const url = new URL(request.url);
   const scope = `${day}/${place.region}/${place.service}/aws4_request`;
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(request.headers ?? {})) headers[name.toLowerCase()] = value;
+  headers.host ??= url.host;
+  const names = Object.keys(headers).sort();
+  const signedHeaders = names.join(';');
   url.searchParams.set('X-Amz-Algorithm', 'AWS4-HMAC-SHA256');
   url.searchParams.set('X-Amz-Credential', `${place.credentials.accessKeyId}/${scope}`);
   url.searchParams.set('X-Amz-Date', amzDate);
   url.searchParams.set('X-Amz-Expires', String(request.expiresSeconds));
   if (place.credentials.sessionToken) url.searchParams.set('X-Amz-Security-Token', place.credentials.sessionToken);
-  url.searchParams.set('X-Amz-SignedHeaders', 'host');
+  url.searchParams.set('X-Amz-SignedHeaders', signedHeaders);
+  const canonicalHeaders = names.map((name) => `${name}:${headers[name].trim().replace(/\s+/g, ' ')}\n`).join('');
   const canonicalRequest = [
     request.method,
     encodePath(decodeURIComponent(url.pathname)),
     canonicalQuery(url.searchParams),
-    `host:${url.host}\n`,
-    'host',
+    canonicalHeaders,
+    signedHeaders,
     UNSIGNED_PAYLOAD,
   ].join('\n');
   url.searchParams.set('X-Amz-Signature', signature(place, amzDate, day, canonicalRequest).signature);
