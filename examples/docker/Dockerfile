@@ -31,6 +31,7 @@ COPY packages/ui/package.json ./packages/ui/
 COPY packages/kit/package.json ./packages/kit/
 COPY packages/mistri/package.json ./packages/mistri/
 COPY packages/create-mistri/package.json ./packages/create-mistri/
+COPY packages/cloudflare/package.json ./packages/cloudflare/
 RUN npm ci --no-audit --no-fund
 
 # What `npm run build` reads (scripts/ci-parity.mjs holds this list to the build).

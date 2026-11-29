@@ -117,17 +117,22 @@ test('ui exports no ./internal/* subpaths and strips workspace-only surface barr
   );
 });
 
-test('the App framework carries the release candidates and a link to the rest, not the whole changelog', () => {
+test('the App framework carries the 1.0 line and a link to the rest, not the whole changelog', () => {
   const whole = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
   const carried = rcChangelog(whole);
   const headings = carried.match(/^## .*/gm) ?? [];
-  assert.ok(headings.length > 10);
+  const hasStable = /^## [1-9]\d*\.\d+\.\d+(?:\s|$)/m.test(whole);
+  assert.ok(headings.length >= (hasStable ? 1 : 10));
   assert.ok(
-    headings.every((heading) => heading.startsWith('## 1.0.0-rc.')),
+    headings.every((heading) => (hasStable ? /^## [1-9]\d*\.\d+\.\d+(?:\s|$)/.test(heading) : heading.startsWith('## 1.0.0-rc.'))),
     headings.join('\n'),
   );
   assert.ok(carried.length < whole.length);
   assert.ok(carried.trimEnd().endsWith(`The full changelog: ${CHANGELOG_URL}`));
   assert.match(CHANGELOG_URL, /^https:\/\/github\.com\/rbaljinder\/mistri\/blob\/main\/CHANGELOG\.md$/);
   assert.ok(Object.keys(GENERATED.mistri ?? {}).includes('CHANGELOG.md'));
+
+  // Once 1.0.0 ships, pre-1.0 release candidate headings are omitted from the packed tarball.
+  const ga = rcChangelog('# Changelog\n\n## 1.0.0\n\nGA.\n\n## 1.0.0-rc.95\n\nRC.\n\n## 0.9.0\n\nOld.\n');
+  assert.deepEqual(ga.match(/^## .*/gm), ['## 1.0.0']);
 });

@@ -10,13 +10,13 @@
     "start": "next start"
   },
   "dependencies": {
-    "@mistriwork/mistri": "^1.0.0-rc.29",
+    "@mistriwork/mistri": "^1.0.0-rc.95",
     "next": "^16.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",
-    "typescript": "^5.9.0"
+    "typescript": "~7.0.2"
   }
 }

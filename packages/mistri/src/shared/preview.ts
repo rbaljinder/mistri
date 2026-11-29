@@ -34,10 +34,14 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^resources\.[^.]+\.query( = .*)?$/, // rc.16: one table bound as several resources, each on fixed conditions (appNarrowed.ts)
   /^resources\.[^.]+\.computed\.[^.]+(\[type=text\]|\.type = "text")$/, // rc.16: a JSON column's member as text, display only
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
+  /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|$)/, // rc.93: PostgreSQL horizontal sharding (no field mileage yet)
+  /* rc.93-94 Assistant Waves 1-5: core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
+  /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[|$)/,
 ];
 
 /** Whole package entry points that are Preview. */
 export const PREVIEW_ENTRIES: readonly string[] = [
+  './agents', // rc.93: programmable server agent harness (no sample App mileage yet)
   './behaviors', // the behaviors a component is built on: UI SDK, under them, is itself a beta
   './primitives', // the primitives and editors built over UI SDK: UI SDK is in beta, so their slots may settle before 1.x
   './charts', // the standalone chart components: proven alongside the composite views, free to settle together
@@ -76,8 +80,10 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './maintenance: inspectFunnel',
   './maintenance: pruneAnalyticsEvents',
   './page: Gantt',
+  './page: useAssistantContext',
   './ui: FlagReader',
   './ui: useAnalytics',
+  './ui: useAssistantContext',
   './ui: useFlags',
   './ui: useVisitor',
   './testing: roundTrips',

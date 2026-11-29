@@ -514,7 +514,7 @@ test('P0-5: parseAppConfig rejects backslash-prefixed open redirect URLs in ui.s
 
 /* ---------- P0-9: rcChangelog retains 1.0.0 and 1.x releases ---------- */
 
-test('P0-9: rcChangelog preserves 1.0.0 and 1.x release headings alongside 1.0.0-rc.* and drops 0.x', () => {
+test('P0-9: rcChangelog preserves 1.0.0 and 1.x release headings and drops pre-1.0 RC and 0.x once GA exists', () => {
   const sample = [
     '# Changelog',
     '',
@@ -534,6 +534,11 @@ test('P0-9: rcChangelog preserves 1.0.0 and 1.x release headings alongside 1.0.0
   const out = rcChangelog(sample);
   assert.ok(out.includes('## 1.1.0'));
   assert.ok(out.includes('## 1.0.0\n'));
-  assert.ok(out.includes('## 1.0.0-rc.89'));
+  assert.equal(out.includes('## 1.0.0-rc.89'), false);
   assert.equal(out.includes('## 0.9.0'), false);
+
+  const rcOnly = ['# Changelog', '', '## 1.0.0-rc.89', '- Release candidate.', '', '## 0.9.0', '- Legacy release.', ''].join('\n');
+  const rcOut = rcChangelog(rcOnly);
+  assert.ok(rcOut.includes('## 1.0.0-rc.89'));
+  assert.equal(rcOut.includes('## 0.9.0'), false);
 });

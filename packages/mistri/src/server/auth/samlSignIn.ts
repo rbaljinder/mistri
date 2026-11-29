@@ -204,7 +204,7 @@ export async function samlSignInPlugin(options: {
     dom = samlifyXmlDom();
   } catch {
     throw new Error(
-      `${where}: a SAML identity provider needs the @better-auth/sso package. Install it with: npm install @better-auth/sso@1.7.2`,
+      `${where}: a SAML identity provider needs the @better-auth/sso package. Install it with: npm install @better-auth/sso@1.7.10`,
     );
   }
   const { createAuthMiddleware } = (await options.load('better-auth/api')) as unknown as {
