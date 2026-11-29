@@ -1329,7 +1329,9 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     const panel = frame.current;
     if (!room || !panel) return;
     const fit = () => {
-      panel.style.height = `${Math.max(320, Math.floor(viewportSize().height - viewportBox(panel).top))}px`;
+      const content = shellById('content');
+      const bottom = content ? Math.min(viewportSize().height, viewportBox(content).bottom) : viewportSize().height;
+      panel.style.height = `${Math.max(320, Math.floor(bottom - viewportBox(panel).top))}px`;
     };
     fit();
     addHostListener(window, 'resize', fit);
@@ -1926,6 +1928,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             >
               <textarea
                 ref={box}
+                className="assistant-compose-input"
                 rows={1}
                 value={text}
                 aria-label={say(asking ? 'askMessage' : 'message')}

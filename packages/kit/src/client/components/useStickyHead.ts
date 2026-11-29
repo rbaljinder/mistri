@@ -20,7 +20,7 @@ export function useStickyHead(wrapRef: RefObject<HTMLElement | null>, repaintKey
     const wrap = wrapRef.current;
     const table = wrap?.querySelector(':scope > table');
     const scroller = wrap?.closest<HTMLElement>('.content');
-    if (!wrap || !table || !scroller) return;
+    if (!wrap || !table || !scroller || wrap.closest('.assistant-body, .nx-ai-surface')) return;
     const trail = [...scroller.querySelectorAll<HTMLElement>('.crumbs')].find((el) => getComputedStyle(el).position === 'sticky');
     const head = table.querySelector('thead');
     const raf = (fn: () => void) => {

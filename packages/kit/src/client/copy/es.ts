@@ -50,6 +50,8 @@ const es: Translation = {
   'common.settings': 'Ajustes',
   'common.more': 'Más',
   'common.back': 'Volver',
+  'common.clear': 'Borrar',
+  'common.today': 'Hoy',
   'common.favorites': 'Favoritos',
   'list.viewAll': 'Ver todo',
   'list.empty': 'No hay filas',

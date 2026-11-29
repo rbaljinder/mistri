@@ -110,6 +110,20 @@ export default defineMessages<typeof en>('es', {
 | `mistri.form.no` | No | |
 | `mistri.form.monthHint` | MM/YYYY | |
 | `mistri.form.timeHint` | HH:MM | How a time of day is written after the date |
+| `mistri.form.dateFormat` | Date format: {format}. | `{format}` |
+| `mistri.form.dateAndTimeFormat` | Date and time format: {format}. | `{format}` |
+| `mistri.form.dateOpenCalendar` | Alt and Down arrow opens the calendar. | |
+| `mistri.form.enterDate` | Enter a date as {format} within the allowed range. | `{format}` |
+| `mistri.form.enterDateAndTime` | Enter a date and time as {format} within the allowed range. | `{format}` |
+| `mistri.form.chooseDate` | Choose date | |
+| `mistri.form.chooseDateFor` | Choose date for {label} | `{label}` |
+| `mistri.form.calendarFor` | Calendar for {label} | `{label}` |
+| `mistri.form.previousMonth` | Previous month | |
+| `mistri.form.nextMonth` | Next month | |
+| `mistri.form.clear` | Clear | |
+| `mistri.form.today` | Today | |
+| `mistri.form.time` | Time | |
+| `mistri.form.timeFor` | Time for {label} | `{label}` |
 | `mistri.form.review` | Review | |
 | `mistri.form.reviewTitle` | Review your answers | |
 | `mistri.form.reviewLead` | Check each section. Change anything that is not right. | |

@@ -17,6 +17,7 @@ interface Runtime {
   /* `image` is empty while the container starts or after the Durable Object was restored; read, never compared to decide. */
   inspect?(): Promise<{ image?: string }>;
   start(options: Record<string, unknown>): unknown;
+  getTcpPort?(port: number): { fetch(input: string | Request, init?: RequestInit): Promise<Response> };
 }
 
 interface Storage {
@@ -44,6 +45,16 @@ const RESET_KEY = 'mistri:reset-at';
 const RESET_GAP_MS = 30_000;
 /** The least between two replacements: a start that does not take is retried by the next tick, not in a loop. */
 const REPLACE_GAP_MS = 60_000;
+
+function isEventStreamRequest(request: Request): boolean {
+  if (request.method !== 'GET') return false;
+  if ((request.headers.get('accept') ?? '').toLowerCase().includes('text/event-stream')) return true;
+  try {
+    return new URL(request.url).pathname.endsWith('/api/live');
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The Container class a mistri App runs in, with what a field deployment learned the hard way:
@@ -211,7 +222,94 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     } catch (error) {
       console.error('mistri container upgrade failed', error);
     }
-    return probe ? this.report() : super.fetch(request);
+    if (probe) return this.report();
+    if (isEventStreamRequest(request) && typeof this.runtime?.getTcpPort === 'function') {
+      return this.proxyEventStreamToContainer(request);
+    }
+    return super.fetch(request);
+  }
+
+  /**
+   * Proxy an SSE request directly to the container TCP port with an `AbortController`
+   * tied to both `request.signal` and downstream `ReadableStream.cancel()`.
+   * `@cloudflare/containers`'s default `containerFetch()` pipes `res.body` through an
+   * `IdentityTransformStream` without aborting `tcpPort.fetch()`, leaving idle SSE
+   * sockets open in the container after the browser navigates away.
+   */
+  private async proxyEventStreamToContainer(request: Request): Promise<Response> {
+    if (this.runtime?.running !== true) {
+      await this.startAndWaitForPorts(this.defaultPort);
+    }
+    const tcpPort = this.runtime!.getTcpPort!(this.defaultPort);
+    const upstream = new AbortController();
+    const signal = request.signal;
+    const onAbort = () => upstream.abort();
+    if (signal?.aborted) {
+      upstream.abort();
+      return new Response(null, { status: 499 });
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const headers = new Headers(request.headers);
+    headers.set('connection', 'close');
+    const containerUrl = request.url.replace(/^https:/, 'http:');
+    if (typeof (this as unknown as { renewActivityTimeout?: () => void }).renewActivityTimeout === 'function') {
+      (this as unknown as { renewActivityTimeout: () => void }).renewActivityTimeout();
+    }
+    let res: Response;
+    try {
+      res = await tcpPort.fetch(containerUrl, new Request(request, { headers, signal: upstream.signal }));
+    } catch (error) {
+      signal?.removeEventListener('abort', onAbort);
+      if (upstream.signal.aborted) return new Response(null, { status: 499 });
+      throw error;
+    }
+    if (!res.body) {
+      signal?.removeEventListener('abort', onAbort);
+      return res;
+    }
+    const reader = res.body.getReader();
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      signal?.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', close);
+      upstream.abort();
+      void reader.cancel().catch(() => {});
+    };
+    if (signal?.aborted) {
+      close();
+      return new Response(null, { status: 499 });
+    }
+    signal?.addEventListener('abort', close, { once: true });
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (closed) {
+          controller.close();
+          return;
+        }
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            close();
+            controller.close();
+            return;
+          }
+          if (value) controller.enqueue(value);
+        } catch {
+          close();
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
+        }
+      },
+      cancel() {
+        close();
+      },
+    });
+    return new Response(stream, { status: res.status, statusText: res.statusText, headers: res.headers });
   }
 
   override startAndWaitForPorts(...args: Parameters<Container['startAndWaitForPorts']>): Promise<void> {

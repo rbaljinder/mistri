@@ -107,13 +107,13 @@
 .assistant-title-menu { flex: none; }
 .assistant-room .assistant-head > .assistant-conv-rename { flex: 1; font-size: var(--text-md); }
 .assistant-body {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
   container-type: inline-size; container-name: assistant-pane;
   padding: var(--space-4h); display: flex; flex-direction: column; gap: var(--space-4);
   font-size: var(--text-base); line-height: 1.5;
 }
 /* The body scrolls, its items never shrink: a block that scrolls sideways (a table) has no content minimum, and was squeezed to its floor. */
-.assistant-body > * { flex-shrink: 0; }
+.assistant-body > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
 .assistant-empty, .assistant-note, .assistant-working, .assistant-waiting { margin: 0; color: var(--ink-muted); }
 .assistant-note { font-size: var(--text-sm); }
 .assistant-problem { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); color: var(--status-critical); }
@@ -136,7 +136,7 @@
 .assistant-person-tools { display: flex; justify-content: flex-end; gap: var(--space-2); min-height: 22px; font-size: var(--text-sm); }
 .assistant-person-tools button { padding: 1px var(--space-2); border: 0; background: none; font: inherit; color: var(--ink-subtle); cursor: pointer; }
 .assistant-person-tools button:hover { color: var(--ink); }
-.assistant-text { overflow-wrap: anywhere; }
+.assistant-text { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .assistant-body a { color: var(--accent-ink); text-decoration: none; }
 .assistant-body a:hover { text-decoration: underline; }
 .assistant-text p, .assistant-text ul { margin: 0 0 var(--space-2h); }
@@ -144,19 +144,22 @@
 .assistant-text ul { padding-left: var(--space-5); }
 .assistant-text code { font: var(--text-sm) var(--mono); padding: 0 var(--space-1h); background: var(--raised); border-radius: min(3px, var(--radius)); }
 /* A table the model wrote in words: drawn as one, scrolling sideways in its own box rather than widening the panel. */
-.assistant-words-table { overflow-x: auto; margin: 0 0 var(--space-2h); }
+.assistant-words-table { overflow-x: auto; max-width: 100%; min-width: 0; margin: 0 0 var(--space-2h); }
 .assistant-words-table:last-child { margin-bottom: 0; }
 .assistant-words-table table { border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .assistant-words-table th, .assistant-words-table td { padding: var(--space-1) var(--space-2h); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
-.assistant-words-table th { color: var(--ink-muted); font-weight: 600; }
+.assistant-words-table th { color: var(--ink-muted); font-weight: 600; position: static; top: auto; }
 .assistant-steps { color: var(--ink-muted); font-size: var(--text-sm); }
 .assistant-steps summary { cursor: pointer; width: fit-content; color: var(--ink-subtle); }
 .assistant-steps summary:hover { color: var(--ink-muted); }
 .assistant-steps ol { margin: var(--space-2h) 0 0; padding-left: var(--space-5); }
 .assistant-step-failed { color: var(--status-critical); }
 /* A block holds its height while its read is out (a table's rows, a chart), so the words under it do not jump. */
-.assistant-block { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3h); min-width: 0; }
+.assistant-block { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3h); min-width: 0; max-width: 100%; }
 .assistant-section { min-height: 6rem; overflow-x: auto; border: 0; padding: 0; }
+.assistant-section :is(.dash-list, .result-table, .table-wrap) { min-width: 0; max-width: 100%; }
+.assistant-section .table-wrap { overflow-x: auto; }
+.assistant-section th { position: static; top: auto; }
 .assistant-section .page-section-title { font-size: var(--text-base); }
 /* A dashboard's body leaves a gutter round its sections and room under the last for the page's end; in a
    conversation the section stands on the column's own edges and the next turn follows. */
@@ -651,8 +654,5 @@
 @container assistant-pane (max-width: 440px) {
   .assistant-metrics-grid .home-cards { grid-template-columns: 1fr; }
   .assistant-timeline-when { margin-left: 0; width: 100%; }
-}
-@container assistant-pane (min-width: 720px) {
-  .assistant-wide .assistant-body > .assistant-block-wide { max-width: 1080px; }
 }
 }

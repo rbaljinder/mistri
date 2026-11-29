@@ -228,6 +228,7 @@ export function createTenantPublicReadHttp(options: TenantPublicReadHttpOptions)
     input: Record<string, unknown>,
     instant: () => Date,
     locale: string | undefined,
+    inCompose = false,
   ): Promise<{ status: number; body: unknown }> {
     const reply = (value: unknown) => ({ status: 200, body: value });
     const together = <T>(work: () => Promise<T>): Promise<T> => (context.together ? context.together(work) : work());
@@ -308,7 +309,7 @@ export function createTenantPublicReadHttp(options: TenantPublicReadHttpOptions)
           rows: input.rows,
           tab: input.tab,
           app: metadata.app,
-          ask: (asked, given) => route(context, schema, asked, given, instant, locale),
+          ask: (asked, given) => route(context, schema, asked, given, instant, locale, true),
         });
       });
       // A visitor runs no command: the record offers it none.
@@ -330,7 +331,7 @@ export function createTenantPublicReadHttp(options: TenantPublicReadHttpOptions)
       app: APP_READS,
       now: instant,
       weekStart: localeWeekStart(locale ?? app.ui.locale),
-      lastWave: context.lastWave,
+      lastWave: inCompose ? undefined : context.lastWave,
     });
     if (!result) throw new TenantRequestFault(404, 'not_found');
     return result;

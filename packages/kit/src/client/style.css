@@ -237,7 +237,7 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
 
 /* ---------- layout ---------- */
 
-.layout { display: flex; flex: 1; min-height: 0; }
+.layout { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 
 .sidebar {
   width: 232px; flex: none;

@@ -1395,7 +1395,13 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               const table = input.table;
               return reply(
                 await together(context, () =>
-                  tenantReferences(readAdapter(context), schema, table, input.key as Record<string, string | number>, context.lastWave),
+                  tenantReferences(
+                    readAdapter(context),
+                    schema,
+                    table,
+                    input.key as Record<string, string | number>,
+                    bounded && !boundedBoot && topPath === '/api/references' ? context.lastWave : undefined,
+                  ),
                 ),
               );
             }
@@ -1437,7 +1443,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                   tab: input.tab,
                   app: metadata.app,
                   ask: (part, given) => route(context, schema, part, given, { told: asked.told }),
-                  lastWave: context.lastWave,
+                  lastWave: bounded && !boundedBoot && topPath === '/api/pages/compose' ? context.lastWave : undefined,
                 });
               });
             return reply(await (hasReplicas() ? primaryReads(compose) : compose()));
@@ -1618,14 +1624,15 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               const asking = new Map<string, Promise<unknown>>();
               let multiWaveRoom = false;
               const ask = (method: 'GET' | 'POST', target: string, body?: Record<string, unknown>, kind?: string) => {
-                if (method === 'POST' && !isSingleWaveBootRead(target, body)) multiWaveRoom = true;
+                if (method === 'POST' && !isSingleWaveBootRead(target, body, schema)) multiWaveRoom = true;
                 const key = keyOf(method, target, body);
                 let answer = asking.get(key);
                 if (!answer) asking.set(key, (answer = one(target, body, kind).then((read) => carry(key, read))));
                 return answer;
               };
               if (batch) {
-                if (batch.every((read) => read.method === 'POST' && isSingleWaveBootRead(read.path, read.body))) context.lastWave?.();
+                if (batch.every((read) => read.method === 'POST' && isSingleWaveBootRead(read.path, read.body, schema)))
+                  context.lastWave?.();
                 await Promise.all(batch.map((read) => ask(read.method, read.path, read.body, read.read)));
                 return { reads: answers, items: itemAnswers };
               }
