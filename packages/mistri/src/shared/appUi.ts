@@ -46,6 +46,7 @@ export const UI_KEYS = [
   'editing',
   'export',
   'locale',
+  'languages',
   'messages',
   'catalog',
   'timezone',
@@ -149,6 +150,7 @@ export function parseUi(raw: unknown, where: string): AppUi {
   const editing = raw.editing === undefined ? undefined : parseEditing(raw.editing, where);
   const appSwitcher = raw.appSwitcher === undefined ? undefined : parseAppSwitcher(raw.appSwitcher, `${where}: ui.appSwitcher`);
   const locale = raw.locale === undefined ? undefined : parseLocale(raw.locale, where);
+  const languages = raw.languages === undefined ? undefined : parseLanguages(raw.languages, where);
   let messages: RecordMessagesSpec | undefined;
   if (raw.messages !== undefined) {
     try {
@@ -239,6 +241,7 @@ export function parseUi(raw: unknown, where: string): AppUi {
     ...(redirects === undefined ? {} : { redirects }),
     ...(locale?.tag === undefined ? {} : { locale: locale.tag }),
     ...(locale?.column === undefined ? {} : { localeColumn: locale.column }),
+    ...(languages === undefined ? {} : { languages }),
     ...(messages === undefined ? {} : { messages }),
     ...(raw.catalog === undefined ? {} : { catalog: (raw.catalog as string).slice('tenant.'.length) }),
     ...(timezone === undefined ? {} : { timezone }),
@@ -662,6 +665,29 @@ function parseLocale(raw: unknown, where: string): { tag?: string; column?: stri
     throw new Error(`${where} has a "ui.locale" of "${String(raw)}", which is not a language tag like "en-AU".`);
   }
   return { tag: raw.trim() };
+}
+
+function parseLanguages(raw: unknown, where: string): { readonly signedIn?: readonly string[] } {
+  if (!isRecord(raw)) throw new Error(`${where}: "ui.languages" is not an object.`);
+  allowKeys(raw, ['signedIn'], `${where}: "ui.languages"`);
+  if (raw.signedIn === undefined) return {};
+  if (!Array.isArray(raw.signedIn) || !raw.signedIn.length) {
+    throw new Error(`${where}: "ui.languages.signedIn" must be a non-empty list of language tags like ["en"].`);
+  }
+  const seen = new Set<string>();
+  const signedIn: string[] = [];
+  for (const entry of raw.signedIn) {
+    if (typeof entry !== 'string' || !localeKnown(entry)) {
+      throw new Error(`${where}: "ui.languages.signedIn" contains "${String(entry)}", which is not a language tag like "en".`);
+    }
+    const tag = entry.trim();
+    const key = tag.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      signedIn.push(tag);
+    }
+  }
+  return { signedIn };
 }
 
 /* `{ column }` is the second spelling of the same key, not a key of its own:

@@ -16,7 +16,13 @@ import { createScopedReads } from '@mistriwork/engine/adapters/scoped/scopedRead
 import { assertScopeCatalog, captureScopeCatalog, isFixedScopeCatalog, mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { isRowScopeSnapshot, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { mapAppScopedReads } from '../app/appResources.js';
-import { captureTenantData, denyTenant, denyTenantFor, TenantContextError } from '@mistriwork/engine/server/evidence.js';
+import {
+  captureTenantData,
+  denyTenant,
+  denyTenantFor,
+  recordRefusalCause,
+  TenantContextError,
+} from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector, type TenantMembershipEvidence, type TenantMembershipLookup } from './tenantMembership.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { PLATFORM_TENANT_ID, type PlatformMembershipEvidence, type PlatformMembershipLookup } from './tenantPlatform.js';
@@ -1266,7 +1272,7 @@ export async function openPostgresTenantReadSource(
            fence proved, so the request is refused rather than answered from it. */
         if (shared.finishing) {
           shared.overrun = true;
-          throw new TenantContextError();
+          denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
         }
         value = captureTenantData(input);
       } catch (error) {
@@ -1495,7 +1501,7 @@ export async function openPostgresTenantReadSource(
             settledFence = true;
             if (due) clearImmediate(due);
             if (!readFence || !target) return { value, fenced: false };
-            if (overrun) return denyTenant();
+            if (overrun) return denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
             if (finishing) {
               const answers = await finishing.answers;
               return { value, fenced: fenceHeld(answers, finishing.standing, readFence, target) };
@@ -1534,7 +1540,9 @@ export async function openPostgresTenantReadSource(
             execute: ((...args: unknown[]) => {
               if (finishing) {
                 overrun = true;
-                return Promise.reject(new TenantContextError());
+                return Promise.reject(
+                  recordRefusalCause(new TenantContextError(), new Error('Tenant read snapshot ran a query after lastWave().')),
+                );
               }
               const asked = (lease.execute as (...values: unknown[]) => Promise<unknown>)(...args);
               ride();

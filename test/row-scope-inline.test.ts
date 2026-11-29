@@ -83,10 +83,10 @@ test('a Postgres 12+ scope inlines its CTE and says a repeated condition once', 
   });
   differing.table('item');
   const kept = differing.finish();
-  assert.deepEqual(kept.params, ['north', 'south', 'east']);
+  assert.deepEqual(kept.params, ['north', 'south', ['east']]);
   assert.match(
     kept.text,
-    /OPERATOR\(pg_catalog\.=\) \$1 AND \(\(.+ OPERATOR\(pg_catalog\.<>\) \$2\) OR \(.+ OPERATOR\(pg_catalog\.=\) ANY \(ARRAY\[\$3\]::pg_catalog\.text\[\]\)\)\)/,
+    /OPERATOR\(pg_catalog\.=\) \$1 AND \(\(.+ OPERATOR\(pg_catalog\.<>\) \$2\) OR \(.+ OPERATOR\(pg_catalog\.=\) ANY \(\$3::pg_catalog\.text\[\]\)\)\)/,
   );
 });
 

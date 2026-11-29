@@ -44,7 +44,7 @@ import { appEntrypoint } from '../app/appEntrypoint.js';
 import { payloadPicks } from '../app/appPreferences.js';
 import { withDraftsHidden } from '../forms/savedFormLists.js';
 import { send, sendRevalidated } from '@mistriwork/engine/server/http/reply.js';
-import { catalogLocales, localeRow } from '../app/readerLocale.js';
+import { catalogLocales, localeRow, signedInLocales } from '../app/readerLocale.js';
 import { componentMessages, frameworkWords } from '../app/appMessages.js';
 import { agentsFor, backgroundRunsFor, evalsFor, knowledgeFor, memoryFor, startersFor } from '../../shared/appAssistant.js';
 import { externalToolsFor, mcpServersFor } from '../../shared/appAssistantExternal.js';
@@ -129,7 +129,10 @@ export function browserApp(ctx: RequestContext, source: ResolvedSource) {
   /* This reader's locale, after the same cache: their figures agree with the words they were said (readerLocale.ts). */
   if (app && source.locale !== undefined) app = { ...app, ui: servedLocale(app.ui, source.locale) };
   /* And the languages the picker offers them, where the App has words in several. */
-  if (app && host) app = { ...app, ui: servedLanguages(app.ui, catalogLocales(host.app.app)) };
+  if (app && host) {
+    const signedOut = Boolean(host.app.app.auth && !identity.id);
+    app = { ...app, ui: servedLanguages(app.ui, signedOut ? catalogLocales(host.app.app) : signedInLocales(host.app.app)) };
+  }
   /* And the catalog itself, for the components that say it (`useMessage`): only to a reader who is drawn one. */
   if (app?.components && Object.keys(app.components).length && host) {
     const messages = componentMessages(host.app.app, source.locale, source.messages);

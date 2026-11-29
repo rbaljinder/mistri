@@ -72,6 +72,7 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'export',
       'footer',
       'headless',
+      'languages',
       'locale',
       'localeColumn',
       'logo',

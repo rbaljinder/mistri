@@ -759,7 +759,7 @@ export function withHome<A extends Pick<AppPayloadApp, 'views' | 'home'>>(
 }
 
 /** The chrome as a reader is served it: no branding, and the New menu's entries resolved to the views they open. */
-type ServedUi = Omit<AppUi, 'branding' | 'shell' | 'timezone' | 'localeColumn' | 'messages' | 'catalog'> & {
+type ServedUi = Omit<AppUi, 'branding' | 'shell' | 'timezone' | 'localeColumn' | 'languages' | 'messages' | 'catalog'> & {
   shell?: Omit<AppShell, 'new'> & { new?: ServedShellNew[] };
   /** The zone this reader's days are counted in (appZone): the App's, or the one their row names; the serving process's when neither does. */
   timezone?: string;
@@ -812,6 +812,7 @@ export function servedUi(ui: AppUi, views: Readonly<Record<string, object>> = {}
     appSwitcher,
     branding: _branding,
     localeColumn: _column,
+    languages: _languages,
     messages: _messages,
     catalog: _catalog,
     export: exportable,

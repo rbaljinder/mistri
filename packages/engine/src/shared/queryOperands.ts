@@ -231,6 +231,7 @@ export function chosenOperand(
 const COMPARISON_OPS = new Set<Op>(['=', '!=', '<', '<=', '>', '>=']);
 const BARE_WORD = /^[A-Za-z_$][\w$]*$/;
 const PATH_WORD = /^[A-Za-z_$][\w$+]*(?:\.[A-Za-z_$][\w$+]*)+$/;
+const COLUMN_CALL = /^column\(\s*([A-Za-z_$][\w$+]*(?:\.[A-Za-z_$][\w$+]*)*)\s*\)$/;
 
 /**
  * The column an unquoted right-hand side names, when it names one.
@@ -241,7 +242,8 @@ const PATH_WORD = /^[A-Za-z_$][\w$+]*(?:\.[A-Za-z_$][\w$+]*)+$/;
  * bare word does only beside a number, date or flag, which it could never
  * be the value of; beside text, `source = email` is the value "email" even
  * where the table has an `email` column, because that is what a status tab
- * means by it. Quoted, it is text everywhere.
+ * means by it. `column(other)` always names a column, even beside text
+ * (`approved_text = column(template)`). Quoted, it is text everywhere.
  */
 export function columnOperand(
   ctx: CompileContext,
@@ -251,32 +253,43 @@ export function columnOperand(
 ): { other?: ColumnMeta; error?: string } {
   const table = ctx.table;
   if (!table) return {};
-  const path = PATH_WORD.test(value);
-  if (!path && !BARE_WORD.test(value)) return {};
-  const named = table.columns.find((c) => c.name === value);
-  if (!path) {
+  const explicit = COLUMN_CALL.exec(value);
+  const target = explicit ? explicit[1]! : value;
+  const path = PATH_WORD.test(target);
+  if (!explicit && !path && !BARE_WORD.test(target)) return {};
+  const named = table.columns.find((c) => c.name === target);
+  if (explicit) {
+    if (!named) {
+      if (path) {
+        return {
+          error: `"${target}" is a path, and a condition here compares ${table.name}'s own columns with a value.`,
+        };
+      }
+      return { error: `"${target}" is not a column of ${table.name}.` };
+    }
+  } else if (!path) {
     const kind = left ? columnKind(left.type) : 'other';
     if (!named || kind === 'text' || kind === 'other') return {};
   } else if (!named) {
     /* A dotted word whose first hop is a column is a path that did not
        resolve here — in a plain query because paths need a view, in a view
        because it goes nowhere (the view parser reports which). */
-    if (!table.columns.some((c) => c.name === value.split('.')[0].split('+')[0])) return {};
+    if (!table.columns.some((c) => c.name === target.split('.')[0].split('+')[0])) return {};
     return {
-      error: `"${value}" is a path, and a condition here compares ${table.name}'s own columns with a value. Quote it ("${value}") to mean the text.`,
+      error: `"${target}" is a path, and a condition here compares ${table.name}'s own columns with a value. Quote it ("${target}") to mean the text.`,
     };
   }
   if (!ctx.columnValues) {
     return {
-      error: `"${value}" is a column, and a condition here compares a column with a value. Quote it ("${value}") to mean the text.`,
+      error: `"${target}" is a column, and a condition here compares a column with a value.${explicit ? '' : ` Quote it ("${target}") to mean the text.`}`,
     };
   }
-  if (!COMPARISON_OPS.has(op)) return { error: `"${value}" is a column; compare it with =, !=, <, <=, > or >=.` };
+  if (!COMPARISON_OPS.has(op)) return { error: `"${target}" is a column; compare it with =, !=, <, <=, > or >=.` };
   const a = left ? columnKind(left.type) : 'other';
   const b = columnKind(named!.type);
   if (a !== 'other' && b !== 'other' && a !== b) {
     return {
-      error: `"${left!.name}" is ${left!.type || 'untyped'} and "${value}" is ${named!.type || 'untyped'}, so comparing them says nothing. Compare columns of one kind.`,
+      error: `"${left!.name}" is ${left!.type || 'untyped'} and "${target}" is ${named!.type || 'untyped'}, so comparing them says nothing. Compare columns of one kind.`,
     };
   }
   return { other: named };

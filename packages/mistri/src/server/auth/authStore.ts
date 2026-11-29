@@ -24,7 +24,7 @@ import {
   POSTGRES_AUTH_SEARCH_PATH,
   type PostgresAuthFeatures,
 } from '../../adapters/auth/postgresAuthStore.js';
-import { SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION } from '../../adapters/auth/sqliteAuthStoreLayout.js';
+import { migrateLegacySqliteAuthMeta, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { ensureSqliteStoreMeta, sqliteStoreMetaRow, sqliteStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { holdConnections } from '@mistriwork/engine/adapters/connectionBudget.js';
@@ -132,6 +132,7 @@ export function openSqliteAuthStore(path: string, fence: () => void): AuthStoreH
       fence();
       database.exec('BEGIN IMMEDIATE');
       try {
+        migrateLegacySqliteAuthMeta(database);
         const created = checkSqliteAuthStore(database);
         await migrate();
         if (created) {

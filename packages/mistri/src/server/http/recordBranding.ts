@@ -249,7 +249,10 @@ export function requestRecordBranding(
 
 /** A payload-only copy, after metadata caches. Carry the resolution inside
  * theme so existing public look adapters preserve it with their theme object. */
-export function withRecordBranding<T extends { name: string; ui: AppUi }>(app: T, presentation: BrandingPresentation | undefined): T {
+export function withRecordBranding<T extends { name: string; ui: Omit<AppUi, 'languages'> & { languages?: unknown } }>(
+  app: T,
+  presentation: BrandingPresentation | undefined,
+): T {
   if (!presentation) return app;
   const { value, readerPicker } = presentation;
   const { branding: _binding, ...ui } = app.ui as BrandingUi;

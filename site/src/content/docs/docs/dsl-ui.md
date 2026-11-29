@@ -584,6 +584,13 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | --- | --- | --- | --- |
 | `ui.headless` | boolean | Stable | true serves the App headless: its front end is your own (a same-domain Next.js page using the hooks of @mistriwork/mistri/react/headless), and every data request names one of its surfaces/*.surface.ts in the X-Mistri-Surface header; a request that names none is refused (403, code surface). Grants, row policy and field ceilings still apply inside a surface. |
 
+## `ui.languages`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `ui.languages` | object | Stable | Which shipped catalogs signed-in readers are offered in Preferences. Public forms and public pages continue to offer every shipped catalog. |
+| `ui.languages.signedIn` | array | Stable | Language tags offered to signed-in readers in Preferences, drawn from the App's messages/ catalogs. |
+
 ## `ui.locale`
 
 | Key | Type | Status | What it does |

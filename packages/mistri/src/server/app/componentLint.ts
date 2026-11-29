@@ -652,6 +652,8 @@ export async function lintComponents(
   unprepared: ReadonlySet<string> = new Set(),
   /** The App's assistant as declared, its placements (null: it declares none), for `useAssistant`; left out, unjudged. */
   assistant?: { placement: readonly string[] } | null,
+  /** Whether any resource on the App declares `audit: { reads }` (for `useReadAudit`); left out, unjudged. */
+  auditsReads?: boolean,
 ): Promise<ComponentLint> {
   const problems: ComponentFinding[] = [];
   const warnings: ComponentFinding[] = [];
@@ -771,6 +773,14 @@ export async function lintComponents(
               line,
               `[component-assistant] useAssistant().open({ about }) hands the assistant a record, and its placement leaves out "record", so the server refuses every one: add 'record' to assistant({ placement })`,
             );
+        }
+      if (auditsReads === false)
+        for (const match of text.matchAll(/\buseReadAudit\s*\(/g)) {
+          const line = text.slice(0, match.index).split('\n').length;
+          warn(
+            line,
+            '[component-read-audit] useReadAudit() reads the tenant read audit log, and no resource on this App declares audit: { reads }, so it will always be empty',
+          );
         }
       for (const line of styleColors(text))
         warn(

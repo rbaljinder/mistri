@@ -763,6 +763,46 @@ export function scanPageSource(
             node.start,
             `<${block} from="${own ?? around?.from}">`,
           );
+      } else if (block === 'Breakdown' || block === 'Chart' || block === 'Metric') {
+        const value = (name: string) => jsxAttribute(node, name);
+        const own = literal(value('from'));
+        const at = typeof node.start === 'number' ? node.start : -1;
+        const around = scopes.filter((scope) => scope.start <= at && at < scope.end).sort((a, b) => b.start - a.start)[0];
+        const target = own ?? around?.from;
+        const properties = (block === 'Metric' ? ['query', 'measure'] : ['by', 'measure', 'query']).flatMap((key) => {
+          const each = value(key);
+          return each ? [{ type: 'Property', computed: false, key: { name: key }, value: each } as AstNode] : [];
+        });
+        if (block === 'Metric') {
+          const query = value('query');
+          const measure = literal(value('measure'));
+          const measureCol = measure ? /^(?:sum|avg|min|max)\s+([A-Za-z_][A-Za-z0-9_.]*)$/.exec(measure.trim())?.[1] : undefined;
+          const metricProps: AstNode[] = [];
+          if (query) metricProps.push({ type: 'Property', computed: false, key: { name: 'query' }, value: query } as AstNode);
+          if (measureCol)
+            metricProps.push({
+              type: 'Property',
+              computed: false,
+              key: { name: 'show' },
+              value: { type: 'ArrayExpression', elements: [{ type: 'Literal', value: measureCol }] },
+            } as AstNode);
+          if (metricProps.length)
+            crossings(
+              'useRows',
+              target,
+              [{} as AstNode, { type: 'ObjectExpression', properties: metricProps } as AstNode],
+              node.start,
+              `<Metric from="${target}">`,
+            );
+        } else if (properties.length) {
+          crossings(
+            'useBreakdown',
+            target,
+            [{} as AstNode, { type: 'ObjectExpression', properties } as AstNode],
+            node.start,
+            `<${block} from="${target}">`,
+          );
+        }
       }
       /* `<Choose param="..." count />` without an enclosing `<Scope>` or explicit `count={{ of, by }}` cannot tell which
          resource to count when the page reads more than one (or none); catch it at `mistri check` time instead of letting

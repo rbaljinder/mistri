@@ -818,9 +818,10 @@
     {
       "id": "languages",
       "risk": "R1",
-      "surface": ["dsl: app: ui.messages", "dsl: app: ui.locale"],
+      "surface": ["dsl: app: ui.messages", "dsl: app: ui.locale", "dsl: app: ui.languages"],
       "tests": [
         { "file": "test/app-messages.test.ts" },
+        { "file": "test/rc94-open-gaps.test.ts" },
         { "file": "packages/kit/src/client/messages.test.ts" },
         { "file": "e2e/payday.spec.ts", "title": "Payday framework language persists" },
         { "file": "e2e/payday.spec.ts", "title": "Payday live caption changes preserve an unsaved new-record form" }

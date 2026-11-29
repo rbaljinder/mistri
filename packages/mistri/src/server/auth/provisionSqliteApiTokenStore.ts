@@ -16,7 +16,11 @@ import {
   encodeApiTokenStoreBinding,
   parseApiTokenStoreBinding,
 } from '../../adapters/auth/sqliteApiTokenLayout.js';
-import { assertSqliteAuthCoreLayout, assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
+import {
+  assertSqliteAuthCoreLayout,
+  assertSqliteAuthTokenLayout,
+  migrateLegacySqliteAuthMeta,
+} from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { captureTenantData, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { assertAuthStoreSeparation, type AuthStoreExclusion } from './authStoreSeparation.js';
@@ -57,6 +61,7 @@ export function provisionSqliteApiTokenStore(existingPath: string, rawOptions: P
     fence();
     db.exec('BEGIN IMMEDIATE');
     fence();
+    migrateLegacySqliteAuthMeta(db);
     const existing = db.prepare('SELECT 1 FROM main.sqlite_schema WHERE name = ? COLLATE BINARY').get(SQLITE_API_TOKEN_TABLES.token);
     const expectedBinding = encodeApiTokenStoreBinding(options.appId, options.storeId);
     let migrated = false;

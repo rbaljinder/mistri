@@ -1816,6 +1816,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         messages,
         unpreparedCommands(loaded.app, loaded.commands?.registry),
         loaded.app.assistant ? { placement: loaded.app.assistant.placement } : null,
+        Object.values(loaded.app.resources ?? {}).some((resource) => resource.audit?.reads !== undefined),
       );
       const said = (finding: { file: string; line: number; text: string }) =>
         `${shown(join(appDir, finding.file))}:${finding.line}  ${finding.text}`;
