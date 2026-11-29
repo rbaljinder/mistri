@@ -35,7 +35,7 @@ test('a bump moves every place at once, renames Unreleased to the release and le
     bump('9.8.7-rc.1', { root, lock: false });
     assert.deepEqual(checkVersions(root), []);
     const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
-    assert.match(changelog, /^# Changelog\n\n## 9\.8\.7-rc\.1\n\n- A change\./);
+    assert.match(changelog, /^# Changelog\n\n## 9\.8\.7-rc\.1 — \d{4}-\d{2}-\d{2}\n\n- A change\./);
     assert.ok(!changelog.includes('## Unreleased'));
     assert.ok(changelog.includes(`## ${version}\n\n- Older.`));
     const mistri = JSON.parse(readFileSync(join(root, 'packages/mistri/package.json'), 'utf8'));

@@ -26,7 +26,7 @@ import { foldedDisclosures, treeDifference } from '../packages/mistri/src/server
 import { matrixLines, matrixTable, type MatrixRow } from '../packages/mistri/src/server/build/gradeMatrix.js';
 import { promiseOf } from '../packages/mistri/src/server/build/themeContract.js';
 import { codeRows } from '../packages/mistri/src/server/build/checkCodes.js';
-import type { Probe } from '../packages/mistri/src/server/build/gradeProbe.js';
+import { isOutOfScopeDenial, watchEvents, type Probe } from '../packages/mistri/src/server/build/gradeProbe.js';
 import { widestRole } from '../packages/mistri/src/server/build/shot.js';
 import { runGrade } from '../packages/mistri/src/server/build/grade.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -663,5 +663,50 @@ describe('grade when the App does not start', () => {
       else process.env.MISTRI_SHOT_START_SECONDS = before;
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('out-of-scope 403 refusals', () => {
+  test('isOutOfScopeDenial accepts clean document 403 and primary read API 403, and rejects secondary 403 or mixed errors', () => {
+    assert.equal(isOutOfScopeDenial(403, { errors: [], failed: [], denied: [] }), true);
+    assert.equal(isOutOfScopeDenial(200, { errors: [], failed: [], denied: ['POST /api/pages/compose answered 403'] }), true);
+    assert.equal(isOutOfScopeDenial(200, { errors: [], failed: [], denied: ['POST /tools/api/view/run answered 403'] }), true);
+    assert.equal(isOutOfScopeDenial(200, { errors: [], failed: [], denied: ['GET /api/query answered 403'] }), true);
+    // Secondary endpoint returning 403 on an otherwise accessible page is still a failed request.
+    assert.equal(isOutOfScopeDenial(200, { errors: [], failed: [], denied: ['GET /api/record-history answered 403'] }), false);
+    // Any JS error or non-403 failure means the page is broken, not cleanly out of scope.
+    assert.equal(isOutOfScopeDenial(403, { errors: ['the page threw: Boom'], failed: [], denied: [] }), false);
+    assert.equal(
+      isOutOfScopeDenial(200, {
+        errors: [],
+        failed: ['POST /api/pages/compose answered 500'],
+        denied: ['POST /api/view/run answered 403'],
+      }),
+      false,
+    );
+  });
+
+  test('watchEvents routes HTTP 403 to events.denied when provided and other >=400 statuses to events.failed', () => {
+    const listeners = new Map<string, (arg: unknown) => void>();
+    const fakePage = {
+      on(event: string, fn: (arg: unknown) => void) {
+        listeners.set(event, fn);
+      },
+    };
+    const events: { errors: string[]; failed: string[]; denied: string[] } = { errors: [], failed: [], denied: [] };
+    watchEvents(fakePage as never, events);
+    const onResponse = listeners.get('response')!;
+    onResponse({
+      status: () => 403,
+      url: () => 'http://127.0.0.1:4111/api/pages/compose',
+      request: () => ({ method: () => 'POST' }),
+    });
+    onResponse({
+      status: () => 500,
+      url: () => 'http://127.0.0.1:4111/api/view/run',
+      request: () => ({ method: () => 'POST' }),
+    });
+    assert.deepEqual(events.denied, ['POST /api/pages/compose answered 403']);
+    assert.deepEqual(events.failed, ['POST /api/view/run answered 500']);
   });
 });

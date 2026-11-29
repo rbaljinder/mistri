@@ -39,6 +39,11 @@ function manifests(root) {
   return files.map((file) => [file, readJSON(root, file)]);
 }
 
+const hasReleaseHeading = (changelog, version) => {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^## ${escaped}(?: — \\d{4}-\\d{2}-\\d{2})?$`, 'm').test(changelog);
+};
+
 /** Every way the tree disagrees with the root's version; empty when it agrees. */
 export function checkVersions(root = ROOT) {
   const found = [];
@@ -64,17 +69,17 @@ export function checkVersions(root = ROOT) {
     }
   }
   const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
-  if (!changelog.split('\n').includes(`## ${version}`)) found.push(`CHANGELOG.md has no "## ${version}" section`);
+  if (!hasReleaseHeading(changelog, version)) found.push(`CHANGELOG.md has no "## ${version}" section`);
   return found;
 }
 
 /** Rewrite the tree to `version`; `lock` runs npm to bring package-lock.json along. */
-export function bump(version, { root = ROOT, lock = true } = {}) {
+export function bump(version, { root = ROOT, lock = true, date = new Date().toISOString().slice(0, 10) } = {}) {
   if (!VERSION.test(version)) throw new Error(`"${version}" is not a version (1.2.3 or 1.2.3-rc.4)`);
   const changelogFile = join(root, 'CHANGELOG.md');
   const changelog = readFileSync(changelogFile, 'utf8');
   if (!changelog.split('\n').includes('## Unreleased')) throw new Error('CHANGELOG.md has no "## Unreleased" section to release');
-  if (changelog.split('\n').includes(`## ${version}`)) throw new Error(`CHANGELOG.md already has a "## ${version}" section`);
+  if (hasReleaseHeading(changelog, version)) throw new Error(`CHANGELOG.md already has a "## ${version}" section`);
 
   const all = manifests(root);
   const names = new Set(all.slice(1).map(([, manifest]) => manifest.name));
@@ -91,7 +96,7 @@ export function bump(version, { root = ROOT, lock = true } = {}) {
     if (!said) throw new Error(`${file} has no version line matching ${pattern}`);
     writeFileSync(path, text.replace(said[0], said[0].replace(said[1], version)));
   }
-  writeFileSync(changelogFile, changelog.replace('## Unreleased\n', `## ${version}\n`));
+  writeFileSync(changelogFile, changelog.replace('## Unreleased\n', `## ${version} — ${date}\n`));
   if (lock) execFileSync('npm', ['install', '--package-lock-only', '--silent'], { cwd: root, stdio: 'inherit' });
 }
 

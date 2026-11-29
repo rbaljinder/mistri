@@ -170,7 +170,9 @@ jobs:
           node -e "
             const fs = require('node:fs');
             const text = fs.readFileSync('CHANGELOG.md', 'utf8');
-            const section = text.split(/^(?=## )/m).find((s) => s.startsWith('## ' + process.argv[1] + '\n'));
+            const escaped = process.argv[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const heading = new RegExp('^## ' + escaped + '(?: — \\d{4}-\\d{2}-\\d{2})?\\r?\\n');
+            const section = text.split(/^(?=## )/m).find((s) => heading.test(s));
             fs.writeFileSync('/tmp/release-notes.md', section ? section.replace(/^## [^\n]*\n+/, '').trim() + '\n' : 'Release ' + process.argv[1] + '\n');
           " "$ver"
           flags=()

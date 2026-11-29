@@ -839,11 +839,26 @@ export async function focusStops(page: Page): Promise<NonNullable<Probe['focus']
   return stops.map((stop, i) => ({ ...stop, changed: changed[i] ?? true }));
 }
 
+/** Primary read endpoints whose 403 on a signed-in role means the route or record itself is out of scope for that role. */
+const PRIMARY_READ_API = /^(?:GET|POST)\s+\S*\/api\/(?:pages\/(?:compose|load|plan)|view\/run|query|run)\s+answered\s+403$/;
+
+/**
+ * Whether a capture ended in a clean authorization refusal (HTTP 403 on the document or its primary read API,
+ * with no JS errors or non-403 HTTP failures) rather than a broken page. A secondary request returning 403 on an
+ * accessible page returns false so it is still reported as `failed-request`.
+ */
+export function isOutOfScopeDenial(status: number | undefined, events: { errors: string[]; failed: string[]; denied?: string[] }): boolean {
+  if (events.errors.length > 0 || events.failed.length > 0) return false;
+  if (status === 403) return true;
+  const denied = events.denied ?? [];
+  return denied.some((entry) => PRIMARY_READ_API.test(entry));
+}
+
 /**
  * What happens while a page is drawn that the probe cannot see from inside it: its uncaught errors and the requests
  * that failed or answered 400 or more. This one runs in Node, on the page's events.
  */
-export function watchEvents(page: Page, events: { errors: string[]; failed: string[] }): void {
+export function watchEvents(page: Page, events: { errors: string[]; failed: string[]; denied?: string[] }): void {
   page.on('pageerror', (error) => events.errors.push(`the page threw: ${error.message.split('\n')[0]}`));
   /* What the platform says of an App's own mistake while it is written (a name that names no icon) is the page's
      error too: said in the console, so a reader is not stopped, and counted here. */
@@ -856,6 +871,10 @@ export function watchEvents(page: Page, events: { errors: string[]; failed: stri
     if (!/ERR_ABORTED|cancel/i.test(why)) events.failed.push(`${request.method()} ${new URL(request.url()).pathname} failed (${why})`);
   });
   page.on('response', (response) => {
+    if (response.status() === 403 && events.denied) {
+      events.denied.push(`${response.request().method()} ${new URL(response.url()).pathname} answered 403`);
+      return;
+    }
     if (response.status() >= 400)
       events.failed.push(`${response.request().method()} ${new URL(response.url()).pathname} answered ${response.status()}`);
   });

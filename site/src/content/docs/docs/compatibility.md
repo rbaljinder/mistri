@@ -92,6 +92,18 @@ working, and `mistri check` and startup print a `deprecated` warning naming its
 replacement. It is removed no sooner than the next major version. A security fix
 may be the exception, and the changelog says so.
 
+## Support and security-fix window
+
+- **Active `1.x` line:** bug fixes and security patches ship as patch releases on
+  the current `1.x` minor. Because `1.x` minors are backwards-compatible under the
+  promise above, upgrading within `1.x` requires no breaking App changes.
+- **Major-version transition:** when a future `2.0.0` ships, the final `1.x`
+  minor continues receiving security fixes for at least **12 months**.
+- **Runtime alignment:** supported Node.js versions track active Node.js LTS
+  releases (starting with Node 24).
+- **Security advisories:** vulnerability reporting, triage timelines, and CVE
+  disclosure follow [`SECURITY.md`](https://github.com/rbaljinder/mistri/blob/main/SECURITY.md).
+
 ## Related
 
 - [Status & roadmap](/docs/status/): which features are Stable and which are Preview.

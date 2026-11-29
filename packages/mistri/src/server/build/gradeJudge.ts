@@ -127,6 +127,8 @@ export type GradeCode = keyof typeof GRADE_CODES;
 export interface Events {
   errors: string[];
   failed: string[];
+  /** HTTP 403 responses, checked before judging so an out-of-scope page for a role is skipped rather than failed. */
+  denied?: string[];
 }
 
 /** One judgement on one capture: the code, its words, and the fix. */

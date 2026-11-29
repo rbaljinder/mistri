@@ -32,6 +32,7 @@ import {
   contrastReadings,
   focusStops,
   inPage,
+  isOutOfScopeDenial,
   probePage,
   watchEvents,
   watchShifts,
@@ -201,7 +202,7 @@ async function measure(
   look: ShotLook | undefined,
   theme?: GradedTheme,
   asked: Asked = { desk: false, cold: false, tree: false },
-): Promise<{ found: Judged[]; tree?: string; revealed?: string[] }> {
+): Promise<{ found: Judged[]; tree?: string; revealed?: string[]; denied?: true }> {
   /* A public form is a visitor's page: no session, and no tenant to choose. */
   if (shot.signedOut) [session, choice] = [undefined, undefined];
   const context = await shotContext(browser, origin, {
@@ -212,7 +213,7 @@ async function measure(
     // A phone is held as one: a finger, so the page's coarse-pointer hit areas are the ones measured.
     touch: window.width <= PHONE,
   });
-  const events: Events = { errors: [], failed: [] };
+  const events: Events = { errors: [], failed: [], denied: [] };
   try {
     await context.addInitScript(inPage(watchShifts, null));
     // The page is told it is being written, as `mistri dev` tells it: an icon name that names none is said (appChrome.js).
@@ -231,7 +232,10 @@ async function measure(
             ),
           );
       });
-    await openShot(page, origin, shot.path, choice);
+    const status = await openShot(page, origin, shot.path, choice);
+    /* A signed-in role that correctly receives HTTP 403 on a route or row-scoped record is out of scope, not broken. */
+    if (session && isOutOfScopeDenial(status, events)) return { found: [], denied: true };
+    if (events.denied?.length) events.failed.push(...events.denied);
     const broken = await page.locator('[data-section-error]').count();
     if (broken) events.errors.push(`${count(broken, 'section')} could not be drawn`);
     const probe = (await page.evaluate(inPage(probePage, { tap: window.width <= PHONE ? TAP : 0, record: Boolean(shot.table) }))) as Probe;
@@ -434,6 +438,7 @@ export async function runGrade(
         rowShots: readonly Shot[],
         windows: readonly Window[],
         colorOnly: boolean,
+        outOfScope?: Array<{ what: string; why: string }>,
       ): Promise<GradeFinding[]> => {
         const definition = look ? [...own, ...THEME_PRESETS].find((theme) => theme.id === look.theme) : undefined;
         /* Graded as worn, an App's own theme still answers for its colours: a reading in one is named by its token. */
@@ -461,6 +466,11 @@ export async function runGrade(
               cold: s === 0 && w === 0,
               tree,
             });
+            if (measured.denied) {
+              if (outOfScope && !outOfScope.some((entry) => entry.what === shot.path))
+                outOfScope.push({ what: shot.path, why: 'denied (403 — out of scope for this role)' });
+              break;
+            }
             let found = measured.found;
             if (another && !colorOnly && (tree || found.some((finding) => LAYOUT_CODES.has(finding.code)))) {
               const plain = await measure(browser, origin, shot, window, signed, choice, undefined, undefined, {
@@ -606,18 +616,21 @@ export async function runGrade(
       const [look] = shotLooks(loaded, options.theme ? [options.theme] : [], options.palette);
       if (look?.overridden) warn(`note: ${look.overridden}`);
       progress.total = shots.length * WINDOWS.length;
-      const findings = await gradeRow(look, session, shots, WINDOWS, false);
-      const captures = shots.length * WINDOWS.length;
+      const outOfScope: Array<{ what: string; why: string }> = [];
+      const findings = await gradeRow(look, session, shots, WINDOWS, false, outOfScope);
+      const deniedPaths = new Set(outOfScope.map((entry) => entry.what));
+      const gradedShots = shots.filter((shot) => !deniedPaths.has(shot.path));
+      const captures = gradedShots.length * WINDOWS.length;
       const score = scoreOf(findings, captures);
       const errors = findings.filter((finding) => finding.severity === 'error').length;
       const warnings = findings.length - errors;
       const caused = findings.filter((finding) => finding.cause === 'theme').length;
       const asked = options.routes.length > 0;
       const coverage = {
-        pages: shots.map((shot) => ({ path: shot.path, ...(shot.kind ? { kind: shot.kind } : {}) })),
+        pages: gradedShots.map((shot) => ({ path: shot.path, ...(shot.kind ? { kind: shot.kind } : {}) })),
         windows: WINDOWS.map((window) => window.label),
         look: look?.label ?? wornLabel,
-        skipped: asked ? [] : opened.skipped,
+        skipped: [...(asked ? [] : opened.skipped), ...outOfScope],
         /* A surface draws nothing of the App's (a front end of its own does), so it is counted, never captured. */
         surfaces: Object.keys(loaded.app.surfaces ?? {}).length,
       };
@@ -629,7 +642,7 @@ export async function runGrade(
               ok: errors === 0,
               score,
               as: opened.as?.role ?? null,
-              pages: shots.length,
+              pages: gradedShots.length,
               captures,
               errors,
               warnings,
@@ -647,7 +660,7 @@ export async function runGrade(
         for (const finding of findings) write(sayFinding(finding));
         if (findings.length) write('');
         for (const line of sayCoverage({
-          shots,
+          shots: gradedShots,
           skipped: coverage.skipped,
           windows: coverage.windows,
           look: coverage.look,
