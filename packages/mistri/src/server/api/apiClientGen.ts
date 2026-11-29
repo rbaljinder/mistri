@@ -274,6 +274,52 @@ function collect(document: Json, names: Map<string, string>): Operation[] {
   });
 }
 
+/** Summary of an exported App API document's operations, shared by the fetch client and React Query hooks generators. */
+export interface AnalyzedApiOperation {
+  readonly id: string;
+  readonly method: string;
+  readonly path: string;
+  readonly summary?: string;
+  readonly hasArgs: boolean;
+  readonly argsOptional: boolean;
+  readonly result: string;
+}
+
+/** Validate an exported App API document and extract its sorted operations using the client generator's exact naming rules. */
+export function analyzeAppApiDocument(input: unknown): {
+  readonly title: string;
+  readonly servers?: string;
+  readonly operations: readonly AnalyzedApiOperation[];
+} {
+  const document = checkAppApiDocument(input);
+  const components = isObject(document.components) && isObject(document.components.schemas) ? document.components.schemas : {};
+  const typeNames = uniqueNames(Object.keys(components), pascal);
+  for (const [key, name] of typeNames)
+    if (['ApiError', 'ApiProblem', 'ApiToken', 'ClientOptions', 'Client'].includes(name)) typeNames.set(key, `${name}Schema`);
+  const info = isObject(document.info) ? document.info : {};
+  const title = typeof info.title === 'string' ? info.title.replace(/\*\//g, '* /').replace(/\s+/g, ' ') : 'App';
+  const servers =
+    Array.isArray(document.servers) && isObject(document.servers[0]) && typeof document.servers[0].url === 'string'
+      ? document.servers[0].url
+      : undefined;
+  const operations = [...collect(document, typeNames)]
+    .sort((a, b) => byText(a.id, b.id))
+    .map((op) => {
+      const hasArgs = op.params.length > 0 || op.body !== undefined;
+      const argsOptional = hasArgs && !op.params.some((p) => p.required) && !op.body?.required;
+      return {
+        id: op.id,
+        method: op.method,
+        path: op.path,
+        ...(op.summary ? { summary: op.summary } : {}),
+        hasArgs,
+        argsOptional,
+        result: op.result,
+      };
+    });
+  return { title, ...(servers ? { servers } : {}), operations };
+}
+
 /** The client's source for one exported App API document; throws a one-line message when it is not one. */
 export function renderApiClient(input: unknown): string {
   const document = checkAppApiDocument(input);
