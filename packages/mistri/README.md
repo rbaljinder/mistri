@@ -18,8 +18,8 @@ npx @mistriwork/mistri check --app ./my-app     # schema types, typecheck and va
 
 It needs Node 24 or newer. Until 1.0.0 ships, npm's `latest` tag is a placeholder, so
 install the release candidate as `@next` (`npm install @mistriwork/mistri@next`). Browsing a database with no App is the database
-browser's, a package of its own: `npx tablewalk <db>`. The DSL is imported as
-`@mistriwork/mistri/app`, `@mistriwork/mistri/commands` and the rest until the names move.
+browser's, a package of its own: `npx tablewalk <db>`. The DSL is imported from
+`@mistriwork/mistri/app`, `@mistriwork/mistri/commands` and the other entry points.
 
 ## Build an App
 
@@ -58,7 +58,7 @@ What it builds, each shown once on the site:
 | | |
 |---|---|
 | **The DSL** | Resources, views, actions, commands and a look, typed against your own schema: [the DSL in one App](https://mistriwork.dev/docs/dsl-tour/), then [the reference](https://mistriwork.dev/docs/app-dsl/) |
-| **Eight looks, twelve palettes** | Workshop (the default, in Safety orange), Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom, each offering the same twelve palettes, one structure and type scale, or a look of the App's own: [looks](https://mistriwork.dev/docs/looks/) |
+| **Nine looks, twelve palettes** | Workshop (the default, in Safety orange), Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom and Gallery, each offering the same twelve palettes, one structure and type scale, or a look of the App's own: [looks](https://mistriwork.dev/docs/looks/) |
 | **Building blocks** | Cards, galleries, facts and sheets, a property rail, a record's sections as tabs, similar lists, a filter bar or a filter rail, boards and calendars you drag in, lists kept in your order: [choose a building block](https://mistriwork.dev/docs/choose/) and the [component tour](https://mistriwork.dev/docs/components/) |
 | **Your own components** | Where no built-in fits, a React module of the App's own as a section, a value renderer, a form's input, a list's rows or a whole room, fed by declared, authorized reads, changing data only through the App's commands and drawn with `@mistriwork/mistri/ui` in every look: [custom components](https://mistriwork.dev/docs/custom-components/) |
 | **An assistant** | People ask the App about their records, see answers drawn as its own tables and records, and confirm the changes it proposes, under their own grants; Claude via `ANTHROPIC_API_KEY`: [add an assistant](https://mistriwork.dev/docs/assistant/) |
@@ -162,7 +162,7 @@ Okta, ADFS, Keycloak…) with roles from its claims, invite-only, open or just-i
 sign-up, roles with their own write scope — with sessions in a SQLite file of
 mistri's own and the secrets in the environment. `mistri docs
 access-sources` has the block and `mistri docs identity-providers` the
-providers; it is an optional dependency, installed only by apps that ask.
+providers; it is an optional dependency, installed by default and loaded only by Apps that declare `auth`.
 
 ## Options
 
@@ -183,6 +183,11 @@ mistri new --template intake [<name>] [<dir>]
 mistri new --api <name> [<dir>]
                               an App that is only an API: a resource, a command,
                               its event, tokens and MCP; no pages
+mistri suite <suite.json>     serve a local suite with per-App configuration
+mistri virtual <service.ts>   run a typed virtual HTTP service for tests
+mistri flags --help           explicit flag control-store provisioning
+mistri experiments --help     explicit experiment evidence-store provisioning
+mistri analytics --help       behavior-analytics store provisioning and funnels
 mistri shot [--app <dir>]     an App's pages as PNG files, to look at (below)
 mistri grade [--app <dir>]    an App's pages measured against the rubric (below)
 mistri theme show <look|.>    a theme's every color, recipe, type and shape (below)
@@ -209,7 +214,18 @@ mistri docs [topic]           the App reference, offline (below)
 mistri agent init             put the agent skill where coding agents read it (below)
 mistri upgrade [--app <dir>] [--check]
                               rewrite an App's source to the names this mistri reads (below)
+mistri compare-openapi <previous.json> <current.json>
+                              compare two exported App API documents (below)
+mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
+                              a typed fetch client and optional TanStack Query hooks (below)
+mistri api-token --help       local token-store maintenance; no server
 mistri mail-dns [<config>]    the SPF, DKIM and DMARC records tenant mail is sent under
+mistri doctor [--config <file>]
+                              pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (below)
+mistri policy explain [--app <dir|file>]
+                              explain why a role can or cannot read/write a resource, column, or command (below)
+mistri diff <previous-app> <current-app>
+                              compare two App manifests for breaking vs additive changes (below)
   -d, --db <target>           the App's database: a SQLite path or a URL (or set DATABASE_URL,
                               used when no config names connections)
   -p, --port <n>              default 4111
@@ -244,9 +260,9 @@ mistri mail-dns [<config>]    the SPF, DKIM and DMARC records tenant mail is sen
                               quota and 256 MiB of its memory limit each, at
                               most 64); a session's requests stay on one. More
                               requests at once, not a faster page. PostgreSQL
-                              or MySQL only: a SQLite start is one process
-                              unless asked. 1 turns it off; mistri dev is
-                              always one. Or set MISTRI_WORKERS
+                              only: a SQLite start is one process unless asked.
+                              1 turns it off; mistri dev is always one. Or set
+                              MISTRI_WORKERS
       --host <addr>           interface to bind (default 127.0.0.1)
       --allowed-host <name>   also answer for this Host header; repeatable
       --trust-proxy <address|CIDR>
@@ -440,7 +456,6 @@ mistri mail-dns [<config>]    the SPF, DKIM and DMARC records tenant mail is sen
                               MISTRI_API_TOKEN, never the command line;
                               requires --api-integers; SQLite or PostgreSQL;
                               a tenant or row-policy App under its --policy
-      --diff <conn>           compare shapes with this connection, then exit
   -h, --help                  print the short help and stop; --help all, this
   -v, --version               print the version and stop
 
@@ -452,12 +467,29 @@ mistri compare-openapi <previous.json> <current.json>
                               Requires no-follow/nonblocking file-open support;
                               Windows comparison is not supported yet.
 
-mistri api client <spec.json> --out <client.ts>
+mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                               a typed fetch client from an exported App API
-                              document: one TypeScript file with no imports,
+                              document (and with --hooks, typed TanStack Query
+                              hooks): one TypeScript file with no imports,
                               the same bytes for the same document; no server
                               or database. Exit 1: no --out, or a file that is
                               not an App API document.
+
+mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
+                              (Preview) audit Node runtime, security secrets,
+                              pool sizing, and optional live Valkey/PostgreSQL
+                              readiness. Exit 0: healthy; 1: failures; 2: bad args.
+
+mistri policy explain [--app <dir|file>] [--role <role>] [--table <table>]
+                [--column <col>] [--command <name>] [--json]
+                              (Preview) explain offline why a role can or cannot
+                              read/write a resource or column, or run a command.
+                              Exit 0: allowed or summary; 1: denied; 2: error.
+
+mistri diff <previous-app> <current-app> [--fail-on-breaking] [--json]
+                              (Preview) compare two App manifests or directories
+                              and report breaking vs additive changes. Exit 0: ok;
+                              1: breaking with --fail-on-breaking; 2: bad input.
 
 mistri check [--app <dir>] [--app-entry <file>]
                 [<db> | --db <target> | --config <path>]
@@ -636,8 +668,8 @@ whose owner column its --policy names. Running it again starts nothing new.
 Exit codes: 1 could not run.
 
 mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
-                [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--limit <n>]
-                [<db> | --db <target> | --config <path>]
+                [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
+                [--before <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
 Prints the reads recorded for the App's resources with audit: { reads: true },
 newest first, one JSON object a line: when, the actor, the roles it read
 under and, on a tenant App, its membership, the tenant, the resource, the
@@ -646,8 +678,9 @@ related, or command with the command's id) and the one record read or the
 query with the count and ids it returned; never a field's value. Each flag
 narrows: --record by the record's key, --actor an account id,
 service:<principal>, support:<operator>, api-token:<id> or
-assistant:<account>, --since an ISO instant or an age, --limit at most n rows
-(default 1000). Read from the database, no server started; the store is made
+assistant:<account>, --since and --until an ISO instant or an age, --before a
+row id to page older rows, --limit at most n rows (default 1000) or --all for
+every matching row. Read from the database, no server started; the store is made
 by mistri migrate stores up, never here.
 Exit codes: 1 could not run.
 
@@ -686,10 +719,10 @@ Exit codes: 1 could not run, 2 not spent (no --yes, or over --max-cost),
 --policy, and the records are read as its service reads them when served.
 
 mistri tenant init [<tenant>...] [--app <dir>] --policy <file>
-mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>]
+mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>] [--store <path|url>]
                 [--app <dir>] --policy <file> [--operator <name>] [<db> | --db <target> | --config <path>]
-mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--app <dir>] --policy <file>
-mistri tenant grant --from <file.csv> [--days <n>] [--app <dir>] --policy <file>
+mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
+mistri tenant grant --from <file.csv> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
 mistri tenant brand <tenant> [--name <name>] [--preset <theme>] [--file <branding.json>]
                 [--app <dir>] --policy <file> [--operator <name>] [<db> | --db <target> | --config <path>]
 A tenant App's first boot, after `mistri migrate stores up --policy`, from
@@ -699,7 +732,7 @@ stop part-way. grant grants <email> a membership of the platform realm, or
 with --tenant of that tenant, with that realm's --roles, for --days (default
 180, at most 366). An address with no account gets one in the App's auth
 store, its password read from MISTRI_ACCOUNT_PASSWORD, never the command
-line: the store the App names, else mistri dev's once dev has started the
+line: --store when given, else the store the App names, else mistri dev's once dev has started the
 App there, else a plain start's; grant says which. Several at once: repeat --account and --tenant (each account in each tenant), or
 --from names a CSV with the header account,tenant,role (an empty tenant is the
 platform realm; several roles are written a|b). Every row is checked first, so a
@@ -716,7 +749,7 @@ its own cache within five minutes. Exit codes: 1 could not run.
 mistri tenant clone <source> <sandbox> [--app <dir>] --policy <file> [--samples]
 mistri tenant import <sandbox> [--app <dir>] --policy <file>
 mistri tenant clock <sandbox> [--app <dir>] --policy <file> --ahead <duration> [--rate <n>]
-                [--operator <name>] [--commands <file>] [<db> | --db <target> | --config <path>]
+                [--operator <name>] [--commands <file>] [--jobs <file>] [<db> | --db <target> | --config <path>]
 A tenant App's sandboxes: a copy of a tenant to try changes in. clone makes
 a new sandbox tenant from a copy of the source's rows of every resource the
 App marks clone: 'config' (and 'sample' with --samples), its ids rewritten so

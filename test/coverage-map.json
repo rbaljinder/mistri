@@ -913,13 +913,23 @@
     },
     {
       "id": "cli-command-api",
-      "surface": ["cli: command api"],
-      "tests": [{ "file": "test/api-client-gen.test.ts" }]
+      "surface": ["cli: command api", "cli: flag --hooks"],
+      "tests": [{ "file": "test/api-client-gen.test.ts" }, { "file": "test/enterprise-and-sdk-wave.test.ts" }]
     },
     {
       "id": "cli-command-compare-openapi",
       "surface": ["cli: command compare-openapi"],
       "tests": [{ "file": "test/api-export-cli.test.ts" }]
+    },
+    {
+      "id": "cli-command-diff",
+      "surface": ["cli: command diff", "cli: flag --fail-on-breaking"],
+      "tests": [{ "file": "test/distributed-and-dx-wave.test.ts" }]
+    },
+    {
+      "id": "cli-command-doctor",
+      "surface": ["cli: command doctor", "cli: flag --live", "cli: flag --pg-max-connections"],
+      "tests": [{ "file": "test/platform-and-dx-wave.test.ts" }]
     },
     { "id": "cli-command-docs", "surface": ["cli: command docs"], "tests": [{ "file": "test/docs.test.ts" }] },
     {
@@ -941,8 +951,22 @@
     },
     { "id": "cli-command-jobs", "surface": ["cli: command jobs"], "tests": [{ "file": "test/jobs-run.test.ts" }] },
     {
+      "id": "cli-command-policy",
+      "surface": ["cli: command policy", "cli: flag --column", "cli: flag --command", "cli: flag --role", "cli: flag --table"],
+      "tests": [{ "file": "test/distributed-and-dx-wave.test.ts" }]
+    },
+    {
       "id": "read-audit",
-      "surface": ["cli: command audit", "cli: flag --actor", "cli: flag --record", "cli: flag --resource", "cli: flag --since"],
+      "surface": [
+        "cli: command audit",
+        "cli: flag --actor",
+        "cli: flag --all",
+        "cli: flag --before",
+        "cli: flag --record",
+        "cli: flag --resource",
+        "cli: flag --since",
+        "cli: flag --until"
+      ],
       "tests": [{ "file": "test/read-audit.test.ts" }]
     },
     { "id": "cli-command-mail-dns", "surface": ["cli: command mail-dns"], "tests": [{ "file": "test/email-dkim.test.ts" }] },

@@ -57,15 +57,18 @@ At 1.0 these stay Preview:
 - The Gantt presentation.
 - A resource's `search` (its packs ship after 1.0).
 - An installable PWA (`ui.pwa`).
-- `@mistriwork/ui`, the React primitives.
+- `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
+- `@mistriwork/mistri/agents`, Assistant Waves 1–5 advanced keys (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
+- Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`).
 - `mistri deploy` and `@mistriwork/cloudflare`.
+- `mistri doctor`, `mistri policy explain`, and `mistri diff`.
 - `roundTrips` and `replay` in `@mistriwork/mistri/testing`.
 - The triggers a row-policy App names (`resources.<t>.triggers`).
-- What rc.11 to rc.15 added that no more than one sample App uses: timeline reactions, a display rule's `copy`,
-  `timezone`, `whole` and `address`, a metric's `figure`, a list's `group`, a calendar's `span`, a reference's `tree`,
+- What rc.11 to rc.16 added that no more than one sample App uses: timeline reactions, a display rule's `copy`,
+  `timezone`, `whole`, `round` and `address`, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`,
   the crumb bar's `home` and `top`, the command inputs `field.time`, `field.files`, `field.signature` and `as:
   'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), the embed
-  router adapters, and the `check` codes that follow the triggers.
+  router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), and the `check` codes that follow the triggers.
 
 A feature added in a 1.x release may ship as Preview too. The
 [status page](/docs/status/) marks each one in its tables.
@@ -79,8 +82,8 @@ A feature added in a 1.x release may ship as Preview too. The
   wording, the SQL a read issues and timing.
 - **The assistant's default model.** A minor release may move it to a successor
   as the provider retires models; an App that must keep one names it in `model`.
-- **Tooling around mistri**: the desktop app has its own version, and the sample
-  Apps are not starters.
+- **Sample Apps and sibling tools**: the sample Apps under `examples/` are not
+  starters, and `tablewalk` has its own repository and version.
 
 ## Deprecation
 

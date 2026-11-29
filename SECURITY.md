@@ -122,10 +122,13 @@ The database browser, in its own repository
   to start and names `mistri migrate stores up`; startup never makes it. In
   a tenant App a row carries the tenant and is written through that
   tenant's fenced writer, and a tenant reads only its own rows. The table is
-  append-only — triggers on SQLite, rules on PostgreSQL — and the stores'
-  exact-layout checks count them. **Retention: none.** Within one process
-  the same read again inside 60 seconds (same reader, resource, door, and
-  record or query and ids) is one row; a new query or door always writes.
+  append-only — triggers on SQLite, rules on PostgreSQL — opening only for
+  retention pruning, and the stores' exact-layout checks count them.
+  **Retention:** configurable via `retention.reads` (default: kept until
+  pruned). Within one process the same read again inside the coalescing window
+  (default 60 seconds, configurable via `audit.reads: { coalesceMs }`, or `0`
+  to disable; command-handler reads inside a transaction are never coalesced)
+  is one row; a new query or door always writes.
   Counts, breakdowns and aggregates are not logged, nor are the server's own
   reads (a label, a notification's record). `mistri audit reads` prints it.
 - **A hidden column is never served.** A resource's `hidden` (with sign-in
@@ -343,5 +346,5 @@ The database browser, in its own repository
 - **Credentials** come from the environment, the OS keychain, or a 0600
   file, and never reach the browser in any response.
 
-The full account is in the README under *Read-only, and meant* and *What it
-will and will not answer*, and in docs/deploy.md for containers.
+The full account is in the documentation under [Access model](https://mistriwork.dev/docs/access-model/)
+and [Build and deploy](https://mistriwork.dev/docs/build-and-deploy/) (and `docs/deploy.md` for containers).

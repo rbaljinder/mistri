@@ -13,8 +13,8 @@ released from their own repository (https://github.com/rbaljinder/tablewalk).
    `1.0.0-rc.16`). It sets the root and the six packages, the exact pins the
    packages hold on each other, the version lines in `packages/mistri/README.md`
    and the site's status page, `package-lock.json` (through `npm install
-   --package-lock-only`), and the changelog, whose `## Unreleased` becomes
-   `## <version>` with a fresh `## Unreleased` above it. `--check` verifies that
+   --package-lock-only`), and the changelog, where `## Unreleased` is renamed to
+   `## <version>` (a release tree keeps no empty `## Unreleased` above it). `--check` verifies that
    everything agrees and changes nothing; `test/bump-version.test.ts` runs it on
    every `npm test`. `npm version` is not the way: it bumps the root alone.
 2. Finish the release changelog and reconcile current-version statements in the

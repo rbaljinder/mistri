@@ -1,10 +1,10 @@
 ---
 title: Looks
-description: Dress an App in one of eight built-in looks, adjust its accent and corners, or register a look of your own.
+description: Dress an App in one of nine built-in looks, adjust its accent and corners, or register a look of your own.
 keywords: [theme, look, style, colors, dark mode, branding, accent, font, palette, design]
 ---
 
-Dress an App in one of eight built-in looks, adjust its accent and corners, or register a look of your own.
+Dress an App in one of nine built-in looks, adjust its accent and corners, or register a look of your own.
 
 ```ts title="examples/apps/lintel/app.ts"
   ui: {
@@ -26,7 +26,7 @@ See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of
 - Readers may pick another look, one of the twelve palettes, and System, Light or Dark under Preferences, kept in their browser; the App's choice is the default.
 - The accent dresses the selected tab, links, the filled button and the first series of every chart; the database browser and the Workbench keep their own look.
 
-## The eight, side by side
+## The nine, side by side
 
 Lintel's leases in each look. Every component in every look is in the [component showcase](/components/).
 
@@ -76,6 +76,10 @@ Lintel's leases in each look. Every component in every look is in the [component
 ![Lintel's leases in Bloom: a cool gray page, the menu a white card standing off the window's edge, the list one white tile with its rows ruled apart, the tabs and buttons as pills in slate.](../../../assets/looks/bloom.webp)
 
 <figcaption><strong>Bloom</strong> — soft and round: a ground in the palette's faintest tint (gray under Slate, its default) with everything on it a white tile, the menu a card standing off the window's edge, a dashboard's figures as wells in the tint, a record's states as one segmented bar, a list as one tile with its rows ruled apart, buttons and tabs as pills and the primary one in the hue itself. Opt in with <code>preset: 'bloom'</code>.</figcaption>
+</figure>
+<figure>
+
+<figcaption><strong>Gallery</strong> — editorial catalog and storefront: warm linen ground with lifted white tiles, book-serif display headlines, rounded controls and accent primary buttons, open tables and quiet nav, designed for public custom sites and visual catalogs (demonstrated in Foundry Market). Opt in with <code>preset: 'gallery'</code>.</figcaption>
 </figure>
 </div>
 

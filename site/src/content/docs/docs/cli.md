@@ -50,9 +50,12 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri agent init` | put the agent skill where coding agents read it (see below) |
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
 | `mistri compare-openapi <previous.json> <current.json>` | compare two exported App API documents; no server |
-| `mistri api client <spec.json> --out <client.ts>` | a typed fetch client from an exported App API document; no server |
+| `mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]` | a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server |
 | `mistri api-token --help` | local token-store maintenance; no server |
 | `mistri mail-dns [<config.json>]` | the SPF, DKIM and DMARC records a tenant App's mail is sent under; makes the DKIM key if it is missing |
+| `mistri doctor [--config <file>]` | pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (see below) |
+| `mistri policy explain [--app <dir|file>]` | explain why a role can or cannot read/write a resource, column, or command (see below) |
+| `mistri diff <previous-app> <current-app>` | compare two App manifests for breaking vs additive changes (see below) |
 
 ## Options
 
@@ -77,7 +80,7 @@ The server's flags: where the data is, how it is served, and what an App adds.
 | `--pooler <mode>` | session (the default): PostgreSQL is reached directly, or through a pooler that keeps a client on one server connection. transaction: through PgBouncer in transaction mode or RDS Proxy; the read-only guard and the statement cap are then set per transaction. Or set MISTRI_POOLER. |
 | `--drain-delay <s>` | Seconds /readyz answers 503 before the listener closes on SIGTERM, so a balancer that probes takes this instance out first (default 0, up to 120). Or set MISTRI_DRAIN_DELAY. |
 | `--shutdown-grace <s>` | Seconds a response still unfinished after the drain may keep the process before it is cut (default 10, 1 to 300). Hold the drain and this inside the platform's stop timeout. Or set MISTRI_SHUTDOWN_GRACE. |
-| `--workers <n|auto>` | Processes serving the one port (default auto: one per core the container is given, its CPU quota and 256 MiB of its memory limit each, at most 64); a session's requests stay on one. More requests at once, not a faster page. PostgreSQL or MySQL only: a SQLite start is one process unless asked. 1 turns it off; mistri dev is always one. Or set MISTRI_WORKERS. |
+| `--workers <n|auto>` | Processes serving the one port (default auto: one per core the container is given, its CPU quota and 256 MiB of its memory limit each, at most 64); a session's requests stay on one. More requests at once, not a faster page. PostgreSQL only: a SQLite start is one process unless asked. 1 turns it off; mistri dev is always one. Or set MISTRI_WORKERS. |
 | `--config <path>` | Read connections from this file, and the cache, search, webhook, email (smtps://, smtp:// or log:) and OAuth services beside them; the paths in it are relative to its folder |
 | `--no-config` | Ignore any config file |
 | `--no-live` | Turn live sync off, even for an App that asks for it (live: true): its open pages then refresh on focus and after their own saves. Nothing is written to the change store and /api/live answers 204. |
@@ -229,7 +232,7 @@ A record under any list over its table opens at the table's canonical address
 (the resource's view, else the first plain list in menu order); a note says which.
 A public form's page, /{app}/form/{view}, is opened signed out, as a visitor sees it.
     --theme <id|all>  with shot or grade: a built-in look (workshop, lumen,
-                    mono, sage, ledger) or one of the App's own themes instead of the
+                    mono, sage, ledger, atelier, graphite, bloom, gallery) or one of the App's own themes instead of the
                     one it wears; with shot, all shoots every built-in
                     look, then the App's. The menu stands where that
                     theme suggests (shell.placement) unless the App's
@@ -393,7 +396,7 @@ Every color, recipe, type and shape after extends.
 mistri theme show <look|theme-id|.> [--app <dir>] [--diff <look|theme-id>] [--json]
 
 A built-in look (workshop, lumen, mono, sage, ledger, atelier, graphite,
-bloom), or a theme of the App in --app (else
+bloom, gallery), or a theme of the App in --app (else
 the current directory); . is the one the App wears. Every color in light
 and dark and each palette's changes, every recipe, the type and the shape,
 each value it inherits marked with where from: the look it extends, its
@@ -562,8 +565,8 @@ Who read an audited resource's rows, and by which route.
 
 ```text
 mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
-                [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--limit <n>]
-                [<db> | --db <target> | --config <path>]
+                [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
+                [--before <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
 Prints the reads recorded for the App's resources with audit: { reads: true },
 newest first, one JSON object a line: when, the actor, the roles it read
 under and, on a tenant App, its membership, a row-scoped token's scope
@@ -573,8 +576,9 @@ query with the count and ids it returned; never a field's value. Each flag
 narrows: --record by the record's key, read alone or among the ids a list read
 returned (a row keeps at most 500 of them), --actor an account id,
 service:<principal>, support:<operator>, api-token:<id> or
-assistant:<account>, --since an ISO instant or an age, --limit at most n rows
-(default 1000). Read from the database, no server started; the store is made
+assistant:<account>, --since and --until an ISO instant or an age, --before a
+row id to page older rows, --limit at most n rows (default 1000) or --all for
+every matching row. Read from the database, no server started; the store is made
 by mistri migrate stores up, never here.
 Exit codes: 1 could not run.
 ```
@@ -631,10 +635,10 @@ After mistri migrate stores up --policy.
 
 ```text
 mistri tenant init [<tenant>...] [--app <dir>] --policy <file>
-mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>]
+mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>] [--store <path|url>]
                 [--app <dir>] --policy <file> [--operator <name>] [<db> | --db <target> | --config <path>]
-mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--app <dir>] --policy <file>
-mistri tenant grant --from <file.csv> [--days <n>] [--app <dir>] --policy <file>
+mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
+mistri tenant grant --from <file.csv> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
 mistri tenant brand <tenant> [--name <name>] [--preset <theme>] [--file <branding.json>]
                 [--app <dir>] --policy <file> [--operator <name>] [<db> | --db <target> | --config <path>]
 init opens the platform realm (when the App declares one) and puts each named
@@ -643,8 +647,8 @@ stop part-way. grant grants <email> a membership of the platform realm, or
 with --tenant of that tenant, with that realm's --roles, for --days (default
 180, at most 366). An address with no account gets one in the App's auth
 store, its password read from MISTRI_ACCOUNT_PASSWORD, never the command
-line: the store the App names, else mistri dev's once dev has started the
-App there, else a plain start's; grant says which.
+line: --store when given, else the store the App names, else mistri dev's
+once dev has started the App there, else a plain start's; grant says which.
 Several at once: repeat --account and --tenant (each account in each tenant), or
 --from names a CSV with the header account,tenant,role (an empty tenant is the
 platform realm; several roles are written a|b). Every row is checked first, so a
@@ -668,7 +672,7 @@ A copy of a tenant to try changes in.
 mistri tenant clone <source> <sandbox> [--app <dir>] --policy <file> [--samples]
 mistri tenant import <sandbox> [--app <dir>] --policy <file>
 mistri tenant clock <sandbox> [--app <dir>] --policy <file> --ahead <duration> [--rate <n>]
-                [--operator <name>] [--commands <file>] [<db> | --db <target> | --config <path>]
+                [--operator <name>] [--commands <file>] [--jobs <file>] [<db> | --db <target> | --config <path>]
 clone makes a new sandbox tenant from a copy of the source's rows of every
 resource the App marks clone: 'config' (and 'sample' with --samples), its
 ids rewritten so the copy names only its own rows. import prints what
@@ -796,15 +800,17 @@ wrangler login reports "not logged in". Exit codes: 1 could not, declined or fai
 ## Writing a client from an exported App API document
 
 ```text
-mistri api client <spec.json> --out <client.ts>
+mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
 
 Reads the file --export openapi wrote and writes one TypeScript file with no
 imports: a type for every row, command input and result, a function per
 operation under createClient({ baseUrl, token, fetch? }), and an ApiError
-carrying the status and the parsed problem details of a refusal. The same
-document gives the same bytes. It uses only fetch, URL and URLSearchParams, so
-it runs in a browser, Node 20+, Deno and Workers. Loads no App and starts no
-server. Exit 1: no --out, or a file that is not an App API document.
+carrying the status and the parsed problem details of a refusal. With --hooks
+<hooks.ts>, also writes typed TanStack Query hooks against the generated
+client. The same document gives the same bytes. It uses only fetch, URL and
+URLSearchParams, so it runs in a browser, Node 20+, Deno and Workers. Loads
+no App and starts no server. Exit 1: no --out, or a file that is not an App
+API document.
 ```
 
 ## Comparing exported App API documents
@@ -819,6 +825,39 @@ Exit 0: version requirement met; 1: a required version increase is missing
 or the version decreased; 2: invalid input or unsupported document.
 Findings remain visible after a version increase. This is not a general
 OpenAPI compatibility proof, and it does not enable API routes.
+```
+
+## Checking deployment and environment readiness (Preview)
+
+```text
+mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
+
+Audits Node runtime, security secrets, connection pool sizing against
+--pg-max-connections (default 100), and optional live PostgreSQL/Valkey
+connectivity (--live). Exit 0: healthy (or warnings only); 1: one or more
+failures; 2: invalid arguments.
+```
+
+## Explaining access policy offline (Preview)
+
+```text
+mistri policy explain [--app <dir|file>] [--role <role>] [--table <table>]
+                [--column <col>] [--command <name>] [--json]
+
+Explains why a role can or cannot read/write a resource or column, or run a
+command, without starting a server. Exit 0: allowed or summary; 1: denied for
+the named target; 2: invalid arguments or load error.
+```
+
+## Comparing two App manifests (Preview)
+
+```text
+mistri diff <previous-app> <current-app> [--fail-on-breaking] [--json]
+
+Compares two normalized App manifests or directories and classifies breaking
+vs additive changes. Exit 0: ok (or breaking changes without
+--fail-on-breaking); 1: breaking changes with --fail-on-breaking; 2: invalid
+input.
 ```
 
 ## Reading the reference offline
@@ -974,6 +1013,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--account` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--actor` | [Reading the read audit](#reading-the-read-audit) |
 | `--ahead` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
+| `--all` | [Reading the read audit](#reading-the-read-audit) |
 | `--allow-contract` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--allow-dirty` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--allowed-host` | [Options](#options) |
@@ -983,7 +1023,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--api-requests-per-minute` | [Options](#options) |
 | `--api-token-env` | [Options](#options) |
 | `--api-url` | [Options](#options) |
-| `--app` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
+| `--app` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--app-entry` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--app-mcp` | [Options](#options) |
 | `--append` | [Rows to look at](#rows-to-look-at) |
@@ -993,15 +1033,18 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--auth-proxy-header` | [Options](#options) |
 | `--backup-check` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--base-path` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--before` | [Reading the read audit](#reading-the-read-audit) |
 | `--both` | [Looking at an App](#looking-at-an-app) |
 | `--brief` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Reading the reference offline](#reading-the-reference-offline) |
 | `--browser` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
 | `--bump` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--check` | [Commands](#commands), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date) |
 | `--click` | [Looking at an App](#looking-at-an-app) |
+| `--column` | [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview) |
+| `--command` | [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview) |
 | `--commands` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--compare` | [Looking at an App](#looking-at-an-app) |
-| `--config` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
+| `--config` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--connection` | [Rows to look at](#rows-to-look-at), [Changing the schema](#changing-the-schema) |
 | `--connection-limit` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--cpus` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1024,6 +1067,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--export` | [Options](#options), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
+| `--fail-on-breaking` | [Comparing two App manifests (Preview)](#comparing-two-app-manifests-preview) |
 | `--fail-on-design-warning` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--file` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--fix` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1034,12 +1078,14 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--full` | [Looking at an App](#looking-at-an-app) |
 | `--help` | [Options](#options), [Commands](#commands) |
 | `--history-table` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema) |
+| `--hooks` | [Commands](#commands), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
 | `--host` | [Options](#options), [A tenant's addresses](#a-tenants-addresses) |
 | `--insecure-http-sign-in` | [Options](#options) |
-| `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
+| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview), [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview), [Comparing two App manifests (Preview)](#comparing-two-app-manifests-preview), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
+| `--live` | [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
 | `--locale` | [Commands](#commands) |
 | `--lock-timeout` | [Options](#options) |
 | `--matrix` | [Looking at an App](#looking-at-an-app) |
@@ -1062,6 +1108,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--palette` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
 | `--pending` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--pending-on` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--pg-max-connections` | [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
 | `--phone` | [Looking at an App](#looking-at-an-app) |
 | `--pin` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--policy` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
@@ -1079,6 +1126,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
 | `--replicas` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit) |
+| `--role` | [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview) |
 | `--roles` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--roll` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--roll-timeout` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
@@ -1095,10 +1143,11 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--shutdown-grace` | [Options](#options) |
 | `--since` | [Reading the read audit](#reading-the-read-audit) |
 | `--smoke` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
-| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
+| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--strict-migrations` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--subdomain` | [A tenant's addresses](#a-tenants-addresses) |
 | `--suite` | [Changing the schema](#changing-the-schema), [A tenant's addresses](#a-tenants-addresses) |
+| `--table` | [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview) |
 | `--template` | [Commands](#commands) |
 | `--tenant` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--text` | [Looking at an App](#looking-at-an-app) |
@@ -1109,6 +1158,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--trust-proxy-hops` | [Options](#options) |
 | `--truth` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--type` | [Looking at an App](#looking-at-an-app) |
+| `--until` | [Reading the read audit](#reading-the-read-audit) |
 | `--url` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--verbose` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--version` | [Options](#options) |
@@ -1117,7 +1167,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--warnings` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--where` | [Starting flows on records already there](#starting-flows-on-records-already-there) |
 | `--width` | [Looking at an App](#looking-at-an-app) |
-| `--workers` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--workers` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
 | `--write-authority` | [Options](#options) |
 | `--write-pool` | [Options](#options) |
 | `--yes` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |

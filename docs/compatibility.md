@@ -12,9 +12,11 @@ A change to any of these is **breaking**:
 - **The App DSL.** Every non-preview key, helper and accepted value in
   `test/fixtures/public-surface.json`. A key may be added; its meaning, its
   accepted values and its default may not change.
-- **The public package surface.** The `@mistriwork/mistri/*` exports (`app`,
-  `commands`, `policy`, `maintenance`, `ui`, `page`, `handler`, `react` and
-  its router adapters, the schema files) and their documented types.
+- **The public package surface.** The Stable `@mistriwork/mistri/*` exports (`app`,
+  `commands`, `policy`, `jobs`, `workflows`, `integration`, `maintenance`, `ui`,
+  `ui/testing`, `page`, `handler`, `testing`, `react`, `react/headless`, and the
+  schema files) and their documented types, except Preview names listed in
+  `packages/mistri/src/shared/preview.ts`.
 - **CLI commands, flags and exit codes.** A command, a flag, its meaning and
   the exit codes `mistri check` and the other commands document.
 - **The HTTP and App API.** Routes, request and response shapes, error codes,
@@ -71,16 +73,25 @@ page](../site/src/content/docs/docs/status.md), which are the list; the
 entries in the inventory (and an `@preview` tag on the root keys and exports in
 the types).
 
-At 1.0 some features are still preview, and the status page names them: feature
-flags, audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
-Console, behavior analytics, SCIM, the Gantt presentation, and a resource's
-`search` (its packs ship after 1.0). The release did promote the ones that had
-been preview before it: mounting in a host's server, sign-in from a host app,
-embedding in a React app, free-form pages and read replicas. Everything else the
-status page lists is covered. The database browser and its MCP server are
-promised in their own repository (https://github.com/rbaljinder/tablewalk).
-The preview features stay outside the promise until a release promotes them, and
-so does any feature added in a 1.x release that ships as preview.
+At 1.0 some features stay preview, and the status page and
+`packages/mistri/src/shared/preview.ts` name them in full: feature flags,
+audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
+Console, behavior analytics, SCIM, the Gantt presentation, a resource's
+`search` (its packs ship after 1.0), `ui.pwa`, `@mistriwork/ui`, control kits
+(`uiKit`), `@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
+`@mistriwork/mistri/agents`, Assistant Waves 1–5 advanced keys and
+`useAssistantContext`, horizontal PostgreSQL sharding, the embed router
+adapters (`@mistriwork/mistri/react/next`, `/react-router`,
+`/tanstack-router`), `mistri deploy` / `@mistriwork/cloudflare`, `mistri doctor`
+/ `policy explain` / `diff`, `roundTrips` / `replay`, row-policy triggers, and
+late single-sample DSL/command additions. The release promotes mounting in a
+host's server, sign-in from a host app, embedding in a React app (including
+`@mistriwork/mistri/react/headless`), public custom sites, joined data and
+CTEs, free-form pages and read replicas. Everything else the status page lists
+is covered. The database browser and its MCP server are promised in their own
+repository (https://github.com/rbaljinder/tablewalk). The preview features stay
+outside the promise until a release promotes them, and so does any feature
+added in a 1.x release that ships as preview.
 
 ## Outside the promise
 
@@ -94,9 +105,9 @@ so does any feature added in a 1.x release that ships as preview.
   the model its release recommends, and a minor release may move that default
   to a successor as the provider retires models. An App that must keep one
   model names it in `model`.
-- **Tooling around mistri.** The desktop app has its own version; the
-  sample Apps under `examples/` and `test/fixtures/` are not starters and may
-  change with the DSL.
+- **Tooling around mistri.** The sample Apps under `examples/` and
+  `test/fixtures/` are not starters and may change with the DSL, and
+  `tablewalk` has its own repository and version.
 
 ## Checking it
 
