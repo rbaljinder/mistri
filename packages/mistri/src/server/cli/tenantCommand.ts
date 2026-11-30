@@ -419,8 +419,9 @@ export async function runTenantCommand(
       /* The account is made, found and checked in --store when given, else mistri.json / auth.store, else the store
          mistri dev signs in to once dev has started the App here (outside NODE_ENV=production), else a plain start's
          (auth.ts localAuthStore). The store follows XDG_CONFIG_HOME, so it is set for this step alone. */
-      const { localAuthStore } = await import('../auth/auth.js');
+      const { appAuthStore, devConfigHome, localAuthStore } = await import('../auth/auth.js');
       const local = localAuthStore(grantLoaded);
+      const devStore = appAuthStore(grantLoaded, { ...process.env, XDG_CONFIG_HOME: devConfigHome(appDir) });
       const id = loaded.app.id;
       const kept =
         flags['--store'] !== undefined
@@ -429,7 +430,7 @@ export async function runTenantCommand(
             ? `the store ${id} names (${local.store})`
             : local.kept === 'dev'
               ? `the store mistri dev keeps for ${id} (${local.store})`
-              : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own once it has started the App, so grant again then to sign in there`;
+              : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own at ${devStore} (pass --store ${devStore} or grant again once mistri dev has started the App)`;
       const saved = process.env.XDG_CONFIG_HOME;
       if (local.env.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
       else process.env.XDG_CONFIG_HOME = local.env.XDG_CONFIG_HOME;

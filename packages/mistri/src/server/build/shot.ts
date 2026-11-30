@@ -29,6 +29,7 @@ import type { Browser, BrowserContext, BrowserType, Page } from 'playwright-core
 import { settled, watchRequests } from '../testing/settled.js';
 import { Registry, redact } from '@mistriwork/engine/server/connections.js';
 import { assertDeploymentAuthNamesApps, assertPresentationNamesApps, deploymentAuthOf, presentationOf } from '../cli/apps.js';
+import { devPeople } from '../cli/devMode.js';
 import { appRoutes, loadApp, type LoadedApp } from '../app/apps.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { homeSourceOf, isTenantApp } from '../../shared/app.js';
@@ -1776,13 +1777,24 @@ class ShotRun {
         await this.browser?.close().catch(() => {});
         return (this.browser = await start());
       };
-      /* Each role a person signs in as, by an account the bootstrapped administrator makes, and signed out first. */
+      /* Each role a person signs in as, by an account the bootstrapped administrator makes, and signed out first.
+         Match each role to a seeded row of its people/contact table (via devPeople) so row-policy Apps grade
+         realistic populated pages instead of empty-household accounts (Atlas Freight N4). */
       let sessions: OpenedShotRun['sessions'];
       if (options.everyRole) {
         sessions = [{ role: 'signed-out' }];
+        const roles = peopleRoles(auth!.roles);
+        const matched = this.registry
+          ? await devPeople(loaded, roles, this.registry).catch(() => new Map<string, { email: string }>())
+          : new Map<string, { email: string }>();
+        const usedEmails = new Set<string>([admin!.email.toLowerCase()]);
         // One at a time: each makes an account in the run's store.
-        for (const role of peopleRoles(auth!.roles))
-          sessions.push({ role, session: await signIn(browser, started.origin, loaded.app.id, admin!, role) });
+        for (const role of roles) {
+          const candidate = role === 'admin' ? undefined : matched.get(role)?.email;
+          const address = candidate && !usedEmails.has(candidate.toLowerCase()) ? candidate : undefined;
+          if (address) usedEmails.add(address.toLowerCase());
+          sessions.push({ role, session: await signIn(browser, started.origin, loaded.app.id, admin!, role, false, address) });
+        }
       }
       const session = options.everyRole
         ? undefined

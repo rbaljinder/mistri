@@ -11,7 +11,7 @@ import { PAGE_EXPORTS, UI_EXPORTS } from '../../../shared/uiSdk.js';
 import { UiPageContext, type UiPageFrame } from './context.js';
 import { fixtureHost, SectionFrame } from './fixture.js';
 import { fixtures, renderPage } from './testing.js';
-import { useCommand, useGranted, useRows } from './hooks.js';
+import { useCommand, useGranted, useRecord, useRows } from './hooks.js';
 import { ActionButton, CommandButton, definePage, RecordList, Scope } from './page.js';
 
 const BOOKINGS = fixtures({
@@ -571,5 +571,62 @@ describe('a form the page declares', () => {
   test('a form not served, or a signed-out reader, is not granted', async () => {
     renderPage(home, { forms: { apply: { steps } } });
     expect(await screen.findByText(/"granted":false/)).toBeInTheDocument();
+  });
+});
+
+describe('N5: useRecord scalar keys and optionalReads include degradation', () => {
+  test('accepts a bare scalar key and degrades refused optional parent includes to null', async () => {
+    const Status = () => {
+      const rec = useRecord('shipment', 11, {
+        show: ['id', 'reference'],
+        include: { driver_id: ['name'], client_id: ['name'] },
+      });
+      const driver = rec.data?.driver_id as { name?: string } | null | undefined;
+      const client = rec.data?.client_id as { name?: string } | null | undefined;
+      return <p>{rec.data ? `${rec.data.reference}|${driver?.name ?? 'none'}|${client === null ? 'null' : 'other'}` : 'loading'}</p>;
+    };
+    const page = definePage({
+      label: 'Shipment status',
+      reads: ['shipment', 'driver'],
+      optionalReads: ['client'],
+      component: Status,
+    });
+    renderPage(page, {
+      viewer: SIGNED_IN,
+      refused: { client: 403 },
+      data: fixtures({
+        shipment: [{ id: 11, reference: 'S-1073', driver_id: 2, client_id: 9 }],
+        driver: [{ id: 2, name: 'Ivan Jensen' }],
+        client: [{ id: 9, name: 'Ada Garcia' }],
+      }),
+      catalog: {
+        tables: [
+          {
+            name: 'shipment',
+            columns: [
+              { name: 'id', type: 'INTEGER', primaryKey: true },
+              { name: 'reference', type: 'TEXT' },
+              { name: 'driver_id', type: 'INTEGER', references: { table: 'driver', column: 'id' } },
+              { name: 'client_id', type: 'INTEGER', references: { table: 'client', column: 'id' } },
+            ],
+          },
+          {
+            name: 'driver',
+            columns: [
+              { name: 'id', type: 'INTEGER', primaryKey: true },
+              { name: 'name', type: 'TEXT' },
+            ],
+          },
+          {
+            name: 'client',
+            columns: [
+              { name: 'id', type: 'INTEGER', primaryKey: true },
+              { name: 'name', type: 'TEXT' },
+            ],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText('S-1073|Ivan Jensen|null')).toBeInTheDocument();
   });
 });

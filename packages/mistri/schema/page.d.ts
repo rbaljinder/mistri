@@ -153,6 +153,18 @@ export type RecordKey<T extends string> = [SchemaKeys] extends [never]
     ? { readonly [C in SchemaKeys[T] & string]: C extends keyof RowsOf<T> ? KeyFieldValue<RowsOf<T>[C]> : unknown }
     : Readonly<Record<string, unknown>>;
 
+type UnionToIntersection<U> = (U extends unknown ? (arg: U) => void : never) extends (arg: infer I) => void ? I : never;
+/** For single-column primary keys, either `{ id: 4 }` or the bare scalar key `4`; composite keys still require the full object. */
+type RecordKeyInput<T extends string> = [SchemaKeys] extends [never]
+  ? Readonly<Record<string, unknown>> | string | number
+  : T extends keyof SchemaKeys
+    ? [SchemaKeys[T]] extends [UnionToIntersection<SchemaKeys[T]>]
+      ? SchemaKeys[T] & string extends keyof RowsOf<T>
+        ? RecordKey<T> | KeyFieldValue<RowsOf<T>[SchemaKeys[T] & string]>
+        : RecordKey<T> | string | number
+      : RecordKey<T>
+    : Readonly<Record<string, unknown>> | string | number;
+
 /** A resource of the App, by its name: the generated schema's tables, or any name before there is one. */
 export type ResourceName = [SchemaColumns] extends [never] ? string : Extract<keyof SchemaColumns, string>;
 /** A column of a resource, or a label path through a reference (`warehouse_id.name`). */
@@ -492,26 +504,26 @@ export interface PageDefinition<
     resource: T,
     options?: RowsOptions<T, S> & { optional?: false },
   ): UiRowsQuery<PageRow<T, S>>;
-  /** One record of one of the page's reads, by its key; null when there is none, not asked while the key is undefined. */
+  /** One record of one of the page's reads, by its key (object `{ id: 4 }` or bare scalar key `4` for single-column primary keys); null when there is none, not asked while the key is null or undefined. */
   useRecord<T extends R | O, const S extends readonly ColumnPath<T>[] = readonly [], const Inc extends PageIncludeSpec | undefined = undefined>(
     resource: T,
-    key: RecordKey<T> | undefined,
+    key: RecordKeyInput<T> | null | undefined,
     options: { readonly show?: S; readonly include?: Inc; readonly optional: true },
   ): UiQuery<RowWithInclude<T, S, Inc> | null> & UiRefusable;
   useRecord<T extends R, const S extends readonly ColumnPath<T>[] = readonly [], const Inc extends PageIncludeSpec | undefined = undefined>(
     resource: T,
-    key: RecordKey<T> | undefined,
+    key: RecordKeyInput<T> | null | undefined,
     options: { readonly show?: S; readonly include?: Inc; readonly optional?: false },
   ): UiQuery<RowWithInclude<T, S, Inc> | null>;
   useRecord<T extends R | O, const S extends readonly ColumnPath<T>[] = readonly []>(
     resource: T,
-    key: RecordKey<T> | undefined,
+    key: RecordKeyInput<T> | null | undefined,
     show: S | undefined,
     options: { optional: true },
   ): UiQuery<PageRow<T, S> | null> & UiRefusable;
   useRecord<T extends R, const S extends readonly ColumnPath<T>[] = readonly []>(
     resource: T,
-    key: RecordKey<T> | undefined,
+    key: RecordKeyInput<T> | null | undefined,
     show?: S,
     options?: { optional?: false },
   ): UiQuery<PageRow<T, S> | null>;

@@ -346,7 +346,10 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
       return { rows: rows.slice(0, size), more: rows.length > size };
     },
     async record(name, key, show) {
-      const [row] = await viewRows(name, show ?? [], { query: keyQuery(key, resource(name).read.key), limit: 1 });
+      const pk = resource(name).read.key;
+      const normalized: Readonly<Record<string, unknown>> =
+        typeof key === 'string' || typeof key === 'number' ? { [pk[0] ?? 'id']: key } : key;
+      const [row] = await viewRows(name, show ?? [], { query: keyQuery(normalized, pk), limit: 1 });
       return row;
     },
     async load() {

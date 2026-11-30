@@ -286,7 +286,12 @@ export interface UiHost {
   rows(resource: string, options: UiRowsOptions): Promise<UiRowsPage>;
   /** Whether this reader's catalog holds the resource. A host that cannot say leaves it out, and the read is asked. */
   served?(resource: string): boolean;
-  record(resource: string, key: Readonly<Record<string, unknown>>, show?: readonly string[], asking?: UiAsking): Promise<UiRow | undefined>;
+  record(
+    resource: string,
+    key: Readonly<Record<string, unknown>> | string | number,
+    show?: readonly string[],
+    asking?: UiAsking,
+  ): Promise<UiRow | undefined>;
   /** A free-form page's loader, run on the server for this reader: what the page is drawn with. `loader` names one of
       the page's `loaders`; without it the page's own `loader` runs. */
   load(page: string, params: Readonly<Record<string, string>>, loader?: string): Promise<unknown>;

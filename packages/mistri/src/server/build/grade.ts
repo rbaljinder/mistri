@@ -469,6 +469,7 @@ export async function runGrade(
             if (measured.denied) {
               if (outOfScope && !outOfScope.some((entry) => entry.what === shot.path))
                 outOfScope.push({ what: shot.path, why: 'denied (403 — out of scope for this role)' });
+              progress.total -= windows.length - 1 - w;
               break;
             }
             let found = measured.found;

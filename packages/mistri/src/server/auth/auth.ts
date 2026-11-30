@@ -998,9 +998,13 @@ export function localAuthStore(
 ): { store: string; kept: 'named' | 'dev' | 'start'; env: NodeJS.ProcessEnv } {
   if (loaded.app.auth?.store) return { store: appAuthStore(loaded, env), kept: 'named', env };
   const dir = loaded.dir ?? dirname(loaded.path);
-  if (env.NODE_ENV !== 'production' && existsSync(join(dir, '.mistri', 'dev.json'))) {
-    const dev = { ...env, XDG_CONFIG_HOME: devConfigHome(dir) };
-    return { store: appAuthStore(loaded, dev), kept: 'dev', env: dev };
+  const dev = { ...env, XDG_CONFIG_HOME: devConfigHome(dir) };
+  const devStore = appAuthStore(loaded, dev);
+  if (
+    env.NODE_ENV !== 'production' &&
+    (existsSync(join(dir, '.mistri', 'dev.json')) || existsSync(join(dir, '.mistri', 'dev.pid')) || existsSync(devStore))
+  ) {
+    return { store: devStore, kept: 'dev', env: dev };
   }
   return { store: appAuthStore(loaded, env), kept: 'start', env };
 }

@@ -95,18 +95,44 @@ async function viewRows(
   offset?: number,
   include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec,
 ): Promise<UiRow[]> {
-  const { parents, children, hasChildren } = splitInclude(include);
+  const { parents, children } = splitInclude(include);
   const basePaths = show?.length ? [...show] : table.columns.map((column) => column.name);
-  const parentPaths = parentIncludePaths(parents);
-  const pageReads = (() => {
+  const pageDecl = (() => {
     if (!page) return undefined;
     const app = pageBridge.activeApp() as {
       views?: Readonly<Record<string, { page?: { reads?: readonly string[]; optionalReads?: readonly string[] } }>>;
     } | null;
-    const view = app?.views?.[page];
-    if (!view?.page) return undefined;
-    return [...(view.page.reads ?? []), ...(view.page.optionalReads ?? [])];
+    return app?.views?.[page]?.page;
   })();
+  const pageReads = pageDecl ? [...(pageDecl.reads ?? []), ...(pageDecl.optionalReads ?? [])] : undefined;
+  const optionalReads = new Set(pageDecl?.optionalReads ?? []);
+  const activeSchema = state.schema;
+  const schemaHasTable = (name: string) =>
+    Boolean(activeSchema?.tables.some((t: { id: string; name: string }) => t.id === name || t.name === name));
+  const hasReadableParentRef = (via: string): boolean => {
+    const col = table.columns.find((c) => c.name === via);
+    if (col?.references?.table) return schemaHasTable(col.references.table);
+    const fk = activeSchema?.foreignKeys?.find(
+      (f: { from: { table: string; columns: readonly string[] }; to: { table: string } }) =>
+        f.from.table === table.id && f.from.columns.length === 1 && f.from.columns[0] === via,
+    );
+    return Boolean(fk && schemaHasTable(fk.to.table));
+  };
+  /* When a page declares optionalReads, an include targeting an optional table this reader cannot read degrades to
+     null (parent) or [] (child) instead of failing the entire scoped /api/view/run request (Atlas Freight N5). */
+  const readableParents =
+    optionalReads.size > 0 ? parents.filter((p) => hasReadableParentRef(p.via) || !table.columns.some((c) => c.name === p.via)) : parents;
+  const droppedChildAliases: string[] = [];
+  const readableChildren: Record<string, (typeof children)[string]> = {};
+  for (const [alias, spec] of Object.entries(children)) {
+    if (optionalReads.has(spec.from) && !schemaHasTable(spec.from)) {
+      droppedChildAliases.push(alias);
+    } else {
+      readableChildren[alias] = spec;
+    }
+  }
+  const hasReadableChildren = Object.keys(readableChildren).length > 0;
+  const parentPaths = parentIncludePaths(readableParents);
   const coverDeclared = !pageReads || (table.cover !== undefined && pageReads.includes(table.cover.from));
   const attachCover =
     Boolean(table.cover) &&
@@ -119,7 +145,7 @@ async function viewRows(
     /* Sent as written, not compiled here: the server judges it against the columns this reader is served. */
     ...(where === undefined ? {} : { where }),
     ...(offset ? { offset } : {}),
-    ...(hasChildren ? { include: children } : {}),
+    ...(hasReadableChildren ? { include: readableChildren } : {}),
   };
   /* Asked with the page's other reads of the same moment: nineteen lists on one page are one request, each still its
      own query with its own rows or its own error (kit breakdownBatch.ts). */
@@ -146,6 +172,9 @@ async function viewRows(
   }
   const pkCol = (primaryKey(table) as string[])[0];
   const rows = shapeIncludedRows(rawRows, parents, got.included, pkCol, show?.length ? basePaths : undefined);
+  if (droppedChildAliases.length) {
+    for (const row of rows) for (const alias of droppedChildAliases) row[alias] = [];
+  }
   return sameReads(rows, got);
 }
 
@@ -264,7 +293,8 @@ const pageHost: UiHost = {
   async record(resource, key, show, asking = {}) {
     const table = tableOf(resource);
     const keyed = primaryKey(table) as string[];
-    const where = keyed.map((column) => `${column} = ${quote(String(key[column]))}`).join(' and ');
+    const keyObj = typeof key === 'object' && key !== null ? key : { [keyed[0]!]: key };
+    const where = keyed.map((column) => `${column} = ${quote(String(keyObj[column]))}`).join(' and ');
     /* The key rides beside `show`, as a read's rows carry it: the record's type says it is there. */
     const paths = show?.length ? [...new Set([...show, ...keyed])] : show;
     const rows = await viewRows(table, paths, where, 1, asking.page, undefined, undefined, asking.include);

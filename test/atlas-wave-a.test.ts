@@ -211,9 +211,11 @@ describe('open: { page } placement and dashboard/page role reach (#1)', () => {
       warnings.some((w) => w.includes('home dashboard "overview"') && w.includes('"client"') && w.includes('role "driver"')),
       `expected home dashboard warning for driver, got:\n${warnings.join('\n')}`,
     );
-    assert.ok(
-      warnings.some((w) => w.includes('page "shipment-status"') && w.includes('command "dispatch"') && w.includes('role "driver"')),
-      `expected free-form page command warning for driver, got:\n${warnings.join('\n')}`,
+    // Ungranted page.commands simply omit their CommandButton at runtime and do NOT refuse the page (N2).
+    assert.equal(
+      warnings.some((w) => w.includes('page "shipment-status"') && w.includes('command "dispatch"') && w.includes('refused')),
+      false,
+      `should not emit false page refusal warning for ungranted command, got:\n${warnings.join('\n')}`,
     );
 
     // Gating both to admin eliminates the warnings cleanly.
