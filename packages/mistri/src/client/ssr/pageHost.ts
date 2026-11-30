@@ -256,10 +256,29 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     include?: ViewIncludeSpec,
   ): Promise<UiRow[]> => {
     if (activeSignal?.aborted) return [];
-    const { parents, children, hasChildren } = splitInclude(include);
+    const { parents, children } = splitInclude(include);
     const basePaths = show?.length ? [...show] : table.columns.map((c) => c.name);
-    const parentPaths = parentIncludePaths(parents);
     const declared = [...(page.reads ?? []), ...(page.optionalReads ?? [])];
+    const optionalReads = new Set(page.optionalReads ?? []);
+    const hasReadableParentRef = (via: string): boolean => {
+      const col = table.columns.find((c) => c.name === via);
+      if (col?.references?.table) return Boolean(tableNamed(schema, col.references.table));
+      const fk = schema.foreignKeys?.find((f) => f.from.table === table.id && f.from.columns.length === 1 && f.from.columns[0] === via);
+      return Boolean(fk && tableNamed(schema, fk.to.table));
+    };
+    const readableParents =
+      optionalReads.size > 0 ? parents.filter((p) => hasReadableParentRef(p.via) || !table.columns.some((c) => c.name === p.via)) : parents;
+    const droppedChildAliases: string[] = [];
+    const readableChildren: Record<string, (typeof children)[string]> = {};
+    for (const [alias, spec] of Object.entries(children)) {
+      if (optionalReads.has(spec.from) && !tableNamed(schema, spec.from)) {
+        droppedChildAliases.push(alias);
+      } else {
+        readableChildren[alias] = spec;
+      }
+    }
+    const hasReadableChildren = Object.keys(readableChildren).length > 0;
+    const parentPaths = parentIncludePaths(readableParents);
     const coverDeclared = !askingPage || (table.cover !== undefined && declared.includes(table.cover.from));
     const attachCover =
       Boolean(table.cover) && coverDeclared && !table.columns.some((c) => c.name === COVER_COLUMN) && !basePaths.includes(COVER_COLUMN);
@@ -269,7 +288,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       app: app.id,
       ...(where === undefined ? {} : { where }),
       ...(offset ? { offset } : {}),
-      ...(hasChildren ? { include: children } : {}),
+      ...(hasReadableChildren ? { include: readableChildren } : {}),
     };
     const reply = await read('POST', '/api/view/run', body, askingPage ? { 'x-mistri-page': askingPage } : undefined, activeSignal);
     if (reply.status >= 400) return [];
@@ -286,7 +305,11 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       }
     }
     const pkCol = primaryKey(table)[0];
-    return shapeIncludedRows(rawRows, parents, got.included, pkCol, show?.length ? basePaths : undefined);
+    const rows = shapeIncludedRows(rawRows, parents, got.included, pkCol, show?.length ? basePaths : undefined);
+    if (droppedChildAliases.length) {
+      for (const row of rows) for (const alias of droppedChildAliases) row[alias] = [];
+    }
+    return rows;
   };
 
   const href = (to: UiAddress): string | undefined => {
@@ -350,8 +373,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     async record(resource, key, show, asking = {}) {
       const table = tableOf(resource);
       const pk = primaryKey(table);
+      const keyObj = typeof key === 'object' && key !== null ? key : { [pk[0]!]: key };
       const paths = show?.length ? [...new Set([...pk, ...show])] : undefined;
-      const rows = await viewRows(table, paths, '', 1, asking.page, key, undefined, asking.include);
+      const rows = await viewRows(table, paths, '', 1, asking.page, keyObj, undefined, asking.include);
       return rows[0];
     },
     async breakdown(resource, { by, measure, query, limit, page: askingPage, where }) {

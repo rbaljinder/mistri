@@ -313,45 +313,161 @@ export function appRoleReach(
        or draws without its presentation — as a request projects the App. */
     const projected = fieldAccessibleApp(app, view.served);
     const drawn = resolveViews(projected, view.served);
+    const meTable = app.auth?.me?.from ? exact(app.auth.me.from) : undefined;
+    const wholeTableSegments = (tableId: string): Record<string, string> => {
+      const fromCatalog = whole.tables.find((t) => t.id === tableId)?.segments ?? {};
+      const fromApp: Record<string, string> = {};
+      const declared = app.resources?.[tableId]?.segments ?? {};
+      for (const [k, v] of Object.entries(declared)) {
+        const q =
+          typeof v === 'string' ? v : typeof v === 'object' && v && 'query' in v && typeof v.query === 'string' ? v.query : undefined;
+        if (q) fromApp[k] = q;
+      }
+      return { ...fromApp, ...fromCatalog };
+    };
+    const servedTableSegments = (tableId: string) => view.served.tables.find((t) => t.id === tableId)?.segments ?? {};
+    const referencesTable = (table: DatabaseSchema['tables'][number], colName: string, targetId: string): boolean => {
+      const col = table.columns.find((c) => c.name === colName);
+      if (col?.references?.table === targetId) return true;
+      return Boolean(
+        schema.foreignKeys?.some(
+          (fk) => fk.from.table === table.id && fk.from.columns.length === 1 && fk.from.columns[0] === colName && fk.to.table === targetId,
+        ),
+      );
+    };
+    const segmentWhy = (tableId: string, segName: string, segQuery: string): string => {
+      const fromCols = queryColumns(whole, tableId, segQuery)
+        .map((path) => unreadable(whole, view, tableId, path))
+        .find(Boolean);
+      if (fromCols) return `the segment "${tableId}.${segName}", which reads ${fromCols}`;
+      if (meTable && !view.reads.has(meTable.id) && /\bme\b/.test(segQuery))
+        return `the segment "${tableId}.${segName}", which reads "${meTable.id}" (for "me")`;
+      return `the segment "${tableId}.${segName}"`;
+    };
+    const homeForRole = (key: string) =>
+      app.home.some((rule) => !rule.signedOut && rule.view === key && (!rule.roles?.length || rule.roles.includes(role)));
     for (const [key, raw] of Object.entries(app.views)) {
-      // A view that names its roles is not this role's to be served less of.
-      if (!('table' in raw) || 'command' in raw || !opensTo(raw, [role], app.auth)) continue;
+      // A view that names its roles is not this role's to be served less of, unless a home rule explicitly points this role at it.
+      if (!('table' in raw) || 'command' in raw) continue;
+      const isHomeForRole = homeForRole(key);
       const table = exact((raw as { table: string }).table);
+      if (!opensTo(raw, [role], app.auth)) {
+        if (isHomeForRole)
+          note(
+            warnings,
+            {
+              file: manifest,
+              head: locateProblem(loaded.origins, `home view "${key}" [${CODE}]`),
+              missing: `the view (its "roles" exclude ${whose([role])})`,
+              tail: (roles) =>
+                `so ${roles.length === 1 ? 'that role lands' : 'they land'} on an empty fallback instead of its home view. ` +
+                `Open "${key}" to ${roles.length === 1 ? 'that role' : 'them'}, or point its home rule at a view it can open.`,
+            },
+            role,
+          );
+        continue;
+      }
+      if (!table) continue;
+      if (!view.reads.has(table.id)) {
+        if (isHomeForRole)
+          note(
+            warnings,
+            {
+              file: manifest,
+              head: locateProblem(loaded.origins, `home view "${key}" [${CODE}]: it reads`),
+              missing: `"${table.id}"`,
+              tail: (roles) =>
+                `so ${roles.length === 1 ? 'that role lands' : 'they land'} on an empty fallback instead of its home view. ` +
+                `${grantFix(roles, `"${table.id}"`)}, or point its home rule at a view it can open.`,
+            },
+            role,
+          );
+        continue;
+      }
       const mine = drawn[key] as { error?: string; errors?: string[] } | undefined;
-      if (!table || !view.reads.has(table.id) || !mine) continue;
+      if (!mine) continue;
       const dropped = Boolean(mine.error || mine.errors?.length);
       const plain =
         !dropped &&
         (raw as { presentation?: unknown }).presentation !== undefined &&
         (projected.views[key] as { presentation?: unknown }).presentation === undefined;
-      if (!dropped && !plain) continue;
-      const missing = mentioned(raw)
-        .map((path) => unreadable(whole, view, table.id, path))
-        .find(Boolean);
+      const words = mentioned(raw);
+      const allSegs = wholeTableSegments(table.id);
+      const keptSegs = servedTableSegments(table.id);
+      /* At runtime `meOperand` resolves `col = me` against `col.references.table === auth.me.from`: when a role
+         cannot read `auth.me.from`, `accessibleSchema` strips the FK and a non-text FK column fails at runtime even
+         though static `parseViewQuery(..., { me: ANYONE })` short-circuits before checking the FK. */
+      const meSegmentRefusal = (): { seg?: string } | undefined => {
+        if (!meTable || view.reads.has(meTable.id)) return undefined;
+        const usesMeRef = (q: string): boolean => {
+          if (!/\bme\b/.test(q)) return false;
+          const cols = new Set(queryColumns(whole, table.id, q));
+          for (const m of q.matchAll(/\b([A-Za-z_]\w*)\s*(?:=|!=)\s*me\b|\b([A-Za-z_]\w*)\s+(?:not\s+)?in\s*\([^)]*\bme\b/gi)) {
+            const col = m[1] ?? m[2];
+            if (col) cols.add(col);
+          }
+          return [...cols].some((colName) => referencesTable(table, colName, meTable.id));
+        };
+        for (const word of words) {
+          if (Object.hasOwn(allSegs, word) && usesMeRef(allSegs[word]!)) return { seg: word };
+        }
+        const rawQueries = [
+          typeof (raw as { query?: unknown }).query === 'string' ? (raw as { query: string }).query : undefined,
+          ...((raw as { tabs?: Array<{ query?: unknown }> }).tabs ?? []).map((t) => (typeof t?.query === 'string' ? t.query : undefined)),
+        ].filter((q): q is string => Boolean(q));
+        if (rawQueries.some(usesMeRef)) return {};
+        return undefined;
+      };
+      const meBlocked = meSegmentRefusal();
+      if (!dropped && !plain && !meBlocked) continue;
+      let missing = words.map((path) => unreadable(whole, view, table.id, path)).find(Boolean);
+      let fixTarget = missing;
+      if (!missing && meBlocked) {
+        missing = meBlocked.seg
+          ? `the segment "${table.id}.${meBlocked.seg}", which reads "${meTable!.id}" (for "me")`
+          : `"${meTable!.id}" (for "me")`;
+        fixTarget = `"${meTable!.id}"`;
+      }
+      if (!missing) {
+        const droppedSeg = words.find((word) => Object.hasOwn(allSegs, word) && !Object.hasOwn(keptSegs, word));
+        if (droppedSeg) {
+          const segQuery = allSegs[droppedSeg] ?? '';
+          missing = segmentWhy(table.id, droppedSeg, segQuery);
+          const colFix = queryColumns(whole, table.id, segQuery)
+            .map((path) => unreadable(whole, view, table.id, path))
+            .find(Boolean);
+          fixTarget = colFix ?? (meTable && !view.reads.has(meTable.id) && /\bme\b/.test(segQuery) ? `"${meTable.id}"` : undefined);
+        } else if (meTable && !view.reads.has(meTable.id) && words.includes('me')) {
+          missing = `"${meTable.id}" (for "me")`;
+          fixTarget = `"${meTable.id}"`;
+        }
+      }
       if (!missing) continue;
-      const { said, fix } = explain(missing);
+      const explained = explain(missing);
+      const said = explained.said;
+      const fix = fixTarget ? explain(fixTarget).fix : explained.fix;
+      const kindWord = isHomeForRole ? 'home view' : 'view';
+      const refusedAtRuntime = dropped || Boolean(meBlocked);
       note(
         warnings,
         {
           file: manifest,
-          head: locateProblem(loaded.origins, `view "${key}" [${CODE}]: ${dropped ? 'it' : 'its presentation'} names`),
+          head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: ${refusedAtRuntime ? 'it' : 'its presentation'} names`),
           missing: said,
           tail: (roles) =>
-            `so ${dropped ? 'the view is not served to' : 'the view is drawn as a plain grid for'} ${roles.length === 1 ? 'that role' : 'them'}. ` +
-            `${grantFix(roles, fix)}, or leave it out of the view.`,
+            `so ${refusedAtRuntime ? `the view is not served to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' (landing on an empty fallback instead of its home view)' : ''}` : `the view is drawn as a plain grid for ${roles.length === 1 ? 'that role' : 'them'}`}. ` +
+            `${fixTarget || !missing.startsWith('the segment') ? grantFix(roles, fix) : 'Give the role what that segment reads'}, or leave it out of the view.`,
         },
         role,
       );
     }
     /* Dashboards and free-form pages: one that opens to this role by `roles`, yet cannot be drawn for it because a
-       section names a table/column the role cannot read or a free-form page requires a read or command it lacks. */
-    const roleCommands = appCommandGrants(app, [role]);
+       section names a table/column the role cannot read or a free-form page requires a read it lacks. (Ungranted
+       commands in `page.commands` simply omit their buttons at runtime and do NOT refuse the page.) */
     for (const [key, raw] of Object.entries(app.views)) {
       if (!('sections' in raw) || !opensTo(raw, [role], app.auth)) continue;
       if (raw.page?.public) continue;
-      const isHomeForRole = app.home.some(
-        (rule) => !rule.signedOut && rule.view === key && (!rule.roles?.length || rule.roles.includes(role)),
-      );
+      const isHomeForRole = homeForRole(key);
       const kindWord = isHomeForRole ? `home ${raw.page ? 'page' : 'dashboard'}` : raw.page ? 'page' : 'dashboard';
       if (raw.page) {
         const missingTable = raw.page.reads
@@ -367,22 +483,6 @@ export function appRoleReach(
               tail: (roles) =>
                 `so the page is refused to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' as its home page' : ''}. ` +
                 `${grantFix(roles, `"${missingTable}"`)}, gate "${key}" with "roles"${isHomeForRole ? ' and give each other role a home rule' : ''}, or move "${missingTable}" to optionalReads.`,
-            },
-            role,
-          );
-          continue;
-        }
-        const missingCommand = raw.page.commands.find((cmd) => !roleCommands.has(cmd));
-        if (missingCommand) {
-          note(
-            warnings,
-            {
-              file: manifest,
-              head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: it requires`),
-              missing: `command "${missingCommand}"`,
-              tail: (roles) =>
-                `so the page is refused to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' as its home page' : ''}. ` +
-                `Grant "${missingCommand}" to ${roles.length === 1 ? `roles.${roles[0]}.commands` : 'each role'}, gate "${key}" with "roles", or leave it out of the page's commands.`,
             },
             role,
           );

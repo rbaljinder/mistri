@@ -278,7 +278,7 @@ function optionally<T>(
  */
 export function useRecord(
   resource: string,
-  key: Readonly<Record<string, unknown>> | undefined,
+  key: Readonly<Record<string, unknown>> | string | number | null | undefined,
   showOrOptions:
     | readonly string[]
     | {
@@ -291,7 +291,7 @@ export function useRecord(
 ): UseQueryResult<UiRow | null> & UiReadState & UiRefusable;
 export function useRecord(
   resource: string,
-  key: Readonly<Record<string, unknown>> | undefined,
+  key: Readonly<Record<string, unknown>> | string | number | null | undefined,
   showOrOptions?:
     | readonly string[]
     | {
@@ -303,7 +303,7 @@ export function useRecord(
 ): UseQueryResult<UiRow | null> & UiReadState;
 export function useRecord(
   resource: string,
-  key: Readonly<Record<string, unknown>> | undefined,
+  key: Readonly<Record<string, unknown>> | string | number | null | undefined,
   showOrOptions?:
     | readonly string[]
     | {
@@ -328,7 +328,7 @@ export function useRecord(
   const page = useDeclared(resource, optional);
   const closed = useClosed(resource, optional);
   const queryKey = ['mistri-ui', 'record', ...host.scope, resource, key, show, include, page] as const;
-  const enabled = key !== undefined && !closed;
+  const enabled = key !== undefined && key !== null && !closed;
   const queryFn = async () =>
     (await host.record(resource, key!, show, { ...(page ? { page } : {}), ...(include ? { include } : {}) })) ?? null;
   host.ssrPrefetch?.(queryKey, queryFn, enabled);

@@ -755,6 +755,35 @@ export async function lintComponents(
         const scan = scanPageSource(parse, raw, lang, manifest, schema);
         for (const finding of scan.undeclared) problems.push({ component: id, file, line: finding.line, text: finding.text });
         for (const finding of scan.unread) warn(finding.line, finding.text);
+        /* Catch `fmt.money(row.quoted_price, { minor: true })` on decimal/float columns — the same money-unit trap
+           `checkCommands.ts` catches on `field.money({ minor: true })` (Atlas Freight #16). */
+        if (schema) {
+          const pageTables = manifest.reads
+            .map((name) => schema.tables.find((t) => t.id === name || t.name === name))
+            .filter((t): t is DatabaseSchema['tables'][number] => Boolean(t));
+          const floatCols = new Map<string, { table: string; type: string }>();
+          for (const t of pageTables) {
+            for (const c of t.columns) {
+              if (/\b(?:REAL|NUMERIC|DECIMAL|FLOAT|DOUBLE)\b/i.test(c.type)) {
+                if (!floatCols.has(c.name)) floatCols.set(c.name, { table: t.id, type: c.type });
+              }
+            }
+          }
+          if (floatCols.size) {
+            for (const match of text.matchAll(/\.money\s*\(\s*[^,)\n]*?\.([A-Za-z_]\w*)\s*,\s*\{[^}]*\bminor\s*:\s*true\b/g)) {
+              const colName = match[1]!;
+              const hit = floatCols.get(colName);
+              if (!hit) continue;
+              const line = text.slice(0, match.index).split('\n').length;
+              warn(
+                line,
+                `[money-unit-mismatch] fmt.money(..., { minor: true }) formats "${hit.table}.${colName}" (${hit.type}) as minor units (cents), ` +
+                  `which divides a major-unit decimal figure by 100 (e.g. 255 renders as "$2.55"). Drop minor: true if "${colName}" stores major units, ` +
+                  `or store integer minor units in an INTEGER column.`,
+              );
+            }
+          }
+        }
       }
       /* A section declares no commands, so what it runs is offered by an action or nothing: the browser's prepare
          answers 403 "not available to this account" for a command nothing offers, whatever a role is granted, and

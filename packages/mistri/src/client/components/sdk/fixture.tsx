@@ -590,11 +590,19 @@ export function fixtureHost(data: Fixtures, options: RenderOptions, navigations:
           | { table?: string; column?: string }
           | undefined;
         const targetTable = refMeta?.table ?? parent.via.replace(/_id$/, '');
+        if (options.refused && Object.hasOwn(options.refused, targetTable)) {
+          next[parent.alias] = null;
+          continue;
+        }
         const targetCol = refMeta?.column ?? catalogKey(catalog, targetTable);
         const targetRow = (fixturesData.tables[targetTable] ?? []).find((candidate) => candidate[targetCol] === fkVal);
         next[parent.alias] = targetRow ? pick(targetRow, parent.show) : null;
       }
       for (const [alias, child] of Object.entries(children)) {
+        if (options.refused && Object.hasOwn(options.refused, child.from)) {
+          next[alias] = [];
+          continue;
+        }
         const byCol = typeof child.by === 'string' ? child.by : child.by[0]!;
         const pkVal = full[pkCol];
         const matched =
@@ -628,11 +636,13 @@ export function fixtureHost(data: Fixtures, options: RenderOptions, navigations:
     },
     record: async (resource, key, show, asking) => {
       refuse(resource);
+      const pkCol = catalogKey(options.catalog, resource);
+      const keyObj = typeof key === 'object' && key !== null ? key : { [pkCol]: key };
       const row = (data.tables[resource] ?? []).find((candidate) =>
-        Object.entries(key).every(([column, value]) => candidate[column] === value),
+        Object.entries(keyObj).every(([column, value]) => candidate[column] === value),
       );
       if (!row) return undefined;
-      const picked = pick(row, show?.length ? [...new Set([...show, ...Object.keys(key)])] : show);
+      const picked = pick(row, show?.length ? [...new Set([...show, ...Object.keys(keyObj)])] : show);
       return asking?.include ? applyFixtureInclude(data, resource, [picked], asking.include, options.catalog, [row])[0] : picked;
     },
     breakdown: async (resource, { by, measure, limit, where }) => {
