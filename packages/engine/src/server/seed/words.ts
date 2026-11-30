@@ -169,4 +169,27 @@ export const MODELS = ['Ridge', 'Tempo', 'Atlas', 'Drift', 'Summit', 'Metro', 'T
 
 export const COLORS = ['Black', 'White', 'Red', 'Blue', 'Green', 'Silver', 'Orange', 'Gray', 'Yellow', 'Teal'];
 
-export const PRIORITY_WEIGHT: Record<string, number> = { low: 3, normal: 5, medium: 5, high: 2, urgent: 1, critical: 1 };
+const PRIORITY_WEIGHT: Record<string, number> = { low: 3, normal: 5, medium: 5, high: 2, urgent: 1, critical: 1 };
+
+/** Weights for CHECK/enum columns without an explicit state machine: exit/exception states stay minority shares (~5%). */
+export const CHOICE_WEIGHT: Record<string, number> = {
+  ...PRIORITY_WEIGHT,
+  void: 0.3,
+  voided: 0.3,
+  cancelled: 0.3,
+  canceled: 0.3,
+  rejected: 0.3,
+  declined: 0.3,
+  failed: 0.3,
+  expired: 0.3,
+  abandoned: 0.3,
+  deleted: 0.2,
+  disputed: 0.4,
+  refunded: 0.4,
+  exception: 0.4,
+  suspended: 0.4,
+  terminated: 0.3,
+  inactive: 0.5,
+  archived: 0.4,
+  draft: 0.9,
+};

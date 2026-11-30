@@ -928,3 +928,45 @@ test('a move that asks first holds the card faded in its new lane, and Cancel pu
   expect(within(laneOf('New')).getByRole('button', { name: /^Broken login Aster\b/ })).toBeInTheDocument();
   expect(updates()).toEqual([]);
 });
+
+test('Atlas #12: explicit spec.folded folds only the listed lanes instead of force-folding every final state', async () => {
+  const counts: Array<[string, number]> = [
+    ['new', 1],
+    ['in_progress', 1],
+    ['delivered', 2],
+    ['cancelled', 1],
+  ];
+  serveLanes(counts);
+  const withFinals = {
+    ...table,
+    columns: table.columns.map((c) =>
+      c.name === 'status'
+        ? {
+            ...c,
+            allowed: ['new', 'in_progress', 'delivered', 'cancelled'],
+            states: { open: ['new', 'in_progress'], final: ['delivered', 'cancelled'] },
+          }
+        : c,
+    ),
+  };
+  const explicitFold: AppBoardList = {
+    kind: 'board',
+    by: 'status',
+    primary: 'name',
+    lanes: ['new', 'in_progress', 'delivered', 'cancelled'],
+    folded: ['cancelled'],
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <BoardList table={withFinals} rows={laneWindow(counts)} spec={explicitFold} />
+    </QueryClientProvider>,
+  );
+  // Cancelled was named in spec.folded -> starts folded as a strip.
+  const cancelledStrip = await screen.findByRole('button', { name: /^Cancelled/ });
+  expect(cancelledStrip).toHaveAttribute('aria-expanded', 'false');
+  expect(cancelledStrip.closest('section')).toHaveClass('is-folded');
+  // Delivered is a final state NOT named in spec.folded -> stays open as a full lane!
+  const deliveredHeading = screen.getByRole('heading', { level: 2, name: 'Delivered' });
+  expect(deliveredHeading.closest('section')).not.toHaveClass('is-folded');
+});

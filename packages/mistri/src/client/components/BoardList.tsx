@@ -455,11 +455,13 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
       return short ? [short] : [];
     });
     if (each.length) lane.sum = { text: each.map((one) => one.text).join(' · '), title: each.map((one) => one.title).join(' · ') };
-    /* A board of rows keeps every lane open: a strip cannot stand in each row's run of cells. A lane the App folds, or
-       a final state of the column's machine (Won, Closed, Cancelled on a board of what is outstanding), is a strip with
-       its name, count and sum that a reader opens: a finished lane the width of a live one spent the room on what is done.
-       An inferred board gathers its final states into the one Done lane, folded the same way. */
-    if ((spec.folded?.includes(lane.id) || finals.includes(lane.id) || lane.id === DONE) && spec.swimlanes === undefined) {
+    /* A board of rows keeps every lane open: a strip cannot stand in each row's run of cells. When the App names
+       `folded` explicitly, those lanes (and only those) start folded so an author can keep a final lane like
+       Delivered open while folding Exception or Cancelled. When `folded` is omitted, every final state of the
+       column's machine starts folded as a strip. An inferred board gathers its final states into the one Done lane,
+       folded the same way. */
+    const foldByDefault = spec.folded !== undefined ? spec.folded.includes(lane.id) : finals.includes(lane.id);
+    if ((foldByDefault || lane.id === DONE) && spec.swimlanes === undefined) {
       const folded = folds[lane.id] ?? true;
       lane.folded = folded;
       lane.onFold = () => {

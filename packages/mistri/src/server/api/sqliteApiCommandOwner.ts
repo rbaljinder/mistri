@@ -18,7 +18,7 @@ import { defineCommands } from '../commands/businessCommands.js';
 import { bindVerifiedBusinessCommands } from '../commands/businessCommandAccess.js';
 import { executeBusinessCommand } from '../commands/businessCommandExecution.js';
 import { recoverBusinessCommandReceipt } from '../commands/businessCommandRecovery.js';
-import { BusinessCommandExecutionError, isBusinessCommandExecutionError } from '../commands/commandErrors.js';
+import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalApiDetail } from '../commands/commandErrors.js';
 import { acquireSqliteApiCommandTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { commandProblem, projectApiCommandAnswer, refusalHeaders, REFUSAL_STATUS } from './apiCommandResponse.js';
@@ -391,7 +391,7 @@ export async function createSqliteApiCommandOwner(
               const key = refusal.key && requestedKeys(captured as object).has(commandKeyText(refusal.key)) ? refusal.key : undefined;
               answer = {
                 status: REFUSAL_STATUS[code]!,
-                value: commandProblem(code, refusal.outcome, refusal.field, key),
+                value: commandProblem(code, refusal.outcome, refusal.field, key, refusalApiDetail(refusal)),
                 headers: refusalHeaders(code, refusal),
               };
             }

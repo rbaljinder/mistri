@@ -43,20 +43,23 @@ export function refusalHeaders(code: RefusalCode, error?: unknown): Readonly<Rec
 }
 
 /** Re-issued here, so the title is always the platform's fixed message and
- * `field`/`key` pass the class's own shape checks, whatever was thrown. */
+ * `field`/`key`/`detail` pass the class's own shape checks, whatever was thrown. */
 export function commandProblem(
   code: RefusalCode,
   outcome: 'not_applied' | 'unknown',
   field?: string,
   key?: Readonly<Record<string, string | number>>,
+  detail?: string,
 ) {
   const issued = new BusinessCommandExecutionError(code, outcome, field, key);
+  const safeDetail = detail !== undefined ? new BusinessCommandExecutionError(code, outcome, field, key, detail).reason : undefined;
   return {
     type: `urn:mistri:problem:${code}`,
     title: issued.message,
     status: REFUSAL_STATUS[code]!,
     code,
     outcome,
+    ...(safeDetail ? { detail: safeDetail } : {}),
     ...(issued.field ? { field: issued.field } : {}),
     ...(issued.key ? { key: issued.key } : {}),
   };

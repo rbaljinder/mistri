@@ -117,6 +117,9 @@ export type RefusalKeepDb = Readonly<Record<string, RefusalKeepTable>>;
 type RefusalDetail = {
   readonly field?: string;
   readonly key?: Readonly<Record<string, string | number>>;
+  /** When true on a sentence or `msg()` refusal, the App API includes that sentence as the RFC 9457 `detail` field
+      while keeping `title` as the platform's fixed message. Off by default so internal wording never leaks to API callers. */
+  readonly api?: boolean;
   /** What the refusal still writes, in a fresh transaction once the handler's own writes are rolled back. Method
       syntax, so a handler may annotate `db` with its own context's type. */
   keep?(db: RefusalKeepDb): Promise<unknown>;
@@ -125,11 +128,16 @@ type RefusalDetail = {
 /* Registered, like the brand: the executor may hold another copy of this module than the handler's. Not
    enumerable, so a refusal said anywhere never carries its function along. */
 const keepKey = Symbol.for('mistri.refusalKeep');
+const apiDetailKey = Symbol.for('mistri.refusalApiDetail');
 const keeping = (error: BusinessCommandExecutionError, keep: RefusalDetail['keep']): BusinessCommandExecutionError => {
   if (keep !== undefined) {
     if (typeof keep !== 'function') throw new TypeError('refuse() keep is an async function of the refused writes.');
     Object.defineProperty(error, keepKey, { value: keep, enumerable: false });
   }
+  return error;
+};
+const markingApi = (error: BusinessCommandExecutionError, api: boolean | undefined): BusinessCommandExecutionError => {
+  if (api === true) Object.defineProperty(error, apiDetailKey, { value: true, enumerable: false, configurable: true });
   return error;
 };
 
@@ -139,9 +147,17 @@ export const refusalKeep = (error: unknown): ((db: RefusalKeepDb) => Promise<unk
   return typeof keep === 'function' ? (keep as (db: RefusalKeepDb) => Promise<unknown>) : undefined;
 };
 
-/** `to`, carrying the `keep` that `from` carries: a refusal said again elsewhere still leaves behind what it must. */
-export const carryRefusalKeep = (from: unknown, to: BusinessCommandExecutionError): BusinessCommandExecutionError =>
-  keeping(to, refusalKeep(from));
+/** Whether the handler explicitly opted in (`{ api: true }`) to exposing its refusal reason as RFC 9457 `detail`. */
+export const refusalApiDetail = (error: unknown): string | undefined => {
+  if (!isBusinessCommandExecutionError(error) || !error.reason) return undefined;
+  return (error as unknown as Record<symbol, unknown>)[apiDetailKey] === true ? error.reason : undefined;
+};
+
+/** `to`, carrying the `keep` (and `{ api: true }` opt-in) that `from` carries: a refusal said again elsewhere still leaves behind what it must. */
+export const carryRefusalKeep = (from: unknown, to: BusinessCommandExecutionError): BusinessCommandExecutionError => {
+  const marked = from && typeof from === 'object' && (from as Record<symbol, unknown>)[apiDetailKey] === true ? markingApi(to, true) : to;
+  return keeping(marked, refusalKeep(from));
+};
 
 /* The App's message a refusal names (`refuse(msg('booking.full'))`), registered and hidden as `keep` is: the handler
    cannot say it, since it is said in the locale the server resolved, which the executor knows and the error does not. */
@@ -175,8 +191,9 @@ export function refusalReason(error: unknown, say: (ref: AppMessageRef) => strin
  * Or say why, in the reader's words: `refuse('Quinn has 0 h of Personal
  * left')` is `ineligible_state` — the record's state does not allow it —
  * with that sentence in place of the fixed message, in the form and the
- * report (the App API's problem keeps its fixed title). One line of at most
- * 300 characters; `{ key }` names the target when a request lists several.
+ * report (the App API's problem keeps its fixed title, and includes that
+ * sentence in `detail` only when `{ api: true }` is passed). One line of at
+ * most 300 characters; `{ key }` names the target when a request lists several.
  *
  * A sentence about one answer says which: `refuse('Only $12.00 is left to
  * refund', { field: 'amount' })` is `invalid_input` — the answer, not the
@@ -185,7 +202,7 @@ export function refusalReason(error: unknown, say: (ref: AppMessageRef) => strin
  *
  * Or say it from the App's messages: `refuse(msg('booking.full'))` is said in
  * the locale the person is served in (`ctx.locale`), as a sentence is, and
- * takes the same `{ field, key, keep }`. The message is said without
+ * takes the same `{ field, key, keep, api }`. The message is said without
  * arguments; a key the catalogs lack leaves the code's fixed message.
  *
  * `{ keep: async (db) => … }` writes what a refusal must still leave behind — a
@@ -197,13 +214,17 @@ export function refuse(reason: string, detail?: RefusalDetail): never;
 export function refuse(message: AppMessageRef, detail?: RefusalDetail): never;
 export function refuse(code: RefusalCode, detail?: string | RefusalDetail): never;
 export function refuse(codeOrReason: string | AppMessageRef, detail?: string | RefusalDetail): never {
-  const { field, key, keep } = typeof detail === 'string' ? { field: detail, key: undefined, keep: undefined } : (detail ?? {});
+  const { field, key, keep, api } =
+    typeof detail === 'string' ? { field: detail, key: undefined, keep: undefined, api: undefined } : (detail ?? {});
   if (typeof codeOrReason === 'object' && codeOrReason !== null) {
     if (!isMessageRef(codeOrReason)) throw new TypeError("refuse() takes a refusal code, a one-line reason, or msg('a.key').");
     checkRefusalField(field);
-    const error = keeping(
-      new BusinessCommandExecutionError(field !== undefined ? 'invalid_input' : 'ineligible_state', 'not_applied', field, key),
-      keep,
+    const error = markingApi(
+      keeping(
+        new BusinessCommandExecutionError(field !== undefined ? 'invalid_input' : 'ineligible_state', 'not_applied', field, key),
+        keep,
+      ),
+      api,
     );
     Object.defineProperty(error, messageKey, {
       value: Object.freeze({ message: codeOrReason.message, ...(codeOrReason.args ? { args: { ...codeOrReason.args } } : {}) }),
@@ -222,8 +243,9 @@ export function refuse(codeOrReason: string | AppMessageRef, detail?: string | R
     );
   }
   checkRefusalField(field);
-  if (field !== undefined) throw keeping(new BusinessCommandExecutionError('invalid_input', 'not_applied', field, key, reason), keep);
-  throw keeping(new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, key, reason), keep);
+  if (field !== undefined)
+    throw markingApi(keeping(new BusinessCommandExecutionError('invalid_input', 'not_applied', field, key, reason), keep), api);
+  throw markingApi(keeping(new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, key, reason), keep), api);
 }
 
 function checkRefusalField(field: unknown): void {
@@ -263,8 +285,11 @@ export function errorRetryAfterMs(error: unknown): number | undefined {
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : undefined;
 }
 
-/** Propagate error ownership and Retry-After metadata when re-wrapping a refusal. */
+/** Propagate error ownership, Retry-After, and `{ api: true }` opt-in metadata when re-wrapping a refusal. */
 export function carryErrorOwnership<E extends Error>(from: unknown, to: E): E {
+  if (from && typeof from === 'object' && (from as Record<symbol, unknown>)[apiDetailKey] === true) {
+    Object.defineProperty(to, apiDetailKey, { value: true, enumerable: false, configurable: true });
+  }
   const claim = errorClaimOf(from);
   const retryAfterMs = errorRetryAfterMs(from);
   if (claim) return markErrorOwnership(to, claim, retryAfterMs);

@@ -248,6 +248,10 @@ function HeldInput({
   onChange: (value: string | number | boolean | null) => void;
 }) {
   const [value, setValue] = useState(start);
+  const handle = (next: string | number | boolean | null) => {
+    setValue(next);
+    onChange(next);
+  };
   return createElement(component, {
     value,
     id: `input-${field.name}`,
@@ -257,10 +261,8 @@ function HeldInput({
     label,
     field,
     context,
-    onChange: (next: string | number | boolean | null) => {
-      setValue(next);
-      onChange(next);
-    },
+    onValueChange: handle,
+    onChange: handle,
   });
 }
 

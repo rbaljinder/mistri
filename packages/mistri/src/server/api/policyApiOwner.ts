@@ -48,7 +48,7 @@ import { AppAccessDenied } from '../app/appAccess.js';
 import { withAppPublicUrls } from '../links/publicLink.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
-import { BusinessCommandExecutionError, isBusinessCommandExecutionError } from '../commands/commandErrors.js';
+import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalApiDetail } from '../commands/commandErrors.js';
 import { defineCommands } from '../commands/businessCommands.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import type { AppPolicyContext } from '../policy/appPolicyContext.js';
@@ -461,7 +461,7 @@ export async function createPolicyApiOwner(input: {
                 const key = refusal.key && requestedKeys(captured as object).has(commandKeyText(refusal.key)) ? refusal.key : undefined;
                 outcome = {
                   status: REFUSAL_STATUS[code]!,
-                  value: commandProblem(code, refusal.outcome, refusal.field, key),
+                  value: commandProblem(code, refusal.outcome, refusal.field, key, refusalApiDetail(refusal)),
                   headers: refusalHeaders(code, refusal),
                 };
               } else {
