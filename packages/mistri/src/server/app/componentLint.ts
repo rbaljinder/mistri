@@ -756,7 +756,7 @@ export async function lintComponents(
         for (const finding of scan.undeclared) problems.push({ component: id, file, line: finding.line, text: finding.text });
         for (const finding of scan.unread) warn(finding.line, finding.text);
         /* Catch `fmt.money(row.quoted_price, { minor: true })` on decimal/float columns — the same money-unit trap
-           `checkCommands.ts` catches on `field.money({ minor: true })` (Atlas Freight #16). */
+           `checkCommands.ts` catches on `field.money({ minor: true })`. */
         if (schema) {
           const pageTables = manifest.reads
             .map((name) => schema.tables.find((t) => t.id === name || t.name === name))

@@ -208,7 +208,7 @@ describe('built-in inputs', () => {
     expect(getByRole('button', { name: 'Sign again' })).toBeEnabled();
   });
 
-  test('GAPS 601: custom input components receive onValueChange (InputProps contract) through InputSlot', async () => {
+  test('custom input components receive onValueChange (InputProps contract) through InputSlot', async () => {
     const CustomToothInput = ({
       value,
       onValueChange,

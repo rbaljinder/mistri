@@ -1,5 +1,5 @@
 /**
- * Regression tests for Atlas Freight rc.96 regression fixes (Wave C):
+ * Regression tests for role/page checks, money-unit page lint, and dev-store detection:
  * - N2: free-form page ungranted commands omit buttons, NOT refuse the page (no false refusal warning)
  * - N6: mistri check warns when a view's segment (`driver_id = me`) requires auth.me.from that a role cannot read
  * - N8: mistri check warns when a home rule points a role at a view that refuses that role
@@ -21,8 +21,8 @@ import { defineCommand, defineCommands } from '../packages/mistri/src/server/com
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { catalogOf } from './support/commandCatalog.js';
 
-const ATLAS_SCHEMA: DatabaseSchema = {
-  label: 'atlas',
+const FREIGHT_SCHEMA: DatabaseSchema = {
+  label: 'freight',
   dialect: 'sqlite',
   readAt: '2026-11-30T00:00:00Z',
   tables: [
@@ -80,7 +80,7 @@ const ATLAS_SCHEMA: DatabaseSchema = {
   ],
 };
 
-function makeLoaded(raw: Record<string, unknown>, dir = '/tmp/atlas-wave-c', commands?: ReturnType<typeof catalogOf>): LoadedApp {
+function makeLoaded(raw: Record<string, unknown>, dir = '/tmp/rc97-role-lint', commands?: ReturnType<typeof catalogOf>): LoadedApp {
   const app = parseAppConfig(raw, 'app.ts', commands ? { commands } : undefined);
   return {
     app,
@@ -91,7 +91,7 @@ function makeLoaded(raw: Record<string, unknown>, dir = '/tmp/atlas-wave-c', com
   } as unknown as LoadedApp;
 }
 
-describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
+describe('role/page checks, money-unit page lint, and dev-store detection', () => {
   it('N2: does NOT warn that a free-form page is refused when a role lacks a command in page.commands', () => {
     const commandCatalog = catalogOf(
       defineCommands({
@@ -115,8 +115,8 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
     );
     const loaded = makeLoaded(
       {
-        id: 'atlas',
-        name: 'Atlas',
+        id: 'freight',
+        name: 'Freight',
         sources: { main: { connection: 'main', default: true } },
         auth: {
           providers: ['email'],
@@ -143,10 +143,10 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
         home: 'shipments',
         nav: ['shipments'],
       },
-      '/tmp/atlas-wave-c',
+      '/tmp/rc97-role-lint',
       commandCatalog,
     );
-    const { warnings } = appRoleReach(loaded, ATLAS_SCHEMA);
+    const { warnings } = appRoleReach(loaded, FREIGHT_SCHEMA);
     assert.equal(
       warnings.some((w) => w.includes('bookShipment') && w.includes('refused')),
       false,
@@ -156,8 +156,8 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
 
   it('N6 & N8: warns when a list view segment uses = me on an unreadable auth.me table (and flags home fallback)', () => {
     const loaded = makeLoaded({
-      id: 'atlas',
-      name: 'Atlas',
+      id: 'freight',
+      name: 'Freight',
       sources: { main: { connection: 'main', default: true } },
       auth: {
         providers: ['email'],
@@ -183,7 +183,7 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
       home: [{ view: 'my-shipments', roles: ['driver', 'warehouse'] }, { view: 'shipments' }],
       nav: ['my-shipments', 'shipments'],
     });
-    const { warnings } = appRoleReach(loaded, ATLAS_SCHEMA);
+    const { warnings } = appRoleReach(loaded, FREIGHT_SCHEMA);
     assert.ok(
       warnings.some(
         (w) => w.includes('home view "my-shipments"') && w.includes('shipment.mine') && w.includes('"driver"') && w.includes('warehouse'),
@@ -215,8 +215,8 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
       );
       const loaded = makeLoaded(
         {
-          id: 'atlas',
-          name: 'Atlas',
+          id: 'freight',
+          name: 'Freight',
           sources: { main: { connection: 'main', default: true } },
           resources: { shipment: {} },
           views: {
@@ -242,7 +242,7 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
         },
       } as unknown as Parameters<typeof lintComponents>[1];
       const manifests = pageManifestsOf(loaded.app);
-      const lint = await lintComponents(dir, compiled, manifests, ATLAS_SCHEMA);
+      const lint = await lintComponents(dir, compiled, manifests, FREIGHT_SCHEMA);
       assert.ok(
         lint.warnings.some((w) => w.text.includes('[money-unit-mismatch]') && w.text.includes('shipment.quoted_price')),
         `expected [money-unit-mismatch] warning for fmt.money on REAL column, got:\n${lint.warnings.map((w) => w.text).join('\n')}`,
@@ -257,8 +257,8 @@ describe('Atlas Freight rc.96 regression fixes (Wave C)', () => {
     try {
       const loaded = makeLoaded(
         {
-          id: 'atlas-probe',
-          name: 'Atlas Probe',
+          id: 'freight-probe',
+          name: 'Freight Probe',
           sources: { main: { connection: 'main', default: true } },
           resources: { shipment: {} },
           views: { shipments: { kind: 'list', from: 'shipment' } },

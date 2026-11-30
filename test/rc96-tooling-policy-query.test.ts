@@ -1,5 +1,5 @@
 /**
- * Regression suite for Atlas Freight Wave B fixes:
+ * Regression suite for tooling, policy, reference-query, and migration fixes:
  * - #11: `grade --as all` / matrix output prints per-row scores and itemises every error and warning.
  * - #13: `file.content` / `file.thumbnail` typecheck under `fields` ceilings / `hidden`, and `CONNECTION_HIDDEN`
  *        survives `captureScopeCatalog`.
@@ -48,7 +48,7 @@ function bufferStream() {
   return { stream: stream as unknown as NodeJS.WriteStream, read: () => data };
 }
 
-describe('Atlas Wave B (#11): grade matrix scores and itemised warnings', () => {
+describe('grade matrix scores and itemised warnings', () => {
   const finding = (
     code: GradeFinding['code'],
     severity: GradeFinding['severity'],
@@ -109,10 +109,10 @@ describe('Atlas Wave B (#11): grade matrix scores and itemised warnings', () => 
   });
 });
 
-describe('Atlas Wave B (#13): CONNECTION_HIDDEN survives captureScopeCatalog', () => {
+describe('CONNECTION_HIDDEN survives captureScopeCatalog', () => {
   test('a catalog with connection-hidden columns survives captureScopeCatalog and resolveAppAccess hidden checks', () => {
     const raw: DatabaseSchema = {
-      label: 'atlas',
+      label: 'freight',
       dialect: 'sqlite',
       readAt: new Date(0).toISOString(),
       tables: [
@@ -130,15 +130,15 @@ describe('Atlas Wave B (#13): CONNECTION_HIDDEN survives captureScopeCatalog', (
       ],
       foreignKeys: [],
     };
-    const pruned = withoutHiddenColumns(raw, { file: ['content'] }, 'atlas');
+    const pruned = withoutHiddenColumns(raw, { file: ['content'] }, 'freight');
     const captured = captureScopeCatalog(pruned);
     assert.deepEqual(captured.tables[0]![CONNECTION_HIDDEN], ['content']);
 
     const app = parseAppConfig(
       {
-        id: 'atlas',
-        name: 'Atlas',
-        connection: 'atlas',
+        id: 'freight',
+        name: 'Freight',
+        connection: 'freight',
         resources: { file: { hidden: ['content'] } },
         auth: { roles: { admin: { read: ['file'] } } },
         views: { files: { kind: 'list', from: 'file' } },
@@ -151,13 +151,13 @@ describe('Atlas Wave B (#13): CONNECTION_HIDDEN survives captureScopeCatalog', (
   });
 });
 
-describe('Atlas Wave B (#14): policy explain handles role-level fields without resource ceilings and loads live DB schema', () => {
+describe('policy explain handles role-level fields without resource ceilings and loads live DB schema', () => {
   test('synthetic schema includes columns named only in role-level fields rules', () => {
     const app = parseAppConfig(
       {
-        id: 'atlas',
-        name: 'Atlas',
-        connection: 'atlas',
+        id: 'freight',
+        name: 'Freight',
+        connection: 'freight',
         resources: {
           shipment: {},
           payment: {},
@@ -188,20 +188,20 @@ describe('Atlas Wave B (#14): policy explain handles role-level fields without r
   test('runPolicyCommand loads real SQLite schema from mistri.json beside the App', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mistri-policy-explain-'));
     try {
-      const dbPath = join(dir, 'atlas.db');
+      const dbPath = join(dir, 'freight.db');
       const db = new DatabaseSync(dbPath);
       db.exec(`
         CREATE TABLE shipment (id INTEGER PRIMARY KEY, reference TEXT NOT NULL, internal_margin REAL);
       `);
       db.close();
-      writeFileSync(join(dir, 'mistri.json'), JSON.stringify({ connections: [{ id: 'atlas', name: 'atlas', url: dbPath }] }, null, 2));
+      writeFileSync(join(dir, 'mistri.json'), JSON.stringify({ connections: [{ id: 'freight', name: 'freight', url: dbPath }] }, null, 2));
       writeFileSync(
         join(dir, 'app.json'),
         JSON.stringify(
           {
-            id: 'atlas',
-            name: 'Atlas',
-            connection: 'atlas',
+            id: 'freight',
+            name: 'Freight',
+            connection: 'freight',
             resources: { shipment: {} },
             auth: {
               roles: {
@@ -235,10 +235,10 @@ describe('Atlas Wave B (#14): policy explain handles role-level fields without r
   });
 });
 
-describe('Atlas Wave B (#15): reference input query enforced server-side', () => {
+describe('reference input query enforced server-side', () => {
   test('refuses an on-leave driver when field.reference declares query: status = active, and accepts an active driver', async () => {
     const assignDriver = defineCommand({
-      source: 'atlas',
+      source: 'freight',
       target: 'shipment',
       read: ['shipment', 'driver'],
       write: ['shipment'],
@@ -301,13 +301,13 @@ describe('Atlas Wave B (#15): reference input query enforced server-side', () =>
   });
 });
 
-describe('Atlas Wave B (#16): moneyUnitWarnings catches minor: true on fractional columns', () => {
+describe('moneyUnitWarnings catches minor: true on fractional columns', () => {
   test('warns when minor: true writes to a REAL column and stays quiet on INTEGER columns', () => {
     const app = parseAppConfig(
       {
-        id: 'atlas',
-        name: 'Atlas',
-        sources: { atlas: { connection: 'atlas', default: true } },
+        id: 'freight',
+        name: 'Freight',
+        sources: { freight: { connection: 'freight', default: true } },
         resources: { payment: { access: 'write' }, ledger_cents: { access: 'write' } },
         views: { payments: { kind: 'list', from: 'payment' } },
         home: 'payments',
@@ -315,7 +315,7 @@ describe('Atlas Wave B (#16): moneyUnitWarnings catches minor: true on fractiona
       'money unit test',
     );
     const schema: DatabaseSchema = {
-      label: 'atlas',
+      label: 'freight',
       dialect: 'sqlite',
       readAt: new Date(0).toISOString(),
       tables: [
@@ -343,7 +343,7 @@ describe('Atlas Wave B (#16): moneyUnitWarnings catches minor: true on fractiona
       foreignKeys: [],
     };
     const recordPayment = defineCommand({
-      source: 'atlas',
+      source: 'freight',
       target: 'payment',
       read: ['payment'],
       write: ['payment'],
@@ -353,7 +353,7 @@ describe('Atlas Wave B (#16): moneyUnitWarnings catches minor: true on fractiona
       },
     });
     const recordCents = defineCommand({
-      source: 'atlas',
+      source: 'freight',
       target: 'ledger_cents',
       read: ['ledger_cents'],
       write: ['ledger_cents'],
@@ -368,7 +368,7 @@ describe('Atlas Wave B (#16): moneyUnitWarnings catches minor: true on fractiona
   });
 });
 
-describe('Atlas Wave B (#18): devPeople matches customer role to client_contact instead of driver', () => {
+describe('devPeople matches customer role to client_contact instead of driver', () => {
   test('customer gets a client_contact email rather than a driver email', async () => {
     const driver = {
       id: 'driver',
@@ -398,7 +398,7 @@ describe('Atlas Wave B (#18): devPeople matches customer role to client_contact 
       ],
     };
     const registry = {
-      list: () => [{ id: 'atlas', name: 'atlas' }],
+      list: () => [{ id: 'freight', name: 'freight' }],
       open: async () => ({
         schema: { tables: [driver, client, clientContact] },
         adapter: {
@@ -406,8 +406,8 @@ describe('Atlas Wave B (#18): devPeople matches customer role to client_contact 
             if (asked.table === 'driver') {
               return {
                 rows: [
-                  { id: 1, name: 'Carlos Vega', email: 'carlos@atlas.test' },
-                  { id: 2, name: 'Priya Nair', email: 'priya@atlas.test' },
+                  { id: 1, name: 'Carlos Vega', email: 'carlos@freight.example' },
+                  { id: 2, name: 'Priya Nair', email: 'priya@freight.example' },
                 ],
               };
             }
@@ -422,7 +422,7 @@ describe('Atlas Wave B (#18): devPeople matches customer role to client_contact 
 
     const loaded = {
       app: {
-        connection: 'atlas',
+        connection: 'freight',
         auth: {
           me: { from: 'driver', column: 'email' },
           roles: {
@@ -435,8 +435,8 @@ describe('Atlas Wave B (#18): devPeople matches customer role to client_contact 
     } as unknown as LoadedApp;
 
     const people = await devPeople(loaded, ['dispatcher', 'driver', 'customer'], registry);
-    assert.deepEqual(people.get('driver'), { email: 'carlos@atlas.test', name: 'Carlos Vega' });
-    assert.deepEqual(people.get('dispatcher'), { email: 'priya@atlas.test', name: 'Priya Nair' });
+    assert.deepEqual(people.get('driver'), { email: 'carlos@freight.example', name: 'Carlos Vega' });
+    assert.deepEqual(people.get('dispatcher'), { email: 'priya@freight.example', name: 'Priya Nair' });
     assert.deepEqual(people.get('customer'), {
       email: 'jordan@acme.test',
       name: 'Jordan Lee',
@@ -445,7 +445,7 @@ describe('Atlas Wave B (#18): devPeople matches customer role to client_contact 
   });
 });
 
-describe('Atlas Wave B (#19): SQLite inline UNIQUE ↔ named unique index churn filter', () => {
+describe('SQLite inline UNIQUE ↔ named unique index churn filter', () => {
   test('strips semantically identical DROP INDEX + CREATE UNIQUE INDEX pairs while preserving real diffs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mistri-uniq-churn-'));
     try {

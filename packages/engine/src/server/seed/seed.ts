@@ -612,7 +612,7 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
       let made = 0;
       const ordersOf = new Map<string, Crowd>();
       /* A payment table referencing invoices/bills should not pay void/draft invoices or collect more than the
-         invoice's billed total (Atlas Freight #20). */
+         invoice's billed total. */
       const invoiceBilling = (() => {
         if (!/(^|_)(payments?|receipts?|settlements?|disbursements?|remittances?)$/i.test(local(table.name))) return undefined;
         const entry = [...plan.refs.entries()].find(([, r]) =>

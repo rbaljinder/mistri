@@ -17,15 +17,15 @@ afterEach(resetShell);
 test('resolves in-App links and skips non-SPA doors, external URLs, and backslash open redirects', () => {
   installShell({
     inApp: () => true,
-    app: () => ({ id: 'denassist' }),
+    app: () => ({ id: 'clinic' }),
     rooms: {},
   } as never);
 
-  expect(resolveInAppSpaHref('/denassist/patients')).toBe('/denassist/patients');
-  expect(resolveInAppSpaHref('/denassist/patients/42?tab=notes#top')).toBe('/denassist/patients/42?tab=notes#top');
-  expect(resolveInAppSpaHref('/denassist/sign-in')).toBeNull();
-  expect(resolveInAppSpaHref('/denassist/form/intake')).toBeNull();
-  expect(resolveInAppSpaHref('/denassist/_components/foo.js')).toBeNull();
+  expect(resolveInAppSpaHref('/clinic/patients')).toBe('/clinic/patients');
+  expect(resolveInAppSpaHref('/clinic/patients/42?tab=notes#top')).toBe('/clinic/patients/42?tab=notes#top');
+  expect(resolveInAppSpaHref('/clinic/sign-in')).toBeNull();
+  expect(resolveInAppSpaHref('/clinic/form/intake')).toBeNull();
+  expect(resolveInAppSpaHref('/clinic/_components/foo.js')).toBeNull();
   expect(resolveInAppSpaHref('/otherapp/patients')).toBeNull();
   expect(resolveInAppSpaHref('/api/query')).toBeNull();
   expect(resolveInAppSpaHref('/_mistri/ui.js')).toBeNull();
@@ -38,7 +38,7 @@ test('resolves in-App links and skips non-SPA doors, external URLs, and backslas
 test('qualifies tenant links, normalizes trailing slashes, preserves hashes, and skips cross-tenant selectors', () => {
   installShell({
     inApp: () => true,
-    app: () => ({ id: 'denassist' }),
+    app: () => ({ id: 'clinic' }),
     rooms: {},
     tenantLinks: {
       parse: (link: string) => {
@@ -50,11 +50,11 @@ test('qualifies tenant links, normalizes trailing slashes, preserves hashes, and
         address.includes('?') ? `${address}&tenant=${tenantId}` : `${address}?tenant=${tenantId}`,
     },
   } as never);
-  establishSessionIdentity({ signedIn: true, accountId: 'u1', appId: 'denassist' });
+  establishSessionIdentity({ signedIn: true, accountId: 'u1', appId: 'clinic' });
   const pending = requireTenantSelection();
   establishTenantSelection(
     {
-      appId: 'denassist',
+      appId: 'clinic',
       accountId: 'u1',
       tenantId: 'clinic-a',
       tabId: 'tab-1',
@@ -65,8 +65,8 @@ test('qualifies tenant links, normalizes trailing slashes, preserves hashes, and
     pending,
   );
 
-  expect(resolveInAppSpaHref('/denassist/patients/')).toBe('/denassist/patients?tenant=clinic-a');
-  expect(resolveInAppSpaHref('/denassist/patients/42#chart')).toBe('/denassist/patients/42?tenant=clinic-a#chart');
-  expect(resolveInAppSpaHref('/denassist/patients?tenant=clinic-a')).toBe('/denassist/patients?tenant=clinic-a');
-  expect(resolveInAppSpaHref('/denassist/patients?tenant=clinic-b')).toBeNull();
+  expect(resolveInAppSpaHref('/clinic/patients/')).toBe('/clinic/patients?tenant=clinic-a');
+  expect(resolveInAppSpaHref('/clinic/patients/42#chart')).toBe('/clinic/patients/42?tenant=clinic-a#chart');
+  expect(resolveInAppSpaHref('/clinic/patients?tenant=clinic-a')).toBe('/clinic/patients?tenant=clinic-a');
+  expect(resolveInAppSpaHref('/clinic/patients?tenant=clinic-b')).toBeNull();
 });
