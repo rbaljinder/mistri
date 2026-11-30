@@ -396,7 +396,9 @@ instead of a code is `ineligible_state` in the reader's words (one line, at
 most 300 characters). A sentence about one answer names its input, and the
 form says it beside that field and stays open to change it:
 `refuse('Only $12.00 is left to refund.', { field: 'amount' })` (a row of a
-list is `lines[0].quantity`).
+list is `lines[0].quantity`). On the App API, problem responses keep the
+platform's fixed `title` and omit handler wording by default; pass
+`{ api: true }` to include the refusal sentence in the RFC 9457 `detail` field.
 
 A refusal that must still leave something behind (a failed attempt counted, a
 lockout set) says so with `keep`, writing only the tables the command lists

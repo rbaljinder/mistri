@@ -359,8 +359,25 @@ export function probePage(input: { tap: number; record: boolean }): Probe {
     if (!over) continue;
     const hides = style.overflowX !== 'visible' || style.textOverflow === 'ellipsis';
     const numeric = figure(el.textContent ?? '');
-    /* A figure that spills out of its box is cut off as surely as one that is hidden: a metric wider than its card. */
+    /* A figure that spills out of its box is cut off as surely as one that is hidden: a metric wider than its card.
+       When overflow is visible, confirm that actual text nodes spill past the element's border box rather than a
+       positioned pseudo-element (such as a 44px coarse-pointer ::before touch target on a narrow ref-jump link). */
     if (!hides && !numeric) continue;
+    if (!hides && numeric) {
+      const box = el.getBoundingClientRect();
+      let textSpills = false;
+      for (const node of el.childNodes) {
+        if (node.nodeType !== 3 || !node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.width > 0 && (rect.right > box.right + 1 || rect.left < box.left - 1)) {
+          textSpills = true;
+          break;
+        }
+      }
+      if (!textSpills) continue;
+    }
     if (!seen(el)) continue;
     clipped.push({
       what: say(el),

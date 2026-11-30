@@ -385,6 +385,12 @@ function textFor(dice: Dice, plan: Plan, column: ColumnMeta, person: Person, n: 
     return dice.pick(L.wordsFor(plan.domain, event ? 'subject' : 'reason'));
   }
   if (meaning) return dice.pick(L.wordsFor(plan.domain, meaning));
+  if (
+    /(^|_)(origin|destination|from_city|to_city|pickup_city|dropoff_city|departure|arrival|hub|depot|port|terminal|origin_location|destination_location|location)$/.test(
+      name,
+    )
+  )
+    return `${dice.pick(W.CITIES)}, ${dice.pick(W.STATES)}`;
   if (/(^|_)city$/.test(name)) return dice.pick(W.CITIES);
   if (/(^|_)(state|province|region)$/.test(name)) return dice.pick(W.STATES);
   if (/(^|_)country(_code)?$/.test(name)) return name.endsWith('code') ? 'US' : 'United States';
@@ -605,6 +611,38 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
       const offset = counts.get(table.id) ?? 0;
       let made = 0;
       const ordersOf = new Map<string, Crowd>();
+      /* A payment table referencing invoices/bills should not pay void/draft invoices or collect more than the
+         invoice's billed total (Atlas Freight #20). */
+      const invoiceBilling = (() => {
+        if (!/(^|_)(payments?|receipts?|settlements?|disbursements?|remittances?)$/i.test(local(table.name))) return undefined;
+        const entry = [...plan.refs.entries()].find(([, r]) =>
+          /(^|_)(invoices?|bills?|statements?)$/i.test(local(tables.get(r.table)?.name ?? r.table)),
+        );
+        if (!entry) return undefined;
+        const [refCol, ref] = entry;
+        const parentTable = tables.get(ref.table);
+        const statusCol = parentTable?.columns.find((c) => /^(status|state)$/i.test(c.name))?.name;
+        const amountCol =
+          parentTable?.columns.find((c) => isMoneyColumn(c) && !/tax|discount|fee|shipping/i.test(c.name))?.name ??
+          parentTable?.columns.find((c) => isMoneyColumn(c))?.name;
+        const paidBy = new Map<string, number>();
+        const keyOf = (row: Record<string, unknown>) => String(row[ref.column]);
+        const totalOf = (row: Record<string, unknown>): number | undefined => {
+          if (!amountCol) return undefined;
+          const v = Number(row[amountCol]);
+          return Number.isFinite(v) && v > 0 ? v : undefined;
+        };
+        const remainingOf = (row: Record<string, unknown>): number | undefined => {
+          const total = totalOf(row);
+          if (total === undefined) return undefined;
+          return Math.max(0, total - (paidBy.get(keyOf(row)) ?? 0));
+        };
+        const unpayable = (row: Record<string, unknown>): boolean =>
+          statusCol !== undefined && /^(void|voided|cancelled|canceled|draft|rejected|deleted)$/i.test(String(row[statusCol] ?? ''));
+        const settled = (row: Record<string, unknown>): boolean =>
+          statusCol !== undefined && /^(paid|settled|partial|partially_paid)$/i.test(String(row[statusCol] ?? ''));
+        return { refCol, ref, statusCol, amountCol, paidBy, keyOf, totalOf, remainingOf, unpayable, settled };
+      })();
       for (let n = offset; made < plan.rows && n < offset + plan.rows * 3; n++) {
         const person: Person = {
           ...(() => {
@@ -632,6 +670,7 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
         }
         const machineStamps = new Set(plan.life ? [...plan.life.stamps.values()].flat() : []);
         const parents = new Map<string, Record<string, unknown>>();
+        let paidOnInvoice: { key: string; amount: number } | undefined;
         let ok = true;
         for (const column of table.columns) {
           if (column.name in values || column.writable === false) continue;
@@ -650,6 +689,29 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
                 throw new SeedRefusal(
                   `${table.name}.${column.name} references ${ref.table}.${ref.column}, which has no rows to point at, so no ${table.name} row can be made.`,
                 );
+              continue;
+            }
+            if (invoiceBilling && column.name === invoiceBilling.refCol) {
+              const payable = options.filter((row) => {
+                if (invoiceBilling.unpayable(row)) return false;
+                const rem = invoiceBilling.remainingOf(row);
+                return rem === undefined || rem > 0.01;
+              });
+              const preferred = payable.filter((row) => invoiceBilling.settled(row));
+              const pool = preferred.length ? preferred : payable;
+              if (!pool.length) {
+                if (made > 0) {
+                  ok = false;
+                  continue;
+                }
+                const fallback = options.find((row) => !invoiceBilling.unpayable(row)) ?? options[0]!;
+                parents.set(column.name, fallback);
+                values[column.name] = fallback[ref.column] as Value;
+                continue;
+              }
+              const picked = pool[made % pool.length]!;
+              parents.set(column.name, picked);
+              values[column.name] = picked[ref.column] as Value;
               continue;
             }
             /* The first rows go one to each parent, so none is childless; the rest favor a few, as a busy doctor or a
@@ -731,7 +793,7 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
           }
           if (column.allowed?.length) {
             if (column.nullable && dice.chance(0.1)) values[column.name] = null;
-            else values[column.name] = dice.weighted(column.allowed, (value) => W.PRIORITY_WEIGHT[value.toLowerCase()] ?? 2);
+            else values[column.name] = dice.weighted(column.allowed, (value) => W.CHOICE_WEIGHT[value.toLowerCase()] ?? 2);
             continue;
           }
           if (isFlagColumn(column)) {
@@ -801,19 +863,41 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
             if (through && parent[through] != null) values[b] = parent[through] as Value;
           }
         }
-        /* A line's price is its part's price, as the App's form fills it. */
-        for (const column of table.columns) {
-          if (!isMoneyColumn(column) || plan.refs.has(column.name) || typeof values[column.name] !== 'number') continue;
-          const bare = column.name.replace(/^unit_/, '');
-          for (const parent of parents.values()) {
-            const same = [column.name, bare].find(
-              (name) =>
-                typeof parent[name] === 'number' ||
-                (typeof parent[name] === 'string' && parent[name] !== '' && !Number.isNaN(Number(parent[name]))),
-            );
-            if (same) {
-              values[column.name] = Number(parent[same]);
-              break;
+        /* A line's price is its part's price, as the App's form fills it. For a payment referencing an invoice/bill,
+           cap the payment amount to the invoice's remaining unpaid balance so collected never exceeds billed. */
+        if (invoiceBilling) {
+          const invoiceParent = parents.get(invoiceBilling.refCol);
+          if (invoiceParent) {
+            const rem = invoiceBilling.remainingOf(invoiceParent);
+            const payCol =
+              table.columns.find((c) => isMoneyColumn(c) && !plan.refs.has(c.name) && typeof values[c.name] === 'number') ??
+              table.columns.find((c) => /(^|_)(amount|paid|total)$/i.test(c.name) && typeof values[c.name] === 'number');
+            if (payCol && rem !== undefined && rem > 0) {
+              const whole = plan.minor.has(payCol.name) || (/int|serial/i.test(payCol.type) && !/point|numeric|decimal/i.test(payCol.type));
+              const round = (x: number) => (whole ? Math.round(x) : Math.round(x * 100) / 100);
+              const invStatus = invoiceBilling.statusCol ? String(invoiceParent[invoiceBilling.statusCol] ?? '').toLowerCase() : '';
+              const payAmount =
+                invStatus === 'paid' || invStatus === 'settled' || rem <= 20
+                  ? round(rem)
+                  : Math.min(round(rem), Math.max(whole ? 1 : 0.01, round(rem * (0.25 + dice.next() * 0.5))));
+              values[payCol.name] = payAmount;
+              paidOnInvoice = { key: invoiceBilling.keyOf(invoiceParent), amount: payAmount };
+            }
+          }
+        } else {
+          for (const column of table.columns) {
+            if (!isMoneyColumn(column) || plan.refs.has(column.name) || typeof values[column.name] !== 'number') continue;
+            const bare = column.name.replace(/^unit_/, '');
+            for (const parent of parents.values()) {
+              const same = [column.name, bare].find(
+                (name) =>
+                  typeof parent[name] === 'number' ||
+                  (typeof parent[name] === 'string' && parent[name] !== '' && !Number.isNaN(Number(parent[name]))),
+              );
+              if (same) {
+                values[column.name] = Number(parent[same]);
+                break;
+              }
             }
           }
         }
@@ -862,6 +946,9 @@ export async function seedDatabase(adapter: Adapter, schema: DatabaseSchema, opt
         const row = { ...values, ...(inserted.row ?? {}), ...inserted.key };
         for (const column of table.unique ?? []) if (row[column] != null) taken.add(`${table.id}.${column}`, row[column] as Value);
         pairs.forEach(([a, b], i) => taken.add(pairKeys[i], `${row[a]}\u0000${row[b]}`));
+        if (invoiceBilling && paidOnInvoice) {
+          invoiceBilling.paidBy.set(paidOnInvoice.key, (invoiceBilling.paidBy.get(paidOnInvoice.key) ?? 0) + paidOnInvoice.amount);
+        }
         rowList(table.id).push(row);
         if (opts.people && local(opts.people.table) === local(table.name) && report.signIn.length < 3 && row[opts.people.column])
           report.signIn.push(String(row[opts.people.column]));

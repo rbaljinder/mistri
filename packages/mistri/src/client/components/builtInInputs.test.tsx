@@ -207,4 +207,50 @@ describe('built-in inputs', () => {
     expect(getByRole('img', { name: 'signed: the kept signature' })).toHaveAttribute('src', expect.stringContaining('table=signature'));
     expect(getByRole('button', { name: 'Sign again' })).toBeEnabled();
   });
+
+  test('GAPS 601: custom input components receive onValueChange (InputProps contract) through InputSlot', async () => {
+    const CustomToothInput = ({
+      value,
+      onValueChange,
+      id,
+      label,
+    }: {
+      value: string | number | boolean | null;
+      onValueChange: (next: string | number | boolean | null) => void;
+      id: string;
+      label: string;
+    }) => (
+      <input
+        id={id}
+        aria-label={label}
+        data-custom-tooth="true"
+        value={String(value ?? '')}
+        onChange={(e) => onValueChange(e.target.value)}
+      />
+    );
+    installShell({
+      app: () => APP as never,
+      inApp: () => true,
+      components: {
+        ...appComponents,
+        load: async (id: string) => (id === 'tooth-picker' ? (CustomToothInput as never) : null),
+      },
+    });
+    const onChange = vi.fn();
+    const { container } = render(
+      <InputSlot
+        component="tooth-picker"
+        fallback={<input data-stub="plain-box" />}
+        context="command"
+        {...props('tooth', '14', onChange)}
+      />,
+    );
+    const input = await waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>('input[data-custom-tooth="true"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.change(input, { target: { value: '19' } });
+    expect(onChange).toHaveBeenCalledWith('19');
+  });
 });

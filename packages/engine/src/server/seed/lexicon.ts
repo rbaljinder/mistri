@@ -500,6 +500,19 @@ const DIAGNOSES = [
   'High cholesterol',
 ];
 
+const SERVICE_LEVELS = [
+  'Standard Ground',
+  'Two-Day Express',
+  'Next-Day Air',
+  'Same-Day Courier',
+  'Priority Freight',
+  'Economy LTL',
+  'Cold Chain',
+  'White Glove',
+  'Dedicated Truckload',
+  'Consolidated Parcel',
+];
+
 /**
  * The named rows of a lookup table — its first n, a handful, each its own — or undefined when no list fits and the
  * table is better named by its word and a number ("Ward 3").
@@ -509,6 +522,7 @@ export function lookupList(domain: DomainId, tableName: string): string[] | unde
   const d = DOMAIN.get(domain)!;
   if (/specialt(y|ies)/.test(t)) return SPECIALTIES;
   if (/(^|_)roles?$/.test(t)) return ROLES;
+  if (/service_?levels?|rate_?cards?|shipping_?tiers?|freight_?tiers?|delivery_?tiers?/.test(t)) return SERVICE_LEVELS;
   if (/(^|_)(locations?|branch(es)?|sites?|clinics?|stores?|offices?|campus(es)?|facilit(y|ies))$/.test(t)) return LOCATIONS;
   if (/priorit(y|ies)/.test(t)) return PRIORITIES;
   if (/statuses|(^|_)status(es)?$/.test(t)) return STATUSES;
@@ -526,6 +540,7 @@ export function lookupList(domain: DomainId, tableName: string): string[] | unde
 export function entityNames(domain: DomainId, tableName: string): string[] | undefined {
   const t = local(tableName).toLowerCase();
   const d = DOMAIN.get(domain)!;
+  if (/service_?levels?|rate_?cards?|shipping_?tiers?|freight_?tiers?|delivery_?tiers?/.test(t)) return SERVICE_LEVELS;
   if (/lab|test/.test(t) && domain === 'clinical') return TESTS;
   if (/medication|drug|prescription|formular|pharmac/.test(t)) return DOMAIN.get('clinical')!.items;
   if (/procedure|service|treatment|visit_?type/.test(t) && domain === 'clinical') return PROCEDURES;

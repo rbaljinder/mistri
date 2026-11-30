@@ -58,7 +58,7 @@ import {
   type AppAuthRuntime,
   type Identity,
 } from '../auth/auth.js';
-import { BusinessCommandExecutionError, isBusinessCommandExecutionError } from '../commands/commandErrors.js';
+import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalApiDetail } from '../commands/commandErrors.js';
 import { captureTenantEnrollment, type TenantEnrollment } from '../tenant/tenantEnrollment.js';
 import { createTenantApiRequest } from '../tenant/tenantApiRequest.js';
 import { captureTenantData, denyTenant, recordRefusalCause, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
@@ -543,7 +543,7 @@ export async function createTenantApiOwner(input: {
               const refusal = error as BusinessCommandExecutionError;
               return {
                 status: REFUSAL_STATUS[code]!,
-                value: commandProblem(code, refusal.outcome, refusal.field),
+                value: commandProblem(code, refusal.outcome, refusal.field, undefined, refusalApiDetail(refusal)),
                 headers: refusalHeaders(code, refusal),
               };
             }
@@ -604,7 +604,7 @@ export async function createTenantApiOwner(input: {
                 const key = refusal.key && requestedKeys(captured as object).has(commandKeyText(refusal.key)) ? refusal.key : undefined;
                 return {
                   status: REFUSAL_STATUS[code]!,
-                  value: commandProblem(code, refusal.outcome, refusal.field, key),
+                  value: commandProblem(code, refusal.outcome, refusal.field, key, refusalApiDetail(refusal)),
                   headers: refusalHeaders(code, refusal),
                 };
               }
@@ -688,7 +688,7 @@ export async function createTenantApiOwner(input: {
                   const key = refusal.key && requestedKeys(captured as object).has(commandKeyText(refusal.key)) ? refusal.key : undefined;
                   outcome = {
                     status: REFUSAL_STATUS[code]!,
-                    value: commandProblem(code, refusal.outcome, refusal.field, key),
+                    value: commandProblem(code, refusal.outcome, refusal.field, key, refusalApiDetail(refusal)),
                     headers: refusalHeaders(code, refusal),
                   };
                 } else if (boundRefused) {

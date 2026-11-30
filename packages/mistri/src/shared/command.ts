@@ -101,6 +101,18 @@ function name(raw: unknown, where: string, qualified = false): string {
   return raw;
 }
 
+/* `labelColumn` on a reference or choice source takes one column name, not a `{first_name} {last_name}` template. */
+function labelColumnName(raw: unknown, where: string, from?: unknown): string {
+  if (typeof raw === 'string' && raw.includes('{')) {
+    const ofTable = typeof from === 'string' && from ? ` of "${from}"` : '';
+    return fail(
+      where,
+      `labelColumn takes a single column name${ofTable}, not a template like ${JSON.stringify(raw)} — pass one column name (or a generated/computed display column)`,
+    );
+  }
+  return name(raw, where);
+}
+
 /**
  * The caps a command's input declaration and its values live under. A list
  * of fields (the command's own, or a group's) holds at most `listFields`; the
@@ -428,7 +440,7 @@ function choiceSource(f: Record<string, unknown>, where: string): CommandChoiceS
   return {
     from: name(f.from, `${where}, from`, true),
     by: f.by === undefined ? 'id' : name(f.by, `${where}, by`),
-    labelColumn: name(f.labelColumn, `${where}, labelColumn`),
+    labelColumn: labelColumnName(f.labelColumn, `${where}, labelColumn`, f.from),
     ...(labelColumns ? { labelColumns } : {}),
     ...(sort ? { sort } : {}),
     ...(typeof f.where === 'string' ? { where: f.where.trim() } : {}),
@@ -947,8 +959,8 @@ function fieldShape(key: string, raw: unknown, where: string, rules: FieldRules)
      judged against it where both are known (forms/savedFormChecks.ts, [public-form-picker]). */
   if (f.type === 'reference') {
     only(['from', 'by', 'labelColumn', 'query', 'tree']);
-    const by = name(f.by, where);
-    const labelColumn = name(f.labelColumn, where);
+    const by = name(f.by, `${where}, by`);
+    const labelColumn = labelColumnName(f.labelColumn, `${where}, labelColumn`, f.from);
     const tree = f.tree === undefined ? undefined : name(f.tree, `${where}, tree`);
     /* The parent column names another row by its key: the key or the name itself would make every row its own parent. */
     if (tree !== undefined && (tree === by || tree === labelColumn))
@@ -956,7 +968,7 @@ function fieldShape(key: string, raw: unknown, where: string, rules: FieldRules)
     return {
       ...base,
       type: 'reference',
-      from: name(f.from, where, true),
+      from: name(f.from, `${where}, from`, true),
       by,
       labelColumn,
       ...(f.query === undefined ? {} : { query: text(f.query, where, 2000) }),

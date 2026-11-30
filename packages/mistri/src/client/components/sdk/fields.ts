@@ -55,6 +55,7 @@ export function parseMoney(text: string, options: { currency: string; locale?: s
 /** What a control is handed, the `InputProps` an App's input component receives in a form (`ui.inputs`). */
 interface UiFieldInputProps {
   value: string | number | boolean | null;
+  onValueChange(value: string | number | boolean | null): void;
   onChange(value: string | number | boolean | null): void;
   id: string;
   describedBy?: string;
@@ -128,13 +129,15 @@ export function useField(command: UiCommandRef, name: string): UiField {
     }
   }
   const error = shown ? problem : undefined;
+  const change = (next: string | number | boolean | null) => {
+    setGiven(next);
+    setTouched(true);
+  };
   return {
     inputProps: {
       value: given,
-      onChange: (next) => {
-        setGiven(next);
-        setTouched(true);
-      },
+      onValueChange: change,
+      onChange: change,
       id,
       describedBy: error ? `${id}-error` : undefined,
       invalid: Boolean(error),

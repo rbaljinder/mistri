@@ -25,6 +25,7 @@ interface InputComponentProps {
   /** The form's value: a column's text (null for none) in a record's form, the field's value in a command's. */
   value: string | number | boolean | null;
   onChange(value: string | number | boolean | null): void;
+  onValueChange?(value: string | number | boolean | null): void;
   /** The control's id, which the field's label points at, and what describes it (the hint, the problem). */
   id: string;
   describedBy?: string;
@@ -46,7 +47,7 @@ const BUILT_IN = 'mistri:';
 /** The input component id of the platform's own input for a format: what a command's field drawn as one asks for. */
 export const builtInInputId = (format: string): string => `${BUILT_IN}${format}`;
 
-const Slot = componentSlot<InputComponentProps>({
+const Slot = componentSlot<InputComponentProps & { onValueChange(value: string | number | boolean | null): void }>({
   className: 'custom-input',
   load: (id) => (id.startsWith(BUILT_IN) ? shell().components.builtIn(id.slice(BUILT_IN.length)) : shell().components.load(id)),
   couldNotLoad: (id, error) => console.error(`the input "${id}" could not be loaded; its field is the platform's control.`, error),
@@ -79,5 +80,6 @@ export function columnInput(tableId: string, column: string): string | undefined
 
 /** One field's control, drawn by the input component `id` once it is here, and by `fallback` until then (or for good, if it cannot be). */
 export function InputSlot({ component, fallback, ...props }: InputComponentProps & { component: string; fallback: ReactNode }) {
-  return <Slot id={component} fallback={fallback} props={props} />;
+  const change = props.onValueChange ?? props.onChange;
+  return <Slot id={component} fallback={fallback} props={{ ...props, onValueChange: change, onChange: change }} />;
 }
