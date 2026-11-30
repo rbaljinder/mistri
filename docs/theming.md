@@ -1,8 +1,8 @@
 # Theming
 
 Visual themes change presentation, not routes, data access, or authored layouts.
-The runtime has eight looks for Apps: Workshop, the default, then Lumen, Mono,
-Sage, Ledger, Atelier, Graphite and Bloom, and twelve palettes that are the same twelve in every look
+The runtime has ten looks for Apps: Workshop, the default, then Lumen, Mono,
+Sage, Ledger, Atelier, Graphite, Bloom, Gallery and Parlor, and fourteen palettes that are the same fourteen in every look
 ([Palettes](#palettes)). Readers choose a look, a palette and
 System/Light/Dark independently in More > Preferences. With no choice, an App
 wears its preset, and Workshop in Safety orange where it names none. Any other look is the App's
@@ -28,6 +28,8 @@ this file is the contract.
 | Atelier | A printed page: warm paper, the machine's book serif for a page's name, its headings and a figure, a section named in small tracked capitals over a rule in the ink, a column's heads and a figure's label quiet in sentence case, a table's head row over the one rule in the ink, a list's row opened by its underlined name (`links: 'name'`), and white space where another look would draw a box: nothing is a card, nothing floats and no band stands behind a page's name. One second colour, rust unless a palette says another, for links, the current tab's rule, the ring and the first series; the one primary button is the ink wherever it stands (a list's New, a record's leading action, a form's); a dashboard's figures and a record's stand open with no box and no rule (`stat: 'plain'`), in the serif; the menu's current entry is shaded in the ink, not coloured, and the pane's bar stands on a hairline. A date, a telephone number and an amount in a table are the text's own face, their digits a column wide: no monospace. No face is shipped: the serif is the reader's own. |
 | Graphite | An instrument: cool greys under a white page, a near-black menu by day and by night with the bar in its ground, labels and section names in tracked monospace capitals, tabs as keys in a sunken track (`tabs: 'lifted'`), statuses as dotted pills, and sections, field groups and lists as hairline cards: a list's heads on a band, its rows tinting under the pointer, a strip of figures and a record's leading figures each one card ruled into cells. A table's values are its sans; the monospace is for labels and readings. One primary, the ink, and one signal colour, cyan unless a palette says another, at its night depth on the menu. Tight and compact. |
 | Bloom | Soft and round: a ground in the palette's faintest tint (a cool grey under Slate, its default; lavender under Violet) with everything on it a white tile. The menu is a card standing off the window's edge (`nav: 'float'`), a dashboard's figures and a record's are wells in the page's tint (`stat: 'bento'`), a list is one tile with its rows ruled apart and a record's own short lists a tile to a row (`table: 'rows'`), a record's states are one bar cut into segments (`workflow: 'segments'`), sections are panels under a soft shadow, buttons are pills and the primary one is the hue itself, slate unless a palette says another; the chosen tab is a soft pill in the ink. |
+| Gallery | Editorial catalog and storefront: warm linen paper under lifted white tiles, book-serif display headlines, rounded controls and accent primary buttons, open tables and quiet nav, Safety orange unless a palette says another. |
+| Parlor | Warm and friendly front-of-house workspace: warm stone (`#f8f4ef`) ground, a peach wash on the menu (`#fdeee2`), deep navy ink (`#1b2444`), and confident raspberry (`#c2255c`) for what to do next (deep plum-eggplant `#171320` with soft rose `#ff8fb3` in dark mode). Gabarito sets names, titles and figures; Onest carries the rest (both shipped with the look). Generous corners (`12px` controls, `20px` panels), soft elevation, pill nav and tabs, hero record heads, quiet filters, raised action bar, and Rose at Parlor's raspberry depth by default. |
 
 Mono stands on the shared structure: rules instead of boxes (a table unboxed
 under a 2px rule in the ink, board lanes under the same rule), a status said as
@@ -55,7 +57,7 @@ sheet, fetched where a theme picks one of them (tilesLook.css).
 Each includes light and dark colors. Selecting one never rewrites the App's
 manifest. An author picks the App's default with
 `ui: { theme: { preset: 'sage' } }`, or builds on one in a custom definition
-with `extends: 'sage'`; the same goes for `workshop`, `lumen`, `mono` and `ledger`. A
+with `extends: 'sage'`; the same goes for `workshop`, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery` and `parlor`. A
 built-in look's palette is chosen the same way
 (`ui: { theme: { preset: 'lumen', palette: 'teal' } }`). A reader can pick
 another under Palette in Preferences while that look is on.
@@ -65,12 +67,13 @@ another under Palette in Preferences while that look is on.
 A palette is a colour identity apart from the look, from one registry
 (`packages/engine/src/shared/lookPalettes.ts`): **Crimson** (`crimson`),
 **Safety orange** (`safety`), **Amber** (`amber`), **Moss** (`moss`),
-**Emerald** (`emerald`), **Teal** (`teal`), **Cobalt** (`cobalt`), **Violet**
-(`violet`), **Plum** (`plum`), **Rose** (`rose`), **Slate** (`slate`) and
-**Ink** (`ink`). Every built-in look offers all twelve, in that order, and
-wears one by default: Workshop Safety orange, Lumen Cobalt, Mono and Sage Ink
-(each look's own ink), Ledger Emerald (in the book's own deeper green), Atelier
-Safety orange (at its rust depth), Graphite Teal and Bloom Slate (grey until an App picks a hue; its page, hairlines and ink turn with the palette, so Violet is a lavender room and Emerald a green one). The look keeps its grounds, neutrals, type, shape and
+**Fern** (`fern`), **Emerald** (`emerald`), **Teal** (`teal`), **Sky** (`sky`),
+**Cobalt** (`cobalt`), **Violet** (`violet`), **Plum** (`plum`), **Rose** (`rose`),
+**Slate** (`slate`) and **Ink** (`ink`). Every built-in look offers all fourteen, in that order, and
+wears one by default: Workshop, Atelier and Gallery Safety orange (Atelier at its rust depth),
+Lumen Cobalt, Parlor Rose (at its raspberry depth), Mono and Sage Ink
+(each look's own ink), Ledger Emerald (in the book's own deeper green),
+Graphite Teal and Bloom Slate (grey until an App picks a hue; its page, hairlines and ink turn with the palette, so Violet is a lavender room and Emerald a green one). The look keeps its grounds, neutrals, type, shape and
 recipes and decides which roles the hue reaches:
 
 | Look | What a palette changes |
@@ -81,14 +84,14 @@ recipes and decides which roles the hue reaches:
 | Ledger | The accent and its pale tint, links, the focus ring, the rules (a table's double-ruled heads, a box's top rule) and the first chart series. The paper and the menu's green cover stay the book's own, with the gilt mark. |
 | Atelier | Links, the current tab's rule, the focus ring and the first chart series, and the wash under a dashboard's chosen window, which is the hue's own on the paper; the menu's current entry is shaded in the ink. The primary button stays the ink and the paper stays warm under every palette: a palette is the page's second ink, not its stock. |
 | Graphite | The same as Lumen, and the dark menu's marker in the hue's night depth by day as by night. |
-| Bloom | The same as Lumen, and the primary button's fill. |
+| Bloom, Gallery, Parlor | The same as Lumen, and the primary button's fill. |
 
 A palette's first series takes the place of the look's series nearest its
 hue, and the rest follow in the look's order wherever each neighbour stays
 apart for a colour-blind reader. Every palette in every look, light and dark,
 is measured by `test/contrast.test.ts`: text and links 4.5:1, the words on a
 fill 4.5:1, the focus ring 3:1, adjacent series apart. A built-in look's own
-colours are its default palette, so its picker lists the twelve and no
+colours are its default palette, so its picker lists the fourteen and no
 separate Default; `palette: 'default'` still names the look's own. An App's own
 `accent`, `radius` and `font` win over the look, so a brand colour stays the
 App's; the accent is the charts' first series as well. Mono is the one

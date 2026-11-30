@@ -1,0 +1,29 @@
+/* Gabarito, Parlor's heading and figure face and any theme's that names it first (themeRecipes.ts recipeAttributes):
+   a sheet of its own so a page that draws no heading in it never asks for it. A stack that begins with the face
+   brings this sheet; the server preloads the file beside it (server/clientSurface.ts, SHEET_FACES, lookPreloads). */
+/* Gabarito is a friendly geometric grotesque with rounded terminals, drawn for titles, headings, section heads and
+   figures. Its variable face, the Latin subset (34 KB, weights 400 to 900 in one file; SIL Open Font License 1.1,
+   its text in fonts/Gabarito-OFL.txt and dist/client/fonts/). `swap`, as Inter and Manrope: the page is held until
+   this sheet is in, and the fallback below is cut to Gabarito's measure, so the swap barely moves a line. */
+@font-face {
+  font-family: Gabarito;
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./fonts/gabarito-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* The face that stands in until Gabarito arrives: Arial Bold (Liberation Sans Bold on Linux), since Gabarito is worn
+   at heading weights. Measured in Chromium over a line of titles with figures: Gabarito's 600 and 700 are 93.3% and
+   94.0% of Arial Bold's, so one cut at 93.6% serves both; its ascent and descent are 0.94 and 0.26 of the em, said of
+   the adjusted size. */
+@font-face {
+  font-family: 'Gabarito Fallback';
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Helvetica Bold');
+  size-adjust: 93.6%;
+  ascent-override: 100.43%;
+  descent-override: 27.78%;
+  line-gap-override: 0%;
+}

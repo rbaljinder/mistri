@@ -35,6 +35,10 @@ interface PaletteMode {
   chart: string;
   /** Ledger's rules by night, where the ring's mid-tone is not the rung it draws them at; omitted, the ring. */
   rule?: string;
+  /** A menu accent apart from `link` where a look's menu ground needs its own depth (Parlor's peach menu); omitted, `link`. */
+  navAccent?: string;
+  /** The words on a primary fill when a look picks its own tinted ink (Parlor's dark raspberry); omitted, computed. */
+  onPrimary?: string;
 }
 
 interface LookPalette {
@@ -83,6 +87,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { accent: '#c9530b', link: '#aa3600' }, dark: { accent: '#e8742c' } },
       lumen: { light: { link: '#aa3600' } },
+      parlor: { light: { link: '#aa3600' } },
     },
   },
   {
@@ -98,7 +103,10 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       onSignal: '#15130f',
       chart: '#c88317',
     },
-    looks: { workshop: { light: { link: '#825600' } } },
+    looks: {
+      workshop: { light: { link: '#825600' } },
+      parlor: { light: { link: '#7b5000' } },
+    },
   },
   {
     id: 'moss',
@@ -113,7 +121,25 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       onSignal: '#15130f',
       chart: '#8cbf45',
     },
-    looks: { workshop: { light: { link: '#3f6a08' } } },
+    looks: {
+      workshop: { light: { link: '#3f6a08' } },
+      parlor: { light: { link: '#386006' } },
+    },
+  },
+  {
+    /* Muted botanical green — the calm green counterpart to Slate, from Volkan's OKLCH sage ramp. */
+    id: 'fern',
+    label: 'Fern',
+    light: { accent: '#445941', soft: '#def2db', focus: '#6e8a6a', signal: '#445941', onSignal: '#f3f1ec', chart: '#5b7457' },
+    dark: {
+      accent: '#aec5ab',
+      link: '#cadfc6',
+      soft: '#1a2818',
+      focus: '#90aa8d',
+      signal: '#90aa8d',
+      onSignal: '#15130f',
+      chart: '#7fa17c',
+    },
   },
   {
     id: 'emerald',
@@ -133,6 +159,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     looks: {
       workshop: { light: { link: '#006d4a' } },
       lumen: { light: { link: '#006d4a' } },
+      parlor: { light: { link: '#006d4a' } },
       ledger: {
         light: { accent: '#0f4d36', link: '#0f5a3f', soft: '#e0ece4', focus: '#3f8a6c', chart: '#0f6b4a' },
         dark: { accent: '#7cc4a0', link: '#8fd1ae', soft: '#183026', focus: '#5fa585', chart: '#5fbf92', rule: '#6fb592' },
@@ -153,11 +180,27 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       chart: '#0c8ab0',
     },
     /* A step deeper on Workshop's paper and on Atelier's, whose menu's hover is the warm ground a shade down, and on
-       Lumen's, whose pill menu writes its current entry in the link on the hue's tint (4.43:1 at the accent). */
+       Lumen's and Parlor's, whose pill menu writes its current entry in the link on the hue's tint (4.43:1 at the accent). */
     looks: {
       workshop: { light: { link: '#00687e' } },
       atelier: { light: { link: '#00687e' } },
       lumen: { light: { link: '#00687e' } },
+      parlor: { light: { link: '#00687e' } },
+    },
+  },
+  {
+    /* Crisp mid-blue sitting cleanly between Teal and Cobalt, from Volkan's OKLCH sky ramp. */
+    id: 'sky',
+    label: 'Sky',
+    light: { accent: '#286492', soft: '#e8f4fe', focus: '#3f84ba', signal: '#286492', onSignal: '#f3f1ec', chart: '#4c93c9' },
+    dark: {
+      accent: '#8ec4f1',
+      link: '#b5ddff',
+      soft: '#01263f',
+      focus: '#6ba8d9',
+      signal: '#8ec4f1',
+      onSignal: '#15130f',
+      chart: '#6ba8d9',
     },
   },
   {
@@ -214,6 +257,28 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       signal: '#ff70aa',
       onSignal: '#15130f',
       chart: '#e0559b',
+    },
+    /* Parlor's default rose wears its raspberry depth (#c2255c, link #a81d4e, peach-menu accent #a11a49, blush #f8e5eb)
+       and by night soft rose (#ff8fb3 on deep raspberry #3a0a1d, link #ff9dbc, menu accent #ffa3c1). */
+    looks: {
+      parlor: {
+        light: {
+          accent: '#c2255c',
+          link: '#a81d4e',
+          soft: '#f8e5eb',
+          navAccent: '#a11a49',
+          onPrimary: '#ffffff',
+          chart: '#c2255c',
+        },
+        dark: {
+          accent: '#ff8fb3',
+          link: '#ff9dbc',
+          soft: '#39273a',
+          navAccent: '#ffa3c1',
+          onPrimary: '#3a0a1d',
+          chart: '#ff8fb3',
+        },
+      },
     },
   },
   {
@@ -522,6 +587,17 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         link,
         focus: tone.focus,
         nav: { accent: link },
+        chart: ledSeries(series, tone.chart),
+      };
+    case 'parlor':
+      return {
+        accent: tone.accent,
+        primary: tone.accent,
+        ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}),
+        accentSoft: tone.soft,
+        link,
+        focus: tone.focus,
+        nav: { accent: tone.navAccent ?? link },
         chart: ledSeries(series, tone.chart),
       };
   }

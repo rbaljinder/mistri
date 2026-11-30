@@ -4,12 +4,15 @@ import type { ThemeDefinition, ThemePalette } from '../../schema/theme.js';
 
 const ROLES = ["ground","surface","raised","line","lineStrong","lineControl","ink","inkMuted","inkSubtle","accent","accentSoft","link","focus","onAccent","accentInk","statusGood","statusWarning","statusCritical","statusInfo","navGround","navInk","navMuted","navLine","navAccent","navCurrent","navOnCurrent","chart1","chart2","chart3","chart4","chart5","chart6","chart7","chart8","rulesSection","rulesHead","rulesWeight","rulesControl","primary","onPrimary","shadow","band","field","ai"] as const;
 
-/** A palette from its values in ROLES order ("-" for a role it leaves to its base). */
+/** A palette from its values in ROLES order (bare digits skip that many omitted roles). */
 function p(values: string): ThemePalette {
   const palette: Record<string, string> = {};
-  values.split(' ').forEach((value, index) => {
-    if (value !== '-') palette[ROLES[index]!] = value;
-  });
+  let index = 0;
+  if (values)
+    for (const value of values.split(' ')) {
+      if (/^\d+$/.test(value)) index += Number(value);
+      else palette[ROLES[index++]!] = value;
+    }
   return palette as unknown as ThemePalette;
 }
 
@@ -17,80 +20,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "workshop",
     "label": "Workshop",
-    "light": p("#fbfaf7 #ffffff #f2ede3 #e6e1d8 #8b8274 #7d7466 #1b1813 #4f483d #5f574b #f26a1b #e7dfd0 #aa3600 #c9530b #1b1813 #1b1813 #106b38 #934a06 #c52a2a #2f5578 #f2ede3 #1b1813 #4f483d #d8cfbe #aa3600 #e3ded4 #1b1813 #e8691f #2b2620 #9a6cf7 #0e9a6c #0e8fb0 #e0428a #a3510b #94a3b8 #e6e1d8 #e6e1d8 1px - #f26a1b #1b1813 #3a3020"),
-    "dark": p("#121110 #1a1917 #24221f #2c2a26 #6d6555 #7a7262 #efe9de #c2b9aa #a59c8d #ff7a2e #2a2723 #ffb88f #e8742c #15130f #efe9de #4ade80 #fbbf24 #f87171 #91a8ff #0f0e0d #efe9de #b3aa9b #24221f #ffb88f #252422 #efe9de #f07a32 #d9d0c0 #9a78ec #12a678 #1597b9 #e0559b #c88317 #6b7694 #2c2a26 #2c2a26 1px - #ff7a2e #15130f"),
+    "light": p("#fbfaf7 #ffffff #f2ede3 #e6e1d8 #8b8274 #7d7466 #1b1813 #4f483d #5f574b #f26a1b #e7dfd0 #aa3600 #c9530b #1b1813 #1b1813 #106b38 #934a06 #c52a2a #2f5578 #f2ede3 #1b1813 #4f483d #d8cfbe #aa3600 #e3ded4 #1b1813 #e8691f #2b2620 #9a6cf7 #0e9a6c #0e8fb0 #e0428a #a3510b #94a3b8 #e6e1d8 #e6e1d8 1px 1 #f26a1b #1b1813 #3a3020"),
+    "dark": p("#121110 #1a1917 #24221f #2c2a26 #6d6555 #7a7262 #efe9de #c2b9aa #a59c8d #ff7a2e #2a2723 #ffb88f #e8742c #15130f #efe9de #4ade80 #fbbf24 #f87171 #91a8ff #0f0e0d #efe9de #b3aa9b #24221f #ffb88f #252422 #efe9de #f07a32 #d9d0c0 #9a78ec #12a678 #1597b9 #e0559b #c88317 #6b7694 #2c2a26 #2c2a26 1px 1 #ff7a2e #15130f"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #cf2a1e - #b42318 #b42318 #faf8f3 #1b1813 - - - - - - - - #b42318 - - #d63a32 - - - #d97706 - #0e8fb0 - - - - - #cf2a1e #faf8f3"),
-        "dark": p("- - - - - - - - - #ff6b5e - #ffaca5 #ff8f85 #15130f #efe9de - - - - - - - - #ffaca5 - - #e5534b - - - - - - - - - - - #ff6b5e")
+        "light": p("9 #cf2a1e 1 #b42318 #b42318 #faf8f3 #1b1813 8 #b42318 2 #d63a32 3 #d97706 1 #0e8fb0 5 #cf2a1e #faf8f3"),
+        "dark": p("9 #ff6b5e 1 #ffaca5 #ff8f85 #15130f #efe9de 8 #ffaca5 2 #e5534b 11 #ff6b5e")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #f2a516 - #825600 #875a00 #1b1813 #1b1813 - - - - - - - - #825600 - - #d97706 - - - - - - - - - - - #f2a516"),
-        "dark": p("- - - - - - - - - #ffb52e - #fbcf86 #f4b24a #15130f #efe9de - - - - - - - - #fbcf86 - - #c88317 - - - - - #d26b3b - - - - - #ffb52e")
+        "light": p("9 #f2a516 1 #825600 #875a00 #1b1813 #1b1813 8 #825600 2 #d97706 11 #f2a516"),
+        "dark": p("9 #ffb52e 1 #fbcf86 #f4b24a #15130f #efe9de 8 #fbcf86 2 #c88317 5 #d26b3b 5 #ffb52e")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #86b828 - #3f6a08 #436e10 #1b1813 #1b1813 - - - - - - - - #3f6a08 - - #6b9e1f - - #d97706 #e0428a #0e8fb0 - - - - - - #86b828"),
-        "dark": p("- - - - - - - - - #a3d65c - #bfe28f #a6d468 #15130f #efe9de - - - - - - - - #bfe28f - - #8cbf45 - - #c88317 #e0559b #1597b9 #d26b3b - - - - - #a3d65c")
+        "light": p("9 #86b828 1 #3f6a08 #436e10 #1b1813 #1b1813 8 #3f6a08 2 #6b9e1f 2 #d97706 #e0428a #0e8fb0 6 #86b828"),
+        "dark": p("9 #a3d65c 1 #bfe28f #a6d468 #15130f #efe9de 8 #bfe28f 2 #8cbf45 2 #c88317 #e0559b #1597b9 #d26b3b 5 #a3d65c")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 1 #445941 #445941 #f3f1ec #1b1813 8 #445941 2 #5b7457 2 #d97706 #e0428a #0e8fb0 6 #445941 #f3f1ec"),
+        "dark": p("9 #90aa8d 1 #cadfc6 #aec5ab #15130f #efe9de 8 #cadfc6 2 #7fa17c 2 #c88317 #e0559b #1597b9 #d26b3b 5 #90aa8d")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #12a26f - #006d4a #08734f #1b1813 #1b1813 - - - - - - - - #006d4a - - #0e9a6c - - #d97706 #e0428a #0e8fb0 - - - - - - #12a26f"),
-        "dark": p("- - - - - - - - - #34d399 - #7ee6bd #4ad6a0 #15130f #efe9de - - - - - - - - #7ee6bd - - #12a678 - - #c88317 #e0559b #1597b9 #d26b3b - - - - - #34d399")
+        "light": p("9 #12a26f 1 #006d4a #08734f #1b1813 #1b1813 8 #006d4a 2 #0e9a6c 2 #d97706 #e0428a #0e8fb0 6 #12a26f"),
+        "dark": p("9 #34d399 1 #7ee6bd #4ad6a0 #15130f #efe9de 8 #7ee6bd 2 #12a678 2 #c88317 #e0559b #1597b9 #d26b3b 5 #34d399")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #17a9c4 - #00687e #0b6f86 #1b1813 #1b1813 - - - #56477e - - - - #00687e - - #0e8fb0 - - - #d97706 - - - - - - - #17a9c4"),
-        "dark": p("- - - - - - - - - #3ccbe0 - #79d6e6 #4cc6db #15130f #efe9de - - - - - - - - #79d6e6 - - #0c8ab0 - - - #c88317 - #d26b3b - - - - - #3ccbe0")
+        "light": p("9 #17a9c4 1 #00687e #0b6f86 #1b1813 #1b1813 3 #56477e 4 #00687e 2 #0e8fb0 3 #d97706 7 #17a9c4"),
+        "dark": p("9 #3ccbe0 1 #79d6e6 #4cc6db #15130f #efe9de 8 #79d6e6 2 #0c8ab0 3 #c88317 1 #d26b3b 5 #3ccbe0")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 1 #286492 #286492 #f3f1ec #1b1813 3 #56477e 4 #286492 2 #4c93c9 3 #d97706 7 #286492 #f3f1ec"),
+        "dark": p("9 #8ec4f1 1 #b5ddff #8ec4f1 #15130f #efe9de 3 #b49df6 4 #b5ddff 2 #6ba8d9 3 #c88317 1 #d26b3b 5 #8ec4f1")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2f5ce8 - #2d4fd6 #2d4fd6 #faf8f3 #1b1813 - - - #105c6b - - - - #2d4fd6 - - #2557e0 - #0e9a6c #d97706 #e0428a #0e8fb0 - - - - - - #2f5ce8 #faf8f3"),
-        "dark": p("- - - - - - - - - #7f9cff - #91a8ff #8aa1ff #15130f #efe9de - - - #1cc2e0 - - - - #91a8ff - - #4369f0 - #12a678 #c88317 #e0559b #1597b9 #d26b3b - - - - - #7f9cff")
+        "light": p("9 #2f5ce8 1 #2d4fd6 #2d4fd6 #faf8f3 #1b1813 3 #105c6b 4 #2d4fd6 2 #2557e0 1 #0e9a6c #d97706 #e0428a #0e8fb0 6 #2f5ce8 #faf8f3"),
+        "dark": p("9 #7f9cff 1 #91a8ff #8aa1ff #15130f #efe9de 3 #1cc2e0 4 #91a8ff 2 #4369f0 1 #12a678 #c88317 #e0559b #1597b9 #d26b3b 5 #7f9cff")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #7445e8 - #6534d8 #6534d8 #faf8f3 #1b1813 - - - #005e71 - - - - #6534d8 - - #9a6cf7 - #0e9a6c #d97706 #e0428a #0e8fb0 - - - - - - #7445e8 #faf8f3"),
-        "dark": p("- - - - - - - - - #a98cff - #bea8ff #ad91ff #15130f #efe9de - - - #1cc2e0 - - - - #bea8ff - - #9a78ec - #12a678 #c88317 #e0559b #1597b9 #d26b3b - - - - - #a98cff")
+        "light": p("9 #7445e8 1 #6534d8 #6534d8 #faf8f3 #1b1813 3 #005e71 4 #6534d8 2 #9a6cf7 1 #0e9a6c #d97706 #e0428a #0e8fb0 6 #7445e8 #faf8f3"),
+        "dark": p("9 #a98cff 1 #bea8ff #ad91ff #15130f #efe9de 3 #1cc2e0 4 #bea8ff 2 #9a78ec 1 #12a678 #c88317 #e0559b #1597b9 #d26b3b 5 #a98cff")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #a3289f - #8a1f8f #8a1f8f #faf8f3 #1b1813 - - - - - - - - #8a1f8f - - #b847c0 - #0e9a6c #d97706 #e0428a #0e8fb0 - - - - - - #a3289f #faf8f3"),
-        "dark": p("- - - - - - - - - #e083ea - #edaef2 #e28cea #15130f #efe9de - - - - - - - - #edaef2 - - #d062d8 - - - #c88317 #1597b9 #d26b3b - - - - - #e083ea")
+        "light": p("9 #a3289f 1 #8a1f8f #8a1f8f #faf8f3 #1b1813 8 #8a1f8f 2 #b847c0 1 #0e9a6c #d97706 #e0428a #0e8fb0 6 #a3289f #faf8f3"),
+        "dark": p("9 #e083ea 1 #edaef2 #e28cea #15130f #efe9de 8 #edaef2 2 #d062d8 3 #c88317 #1597b9 #d26b3b 5 #e083ea")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #c92265 - #b4185a #b4185a #faf8f3 #1b1813 - - - - - - - - #b4185a - - #e0428a - - - #d97706 #0e8fb0 - - - - - - #c92265 #faf8f3"),
-        "dark": p("- - - - - - - - - #ff70aa - #f9a6cf #f57ab9 #15130f #efe9de - - - - - - - - #f9a6cf - - #e0559b - - - #c88317 #1597b9 #d26b3b - - - - - #ff70aa")
+        "light": p("9 #c92265 1 #b4185a #b4185a #faf8f3 #1b1813 8 #b4185a 2 #e0428a 3 #d97706 #0e8fb0 6 #c92265 #faf8f3"),
+        "dark": p("9 #ff70aa 1 #f9a6cf #f57ab9 #15130f #efe9de 8 #f9a6cf 2 #e0559b 3 #c88317 #1597b9 #d26b3b 5 #ff70aa")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #4c6584 - #3f5670 #3f5670 #faf8f3 #1b1813 - - - #006158 - - - - #3f5670 - - #5f7690 - - - #d97706 - - - - - - - #4c6584 #faf8f3"),
-        "dark": p("- - - - - - - - - #9fb4cf - #c2d0e1 #a8bbd2 #15130f #efe9de - - - #1bc8b8 - - - - #c2d0e1 - - #8a9fba - - - #c88317 - #d26b3b - - - - - #9fb4cf")
+        "light": p("9 #4c6584 1 #3f5670 #3f5670 #faf8f3 #1b1813 3 #006158 4 #3f5670 2 #5f7690 3 #d97706 7 #4c6584 #faf8f3"),
+        "dark": p("9 #9fb4cf 1 #c2d0e1 #a8bbd2 #15130f #efe9de 3 #1bc8b8 4 #c2d0e1 2 #8a9fba 3 #c88317 1 #d26b3b 5 #9fb4cf")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1b1813 - #5f574b #5f574b #faf8f3 #1b1813 - - - - - - - - #5f574b - - #2b2620 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 - - - - - - #1b1813 #faf8f3"),
-        "dark": p("- - - - - - - - - #efe9de - #a59c8d #a59c8d #15130f #efe9de - - - - - - - - #a59c8d - - #d9d0c0 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b - - - - - #efe9de")
+        "light": p("9 #1b1813 1 #5f574b #5f574b #faf8f3 #1b1813 8 #5f574b 2 #2b2620 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 6 #1b1813 #faf8f3"),
+        "dark": p("9 #efe9de 1 #a59c8d #a59c8d #15130f #efe9de 8 #a59c8d 2 #d9d0c0 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b 5 #efe9de")
       }
     ],
     "defaultPalette": "safety",
@@ -201,80 +216,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "lumen",
     "label": "Lumen",
-    "light": p("#f8fafc #ffffff #f1f5f9 #e2e8f0 #7c899b #7c899b #0f172a #475569 #515e70 #2d4fd6 #eef1fd #2d4fd6 #6880e0 - - #127a40 #a65308 #c52a2a #1c6c7d #f5f7fa #0f172a #475569 #e2e8f0 #2d4fd6 - - #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #e2e8f0 #e2e8f0 1px - #0f172a #ffffff"),
-    "dark": p("#0b0e14 #111620 #181f2c #222a38 #647084 #717d92 #edf2f7 #aeb9cc #94a1b6 #8aa1ff #1d2547 #91a8ff #5a73d6 - - #4ade80 #fbbf24 #f87171 #1cc2e0 #0d1118 #edf2f7 #a4b0c3 #1e2532 #91a8ff - - #4369f0 #12a678 #9a78ec #c88317 #e0559b #1597b9 #d26b3b #6b7694 #222a38 #222a38 1px - #edf2f7 #0b0e14"),
+    "light": p("#f8fafc #ffffff #f1f5f9 #e2e8f0 #7c899b #7c899b #0f172a #475569 #515e70 #2d4fd6 #eef1fd #2d4fd6 #6880e0 2 #127a40 #a65308 #c52a2a #1c6c7d #f5f7fa #0f172a #475569 #e2e8f0 #2d4fd6 2 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #e2e8f0 #e2e8f0 1px 1 #0f172a #ffffff"),
+    "dark": p("#0b0e14 #111620 #181f2c #222a38 #647084 #717d92 #edf2f7 #aeb9cc #94a1b6 #8aa1ff #1d2547 #91a8ff #5a73d6 2 #4ade80 #fbbf24 #f87171 #1cc2e0 #0d1118 #edf2f7 #a4b0c3 #1e2532 #91a8ff 2 #4369f0 #12a678 #9a78ec #c88317 #e0559b #1597b9 #d26b3b #6b7694 #222a38 #222a38 1px 1 #edf2f7 #0b0e14"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 #fdecea #b42318 #d9534a - - - - - #2d4fd6 - - - - #b42318 - - #d63a32 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0"),
-        "dark": p("- - - - - - - - - #ff8f85 #3d1715 #ffaca5 #e06158 - - - - - #91a8ff - - - - #ffaca5 - - #e5534b #3559e6 - #12a678 #1597b9 #e0559b #c88317")
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 5 #2d4fd6 4 #b42318 2 #d63a32 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 5 #91a8ff 4 #ffaca5 2 #e5534b #3559e6 1 #12a678 #1597b9 #e0559b #c88317")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("- - - - - - - - - #b33d0b #fdeee4 #aa3600 #d4612a - - - - - #2d4fd6 - - - - #aa3600 - - #e8691f #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
-        "dark": p("- - - - - - - - - #ff9d66 #3b2112 #ffb88f #d8743a - - - - - #91a8ff - - - - #ffb88f - - #f07a32 #3559e6 - #12a678 #1597b9 #e0559b #c88317")
+        "light": p("9 #b33d0b #fdeee4 #aa3600 #d4612a 5 #2d4fd6 4 #aa3600 2 #e8691f #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a 5 #91a8ff 4 #ffb88f 2 #f07a32 #3559e6 1 #12a678 #1597b9 #e0559b #c88317")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 #fbf2dc #875a00 #b57a33 - - - - - #2d4fd6 - - - - #875a00 - - #d97706 #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
-        "dark": p("- - - - - - - - - #f4b24a #3a2a10 #fbcf86 #b07d2d - - - - - #91a8ff - - - - #fbcf86 - - #c88317 #3559e6 - #12a678 #1597b9 #e0559b")
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 5 #2d4fd6 4 #875a00 2 #d97706 #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 5 #91a8ff 4 #fbcf86 2 #c88317 #3559e6 1 #12a678 #1597b9 #e0559b")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 #eef4e2 #436e10 #638f2a - - - - - #2d4fd6 - - - - #436e10 - - #6b9e1f #2557e0 #9a6cf7"),
-        "dark": p("- - - - - - - - - #a6d468 #232f15 #bfe28f #7aa743 - - - - - #91a8ff - - - - #bfe28f - - #8cbf45 #3559e6")
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 5 #2d4fd6 4 #436e10 2 #6b9e1f #2557e0 #9a6cf7"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 5 #91a8ff 4 #bfe28f 2 #8cbf45 #3559e6")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 5 #2d4fd6 4 #445941 2 #5b7457 #2557e0 #9a6cf7"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 5 #91a8ff 4 #cadfc6 2 #7fa17c #3559e6")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f #e4f6ed #006d4a #36966f - - - - - #2d4fd6 - - - - #006d4a - - #0e9a6c #2557e0 #9a6cf7"),
-        "dark": p("- - - - - - - - - #4ad6a0 #0f3529 #7ee6bd #279771 - - - - - #91a8ff - - - - #7ee6bd - - #12a678 #3559e6")
+        "light": p("9 #08734f #e4f6ed #006d4a #36966f 5 #2d4fd6 4 #006d4a 2 #0e9a6c #2557e0 #9a6cf7"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 5 #91a8ff 4 #7ee6bd 2 #12a678 #3559e6")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 #e3f5f8 #00687e #3c90a4 - - - - - #684fa2 - - - - #00687e - - #0e8fb0 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
-        "dark": p("- - - - - - - - - #4cc6db #0f3540 #79d6e6 #2a8a9c - - - - - #91a8ff - - - - #79d6e6 - - #0c8ab0 #3559e6 - #12a678 #c88317 #e0559b")
+        "light": p("9 #0b6f86 #e3f5f8 #00687e #3c90a4 5 #684fa2 4 #00687e 2 #0e8fb0 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
+        "dark": p("9 #4cc6db #0f3540 #79d6e6 #2a8a9c 5 #91a8ff 4 #79d6e6 2 #0c8ab0 #3559e6 1 #12a678 #c88317 #e0559b")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 5 #684fa2 4 #286492 2 #4c93c9 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #b49df6 4 #b5ddff 2 #6ba8d9 #3559e6 1 #12a678 #c88317 #e0559b")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 #f1ecff #6534d8 #8a6ee6 - - - - - #00728f - - - - #6534d8 - - #9a6cf7 #2557e0"),
-        "dark": p("- - - - - - - - - #ad91ff #2a2154 #bea8ff #7c63cf - - - - - - - - - - #bea8ff - - #9a78ec #3559e6 #12a678")
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #00728f 4 #6534d8 2 #9a6cf7 #2557e0"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 10 #bea8ff 2 #9a78ec #3559e6 #12a678")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f #f8eaf8 #8a1f8f #b65bbb - - - - - #2d4fd6 - - - - #8a1f8f - - #b847c0 #0e9a6c #2557e0"),
-        "dark": p("- - - - - - - - - #e28cea #3a1840 #edaef2 #b366bb - - - - - #91a8ff - - - - #edaef2 - - #d062d8 #3559e6 - #12a678 #c88317")
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 5 #2d4fd6 4 #8a1f8f 2 #b847c0 #0e9a6c #2557e0"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 5 #91a8ff 4 #edaef2 2 #d062d8 #3559e6 1 #12a678 #c88317")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a #fdebf2 #b4185a #d0608f - - - - - #2d4fd6 - - - - #b4185a - - #e0428a #2557e0 #9a6cf7 #0e9a6c #d97706"),
-        "dark": p("- - - - - - - - - #f57ab9 #3e1631 #f9a6cf #bd5a8f - - - - - #91a8ff - - - - #f9a6cf - - #e0559b #3559e6 - #12a678 #c88317")
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f 5 #2d4fd6 4 #b4185a 2 #e0428a #2557e0 #9a6cf7 #0e9a6c #d97706"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f 5 #91a8ff 4 #f9a6cf 2 #e0559b #3559e6 1 #12a678 #c88317")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 #ebeff4 #3f5670 #6e8399 - - - - - #00776b - - - - #3f5670 - - #5f7690 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
-        "dark": p("- - - - - - - - - #a8bbd2 #1f2733 #c2d0e1 #6f86a3 - - - - - #1bc8b8 - - - - #c2d0e1 - - #8a9fba #3559e6 - #12a678 #c88317 #e0559b")
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #00776b 4 #3f5670 2 #5f7690 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #1bc8b8 4 #c2d0e1 2 #8a9fba #3559e6 1 #12a678 #c88317 #e0559b")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1c1a17 #eeedeb #1c1a17 #726c64 - - - - - #2d4fd6 - - - - #1c1a17 - - #2b2620 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0"),
-        "dark": p("- - - - - - - - - #eeece8 #2a2826 #eeece8 #9f9a92 - - - - - #91a8ff - - - - #eeece8 - - #d9d0c0 #3559e6 - #12a678 #1597b9 #e0559b")
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 5 #2d4fd6 4 #1c1a17 2 #2b2620 #2557e0 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 5 #91a8ff 4 #eeece8 2 #d9d0c0 #3559e6 1 #12a678 #1597b9 #e0559b")
       }
     ],
     "defaultPalette": "cobalt",
@@ -356,80 +383,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "mono",
     "label": "Mono",
-    "light": p("#ffffff #ffffff #f2f2f2 #d4d4d4 #000000 #000000 #000000 #333333 #555555 #000000 #ebebeb #000000 #000000 - - #0a6b3a #7a5200 #b3261e #0a4fc2 #ffffff #000000 #333333 #000000 #000000 - - #000000 #6b6b6b #333333 #8e8e8e #505050 #a8a8a8 #1c1c1c #c8c8c8"),
-    "dark": p("#000000 #0a0a0a #161616 #3a3a3a #ffffff #ffffff #ffffff #d0d0d0 #a8a8a8 #ffffff #262626 #ffffff #ffffff - - #6fdc9c #f2c94c #ff8a80 #8fb8ff #000000 #ffffff #bdbdbd #ffffff #ffffff - - #ffffff #8a8a8a #cccccc #6a6a6a #a8a8a8 #4a4a4a #e6e6e6 #333333"),
+    "light": p("#ffffff #ffffff #f2f2f2 #d4d4d4 #000000 #000000 #000000 #333333 #555555 #000000 #ebebeb #000000 #000000 2 #0a6b3a #7a5200 #b3261e #0a4fc2 #ffffff #000000 #333333 #000000 #000000 2 #000000 #6b6b6b #333333 #8e8e8e #505050 #a8a8a8 #1c1c1c #c8c8c8"),
+    "dark": p("#000000 #0a0a0a #161616 #3a3a3a #ffffff #ffffff #ffffff #d0d0d0 #a8a8a8 #ffffff #262626 #ffffff #ffffff 2 #6fdc9c #f2c94c #ff8a80 #8fb8ff #000000 #ffffff #bdbdbd #ffffff #ffffff 2 #ffffff #8a8a8a #cccccc #6a6a6a #a8a8a8 #4a4a4a #e6e6e6 #333333"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 - #b42318 #d9534a - - - - - - - - - - #b42318 - - #d63a32 #000000"),
-        "dark": p("- - - - - - - - - #ff8f85 - #ffaca5 #e06158 - - - - - - - - - - #ffaca5 - - #e5534b #ffffff")
+        "light": p("9 #b42318 1 #b42318 #d9534a 10 #b42318 2 #d63a32 #000000"),
+        "dark": p("9 #ff8f85 1 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #ffffff")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("- - - - - - - - - #b33d0b - #b33d0b #d4612a - - - - - - - - - - #b33d0b - - #e8691f #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #ff9d66 - #ffb88f #d8743a - - - - - - - - - - #ffb88f - - #f07a32 #ffffff #8a8a8a #cccccc #6a6a6a")
+        "light": p("9 #b33d0b 1 #b33d0b #d4612a 10 #b33d0b 2 #e8691f #000000 #6b6b6b #333333"),
+        "dark": p("9 #ff9d66 1 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #ffffff #8a8a8a #cccccc #6a6a6a")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 - #875a00 #b57a33 - - - - - - - - - - #875a00 - - #d97706 #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #f4b24a - #fbcf86 #b07d2d - - - - - - - - - - #fbcf86 - - #c88317 #ffffff")
+        "light": p("9 #875a00 1 #875a00 #b57a33 10 #875a00 2 #d97706 #000000 #6b6b6b #333333"),
+        "dark": p("9 #f4b24a 1 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #ffffff")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 - #436e10 #638f2a - - - - - - - - - - #436e10 - - #6b9e1f #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #a6d468 - #bfe28f #7aa743 - - - - - - - - - - #bfe28f - - #8cbf45 #ffffff #8a8a8a #cccccc #6a6a6a")
+        "light": p("9 #436e10 1 #436e10 #638f2a 10 #436e10 2 #6b9e1f #000000 #6b6b6b #333333"),
+        "dark": p("9 #a6d468 1 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 #ffffff #8a8a8a #cccccc #6a6a6a")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 1 #445941 #6e8a6a 10 #445941 2 #5b7457 #000000"),
+        "dark": p("9 #aec5ab 1 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #ffffff")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f - #08734f #36966f - - - - - - - - - - #08734f - - #0e9a6c #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #4ad6a0 - #7ee6bd #279771 - - - - - - - - - - #7ee6bd - - #12a678 #ffffff")
+        "light": p("9 #08734f 1 #08734f #36966f 10 #08734f 2 #0e9a6c #000000 #6b6b6b #333333"),
+        "dark": p("9 #4ad6a0 1 #7ee6bd #279771 10 #7ee6bd 2 #12a678 #ffffff")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 - #0b6f86 #3c90a4 - - - - - #60479a - - - - #0b6f86 - - #0e8fb0 #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #4cc6db - #79d6e6 #2a8a9c - - - - - - - - - - #79d6e6 - - #0c8ab0 #ffffff")
+        "light": p("9 #0b6f86 1 #0b6f86 #3c90a4 5 #60479a 4 #0b6f86 2 #0e8fb0 #000000 #6b6b6b #333333"),
+        "dark": p("9 #4cc6db 1 #79d6e6 #2a8a9c 10 #79d6e6 2 #0c8ab0 #ffffff")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 1 #286492 #3f84ba 5 #5e4497 4 #286492 2 #4c93c9 #000000 #6b6b6b #333333"),
+        "dark": p("9 #8ec4f1 1 #b5ddff #6ba8d9 5 #bca9f7 4 #b5ddff 2 #6ba8d9 #ffffff #8a8a8a #cccccc #6a6a6a")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 - #2d4fd6 #6880e0 - - - - - #106575 - - - - #2d4fd6 - - #2557e0 #000000"),
-        "dark": p("- - - - - - - - - #8aa1ff - #91a8ff #5a73d6 - - - - - #52c9e4 - - - - #91a8ff - - #4369f0 #ffffff #8a8a8a #cccccc")
+        "light": p("9 #2d4fd6 1 #2d4fd6 #6880e0 5 #106575 4 #2d4fd6 2 #2557e0 #000000"),
+        "dark": p("9 #8aa1ff 1 #91a8ff #5a73d6 5 #52c9e4 4 #91a8ff 2 #4369f0 #ffffff #8a8a8a #cccccc")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 - #6534d8 #8a6ee6 - - - - - #006a87 - - - - #6534d8 - - #9a6cf7 #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #ad91ff - #bea8ff #7c63cf - - - - - #52c9e4 - - - - #bea8ff - - #9a78ec #ffffff")
+        "light": p("9 #6534d8 1 #6534d8 #8a6ee6 5 #006a87 4 #6534d8 2 #9a6cf7 #000000 #6b6b6b #333333"),
+        "dark": p("9 #ad91ff 1 #bea8ff #7c63cf 5 #52c9e4 4 #bea8ff 2 #9a78ec #ffffff")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f - #8a1f8f #b65bbb - - - - - - - - - - #8a1f8f - - #b847c0 #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #e28cea - #edaef2 #b366bb - - - - - - - - - - #edaef2 - - #d062d8 #ffffff")
+        "light": p("9 #8a1f8f 1 #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #000000 #6b6b6b #333333"),
+        "dark": p("9 #e28cea 1 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #ffffff")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a - #b4185a #d0608f - - - - - - - - - - #b4185a - - #e0428a #000000 #6b6b6b #333333"),
-        "dark": p("- - - - - - - - - #f57ab9 - #f9a6cf #bd5a8f - - - - - - - - - - #f9a6cf - - #e0559b #ffffff")
+        "light": p("9 #b4185a 1 #b4185a #d0608f 10 #b4185a 2 #e0428a #000000 #6b6b6b #333333"),
+        "dark": p("9 #f57ab9 1 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b #ffffff")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 - #3f5670 #6e8399 - - - - - #006f63 - - - - #3f5670 - - #5f7690 #000000"),
-        "dark": p("- - - - - - - - - #a8bbd2 - #c2d0e1 #6f86a3 - - - - - #53cfc1 - - - - #c2d0e1 - - #8a9fba #ffffff #8a8a8a #cccccc #6a6a6a")
+        "light": p("9 #3f5670 1 #3f5670 #6e8399 5 #006f63 4 #3f5670 2 #5f7690 #000000"),
+        "dark": p("9 #a8bbd2 1 #c2d0e1 #6f86a3 5 #53cfc1 4 #c2d0e1 2 #8a9fba #ffffff #8a8a8a #cccccc #6a6a6a")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       }
     ],
     "defaultPalette": "ink",
@@ -499,80 +538,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "sage",
     "label": "Sage",
-    "light": p("#f4f2ec #fdfcf9 #efece5 #e6e2d8 #837e72 #837e72 #1f2320 #484d48 #5d625c #1f2320 #ebe8df #256b43 #256b43 - - #23784a #8f5800 #b83a2c #2f5fa3 #fdfcf9 #1f2320 #565b55 #e6e2d8 #1f2320 - - #3a8560 #7b61c4 #c4573f #b25c8c #a8781f #2f8f89 #3f76c2 #8a8578"),
-    "dark": p("#141613 #1b1e1a #242822 #323630 #7d8277 #7d8277 #f1f0ea #cdcbc2 #aaa89f #f1f0ea #2a2d27 #8fd9ad #8fd9ad - - #72d59c #efc26a #f28d7f #92b8f2 #1b1e1a #f1f0ea #aaa89f #2a2e28 #8fd9ad - - #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2 #8c887f"),
+    "light": p("#f4f2ec #fdfcf9 #efece5 #e6e2d8 #837e72 #837e72 #1f2320 #484d48 #5d625c #1f2320 #ebe8df #256b43 #256b43 2 #23784a #8f5800 #b83a2c #2f5fa3 #fdfcf9 #1f2320 #565b55 #e6e2d8 #1f2320 2 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f #2f8f89 #3f76c2 #8a8578"),
+    "dark": p("#141613 #1b1e1a #242822 #323630 #7d8277 #7d8277 #f1f0ea #cdcbc2 #aaa89f #f1f0ea #2a2d27 #8fd9ad #8fd9ad 2 #72d59c #efc26a #f28d7f #92b8f2 #1b1e1a #f1f0ea #aaa89f #2a2e28 #8fd9ad 2 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2 #8c887f"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 - #b42318 #d9534a - - - - - - - - - - #b42318 - - #d63a32 #3a8560 #7b61c4"),
-        "dark": p("- - - - - - - - - #ff8f85 - #ffaca5 #e06158 - - - - - - - - - - #ffaca5 - - #e5534b #7fd1a0 #c4b1f2 #ecc36e #f08cc4 #8c887f #6fd1c8 #92b8f2")
+        "light": p("9 #b42318 1 #b42318 #d9534a 10 #b42318 2 #d63a32 #3a8560 #7b61c4"),
+        "dark": p("9 #ff8f85 1 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #7fd1a0 #c4b1f2 #ecc36e #f08cc4 #8c887f #6fd1c8 #92b8f2")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("- - - - - - - - - #b33d0b - #b33d0b #d4612a - - - - - - - - - - #b33d0b - - #e8691f #b25c8c #a8781f #2f8f89 #7b61c4 #3a8560"),
-        "dark": p("- - - - - - - - - #ff9d66 - #ffb88f #d8743a - - - - - - - - - - #ffb88f - - #f07a32 #7fd1a0 #c4b1f2 #ecc36e #f08cc4 #8c887f #6fd1c8 #92b8f2")
+        "light": p("9 #b33d0b 1 #b33d0b #d4612a 10 #b33d0b 2 #e8691f #b25c8c #a8781f #2f8f89 #7b61c4 #3a8560"),
+        "dark": p("9 #ff9d66 1 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #7fd1a0 #c4b1f2 #ecc36e #f08cc4 #8c887f #6fd1c8 #92b8f2")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 - #875a00 #b57a33 - - - - - - - - - - #875a00 - - #d97706 #3a8560 #7b61c4 - #c4573f"),
-        "dark": p("- - - - - - - - - #f4b24a - #fbcf86 #b07d2d - - - - - - - - - - #fbcf86 - - #c88317 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+        "light": p("9 #875a00 1 #875a00 #b57a33 10 #875a00 2 #d97706 #3a8560 #7b61c4 1 #c4573f"),
+        "dark": p("9 #f4b24a 1 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 - #436e10 #638f2a - - - - - - - - - - #436e10 - - #6b9e1f"),
-        "dark": p("- - - - - - - - - #a6d468 - #bfe28f #7aa743 - - - - - - - - - - #bfe28f - - #8cbf45")
+        "light": p("9 #436e10 1 #436e10 #638f2a 10 #436e10 2 #6b9e1f"),
+        "dark": p("9 #a6d468 1 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 1 #445941 #6e8a6a 10 #445941 2 #5b7457"),
+        "dark": p("9 #aec5ab 1 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f - #08734f #36966f - - - - - - - - - - #08734f - - #0e9a6c"),
-        "dark": p("- - - - - - - - - #4ad6a0 - #7ee6bd #279771 - - - - - - - - - - #7ee6bd - - #12a678 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+        "light": p("9 #08734f 1 #08734f #36966f 10 #08734f 2 #0e9a6c"),
+        "dark": p("9 #4ad6a0 1 #7ee6bd #279771 10 #7ee6bd 2 #12a678 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 - #0b6f86 #3c90a4 - - - - - #664f9c - - - - #0b6f86 - - #0e8fb0 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f"),
-        "dark": p("- - - - - - - - - #4cc6db - #79d6e6 #2a8a9c - - - - - #baabec - - - - #79d6e6 - - #0c8ab0 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+        "light": p("9 #0b6f86 1 #0b6f86 #3c90a4 5 #664f9c 4 #0b6f86 2 #0e8fb0 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f"),
+        "dark": p("9 #4cc6db 1 #79d6e6 #2a8a9c 5 #baabec 4 #79d6e6 2 #0c8ab0 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 1 #286492 #3f84ba 5 #664f9c 4 #286492 2 #4c93c9 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f"),
+        "dark": p("9 #8ec4f1 1 #b5ddff #6ba8d9 5 #baabec 4 #b5ddff 2 #6ba8d9 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 - #2d4fd6 #6880e0 - - - - - #236a79 - - - - #2d4fd6 - - #2557e0 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f"),
-        "dark": p("- - - - - - - - - #8aa1ff - #91a8ff #5a73d6 - - - - - #69c6db - - - - #91a8ff - - #4369f0 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+        "light": p("9 #2d4fd6 1 #2d4fd6 #6880e0 5 #236a79 4 #2d4fd6 2 #2557e0 #3a8560 #7b61c4 #c4573f #b25c8c #a8781f"),
+        "dark": p("9 #8aa1ff 1 #91a8ff #5a73d6 5 #69c6db 4 #91a8ff 2 #4369f0 #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 - #6534d8 #8a6ee6 - - - - - #006f8a - - - - #6534d8 - - #9a6cf7 #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
-        "dark": p("- - - - - - - - - #ad91ff - #bea8ff #7c63cf - - - - - #69c6db - - - - #bea8ff - - #9a78ec #7fd1a0 #92b8f2 #f2a08a #f08cc4 #ecc36e #6fd1c8")
+        "light": p("9 #6534d8 1 #6534d8 #8a6ee6 5 #006f8a 4 #6534d8 2 #9a6cf7 #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
+        "dark": p("9 #ad91ff 1 #bea8ff #7c63cf 5 #69c6db 4 #bea8ff 2 #9a78ec #7fd1a0 #92b8f2 #f2a08a #f08cc4 #ecc36e #6fd1c8")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f - #8a1f8f #b65bbb - - - - - - - - - - #8a1f8f - - #b847c0 #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
-        "dark": p("- - - - - - - - - #e28cea - #edaef2 #b366bb - - - - - - - - - - #edaef2 - - #d062d8 #7fd1a0 #c4b1f2 #f2a08a #6fd1c8 #ecc36e")
+        "light": p("9 #8a1f8f 1 #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
+        "dark": p("9 #e28cea 1 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #7fd1a0 #c4b1f2 #f2a08a #6fd1c8 #ecc36e")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a - #b4185a #d0608f - - - - - - - - - - #b4185a - - #e0428a #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
-        "dark": p("- - - - - - - - - #f57ab9 - #f9a6cf #bd5a8f - - - - - - - - - - #f9a6cf - - #e0559b #7fd1a0 #c4b1f2 #f2a08a #6fd1c8 #ecc36e")
+        "light": p("9 #b4185a 1 #b4185a #d0608f 10 #b4185a 2 #e0428a #3a8560 #7b61c4 #c4573f #2f8f89 #a8781f"),
+        "dark": p("9 #f57ab9 1 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b #7fd1a0 #c4b1f2 #f2a08a #6fd1c8 #ecc36e")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 - #3f5670 #6e8399 - - - - - #007469 - - - - #3f5670 - - #5f7690 #c4573f #b25c8c #a8781f #7b61c4 #3a8560"),
-        "dark": p("- - - - - - - - - #a8bbd2 - #c2d0e1 #6f86a3 - - - - - #6acabe - - - - #c2d0e1 - - #8a9fba #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
+        "light": p("9 #3f5670 1 #3f5670 #6e8399 5 #007469 4 #3f5670 2 #5f7690 #c4573f #b25c8c #a8781f #7b61c4 #3a8560"),
+        "dark": p("9 #a8bbd2 1 #c2d0e1 #6f86a3 5 #6acabe 4 #c2d0e1 2 #8a9fba #7fd1a0 #c4b1f2 #f2a08a #f08cc4 #ecc36e #6fd1c8 #92b8f2")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       }
     ],
     "defaultPalette": "ink",
@@ -630,80 +681,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "ledger",
     "label": "Ledger",
-    "light": p("#eef2ec #fcfdfb #eaf0ea #d3ddd5 #7f8f85 #748479 #0f1a14 #44524a #52605a #0f4d36 #e0ece4 #0f5a3f #3f8a6c #ffffff #0f4d36 #127a40 #a65308 #c52a2a #2d4fd6 #103d2c #e6efe9 #a9c2b4 #1d4d3b #e4cf8f #1c5640 #ffffff #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #0f4d36 #0f4d36 1px - #0f4d36"),
-    "dark": p("#0b1310 #111c17 #18251f #1c2a23 #587064 #66806f #e3ece6 #afc0b6 #93a59a #7cc4a0 #183026 #8fd1ae #5fa585 #0b1310 #8fd1ae #4ade80 #fbbf24 #f87171 #91a8ff #08100c #dfe9e3 #9fb3a7 #18261f #e0cd94 #163a2b #ffffff #5fbf92 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b #6b7694 #6fb592 #6fb592 1px - #7cc4a0"),
+    "light": p("#eef2ec #fcfdfb #eaf0ea #d3ddd5 #7f8f85 #748479 #0f1a14 #44524a #52605a #0f4d36 #e0ece4 #0f5a3f #3f8a6c #ffffff #0f4d36 #127a40 #a65308 #c52a2a #2d4fd6 #103d2c #e6efe9 #a9c2b4 #1d4d3b #e4cf8f #1c5640 #ffffff #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 #a3510b #94a3b8 #0f4d36 #0f4d36 1px 1 #0f4d36"),
+    "dark": p("#0b1310 #111c17 #18251f #1c2a23 #587064 #66806f #e3ece6 #afc0b6 #93a59a #7cc4a0 #183026 #8fd1ae #5fa585 #0b1310 #8fd1ae #4ade80 #fbbf24 #f87171 #91a8ff #08100c #dfe9e3 #9fb3a7 #18261f #e0cd94 #163a2b #ffffff #5fbf92 #9a78ec #12a678 #c88317 #e0559b #1597b9 #d26b3b #6b7694 #6fb592 #6fb592 1px 1 #7cc4a0"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 #fdecea #b42318 #d9534a #ffffff #b42318 - - - - - - - - - - - #d63a32 - #0f6b4a #0e9a6c #d97706 #e0428a #0e8fb0 - #b42318 #b42318 - - #b42318"),
-        "dark": p("- - - - - - - - - #ff8f85 #3d1715 #ffaca5 #e06158 #0b1310 #ffaca5 - - - - - - - - - - - #e5534b #5fbf92 #9a78ec #12a678 #1597b9 #e0559b #c88317 - #e06158 #e06158 - - #ff8f85")
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a #ffffff #b42318 11 #d63a32 1 #0f6b4a #0e9a6c #d97706 #e0428a #0e8fb0 1 #b42318 #b42318 2 #b42318"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 #0b1310 #ffaca5 11 #e5534b #5fbf92 #9a78ec #12a678 #1597b9 #e0559b #c88317 1 #e06158 #e06158 2 #ff8f85")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("- - - - - - - - - #b33d0b #fdeee4 #b33d0b #d4612a #ffffff #b33d0b - - - - - - - - - - - #e8691f #0f6b4a #9a6cf7 #0e9a6c #0e8fb0 #e0428a - - #b33d0b #b33d0b - - #b33d0b"),
-        "dark": p("- - - - - - - - - #ff9d66 #3b2112 #ffb88f #d8743a #0b1310 #ffb88f - - - - - - - - - - - #f07a32 #5fbf92 #9a78ec #12a678 #1597b9 #e0559b #c88317 - #d8743a #d8743a - - #ff9d66")
+        "light": p("9 #b33d0b #fdeee4 #b33d0b #d4612a #ffffff #b33d0b 11 #e8691f #0f6b4a #9a6cf7 #0e9a6c #0e8fb0 #e0428a 2 #b33d0b #b33d0b 2 #b33d0b"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a #0b1310 #ffb88f 11 #f07a32 #5fbf92 #9a78ec #12a678 #1597b9 #e0559b #c88317 1 #d8743a #d8743a 2 #ff9d66")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 #fbf2dc #875a00 #b57a33 #ffffff #875a00 - - - - - - - - - - - #d97706 #0f6b4a #9a6cf7 #0e9a6c #0e8fb0 #e0428a - - #875a00 #875a00 - - #875a00"),
-        "dark": p("- - - - - - - - - #f4b24a #3a2a10 #fbcf86 #b07d2d #0b1310 #fbcf86 - - - - - - - - - - - #c88317 #5fbf92 #9a78ec #12a678 #1597b9 #e0559b - - #b07d2d #b07d2d - - #f4b24a")
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 #ffffff #875a00 11 #d97706 #0f6b4a #9a6cf7 #0e9a6c #0e8fb0 #e0428a 2 #875a00 #875a00 2 #875a00"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d #0b1310 #fbcf86 11 #c88317 #5fbf92 #9a78ec #12a678 #1597b9 #e0559b 2 #b07d2d #b07d2d 2 #f4b24a")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 #eef4e2 #436e10 #638f2a #ffffff #436e10 - - - - - - - - - - - #6b9e1f #0f6b4a #9a6cf7 - - - - - #436e10 #436e10 - - #436e10"),
-        "dark": p("- - - - - - - - - #a6d468 #232f15 #bfe28f #7aa743 #0b1310 #bfe28f - - - - - - - - - - - #8cbf45 - - - - - - - #7aa743 #7aa743 - - #a6d468")
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a #ffffff #436e10 11 #6b9e1f #0f6b4a #9a6cf7 5 #436e10 #436e10 2 #436e10"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 #0b1310 #bfe28f 11 #8cbf45 7 #7aa743 #7aa743 2 #a6d468")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a #ffffff #445941 11 #5b7457 7 #445941 #445941 2 #445941"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d #0b1310 #cadfc6 11 #7fa17c 1 #5fbf92 5 #90aa8d #90aa8d 2 #aec5ab")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 #e3f5f8 #0b6f86 #3c90a4 #ffffff #0b6f86 - - - #684fa2 - - - - - - - #0e8fb0 #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a - - #0b6f86 #0b6f86 - - #0b6f86"),
-        "dark": p("- - - - - - - - - #4cc6db #0f3540 #79d6e6 #2a8a9c #0b1310 #79d6e6 - - - - - - - - - - - #0c8ab0 #5fbf92 #9a78ec #12a678 #c88317 #e0559b - - #2a8a9c #2a8a9c - - #4cc6db")
+        "light": p("9 #0b6f86 #e3f5f8 #0b6f86 #3c90a4 #ffffff #0b6f86 3 #684fa2 7 #0e8fb0 #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a 2 #0b6f86 #0b6f86 2 #0b6f86"),
+        "dark": p("9 #4cc6db #0f3540 #79d6e6 #2a8a9c #0b1310 #79d6e6 11 #0c8ab0 #5fbf92 #9a78ec #12a678 #c88317 #e0559b 2 #2a8a9c #2a8a9c 2 #4cc6db")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba #ffffff #286492 3 #684fa2 7 #4c93c9 #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a 2 #286492 #286492 2 #286492"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 #0b1310 #b5ddff 3 #b49df6 7 #6ba8d9 #5fbf92 #9a78ec #12a678 #c88317 #e0559b 2 #6ba8d9 #6ba8d9 2 #8ec4f1")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 #eef1fd #2d4fd6 #6880e0 #ffffff #2d4fd6 - - - #1c6c7d - - - - - - - #2557e0 #0f6b4a - - - - - - #2d4fd6 #2d4fd6 - - #2d4fd6"),
-        "dark": p("- - - - - - - - - #8aa1ff #1d2547 #91a8ff #5a73d6 #0b1310 #91a8ff - - - #1cc2e0 - - - - - - - #4369f0 #5fbf92 #c88317 #12a678 #1597b9 #e0559b - - #5a73d6 #5a73d6 - - #8aa1ff")
+        "light": p("9 #2d4fd6 #eef1fd #2d4fd6 #6880e0 #ffffff #2d4fd6 3 #1c6c7d 7 #2557e0 #0f6b4a 6 #2d4fd6 #2d4fd6 2 #2d4fd6"),
+        "dark": p("9 #8aa1ff #1d2547 #91a8ff #5a73d6 #0b1310 #91a8ff 3 #1cc2e0 7 #4369f0 #5fbf92 #c88317 #12a678 #1597b9 #e0559b 2 #5a73d6 #5a73d6 2 #8aa1ff")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 #f1ecff #6534d8 #8a6ee6 #ffffff #6534d8 - - - #006f8c - - - - - - - #9a6cf7 #0f6b4a - - - - - - #6534d8 #6534d8 - - #6534d8"),
-        "dark": p("- - - - - - - - - #ad91ff #2a2154 #bea8ff #7c63cf #0b1310 #bea8ff - - - #1cc2e0 - - - - - - - #9a78ec #5fbf92 #c88317 #12a678 #1597b9 #e0559b - - #7c63cf #7c63cf - - #ad91ff")
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 #ffffff #6534d8 3 #006f8c 7 #9a6cf7 #0f6b4a 6 #6534d8 #6534d8 2 #6534d8"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf #0b1310 #bea8ff 3 #1cc2e0 7 #9a78ec #5fbf92 #c88317 #12a678 #1597b9 #e0559b 2 #7c63cf #7c63cf 2 #ad91ff")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f #f8eaf8 #8a1f8f #b65bbb #ffffff #8a1f8f - - - - - - - - - - - #b847c0 #0f6b4a - - - - - - #8a1f8f #8a1f8f - - #8a1f8f"),
-        "dark": p("- - - - - - - - - #e28cea #3a1840 #edaef2 #b366bb #0b1310 #edaef2 - - - - - - - - - - - #d062d8 #5fbf92 #9a78ec #12a678 #c88317 - - - #b366bb #b366bb - - #e28cea")
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb #ffffff #8a1f8f 11 #b847c0 #0f6b4a 6 #8a1f8f #8a1f8f 2 #8a1f8f"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb #0b1310 #edaef2 11 #d062d8 #5fbf92 #9a78ec #12a678 #c88317 3 #b366bb #b366bb 2 #e28cea")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a #fdebf2 #b4185a #d0608f #ffffff #b4185a - - - - - - - - - - - #e0428a #0f6b4a #9a6cf7 #0e9a6c #d97706 - - - #b4185a #b4185a - - #b4185a"),
-        "dark": p("- - - - - - - - - #f57ab9 #3e1631 #f9a6cf #bd5a8f #0b1310 #f9a6cf - - - - - - - - - - - #e0559b #5fbf92 #9a78ec #12a678 #c88317 - - - #bd5a8f #bd5a8f - - #f57ab9")
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f #ffffff #b4185a 11 #e0428a #0f6b4a #9a6cf7 #0e9a6c #d97706 3 #b4185a #b4185a 2 #b4185a"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f #0b1310 #f9a6cf 11 #e0559b #5fbf92 #9a78ec #12a678 #c88317 3 #bd5a8f #bd5a8f 2 #f57ab9")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 #ebeff4 #3f5670 #6e8399 #ffffff #3f5670 - - - #007468 - - - - - - - #5f7690 #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a - - #3f5670 #3f5670 - - #3f5670"),
-        "dark": p("- - - - - - - - - #a8bbd2 #1f2733 #c2d0e1 #6f86a3 #0b1310 #c2d0e1 - - - #1bc8b8 - - - - - - - #8a9fba #5fbf92 #9a78ec #12a678 #c88317 #e0559b - - #6f86a3 #6f86a3 - - #a8bbd2")
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 #ffffff #3f5670 3 #007468 7 #5f7690 #0f6b4a #9a6cf7 #0e9a6c #d97706 #e0428a 2 #3f5670 #3f5670 2 #3f5670"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 #0b1310 #c2d0e1 3 #1bc8b8 7 #8a9fba #5fbf92 #9a78ec #12a678 #c88317 #e0559b 2 #6f86a3 #6f86a3 2 #a8bbd2")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1c1a17 #eeedeb #1c1a17 #726c64 #ffffff #1c1a17 - - - - - - - - - - - #2b2620 - - - - - - - #1c1a17 #1c1a17 - - #1c1a17"),
-        "dark": p("- - - - - - - - - #eeece8 #2a2826 #eeece8 #9f9a92 #0b1310 #eeece8 - - - - - - - - - - - #d9d0c0 - - - - - - - #9f9a92 #9f9a92 - - #eeece8")
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 #ffffff #1c1a17 11 #2b2620 7 #1c1a17 #1c1a17 2 #1c1a17"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 #0b1310 #eeece8 11 #d9d0c0 7 #9f9a92 #9f9a92 2 #eeece8")
       }
     ],
     "defaultPalette": "emerald",
@@ -811,80 +874,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "atelier",
     "label": "Atelier",
-    "light": p("#f6f3ee #fffdf8 #f0ece4 #e4dfd4 #aba391 #8a8372 #1d1a16 #57514a #6a6359 #b33d0b #f6e6dc #b33d0b #d4612a - - #2c6a46 #855600 #b3261e #2b5fa8 #f6f3ee #1d1a16 #57514a #e4dfd4 #b33d0b #e9e4da #1d1a16 #e8691f #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #2f7f86 #a3510b #8a8578 - - - - #1d1a16 #fffdf8"),
-    "dark": p("#141210 #1b1815 #25211d #2e2a25 #5a544b #7f786d #f1ece4 #b8b0a4 #9a9286 #ff9d66 #36281f #ffb88f #d8743a - - #6fc08f #e0b055 #f08a80 #86b4f0 #141210 #f1ece4 #b8b0a4 #2e2a25 #ffb88f #25211d #f1ece4 #f07a32 #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b #8c887f - - - - #f1ece4 #141210"),
+    "light": p("#f6f3ee #fffdf8 #f0ece4 #e4dfd4 #aba391 #8a8372 #1d1a16 #57514a #6a6359 #b33d0b #f6e6dc #b33d0b #d4612a 2 #2c6a46 #855600 #b3261e #2b5fa8 #f6f3ee #1d1a16 #57514a #e4dfd4 #b33d0b #e9e4da #1d1a16 #e8691f #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #2f7f86 #a3510b #8a8578 4 #1d1a16 #fffdf8"),
+    "dark": p("#141210 #1b1815 #25211d #2e2a25 #5a544b #7f786d #f1ece4 #b8b0a4 #9a9286 #ff9d66 #36281f #ffb88f #d8743a 2 #6fc08f #e0b055 #f08a80 #86b4f0 #141210 #f1ece4 #b8b0a4 #2e2a25 #ffb88f #25211d #f1ece4 #f07a32 #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b #8c887f 4 #f1ece4 #141210"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 #f6e3dd #b42318 #d9534a - - - - - - - - - - #b42318 - - #d63a32"),
-        "dark": p("- - - - - - - - - #ff8f85 #362622 #ffaca5 #e06158 - - - - - - - - - - #ffaca5 - - #e5534b")
+        "light": p("9 #b42318 #f6e3dd #b42318 #d9534a 10 #b42318 2 #d63a32"),
+        "dark": p("9 #ff8f85 #362622 #ffaca5 #e06158 10 #ffaca5 2 #e5534b")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 #f1e9da #875a00 #b57a33 - - - - - - - - - - #875a00 - - #d97706"),
-        "dark": p("- - - - - - - - - #f4b24a #352a1b #fbcf86 #b07d2d - - - - - - - - - - #fbcf86 - - #c88317 - #e2896b - #6fc08f #8c887f #d8b65c #6fc7cf")
+        "light": p("9 #875a00 #f1e9da #875a00 #b57a33 10 #875a00 2 #d97706"),
+        "dark": p("9 #f4b24a #352a1b #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 1 #e2896b 1 #6fc08f #8c887f #d8b65c #6fc7cf")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 #e8ecdc #436e10 #638f2a - - - - - - - - - - #436e10 - - #6b9e1f #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a8578 - #2f7f86"),
-        "dark": p("- - - - - - - - - #a6d468 #2c2f1f #bfe28f #7aa743 - - - - - - - - - - #bfe28f - - #8cbf45 - #e2896b")
+        "light": p("9 #436e10 #e8ecdc #436e10 #638f2a 10 #436e10 2 #6b9e1f #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a8578 1 #2f7f86"),
+        "dark": p("9 #a6d468 #2c2f1f #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 1 #e2896b")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #e9e9e2 #445941 #6e8a6a 10 #445941 2 #5b7457 1 #b4472a"),
+        "dark": p("9 #aec5ab #2d2d27 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #d8b65c #86b4f0 #e2896b #6fc7cf #d99a5b #c79ad6 #6fc08f")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f #e1ece4 #08734f #36966f - - - - - - - - - - #08734f - - #0e9a6c #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #4ad6a0 #212f26 #7ee6bd #279771 - - - - - - - - - - #7ee6bd - - #12a678 - #e2896b")
+        "light": p("9 #08734f #e1ece4 #08734f #36966f 10 #08734f 2 #0e9a6c #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #4ad6a0 #212f26 #7ee6bd #279771 10 #7ee6bd 2 #12a678 1 #e2896b")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 #e2ecea #00687e #3c90a4 - - - - - #674ea1 - - - - #00687e - - #0e8fb0 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #4cc6db #212d2d #79d6e6 #2a8a9c - - - - - #b5a5ea - - - - #79d6e6 - - #0c8ab0 #e2896b #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b")
+        "light": p("9 #0b6f86 #e2ecea #00687e #3c90a4 5 #674ea1 4 #00687e 2 #0e8fb0 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #4cc6db #212d2d #79d6e6 #2a8a9c 5 #b5a5ea 4 #79d6e6 2 #0c8ab0 #e2896b #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e5ebec #286492 #3f84ba 5 #674ea1 4 #286492 2 #4c93c9 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #8ec4f1 #292d2f #b5ddff #6ba8d9 5 #b5a5ea 4 #b5ddff 2 #6ba8d9 #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 #e6e8f4 #2d4fd6 #6880e0 - - - - - #1b6b7c - - - - #2d4fd6 - - #2557e0 #b4472a #7b4a8c #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #8aa1ff #282831 #91a8ff #5a73d6 - - - - - #5bc1d9 - - - - #91a8ff - - #4369f0 #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
+        "light": p("9 #2d4fd6 #e6e8f4 #2d4fd6 #6880e0 5 #1b6b7c 4 #2d4fd6 2 #2557e0 #b4472a #7b4a8c #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #8aa1ff #282831 #91a8ff #5a73d6 5 #5bc1d9 4 #91a8ff 2 #4369f0 #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 #ede5f4 #6534d8 #8a6ee6 - - - - - #00708d - - - - #6534d8 - - #9a6cf7 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #ad91ff #2d2731 #bea8ff #7c63cf - - - - - #5bc1d9 - - - - #bea8ff - - #9a78ec #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
+        "light": p("9 #6534d8 #ede5f4 #6534d8 #8a6ee6 5 #00708d 4 #6534d8 2 #9a6cf7 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #ad91ff #2d2731 #bea8ff #7c63cf 5 #5bc1d9 4 #bea8ff 2 #9a78ec #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f #f1e2eb #8a1f8f #b65bbb - - - - - - - - - - #8a1f8f - - #b847c0 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #e28cea #33262f #edaef2 #b366bb - - - - - - - - - - #edaef2 - - #d062d8 #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
+        "light": p("9 #8a1f8f #f1e2eb #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #e28cea #33262f #edaef2 #b366bb 10 #edaef2 2 #d062d8 #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a #f6e2e5 #b4185a #d0608f - - - - - - - - - - #b4185a - - #e0428a #2c6a46 #2b5fa8 #8a6d1f #7b4a8c #8a8578 - #2f7f86"),
-        "dark": p("- - - - - - - - - #f57ab9 #352429 #f9a6cf #bd5a8f - - - - - - - - - - #f9a6cf - - #e0559b")
+        "light": p("9 #b4185a #f6e2e5 #b4185a #d0608f 10 #b4185a 2 #e0428a #2c6a46 #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
+        "dark": p("9 #f57ab9 #352429 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 #e8e9e8 #3f5670 #6e8399 - - - - - #00766a - - - - #3f5670 - - #5f7690 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
-        "dark": p("- - - - - - - - - #a8bbd2 #2c2c2c #c2d0e1 #6f86a3 - - - - - #5cc6b9 - - - - #c2d0e1 - - #8a9fba #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
+        "light": p("9 #3f5670 #e8e9e8 #3f5670 #6e8399 5 #00766a 4 #3f5670 2 #5f7690 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "dark": p("9 #a8bbd2 #2c2c2c #c2d0e1 #6f86a3 5 #5cc6b9 4 #c2d0e1 2 #8a9fba #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1c1a17 #e4e2dd #1c1a17 #726c64 - - - - - - - - - - #1c1a17 - - #2b2620 #b4472a #2b5fa8 #8a6d1f #7b4a8c #8a8578 - #2f7f86"),
-        "dark": p("- - - - - - - - - #eeece8 #34312e #eeece8 #9f9a92 - - - - - - - - - - #eeece8 - - #d9d0c0 #e2896b #86b4f0 #6fc08f #c79ad6 #d99a5b #6fc7cf")
+        "light": p("9 #1c1a17 #e4e2dd #1c1a17 #726c64 10 #1c1a17 2 #2b2620 #b4472a #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
+        "dark": p("9 #eeece8 #34312e #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #e2896b #86b4f0 #6fc08f #c79ad6 #d99a5b #6fc7cf")
       }
     ],
     "defaultPalette": "safety",
@@ -968,80 +1043,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "graphite",
     "label": "Graphite",
-    "light": p("#f1f3f5 #ffffff #eceef1 #e1e4e8 #9aa1ab #78808c #0f1216 #474e58 #5c646f #0b6f86 #e3f5f8 #0b6f86 #3c90a4 - - #16714a #8a5700 #bb2a2a #664ca0 #0f1216 #e6e9ee #a3abb7 #232830 #79d6e6 #1c222b #ffffff #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0 #a3510b #94a3b8 #e1e4e8 #e1e4e8 1px - #0f1216 #ffffff"),
-    "dark": p("#0b0d10 #111418 #191d23 #232830 #4a525e #727b88 #eef1f5 #aab2be #8c95a2 #4cc6db #0f3540 #79d6e6 #2a8a9c - - #5fcf98 #e2b04e #ff8a80 #8ab4ff #07090b #e6e9ee #a3abb7 #1c2128 #79d6e6 #171c23 #ffffff #0c8ab0 #9a78ec #12a678 #c88317 #e0559b #3559e6 #d26b3b #6b7694 #232830 #232830 1px - #eef1f5 #0b0d10"),
+    "light": p("#f1f3f5 #ffffff #eceef1 #e1e4e8 #9aa1ab #78808c #0f1216 #474e58 #5c646f #0b6f86 #e3f5f8 #0b6f86 #3c90a4 2 #16714a #8a5700 #bb2a2a #664ca0 #0f1216 #e6e9ee #a3abb7 #232830 #79d6e6 #1c222b #ffffff #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0 #a3510b #94a3b8 #e1e4e8 #e1e4e8 1px 1 #0f1216 #ffffff"),
+    "dark": p("#0b0d10 #111418 #191d23 #232830 #4a525e #727b88 #eef1f5 #aab2be #8c95a2 #4cc6db #0f3540 #79d6e6 #2a8a9c 2 #5fcf98 #e2b04e #ff8a80 #8ab4ff #07090b #e6e9ee #a3abb7 #1c2128 #79d6e6 #171c23 #ffffff #0c8ab0 #9a78ec #12a678 #c88317 #e0559b #3559e6 #d26b3b #6b7694 #232830 #232830 1px 1 #eef1f5 #0b0d10"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 #fdecea #b42318 #d9534a - - - - - #2459b8 - - - - #ffaca5 - - #d63a32 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
-        "dark": p("- - - - - - - - - #ff8f85 #3d1715 #ffaca5 #e06158 - - - - - - - - - - #ffaca5 - - #e5534b #1597b9 - #9a78ec #c88317 #e0559b #3559e6")
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 5 #2459b8 4 #ffaca5 2 #d63a32 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #1597b9 1 #9a78ec #c88317 #e0559b #3559e6")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("- - - - - - - - - #b33d0b #fdeee4 #b33d0b #d4612a - - - - - #2459b8 - - - - #ffb88f - - #e8691f #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
-        "dark": p("- - - - - - - - - #ff9d66 #3b2112 #ffb88f #d8743a - - - - - - - - - - #ffb88f - - #f07a32 #1597b9 - #9a78ec #c88317 #e0559b #3559e6")
+        "light": p("9 #b33d0b #fdeee4 #b33d0b #d4612a 5 #2459b8 4 #ffb88f 2 #e8691f #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #1597b9 1 #9a78ec #c88317 #e0559b #3559e6")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 #fbf2dc #875a00 #b57a33 - - - - - #2459b8 - - - - #fbcf86 - - #d97706 #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
-        "dark": p("- - - - - - - - - #f4b24a #3a2a10 #fbcf86 #b07d2d - - - - - - - - - - #fbcf86 - - #c88317 #1597b9 - #9a78ec")
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 5 #2459b8 4 #fbcf86 2 #d97706 #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #1597b9 1 #9a78ec")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 #eef4e2 #436e10 #638f2a - - - - - #2459b8 - - - - #bfe28f - - #6b9e1f #0e8fb0 #9a6cf7"),
-        "dark": p("- - - - - - - - - #a6d468 #232f15 #bfe28f #7aa743 - - - - - - - - - - #bfe28f - - #8cbf45 #1597b9 #c88317 #9a78ec")
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 5 #2459b8 4 #bfe28f 2 #6b9e1f #0e8fb0 #9a6cf7"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 #1597b9 #c88317 #9a78ec")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 5 #2459b8 4 #cadfc6 2 #5b7457 #0e8fb0 #9a6cf7"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #1597b9 #c88317 #9a78ec")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f #e4f6ed #08734f #36966f - - - - - #2459b8 - - - - #7ee6bd - - #0e9a6c #0e8fb0 #9a6cf7"),
-        "dark": p("- - - - - - - - - #4ad6a0 #0f3529 #7ee6bd #279771 - - - - - - - - - - #7ee6bd - - #12a678 #1597b9 #c88317 #9a78ec")
+        "light": p("9 #08734f #e4f6ed #08734f #36966f 5 #2459b8 4 #7ee6bd 2 #0e9a6c #0e8fb0 #9a6cf7"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 10 #7ee6bd 2 #12a678 #1597b9 #c88317 #9a78ec")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 10 #b5ddff 2 #4c93c9"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #b9a5f7 4 #b5ddff 2 #6ba8d9")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 #eef1fd #2d4fd6 #6880e0 - - - - - #186a7a - - - - #91a8ff - - #2557e0 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
-        "dark": p("- - - - - - - - - #8aa1ff #1d2547 #91a8ff #5a73d6 - - - - - #44c7e3 - - - - #91a8ff - - #4369f0 #1597b9 - #9a78ec #c88317 #e0559b")
+        "light": p("9 #2d4fd6 #eef1fd #2d4fd6 #6880e0 5 #186a7a 4 #91a8ff 2 #2557e0 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
+        "dark": p("9 #8aa1ff #1d2547 #91a8ff #5a73d6 5 #44c7e3 4 #91a8ff 2 #4369f0 #1597b9 1 #9a78ec #c88317 #e0559b")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 #f1ecff #6534d8 #8a6ee6 - - - - - #006f8c - - - - #bea8ff - - #9a6cf7 #0e8fb0"),
-        "dark": p("- - - - - - - - - #ad91ff #2a2154 #bea8ff #7c63cf - - - - - #44c7e3 - - - - #bea8ff - - #9a78ec #12a678 #1597b9")
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #006f8c 4 #bea8ff 2 #9a6cf7 #0e8fb0"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 5 #44c7e3 4 #bea8ff 2 #9a78ec #12a678 #1597b9")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f #f8eaf8 #8a1f8f #b65bbb - - - - - #2459b8 - - - - #edaef2 - - #b847c0 #0e9a6c #0e8fb0"),
-        "dark": p("- - - - - - - - - #e28cea #3a1840 #edaef2 #b366bb - - - - - - - - - - #edaef2 - - #d062d8 #12a678 #1597b9 - #9a78ec")
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 5 #2459b8 4 #edaef2 2 #b847c0 #0e9a6c #0e8fb0"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #12a678 #1597b9 1 #9a78ec")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a #fdebf2 #b4185a #d0608f - - - - - #2459b8 - - - - #f9a6cf - - #e0428a #0e8fb0 #9a6cf7 #0e9a6c #d97706"),
-        "dark": p("- - - - - - - - - #f57ab9 #3e1631 #f9a6cf #bd5a8f - - - - - - - - - - #f9a6cf - - #e0559b #1597b9 - #9a78ec #c88317")
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f 5 #2459b8 4 #f9a6cf 2 #e0428a #0e8fb0 #9a6cf7 #0e9a6c #d97706"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b #1597b9 1 #9a78ec #c88317")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 #ebeff4 #3f5670 #6e8399 - - - - - #007569 - - - - #c2d0e1 - - #5f7690"),
-        "dark": p("- - - - - - - - - #a8bbd2 #1f2733 #c2d0e1 #6f86a3 - - - - - #44ccbe - - - - #c2d0e1 - - #8a9fba")
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #007569 4 #c2d0e1 2 #5f7690"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #44ccbe 4 #c2d0e1 2 #8a9fba")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1c1a17 #eeedeb #1c1a17 #726c64 - - - - - #2459b8 - - - - #eeece8 - - #2b2620 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
-        "dark": p("- - - - - - - - - #eeece8 #2a2826 #eeece8 #9f9a92 - - - - - - - - - - #eeece8 - - #d9d0c0 #1597b9 - #9a78ec")
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 5 #2459b8 4 #eeece8 2 #2b2620 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #1597b9 1 #9a78ec")
       }
     ],
     "defaultPalette": "teal",
@@ -1130,80 +1217,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "bloom",
     "label": "Bloom",
-    "light": p("#f2f3f5 #ffffff #eeeff2 #e2e3e7 #abafb6 #82878f #181c21 #4e5259 #60656c #3f5670 #ebeff4 #3f5670 #6e8399 - - #1c7550 #875600 #c0263b #00776a #ffffff #181c21 #4e5259 #e2e3e7 #3f5670 - - #5f7690 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0 #a3510b #94a3b8 #e2e3e7 #e2e3e7 1px - #3f5670 - - - #ffffff"),
-    "dark": p("#0e1114 #15191c #1e2126 #272b31 #4f5660 #777f88 #eceff2 #b1b6be #9298a0 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 - - #6fd0a0 #e6b458 #ff8f9d #4ccdbf #15191c #eceff2 #b1b6be #272b31 #c2d0e1 - - #8a9fba #9a78ec #12a678 #c88317 #e0559b #3559e6 #d26b3b #6b7694 #272b31 #272b31 1px - #a8bbd2 - - - #15191c"),
+    "light": p("#f2f3f5 #ffffff #eeeff2 #e2e3e7 #abafb6 #82878f #181c21 #4e5259 #60656c #3f5670 #ebeff4 #3f5670 #6e8399 2 #1c7550 #875600 #c0263b #00776a #ffffff #181c21 #4e5259 #e2e3e7 #3f5670 2 #5f7690 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0 #a3510b #94a3b8 #e2e3e7 #e2e3e7 1px 1 #3f5670 3 #ffffff"),
+    "dark": p("#0e1114 #15191c #1e2126 #272b31 #4f5660 #777f88 #eceff2 #b1b6be #9298a0 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 2 #6fd0a0 #e6b458 #ff8f9d #4ccdbf #15191c #eceff2 #b1b6be #272b31 #c2d0e1 2 #8a9fba #9a78ec #12a678 #c88317 #e0559b #3559e6 #d26b3b #6b7694 #272b31 #272b31 1px 1 #a8bbd2 3 #15191c"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("#faf1ed - #f8ede9 #f0e0d9 #c7a79b #a27d71 #2b1510 #684a41 #7c5b53 #b42318 #fdecea #b42318 #d9534a - - - - - #2f62c9 - #2b1510 #684a41 #f0e0d9 #b42318 - - #d63a32 - - - - #0e8fb0 #2557e0 - #f0e0d9 #f0e0d9 - - #b42318"),
-        "dark": p("#1a0c0b #251311 #301a18 #3d2320 #754742 #9f716a #faebe8 #d0ada6 #b38d87 #ff8f85 #3d1715 #ffaca5 #e06158 - - - - - #8fb5ff #251311 #faebe8 #d0ada6 #3d2320 #ffaca5 - - #e5534b - - - - #1597b9 #3559e6 - #3d2320 #3d2320 - - #ff8f85 - - - #251311")
+        "light": p("#faf1ed 1 #f8ede9 #f0e0d9 #c7a79b #a27d71 #2b1510 #684a41 #7c5b53 #b42318 #fdecea #b42318 #d9534a 5 #2f62c9 1 #2b1510 #684a41 #f0e0d9 #b42318 2 #d63a32 4 #0e8fb0 #2557e0 1 #f0e0d9 #f0e0d9 2 #b42318"),
+        "dark": p("#1a0c0b #251311 #301a18 #3d2320 #754742 #9f716a #faebe8 #d0ada6 #b38d87 #ff8f85 #3d1715 #ffaca5 #e06158 5 #8fb5ff #251311 #faebe8 #d0ada6 #3d2320 #ffaca5 2 #e5534b 4 #1597b9 #3559e6 1 #3d2320 #3d2320 2 #ff8f85 3 #251311")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("#f9f1ed - #f6ede8 #eee1d9 #c3a99b #9e7f70 #29160f #654b40 #785d51 #b33d0b #fdeee4 #b33d0b #d4612a - - - - - #2f62c9 - #29160f #654b40 #eee1d9 #b33d0b - - #e8691f - - #0e8fb0 - - - - #eee1d9 #eee1d9 - - #b33d0b"),
-        "dark": p("#1a0d07 #24140b #2f1c11 #3b2418 #724b35 #9c745e #f9ece4 #cdaf9d #b0907d #ff9d66 #3b2112 #ffb88f #d8743a - - - - - #8fb5ff #24140b #f9ece4 #cdaf9d #3b2418 #ffb88f - - #f07a32 - - - - #1597b9 #3559e6 - #3b2418 #3b2418 - - #ff9d66 - - - #24140b")
+        "light": p("#f9f1ed 1 #f6ede8 #eee1d9 #c3a99b #9e7f70 #29160f #654b40 #785d51 #b33d0b #fdeee4 #b33d0b #d4612a 5 #2f62c9 1 #29160f #654b40 #eee1d9 #b33d0b 2 #e8691f 2 #0e8fb0 4 #eee1d9 #eee1d9 2 #b33d0b"),
+        "dark": p("#1a0d07 #24140b #2f1c11 #3b2418 #724b35 #9c745e #f9ece4 #cdaf9d #b0907d #ff9d66 #3b2112 #ffb88f #d8743a 5 #8fb5ff #24140b #f9ece4 #cdaf9d #3b2418 #ffb88f 2 #f07a32 4 #1597b9 #3559e6 1 #3b2418 #3b2418 2 #ff9d66 3 #24140b")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("#f5f3ee - #f1efea #e7e3db #b6ae9e #8f8573 #211a10 #595142 #6c6353 #875a00 #fbf2dc #875a00 #b57a33 - - - - - #2f62c9 - #211a10 #595142 #e7e3db #875a00 - - #d97706 - - #0e8fb0 - - - - #e7e3db #e7e3db - - #875a00"),
-        "dark": p("#170f04 #211607 #2b1e0b #372811 #6a5029 #937a54 #f5eee1 #c5b397 #a99476 #f4b24a #3a2a10 #fbcf86 #b07d2d - - - - - #8fb5ff #211607 #f5eee1 #c5b397 #372811 #fbcf86 - - #c88317 - - #1597b9 - - - - #372811 #372811 - - #f4b24a - - - #211607")
+        "light": p("#f5f3ee 1 #f1efea #e7e3db #b6ae9e #8f8573 #211a10 #595142 #6c6353 #875a00 #fbf2dc #875a00 #b57a33 5 #2f62c9 1 #211a10 #595142 #e7e3db #875a00 2 #d97706 2 #0e8fb0 4 #e7e3db #e7e3db 2 #875a00"),
+        "dark": p("#170f04 #211607 #2b1e0b #372811 #6a5029 #937a54 #f5eee1 #c5b397 #a99476 #f4b24a #3a2a10 #fbcf86 #b07d2d 5 #8fb5ff #211607 #f5eee1 #c5b397 #372811 #fbcf86 2 #c88317 2 #1597b9 4 #372811 #372811 2 #f4b24a 3 #211607")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("#f0f4f0 - #ecf1ec #dee6de #a5b4a3 #7c8c78 #161e12 #4a5646 #5c6957 #436e10 #eef4e2 #436e10 #638f2a - - - - - #2f62c9 - #161e12 #4a5646 #dee6de #436e10 - - #6b9e1f - #d97706 #e0428a #0e8fb0 - - - #dee6de #dee6de - - #436e10"),
-        "dark": p("#0d1306 #141b0a #1c2510 #242f17 #4a5d33 #72865d #eaf2e5 #acbd9f #8d9e7d #a6d468 #232f15 #bfe28f #7aa743 - - - - - #8fb5ff #141b0a #eaf2e5 #acbd9f #242f17 #bfe28f - - #8cbf45 - #c88317 #e0559b #1597b9 - - - #242f17 #242f17 - - #a6d468 - - - #141b0a")
+        "light": p("#f0f4f0 1 #ecf1ec #dee6de #a5b4a3 #7c8c78 #161e12 #4a5646 #5c6957 #436e10 #eef4e2 #436e10 #638f2a 5 #2f62c9 1 #161e12 #4a5646 #dee6de #436e10 2 #6b9e1f 1 #d97706 #e0428a #0e8fb0 3 #dee6de #dee6de 2 #436e10"),
+        "dark": p("#0d1306 #141b0a #1c2510 #242f17 #4a5d33 #72865d #eaf2e5 #acbd9f #8d9e7d #a6d468 #232f15 #bfe28f #7aa743 5 #8fb5ff #141b0a #eaf2e5 #acbd9f #242f17 #bfe28f 2 #8cbf45 1 #c88317 #e0559b #1597b9 3 #242f17 #242f17 2 #a6d468 3 #141b0a")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("#f1f3f2 1 #eef0ee #e1e4e2 #aab1ab #818983 #191d19 #4e544f #606660 #445941 #def2db #445941 #6e8a6a 5 #2f62c9 1 #191d19 #4e544f #e1e4e2 #445941 2 #5b7457 1 #d97706 #e0428a #0e8fb0 3 #e1e4e2 #e1e4e2 2 #445941"),
+        "dark": p("#0f110e #161915 #1e231d #272d26 #4f594e #788177 #ecf0ec #b1b8b1 #929a92 #aec5ab #1a2818 #cadfc6 #90aa8d 5 #8fb5ff #161915 #ecf0ec #b1b8b1 #272d26 #cadfc6 2 #7fa17c 1 #c88317 #e0559b #1597b9 3 #272d26 #272d26 2 #aec5ab 3 #161915")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("#eff4f2 - #eaf1ef #dce6e3 #a0b4ad #768c84 #121f19 #455750 #566961 #08734f #e4f6ed #08734f #36966f - - - - - #2f62c9 - #121f19 #455750 #dce6e3 #08734f - - #0e9a6c - #d97706 #e0428a #0e8fb0 - - - #dce6e3 #dce6e3 - - #08734f"),
-        "dark": p("#05140d #081d14 #0d271c #143225 #2d614c #598a75 #e3f3ec #9cc0b0 #7aa290 #4ad6a0 #0f3529 #7ee6bd #279771 - - - - - #8fb5ff #081d14 #e3f3ec #9cc0b0 #143225 #7ee6bd - - #12a678 - #c88317 #e0559b #1597b9 - - - #143225 #143225 - - #4ad6a0 - - - #081d14")
+        "light": p("#eff4f2 1 #eaf1ef #dce6e3 #a0b4ad #768c84 #121f19 #455750 #566961 #08734f #e4f6ed #08734f #36966f 5 #2f62c9 1 #121f19 #455750 #dce6e3 #08734f 2 #0e9a6c 1 #d97706 #e0428a #0e8fb0 3 #dce6e3 #dce6e3 2 #08734f"),
+        "dark": p("#05140d #081d14 #0d271c #143225 #2d614c #598a75 #e3f3ec #9cc0b0 #7aa290 #4ad6a0 #0f3529 #7ee6bd #279771 5 #8fb5ff #081d14 #e3f3ec #9cc0b0 #143225 #7ee6bd 2 #12a678 1 #c88317 #e0559b #1597b9 3 #143225 #143225 2 #4ad6a0 3 #081d14")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("#eff4f6 - #ebf0f3 #dde5e9 #a3b1b9 #788a92 #121e22 #46555b #57676e #0b6f86 #e3f5f8 #0b6f86 #3c90a4 - - - - - #6f57ab - #121e22 #46555b #dde5e9 #0b6f86 - - #0e8fb0 - - - - - - - #dde5e9 #dde5e9 - - #0b6f86"),
-        "dark": p("#061315 #091b1f #0f2529 #152f34 #305d66 #5c868f #e5f1f5 #9ebcc4 #7d9ea6 #4cc6db #0f3540 #79d6e6 #2a8a9c - - - - - #8fb5ff #091b1f #e5f1f5 #9ebcc4 #152f34 #79d6e6 - - #0c8ab0 - - - - - - - #152f34 #152f34 - - #4cc6db - - - #091b1f")
+        "light": p("#eff4f6 1 #ebf0f3 #dde5e9 #a3b1b9 #788a92 #121e22 #46555b #57676e #0b6f86 #e3f5f8 #0b6f86 #3c90a4 5 #6f57ab 1 #121e22 #46555b #dde5e9 #0b6f86 2 #0e8fb0 7 #dde5e9 #dde5e9 2 #0b6f86"),
+        "dark": p("#061315 #091b1f #0f2529 #152f34 #305d66 #5c868f #e5f1f5 #9ebcc4 #7d9ea6 #4cc6db #0f3540 #79d6e6 #2a8a9c 5 #8fb5ff #091b1f #e5f1f5 #9ebcc4 #152f34 #79d6e6 2 #0c8ab0 7 #152f34 #152f34 2 #4cc6db 3 #091b1f")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("#f0f3f7 1 #ecf0f4 #dfe4eb #a6b0bd #7c8896 #141d25 #49535f #5a6672 #286492 #e8f4fe #286492 #3f84ba 5 #6d54a8 1 #141d25 #49535f #dfe4eb #286492 2 #4c93c9 7 #dfe4eb #dfe4eb 2 #286492"),
+        "dark": p("#0b1117 #111921 #18222b #202c37 #43586a #6c8193 #e9eff6 #a9b8c7 #899aa9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #bba7f7 #111921 #e9eff6 #a9b8c7 #202c37 #b5ddff 2 #6ba8d9 7 #202c37 #202c37 2 #8ec4f1 3 #111921")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("#f1f2fb - #edeefa #e0e2f3 #a7adce #7c84a9 #141a30 #49506f #5a6383 #2d4fd6 #eef1fd #2d4fd6 #6880e0 - - - - - #237182 - #141a30 #49506f #e0e2f3 #2d4fd6 - - #2557e0 - - - - #0e8fb0 - - #e0e2f3 #e0e2f3 - - #2d4fd6"),
-        "dark": p("#0c101c #131727 #1b2033 #232940 #49537a #727ca3 #ebeefb #aeb4d2 #8e96b6 #8aa1ff #1d2547 #91a8ff #5a73d6 - - - - - #4bc8e3 #131727 #ebeefb #aeb4d2 #232940 #91a8ff - - #4369f0 #12a678 #9a78ec - - #1597b9 - - #232940 #232940 - - #8aa1ff - - - #131727")
+        "light": p("#f1f2fb 1 #edeefa #e0e2f3 #a7adce #7c84a9 #141a30 #49506f #5a6383 #2d4fd6 #eef1fd #2d4fd6 #6880e0 5 #237182 1 #141a30 #49506f #e0e2f3 #2d4fd6 2 #2557e0 4 #0e8fb0 2 #e0e2f3 #e0e2f3 2 #2d4fd6"),
+        "dark": p("#0c101c #131727 #1b2033 #232940 #49537a #727ca3 #ebeefb #aeb4d2 #8e96b6 #8aa1ff #1d2547 #91a8ff #5a73d6 5 #4bc8e3 #131727 #ebeefb #aeb4d2 #232940 #91a8ff 2 #4369f0 #12a678 #9a78ec 2 #1597b9 2 #232940 #232940 2 #8aa1ff 3 #131727")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("#f4f1fb - #f1edf9 #e6e0f2 #b3a8cc #8a7fa8 #1c1730 #544c6e #665e82 #6534d8 #f1ecff #6534d8 #8a6ee6 - - - - - #00718e - #1c1730 #544c6e #e6e0f2 #6534d8 - - #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 - - - #e6e0f2 #e6e0f2 - - #6534d8"),
-        "dark": p("#110e1c #191527 #221d33 #2c2640 #584d7a #8176a3 #f0ecfb #b9b0d2 #9a91b6 #ad91ff #2a2154 #bea8ff #7c63cf - - - - - #4bc8e3 #191527 #f0ecfb #b9b0d2 #2c2640 #bea8ff - - #9a78ec #12a678 #c88317 #e0559b #1597b9 - - - #2c2640 #2c2640 - - #ad91ff - - - #191527")
+        "light": p("#f4f1fb 1 #f1edf9 #e6e0f2 #b3a8cc #8a7fa8 #1c1730 #544c6e #665e82 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #00718e 1 #1c1730 #544c6e #e6e0f2 #6534d8 2 #9a6cf7 #0e9a6c #d97706 #e0428a #0e8fb0 3 #e6e0f2 #e6e0f2 2 #6534d8"),
+        "dark": p("#110e1c #191527 #221d33 #2c2640 #584d7a #8176a3 #f0ecfb #b9b0d2 #9a91b6 #ad91ff #2a2154 #bea8ff #7c63cf 5 #4bc8e3 #191527 #f0ecfb #b9b0d2 #2c2640 #bea8ff 2 #9a78ec #12a678 #c88317 #e0559b #1597b9 3 #2c2640 #2c2640 2 #ad91ff 3 #191527")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("#f8f0f6 - #f6ecf2 #eddfe8 #c1a5b9 #9a7b93 #261525 #62495d #755b70 #8a1f8f #f8eaf8 #8a1f8f #b65bbb - - - - - #2f62c9 - #261525 #62495d #eddfe8 #8a1f8f - - #b847c0 #0e9a6c #d97706 #e0428a #0e8fb0 - - - #eddfe8 #eddfe8 - - #8a1f8f"),
-        "dark": p("#170c18 #201322 #2b1a2c #362238 #6a476c #947095 #f7eaf6 #c8acc6 #aa8caa #e28cea #3a1840 #edaef2 #b366bb - - - - - #8fb5ff #201322 #f7eaf6 #c8acc6 #362238 #edaef2 - - #d062d8 #12a678 #9a78ec - #1597b9 - - - #362238 #362238 - - #e28cea - - - #201322")
+        "light": p("#f8f0f6 1 #f6ecf2 #eddfe8 #c1a5b9 #9a7b93 #261525 #62495d #755b70 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 5 #2f62c9 1 #261525 #62495d #eddfe8 #8a1f8f 2 #b847c0 #0e9a6c #d97706 #e0428a #0e8fb0 3 #eddfe8 #eddfe8 2 #8a1f8f"),
+        "dark": p("#170c18 #201322 #2b1a2c #362238 #6a476c #947095 #f7eaf6 #c8acc6 #aa8caa #e28cea #3a1840 #edaef2 #b366bb 5 #8fb5ff #201322 #f7eaf6 #c8acc6 #362238 #edaef2 2 #d062d8 #12a678 #9a78ec 1 #1597b9 3 #362238 #362238 2 #e28cea 3 #201322")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("#faf0f0 - #f8ecec #f1dedf #c9a4a7 #a37a7f #2b1319 #69484c #7d595e #b4185a #fdebf2 #b4185a #d0608f - - - - - #2f62c9 - #2b1319 #69484c #f1dedf #b4185a - - #e0428a - - - #0e8fb0 - - - #f1dedf #f1dedf - - #b4185a"),
-        "dark": p("#1a0b12 #24111b #301824 #3c212e #74445b #9e6d83 #fbe9ef #d0aab8 #b38a9b #f57ab9 #3e1631 #f9a6cf #bd5a8f - - - - - #8fb5ff #24111b #fbe9ef #d0aab8 #3c212e #f9a6cf - - #e0559b - - - #1597b9 - - - #3c212e #3c212e - - #f57ab9 - - - #24111b")
+        "light": p("#faf0f0 1 #f8ecec #f1dedf #c9a4a7 #a37a7f #2b1319 #69484c #7d595e #b4185a #fdebf2 #b4185a #d0608f 5 #2f62c9 1 #2b1319 #69484c #f1dedf #b4185a 2 #e0428a 3 #0e8fb0 3 #f1dedf #f1dedf 2 #b4185a"),
+        "dark": p("#1a0b12 #24111b #301824 #3c212e #74445b #9e6d83 #fbe9ef #d0aab8 #b38a9b #f57ab9 #3e1631 #f9a6cf #bd5a8f 5 #8fb5ff #24111b #fbe9ef #d0aab8 #3c212e #f9a6cf 2 #e0559b 3 #1597b9 3 #3c212e #3c212e 2 #f57ab9 3 #24111b")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("#f3f3f2 - #efefef #e3e3e3 #afafae #878685 #1c1c1b #525251 #656463 #1c1a17 #eeedeb #1c1a17 #726c64 - - - - - #2f62c9 - #1c1c1b #525251 #e3e3e3 #1c1a17 - - #2b2620 - - - - #0e8fb0 #2557e0 - #e3e3e3 #e3e3e3 - - #1c1a17"),
-        "dark": p("#111010 #191818 #212120 #2b2b2a #565554 #7f7e7c #efeeee #b6b6b5 #989796 #eeece8 #2a2826 #eeece8 #9f9a92 - - - - - #8fb5ff #191818 #efeeee #b6b6b5 #2b2b2a #eeece8 - - #d9d0c0 - - #1597b9 - - - - #2b2b2a #2b2b2a - - #eeece8 - - - #191818")
+        "light": p("#f3f3f2 1 #efefef #e3e3e3 #afafae #878685 #1c1c1b #525251 #656463 #1c1a17 #eeedeb #1c1a17 #726c64 5 #2f62c9 1 #1c1c1b #525251 #e3e3e3 #1c1a17 2 #2b2620 4 #0e8fb0 #2557e0 1 #e3e3e3 #e3e3e3 2 #1c1a17"),
+        "dark": p("#111010 #191818 #212120 #2b2b2a #565554 #7f7e7c #efeeee #b6b6b5 #989796 #eeece8 #2a2826 #eeece8 #9f9a92 5 #8fb5ff #191818 #efeeee #b6b6b5 #2b2b2a #eeece8 2 #d9d0c0 2 #1597b9 4 #2b2b2a #2b2b2a 2 #eeece8 3 #191818")
       }
     ],
     "defaultPalette": "slate",
@@ -1274,80 +1373,92 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "gallery",
     "label": "Gallery",
-    "light": p("#faf8f5 #ffffff #f3efe8 #e8e2d8 #b8afa2 #8c8377 #1c1917 #5c554d #736a60 #b33d0b #fdeee4 #b33d0b #d4612a - - #246642 #8a5800 #b82925 #2b5ea8 #ffffff #1c1917 #5c554d #e8e2d8 #b33d0b #f3efe8 #1c1917 #e8691f #a84423 #2b5ea8 #246642 #2a7f86 #9c6e18 #7b4a8c #857d73 #e8e2d8 #e8e2d8 1px - #b33d0b - - - #ffffff"),
-    "dark": p("#13110f #1c1916 #26221e #302b25 #5b5349 #82786c #f3eee7 #b7aea2 #998f83 #ff9d66 #3b2112 #ffb88f #d8743a - - #6ec493 #e5b558 #f28b82 #88b6f2 #1c1916 #f3eee7 #b7aea2 #302b25 #ffb88f #26221e #f3eee7 #f07a32 #88b6f2 #6ec493 #c79ad6 #ddb860 #6fc7cf #db9558 #90887e #302b25 #302b25 1px - #ff9d66 - - - #1c1916"),
+    "light": p("#faf8f5 #ffffff #f3efe8 #e8e2d8 #b8afa2 #8c8377 #1c1917 #5c554d #736a60 #b33d0b #fdeee4 #b33d0b #d4612a 2 #246642 #8a5800 #b82925 #2b5ea8 #ffffff #1c1917 #5c554d #e8e2d8 #b33d0b #f3efe8 #1c1917 #e8691f #a84423 #2b5ea8 #246642 #2a7f86 #9c6e18 #7b4a8c #857d73 #e8e2d8 #e8e2d8 1px 1 #b33d0b 3 #ffffff"),
+    "dark": p("#13110f #1c1916 #26221e #302b25 #5b5349 #82786c #f3eee7 #b7aea2 #998f83 #ff9d66 #3b2112 #ffb88f #d8743a 2 #6ec493 #e5b558 #f28b82 #88b6f2 #1c1916 #f3eee7 #b7aea2 #302b25 #ffb88f #26221e #f3eee7 #f07a32 #88b6f2 #6ec493 #c79ad6 #ddb860 #6fc7cf #db9558 #90887e #302b25 #302b25 1px 1 #ff9d66 3 #1c1916"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("- - - - - - - - - #b42318 #fdecea #b42318 #d9534a - - - - - - - - - - #b42318 - - #d63a32 #2b5ea8 #a84423 #7b4a8c #9c6e18 #2a7f86 #246642 - - - - - #b42318"),
-        "dark": p("- - - - - - - - - #ff8f85 #3d1715 #ffaca5 #e06158 - - - - - - - - - - #ffaca5 - - #e5534b - - - - - - - - - - - #ff8f85")
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 10 #b42318 2 #d63a32 #2b5ea8 #a84423 #7b4a8c #9c6e18 #2a7f86 #246642 5 #b42318"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 10 #ffaca5 2 #e5534b 11 #ff8f85")
       },
       {
         "id": "safety",
         "label": "Safety orange",
-        "light": p("-"),
-        "dark": p("-")
+        "light": p(""),
+        "dark": p("")
       },
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("- - - - - - - - - #875a00 #fbf2dc #875a00 #b57a33 - - - - - - - - - - #875a00 - - #d97706 - - - #7b4a8c #857d73 #b85020 #2a7f86 - - - - #875a00"),
-        "dark": p("- - - - - - - - - #f4b24a #3a2a10 #fbcf86 #b07d2d - - - - - - - - - - #fbcf86 - - #c88317 - #e08363 #ddb860 #c79ad6 #6ec493 #90887e #6fc7cf - - - - #f4b24a")
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 10 #875a00 2 #d97706 3 #7b4a8c #857d73 #b85020 #2a7f86 4 #875a00"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 1 #e08363 #ddb860 #c79ad6 #6ec493 #90887e #6fc7cf 4 #f4b24a")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("- - - - - - - - - #436e10 #eef4e2 #436e10 #638f2a - - - - - - - - - - #436e10 - - #6b9e1f - - - #7b4a8c #857d73 #b85020 #2a7f86 - - - - #436e10"),
-        "dark": p("- - - - - - - - - #a6d468 #232f15 #bfe28f #7aa743 - - - - - - - - - - #bfe28f - - #8cbf45 - #e08363 #ddb860 #c79ad6 #db9558 #6fc7cf - - - - - #a6d468")
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 10 #436e10 2 #6b9e1f 3 #7b4a8c #857d73 #b85020 #2a7f86 4 #436e10"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 1 #e08363 #ddb860 #c79ad6 #db9558 #6fc7cf 5 #a6d468")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 10 #445941 2 #5b7457 #2b5ea8 #a84423 #7b4a8c #9c6e18 #246642 #857d73 #b85020 4 #445941"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c 1 #e08363 #ddb860 #6fc7cf #db9558 #c79ad6 #6ec493 4 #aec5ab")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("- - - - - - - - - #08734f #e4f6ed #08734f #36966f - - - - - - - - - - #08734f - - #0e9a6c - - - #9c6e18 #7b4a8c #b85020 - - - - - #08734f"),
-        "dark": p("- - - - - - - - - #4ad6a0 #0f3529 #7ee6bd #279771 - - - - - - - - - - #7ee6bd - - #12a678 - #e08363 #ddb860 #c79ad6 #db9558 #6fc7cf - - - - - #4ad6a0")
+        "light": p("9 #08734f #e4f6ed #08734f #36966f 10 #08734f 2 #0e9a6c 3 #9c6e18 #7b4a8c #b85020 5 #08734f"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 10 #7ee6bd 2 #12a678 1 #e08363 #ddb860 #c79ad6 #db9558 #6fc7cf 5 #4ad6a0")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("- - - - - - - - - #0b6f86 #e3f5f8 #0b6f86 #3c90a4 - - - - - #664da0 - - - - #0b6f86 - - #0e8fb0 - - - #9c6e18 #7b4a8c #b85020 - - - - - #0b6f86"),
-        "dark": p("- - - - - - - - - #4cc6db #0f3540 #79d6e6 #2a8a9c - - - - - #b7a7ec - - - - #79d6e6 - - #0c8ab0 #e08363 #88b6f2 #6ec493 #c79ad6 #ddb860 #6fc7cf #db9558 - - - - #4cc6db")
+        "light": p("9 #0b6f86 #e3f5f8 #0b6f86 #3c90a4 5 #664da0 4 #0b6f86 2 #0e8fb0 3 #9c6e18 #7b4a8c #b85020 5 #0b6f86"),
+        "dark": p("9 #4cc6db #0f3540 #79d6e6 #2a8a9c 5 #b7a7ec 4 #79d6e6 2 #0c8ab0 #e08363 #88b6f2 #6ec493 #c79ad6 #ddb860 #6fc7cf #db9558 4 #4cc6db")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 5 #664da0 4 #286492 2 #4c93c9 3 #9c6e18 #7b4a8c #b85020 5 #286492"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #b7a7ec 4 #b5ddff 2 #6ba8d9 #e08363 #ddb860 1 #6ec493 #90887e #6fc7cf #db9558 4 #8ec4f1")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("- - - - - - - - - #2d4fd6 #eef1fd #2d4fd6 #6880e0 - - - - - #196a7b - - - - #2d4fd6 - - #2557e0 - #7b4a8c - #9c6e18 #2a7f86 #b85020 - - - - - #2d4fd6"),
-        "dark": p("- - - - - - - - - #8aa1ff #1d2547 #91a8ff #5a73d6 - - - - - #5ec3db - - - - #91a8ff - - #4369f0 #e08363 #ddb860 - #6ec493 #90887e #6fc7cf #db9558 - - - - #8aa1ff")
+        "light": p("9 #2d4fd6 #eef1fd #2d4fd6 #6880e0 5 #196a7b 4 #2d4fd6 2 #2557e0 1 #7b4a8c 1 #9c6e18 #2a7f86 #b85020 5 #2d4fd6"),
+        "dark": p("9 #8aa1ff #1d2547 #91a8ff #5a73d6 5 #5ec3db 4 #91a8ff 2 #4369f0 #e08363 #ddb860 1 #6ec493 #90887e #6fc7cf #db9558 4 #8aa1ff")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("- - - - - - - - - #6534d8 #f1ecff #6534d8 #8a6ee6 - - - - - #00708d - - - - #6534d8 - - #9a6cf7 - - - #9c6e18 #2a7f86 #b85020 - - - - - #6534d8"),
-        "dark": p("- - - - - - - - - #ad91ff #2a2154 #bea8ff #7c63cf - - - - - #5ec3db - - - - #bea8ff - - #9a78ec #e08363 #88b6f2 #6ec493 #90887e #ddb860 #6fc7cf #db9558 - - - - #ad91ff")
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #00708d 4 #6534d8 2 #9a6cf7 3 #9c6e18 #2a7f86 #b85020 5 #6534d8"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 5 #5ec3db 4 #bea8ff 2 #9a78ec #e08363 #88b6f2 #6ec493 #90887e #ddb860 #6fc7cf #db9558 4 #ad91ff")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("- - - - - - - - - #8a1f8f #f8eaf8 #8a1f8f #b65bbb - - - - - - - - - - #8a1f8f - - #b847c0 - - - #9c6e18 #2a7f86 #b85020 - - - - - #8a1f8f"),
-        "dark": p("- - - - - - - - - #e28cea #3a1840 #edaef2 #b366bb - - - - - - - - - - #edaef2 - - #d062d8 #e08363 #88b6f2 #6ec493 #90887e #ddb860 #6fc7cf #db9558 - - - - #e28cea")
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 3 #9c6e18 #2a7f86 #b85020 5 #8a1f8f"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #e08363 #88b6f2 #6ec493 #90887e #ddb860 #6fc7cf #db9558 4 #e28cea")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("- - - - - - - - - #b4185a #fdebf2 #b4185a #d0608f - - - - - - - - - - #b4185a - - #e0428a - - - - - - - - - - - #b4185a"),
-        "dark": p("- - - - - - - - - #f57ab9 #3e1631 #f9a6cf #bd5a8f - - - - - - - - - - #f9a6cf - - #e0559b - - - - - - - - - - - #f57ab9")
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f 10 #b4185a 2 #e0428a 11 #b4185a"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b 11 #f57ab9")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("- - - - - - - - - #3f5670 #ebeff4 #3f5670 #6e8399 - - - - - #007569 - - - - #3f5670 - - #5f7690 - - - #9c6e18 #7b4a8c #b85020 - - - - - #3f5670"),
-        "dark": p("- - - - - - - - - #a8bbd2 #1f2733 #c2d0e1 #6f86a3 - - - - - #5ec8bb - - - - #c2d0e1 - - #8a9fba #e08363 #ddb860 - #6ec493 #90887e #6fc7cf #db9558 - - - - #a8bbd2")
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #007569 4 #3f5670 2 #5f7690 3 #9c6e18 #7b4a8c #b85020 5 #3f5670"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #5ec8bb 4 #c2d0e1 2 #8a9fba #e08363 #ddb860 1 #6ec493 #90887e #6fc7cf #db9558 4 #a8bbd2")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("- - - - - - - - - #1c1a17 #eeedeb #1c1a17 #726c64 - - - - - - - - - - #1c1a17 - - #2b2620 - - #9c6e18 #7b4a8c #857d73 #b85020 #2a7f86 - - - - #1c1a17"),
-        "dark": p("- - - - - - - - - #eeece8 #2a2826 #eeece8 #9f9a92 - - - - - - - - - - #eeece8 - - #d9d0c0 #e08363 #88b6f2 #6ec493 #c79ad6 #db9558 #6fc7cf - - - - - #eeece8")
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 10 #1c1a17 2 #2b2620 2 #9c6e18 #7b4a8c #857d73 #b85020 #2a7f86 4 #1c1a17"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #e08363 #88b6f2 #6ec493 #c79ad6 #db9558 #6fc7cf 5 #eeece8")
       }
     ],
     "defaultPalette": "safety",
@@ -1427,5 +1538,191 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "density": "compact",
     "rhythm": "airy",
     "base": "gallery"
+  },
+  {
+    "id": "parlor",
+    "label": "Parlor",
+    "light": p("#f8f4ef #ffffff #f1eae2 #e7dfd6 #9e948a #857d77 #1b2444 #4d5676 #5a6381 #c2255c #f8e5eb #a81d4e #d0608f 2 #177245 #8f5a00 #c0312b #2a55b8 #fdeee2 #1b2444 #565b78 #f3dccb #a11a49 2 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #0e7c94 #c04b2b #5a6381 #e7dfd6 #e7dfd6 1px 1 #c2255c #ffffff"),
+    "dark": p("#171320 #1e1929 #272133 #352d45 #5e5375 #8b82a0 #f3eef7 #beb6cc #a79fb8 #ff8fb3 #39273a #ff9dbc #bd5a8f 2 #62d39a #f3bb55 #ff8d84 #9db8ff #120f1a #f3eef7 #a79fb8 #2a2338 #ffa3c1 2 #ff8fb3 #8fb4ff #62d39a #c89eff #f3bb55 #5ecce0 #ff9478 #9ea6c2 #352d45 #352d45 1px 1 #ff8fb3 #3a0a1d"),
+    "palettes": [
+      {
+        "id": "crimson",
+        "label": "Crimson",
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 10 #b42318 2 #d63a32 1 #c2255c 1 #177245 1 #b06a00 5 #b42318"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #ff8fb3 #8fb4ff #62d39a #c89eff #9ea6c2 #f3bb55 #5ecce0 4 #ff8f85")
+      },
+      {
+        "id": "safety",
+        "label": "Safety orange",
+        "light": p("9 #b33d0b #fdeee4 #aa3600 #d4612a 10 #aa3600 2 #e8691f #c2255c #2a55b8 #0e7c94 #177245 #7b3fa0 6 #b33d0b"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #ff8fb3 #8fb4ff #62d39a #c89eff #9ea6c2 #f3bb55 #5ecce0 4 #ff9d66")
+      },
+      {
+        "id": "amber",
+        "label": "Amber",
+        "light": p("9 #875a00 #fbf2dc #7b5000 #b57a33 10 #7b5000 2 #d97706 #c2255c #2a55b8 #0e7c94 #177245 #7b3fa0 6 #875a00"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #ff8fb3 #8fb4ff #62d39a #c89eff #9ea6c2 #f3bb55 #5ecce0 4 #f4b24a")
+      },
+      {
+        "id": "moss",
+        "label": "Moss",
+        "light": p("9 #436e10 #eef4e2 #386006 #638f2a 10 #386006 2 #6b9e1f #c2255c #2a55b8 #0e7c94 #177245 #7b3fa0 6 #436e10"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 #ff8fb3 #8fb4ff #f3bb55 #c89eff #9ea6c2 1 #5ecce0 4 #a6d468")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 10 #445941 2 #5b7457 1 #c2255c 9 #445941"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c 1 #ff8fb3 #f3bb55 #c89eff #62d39a #5ecce0 #ff9478 4 #aec5ab")
+      },
+      {
+        "id": "emerald",
+        "label": "Emerald",
+        "light": p("9 #08734f #e4f6ed #006d4a #36966f 10 #006d4a 2 #0e9a6c 1 #c2255c 9 #08734f"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 10 #7ee6bd 2 #12a678 #ff8fb3 #8fb4ff #f3bb55 #c89eff #9ea6c2 1 #5ecce0 4 #4ad6a0")
+      },
+      {
+        "id": "teal",
+        "label": "Teal",
+        "light": p("9 #0b6f86 #e3f5f8 #00687e #3c90a4 5 #644b9e 4 #00687e 2 #0e8fb0 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #5a6381 #c04b2b 4 #0b6f86"),
+        "dark": p("9 #4cc6db #0f3540 #79d6e6 #2a8a9c 10 #79d6e6 2 #0c8ab0 #ff8fb3 #8fb4ff #62d39a #c89eff #f3bb55 #5ecce0 #ff9478 4 #4cc6db")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 5 #61489a 4 #286492 2 #4c93c9 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #5a6381 #c04b2b 4 #286492"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #bfadf7 4 #b5ddff 2 #6ba8d9 #62d39a #8fb4ff #ff8fb3 1 #c89eff 1 #5ecce0 4 #8ec4f1")
+      },
+      {
+        "id": "cobalt",
+        "label": "Cobalt",
+        "light": p("9 #2d4fd6 #eef1fd #2d4fd6 #6880e0 5 #166879 4 #2d4fd6 2 #2557e0 #c2255c #b06a00 1 #177245 7 #2d4fd6"),
+        "dark": p("9 #8aa1ff #1d2547 #91a8ff #5a73d6 5 #5dcce5 4 #91a8ff 2 #4369f0 #ff8fb3 #f3bb55 1 #62d39a 7 #8aa1ff")
+      },
+      {
+        "id": "violet",
+        "label": "Violet",
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #006d8a 4 #6534d8 2 #9a6cf7 #c2255c #2a55b8 #177245 #0e7c94 #b06a00 #5a6381 #c04b2b 4 #6534d8"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 5 #5dcce5 4 #bea8ff 2 #9a78ec #ff8fb3 #8fb4ff #62d39a #5ecce0 #f3bb55 #9ea6c2 #ff9478 4 #ad91ff")
+      },
+      {
+        "id": "plum",
+        "label": "Plum",
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #c2255c #2a55b8 #177245 #0e7c94 #b06a00 #5a6381 #c04b2b 4 #8a1f8f"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #ff8fb3 #8fb4ff #62d39a #5ecce0 #f3bb55 #9ea6c2 #ff9478 4 #e28cea")
+      },
+      {
+        "id": "rose",
+        "label": "Rose",
+        "light": p(""),
+        "dark": p("")
+      },
+      {
+        "id": "slate",
+        "label": "Slate",
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #007367 4 #3f5670 2 #5f7690 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #0e7c94 #c04b2b 4 #3f5670"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #5ed0c3 4 #c2d0e1 2 #8a9fba 1 #ff8fb3 #f3bb55 #c89eff #62d39a #5ecce0 #ff9478 4 #a8bbd2")
+      },
+      {
+        "id": "ink",
+        "label": "Ink",
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 10 #1c1a17 2 #2b2620 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #0e7c94 #c04b2b 4 #1c1a17"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 1 #ff8fb3 1 #62d39a 7 #eeece8")
+      }
+    ],
+    "defaultPalette": "rose",
+    "fonts": {
+      "ui": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "data": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "heading": "Gabarito, \"Gabarito Fallback\", Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "code": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "figures": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    },
+    "radius": {
+      "control": "12px",
+      "field": "12px",
+      "pill": "999px",
+      "panel": "20px"
+    },
+    "recipes": {
+      "nav": "pill",
+      "bar": "soft",
+      "tabs": "pill",
+      "windows": "lifted",
+      "stat": "panel",
+      "section": "card",
+      "fields": "card",
+      "table": "card",
+      "status": "pill",
+      "board": "soft",
+      "chart": "wash",
+      "buttons": "accent",
+      "links": "plain",
+      "rules": "hairline",
+      "avatar": "round",
+      "workflow": "pills",
+      "banner": "tint",
+      "steps": "tinted",
+      "lanes": "tint",
+      "header": "hero",
+      "pane": "inset",
+      "filters": "quiet",
+      "required": "optional-word",
+      "formStep": "ruled",
+      "actionBar": "raised",
+      "choice": "tint"
+    },
+    "elevation": "soft",
+    "type": {
+      "base": "14px",
+      "roles": {
+        "title": {
+          "size": "34px",
+          "weight": 700,
+          "tracking": "-0.02em"
+        },
+        "heading": {
+          "size": "26px",
+          "weight": 700,
+          "tracking": "-0.015em"
+        },
+        "section": {
+          "size": "17px",
+          "weight": 600,
+          "tracking": "-0.01em"
+        },
+        "label": {
+          "size": "12.5px",
+          "weight": 500
+        },
+        "data": {
+          "features": [
+            "tnum"
+          ],
+          "reach": "figures"
+        },
+        "figure": {
+          "size": "32px",
+          "weight": 700,
+          "tracking": "-0.025em",
+          "features": [
+            "tnum"
+          ],
+          "face": "heading"
+        },
+        "nav": {
+          "weight": 500
+        }
+      }
+    },
+    "density": "compact",
+    "rhythm": "house",
+    "parts": {
+      "nav.group": {
+        "case": "none",
+        "weight": 600
+      }
+    },
+    "base": "parlor"
   }
 ];

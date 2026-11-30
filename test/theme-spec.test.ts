@@ -187,6 +187,32 @@ const WORN: Record<string, Record<string, string>> = {
     required: 'optional-word',
     formStep: 'ruled',
   },
+  parlor: {
+    nav: 'pill',
+    bar: 'soft',
+    tabs: 'pill',
+    windows: 'lifted',
+    stat: 'panel',
+    section: 'card',
+    fields: 'card',
+    table: 'card',
+    status: 'pill',
+    board: 'soft',
+    chart: 'wash',
+    buttons: 'accent',
+    links: 'plain',
+    rules: 'hairline',
+    avatar: 'round',
+    workflow: 'pills',
+    banner: 'tint',
+    steps: 'tinted',
+    lanes: 'tint',
+    header: 'hero',
+    filters: 'quiet',
+    required: 'optional-word',
+    formStep: 'ruled',
+    actionBar: 'raised',
+  },
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
@@ -198,6 +224,7 @@ const SHAPE: Record<string, { elevation: string; title?: string }> = {
   graphite: { elevation: 'hairline' },
   bloom: { elevation: 'soft', title: '30px' },
   gallery: { elevation: 'soft', title: '34px' },
+  parlor: { elevation: 'soft', title: '34px' },
 };
 
 const spec = (extra: Record<string, unknown> = {}) => ({
@@ -225,6 +252,14 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
   assert.deepEqual(themePreset('mono')!.type?.roles?.label, { face: 'code', case: 'upper' });
   assert.equal(themePreset('lumen')!.light.rulesWeight, '1px');
   assert.equal(themePreset('lumen')!.light.rulesSection, themePreset('lumen')!.light.line);
+  const parlor = themePreset('parlor')!;
+  assert.equal(parlor.rhythm, 'house');
+  assert.equal(parlor.type?.base, '14px');
+  assert.deepEqual(parlor.parts?.['nav.group'], { case: 'none', weight: 600 });
+  assert.equal(parlor.light.rulesSection, parlor.light.line);
+  assert.equal(parlor.dark.rulesSection, parlor.dark.line);
+  for (const file of ['gabarito-latin.woff2', 'Gabarito-OFL.txt', 'onest-latin.woff2', 'Onest-OFL.txt'])
+    assert.ok(readFileSync(new URL(`../packages/kit/src/client/fonts/${file}`, import.meta.url)).byteLength > 0, file);
 });
 
 // The built-ins are built ahead of time and unchecked, so the browser carries neither builder nor validator

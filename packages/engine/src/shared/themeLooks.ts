@@ -17,6 +17,11 @@ const HELVETICA = '"Helvetica Neue", Helvetica, Arial, ui-sans-serif, sans-serif
     fetched only by a page set in it, never in the first paint; then Arial
     cut to Inter's measure while it arrives (docs/design.md, Faces). */
 export const INTER = `Inter, "Inter Fallback", ${SANS}`;
+/** Parlor's faces: Onest for interface and data, Gabarito for headings and figures, each shipped as a sheet of its
+    own (onestFace.css, gabaritoFace.css) and fetched only by a page set in them, with Arial cut to each face's measure
+    while it arrives. */
+const ONEST = `Onest, "Onest Fallback", ${SANS}`;
+const GABARITO = `Gabarito, "Gabarito Fallback", ${ONEST}`;
 /** Workshop's faces: Barlow for the interface and data, its semi-condensed bold for titles and labels, shipped with
     a sheet of their own (barlowFace.css) and fetched only by a page set in them; each with Arial cut to its measure
     while it arrives. */
@@ -996,6 +1001,90 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       filters: 'quiet',
       required: 'optional-word',
       formStep: 'ruled',
+    },
+  },
+  {
+    // Warm and friendly front-of-house workspace: warm stone (#f8f4ef), a peach wash on the menu (#fdeee2), deep navy
+    // ink (#1b2444), and confident raspberry (#c2255c) for what to do next (deep plum-eggplant #171320 with soft rose
+    // #ff8fb3 in dark mode). Gabarito, round and sure of itself, sets names, titles and figures; Onest carries the
+    // rest. Generous corners (12px controls, 20px panels), soft elevation, pill nav and tabs, and hero record heads.
+    id: 'parlor',
+    label: 'Parlor',
+    over: 'lumen',
+    defaultPalette: 'rose',
+    colors: {
+      light: {
+        ground: '#f8f4ef',
+        surface: '#ffffff',
+        raised: '#f1eae2',
+        ink: '#1b2444',
+        inkMuted: '#4d5676',
+        inkSubtle: '#5a6381',
+        line: '#e7dfd6',
+        lineStrong: '#9e948a',
+        lineControl: '#857d77',
+        status: { good: '#177245', warning: '#8f5a00', critical: '#c0312b', info: '#2a55b8' },
+        nav: { ground: '#fdeee2', ink: '#1b2444', muted: '#565b78', line: '#f3dccb' },
+        rules: { section: '#e7dfd6', head: '#e7dfd6' },
+        chart: ['#c2255c', '#2a55b8', '#177245', '#b06a00', '#7b3fa0', '#0e7c94', '#c04b2b', '#5a6381'],
+      },
+      dark: {
+        ground: '#171320',
+        surface: '#1e1929',
+        raised: '#272133',
+        ink: '#f3eef7',
+        inkMuted: '#beb6cc',
+        inkSubtle: '#a79fb8',
+        line: '#352d45',
+        lineStrong: '#5e5375',
+        lineControl: '#8b82a0',
+        status: { good: '#62d39a', warning: '#f3bb55', critical: '#ff8d84', info: '#9db8ff' },
+        nav: { ground: '#120f1a', ink: '#f3eef7', muted: '#a79fb8', line: '#2a2338' },
+        rules: { section: '#352d45', head: '#352d45' },
+        chart: ['#ff8fb3', '#8fb4ff', '#62d39a', '#f3bb55', '#c89eff', '#5ecce0', '#ff9478', '#9ea6c2'],
+      },
+    },
+    shape: { radius: { control: '12px', field: '12px', panel: '20px' }, elevation: 'soft' },
+    rhythm: 'house',
+    type: {
+      base: '14px',
+      font: { ui: ONEST, data: ONEST, heading: GABARITO, code: ONEST },
+      roles: {
+        title: { size: '34px', weight: 700, tracking: '-0.02em' },
+        heading: { size: '26px', weight: 700, tracking: '-0.015em' },
+        section: { size: '17px', weight: 600 },
+        figure: { face: 'heading', size: '32px', weight: 700 },
+        label: { size: '12.5px', weight: 500 },
+        data: { features: ['tnum'], reach: 'figures' },
+        nav: { weight: 500 },
+      },
+    },
+    parts: { 'nav.group': { case: 'none', weight: 600 } },
+    recipes: {
+      nav: 'pill',
+      bar: 'soft',
+      tabs: 'pill',
+      windows: 'lifted',
+      stat: 'panel',
+      section: 'card',
+      fields: 'card',
+      table: 'card',
+      status: 'pill',
+      board: 'soft',
+      chart: 'wash',
+      buttons: 'accent',
+      rules: 'hairline',
+      workflow: 'pills',
+      banner: 'tint',
+      steps: 'tinted',
+      lanes: 'tint',
+      header: 'hero',
+      required: 'optional-word',
+      links: 'plain',
+      avatar: 'round',
+      formStep: 'ruled',
+      actionBar: 'raised',
+      filters: 'quiet',
     },
   },
 ];

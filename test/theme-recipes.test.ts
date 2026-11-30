@@ -225,13 +225,17 @@ test('a face the kit ships is a sheet of its own: a theme set in it brings the f
   assert.ok(!recipeAttributes(set('probe', 'sage', 'Georgia, serif')).sheets.some((sheet) => sheet === 'inter' || sheet === 'barlow'));
   const manrope = recipeAttributes(set('probe', 'sage', 'Manrope, sans-serif')).sheets;
   assert.ok(manrope.includes('manrope'));
-  // Workshop and Lumen are set in the faces made for them and bring theirs; Manrope stays an on-demand sheet for a theme that asks for it.
+  // Workshop, Lumen and Parlor are set in the faces made for them and bring theirs; Manrope stays an on-demand sheet for a theme that asks for it.
   assert.ok(recipeAttributes(themePreset('lumen')!).sheets.includes('inter'));
   assert.ok(recipeAttributes(themePreset('workshop')!).sheets.includes('barlow'));
+  assert.ok(recipeAttributes(themePreset('parlor')!).sheets.includes('onest'));
+  assert.ok(recipeAttributes(themePreset('parlor')!).sheets.includes('gabarito'));
   // And each face sheet exists, declaring the family its stack names.
   assert.match(readFileSync(at('interFace.css'), 'utf8'), /font-family: Inter;/);
   assert.match(readFileSync(at('barlowFace.css'), 'utf8'), /font-family: Barlow;/);
   assert.match(readFileSync(at('manropeFace.css'), 'utf8'), /font-family: Manrope;/);
+  assert.match(readFileSync(at('gabaritoFace.css'), 'utf8'), /font-family: Gabarito;/);
+  assert.match(readFileSync(at('onestFace.css'), 'utf8'), /font-family: Onest;/);
   // A worklist's tile is the section's mark, never the accent (a row in alarm wears its tone, DashboardBlocks.css): in the App's colour it would speak for what a colour
   // means (a warning sign in a green brand reads as fine, everything in an orange one as a warning).
   const tile =

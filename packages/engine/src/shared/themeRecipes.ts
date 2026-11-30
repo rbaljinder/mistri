@@ -122,6 +122,8 @@ const KIT_FACE_SHEETS: Readonly<Record<string, string>> = {
   Barlow: 'barlow',
   'Barlow Semi Condensed': 'barlow',
   Manrope: 'manrope',
+  Gabarito: 'gabarito',
+  Onest: 'onest',
 };
 
 /** The attributes a worn theme sets on the root, and the look sheets they need. */

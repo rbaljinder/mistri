@@ -377,7 +377,7 @@ describe('a theme failure says the value that passes', () => {
   test('the summary counts what to change per theme, palette and mode', () => {
     const theme = compiled();
     assert.equal(themeSummary([theme], checkThemeWithFixes(theme)), 'Garage light: 5 to fix · dark: 1 · Racing green light: 1');
-    assert.equal(themeSummary([THEME_PRESETS[0]!], []), '1 theme, 12 palettes: every color passes, light and dark');
+    assert.equal(themeSummary([THEME_PRESETS[0]!], []), '1 theme, 14 palettes: every color passes, light and dark');
   });
 
   test("a fix is written into the theme's own source: a literal replaced, an inherited color added beside its kin", () => {

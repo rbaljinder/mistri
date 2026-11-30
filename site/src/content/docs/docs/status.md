@@ -81,7 +81,7 @@ stable.
 
 | Feature | Status |
 | --- | --- |
-| The nine built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Sage, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Bloom and Gallery; `defineTheme`, `ui.theme` and `customThemes`; the twelve palettes every look offers; the theme validator in `mistri check` | Stable |
+| The ten built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Sage, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Bloom, Gallery and Parlor (set in Onest and Gabarito); `defineTheme`, `ui.theme` and `customThemes`; the fourteen palettes every look offers; the theme validator in `mistri check` | Stable |
 | Tenant branding (`branding`, `brandingForm()`, the `branding` store) | Stable |
 
 ### Access, commands and data

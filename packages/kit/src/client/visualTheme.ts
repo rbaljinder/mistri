@@ -293,6 +293,8 @@ const LOOK_SHEETS: Readonly<Record<string, () => Promise<unknown>>> = {
   inter: () => import('./interFace.css'),
   barlow: () => import('./barlowFace.css'),
   manrope: () => import('./manropeFace.css'),
+  gabarito: () => import('./gabaritoFace.css'),
+  onest: () => import('./onestFace.css'),
   sage: () => import('./sageLook.css'),
   ledger: () => import('./ledgerLook.css'),
   /* The four treatments that draw a thing as a tile of its own; Graphite and Bloom wear them (tilesLook.css). */
