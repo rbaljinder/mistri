@@ -56,7 +56,7 @@ function DefaultProgressBar({ value, max, min = 0, label, ariaLabel, decorative,
       className={className || undefined}
     >
       <ProgressTrack data-kind="bar">
-        <ProgressIndicator style={min !== 0 ? { width: `${fill}%` } : undefined} />
+        <ProgressIndicator render={min !== 0 ? (props) => <div {...props} style={{ ...props.style, width: `${fill}%` }} /> : undefined} />
       </ProgressTrack>
     </Progress>
   );
