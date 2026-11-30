@@ -8,7 +8,8 @@
  *
  * Loaded lazily by `mistriCommands.ts` so `mistri --help` pays zero startup cost.
  */
-import { resolve } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { WriteStream } from 'node:tty';
 import type { DatabaseSchema, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { AppDef } from '../../shared/app.js';
@@ -41,19 +42,51 @@ interface PolicyExplainAnswer {
   readonly because: string;
 }
 
-const USAGE = `mistri policy explain [--app <dir|file>] [--role <role>] [--table <table>] [--column <col>] [--command <name>] [--json]
+const USAGE = `mistri policy explain [--app <dir|file>] [--config <file>] [--db <url>] [--role <role>] [--table <table>] [--column <col>] [--command <name>] [--json]
 
 Explain why a role can or cannot read/write a resource, column, or run a command.
+Loads the configured database schema when available, falling back to a synthetic catalog from declared resources and role field rules.
 Exit codes: 0 allowed or summary, 1 denied for specific target, 2 invalid arguments or load error.`;
 
-/** Build a lightweight DatabaseSchema from an AppDef's declared resources for offline policy evaluation. */
+/** Build a lightweight DatabaseSchema from an AppDef's declared resources and role field rules for offline policy evaluation. */
 function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; column: string }): DatabaseSchema {
   const tables: TableMeta[] = [];
+  const roleFieldMaps = [...Object.values(app.auth?.roles ?? {}).map((grant) => grant.fields), app.auth?.public?.fields].filter(
+    (fields): fields is NonNullable<typeof fields> => fields !== undefined,
+  );
+
   for (const [id, resource] of Object.entries(app.resources ?? {})) {
     const colNames = new Set<string>(['id']);
     for (const col of resource.fields?.read ?? []) colNames.add(col);
     for (const col of resource.fields?.write ?? []) colNames.add(col);
     for (const col of resource.hidden ?? []) colNames.add(col);
+    for (const fields of roleFieldMaps) {
+      const rule = Object.hasOwn(fields, id) ? fields[id] : undefined;
+      for (const col of rule?.read ?? []) colNames.add(col);
+      for (const col of rule?.write ?? []) colNames.add(col);
+    }
+    if (resource.file) {
+      for (const col of [
+        resource.file.content,
+        resource.file.name,
+        resource.file.type,
+        resource.file.size,
+        resource.file.thumbnail,
+        resource.file.object,
+        resource.file.hash,
+        ...Object.keys(resource.file.stamps ?? {}),
+      ]) {
+        if (col) colNames.add(col);
+      }
+    }
+    if (resource.machine) {
+      colNames.add(resource.machine.column);
+      if (resource.machine.since) colNames.add(resource.machine.since);
+    }
+    if (resource.address) colNames.add(resource.address);
+    if (app.auth?.me && (app.auth.me.from === id || app.auth.me.from === resource.physical)) {
+      colNames.add(app.auth.me.column);
+    }
     if (extraColumn && (extraColumn.table === id || extraColumn.table === resource.physical)) {
       colNames.add(extraColumn.column);
     }
@@ -241,6 +274,50 @@ function formatText(answer: PolicyExplainAnswer): string {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * Load the App's live database catalog when a connection is available via `--db`, `--config`, or a `mistri.json` /
+ * `tablewalk.json` beside the App. When auto-detecting (neither `--db` nor `--config` passed), failure to open a
+ * database falls back cleanly to `syntheticSchemaForApp`.
+ */
+async function loadRealSchemaForApp(
+  loaded: Awaited<ReturnType<typeof loadApp>>,
+  appDir: string,
+  options: { readonly configPath?: string; readonly dbUrl?: string },
+): Promise<DatabaseSchema | undefined> {
+  const explicit = Boolean(options.configPath || options.dbUrl);
+  const autoConfig =
+    options.configPath ??
+    (['mistri.json', 'tablewalk.json'].map((name) => join(appDir, name)).find((path) => existsSync(path)) || undefined);
+  if (!options.dbUrl && !autoConfig) return undefined;
+
+  const [{ loadConfig, Registry, redact }, { CONFIG_SECTIONS }, { appEntrypoint }, { loadAppRuntimeResources }] = await Promise.all([
+    import('@mistriwork/engine/server/connections.js'),
+    import('../serviceConnections.js'),
+    import('../app/appEntrypoint.js'),
+    import('../app/appRuntimeResources.js'),
+  ]);
+  const registry = new Registry();
+  try {
+    if (autoConfig) {
+      const config = await loadConfig(autoConfig, CONFIG_SECTIONS);
+      for (const entry of config?.connections ?? []) registry.add({ ...entry, source: 'config' });
+    }
+    if (options.dbUrl) {
+      const name = loaded.app.connection ?? Object.values(loaded.app.sources ?? {})[0]?.connection ?? redact(options.dbUrl);
+      registry.add({ id: name, name, url: options.dbUrl, source: 'argument' });
+    }
+    const entry = appEntrypoint({ app: loaded, pages: [] }, registry);
+    if (!entry) return undefined;
+    const resources = await loadAppRuntimeResources(registry, loaded.app, entry, undefined, { deferApiCheck: true });
+    return resources.schema;
+  } catch (error) {
+    if (explicit) throw error;
+    return undefined;
+  } finally {
+    await registry.closeAll().catch(() => {});
+  }
+}
+
 /** CLI entry point for `mistri policy explain ...`. */
 export async function runPolicyCommand(
   argv: readonly string[],
@@ -259,6 +336,8 @@ export async function runPolicyCommand(
   }
 
   let appPath = '.';
+  let configPath: string | undefined;
+  let dbUrl: string | undefined;
   let role: string | undefined;
   let table: string | undefined;
   let column: string | undefined;
@@ -269,6 +348,8 @@ export async function runPolicyCommand(
     const arg = args[i]!;
     if (arg === '--json') json = true;
     else if (arg === '--app' && i + 1 < args.length) appPath = args[++i]!;
+    else if (arg === '--config' && i + 1 < args.length) configPath = args[++i]!;
+    else if (arg === '--db' && i + 1 < args.length) dbUrl = args[++i]!;
     else if (arg === '--role' && i + 1 < args.length) role = args[++i]!;
     else if (arg === '--table' && i + 1 < args.length) table = args[++i]!;
     else if (arg === '--column' && i + 1 < args.length) column = args[++i]!;
@@ -280,8 +361,15 @@ export async function runPolicyCommand(
   }
 
   try {
-    const loaded = await loadApp(resolve(io.cwd ?? process.cwd(), appPath));
-    const answer = explainAppPolicy(loaded.app, { role, table, column, command });
+    const cwd = io.cwd ?? process.cwd();
+    const resolvedApp = resolve(cwd, appPath);
+    const appDir = existsSync(resolvedApp) && statSync(resolvedApp).isDirectory() ? resolvedApp : dirname(resolvedApp);
+    const loaded = await loadApp(resolvedApp);
+    const schema = await loadRealSchemaForApp(loaded, appDir, {
+      ...(configPath ? { configPath: resolve(cwd, configPath) } : {}),
+      ...(dbUrl ? { dbUrl } : {}),
+    });
+    const answer = explainAppPolicy(loaded.app, { role, table, column, command }, schema);
     if (json) stdout.write(`${JSON.stringify(answer, null, 2)}\n`);
     else stdout.write(formatText(answer));
     return answer.allowed === false ? 1 : 0;

@@ -88,7 +88,7 @@ export const field: {
   ): CommandTextField & { type: 'text'; format: 'member' } & Optional<O>;
   /** A number: `min`, `max`, `integer`, a `step` it is rounded to, `below`/`above` a sibling; `as: 'rating'` asks it as stars, `outOf` of them. */
   number<const O extends Omit<CommandNumberField, 'type'> = {}>(options?: O): CommandNumberField & Optional<O>;
-  /** An amount of money in the App's currency (or the field's own `currency`), from 0 unless `min` says less, in cents unless `step` says otherwise; `minor: true` hands the command the exact minor units; `as: 'slider'` between `min` and `max`. */
+  /** An amount of money in the App's currency (or the field's own `currency`), from 0 unless `min` says less, in cents unless `step` says otherwise. By default the handler receives major units (e.g. `12.5` for $12.50, matching a `REAL`/`NUMERIC`/`DECIMAL` column); set `minor: true` ONLY when storing integer minor units (e.g. `1250` cents in an `INTEGER` column); `as: 'slider'` between `min` and `max`. */
   money<const O extends Omit<CommandMoneyField, 'type'> = {}>(options?: O): CommandMoneyField & Optional<O>;
   /** A month and its year, `YYYY-MM` (typed `MM/YYYY` in en-US): `min`, `max`, `below`/`above` a sibling month. */
   month<const O extends Omit<CommandMonthField, 'type'> = {}>(options?: O): CommandMonthField & Optional<O>;
@@ -131,7 +131,7 @@ export const field: {
   choices<const O extends Omit<CommandChoicesField, 'type' | 'options' | 'from' | 'labelColumn'> & { from: string; labelColumn: string }>(
     source: O,
   ): CommandChoicesField & { from: O['from'] } & Optional<O>;
-  /** A picker over a resource: `field.reference('customer', { by: 'id', labelColumn: 'name' })`, its key column (`by`) and the column it is shown by; a `query` may name the target's own columns (`'sales_order_id = record.id'`); `tree: 'parent_id'` offers the rows as the hierarchy that column makes, each choice said with its path. On a public form, over a resource `auth.public` opens: the visitor's choices are the rows it reads, by key and label. */
+  /** A picker over a resource: `field.reference('customer', { by: 'id', labelColumn: 'name' })`, its key column (`by`) and the column it is shown by; a `query` may name the target's own columns (`'sales_order_id = record.id'`) and is re-checked server-side in the command's transaction so disallowed references are refused regardless of caller; `tree: 'parent_id'` offers the rows as the hierarchy that column makes, each choice said with its path. On a public form, over a resource `auth.public` opens: the visitor's choices are the rows it reads, by key and label. */
   reference<const R extends string, const O extends Omit<CommandReferenceField, 'type' | 'from'>>(
     from: R,
     options: O & NoInfer<PickerGuard<R, O>>,

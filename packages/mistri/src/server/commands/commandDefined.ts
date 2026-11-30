@@ -8,7 +8,8 @@
  * scoped reads as the handler's.
  */
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
-import { boundChoiceMatch, type AppCommandField } from '../../shared/command.js';
+import type { QueryPerson } from '@mistriwork/engine/shared/query.js';
+import { boundChoiceMatch, boundRecordQuery, recordColumnsIn, type AppCommandField } from '../../shared/command.js';
 import type { CommandChoiceMatch } from '@mistriwork/engine/schema/model.js';
 import type { Condition } from '@mistriwork/engine/shared/filter.js';
 import { DEFINITIONS_MOST, type DefinedField } from '@mistriwork/engine/shared/definedFields.js';
@@ -19,8 +20,9 @@ import {
   definitionFilter,
   readDefinitions,
 } from '@mistriwork/engine/shared/definedValues.js';
-import type { AnyBusinessCommand } from './businessCommands.js';
+import type { AnyBusinessCommand, BusinessCommandActor } from './businessCommands.js';
 import type { CommandCatalog, UntypedRow } from './commandDb.js';
+import { compileWhen, whenHolds, whenPerson, type CommandPeople } from './commandWhen.js';
 
 type DefinedInput = Extract<AppCommandField, { type: 'defined' }>;
 
@@ -146,3 +148,118 @@ export const choiceConditions = (bound: CommandChoiceMatch): Condition[][] =>
       return { column: test.column, op: CHOICE_OPERATOR[test.operator], value: values[0] };
     }),
   );
+
+type ReferenceField = Extract<AppCommandField, { type: 'reference' }> & { query: string };
+
+interface SubmittedReference {
+  readonly path: string;
+  readonly field: ReferenceField;
+  readonly value: string | number;
+}
+
+/** Collect every submitted non-empty reference input that declares a `query` (top-level or inside groups). */
+function submittedQueriedReferences(fields: readonly AppCommandField[], values: unknown, prefix = ''): SubmittedReference[] {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return [];
+  const bag = values as Record<string, unknown>;
+  const out: SubmittedReference[] = [];
+  for (const field of fields) {
+    const path = prefix ? `${prefix}.${field.name}` : field.name;
+    const value = bag[field.name];
+    if (field.type === 'group') {
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => {
+          out.push(...submittedQueriedReferences(field.fields, item, `${path}.${index}`));
+        });
+      } else if (value && typeof value === 'object') {
+        out.push(...submittedQueriedReferences(field.fields, value, path));
+      }
+      continue;
+    }
+    if (field.type !== 'reference' || !field.query) continue;
+    if ((typeof value === 'string' && value !== '') || (typeof value === 'number' && Number.isFinite(value))) {
+      out.push({ path, field: field as ReferenceField, value });
+    }
+  }
+  return out;
+}
+
+/**
+ * Re-check every `field.reference(..., { query })` server-side in the command's own transaction so a caller cannot
+ * submit a reference ID the picker's query excludes (e.g. an on-leave driver or an unavailable vehicle).
+ */
+export async function referenceQueryBreak(
+  reader: Pick<WriteTransaction, 'query' | 'count' | 'aggregate'>,
+  catalog: CommandCatalog,
+  command: AnyBusinessCommand,
+  input: unknown,
+  options: {
+    readonly targets: readonly UntypedRow[];
+    readonly now: Date;
+    readonly me?: QueryPerson;
+    readonly actor?: BusinessCommandActor;
+    readonly people?: CommandPeople;
+  },
+): Promise<{ path: string; reason: string } | undefined> {
+  const submitted = submittedQueriedReferences(command.fields, input);
+  if (!submitted.length) return undefined;
+  let resolvedMe = options.me;
+  let lookedUpMe = resolvedMe !== undefined;
+
+  for (const entry of submitted) {
+    const tableKey = Object.hasOwn(catalog, entry.field.from)
+      ? entry.field.from
+      : Object.keys(catalog).find((key) => catalog[key].meta.id === entry.field.from || catalog[key].meta.name === entry.field.from);
+    if (!tableKey) continue;
+    const table = catalog[tableKey];
+    const queryTexts: string[] = [];
+    if (recordColumnsIn(entry.field.query).length > 0) {
+      if (!options.targets.length) continue;
+      for (const target of options.targets) {
+        const bound = boundRecordQuery(entry.field.query, target);
+        if (bound === null) return { path: entry.path, reason: 'This is not one of the choices.' };
+        queryTexts.push(bound);
+      }
+    } else {
+      queryTexts.push(entry.field.query);
+    }
+
+    for (const queryText of queryTexts) {
+      if (!lookedUpMe && options.actor) {
+        lookedUpMe = true;
+        resolvedMe = await whenPerson(reader, options.actor, options.people, [queryText]);
+      }
+      let compiled: ReturnType<typeof compileWhen>;
+      try {
+        compiled = compileWhen(table, queryText, options.now, resolvedMe);
+      } catch {
+        /* A query that walks a join path outside single-table transaction filters cannot be compiled here; skip rather
+           than refusing a valid command. */
+        continue;
+      }
+      if (compiled.none) return { path: entry.path, reason: 'This is not one of the choices.' };
+      const picked: Condition = { column: entry.field.by, op: '=', value: entry.value };
+      if (!compiled.derived.size) {
+        const groups = compiled.filter.groups.length ? compiled.filter.groups.map((group) => [picked, ...group]) : [[picked]];
+        const found = await reader.query({
+          table: tableKey,
+          columns: [entry.field.by],
+          filter: { groups },
+          limit: 1,
+          offset: 0,
+        });
+        if (!found.rows.length) return { path: entry.path, reason: 'This is not one of the choices.' };
+      } else {
+        const found = await reader.query({
+          table: tableKey,
+          filter: { groups: [[picked]] },
+          limit: 2,
+          offset: 0,
+        });
+        if (!found.rows.length) return { path: entry.path, reason: 'This is not one of the choices.' };
+        const held = await whenHolds(reader, catalog, tableKey, compiled, found.rows, options.now);
+        if (!held.some(Boolean)) return { path: entry.path, reason: 'This is not one of the choices.' };
+      }
+    }
+  }
+  return undefined;
+}

@@ -65,7 +65,7 @@ import { immutableCommandResult as immutableResult, validateHistoricalCommandOut
 import { COMMAND_INPUT_LIMITS } from '../../shared/command.js';
 import { CommandInputRefusal } from '../../shared/commandInput.js';
 import { lineCell } from '../../shared/commandLineCell.js';
-import { definedAnswerBreak, sourcedChoiceBreak } from './commandDefined.js';
+import { definedAnswerBreak, referenceQueryBreak, sourcedChoiceBreak } from './commandDefined.js';
 import { memberBreak } from './commandMembers.js';
 import { projectCommandEvents, resolveCommandEffects } from './businessEvents.js';
 import { effectProjectionDb } from './commandEffects.js';
@@ -1666,8 +1666,17 @@ async function executeUntraced(
               const unanswered = await definedAnswerBreak(tx, catalog!, command, input, targets.length === 1 ? targets[0] : undefined);
               if (unanswered)
                 throw new BusinessCommandExecutionError('invalid_input', 'not_applied', unanswered.path, undefined, unanswered.reason);
-              /* A pick from a table's rows names a row this reader reads here and now, and a member one of this tenant's. */
-              const unsourced = (await sourcedChoiceBreak(tx, command, input)) ?? (await memberBreak(command, input, authorized.members));
+              /* A pick from a table's rows names a row this reader reads here and now, a reference satisfies its query, and a member is one of this tenant's. */
+              const unsourced =
+                (await sourcedChoiceBreak(tx, command, input)) ??
+                (await referenceQueryBreak(tx, catalog!, command, input, {
+                  targets,
+                  now: now(),
+                  me,
+                  actor: authorized.actor,
+                  people: authorized.people,
+                })) ??
+                (await memberBreak(command, input, authorized.members));
               if (unsourced)
                 throw new BusinessCommandExecutionError('invalid_input', 'not_applied', unsourced.path, undefined, unsourced.reason);
               checkCancelled();

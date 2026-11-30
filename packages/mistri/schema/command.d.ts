@@ -125,7 +125,8 @@ export interface CommandMoneyField extends FieldBase {
   max?: number;
   step?: number;
   /** Received as the exact whole number of minor units (cents, paise, yen) the typed amount is. `min`, `max` and
-      `default` stay in the major unit. */
+      `default` stay in the major unit. Set `minor: true` ONLY when storing integer minor units (e.g. `INTEGER` cents);
+      omit it for major-unit (`REAL`/`NUMERIC`/`DECIMAL`) ledgers so $500 arrives as `500`, not `50000`. */
   minor?: boolean;
   /** ISO 4217 code this amount is in, where the App's `ui.currency` is not (`'EUR'`). */
   currency?: string;
@@ -262,7 +263,7 @@ export interface CommandChoicesField extends FieldBase {
   exclusive?: readonly (string | number)[];
 }
 /** A picker over a resource: its key column and the column it is shown by. Never on a public form.
-    `query` narrows the rows offered; `record.<column>` in it is the target record's value (`'sales_order_id = record.id'`). */
+    `query` narrows the rows offered AND is re-checked server-side in the command's transaction; `record.<column>` in it is the target record's value (`'sales_order_id = record.id'`). */
 export interface CommandReferenceField extends FieldBase {
   type: 'reference';
   from: string;
