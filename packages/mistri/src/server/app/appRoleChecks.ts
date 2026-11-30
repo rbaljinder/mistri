@@ -36,6 +36,7 @@ import { findTable, tableNamed, type DatabaseSchema } from '@mistriwork/engine/s
 import { tryResolvePath } from '@mistriwork/engine/shared/viewPaths.js';
 import { callerMustRead, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { opensTo } from '../../shared/appViewRoles.js';
+import { resolveHome } from '../../shared/appHome.js';
 import { accessibleSchema } from './appAccess.js';
 import { fieldAccessibleApp, fieldAccessiblePage, readablePage, readableSection } from './appFieldProjection.js';
 import type { LoadedApp } from './apps.js';
@@ -344,8 +345,8 @@ export function appRoleReach(
         return `the segment "${tableId}.${segName}", which reads "${meTable.id}" (for "me")`;
       return `the segment "${tableId}.${segName}"`;
     };
-    const homeForRole = (key: string) =>
-      app.home.some((rule) => !rule.signedOut && rule.view === key && (!rule.roles?.length || rule.roles.includes(role)));
+    const roleHomeView = resolveHome(app, { signedIn: true, roles: [role] });
+    const homeForRole = (key: string) => roleHomeView === key;
     for (const [key, raw] of Object.entries(app.views)) {
       // A view that names its roles is not this role's to be served less of, unless a home rule explicitly points this role at it.
       if (!('table' in raw) || 'command' in raw) continue;

@@ -83,16 +83,16 @@ test('sharedCache: AES-256-GCM sealing preserves Dates and rejects tampering, AA
   assert.equal(handle.canSeal, true);
 
   const expiresAt = new Date('2027-05-01T12:00:00.000Z');
-  await handle.setSealed('auth', 'k1', { user: { id: 'u1' }, session: { id: 's1', expiresAt } }, 60_000);
+  await handle.setSealed('auth', 'k1', { user: { id: 'user-secret-u1' }, session: { id: 's1', expiresAt } }, 60_000);
 
   // Stored value in backing store is encrypted ciphertext, not plaintext JSON.
   const raw = await rawStore.get('mistri:l2:seal-test:k1');
-  assert.ok(raw && raw.startsWith('v1.') && !raw.includes('u1') && !raw.includes('2027'));
+  assert.ok(raw && raw.startsWith('v1.') && !raw.includes('user-secret-u1') && !raw.includes('2027'));
 
   // Round-trip preserves Date instance.
   const opened = await handle.getSealed<{ user: { id: string }; session: { id: string; expiresAt: Date } }>('auth', 'k1');
   assert.ok(opened);
-  assert.equal(opened.user.id, 'u1');
+  assert.equal(opened.user.id, 'user-secret-u1');
   assert.ok(opened.session.expiresAt instanceof Date);
   assert.equal(opened.session.expiresAt.getTime(), expiresAt.getTime());
 

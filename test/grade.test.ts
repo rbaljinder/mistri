@@ -686,6 +686,27 @@ describe('out-of-scope 403 refusals', () => {
     );
   });
 
+  test('isOutOfScopeDenial treats row-policy-hidden record 404 and recordGone as out of scope, not non-row-policy 404s', () => {
+    assert.equal(isOutOfScopeDenial(404, { errors: [], failed: [], denied: [] }, { rowScopedRecord: true }), true);
+    assert.equal(
+      isOutOfScopeDenial(200, { errors: [], failed: ['POST /api/pages/compose answered 404'], denied: [] }, { rowScopedRecord: true }),
+      true,
+    );
+    assert.equal(isOutOfScopeDenial(200, { errors: [], failed: [], denied: [] }, { rowScopedRecord: true, recordGone: true }), true);
+    // Without row policy, 404 on a record page is a genuine broken route.
+    assert.equal(isOutOfScopeDenial(404, { errors: [], failed: [], denied: [] }), false);
+    // Mixed JS error or non-404 failure still reports as broken.
+    assert.equal(
+      isOutOfScopeDenial(
+        200,
+        { errors: [], failed: ['POST /api/pages/compose answered 404', 'GET /api/live answered 500'], denied: [] },
+        { rowScopedRecord: true },
+      ),
+      false,
+    );
+    assert.equal(isOutOfScopeDenial(404, { errors: ['the page threw: Boom'], failed: [], denied: [] }, { rowScopedRecord: true }), false);
+  });
+
   test('watchEvents routes HTTP 403 to events.denied when provided and other >=400 statuses to events.failed', () => {
     const listeners = new Map<string, (arg: unknown) => void>();
     const fakePage = {

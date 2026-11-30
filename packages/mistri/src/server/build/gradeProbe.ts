@@ -858,14 +858,30 @@ export async function focusStops(page: Page): Promise<NonNullable<Probe['focus']
 
 /** Primary read endpoints whose 403 on a signed-in role means the route or record itself is out of scope for that role. */
 const PRIMARY_READ_API = /^(?:GET|POST)\s+\S*\/api\/(?:pages\/(?:compose|load|plan)|view\/run|query|run)\s+answered\s+403$/;
+/** Primary record read endpoints whose 404 under a row policy means the sampled record belongs to another principal. */
+const PRIMARY_RECORD_NOT_FOUND_API = /^(?:GET|POST)\s+\S*\/api\/(?:pages\/(?:compose|load|plan)|row)\s+answered\s+404$/;
 
 /**
  * Whether a capture ended in a clean authorization refusal (HTTP 403 on the document or its primary read API,
- * with no JS errors or non-403 HTTP failures) rather than a broken page. A secondary request returning 403 on an
- * accessible page returns false so it is still reported as `failed-request`.
+ * or under a row policy a hidden record returning 404 / an empty record shell, with no JS errors or other HTTP
+ * failures) rather than a broken page. A secondary request returning 403 on an accessible page returns false so it
+ * is still reported as `failed-request`.
  */
-export function isOutOfScopeDenial(status: number | undefined, events: { errors: string[]; failed: string[]; denied?: string[] }): boolean {
-  if (events.errors.length > 0 || events.failed.length > 0) return false;
+export function isOutOfScopeDenial(
+  status: number | undefined,
+  events: { errors: string[]; failed: string[]; denied?: string[] },
+  options?: { readonly rowScopedRecord?: boolean; readonly recordGone?: boolean },
+): boolean {
+  if (events.errors.length > 0) return false;
+  if (options?.rowScopedRecord) {
+    const otherFailed = events.failed.filter((entry) => !PRIMARY_RECORD_NOT_FOUND_API.test(entry));
+    if (otherFailed.length === 0) {
+      if (status === 404 || events.failed.some((entry) => PRIMARY_RECORD_NOT_FOUND_API.test(entry)) || options.recordGone) {
+        return true;
+      }
+    }
+  }
+  if (events.failed.length > 0) return false;
   if (status === 403) return true;
   const denied = events.denied ?? [];
   return denied.some((entry) => PRIMARY_READ_API.test(entry));

@@ -207,18 +207,20 @@ export function useRows(
 ): UiRowsQuery & UiRefusable {
   const host = useUiHost();
   const { enabled: wanted = true, optional = false, offset: _offset, ...rest } = options;
+  const pageCtx = useContext(UiPageContext);
   const declared = useDeclared(resource, optional);
   const closed = useClosed(resource, optional);
   const enabled = wanted && !closed;
   /* A row always carries its key columns beside `show`, as a `List`'s do: whether `row.id` is there never depends on
      what `show` happened to name. The read is the reader's own, so no column is widened past what `show` could name. */
   const asked = declared ? { ...rest, keys: true, page: declared } : { ...rest, keys: true };
+  const hostAsked = pageCtx?.optionalReads?.length ? { ...asked, optionalReads: pageCtx.optionalReads } : asked;
   const limit = rest.limit ?? ROWS_LIMIT;
   const queryKey = ['mistri-ui', 'rows', ...host.scope, resource, asked] as const;
-  host.ssrPrefetch?.(queryKey, () => host.rows(resource, asked), enabled, true);
+  host.ssrPrefetch?.(queryKey, () => host.rows(resource, hostAsked), enabled, true);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => host.rows(resource, pageParam ? { ...asked, offset: pageParam } : asked),
+    queryFn: ({ pageParam }) => host.rows(resource, pageParam ? { ...hostAsked, offset: pageParam } : hostAsked),
     initialPageParam: 0,
     /* The next page starts where the rows read so far end: a refresh re-reads every page from the first. */
     getNextPageParam: (last, pages) => (last.more ? pages.reduce((sum, one) => sum + one.rows.length, 0) : undefined),
@@ -325,12 +327,17 @@ export function useRecord(
   const include = recordOpts?.include ?? options.include;
   const optional = recordOpts?.optional === true || options.optional === true;
   const host = useUiHost();
+  const pageCtx = useContext(UiPageContext);
   const page = useDeclared(resource, optional);
   const closed = useClosed(resource, optional);
   const queryKey = ['mistri-ui', 'record', ...host.scope, resource, key, show, include, page] as const;
   const enabled = key !== undefined && key !== null && !closed;
   const queryFn = async () =>
-    (await host.record(resource, key!, show, { ...(page ? { page } : {}), ...(include ? { include } : {}) })) ?? null;
+    (await host.record(resource, key!, show, {
+      ...(page ? { page } : {}),
+      ...(pageCtx?.optionalReads?.length ? { optionalReads: pageCtx.optionalReads } : {}),
+      ...(include ? { include } : {}),
+    })) ?? null;
   host.ssrPrefetch?.(queryKey, queryFn, enabled);
   return optionally(
     withReadState(

@@ -280,24 +280,121 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
   const PERSON_TABLE = /(?:^|_)(?:contact|person|people|user|member|portal|resident|patient|guest|account)s?(?:$|_)/i;
   const emailColumnOf = (candidate: (typeof schema.tables)[number]) =>
     candidate.columns.find((column) => column.name === me?.column || column.name === 'email');
-  const firstEmailRow = async (candidate: (typeof schema.tables)[number]): Promise<Person | undefined> => {
+  const readableTablesFor = (role: string): Set<string> => {
+    const grant = loaded.app.auth?.roles?.[role];
+    if (grant?.read === true) return new Set(schema.tables.map((t) => t.id));
+    if (!Array.isArray(grant?.read)) return new Set();
+    const out = new Set<string>();
+    for (const name of grant.read) {
+      const found = tableNamed(schema, name);
+      if (found) out.add(found.id);
+    }
+    return out;
+  };
+  const firstEmailRow = async (candidate: (typeof schema.tables)[number], role: string): Promise<Person | undefined> => {
     const address = emailColumnOf(candidate);
     const ownKey = primaryKey(candidate)[0];
     if (!address || !ownKey) return undefined;
     const names = ['name', 'full_name', 'display_name'].find((column) => candidate.columns.some((c) => c.name === column));
+    /* Also select single-column parent FK columns (e.g. client_contact.client_id -> client.id) so we can prefer a
+       seeded contact whose household/entity actually has records in the tables this role reads. */
+    const foreignKeys = schema.foreignKeys ?? [];
+    const parentFks = foreignKeys.filter(
+      (fk) => fk.from.table === candidate.id && fk.from.columns.length === 1 && fk.to.columns.length === 1 && fk.to.table !== candidate.id,
+    );
+    const parentFkCols = [...new Set(parentFks.map((fk) => fk.from.columns[0]!))];
+    const queryCols = [...new Set([ownKey, address.name, ...(names ? [names] : []), ...parentFkCols])];
     const found = await adapter.query({
       table: candidate.id,
-      columns: [ownKey, address.name, ...(names ? [names] : [])],
+      columns: queryCols,
       orderBy: [{ column: ownKey, direction: 'asc' }],
       limit: 50,
       offset: 0,
     });
-    const person = found.rows.find((row) => typeof row[address.name] === 'string' && /@/.test(row[address.name] as string));
-    if (!person) return undefined;
+    const valid = found.rows.filter((row) => typeof row[address.name] === 'string' && /@/.test(row[address.name] as string));
+    if (!valid.length) return undefined;
+    let chosenRow = valid[0]!;
+    if (valid.length > 1 && foreignKeys.length) {
+      const readable = readableTablesFor(role);
+      const probes: Array<{ tableId: string; fkCol: string; localCol: string }> = [];
+      const seenProbe = new Set<string>();
+      const addProbe = (tableId: string, fkCol: string, localCol: string) => {
+        if (!readable.has(tableId) || tableId === candidate.id) return;
+        const key = `${tableId}:${fkCol}:${localCol}`;
+        if (seenProbe.has(key) || probes.length >= 12) return;
+        seenProbe.add(key);
+        probes.push({ tableId, fkCol, localCol });
+      };
+      for (const fk of foreignKeys) {
+        if (fk.from.columns.length !== 1 || fk.to.columns.length !== 1) continue;
+        if (fk.to.table === candidate.id && fk.to.columns[0] === ownKey) {
+          addProbe(fk.from.table, fk.from.columns[0]!, ownKey);
+        }
+      }
+      for (const parentFk of parentFks) {
+        for (const fk of foreignKeys) {
+          if (fk.from.columns.length !== 1 || fk.to.columns.length !== 1) continue;
+          if (fk.from.table === candidate.id || fk.from.table === parentFk.to.table) continue;
+          if (fk.to.table === parentFk.to.table && fk.to.columns[0] === parentFk.to.columns[0]) {
+            addProbe(fk.from.table, fk.from.columns[0]!, parentFk.from.columns[0]!);
+          }
+        }
+      }
+      if (probes.length) {
+        const tableCoverage = Array.from({ length: valid.length }, () => 0);
+        const rowHits = Array.from({ length: valid.length }, () => 0);
+        for (const probe of probes) {
+          const keys = [
+            ...new Set(
+              valid
+                .map((row) => row[probe.localCol])
+                .filter((value): value is string | number => typeof value === 'string' || typeof value === 'number'),
+            ),
+          ];
+          if (!keys.length) continue;
+          const res = await adapter
+            .query({
+              table: probe.tableId,
+              columns: [probe.fkCol],
+              filter: { groups: [[{ column: probe.fkCol, op: 'in', value: keys }]] },
+              limit: 1000,
+              offset: 0,
+            })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+          const counts = new Map<string, number>();
+          for (const row of res.rows) {
+            const val = row[probe.fkCol];
+            if (val === null || val === undefined) continue;
+            const k = String(val);
+            counts.set(k, Math.min(5, (counts.get(k) ?? 0) + 1));
+          }
+          if (!counts.size) continue;
+          for (let i = 0; i < valid.length; i++) {
+            const val = valid[i]![probe.localCol];
+            if (val === null || val === undefined) continue;
+            const hit = counts.get(String(val));
+            if (hit) {
+              tableCoverage[i]! += 1;
+              rowHits[i]! += hit;
+            }
+          }
+        }
+        let bestIdx = 0;
+        for (let i = 1; i < valid.length; i++) {
+          if (
+            tableCoverage[i]! > tableCoverage[bestIdx]! ||
+            (tableCoverage[i]! === tableCoverage[bestIdx]! && rowHits[i]! > rowHits[bestIdx]!)
+          ) {
+            bestIdx = i;
+          }
+        }
+        chosenRow = valid[bestIdx]!;
+      }
+    }
     return {
-      email: person[address.name] as string,
+      email: chosenRow[address.name] as string,
       from: candidate.name,
-      ...(names && typeof person[names] === 'string' ? { name: person[names] as string } : {}),
+      ...(names && typeof chosenRow[names] === 'string' ? { name: chosenRow[names] as string } : {}),
     };
   };
   const roleTables = (role: string): (typeof schema.tables)[number][] => {
@@ -332,7 +429,7 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
     if (chosen.has(role)) continue;
     let matched: Person | undefined;
     for (const candidate of roleTables(role)) {
-      matched = await firstEmailRow(candidate);
+      matched = await firstEmailRow(candidate, role);
       if (matched) break;
     }
     if (matched) {
@@ -507,20 +604,34 @@ async function accounts(opts: Options, loadedApps: LoadedApp[], dev: DevFile, fi
     });
     const addressOf = (role: string) => persons.get(role)?.email ?? emailOf(role);
     for (const role of roles.slice(1)) {
+      const address = addressOf(role);
       const made = await admin.request('/api/accounts', {
         method: 'POST',
         json: {
           app: loaded.app.id,
           operation: 'create',
           name: persons.get(role)?.name ?? `Dev ${role}`,
-          email: addressOf(role),
+          email: address,
           roles: [role],
           password: dev.passwords[role],
         },
       });
-      /* Already there is the usual case after the first start: the password is the one dev.json kept. */
-      if (made.status !== 200 && !/exist|already/i.test(await made.text()))
-        throw new Error(`making an account for "${role}" answered ${made.status}.`);
+      if (made.status !== 200) {
+        const body = await made.text();
+        if (!/exist|already/i.test(body)) throw new Error(`making an account for "${role}" answered ${made.status}.`);
+        /* Already in the dev auth store (for example after dev.json was regenerated or a prior start raced): verify
+           the kept password signs in, and reset it in the dev auth store if not so every printed credential works. */
+        const probe = createTestClient(origin(), { app: loaded.app.id, base });
+        const check = await probe.request('/api/auth/sign-in/email', {
+          method: 'POST',
+          json: { email: address, password: dev.passwords[role] },
+        });
+        if (check.status !== 200 && loaded.dir) {
+          const { findAppAccount, setDevAccountPassword } = await import('../tenant/tenantMaintenance.js');
+          const existing = await findAppAccount(loaded.dir, address).catch(() => null);
+          if (existing) await setDevAccountPassword(loaded.dir, existing, dev.passwords[role]);
+        }
+      }
     }
     const width = Math.max(...roles.map((role) => role.length));
     console.log(`mistri dev: sign in to ${loaded.app.name} as any role — throwaway accounts, local and for development only:`);
@@ -528,7 +639,7 @@ async function accounts(opts: Options, loadedApps: LoadedApp[], dev: DevFile, fi
     for (const role of roles) {
       const person = persons.get(role);
       console.log(`  ${role.padEnd(width)}  ${addressOf(role)}  ${dev.passwords[role]}`);
-      if (person?.from) console.log(`  ${' '.repeat(width)}  bound to ${person.email}, the first row of ${person.from}`);
+      if (person?.from) console.log(`  ${' '.repeat(width)}  bound to ${person.email}, a row of ${person.from}`);
       else if (person) console.log(`  ${' '.repeat(width)}  ${person.name ?? 'a row'} in ${loaded.app.auth!.me!.from}: \`me\` is that row`);
     }
     if (loaded.app.auth?.me && [...persons.values()].some((person) => !person.from))
