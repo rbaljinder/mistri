@@ -37,9 +37,13 @@ test('a press elsewhere closes the tip; a lent picture replaces the i', async ()
 test('the progress bar is a progressbar with its range, or hidden when decorative', () => {
   const { rerender } = render(<ProgressBar value={3} max={12} label="Step 3 of 12" />);
   const bar = screen.getByRole('progressbar', { name: 'Step 3 of 12' });
+  expect(bar).toHaveAttribute('data-slot', 'progress');
   expect(bar).toHaveAttribute('aria-valuenow', '3');
   expect(bar).toHaveAttribute('aria-valuemax', '12');
-  expect((bar.firstElementChild as HTMLElement).style.width).toBe('25%');
+  expect(bar).toHaveAttribute('aria-valuetext', '25%');
+  const indicator = bar.querySelector('[data-slot="progress-indicator"]') as HTMLElement;
+  expect(indicator).not.toBeNull();
+  expect(indicator.style.width).toBe('25%');
   rerender(<ProgressBar value={3} max={12} decorative />);
   expect(screen.queryByRole('progressbar')).toBeNull();
 });

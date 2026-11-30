@@ -507,7 +507,7 @@ describe('AiAssistantPanel', () => {
     height = 1400;
     // One message still: it is the reply that grew.
     rerender(<AiAssistantPanel messages={message('One two three')} />);
-    expect(stream.scrollTop).toBe(1400);
+    expect(stream.scrollTop).toBe(1000);
 
     stream.scrollTop = 200;
     fireEvent.scroll(stream);

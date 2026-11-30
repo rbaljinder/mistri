@@ -209,13 +209,18 @@ test('real command form and unknown envelope survive renewal without reprepare, 
   expect(operation.phase).toBe('unknown');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  render(
+  const pageRoot = document.createElement('main');
+  pageRoot.textContent = 'Tenant shell';
+  document.body.append(pageRoot);
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <CommandForm action={action} owner={commandOwner} label="Loan 1" onClose={vi.fn()} onDone={vi.fn()} />
     </QueryClientProvider>,
   );
   const input = screen.getByLabelText('Reason (required)'),
     dialog = screen.getByRole('dialog', { name: 'Assign' });
+  // Wait for UI SDK's afterPaint modal freeze so `pageRoot` is marked inert by the dialog before suspension runs.
+  await vi.waitFor(() => expect(pageRoot).toHaveAttribute('inert'));
   const envelope = operation.envelope,
     { controller: c } = monitor();
   act(() => c.suspend());
@@ -232,6 +237,10 @@ test('real command form and unknown envelope survive renewal without reprepare, 
   expect(tenantMutationState.hasUnresolved()).toBe(true);
   expect(api).not.toHaveBeenCalled();
   expect(tenantLeaseActive()).toBe(true);
+  expect(pageRoot).toHaveAttribute('inert');
+  // Closing the modal after suspension recovered must thaw the page behind it.
+  unmount();
+  await vi.waitFor(() => expect(pageRoot).not.toHaveAttribute('inert'));
 });
 
 test('retirement disposal never restores focus into the old private form', () => {

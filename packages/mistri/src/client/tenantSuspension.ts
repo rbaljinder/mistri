@@ -13,9 +13,13 @@ export function tenantSuspensionOverlay(retry: () => void) {
   const obscure = () => {
     for (const child of shellBody().children) {
       if (child === dialog || hidden.has(child)) continue;
-      hidden.set(child, { inert: child.getAttribute('inert'), aria: child.getAttribute('aria-hidden') });
-      child.setAttribute('inert', '');
-      child.setAttribute('aria-hidden', 'true');
+      const hadInert = child.getAttribute('inert');
+      const hadAria = child.getAttribute('aria-hidden');
+      hidden.set(child, { inert: hadInert, aria: hadAria });
+      /* Do not rewrite `inert` on an element another modal already made inert: UI SDK's `watchInert` treats a
+         redundant `setAttribute('inert', '')` as an external write and leaves the element inert after that modal closes. */
+      if (hadInert === null) child.setAttribute('inert', '');
+      if (hadAria !== 'true') child.setAttribute('aria-hidden', 'true');
     }
   };
   const observer = new MutationObserver(obscure);
@@ -29,13 +33,9 @@ export function tenantSuspensionOverlay(retry: () => void) {
     dialog = undefined;
     shellBody().classList.remove('tenant-suspended');
     for (const [child, previous] of hidden) {
-      for (const [name, value] of [
-        ['inert', previous.inert],
-        ['aria-hidden', previous.aria],
-      ] as const) {
-        if (value === null) child.removeAttribute(name);
-        else child.setAttribute(name, value);
-      }
+      if (previous.inert === null) child.removeAttribute('inert');
+      if (previous.aria === null) child.removeAttribute('aria-hidden');
+      else if (child.getAttribute('aria-hidden') !== previous.aria) child.setAttribute('aria-hidden', previous.aria);
     }
     hidden.clear();
     if (restoreFocus && focused?.isConnected) {

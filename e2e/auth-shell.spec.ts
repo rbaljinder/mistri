@@ -66,10 +66,9 @@ for (const width of [1440, 390]) {
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
         /* One level of groups folds into labelled sections, not levels to drill into. */
         await expect(page.locator('.tn-folded-pop .tn-folded-label')).toHaveText(['Records']);
-        /* Focus moves into the menu a frame after it opens; an Escape pressed
-           before that can be lost on a slow machine. Press it where a person
-           would: with the menu focused. */
-        await expect(page.getByRole('menu', { name: 'Menu' })).toBeFocused();
+        /* Focus moves into the menu (its first item or the menu itself) a frame after it opens;
+           an Escape pressed before that can be lost on a slow machine. */
+        await expect(page.getByRole('menu', { name: 'Menu' }).locator(':focus')).toBeVisible();
         await page.keyboard.press('Escape');
       } else await expect(page.getByRole('button', { name: 'Records', exact: true })).toBeVisible();
       await expect(page.locator('.topbar-actions')).toBeVisible();

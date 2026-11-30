@@ -62,8 +62,11 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
    the targets sit about 3% above. rc.84's one-call tenant entry (enter carries the boot and who-am-I, one rule for
    which tenant is entered) lives in the guest chunk a sign-in fetches, and took the staff sign-in to 297.1 KB; it
    moved about 0.5% above. rc.89's built-in Gallery look and public-site primitives (Eyebrow, Figure, MediaCard) took
-   Forecourt's public landing to 525.2 KB; app moved about 0.5% above. */
-const FIRST_PAINT_WIRE_KB = { public: 299, app: 528, workshop: 640 };
+   Forecourt's public landing to 525.2 KB; app moved about 0.5% above.
+   Moved with bundle-budget.mjs's targets for the dependency refresh (@ui-sdk/core and @ui-sdk/react 0.1.0-beta.2 ->
+   0.1.0-beta.23, React 19.3, TanStack Query 5.108): measured cold 314.0 KB the staff sign-in, 542.4 KB Forecourt's
+   public landing (533.0 KB its list), 651.1 KB Tick's list; set about 3% above. */
+const FIRST_PAINT_WIRE_KB = { public: 324, app: 559, workshop: 671 };
 const NEVER = {
   public: ['/assets/shell', '/assets/chrome', '/assets/tenant'],
   app: ['/assets/tenant', '/assets/public'],

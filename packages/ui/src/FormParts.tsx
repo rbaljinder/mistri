@@ -3,6 +3,7 @@
  * review group and a row of columns. Props only: every word and every picture arrives as a prop, and none of them
  * knows a field, a step or an address. Preview: @mistriwork/ui is Preview at 1.0.
  */
+import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import { Button } from './Button.js';
 import { HelpTip } from './internal/HelpTip.js';
@@ -34,26 +35,30 @@ export interface ProgressBarProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-/** How far along: a filled track. It is information that moves often, so the fill is not animated. */
+/** How far along: a filled track built on `@ui-sdk/react/progress`. It is information that moves often, so the fill is not animated. */
 function DefaultProgressBar({ value, max, min = 0, label, ariaLabel, decorative, className, ref }: ProgressBarProps): ReactNode {
+  const fill = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  if (decorative) {
+    return (
+      <div ref={ref} data-slot="progress-track" data-kind="bar" className={className || undefined} aria-hidden="true">
+        <span data-slot="progress-indicator" style={{ width: `${fill}%` }} />
+      </div>
+    );
+  }
   return (
-    <div
+    <Progress
       ref={ref}
-      data-slot="progress-track"
+      value={value}
+      min={min}
+      max={max}
+      aria-label={ariaLabel ?? label}
       data-kind="bar"
       className={className || undefined}
-      {...(decorative
-        ? { 'aria-hidden': true }
-        : {
-            role: 'progressbar',
-            'aria-label': ariaLabel ?? label,
-            'aria-valuemin': min,
-            'aria-valuemax': max,
-            'aria-valuenow': value,
-          })}
     >
-      <span data-slot="progress-indicator" style={{ width: `${max > 0 ? Math.min(100, (value / max) * 100) : 0}%` }} />
-    </div>
+      <ProgressTrack data-kind="bar">
+        <ProgressIndicator style={min !== 0 ? { width: `${fill}%` } : undefined} />
+      </ProgressTrack>
+    </Progress>
   );
 }
 

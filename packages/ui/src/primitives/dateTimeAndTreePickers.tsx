@@ -578,6 +578,7 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
 
   const isInvalid = invalid ?? Boolean(resolvedError);
   const isMultiple = props.multiple === true;
+  const valueId = React.useId();
 
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -763,13 +764,19 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
               disabled={disabled}
               data-size={size}
               data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}
-              aria-label={fieldAttrs['aria-label']}
-              aria-labelledby={fieldAttrs['aria-labelledby']}
+              aria-label={fieldAttrs['aria-labelledby'] ? undefined : fieldAttrs['aria-label']}
+              aria-labelledby={
+                fieldAttrs['aria-labelledby']
+                  ? `${fieldAttrs['aria-labelledby']} ${valueId}`
+                  : fieldAttrs['aria-label'] && fieldAttrs.id
+                    ? `${fieldAttrs.id} ${valueId}`
+                    : undefined
+              }
               aria-describedby={fieldAttrs['aria-describedby']}
               aria-invalid={fieldAttrs['aria-invalid'] || undefined}
               className="nx-tree-select-trigger nx-focusable"
             >
-              <span className="nx-tree-select-trigger-body">
+              <span id={valueId} className="nx-tree-select-trigger-body">
                 {isMultiple ? (
                   multiValues.length > 0 ? (
                     <span className="nx-tree-select-chips">

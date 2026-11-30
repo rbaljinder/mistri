@@ -1,5 +1,5 @@
 /* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.23, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
-   first-paint parts the packages draw (autocomplete, avatar, button, calendar, checkbox, dialog, drawer, field, input, menu, pagination, popover, primitive, radio, resizable, scroll-area, select, switch, tabs, textarea, tooltip), without its rules for bare
+   first-paint parts the packages draw (autocomplete, avatar, button, calendar, checkbox, dialog, drawer, field, input, menu, pagination, popover, primitive, progress, radio, resizable, scroll-area, select, switch, tabs, textarea, tooltip), without its rules for bare
    elements and without the defaults styles/m-tokens.css says. Written by scripts/ui-sdk-css.mjs, which says why:
    edit that, not this. */
 @layer ui-sdk {
@@ -427,6 +427,51 @@
       margin-inline-start: auto;
       background: var(--ui-primary-foreground);
     }
+  }
+
+  :is(
+    [data-slot="progress-value"]
+  ) {
+    color: var(--ui-muted-foreground);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :is([data-slot="progress"], [data-slot="meter"]) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: calc(var(--ui-spacing) * 1.5);
+    width: 100%;
+    min-width: 12rem;
+  }
+
+  :is([data-slot="progress-label"], [data-slot="meter-label"]) {
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+
+  :is([data-slot="progress-track"], [data-slot="meter-track"]) {
+    position: relative;
+    grid-column: 1 / -1;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: calc(var(--ui-radius) / 2);
+    background: var(--ui-muted);
+  }
+
+  :is([data-slot="progress-indicator"], [data-slot="meter-indicator"]) {
+    position: absolute;
+    inset-block: 0;
+    background: var(--ui-primary);
+  }
+
+  [data-slot="progress-indicator"][data-indeterminate] {
+    inset-inline: 0;
+    background: repeating-linear-gradient(
+      -45deg,
+      color-mix(in oklab, var(--ui-primary) 35%, transparent) 0 0.25rem,
+      transparent 0.25rem 0.5rem
+    );
   }
 
   [data-slot="avatar"] {
