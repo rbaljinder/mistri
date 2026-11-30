@@ -6583,6 +6583,7 @@
         "role-extends",
         "role-label",
         "route-clash",
+        "row-policy-command-files",
         "schema-trigger",
         "schema-types",
         "schema-types-stale",
