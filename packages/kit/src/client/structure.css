@@ -1449,10 +1449,11 @@
 .page-tabpanel > .page-section > .page-section-bar {
   justify-content: flex-end;
 }
-/* At a desk a tab's list says its verbs on the strip's own line, at its far end, as a section's heading row does:
-   the heading is the tab, and under it the verb stood alone on a row of its own over the table. The strip keeps
-   room for it, so a long run of tabs folds before it and never runs under it. */
-@media (min-width: 761px) {
+/* At a desk (960px+) a tab's list says its verbs on the strip's own line, at its far end, as a section's heading row
+   does: the heading is the tab, and under it the verb stood alone on a row of its own over the table. Tablet widths
+   (768px) keep the bar on its own row below the strip so long Add buttons and More never collide. On a desk,
+   useTabFold measures the active bar into --tab-bar-reserve so even a wide Add button folds tabs cleanly before it. */
+@media (min-width: 960px) {
   .page-tabpanel > .page-section > .page-section-bar {
     --bar-pull: calc(var(--control-h) + var(--space-3) + var(--space-2) + var(--space-2));
     width: fit-content;
@@ -1469,7 +1470,7 @@
     z-index: 1;
   }
   .page-tabs:has(> .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
-    padding-inline-end: 11rem;
+    padding-inline-end: max(11rem, var(--tab-bar-reserve, 0px));
   }
 }
 

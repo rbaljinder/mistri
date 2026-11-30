@@ -368,7 +368,8 @@ export function CommandButton({
     void handle
       .run(row, values, { label })
       .then((outcome) => {
-        if (outcome.status === 'applied') host.announce(done ?? outcome.message ?? say('commandDone', { label }), 'ok');
+        if (outcome.status === 'applied')
+          host.announce(done ?? outcome.message ?? say('commandDone', { label }), 'ok', { output: outcome.output });
         onDone?.(outcome);
       })
       .catch(() => undefined);

@@ -78,15 +78,32 @@ export function useTabFold(
     const box = strip.current;
     if (!box) return;
     let frame = 0;
+    const activeBar = () =>
+      box.classList.contains('page-tabstrip')
+        ? (box.parentElement?.querySelector<HTMLElement>(':scope > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar') ??
+          null)
+        : null;
     /* `effect` is the layout effect, `observer` a ResizeObserver's callback, `frame` the next frame's start. */
     const measure = (from: 'effect' | 'observer' | 'frame') => {
       const items = [...box.querySelectorAll<HTMLElement>('[data-fold]')];
       const more = box.querySelector<HTMLElement>('[data-fold-more]');
+      const bar = activeBar();
+      const preStyle = getComputedStyle(box);
+      const gap = parseFloat(preStyle.columnGap || '0') || 0;
+      const barReserve = bar ? `${Math.ceil(viewportBox(bar).width + Math.max(gap, 12))}px` : '';
+      if (box.style.getPropertyValue('--tab-bar-reserve') !== barReserve) {
+        if (from === 'observer' && barReserve) {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => measure('frame'));
+          return;
+        }
+        if (barReserve) box.style.setProperty('--tab-bar-reserve', barReserve);
+        else box.style.removeProperty('--tab-bar-reserve');
+      }
       const style = getComputedStyle(box);
       /* Layout pixels throughout (the ruler's boxes, clientWidth, the computed gap), so the density zoom cancels out.
          Widths as drawn, fractions and all: offsetWidth rounds each tab, which overstated a row of six by 3px and moved
          the filters beside it. */
-      const gap = parseFloat(style.columnGap || '0') || 0;
       const widths: number[] = [];
       for (const item of items) widths[Number(item.dataset.fold)] = viewportBox(item).width;
       for (let i = 0; i < widths.length; i++) widths[i] ??= 0;
@@ -139,6 +156,8 @@ export function useTabFold(
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(() => measure('observer'));
     watch.observe(box);
+    const bar = activeBar();
+    if (bar) watch.observe(bar);
     for (const item of box.querySelectorAll<HTMLElement>('[data-fold], [data-fold-more]')) watch.observe(item);
     return () => {
       cancelAnimationFrame(frame);

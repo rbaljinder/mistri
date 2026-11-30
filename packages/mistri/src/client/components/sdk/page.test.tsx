@@ -111,6 +111,33 @@ describe('a command on one row', () => {
     expect(drawn.commands[0]).toMatchObject({ command: 'checkIn', mode: 'run', input: { party_size: 2 } });
   });
 
+  test('surfaces a minted capability-link URL from command output in its announcement', async () => {
+    const announced: { text: string; tone: 'ok' | 'error' | 'warning' }[] = [];
+    renderPage(
+      definePage({
+        label: 'Shipment',
+        reads: ['booking'],
+        commands: ['shareStatus'],
+        component: () => <CommandButton command="shareStatus" row={{ id: 1, guest_name: 'Morgan Lee' }} />,
+      }),
+      {
+        data: BOOKINGS,
+        viewer: SIGNED_IN,
+        announced,
+        commands: {
+          shareStatus: {
+            label: 'Share status link',
+            outcome: { status: 'applied', output: { link: 'https://atlas.test/l/tok-abc123' } },
+          },
+        },
+      },
+    );
+    (await screen.findByRole('button', { name: /^Share status link/ })).click();
+    await vi.waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0].text).toContain('https://atlas.test/l/tok-abc123');
+    expect(await screen.findByRole('status')).toHaveTextContent('https://atlas.test/l/tok-abc123');
+  });
+
   test("is held where the row's state does not allow it", async () => {
     const available = (key: Readonly<Record<string, unknown>>) => key.id !== 4;
     renderPage(desk, { data: BOOKINGS, viewer: SIGNED_IN, commands: { checkIn: { label: 'Check in', available } } });

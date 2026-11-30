@@ -164,7 +164,7 @@
 /* A board's card is a card: a theme that names its panel corner (shape.radius.panel) rounds it with its panels and stat
    cards; a look that names none keeps its control's corner on a card this small (design.md, Shape). */
 :root[data-theme-style] :is(.board-card, .triage-card) { background: var(--surface); border: 1px solid var(--line); border-radius: var(--panel-radius, var(--radius)); --card-pad: var(--space-4h); padding: var(--space-4) var(--space-4h); gap: var(--space-2h); }
-:root[data-theme-style] .triage-card.has-menu { padding-right: var(--space-7); }
+:root[data-theme-style] .triage-card.has-menu { padding-right: max(var(--space-7), var(--card-menu-column, 34px)); }
 :root[data-theme-style] :is(.board-card, .triage-card):hover { border-color: var(--line-strong); }
 :root[data-theme-style] .triage-card.is-selected { border-color: var(--accent); }
 :root[data-theme-style] :is(.board-card-title, .triage-card-title) { font: 500 var(--text-md) var(--sans); }

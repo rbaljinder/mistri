@@ -18,6 +18,7 @@ import { installSurfaceSeam } from '@mistriwork/ui';
 import * as ui from './index.js';
 import * as page from './page.js';
 import { mistriSurfaceSeam } from './seam.js';
+import { toastDone } from '../commandResult.js';
 import './kit.css';
 import {
   columnDisplay,
@@ -424,7 +425,7 @@ const pageHost: UiHost = {
   get app() {
     return pageBridge.inAppMode();
   },
-  announce: (text, tone) => toast(text, tone),
+  announce: (text, tone, options) => (tone === 'ok' && options?.output !== undefined ? toastDone(text, options.output) : toast(text, tone)),
   rowTitle(resource, row) {
     const table = state.schema ? (tableNamed(state.schema, resource) as TableMeta | undefined) : undefined;
     return table ? (rowLabel(table, row) as string) : undefined;

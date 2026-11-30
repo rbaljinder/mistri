@@ -361,7 +361,7 @@ export interface UiHost {
   app: boolean;
   /** Said in the page's live region, as the platform says a verb's outcome: a toast, read out by assistive technology.
       Only `error` stays until dismissed; a `warning` passes as `ok` does, under its own tone. */
-  announce(text: string, tone: 'ok' | 'error' | 'warning'): void;
+  announce(text: string, tone: 'ok' | 'error' | 'warning', options?: { output?: unknown }): void;
   /** How a row of this resource is named, as a breadcrumb names it: its label column, else its key. */
   rowTitle(resource: string, row: Readonly<Record<string, unknown>>): string | undefined;
   /** One of the App's messages in the reader's words, its arguments filled; a key it lacks is said as itself. */
