@@ -106,11 +106,16 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
 
    rc.76 moved the App's stylesheet raw target alone: the kit parts' rules (bars, person, details, the counted filter and
    parts that know they are in a Card: kit.css and DashboardBlocks.css, about 180 lines) measured 508.0 KB raw on the
-   App's, 0.2 KB over 507.8; set to the next round step. The brotli targets and the public surface's held. */
+   App's, 0.2 KB over 507.8; set to the next round step. The brotli targets and the public surface's held.
+
+   Moved for the dependency refresh (@ui-sdk/core and @ui-sdk/react 0.1.0-beta.2 -> 0.1.0-beta.23, adding CSS anchor
+   positioning, IME composition, iframe focus guards, and pre-hydration text capture, alongside React 19.3 and TanStack
+   Query 5.108): public script measured 862,748 / 239,609 and App script 1,651,172 / 450,652; set ~3% above. Both
+   first-paint stylesheets held. */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 802_000, br: 224_000 }, style: { raw: 520_000, br: 67_300 } },
-    app: { script: { raw: 1_590_000, br: 437_000 }, style: { raw: 523_000, br: 67_300 } },
+    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 520_000, br: 67_300 } },
+    app: { script: { raw: 1_701_000, br: 464_000 }, style: { raw: 523_000, br: 67_300 } },
   },
 };
 
@@ -152,8 +157,10 @@ export const EMBED_BUDGET = {
      served shell this chunk is. The brotli target is set about 3% above; the raw one held.
      Raised at rc.82 (measured about 785,000 raw, at its target): a free-form page's reads batched into one request
      (the sdk host's read queue) and a refused read named on its own section, both drawn by the served shell. Raw is
-     whitespace a host's minifier removes; the brotli target held. Set about 3% above. */
-  shell: { raw: 810_000, br: 109_000 },
+     whitespace a host's minifier removes; the brotli target held. Set about 3% above.
+     Lowered with the dependency refresh (Vite 8.4 / Rolldown 1.3): measured 769,121 raw (over 5% under 810,000); reset
+     about 3% above. */
+  shell: { raw: 792_000, br: 109_000 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk
@@ -188,11 +195,13 @@ export function localeSizes(client = CLIENTS.mistri) {
    rules travel in these sheets so the first stylesheet carries none (components/sdk/surfaces-*.css, `@layer look`).
    That measured charts 31,278 / 4,882 (the base holds the type roles and the status recipe every entry reads),
    primitives 212,501 / 24,538 and views 392,274 / 43,208: about 3,000 raw and 460 brotli for the charts, 8,400 and
-   1,180 for the primitives, 15,500 and 2,280 for the whole. Each ceiling is that measure and the same 3%. */
+   1,180 for the primitives, 15,500 and 2,280 for the whole. Each ceiling is that measure and the same 3%.
+   Raised for @ui-sdk/core 0.1.0-beta.23's updated surface stylesheet plus @ui-sdk/react/segmented-control: primitives
+   measured 223,691 / 25,377 and views 409,074 / 44,860; set about 3% above. Charts held. */
 export const ON_DEMAND_STYLE_BUDGET = {
   charts: { raw: 32_200, br: 5_030 },
-  primitives: { raw: 218_700, br: 25_260 },
-  views: { raw: 403_900, br: 44_490 },
+  primitives: { raw: 230_500, br: 26_150 },
+  views: { raw: 421_500, br: 46_200 },
 };
 
 /* A selector only one of the four surface sheets holds, in the order the sheets stand in the cascade. They tie on

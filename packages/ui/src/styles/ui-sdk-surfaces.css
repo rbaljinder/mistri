@@ -1,5 +1,5 @@
-/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.2, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
-   lazy-surface parts (accordion, alert-dialog, collapsible, color-picker, combobox, command, date-picker, file-input, image-cropper, label, listbox, menubar, meter, navigation-menu, number-input, otp-input, password-input, rating, separator, time-input, timeline, toast, toggle, token-input, toolbar, tree, trigger-menu, waterfall) not already carried in styles/ui-sdk.css.
+/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.23, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
+   lazy-surface parts (accordion, alert-dialog, collapsible, color-picker, combobox, command, date-picker, file-input, image-cropper, label, listbox, menubar, meter, navigation-menu, number-input, otp-input, password-input, rating, segmented-control, separator, time-input, timeline, toast, toggle, token-input, toolbar, tree, trigger-menu, waterfall) not already carried in styles/ui-sdk.css.
    Written by scripts/ui-sdk-css.mjs: edit that, not this. */
 @layer ui-sdk {
 
@@ -9,6 +9,21 @@
     [data-slot="alert-dialog-content"]
   ) {
     line-height: var(--ui-line-height);
+  }
+
+  :is(
+    [data-slot="combobox-item-icon"],
+    [data-slot="combobox-value-icon"],
+    [data-slot="listbox-item-icon"],
+    [data-slot="command-item-icon"],
+    [data-slot="trigger-menu-item-icon"],
+    [data-slot="navigation-menu-link-icon"],
+    [data-slot="toggle-icon"]
+  ) {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
   }
 
   /* Drawn only when a part has no icon of its own. */
@@ -169,11 +184,13 @@
       min-width: 0;
     }
 
-    & [data-slot="combobox-input"] {
+    & > [data-slot="combobox-input"],
+    & > * > [data-slot="combobox-input"] {
       padding-inline-end: calc(var(--ui-spacing) * 8);
     }
 
-    & [data-slot="combobox-trigger"] {
+    & > [data-slot="combobox-trigger"],
+    & > * > [data-slot="combobox-trigger"] {
       position: relative;
       width: calc(var(--ui-spacing) * 8);
       margin-inline-start: calc(var(--ui-spacing) * -8);
@@ -296,6 +313,32 @@
 
   [data-slot="number-input-group"] {
     display: inline-flex;
+  }
+
+  [data-slot="number-input-scrub-area"] {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: calc(var(--ui-spacing) * 2);
+    cursor: ew-resize;
+
+    &[data-orientation="vertical"] {
+      cursor: ns-resize;
+    }
+
+    & [data-slot="field-label"] {
+      cursor: inherit;
+    }
+  }
+
+  [data-slot="number-input-scrub-area-cursor"] {
+    margin: -0.625rem 0 0 -0.625rem;
+    color: var(--ui-foreground);
+
+    & > svg {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
   }
 
   :is(
@@ -579,6 +622,28 @@
     background: var(--ui-background);
     color: var(--ui-foreground);
     font-size: var(--ui-font-size);
+  }
+
+  /* A wrapper that adds an icon beside the search field takes over its bottom edge. */
+  [data-slot="command"] :has(> svg):has([data-slot="command-input"]) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--ui-spacing) * 2);
+    padding-inline: calc(var(--ui-spacing) * 3);
+    border-bottom: 1px solid var(--ui-border);
+    color: var(--ui-muted-foreground);
+
+    & > svg {
+      flex-shrink: 0;
+      width: 1rem;
+      height: 1rem;
+    }
+
+    & [data-slot="command-input"] {
+      padding-inline: 0;
+      border-bottom: 0;
+      color: var(--ui-foreground);
+    }
   }
 
   [data-slot="command-input"] {
@@ -932,7 +997,8 @@
     height: calc(var(--ui-spacing) * 6);
   }
 
-  [data-slot="date-picker-clear"][data-empty] {
+  [data-slot="date-picker-clear"][data-empty],
+  [data-slot="input-clear"]:not([data-filled]) {
     visibility: hidden;
   }
 
@@ -1009,6 +1075,11 @@
         color: var(--ui-primary-foreground);
 
         &::placeholder {
+          color: var(--ui-primary-foreground);
+        }
+
+        /* A page's own ::selection color would paint the text in the fill's color. */
+        &::selection {
           color: var(--ui-primary-foreground);
         }
       }
@@ -1096,28 +1167,65 @@
     display: flex;
     align-items: center;
 
-    & [data-slot="date-picker-input"] {
+    & > [data-slot="date-picker-input"],
+    & > * > [data-slot="date-picker-input"] {
       flex: 1;
       padding-inline-end: calc(var(--ui-spacing) * 8);
     }
 
-    & [data-slot="date-picker-trigger"] {
+    /* The Date Picker stacks its parts. Here they share a row, and the hint takes the next one. */
+    &[data-slot="date-picker"]:not([data-mode="range"]) {
+      flex-flow: row wrap;
+      column-gap: 0;
+
+      /* With no width of its own to start from, the row would have room for the hint. */
+      & > [data-slot="date-picker-input"],
+      & > * > [data-slot="date-picker-input"] {
+        flex-basis: calc(var(--ui-spacing) * 8);
+      }
+
+      & > [data-slot="date-picker-hint"] {
+        flex-basis: 100%;
+      }
+    }
+
+    & > [data-slot="date-picker-trigger"],
+    & > * > [data-slot="date-picker-trigger"] {
       position: relative;
       margin-inline-start: calc(var(--ui-spacing) * -7);
     }
 
     &:has([data-slot="date-picker-clear"]) {
-      & [data-slot="date-picker-input"] {
+      & > [data-slot="date-picker-input"],
+      & > * > [data-slot="date-picker-input"] {
         padding-inline-end: calc(var(--ui-spacing) * 14);
       }
 
-      & [data-slot="date-picker-clear"] {
+      & > [data-slot="date-picker-clear"],
+      & > * > [data-slot="date-picker-clear"] {
         position: relative;
         margin-inline-start: calc(var(--ui-spacing) * -13);
       }
 
-      & [data-slot="date-picker-trigger"] {
+      & > [data-slot="date-picker-trigger"],
+      & > * > [data-slot="date-picker-trigger"] {
         margin-inline-start: 0;
+      }
+
+      /* Written trigger first, the trigger takes the offset and the clear button follows it. */
+      &:has(
+        > :is([data-slot="date-picker-trigger"], ui-date-picker-trigger)
+          ~ :is([data-slot="date-picker-clear"], ui-date-picker-clear)
+      ) {
+        & > [data-slot="date-picker-trigger"],
+        & > * > [data-slot="date-picker-trigger"] {
+          margin-inline-start: calc(var(--ui-spacing) * -13);
+        }
+
+        & > [data-slot="date-picker-clear"],
+        & > * > [data-slot="date-picker-clear"] {
+          margin-inline-start: 0;
+        }
       }
     }
   }
@@ -1315,7 +1423,8 @@
     }
 
     & > :has(> [data-slot="file-input-trigger"]),
-    & > [data-slot="file-input-trigger"] {
+    & > [data-slot="file-input-trigger"],
+    & > ui-file-input-trigger > [data-slot="file-input-trigger"] {
       margin-top: calc(var(--ui-spacing) * 3);
     }
 
@@ -1682,7 +1791,6 @@
   }
 
   [data-slot="image-cropper-handle"] {
-    position: absolute;
     width: 1.5rem;
     height: 1.5rem;
     translate: -50% -50%;
@@ -1701,30 +1809,6 @@
       &::after {
         outline: var(--focus-width, 2px) solid var(--focus, var(--ui-ring-border));
       }
-    }
-
-    &[data-position*="n"] {
-      top: 0;
-    }
-
-    &[data-position*="s"] {
-      top: 100%;
-    }
-
-    &[data-position*="w"] {
-      left: 0;
-    }
-
-    &[data-position*="e"] {
-      left: 100%;
-    }
-
-    &:is([data-position="n"], [data-position="s"]) {
-      left: 50%;
-    }
-
-    &:is([data-position="e"], [data-position="w"]) {
-      top: 50%;
     }
   }
 
@@ -1783,6 +1867,66 @@
     [data-slot="rating"]:is([data-disabled], [data-readonly]) & {
       cursor: default;
     }
+  }
+
+  [data-slot="segmented-control"] {
+    position: relative;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-muted);
+    isolation: isolate;
+
+    &[data-orientation="vertical"] {
+      flex-direction: column;
+    }
+
+    &[data-disabled] {
+      opacity: 0.5;
+    }
+  }
+
+  [data-slot="segmented-control-item"] {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    height: calc(var(--ui-spacing) * 7);
+    padding-inline: calc(var(--ui-spacing) * 3);
+    border: 0;
+    border-radius: max(0px, calc(var(--ui-radius) - 3px));
+    background: transparent;
+    color: var(--ui-muted-foreground);
+    font: inherit;
+    font-size: var(--ui-font-size);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+
+    &:is(:hover, [data-checked]) {
+      color: var(--ui-foreground);
+    }
+
+    &[data-disabled] {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  [data-slot="segmented-control-indicator"] {
+    position: absolute;
+    top: var(--segmented-control-indicator-top);
+    left: var(--segmented-control-indicator-left);
+    width: var(--segmented-control-indicator-width);
+    height: var(--segmented-control-indicator-height);
+    border: 1px solid var(--ui-input);
+    border-radius: max(0px, calc(var(--ui-radius) - 3px));
+    background: var(--ui-background);
   }
 
   [data-slot="toolbar"] {
@@ -2080,6 +2224,7 @@
     :where(
       button[data-slot],
       [data-slot="navigation-menu-link"],
+      [data-slot="segmented-control-item"],
       :is(label, [data-slot="label"]):has(
         > :is([data-slot="checkbox"], [data-slot="radio"], [data-slot="switch"])
       ),
@@ -2092,6 +2237,7 @@
     :is(
         button[data-slot],
         [data-slot="navigation-menu-link"],
+        [data-slot="segmented-control-item"],
         [data-slot="rating-radio"]
       ):not(
         [data-slot="combobox-trigger"],

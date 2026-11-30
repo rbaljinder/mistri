@@ -81,7 +81,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
     calls.push(body);
     return { entries: body.period === 'today' ? entries : [] };
   },
-  columnLabel: (_t: string, column: string) => (({ status: 'Status', carrier: 'Carrier' }) as Record<string, string>)[column] ?? null,
+  columnLabel: (_t: string, column: string) => ({ status: 'Status', carrier: 'Carrier' } as Record<string, string>)[column] ?? null,
   findTable: (id: string) => tables[id],
   openRecord: opened,
   columnDisplay: () => null,

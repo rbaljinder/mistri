@@ -218,6 +218,7 @@
         --kit-segment-ink: var(--on-accent);
         background: var(--kit-segment-fill);
         color: var(--kit-segment-ink);
+        box-shadow: none;
       }
 
       &:focus-visible {

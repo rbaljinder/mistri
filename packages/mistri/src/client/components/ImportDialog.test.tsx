@@ -14,7 +14,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
   toast,
   state: { activeConnection: 'stock', connections: [{ id: 'stock', writable: true }] },
   columnLabel: (_table: string, column: string) =>
-    (({ sku: 'SKU', supplier_id: 'Supplier', unit_cost: 'Unit cost' }) as Record<string, string>)[column],
+    ({ sku: 'SKU', supplier_id: 'Supplier', unit_cost: 'Unit cost' } as Record<string, string>)[column],
   writeAllowed: () => context.writable,
   viewportSize: () => ({ width: 1280, height: 800 }),
   viewportScale: () => 1,

@@ -593,12 +593,12 @@ for (const mode of ['workbench', 'app'] as const)
       /* Live: a refusal and a reply without a number are both "no answer". */
       answer = (_path, body) =>
         (
-          ({
+          {
             unknown: new Error('This role cannot read "unknown".'),
             null_count: { count: null },
             empty: { count: 0, exact: true },
             populated: { count: 48, exact: true },
-          }) as Record<string, unknown>
+          } as Record<string, unknown>
         )[String(body.table)];
     }
     try {

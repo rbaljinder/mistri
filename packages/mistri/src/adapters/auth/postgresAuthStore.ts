@@ -214,7 +214,7 @@ const idpDefinitions: readonly string[] = [
   ),
 ];
 
-/* Better Auth 1.7's own `compileMigrations()` output for @better-auth/scim 1.7.10's opt-in tables,
+/* Better Auth 1.7's own `compileMigrations()` output for @better-auth/scim 1.7.29's opt-in tables,
    in the order Better Auth creates them, so every reference names a table already made. */
 const scimDefinitions: readonly string[] = [
   `CREATE TABLE ${q(T.scimConnectionBinding)} (

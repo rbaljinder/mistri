@@ -40,7 +40,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
   go: mocks.go,
   state: mocks.state,
   findTable: () => vehicle,
-  columnLabel: (_t: string, column: string) => (({ body_type: 'Body' }) as Record<string, string>)[column] ?? null,
+  columnLabel: (_t: string, column: string) => ({ body_type: 'Body' } as Record<string, string>)[column] ?? null,
   columnDisplay: () => ({ format: 'money', currency: 'GBP' }),
   quote: (value: string) => (/^[\w.-]+$/.test(value) ? value : `"${value}"`),
   tableView: (table: string, query: string) => ({ kind: 'table', table, query, tab: 'rows' }),

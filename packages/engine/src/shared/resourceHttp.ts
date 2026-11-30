@@ -437,8 +437,7 @@ export type ResourceClientReply<Path extends string> = [ResourceClientArgs<Path>
   ? never
   : [ClientRoute<Path>] extends [never]
     ? any
-    :
-        | ResourceHttpSuccess<ClientRoute<Path>>
-        | TenantClientSuccess<ClientRoute<Path>>
-        | OperationFailure<ClientRoute<Path>, ResourceHttpMode>
-        | (ClientRoute<Path> extends '/api/revert' ? HttpUndoFailure<string> : never);
+    : | ResourceHttpSuccess<ClientRoute<Path>>
+      | TenantClientSuccess<ClientRoute<Path>>
+      | OperationFailure<ClientRoute<Path>, ResourceHttpMode>
+      | (ClientRoute<Path> extends '/api/revert' ? HttpUndoFailure<string> : never);

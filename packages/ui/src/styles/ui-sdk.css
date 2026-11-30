@@ -1,4 +1,4 @@
-/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.2, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
+/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.23, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
    first-paint parts the packages draw (autocomplete, avatar, button, calendar, checkbox, dialog, drawer, field, input, menu, pagination, popover, primitive, radio, resizable, scroll-area, select, switch, tabs, textarea, tooltip), without its rules for bare
    elements and without the defaults styles/m-tokens.css says. Written by scripts/ui-sdk-css.mjs, which says why:
    edit that, not this. */
@@ -49,7 +49,7 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  [data-slot]:focus-visible {
+  :where([data-slot]):focus-visible {
     outline: var(--focus-width, 2px) solid var(--focus, var(--ui-ring-border));
     outline-offset: var(--focus-offset, 2px);
   }
@@ -58,6 +58,28 @@
     flex-shrink: 0;
     width: 1rem;
     height: 1rem;
+  }
+
+  [data-slot="visually-hidden"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :is(
+    [data-slot="select-item-icon"],
+    [data-slot="select-value-icon"],
+    [data-slot="autocomplete-item-icon"],
+    [data-slot="menu-item-icon"],
+    [data-slot="tabs-tab-icon"]
+  ) {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
   }
 
   /* Drawn only when a part has no icon of its own. */
@@ -238,7 +260,7 @@
     margin-top: calc(var(--ui-spacing) * 3.5);
   }
 
-  [data-slot="field-label"] {
+  :is([data-slot="field-label"], [data-slot="select-label"]) {
     display: block;
     color: var(--ui-foreground);
     font-size: var(--text-sm);
@@ -1036,7 +1058,8 @@
   /* Small icon buttons that sit inside another part, so they have no border of their own. */
   :is(
     [data-slot="calendar-previous"],
-    [data-slot="calendar-next"]
+    [data-slot="calendar-next"],
+    [data-slot="input-clear"]
   ) {
     display: inline-flex;
     flex-shrink: 0;
@@ -1060,6 +1083,68 @@
     &[data-disabled] {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+  }
+
+  :is(
+    [data-slot="input-clear"]
+  ) {
+    width: calc(var(--ui-spacing) * 6);
+    height: calc(var(--ui-spacing) * 6);
+  }
+
+  [data-slot="input-clear"]:not([data-filled]) {
+    visibility: hidden;
+  }
+
+  /* Inputs made of a box around their own parts. */
+  :is(
+    [data-slot="input-group"]
+  ) {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--ui-spacing) * 1);
+    min-width: 0;
+    height: calc(var(--ui-spacing) * 8);
+    padding-inline: calc(var(--ui-spacing) * 2.5);
+    border: 1px solid var(--ui-input);
+    border-radius: var(--ui-radius);
+    background: var(--ui-background);
+    color: var(--ui-foreground);
+    font-size: var(--ui-font-size);
+
+    &:has(:focus-visible) {
+      border-color: var(--focus, var(--ui-ring-border));
+      outline: var(--focus-width, 2px) solid var(--focus, var(--ui-ring-border));
+      outline-offset: -1px;
+    }
+
+    &:is([data-invalid], :has([aria-invalid="true"])) {
+      border-color: var(--ui-destructive);
+    }
+
+    &:is([data-disabled], :has(input:disabled)) {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  [data-slot="input-group"] {
+    display: flex;
+    color: var(--ui-muted-foreground);
+
+    &:has([data-slot="input-clear"]) {
+      padding-inline-end: calc(var(--ui-spacing) * 1);
+    }
+
+    & [data-slot="input"] {
+      flex: 1;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ui-foreground);
+      outline: none;
     }
   }
 

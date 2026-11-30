@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant } from '../Button.js';
 import { Toggle as SdkToggle, ToggleGroup as SdkToggleGroup, ToggleIcon as SdkToggleIcon } from '@ui-sdk/react/toggle';
+import { SegmentedControl as SdkSegmentedControl, SegmentedControlItem as SdkSegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import {
   Toolbar as SdkToolbar,
   ToolbarButton as SdkToolbarButton,
@@ -235,7 +236,7 @@ export interface SegmentedControlProps<T extends string = string> {
   ref?: React.Ref<HTMLDivElement>;
 }
 
-/** Exclusive radio pill bar with arrow-key roving focus that folds to a native `<select>` past four options on narrow viewports. */
+/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
 export function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element {
   const {
     options,
@@ -258,52 +259,11 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
   const [uncontrolled, setUncontrolled] = React.useState<T | undefined>(() => defaultValue ?? options[0]?.value);
   const currentValue = controlledValue !== undefined ? controlledValue : uncontrolled;
 
-  const buttons = React.useRef<Array<HTMLButtonElement | null>>([]);
-  const firstEnabledIdx = Math.max(
-    0,
-    options.findIndex((opt) => !opt.disabled),
-  );
-  const activeIdx = options.findIndex((opt) => opt.value === currentValue && !opt.disabled);
-  const tabStopIdx = activeIdx >= 0 ? activeIdx : firstEnabledIdx;
-
   const commit = (next: T) => {
     if (disabled) return;
     if (controlledValue === undefined) setUncontrolled(next);
     if (onValueChange) onValueChange(next);
     else legacyOnChange?.(next);
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (disabled || options.length === 0) return;
-    const step =
-      event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-
-    let nextIndex = -1;
-    if (step !== 0) {
-      for (let i = 1; i <= options.length; i++) {
-        const candidate = (index + step * i + options.length) % options.length;
-        if (!options[candidate]?.disabled) {
-          nextIndex = candidate;
-          break;
-        }
-      }
-    } else if (event.key === 'Home') {
-      nextIndex = options.findIndex((opt) => !opt.disabled);
-    } else if (event.key === 'End') {
-      for (let i = options.length - 1; i >= 0; i--) {
-        if (!options[i]?.disabled) {
-          nextIndex = i;
-          break;
-        }
-      }
-    }
-
-    if (nextIndex < 0) return;
-    event.preventDefault();
-    const chosen = options[nextIndex];
-    if (!chosen) return;
-    commit(chosen.value);
-    buttons.current[nextIndex]?.focus();
   };
 
   const said = (option: SegmentOption<T>) => {
@@ -315,15 +275,17 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
 
   return (
     <>
-      <div
+      <SdkSegmentedControl
         ref={ref}
-        role="radiogroup"
+        value={currentValue}
+        onValueChange={(next) => {
+          if (next !== null && next !== undefined) commit(next as T);
+        }}
+        disabled={disabled}
+        orientation={orientation}
         aria-label={rawAriaLabel}
-        aria-orientation={orientation}
-        aria-disabled={disabled || undefined}
         data-size={size}
         data-block={block ? '' : undefined}
-        data-orientation={orientation}
         className={cx(
           'kit-segmented nx-segmented-control',
           (size === 'sm' || size === 'xs') && 'kit-segmented-compact',
@@ -332,27 +294,15 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
         )}
         style={style}
       >
-        {options.map((option, index) => {
+        {options.map((option) => {
           const itemDisabled = disabled || Boolean(option.disabled);
-          const checked = option.value === currentValue;
           return (
-            <button
+            <SdkSegmentedControlItem
               key={option.value}
-              ref={(node) => {
-                buttons.current[index] = node;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={checked}
-              aria-label={option.ariaLabel ?? option.name}
+              value={option.value}
               disabled={itemDisabled}
-              tabIndex={index === tabStopIdx ? 0 : -1}
-              data-checked={checked ? '' : undefined}
+              aria-label={option.ariaLabel ?? option.name}
               className="kit-segment nx-segmented-item"
-              onClick={() => {
-                if (!itemDisabled) commit(option.value);
-              }}
-              onKeyDown={(event) => handleKeyDown(event, index)}
             >
               {option.icon ? (
                 <span className="nx-segmented-icon" aria-hidden="true">
@@ -363,10 +313,10 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
               {option.count !== undefined && option.count !== null && (
                 <span className="kit-segment-count nx-segmented-count">{option.count}</span>
               )}
-            </button>
+            </SdkSegmentedControlItem>
           );
         })}
-      </div>
+      </SdkSegmentedControl>
       {folds && (
         <select
           data-slot="input"

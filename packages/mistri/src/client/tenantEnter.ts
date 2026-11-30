@@ -11,7 +11,7 @@ import { enterFirst } from './tenantTransport.js';
 export const KEPT_TENANT_STORAGE_KEY = 'mistri.tenant-context';
 
 /** What this tab last held for `appId`, before who-am-I has answered: only to ask to re-enter. */
-export function keptFor(appId: string): { readonly tenantId: string; readonly tabId: string } | undefined {
+function keptFor(appId: string): { readonly tenantId: string; readonly tabId: string } | undefined {
   try {
     const value = JSON.parse(sessionStorage.getItem(KEPT_TENANT_STORAGE_KEY) ?? 'null') as {
       appId?: unknown;

@@ -184,7 +184,7 @@ function nativeInput(type: 'time' | 'month' | 'year'): ComponentType<InputProps>
 }
 
 /** Where a JSON text stops parsing, said as the parser says it, or null for a document that reads. */
-export function jsonProblem(source: string): string | null {
+function jsonProblem(source: string): string | null {
   if (!source.trim()) return null;
   try {
     JSON.parse(source);
