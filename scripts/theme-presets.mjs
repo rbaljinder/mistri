@@ -71,20 +71,27 @@ const ROLES = [
   'ai',
 ];
 
-/* A palette written as its values in ROLES order, one space apart, "-" where it sets none. Spelled out, the
-   role names were more than half of the file, and the file is in every App's first paint: the same names,
-   about 34 times over. */
+/* A palette written as its values in ROLES order, one space apart, with consecutive omitted roles run-length
+   encoded as a skip count (a palette value is a hex color or pixel width, never bare digits). Spelled out, the
+   role names and "-" placeholders were most of the file, and the file is in every App's first paint. */
 function pack(palette) {
   const extra = Object.keys(palette).filter((role) => !ROLES.includes(role));
   if (extra.length) throw new Error(`A palette sets ${extra.join(', ')}, which ROLES in scripts/theme-presets.mjs does not list.`);
   for (const value of Object.values(palette))
-    if (typeof value !== 'string' || /[\s]/.test(value) || value === '-')
+    if (typeof value !== 'string' || /[\s]/.test(value) || /^\d+$/.test(value))
       throw new Error(`A palette value ${JSON.stringify(value)} cannot be packed.`);
-  return `p(${JSON.stringify(
-    ROLES.map((role) => palette[role] ?? '-')
-      .join(' ')
-      .replace(/( -)+$/, ''),
-  )})`;
+  const tokens = [];
+  let skip = 0;
+  for (const role of ROLES) {
+    const value = palette[role];
+    if (value === undefined) skip++;
+    else {
+      if (skip) tokens.push(String(skip));
+      skip = 0;
+      tokens.push(value);
+    }
+  }
+  return `p(${JSON.stringify(tokens.join(' '))})`;
 }
 
 /* The roles worn with the accent: a palette that moves the accent says them even where they match the look's own, since
@@ -128,12 +135,15 @@ import type { ThemeDefinition, ThemePalette } from '../../schema/theme.js';
 
 const ROLES = ${JSON.stringify(ROLES)} as const;
 
-/** A palette from its values in ROLES order ("-" for a role it leaves to its base). */
+/** A palette from its values in ROLES order (bare digits skip that many omitted roles). */
 function p(values: string): ThemePalette {
   const palette: Record<string, string> = {};
-  values.split(' ').forEach((value, index) => {
-    if (value !== '-') palette[ROLES[index]!] = value;
-  });
+  let index = 0;
+  if (values)
+    for (const value of values.split(' ')) {
+      if (/^\\d+$/.test(value)) index += Number(value);
+      else palette[ROLES[index++]!] = value;
+    }
   return palette as unknown as ThemePalette;
 }
 

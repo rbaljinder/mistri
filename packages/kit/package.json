@@ -605,6 +605,10 @@
       "mistri-built": "./dist/client/fonts/faces.css",
       "default": "./src/client/fonts/faces.css"
     },
+    "./client/fonts/gabarito-latin.woff2": {
+      "mistri-built": "./dist/client/fonts/gabarito-latin.woff2",
+      "default": "./src/client/fonts/gabarito-latin.woff2"
+    },
     "./client/fonts/ibm-plex-mono-400.woff2": {
       "mistri-built": "./dist/client/fonts/ibm-plex-mono-400.woff2",
       "default": "./src/client/fonts/ibm-plex-mono-400.woff2"
@@ -620,6 +624,10 @@
     "./client/fonts/manrope-latin.woff2": {
       "mistri-built": "./dist/client/fonts/manrope-latin.woff2",
       "default": "./src/client/fonts/manrope-latin.woff2"
+    },
+    "./client/fonts/onest-latin.woff2": {
+      "mistri-built": "./dist/client/fonts/onest-latin.woff2",
+      "default": "./src/client/fonts/onest-latin.woff2"
     },
     "./client/help.js": {
       "mistri-built": "./dist/client/help.js",

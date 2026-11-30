@@ -230,7 +230,7 @@ Lintel wears a look of its own, Lumen with one recipe changed; an App that names
   ui: { theme: { preset: 'sage' } },
 ```
 
-[Looks](/docs/looks/) shows all four, and the twelve palettes each offers.
+[Looks](/docs/looks/) shows all ten, and the fourteen palettes each offers.
 
 ## Common first refusals
 

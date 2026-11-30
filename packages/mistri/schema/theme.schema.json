@@ -26,7 +26,8 @@
           "atelier",
           "graphite",
           "bloom",
-          "gallery"
+          "gallery",
+          "parlor"
         ]
       }
     },
@@ -47,7 +48,8 @@
             "atelier",
             "graphite",
             "bloom",
-            "gallery"
+            "gallery",
+            "parlor"
           ],
           "description": "A built-in look."
         },

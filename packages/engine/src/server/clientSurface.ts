@@ -133,6 +133,8 @@ const SHEET_FACES: Readonly<Record<string, { families: readonly string[]; file: 
   barlow: { families: ['Barlow', 'Barlow Semi Condensed'], file: /^assets\/barlow-(?:400|semi-condensed-700)-[\w-]+\.woff2$/ },
   inter: { families: ['Inter'], file: /^assets\/inter-latin-[\w-]+\.woff2$/ },
   manrope: { families: ['Manrope'], file: /^assets\/manrope-latin-[\w-]+\.woff2$/ },
+  gabarito: { families: ['Gabarito'], file: /^assets\/gabarito-latin-[\w-]+\.woff2$/ },
+  onest: { families: ['Onest'], file: /^assets\/onest-latin-[\w-]+\.woff2$/ },
   ledger: { families: ['IBM Plex Mono'], data: true, file: /^assets\/ibm-plex-mono-400-[\w-]+\.woff2$/ },
 };
 
