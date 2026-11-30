@@ -67,7 +67,6 @@ const CLIENT_LIBRARIES = [
   '@phosphor-icons/react',
   '@tanstack/react-form',
   '@tanstack/react-query',
-  '@tanstack/react-table',
   '@tanstack/react-virtual',
 ];
 /* Loaded only while serving the source tree (FROM_SOURCE), where the checkout's devDependencies are present. */

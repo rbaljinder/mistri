@@ -9,6 +9,10 @@
     "type": "git",
     "url": "git+https://github.com/rbaljinder/mistri.git"
   },
+  "homepage": "https://mistriwork.dev",
+  "bugs": {
+    "url": "https://github.com/rbaljinder/mistri/issues"
+  },
   "workspaces": [
     "packages/engine",
     "packages/ui",
@@ -59,7 +63,6 @@
     "@resvg/resvg-js": "2.6.2",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-query": "^5.102.8",
-    "@tanstack/react-table": "^9.2.4",
     "@tanstack/react-virtual": "^3.14.10",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -147,7 +150,6 @@
           "@tanstack/react-router",
           "postcss",
           "@tanstack/react-form",
-          "@tanstack/react-table",
           "@tanstack/react-virtual",
           "@tiptap/core",
           "@tiptap/extension-image",
@@ -194,7 +196,6 @@
           "@ui-sdk/react",
           "@tanstack/react-form",
           "@tanstack/react-query",
-          "@tanstack/react-table",
           "@tanstack/react-virtual",
           "@tiptap/extension-image",
           "@tiptap/extension-list",
