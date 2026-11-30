@@ -1236,7 +1236,7 @@
     background: var(--surface);
   }
   :root[data-look-board='strip'] .triage-card.has-menu {
-    padding-right: var(--space-7);
+    padding-right: max(var(--space-7), var(--card-menu-column, 34px));
   }
   /* Inside the 30px column the card keeps for it, beside what opens the card rather than over it. */
   :root[data-look-board='strip'] .triage-card-menu {

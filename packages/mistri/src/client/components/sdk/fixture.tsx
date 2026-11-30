@@ -48,6 +48,7 @@ import { mistriSurfaceSeam } from './seam.js';
 import { noTeamAccess } from '../../teamTypes.js';
 import { noReadAuditAccess } from '../../readAuditTypes.js';
 import { sayAppMessage } from './appMessage.js';
+import { resultLinks } from '../commandResult.js';
 import { totalFigure, totalGroups } from '../../../shared/customTotals.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import type { AppCommandField } from '../../../shared/command.js';
@@ -776,8 +777,10 @@ export function fixtureHost(data: Fixtures, options: RenderOptions, navigations:
     app: true,
     message: (key, args) => sayAppMessage(options.messages, key, args),
     /* Said where a test finds it, as the page's live region says it: `findByText` reads what a button announced. */
-    announce: (text, tone) => {
-      options.announced?.push({ text, tone });
+    announce: (text, tone, announceOptions) => {
+      const [url] = tone === 'ok' && announceOptions?.output !== undefined ? resultLinks(announceOptions.output) : [];
+      const line = url ? `${text} ${url}` : text;
+      options.announced?.push({ text: line, tone });
       if (typeof document === 'undefined') return;
       // host-global: the fixture renders into a test's own document, which has no shell to ask.
       let region = document.getElementById('mistri-fixture-announce');
@@ -788,7 +791,7 @@ export function fixtureHost(data: Fixtures, options: RenderOptions, navigations:
         // host-global: as above, the test's document.
         document.body.append(region);
       }
-      region.textContent = text;
+      region.textContent = line;
     },
     rowTitle: (resource, row) => title(resource, row),
   };

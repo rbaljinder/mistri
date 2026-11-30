@@ -614,8 +614,21 @@ const menuKeys = (nodes: readonly unknown[]): string[] =>
   );
 
 /** Each free-form page's manifest, by its component's id: a page is a dashboard of one component, with what it declares. */
-export function pageManifestsOf(app: { views: AppDef['views']; nav?: AppDef['nav']; home?: AppDef['home'] }): PageManifests {
-  const placed = new Set([...menuKeys(app.nav ?? []), ...(app.home ?? []).map((rule) => rule.view)]);
+export function pageManifestsOf(app: {
+  views: AppDef['views'];
+  nav?: AppDef['nav'];
+  home?: AppDef['home'];
+  landing?: AppDef['landing'];
+}): PageManifests {
+  const openedByView = Object.values(app.views).flatMap((view) =>
+    'open' in view && view.open && typeof view.open === 'object' && typeof view.open.page === 'string' ? [view.open.page] : [],
+  );
+  const openedByLanding = (app.landing?.content.sections ?? []).flatMap((section) =>
+    'open' in section && section.open && typeof section.open === 'object' && typeof section.open.page === 'string'
+      ? [section.open.page]
+      : [],
+  );
+  const placed = new Set([...menuKeys(app.nav ?? []), ...(app.home ?? []).map((rule) => rule.view), ...openedByView, ...openedByLanding]);
   return new Map(
     Object.entries(app.views).flatMap(([key, view]) =>
       'sections' in view && view.page && view.sections[0]?.component

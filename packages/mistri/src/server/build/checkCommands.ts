@@ -6,6 +6,8 @@ import { flowCommandOf } from '../commands/flowCommandBrand.js';
 import { callerMustRead, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
 import { appCommandGrants, logicalResource, resolveAppAccess, type AppDef } from '../../shared/app.js';
+import { isRowPolicyApp } from '../../shared/appModel.js';
+import { heldFileFields } from '../../shared/commandInput.js';
 
 /**
  * Every read a command makes under its own authority rather than its
@@ -154,6 +156,29 @@ export function moneyUnitWarnings(app: AppDef, commands: BusinessCommandRegistry
             `Omit minor: true if ${table.name}.${col.name} stores major units (e.g. dollars), or use an INTEGER column for minor units.`,
         );
       }
+    }
+  }
+  return out;
+}
+
+/**
+ * Each command of a row-policy App that declares `field.files` or `field.signature`: at runtime
+ * `commandRoutes.ts` refuses `/api/commands/files` with 403 because a row policy's commands run in
+ * their own policy-scoped transaction and journal without staged file holds. Refuse it at check time
+ * rather than letting authors discover it only when filling the form.
+ */
+export function rowPolicyFileInputProblems(app: AppDef, commands: BusinessCommandRegistry): string[] {
+  if (!isRowPolicyApp(app)) return [];
+  const out: string[] = [];
+  for (const [id, command] of Object.entries(commands)) {
+    if (genericWriteOf(command) !== undefined || flowCommandOf(command) !== undefined) continue;
+    for (const { field, path } of heldFileFields(command.fields ?? [])) {
+      const kind = field.type === 'signature' ? 'field.signature' : 'field.files';
+      out.push(
+        `command "${id}" declares ${kind} ("${path}"), which a row-policy App cannot accept at runtime ` +
+          '(a row policy runs commands in a scoped transaction and journal without staged file holds, so uploads return 403) [row-policy-command-files]. ' +
+          `Remove "${path}" from "${id}", or upload files through a file resource outside command inputs.`,
+      );
     }
   }
   return out;

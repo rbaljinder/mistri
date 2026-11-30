@@ -113,7 +113,11 @@
   width: 100%; padding: var(--space-3) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--ground); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.triage-card.has-menu { padding-right: var(--space-7); }
+.triage-card.has-menu { padding-right: max(var(--space-7), var(--card-menu-column, 34px)); }
+@media (pointer: coarse) {
+  /* Coarse touch targets expand .triage-card-menu-button::after to 44px centered on the 24px trigger. */
+  .triage-card.has-menu { --card-menu-column: 42px; }
+}
 /* What opens the card: its words, laid out as the card lays them out, with a hit area over the card's padding (the
    ::after, measured from the card) that stops at the ⋯'s column, so the two targets meet and never overlap. */
 .triage-card-open {
@@ -122,7 +126,7 @@
   cursor: inherit;
 }
 .triage-card-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-.triage-card.has-menu > .triage-card-open::after { right: var(--card-menu-column, 30px); }
+.triage-card.has-menu > .triage-card-open::after { right: max(var(--space-7), var(--card-menu-column, 34px)); }
 .triage-card-open:focus-visible { outline: none; }
 .triage-card:has(> .triage-card-open:focus-visible) { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 /* A card that can be dragged says so: a grab cursor, and on a pointer that hovers, a grip of six dots in the card's left
@@ -211,7 +215,7 @@
   margin-top: var(--space-2); pointer-events: none;
 }
 .triage-card-foot > * { pointer-events: auto; }
-.triage-card.has-menu > .triage-card-foot { margin-inline-end: calc(var(--card-pad, var(--space-3)) - var(--space-7)); }
+.triage-card.has-menu > .triage-card-foot { margin-inline-end: calc(var(--card-pad, var(--space-3)) - max(var(--space-7), var(--card-menu-column, 34px))); }
 .triage-card-next { max-width: 100%; }
 .triage-card-fact.is-person { display: inline-flex; align-items: center; margin-inline-start: auto; }
 .triage-card-fact.is-person .avatar-text { display: none; }

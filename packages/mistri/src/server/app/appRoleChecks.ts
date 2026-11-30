@@ -343,6 +343,99 @@ export function appRoleReach(
         role,
       );
     }
+    /* Dashboards and free-form pages: one that opens to this role by `roles`, yet cannot be drawn for it because a
+       section names a table/column the role cannot read or a free-form page requires a read or command it lacks. */
+    const roleCommands = appCommandGrants(app, [role]);
+    for (const [key, raw] of Object.entries(app.views)) {
+      if (!('sections' in raw) || !opensTo(raw, [role], app.auth)) continue;
+      if (raw.page?.public) continue;
+      const isHomeForRole = app.home.some(
+        (rule) => !rule.signedOut && rule.view === key && (!rule.roles?.length || rule.roles.includes(role)),
+      );
+      const kindWord = isHomeForRole ? `home ${raw.page ? 'page' : 'dashboard'}` : raw.page ? 'page' : 'dashboard';
+      if (raw.page) {
+        const missingTable = raw.page.reads
+          .map((name) => exact(name)?.id ?? name)
+          .find((tableId) => exact(tableId) && !view.reads.has(tableId));
+        if (missingTable) {
+          note(
+            warnings,
+            {
+              file: manifest,
+              head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: it reads`),
+              missing: `"${missingTable}"`,
+              tail: (roles) =>
+                `so the page is refused to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' as its home page' : ''}. ` +
+                `${grantFix(roles, `"${missingTable}"`)}, gate "${key}" with "roles"${isHomeForRole ? ' and give each other role a home rule' : ''}, or move "${missingTable}" to optionalReads.`,
+            },
+            role,
+          );
+          continue;
+        }
+        const missingCommand = raw.page.commands.find((cmd) => !roleCommands.has(cmd));
+        if (missingCommand) {
+          note(
+            warnings,
+            {
+              file: manifest,
+              head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: it requires`),
+              missing: `command "${missingCommand}"`,
+              tail: (roles) =>
+                `so the page is refused to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' as its home page' : ''}. ` +
+                `Grant "${missingCommand}" to ${roles.length === 1 ? `roles.${roles[0]}.commands` : 'each role'}, gate "${key}" with "roles", or leave it out of the page's commands.`,
+            },
+            role,
+          );
+          continue;
+        }
+      }
+      const mine = drawn[key] as { error?: string } | undefined;
+      if (!mine?.error) continue;
+      const allSections = [...raw.sections, ...(raw.aside ?? [])];
+      let missing: string | undefined;
+      for (const section of allSections) {
+        const tableName =
+          'table' in section && typeof section.table === 'string'
+            ? section.table
+            : 'from' in section && typeof section.from === 'string'
+              ? section.from
+              : undefined;
+        if (tableName) {
+          const table = exact(tableName);
+          if (table && !view.reads.has(table.id)) {
+            missing = `"${table.id}"`;
+            break;
+          }
+          if (table) {
+            missing = mentioned(section)
+              .map((path) => unreadable(whole, view, table.id, path))
+              .find(Boolean);
+            if (missing) break;
+          }
+        }
+        if ('tables' in section && Array.isArray(section.tables)) {
+          const blindTable = section.tables.map((t) => exact(t)).find((t) => t && !view.reads.has(t.id));
+          if (blindTable) {
+            missing = `"${blindTable.id}"`;
+            break;
+          }
+        }
+      }
+      if (!missing) continue;
+      const { said, fix } = explain(missing);
+      note(
+        warnings,
+        {
+          file: manifest,
+          head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: it names`),
+          missing: said,
+          tail: (roles) =>
+            `so the ${raw.page ? 'page' : 'dashboard'} is not served to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' as its home page' : ''}. ` +
+            `${grantFix(roles, fix)}, gate "${key}" with "roles"${isHomeForRole ? ' and give each other role a home rule' : ''}, or leave that section out.`,
+        },
+        role,
+      );
+    }
     // Record names: a template or path this role cannot resolve reads "(row)".
     for (const [name, resource] of Object.entries(app.resources ?? {})) {
       const label = resource.recordLabel;
@@ -469,9 +562,11 @@ export function appRoleReach(
       }
     }
   const say = (finding: Finding) =>
-    finding.head.endsWith(' names')
+    finding.head.endsWith(' names') || finding.head.endsWith(' reads')
       ? `${finding.file}: ${finding.head} ${finding.missing}, which ${whose(finding.roles)} cannot read, ${finding.tail(finding.roles)}`
-      : `${finding.file}: ${finding.head}: ${whose(finding.roles)} cannot read ${finding.missing}, ${finding.tail(finding.roles)}`;
+      : finding.head.endsWith(' requires')
+        ? `${finding.file}: ${finding.head} ${finding.missing}, which ${whose(finding.roles)} ${finding.roles.length === 1 ? 'is' : 'are'} not granted, ${finding.tail(finding.roles)}`
+        : `${finding.file}: ${finding.head}: ${whose(finding.roles)} cannot read ${finding.missing}, ${finding.tail(finding.roles)}`;
   return { problems: [...problems.values()].map(say), warnings: [...[...warnings.values()].map(say), ...visitorWarnings] };
 }
 

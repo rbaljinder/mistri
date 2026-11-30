@@ -60,7 +60,14 @@ import { documentedFix } from './checkCodes.js';
 import { connectionBudgets, deployFindings } from './checkDeploy.js';
 import { schemaChanges } from './schemaChanges.js';
 import { readAuditUnrecordable } from './checkReadAudit.js';
-import { commandElevations, commandUnreadable, loaderElevations, moneyUnitWarnings, publicCommandRemovals } from './checkCommands.js';
+import {
+  commandElevations,
+  commandUnreadable,
+  loaderElevations,
+  moneyUnitWarnings,
+  publicCommandRemovals,
+  rowPolicyFileInputProblems,
+} from './checkCommands.js';
 import { publicLinkCallProblems } from '../links/publicLink.js';
 import { asDeployFinding, migrationsToJudge } from './deployMigrations.js';
 import { migrationFindings } from './migrationSafety.js';
@@ -1739,6 +1746,16 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       if (judged && removing.length) {
         judged.lines = [...judged.lines, ...removing.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...removing.map((said) => problem('validation', 'public-command-remove', said))];
+        judged.status = 'failed';
+      }
+    }
+
+    if (loaded?.commands?.registry) {
+      const badFiles = rowPolicyFileInputProblems(loaded.app, loaded.commands.registry);
+      const judged = steps.findLast((step) => step.name === 'validation');
+      if (judged && badFiles.length) {
+        judged.lines = [...judged.lines, ...badFiles.map((said) => `error: ${said}`)];
+        judged.problems = [...(judged.problems ?? []), ...badFiles.map((said) => problem('validation', 'row-policy-command-files', said))];
         judged.status = 'failed';
       }
     }
