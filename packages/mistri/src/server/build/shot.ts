@@ -1779,7 +1779,7 @@ class ShotRun {
       };
       /* Each role a person signs in as, by an account the bootstrapped administrator makes, and signed out first.
          Match each role to a seeded row of its people/contact table (via devPeople) so row-policy Apps grade
-         realistic populated pages instead of empty-household accounts (Atlas Freight N4). */
+         realistic populated pages instead of empty-household accounts. */
       let sessions: OpenedShotRun['sessions'];
       if (options.everyRole) {
         sessions = [{ role: 'signed-out' }];

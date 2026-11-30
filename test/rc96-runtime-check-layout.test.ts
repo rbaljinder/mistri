@@ -1,5 +1,5 @@
 /**
- * Regression tests for Atlas Freight Wave A fixes:
+ * Regression tests for runtime, check, and layout fixes:
  * - #5: `rowPolicyFileInputProblems` refuses `field.files` / `field.signature` on row-policy Apps at check time.
  * - #1 + check gap: `pageManifestsOf` treats `open: { page }` destinations as placed (no false `[page-unlinked]`),
  *   and `appRoleReach` warns when a home dashboard or free-form page is refused to a declared role.

@@ -119,7 +119,7 @@ async function viewRows(
     return Boolean(fk && schemaHasTable(fk.to.table));
   };
   /* When a page declares optionalReads, an include targeting an optional table this reader cannot read degrades to
-     null (parent) or [] (child) instead of failing the entire scoped /api/view/run request (Atlas Freight N5). */
+     null (parent) or [] (child) instead of failing the entire scoped /api/view/run request. */
   const readableParents =
     optionalReads.size > 0 ? parents.filter((p) => hasReadableParentRef(p.via) || !table.columns.some((c) => c.name === p.via)) : parents;
   const droppedChildAliases: string[] = [];

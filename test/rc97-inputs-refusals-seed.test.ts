@@ -1,7 +1,7 @@
 /**
- * Regression tests for Wave D (Atlas Freight #20 seed realism) and DenAssist bug report
- * items GAPS 599 (`field.reference` / `field.choice` `labelColumn` template error) and
- * GAPS 600 (opt-in `{ api: true }` refusal detail in RFC 9457 API command problems).
+ * Regression tests for `field.reference` / `field.choice` `labelColumn` template
+ * validation, opt-in `{ api: true }` RFC 9457 API refusal details, and
+ * `mistri seed` data realism.
  */
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ import { commandProblem } from '../packages/mistri/src/server/api/apiCommandResp
 const tmpDir = mkdtempSync(join(tmpdir(), 'mistri-wave-d-'));
 after(() => rmSync(tmpDir, { recursive: true, force: true }));
 
-describe('DenAssist GAPS 599: field.reference / field.choice labelColumn error clarity', () => {
+describe('field.reference / field.choice labelColumn error clarity', () => {
   it('names labelColumn and rejects {template} strings with an actionable message', () => {
     assert.throws(
       () =>
@@ -82,7 +82,7 @@ describe('DenAssist GAPS 599: field.reference / field.choice labelColumn error c
   });
 });
 
-describe('DenAssist GAPS 600: opt-in RFC 9457 detail for API command refusals', () => {
+describe('opt-in RFC 9457 detail for API command refusals', () => {
   it('omits detail by default so internal refusal text never leaks to API callers', () => {
     let caught: unknown;
     try {
@@ -144,9 +144,9 @@ describe('DenAssist GAPS 600: opt-in RFC 9457 detail for API command refusals', 
   });
 });
 
-describe('Atlas Wave D (#20): mistri seed realism for statuses, billing, origin/destination, and service levels', () => {
+describe('mistri seed realism for statuses, billing, origin/destination, and service levels', () => {
   it('seeds minority void share, balanced payments <= billed invoices, city/state routes, and realistic service levels', async () => {
-    const dbPath = join(tmpDir, 'atlas-seed.db');
+    const dbPath = join(tmpDir, 'freight-seed.db');
     const db = new DatabaseSync(dbPath);
     db.exec(`
       CREATE TABLE service_level (

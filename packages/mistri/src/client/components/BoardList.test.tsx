@@ -929,7 +929,7 @@ test('a move that asks first holds the card faded in its new lane, and Cancel pu
   expect(updates()).toEqual([]);
 });
 
-test('Atlas #12: explicit spec.folded folds only the listed lanes instead of force-folding every final state', async () => {
+test('explicit spec.folded folds only the listed lanes instead of force-folding every final state', async () => {
   const counts: Array<[string, number]> = [
     ['new', 1],
     ['in_progress', 1],
