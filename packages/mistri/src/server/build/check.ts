@@ -60,7 +60,7 @@ import { documentedFix } from './checkCodes.js';
 import { connectionBudgets, deployFindings } from './checkDeploy.js';
 import { schemaChanges } from './schemaChanges.js';
 import { readAuditUnrecordable } from './checkReadAudit.js';
-import { commandElevations, commandUnreadable, loaderElevations, publicCommandRemovals } from './checkCommands.js';
+import { commandElevations, commandUnreadable, loaderElevations, moneyUnitWarnings, publicCommandRemovals } from './checkCommands.js';
 import { publicLinkCallProblems } from '../links/publicLink.js';
 import { asDeployFinding, migrationsToJudge } from './deployMigrations.js';
 import { migrationFindings } from './migrationSafety.js';
@@ -1722,6 +1722,12 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         judged.lines = [...judged.lines, ...unreadable.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...found];
         judged.status = 'failed';
+      }
+      const moneyUnits = schema ? moneyUnitWarnings(loaded.app, loaded.commands.registry, schema) : [];
+      if (judged && moneyUnits.length) {
+        const found = moneyUnits.map((said) => problem('validation', 'money-unit-mismatch', said, undefined, 'warning'));
+        judged.lines = [...judged.lines, ...moneyUnits.map((said) => `warning: ${said}`)];
+        judged.problems = [...(judged.problems ?? []), ...found];
       }
     }
 

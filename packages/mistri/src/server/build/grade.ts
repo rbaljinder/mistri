@@ -39,7 +39,7 @@ import {
   type ContrastReading,
   type Probe,
 } from './gradeProbe.js';
-import { matrixLines, matrixTable, type MatrixRow } from './gradeMatrix.js';
+import { matrixFindingLines, matrixTable, type MatrixRow } from './gradeMatrix.js';
 import { COLOR_PROMISES } from './themeContract.js';
 import { shotsFor } from './shotRoles.js';
 import { passingOnGround } from '../../shared/themeFix.js';
@@ -558,36 +558,57 @@ export async function runGrade(
                     offered: (id) => [...own, ...THEME_PRESETS].some((theme) => theme.id === id),
                   });
             const rowLook = audience && audience.id !== look.theme ? (shotLooks(loaded, [audience.id])[0] ?? look) : look;
+            const rowOutOfScope: Array<{ what: string; why: string }> = [];
+            const rowFindings = await gradeRow(rowLook, signed, rowShots, WINDOWS, false, rowOutOfScope);
+            const rowDenied = new Set(rowOutOfScope.map((entry) => entry.what));
+            const rowCaptures = rowShots.filter((shot) => !rowDenied.has(shot.path)).length * WINDOWS.length;
             rows.push({
               theme: rowLook.theme,
               palette: rowLook.palette ?? 'default',
               role,
               windows: WINDOWS.map((window) => window.label),
-              findings: await gradeRow(rowLook, signed, rowShots, WINDOWS, false),
+              findings: rowFindings,
+              captures: rowCaptures,
+              score: scoreOf(rowFindings, rowCaptures),
+              ...(rowOutOfScope.length ? { outOfScope: rowOutOfScope.length } : {}),
             });
             for (const palette of palettes) {
               const [variant] = shotLooks(loaded, [look.theme], palette);
+              const paletteOutOfScope: Array<{ what: string; why: string }> = [];
+              const paletteFindings = await gradeRow(variant, signed, rowShots, phone, true, paletteOutOfScope);
+              const paletteDenied = new Set(paletteOutOfScope.map((entry) => entry.what));
+              const paletteCaptures = rowShots.filter((shot) => !paletteDenied.has(shot.path)).length * phone.length;
               rows.push({
                 theme: look.theme,
                 palette,
                 role,
                 windows: phone.map((window) => window.label),
-                findings: await gradeRow(variant, signed, rowShots, phone, true),
+                findings: paletteFindings,
+                captures: paletteCaptures,
+                score: scoreOf(paletteFindings, paletteCaptures),
+                ...(paletteOutOfScope.length ? { outOfScope: paletteOutOfScope.length } : {}),
               });
             }
           }
         }
         const all = rows.flatMap((row) => row.findings);
         const errors = all.filter((finding) => finding.severity === 'error').length;
+        const warnings = all.length - errors;
         const failing = rows.filter((row) => row.findings.some((finding) => finding.severity === 'error')).length;
+        const totalCaptures = rows.reduce((sum, row) => sum + (row.captures ?? 0), 0);
+        const totalOutOfScope = rows.reduce((sum, row) => sum + (row.outOfScope ?? 0), 0);
+        const score = scoreOf(all, totalCaptures);
         if (options.json)
           write(
             JSON.stringify(
               {
                 app: loaded.app.id,
                 ok: errors === 0,
+                score,
+                captures: totalCaptures,
                 errors,
-                warnings: all.length - errors,
+                warnings,
+                ...(totalOutOfScope ? { outOfScope: totalOutOfScope } : {}),
                 matrix: {
                   windows: WINDOWS.map((window) => window.label),
                   rows: rows.map((row) => ({
@@ -602,11 +623,11 @@ export async function runGrade(
           );
         else {
           for (const line of matrixTable(rows)) write(line);
-          const lines = matrixLines(rows, (token) => passingOnGround(token.value, token.ground, token.need));
+          const lines = matrixFindingLines(rows, (token) => passingOnGround(token.value, token.ground, token.need));
           if (lines.length) write('');
           for (const line of lines) write(line);
           write(
-            `grade: ${count(rows.length, 'row')} over ${count(shots.length, 'page')}${failing ? `, ${failing} with an error` : ', no errors'}${all.length - errors ? `, ${count(all.length - errors, 'warning')}` : ''}. mistri grade --theme <id> --json says every finding of one.`,
+            `grade: ${score}/100 — ${count(rows.length, 'row')} over ${count(shots.length, 'page')}${failing ? `, ${failing} with an error` : ', no errors'}${warnings ? `, ${count(warnings, 'warning')}` : ''}${totalOutOfScope ? `, ${count(totalOutOfScope, 'out-of-scope page')}` : ''}. mistri grade --theme <id> --json says every finding of one.`,
           );
         }
         return errors ? GRADE_EXIT.errors : GRADE_EXIT.clean;

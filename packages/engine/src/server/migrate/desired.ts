@@ -31,6 +31,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { RUNTIME_TABLE_PREFIXES } from '../../shared/runtimeTables.js';
 import { dialectOf, openMigrationDb, quoteIdent, sqlitePath, type Dialect } from './database.js';
 import { readMigrations } from './files.js';
@@ -300,10 +301,227 @@ export async function pendingSql(target: MigrateTarget, options: DesiredOptions)
       ['schema', 'diff', '--from', from.url, '--to', `file://${to}`, '--dev-url', dev.url, ...excludes, '--format', '{{ sql . "  " }}'],
       { ...from.env, ...dev.env },
     );
-    return sql.trim();
+    const trimmed = sql.trim();
+    if (!trimmed || dialect !== 'sqlite') return trimmed;
+    return stripEquivalentUniqueIndexChurn(trimmed, readSqliteUniqueIndexes(db.built));
   } finally {
     await db.drop();
   }
+}
+
+interface SqliteUniqueIndex {
+  readonly name: string;
+  readonly table: string;
+  readonly columns: readonly string[];
+}
+
+/** Read every non-partial UNIQUE index (including inline UNIQUE autoindexes) from a SQLite file. */
+export function readSqliteUniqueIndexes(file: string): SqliteUniqueIndex[] {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{
+      name: string;
+    }>;
+    const out: SqliteUniqueIndex[] = [];
+    for (const { name: table } of tables) {
+      const quotedTable = quoteIdent('sqlite', table);
+      const indexes = db.prepare(`PRAGMA index_list(${quotedTable})`).all() as Array<{
+        name: string;
+        unique: number;
+        origin: string;
+        partial: number;
+      }>;
+      for (const idx of indexes) {
+        if (idx.unique !== 1 || idx.partial !== 0) continue;
+        const cols = (
+          db.prepare(`PRAGMA index_info(${quoteIdent('sqlite', idx.name)})`).all() as Array<{
+            seqno: number;
+            name: string | null;
+          }>
+        )
+          .sort((a, b) => a.seqno - b.seqno)
+          .map((row) => row.name);
+        if (!cols.length || cols.some((col): col is null => col === null)) continue;
+        const columns = cols as string[];
+        out.push({ name: idx.name, table, columns });
+        /* Atlas names inline SQLite UNIQUE constraints as `<table>_<col>` rather than `sqlite_autoindex_...`. */
+        if (idx.origin === 'u') out.push({ name: `${table}_${columns.join('_')}`, table, columns });
+      }
+    }
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+const unquoteSqlIdent = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('`') && trimmed.endsWith('`')) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    return trimmed.slice(1, -1).replace(/``|""/g, (m) => m[0]!);
+  }
+  return trimmed;
+};
+
+interface DiffChunk {
+  readonly raw: string;
+  readonly body: string;
+  readonly comments: readonly string[];
+}
+
+function splitDiffChunks(sql: string): DiffChunk[] {
+  const chunks: DiffChunk[] = [];
+  let current = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let inLineComment = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    if (inLineComment) {
+      current += ch;
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (!inSingle && !inDouble && !inBacktick && ch === '-' && next === '-') {
+      inLineComment = true;
+      current += ch;
+      continue;
+    }
+    if (!inDouble && !inBacktick && ch === "'") inSingle = !inSingle;
+    else if (!inSingle && !inBacktick && ch === '"') inDouble = !inDouble;
+    else if (!inSingle && !inDouble && ch === '`') inBacktick = !inBacktick;
+    current += ch;
+    if (!inSingle && !inDouble && !inBacktick && ch === ';') {
+      const raw = current.trim();
+      if (raw) {
+        const lines = raw.split('\n');
+        const comments: string[] = [];
+        const bodyLines: string[] = [];
+        let seenBody = false;
+        for (const line of lines) {
+          if (!seenBody && line.trim().startsWith('--')) comments.push(line);
+          else {
+            if (line.trim()) seenBody = true;
+            bodyLines.push(line);
+          }
+        }
+        chunks.push({ raw, body: bodyLines.join('\n').trim(), comments });
+      }
+      current = '';
+    }
+  }
+  if (current.trim()) {
+    chunks.push({ raw: current.trim(), body: current.trim(), comments: [] });
+  }
+  return chunks;
+}
+
+const DROP_INDEX_RE = /^DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:(?:`[^`]+`|"[^"]+"|[\w$]+)\.)?(`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+)\s*;$/i;
+const CREATE_UNIQUE_INDEX_RE =
+  /^CREATE\s+UNIQUE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:`[^`]+`|"[^"]+"|[\w$]+)\.)?(`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+)\s+ON\s+(?:(?:`[^`]+`|"[^"]+"|[\w$]+)\.)?(`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+)\s*\(([^)]+)\)\s*;$/i;
+const ATLAS_DROP_TABLE_COMMENT_RE = /--\s*Drop index\s+"([^"]+)"\s+from table:\s+"([^"]+)"/i;
+const TABLE_DDL_RE =
+  /^(?:CREATE|ALTER|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:(?:`[^`]+`|"[^"]+"|[\w$]+)\.)?(`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+)/i;
+
+/**
+ * Strip semantically identical `(DROP INDEX, CREATE UNIQUE INDEX)` pairs from a SQLite Atlas diff when both sides
+ * enforce the exact same non-partial UNIQUE constraint on the same table and column list (e.g. an inline `UNIQUE`
+ * column normalized into a named `CREATE UNIQUE INDEX`, or vice versa). Any table with structural DDL changes, any
+ * partial index (`WHERE ...`), or any unmatched drop/create is kept untouched.
+ */
+export function stripEquivalentUniqueIndexChurn(sql: string, existing: readonly SqliteUniqueIndex[]): string {
+  const chunks = splitDiffChunks(sql);
+  if (!chunks.length) return '';
+
+  const touchedTables = new Set<string>();
+  for (const chunk of chunks) {
+    const ddl = TABLE_DDL_RE.exec(chunk.body);
+    if (ddl) touchedTables.add(unquoteSqlIdent(ddl[1]!).toLowerCase());
+  }
+
+  const byName = new Map<string, SqliteUniqueIndex[]>();
+  const byTableCols = new Map<string, SqliteUniqueIndex[]>();
+  const sig = (table: string, columns: readonly string[]) => `${table.toLowerCase()}\0${columns.map((c) => c.toLowerCase()).join('\0')}`;
+  for (const idx of existing) {
+    const key = idx.name.toLowerCase();
+    const list = byName.get(key) ?? [];
+    list.push(idx);
+    byName.set(key, list);
+    const s = sig(idx.table, idx.columns);
+    const sList = byTableCols.get(s) ?? [];
+    sList.push(idx);
+    byTableCols.set(s, sList);
+  }
+
+  interface DropEntry {
+    readonly index: number;
+    readonly name: string;
+    readonly table?: string;
+    readonly columns?: readonly string[];
+  }
+  interface CreateEntry {
+    readonly index: number;
+    readonly name: string;
+    readonly table: string;
+    readonly columns: readonly string[];
+  }
+
+  const drops: DropEntry[] = [];
+  const creates: CreateEntry[] = [];
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]!;
+    const dropMatch = DROP_INDEX_RE.exec(chunk.body);
+    if (dropMatch) {
+      const name = unquoteSqlIdent(dropMatch[1]!);
+      const commentTable = chunk.comments.map((line) => ATLAS_DROP_TABLE_COMMENT_RE.exec(line)?.[2]).find((t): t is string => Boolean(t));
+      const known = (byName.get(name.toLowerCase()) ?? []).find(
+        (candidate) => !commentTable || candidate.table.toLowerCase() === commentTable.toLowerCase(),
+      );
+      drops.push({ index: i, name, table: known?.table ?? commentTable, columns: known?.columns });
+      continue;
+    }
+    const createMatch = CREATE_UNIQUE_INDEX_RE.exec(chunk.body);
+    if (createMatch) {
+      const name = unquoteSqlIdent(createMatch[1]!);
+      const table = unquoteSqlIdent(createMatch[2]!);
+      const rawCols = createMatch[3]!.split(',').map((part) => part.trim());
+      /* Skip expressions or ASC/DESC/COLLATE modifiers: only plain column lists are guaranteed equivalent. */
+      if (rawCols.some((part) => !/^(?:`[^`]+`|"[^"]+"|\[[^\]]+\]|[A-Za-z_][\w$]*)$/.test(part))) continue;
+      const columns = rawCols.map(unquoteSqlIdent);
+      creates.push({ index: i, name, table, columns });
+    }
+  }
+
+  const removed = new Set<number>();
+  for (const create of creates) {
+    if (touchedTables.has(create.table.toLowerCase())) continue;
+    const targetSig = sig(create.table, create.columns);
+    if (!byTableCols.has(targetSig)) continue;
+    const match = drops.find(
+      (drop) =>
+        !removed.has(drop.index) &&
+        drop.table?.toLowerCase() === create.table.toLowerCase() &&
+        drop.columns !== undefined &&
+        sig(drop.table, drop.columns) === targetSig,
+    );
+    if (match) {
+      removed.add(match.index);
+      removed.add(create.index);
+    }
+  }
+
+  if (!removed.size) return sql;
+  return chunks
+    .filter((_, idx) => !removed.has(idx))
+    .map((chunk) => chunk.raw)
+    .join('\n')
+    .trim();
 }
 
 /**

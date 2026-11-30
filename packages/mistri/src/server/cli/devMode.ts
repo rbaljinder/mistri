@@ -272,33 +272,72 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
       if (own) take(role, own);
     }
   }
-  /* A role with a table of its own people (patients, for patient) is one of them, not the next row of auth.me's
-     table: given a therapist's address, a clinic's patient signed in and saw none of their own visits. It takes the
-     address of a row of the table named as it is, where that table keeps one, so a policy that knows people by their
-     address finds them. A role with no such table is the next row here, as before. */
+  /* A role with a table of its own people (patients, for patient; or a contact/people table the role reads, such as
+     client_contact for customer) is one of them, not the next row of auth.me's table: given a therapist's or driver's
+     address, a clinic's patient or freight customer signed in and matched no household. It takes the address of a row
+     of the best matching table that keeps one, so a policy that knows people by their address finds them. A role with
+     no such table takes the next row of auth.me, as before. */
+  const PERSON_TABLE = /(?:^|_)(?:contact|person|people|user|member|portal|resident|patient|guest|account)s?(?:$|_)/i;
+  const emailColumnOf = (candidate: (typeof schema.tables)[number]) =>
+    candidate.columns.find((column) => column.name === me?.column || column.name === 'email');
+  const firstEmailRow = async (candidate: (typeof schema.tables)[number]): Promise<Person | undefined> => {
+    const address = emailColumnOf(candidate);
+    const ownKey = primaryKey(candidate)[0];
+    if (!address || !ownKey) return undefined;
+    const names = ['name', 'full_name', 'display_name'].find((column) => candidate.columns.some((c) => c.name === column));
+    const found = await adapter.query({
+      table: candidate.id,
+      columns: [ownKey, address.name, ...(names ? [names] : [])],
+      orderBy: [{ column: ownKey, direction: 'asc' }],
+      limit: 50,
+      offset: 0,
+    });
+    const person = found.rows.find((row) => typeof row[address.name] === 'string' && /@/.test(row[address.name] as string));
+    if (!person) return undefined;
+    return {
+      email: person[address.name] as string,
+      from: candidate.name,
+      ...(names && typeof person[names] === 'string' ? { name: person[names] as string } : {}),
+    };
+  };
+  const roleTables = (role: string): (typeof schema.tables)[number][] => {
+    const others = schema.tables.filter((candidate) => candidate.id !== table?.id && Boolean(emailColumnOf(candidate)));
+    const exact = others.filter((candidate) => singular(candidate.name) === singular(role));
+    const roleWord = singular(role);
+    const prefixed = others.filter(
+      (candidate) =>
+        !exact.includes(candidate) &&
+        candidate.name
+          .toLowerCase()
+          .split(/[_-]+/)
+          .some((part) => part.replace(/s$/, '') === roleWord),
+    );
+    const grant = loaded.app.auth?.roles?.[role];
+    const readList = Array.isArray(grant?.read) ? grant.read : undefined;
+    const readsMeTable =
+      !table || grant?.read === true || (readList !== undefined && (readList.includes(table.id) || readList.includes(table.name)));
+    const readableOthers = readList
+      ? others.filter(
+          (candidate) =>
+            !exact.includes(candidate) &&
+            !prefixed.includes(candidate) &&
+            (readList.includes(candidate.id) || readList.includes(candidate.name)),
+        )
+      : [];
+    const personReadable = readableOthers.filter((candidate) => PERSON_TABLE.test(candidate.name));
+    const fallbackReadable = !readsMeTable ? readableOthers.filter((candidate) => !personReadable.includes(candidate)) : [];
+    return [...exact, ...prefixed, ...personReadable, ...fallbackReadable];
+  };
   for (const role of roles) {
     if (chosen.has(role)) continue;
-    const own = schema.tables.find((candidate) => candidate.id !== table?.id && singular(candidate.name) === singular(role));
-    const address = own?.columns.find((column) => column.name === me?.column || column.name === 'email');
-    const ownKey = own && primaryKey(own)[0];
-    if (own && address && ownKey) {
-      const names = ['name', 'full_name', 'display_name'].find((column) => own.columns.some((c) => c.name === column));
-      const found = await adapter.query({
-        table: own.id,
-        columns: [ownKey, address.name, ...(names ? [names] : [])],
-        orderBy: [{ column: ownKey, direction: 'asc' }],
-        limit: 50,
-        offset: 0,
-      });
-      const person = found.rows.find((row) => typeof row[address.name] === 'string' && /@/.test(row[address.name] as string));
-      if (person) {
-        chosen.set(role, {
-          email: person[address.name] as string,
-          from: own.name,
-          ...(names && typeof person[names] === 'string' ? { name: person[names] as string } : {}),
-        });
-        continue;
-      }
+    let matched: Person | undefined;
+    for (const candidate of roleTables(role)) {
+      matched = await firstEmailRow(candidate);
+      if (matched) break;
+    }
+    if (matched) {
+      chosen.set(role, matched);
+      continue;
     }
     const next = rows.find((row) => !taken.has(row));
     if (next && me) {

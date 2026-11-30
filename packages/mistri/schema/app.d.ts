@@ -5223,8 +5223,11 @@ export type TypedResources<S extends SchemaShape, R extends SchemaReferences = n
   [T in TableOf<S>]?: Omit<AppResource<ColumnOf<S, T>>, 'fields' | 'hidden' | 'references' | 'display' | 'inputs' | 'validation' | 'labels' | 'recordLabel' | 'form' | 'actions' | 'audit' | 'rollups' | 'import' | 'notify' | 'defined' | 'flows' | 'file'> & {
     fields?: AppFieldAccess<GovernedOf<S, H, T>>;
     hidden?: readonly GovernedOf<S, H, T>[];
-    /* A bucket's `object` and `hash` are the server's alone, so an App hides them; the rule may still name them. */
-    file?: Omit<NonNullable<AppResource<ColumnOf<S, T>>['file']>, 'object' | 'hash'> & {
+    /* A file's binary bytes (`content`, `thumbnail`) and bucket columns (`object`, `hash`) may be omitted from a
+       resource's readable `fields` or listed in `hidden`; `file` may still name them. */
+    file?: Omit<NonNullable<AppResource<ColumnOf<S, T>>['file']>, 'content' | 'thumbnail' | 'object' | 'hash'> & {
+      content: GovernedOf<S, H, T>;
+      thumbnail?: GovernedOf<S, H, T>;
       object?: GovernedOf<S, H, T>;
       hash?: GovernedOf<S, H, T>;
     };

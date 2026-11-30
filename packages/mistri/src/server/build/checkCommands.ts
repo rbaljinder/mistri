@@ -127,3 +127,34 @@ export function publicCommandRemovals(commands: BusinessCommandRegistry): string
   }
   return out;
 }
+
+const FRACTIONAL_MONEY_TYPE = /^(?:real|float|double|numeric|decimal)\b/i;
+
+/**
+ * Advisory for the money-unit trap: `field.money({ minor: true })` hands the handler integer minor units (e.g. cents,
+ * `50000` for $500). When the command writes a table with a same-named column whose SQL type is fractional (`REAL`,
+ * `NUMERIC`, `DECIMAL`, `FLOAT`, `DOUBLE`), warn so a dollars ledger is not accidentally fed cents.
+ */
+export function moneyUnitWarnings(app: AppDef, commands: BusinessCommandRegistry, schema: DatabaseSchema): string[] {
+  const out: string[] = [];
+  for (const [id, command] of Object.entries(commands)) {
+    if (genericWriteOf(command) !== undefined || flowCommandOf(command) !== undefined) continue;
+    const minorFields = (command.fields ?? []).filter((field) => field.type === 'money' && field.minor === true);
+    if (!minorFields.length) continue;
+    const written = (command.write ?? []).map((local) => logicalResource(app, command.source, local));
+    const tables = written
+      .map((name) => schema.tables.find((table) => table.id === name || table.name === name))
+      .filter((table): table is NonNullable<typeof table> => Boolean(table));
+    for (const field of minorFields) {
+      for (const table of tables) {
+        const col = table.columns.find((candidate) => candidate.name === field.name);
+        if (!col || !FRACTIONAL_MONEY_TYPE.test(col.type.trim())) continue;
+        out.push(
+          `command "${id}" input "${field.name}" sets minor: true (integer minor units, e.g. cents), while ${table.name}.${col.name} is ${col.type} [money-unit-mismatch]. ` +
+            `Omit minor: true if ${table.name}.${col.name} stores major units (e.g. dollars), or use an INTEGER column for minor units.`,
+        );
+      }
+    }
+  }
+  return out;
+}
