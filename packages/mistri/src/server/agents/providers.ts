@@ -244,6 +244,7 @@ export function geminiModel(
         const endpoint = `${baseUrl.replace(/\/+$/, '')}/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`;
         const response = await fetchImpl(endpoint, {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify(geminiBody(request)),
           signal: AbortSignal.any([signal, deadline]),

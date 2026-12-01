@@ -38,7 +38,15 @@ import { ALL_TIME, readPeriod } from '@mistriwork/engine/shared/addressParams.js
 import { metricWindow } from '@mistriwork/kit/client/components/dashboardModel.js';
 import { withoutWindowPhrase } from '../../../shared/dashWindow.js';
 import { compileWhere } from '@mistriwork/engine/shared/pageWhere.js';
-import { scopedCondition, UiPageContext, UiParamKindsContext, UiScopeContext, type UiPageFrame, type UiScope } from './context.js';
+import {
+  scopedCondition,
+  UiPageContext,
+  UiParamKindsContext,
+  UiScopeContext,
+  useHostIfAny,
+  type UiPageFrame,
+  type UiScope,
+} from './context.js';
 import { say } from '../../copy/components/components/sdk/blocks.js';
 import { BLOCK_RENAMED, renamedMessages } from '../../../shared/renamedWords.js';
 import { useRows } from './hooks.js';
@@ -94,6 +102,8 @@ function carried(props: Props, names: readonly string[]): Record<string, unknown
   return out;
 }
 
+let currentBlockSchema: import('@mistriwork/engine/shared/schema.js').DatabaseSchema | null | undefined;
+
 /** The table a block reads: one of the page's own reads, named as the App names it. */
 function resourceOf(block: string, resource: unknown, page: UiPageFrame | null): TableMeta {
   if (typeof resource !== 'string' || !resource) throw new Error(say('blockNeeds', { block, name: 'from' }));
@@ -102,7 +112,8 @@ function resourceOf(block: string, resource: unknown, page: UiPageFrame | null):
       say('blockReadsUndeclared', { block, resource, label: page.label, reads: page.reads.map((name) => `"${name}"`).join(', ') }),
     );
   }
-  const table = state.schema ? (tableNamed(state.schema, resource) as TableMeta | undefined) : undefined;
+  const activeSchema = currentBlockSchema ?? state.schema;
+  const table = activeSchema ? (tableNamed(activeSchema, resource) as TableMeta | undefined) : undefined;
   if (!table) throw new Error(say('blockNotAResource', { block, resource }));
   return table;
 }
@@ -131,13 +142,18 @@ function block<R extends object>(
   return function Block(props: Props) {
     const page = useContext(UiPageContext);
     const scope = useContext(UiScopeContext);
+    const host = useHostIfAny();
     let resolved: R;
+    const prevSchema = currentBlockSchema;
+    currentBlockSchema = host?.schema;
     try {
       resolved = judge(props, page, scope);
     } catch (error) {
       const text = (error as Error).message;
       console.error(text);
       return <Problem crashed text={text} />;
+    } finally {
+      currentBlockSchema = prevSchema;
     }
     const content = <ErrorBoundary>{createElement(draw as (props: R) => ReactNode, resolved)}</ErrorBoundary>;
     const className = !options.handlesClassName && typeof props.className === 'string' && props.className ? props.className : undefined;

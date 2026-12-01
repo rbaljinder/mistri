@@ -243,6 +243,7 @@ export function openaiModel(
   async function call(request: Parameters<AssistantModel['stream']>[0], sink: ModelStreamSink, signal: AbortSignal): Promise<ModelReply> {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
+      redirect: 'manual',
       headers: {
         'content-type': 'application/json',
         ...(key ? { authorization: `Bearer ${key}` } : {}),

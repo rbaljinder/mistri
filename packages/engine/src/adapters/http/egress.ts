@@ -245,6 +245,10 @@ function requestUntraced(url: URL, asked: EgressRequest, policy: EgressPolicy): 
             finish(new HttpSourceError('not_json', `${host} answered text that is not JSON.`));
           }
         });
+        response.on('aborted', () => finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`)));
+        response.on('close', () => {
+          if (!response.complete) finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`));
+        });
         response.on('error', () => finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`)));
       },
     );

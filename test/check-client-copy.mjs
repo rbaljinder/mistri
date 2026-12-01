@@ -115,6 +115,21 @@ const ALLOWED = [
     text: 'No component is registered for the {} surface.',
     reason: 'a developer error thrown at a surface the shell never registered, never drawn on a page',
   },
+  {
+    file: 'ssr/pageHost.ts',
+    text: 'Read refused ({})',
+    reason: 'internal SSR HTTP-status error propagated to SSR error boundaries, never drawn as copy',
+  },
+  {
+    file: 'ssr/pageHost.ts',
+    text: 'Breakdown refused ({})',
+    reason: 'internal SSR HTTP-status error propagated to SSR error boundaries, never drawn as copy',
+  },
+  {
+    file: 'ssr/pageHost.ts',
+    text: 'Loader refused ({})',
+    reason: 'internal SSR HTTP-status error propagated to SSR error boundaries, never drawn as copy',
+  },
   { file: 'components/TopNav.tsx', text: '⌘K', reason: 'a keyboard shortcut, drawn as its keys' },
   ...[
     'Not in the page yet.',

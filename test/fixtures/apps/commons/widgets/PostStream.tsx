@@ -131,7 +131,7 @@ export default function PostStream({ rows }: Props) {
         const avatar = portraitOf.get(post.author_id);
         const reactable = react.granted && mine !== undefined && !own && react.available({ id: post.id }) === true;
         const replyable = reply.granted && reply.available({ id: post.thread_id }) === true;
-        const busy = react.pending({ id: post.id });
+        const busy = react.isPending({ id: post.id });
         const team = String(post['author_id.team'] ?? '');
         return (
           <li key={String(post.id)} className="c-post-stream-post">

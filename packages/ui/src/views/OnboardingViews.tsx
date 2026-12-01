@@ -10,6 +10,7 @@ import { cx } from '../internal/cx.js';
 import { Button } from '../primitives/actions.js';
 import { Badge } from '../primitives/display.js';
 import { Popover } from '../primitives/overlays.js';
+import { handleTablistKeyDown } from './tablistNav.js';
 
 /* ============================================================================
  * 7. OnboardingChecklist (Collapsible First-Run Checklist + SVG Progress Ring)
@@ -382,13 +383,14 @@ export function SpotlightTour({
 
       <div className="nx-tour-footer">
         <div className="nx-tour-progress">
-          <div className="nx-tour-dots" role="tablist" aria-label="Tour steps">
+          <div className="nx-tour-dots" role="tablist" aria-label="Tour steps" onKeyDown={handleTablistKeyDown}>
             {steps.map((s, idx) => (
               <button
                 key={s.id}
                 type="button"
                 role="tab"
                 aria-selected={idx === activeIdx}
+                tabIndex={idx === activeIdx ? 0 : -1}
                 aria-label={`Step ${idx + 1}: ${typeof s.title === 'string' ? s.title : s.id}`}
                 data-active={idx === activeIdx ? '' : undefined}
                 data-visited={idx < activeIdx ? '' : undefined}

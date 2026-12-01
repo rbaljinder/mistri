@@ -313,13 +313,17 @@ test('the router asks a cached snapshot, and a change by another process shows w
     // A flood of unknown hosts is a flood of map misses, not reads.
     for (let i = 0; i < 200; i++) router.allows('store', `unknown${i}.yourapp.test`);
     assert.equal(reads, afterRegister);
+    const waitFor = async (check: () => boolean, timeoutMs = 2_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!check() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 15));
+      assert.ok(check(), 'timed out waiting for router refresh');
+    };
     rows.push({ host: 'acme.yourapp.test', tenantId: 'acme', status: 'live', kind: 'subdomain', primary: true });
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.equal(router.allows('store', 'ACME.yourapp.test:443'), true);
+    await waitFor(() => router.allows('store', 'ACME.yourapp.test:443'));
     assert.equal(router.allows('other', 'acme.yourapp.test'), false, 'another App does not answer it');
     assert.equal(router.primaryHost('store', 'acme'), 'acme.yourapp.test');
     rows[0].status = 'suspended';
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await waitFor(() => !router.allows('store', 'acme.yourapp.test'));
     assert.equal(router.allows('store', 'acme.yourapp.test'), false);
   } finally {
     router.close();

@@ -291,25 +291,31 @@ async function runNewFromBrief(file: string, rest: readonly string[]): Promise<n
 /** Writes the starter and its database; refuses a directory that already holds anything. */
 export async function runNewApp(args: readonly string[]): Promise<number> {
   const usage = 'Usage: mistri new [<name>] [<dir>]';
-  if (args[0] === '--template') {
-    if (args[1] !== 'intake' || args.length > 4 || args.slice(2).some((arg) => arg.startsWith('-'))) {
-      console.error('mistri: Usage: mistri new --template intake [<name>] [<dir>]. The one template is intake: a public multi-step form.');
-      return 1;
-    }
-    return (await import('./newIntake.js')).runNewIntake(args.slice(2));
-  }
-  if (args[0] === '--brief') {
-    if (!args[1] || args[1].startsWith('-') || args.length > 3 || args[2]?.startsWith('-')) {
-      console.error('mistri: Usage: mistri new --brief <BRIEF.md> [<dir>].');
-      return 1;
-    }
-    return runNewFromBrief(args[1], args.slice(2));
-  }
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     console.log(
       `${usage}. An App that is only an API is mistri new --api <name>; a public multi-step intake, mistri new --template intake; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
     );
     return 0;
+  }
+  const templateIdx = args.indexOf('--template');
+  if (templateIdx >= 0) {
+    const templateName = args[templateIdx + 1];
+    const rest = [...args.slice(0, templateIdx), ...args.slice(templateIdx + 2)];
+    if (templateName !== 'intake' || rest.length > 2 || rest.some((arg) => arg.startsWith('-'))) {
+      console.error('mistri: Usage: mistri new --template intake [<name>] [<dir>]. The one template is intake: a public multi-step form.');
+      return 1;
+    }
+    return (await import('./newIntake.js')).runNewIntake(rest);
+  }
+  const briefIdx = args.indexOf('--brief');
+  if (briefIdx >= 0) {
+    const briefFile = args[briefIdx + 1];
+    const rest = [...args.slice(0, briefIdx), ...args.slice(briefIdx + 2)];
+    if (!briefFile || briefFile.startsWith('-') || rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) {
+      console.error('mistri: Usage: mistri new --brief <BRIEF.md> [<dir>].');
+      return 1;
+    }
+    return runNewFromBrief(briefFile, rest);
   }
   if (args.length > 2 || args.some((arg) => arg.startsWith('-'))) {
     console.error(

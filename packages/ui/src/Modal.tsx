@@ -102,15 +102,17 @@ function DefaultModal({
      back. So what had the focus when the dialog arrived is remembered here, read while rendering (before any
      effect has moved it), and given it back when the dialog goes, unless the caller named another place. */
   const [opener] = useState(() => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)));
+  const finalFocusRef = useRef(finalFocus);
+  finalFocusRef.current = finalFocus;
   useEffect(
     () => () => {
-      const to = finalFocus?.current ?? opener;
+      const to = finalFocusRef.current?.current ?? opener;
       queueMicrotask(() => {
         const at = document.activeElement;
         if (to?.isConnected && (!at || at === document.body || !at.isConnected)) to.focus({ preventScroll: true });
       });
     },
-    [opener, finalFocus],
+    [opener],
   );
   /* A dialog with no `aria-label` is named by its first heading, which every one of these opens with: a screen reader
      announces "Delete invoice 7, dialog" rather than an unnamed dialog. Done when the box attaches, because the heading
@@ -130,11 +132,15 @@ function DefaultModal({
       unwatch.current?.();
       unwatch.current = undefined;
       if (!node) return;
-      const heading = ariaLabel ? null : node.querySelector<HTMLElement>('h1, h2, h3');
-      if (heading) {
-        if (!heading.id) heading.id = headingId;
-        setLabelledBy(heading.id);
-      }
+      const syncHeading = () => {
+        if (ariaLabel) return;
+        const heading = node.querySelector<HTMLElement>('h1, h2, h3');
+        if (heading) {
+          if (!heading.id) heading.id = headingId;
+          setLabelledBy(heading.id);
+        }
+      };
+      syncHeading();
       /* What has the focus may be taken off the page while the dialog is open: a glance steps to the next record
          and draws its body anew, a row in a dialog is removed. The browser then leaves the focus on the body, under
          the dialog, where no key reaches it, and says so with no event. So the box is watched, and takes the focus
@@ -160,6 +166,7 @@ function DefaultModal({
         );
       };
       const watch = new MutationObserver(() => {
+        syncHeading();
         held();
         named();
       });

@@ -62,10 +62,17 @@ test('the desk books a visit, the technician starts and completes it, and the re
 test('a resident who said no to mail is not mailed when their repair is done', async () => {
   const leasing = await lintel.as('leasing');
   const technician = await lintel.as('technician');
-  const repair = lintel.rows<{ id: number; resident: number; email: string }>(
+  let repair = lintel.rows<{ id: number; resident: number; email: string }>(
     `SELECT m.id AS id, r.id AS resident, r.email AS email FROM maintenance_request m JOIN resident r ON r.id = m.resident_id
       WHERE m.status = 'in_progress' AND r.email != 'resident@example.test' ORDER BY m.id LIMIT 1`,
   )[0];
+  if (!repair) {
+    repair = lintel.rows<{ id: number; resident: number; email: string }>(
+      `SELECT m.id AS id, r.id AS resident, r.email AS email FROM maintenance_request m JOIN resident r ON r.id = m.resident_id
+        WHERE m.status = 'scheduled' AND r.email != 'resident@example.test' ORDER BY m.id LIMIT 1`,
+    )[0];
+    assertApplied(await technician.act('maintenance_request', 'start', { where: `id = ${repair.id}` }));
+  }
   // They say so to the office, which unticks it on their record.
   const unticked = await leasing.update('resident', { id: repair.resident }, { email_ok: false });
   assert.ok(unticked.ok, JSON.stringify(unticked));

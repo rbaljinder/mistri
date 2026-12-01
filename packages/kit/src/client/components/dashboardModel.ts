@@ -280,7 +280,8 @@ function dressedFigure(rule: DisplayRule | null, value: unknown, cents?: boolean
   const exact = (typeof major === 'number' && Number.isFinite(major)) || (typeof major === 'string' && DECIMAL.test(major));
   if (!exact) return null;
   const n = Number(major);
-  if (Math.abs(n) >= compactFrom) return formatMoney(n, rule.currency, { notation: 'compact', maximumFractionDigits: 1 });
+  if (Math.abs(n) >= compactFrom)
+    return formatMoney(n, rule.currency, { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 });
   if (rule.whole && cents !== false) return formatWholeMoney(major as number | string, rule.currency);
   return formatMoney(
     major as number | string,

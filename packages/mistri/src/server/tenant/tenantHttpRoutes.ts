@@ -147,7 +147,7 @@ export const TENANT_ROUTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   [TENANT_EXPORT_PATH]: ['q', 'format', 'columns'],
   '/api/breakdown': ['def', 'text', 'limit', 'offset'],
   '/api/breakdowns': ['items'],
-  '/api/update': ['table', 'key', 'values', 'column', 'value', 'expected'],
+  '/api/update': ['table', 'key', 'values', 'column', 'value', 'expected', 'lines'],
   '/api/insert': ['table', 'values', 'lines'],
   /* `parent` names the record a related list hangs off; the server reads it in the tenant and writes the link
      itself (files/uploadParent.ts), as a single App's upload does. */
@@ -163,10 +163,11 @@ export const TENANT_ROUTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   '/api/tenant/context/recover': ['tabId'],
   '/api/tenant/context/release': ['tabId', 'expectedContext', 'expectedRevision'],
   '/api/tenant/context/resume': ['tabId'],
-  '/api/commands/prepare': ['command', 'commandVersion', 'key'],
+  '/api/commands/prepare': ['command', 'commandVersion', 'key', 'keys'],
   '/api/commands/availability': ['checks'],
-  '/api/commands/execute': ['command', 'commandVersion', 'key', 'expectedVersion', 'idempotencyKey', 'input'],
-  '/api/commands/status': ['command', 'commandVersion', 'key', 'expectedVersion', 'idempotencyKey', 'input'],
+  '/api/commands/check': ['command', 'commandVersion', 'fields', 'input'],
+  '/api/commands/execute': ['command', 'commandVersion', 'key', 'keys', 'expectedVersion', 'expectedVersions', 'idempotencyKey', 'input'],
+  '/api/commands/status': ['command', 'commandVersion', 'key', 'keys', 'expectedVersion', 'expectedVersions', 'idempotencyKey', 'input'],
   '/api/commands/draft': ['form', 'op', 'step', 'draft', 'version', 'request'],
   '/api/commands/files': ['command', 'field', 'file'],
   '/api/commands/proposals': ['command', 'states', 'ids', 'unconfirmed'],

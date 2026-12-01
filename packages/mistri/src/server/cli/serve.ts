@@ -252,7 +252,7 @@ export async function startServing(
   });
   let observer: import('../observe/observer.js').Observer | undefined;
   let bench: import('../themeBench/bench.js').ThemeBench | undefined;
-  if (opts.dev) {
+  if (opts.dev && process.env.NODE_ENV !== 'production' && !serving.apps.some((a) => a.app.build)) {
     if (opts.host !== '127.0.0.1' && opts.host !== 'localhost' && opts.host !== '::1') {
       console.error(`mistri: --dev serves the observer on a loopback listener only; ${opts.host} is not one, so it is off.`);
     } else {
@@ -526,7 +526,7 @@ export async function startServing(
             scim: scimDirectoriesOf(registry),
             ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
             listenHost: opts.host,
-            ...(opts.dev ? { development: true } : {}),
+            ...(opts.dev && process.env.NODE_ENV !== 'production' && !host.app.build ? { development: true } : {}),
             ...(mail ? { mail } : {}),
             ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
           }).then((auth) => {

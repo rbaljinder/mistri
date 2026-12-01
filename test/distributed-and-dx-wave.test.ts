@@ -130,9 +130,15 @@ describe('Wave F1 — L2 attested PostgreSQL catalog snapshot cache', () => {
       readAt: new Date(0).toISOString(),
     };
 
+    const waitUntil = async (check: () => boolean, timeoutMs = 1_500) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!check() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(check(), 'timed out waiting for async cache operation');
+    };
+
     const key = 'db-1\u0000digest:abc123';
     writeSharedCatalogSnapshot(key, schema, 60_000);
-    await new Promise((r) => setTimeout(r, 15));
+    await waitUntil(() => store.setCount() === 1);
     assert.equal(store.setCount(), 1);
 
     // Cold pod B reads the sealed catalog from L2 with zero DB introspection.
@@ -176,6 +182,12 @@ describe('Wave F2 — L1 + L2 feature-flag snapshot cache with Valkey Pub/Sub in
       return Object.freeze({ global, tenant });
     };
 
+    const waitUntil = async (check: () => boolean, timeoutMs = 1_500) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!check() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(check(), 'timed out waiting for async cache operation');
+    };
+
     try {
       const scope = { appId: 'crm', environment: 'prod', tenantId: 'north' };
 
@@ -183,7 +195,7 @@ describe('Wave F2 — L1 + L2 feature-flag snapshot cache with Valkey Pub/Sub in
       const first = await podA.read(scope, () => loadFromDb('north'));
       assert.equal(first.global.revision, 1);
       assert.equal(dbReads, 1);
-      await new Promise((r) => setTimeout(r, 15));
+      await waitUntil(() => store.data.size >= 2);
 
       // 2. Pod A second read -> L1 hit (0 DB reads, 0 extra Valkey reads).
       const mgetsBefore = store.mgetCount();
@@ -200,8 +212,9 @@ describe('Wave F2 — L1 + L2 feature-flag snapshot cache with Valkey Pub/Sub in
 
       // 4. Global flag flip on Pod A -> evicts Pod A L1, deletes global L2 key, broadcasts flags.changed to Pod B.
       revision = 2;
+      const beforeInvalidateSize = store.data.size;
       podA.invalidate({ appId: 'crm', environment: 'prod', tenantId: null });
-      await new Promise((r) => setTimeout(r, 15));
+      await waitUntil(() => store.data.size < beforeInvalidateSize);
 
       // Pod B must see revision 2 immediately without waiting for TTL!
       const fourth = await podB.read(scope, () => loadFromDb('north'));

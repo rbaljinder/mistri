@@ -77,13 +77,17 @@ export function cloudflareHostCertificates(options: CloudflareHostCertificatesOp
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
         signal: AbortSignal.timeout(15_000),
       });
-    } catch {
-      throw new Error(`Cloudflare could not be reached for ${host}.`);
+    } catch (cause) {
+      throw new Error(`Cloudflare could not be reached for ${host}.`, { cause });
     }
     const body = (await response.json().catch(() => ({}))) as Envelope<T>;
-    if (!response.ok || body.success === false) {
+    if (!response.ok || body.success !== true) {
       const codes = (body.errors ?? []).map((error) => error.code).filter((code) => typeof code === 'number');
-      throw new Error(`Cloudflare answered ${response.status} for ${host}${codes.length ? ` (error ${codes.join(', ')})` : ''}.`);
+      const err = new Error(
+        `Cloudflare answered ${response.status} for ${host}${codes.length ? ` (error ${codes.join(', ')})` : ''}.`,
+      ) as Error & { status?: number };
+      err.status = response.status;
+      throw err;
     }
     return body.result as T;
   };
@@ -101,11 +105,22 @@ export function cloudflareHostCertificates(options: CloudflareHostCertificatesOp
         if (!ours(found, tenantId)) throw new Error(`Cloudflare already holds ${host} for something else.`);
         return stateOf(found);
       }
-      const made = await call<CustomHostname>(host, '', {
-        method: 'POST',
-        body: JSON.stringify({ hostname: host, ssl: { method: 'http', type: 'dv' }, custom_metadata: metadataOf(tenantId) }),
-      });
-      return stateOf(made);
+      try {
+        const made = await call<CustomHostname>(host, '', {
+          method: 'POST',
+          body: JSON.stringify({ hostname: host, ssl: { method: 'http', type: 'dv' }, custom_metadata: metadataOf(tenantId) }),
+        });
+        return stateOf(made);
+      } catch (error) {
+        if ((error as { status?: number })?.status === 409) {
+          const raced = await find(host);
+          if (raced) {
+            if (!ours(raced, tenantId)) throw new Error(`Cloudflare already holds ${host} for something else.`);
+            return stateOf(raced);
+          }
+        }
+        throw error;
+      }
     },
     async status(host: string, tenantId: string) {
       const found = await find(host);

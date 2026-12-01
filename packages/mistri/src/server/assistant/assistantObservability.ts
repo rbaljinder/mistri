@@ -418,9 +418,10 @@ function createEphemeralEvalStore(backing: AssistantStore): {
     rename: async () => false,
     remove: async () => false,
     search: async () => [],
-    spent: async () => ({ person: spentTokens, tenant: spentTokens, app: spentTokens }),
-    spend: async (_owner, _day, add) => {
+    spent: (o, day) => backing.spent(o, day),
+    spend: async (o, day, add) => {
       spentTokens += add;
+      await backing.spend(o, day, add);
     },
     purge: async () => 0,
     tenantEnabled: async () => true,
@@ -502,6 +503,8 @@ export async function runAppEvalSuite(params: {
   app: AppDef;
   loop: Loop;
   viewerRoles?: readonly string[];
+  tokensPerTenantPerDay?: number;
+  withdrawn?: () => Promise<string | undefined>;
   evalId?: string;
   signal: AbortSignal;
 }): Promise<AppEvalSuiteReport> {
@@ -510,16 +513,15 @@ export async function runAppEvalSuite(params: {
   if (!model) throw new Error('The assistant has no model set up.');
   if (!baseAssistant?.evals?.length) throw new Error('This App declares no assistant eval cases.');
 
-  const permitted = baseAssistant.evals.filter(
-    (each) => !each.roles || !params.viewerRoles || params.viewerRoles.some((r) => each.roles!.includes(r)),
-  );
+  const payload = await servedToLoop(params.loop, params.app.id, params.signal);
+  if (!payload) throw new Error('Could not load viewer App payload for eval run.');
+  const viewerRoles = params.viewerRoles ?? payload.viewerRoles ?? (params.app.auth ? [] : undefined);
+
+  const permitted = baseAssistant.evals.filter((each) => !each.roles || !viewerRoles || viewerRoles.some((r) => each.roles!.includes(r)));
   const selected = params.evalId ? permitted.filter((each) => each.id === params.evalId) : permitted;
   if (!selected.length) throw new Error(params.evalId ? `Eval case "${params.evalId}" was not found.` : 'No eval cases available.');
 
-  const payload = await servedToLoop(params.loop, params.app.id, params.signal);
-  if (!payload) throw new Error('Could not load viewer App payload for eval run.');
   const tables = await tablesOfLoop(params.loop, params.app.id, params.signal);
-  const viewerRoles = params.viewerRoles ?? payload.viewerRoles;
 
   const caseReports: AppEvalCaseReport[] = [];
 
@@ -599,6 +601,8 @@ export async function runAppEvalSuite(params: {
       baseAssistant,
       ...(activeAgent ? { activeAgent } : {}),
       ...(viewerRoles ? { viewerRoles } : {}),
+      ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),
+      ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
       system,
       tools,
       session,

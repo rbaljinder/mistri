@@ -97,7 +97,29 @@ export function TenantAdministration({ controller, onClose }: { controller: Tena
       {view.attempt && <Review view={view} controller={controller} expired={expired} />}
       {/* The assistant's bill, for an operator who may set some tenant's assistant: beside the tenants, not in them. */}
       {(view.page?.usage || view.page?.decisionUsage || section !== 'tenants') && (
-        <div className="administration-actions" role="tablist" aria-label={say('administrationSections')}>
+        <div
+          className="administration-actions"
+          role="tablist"
+          aria-label={say('administrationSections')}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+            const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])')];
+            if (tabs.length < 2) return;
+            const cur = tabs.indexOf(document.activeElement as HTMLElement);
+            const idx = cur >= 0 ? cur : 0;
+            const next =
+              e.key === 'ArrowRight'
+                ? (idx + 1) % tabs.length
+                : e.key === 'ArrowLeft'
+                  ? (idx - 1 + tabs.length) % tabs.length
+                  : e.key === 'Home'
+                    ? 0
+                    : tabs.length - 1;
+            e.preventDefault();
+            tabs[next]?.focus();
+            tabs[next]?.click();
+          }}
+        >
           {(
             [
               'tenants',
@@ -111,6 +133,7 @@ export function TenantAdministration({ controller, onClose }: { controller: Tena
               role="tab"
               className="ghost"
               aria-selected={section === each}
+              tabIndex={section === each ? 0 : -1}
               disabled={locked || view.phase === 'review'}
               onClick={() => {
                 setSection(each);

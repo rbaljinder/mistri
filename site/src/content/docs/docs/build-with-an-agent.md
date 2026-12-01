@@ -301,8 +301,8 @@ yes or no; a no is fixed before the page is done.
 - The folded rail and the phone menu still reach every entry.
 
 **Before calling it done**
-- The look was chosen on purpose (one of the nine built-in looks — Workshop,
-  Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom, Gallery — or a theme of
+- The look was chosen on purpose (one of the ten built-in looks — Workshop,
+  Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom, Gallery, Parlor — or a theme of
   the App's own), and a theme of its own passes `mistri check`.
 - Home is a dashboard a person starts the day on.
 - Status, money, people and dates are drawn (a tone, a currency, an avatar, a

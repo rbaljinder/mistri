@@ -949,17 +949,10 @@ export function callerMustRead(
   return callerRead(command).filter((table) => table === command.target || !command.write.includes(table) || declared.includes(table));
 }
 
+import { validatePlainRecord } from '../plainRecord.js';
+
 function plainRecord(value: unknown, where: string, carried?: symbol): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(`${where} must be a plain object.`);
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== null && prototype !== Object.prototype) return fail(`${where} must not inherit configuration.`);
-  for (const key of Reflect.ownKeys(value)) {
-    if (key === carried && carried !== undefined) continue;
-    if (typeof key !== 'string' || reserved.has(key)) return fail(`${where} has an unsafe property.`);
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (!descriptor.enumerable || !('value' in descriptor)) return fail(`${where} must contain only enumerable data properties.`);
-  }
-  return value as Record<string, unknown>;
+  return validatePlainRecord(value, where, fail, carried === undefined ? undefined : { carried });
 }
 
 function logicalName(value: unknown, where: string): string {

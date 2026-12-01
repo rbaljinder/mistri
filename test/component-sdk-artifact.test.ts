@@ -134,7 +134,12 @@ test('packaged SDK refuses missing or malformed manifests and never accepts a mo
 
 test('the build captures exactly the production host module exports', async (t) => {
   const file = new URL('../packages/mistri/dist/server/app/component-sdk-exports.json', import.meta.url);
-  if (!existsSync(file)) return t.skip('no build: npm run build captures the host SDK exports');
+  if (!existsSync(file)) {
+    if (process.env.MISTRI_REQUIRE_BUILT_ARTIFACTS === '1') {
+      assert.fail('no build: npm run build must capture component-sdk-exports.json before running this check');
+    }
+    return t.skip('no build: npm run build captures the host SDK exports');
+  }
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), expected);
 });
 

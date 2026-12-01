@@ -1046,7 +1046,7 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
               <span className="nx-dropzone-title">{title}</span>
               {autoConstraintText ? <span className="nx-dropzone-hint">{autoConstraintText}</span> : null}
             </div>
-            <SdkFileInputTrigger data-slot="button" data-variant="secondary" data-size="sm" className="nx-dropzone-trigger">
+            <SdkFileInputTrigger data-slot="button" data-size="sm" className="nx-dropzone-trigger">
               {triggerLabel}
             </SdkFileInputTrigger>
           </SdkFileInputDropzone>

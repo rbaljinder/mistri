@@ -119,10 +119,16 @@ export async function forwardEmail(message: InboundMessage, env: Record<string, 
       },
     }),
   );
-  if (answer.ok || answer.status === 409) return;
-  if (answer.status === 404) message.setReject('No such mailbox');
-  else if (answer.status === 413) message.setReject('Message too large');
-  else if (answer.status === 400 || answer.status === 422) message.setReject('Message could not be processed');
-  else
-    throw new Error(`the App answered ${answer.status}${answer.status === 401 ? ' (check the signing secret and the Worker clock)' : ''}`);
+  try {
+    if (answer.ok || answer.status === 409) return;
+    if (answer.status === 404) message.setReject('No such mailbox');
+    else if (answer.status === 413) message.setReject('Message too large');
+    else if (answer.status === 400 || answer.status === 422) message.setReject('Message could not be processed');
+    else
+      throw new Error(
+        `the App answered ${answer.status}${answer.status === 401 ? ' (check the signing secret and the Worker clock)' : ''}`,
+      );
+  } finally {
+    await answer.body?.cancel().catch(() => {});
+  }
 }

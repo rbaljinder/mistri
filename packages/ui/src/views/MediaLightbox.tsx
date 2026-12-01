@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.js';
 import { Modal } from '../Modal.js';
+import { handleTablistKeyDown } from './tablistNav.js';
 import { cx, toDataTone } from '../internal/cx.js';
 import {
   SafeMediaPreview,
@@ -251,7 +252,7 @@ export function FileLightbox({
 
       {/* Bottom Filmstrip Switcher */}
       {safeLength > 1 ? (
-        <div className="nx-lightbox-strip" role="tablist" aria-label="Files in collection">
+        <div className="nx-lightbox-strip" role="tablist" aria-label="Files in collection" onKeyDown={handleTablistKeyDown}>
           {items.map((entry, idx) => {
             const entryKind = inferAttachmentKind(entry);
             const entryBadge = fileBadgeMeta(entryKind);
@@ -262,6 +263,7 @@ export function FileLightbox({
                 type="button"
                 role="tab"
                 aria-selected={isCurrent}
+                tabIndex={isCurrent ? 0 : -1}
                 data-active={isCurrent ? '' : undefined}
                 onClick={() => setIndex(idx)}
                 className="nx-lightbox-strip-item nx-focusable"

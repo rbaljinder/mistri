@@ -61,6 +61,7 @@ export class ReadAuditOutbox {
   private readonly commitLocal: (row: ReadAuditRow) => Promise<void>;
   private pendingCount: number;
   private closed = false;
+  private closing = false;
   private draining?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
   private lastFaultAt = -Infinity;
@@ -93,7 +94,7 @@ export class ReadAuditOutbox {
     this.pendingCount = Number(row?.n ?? 0);
     this.commitLocal = groupCommit<ReadAuditRow>(
       async (rows) => {
-        if (this.closed) throw new ReadAuditUnavailable('The read audit outbox is closed.');
+        if (this.closed || this.closing) throw new ReadAuditUnavailable('The read audit outbox is closed.');
         if (this.pendingCount + rows.length > this.maxRows)
           throw new ReadAuditUnavailable('The read audit outbox is full; the database could not keep up.');
         const at = this.now();
@@ -116,7 +117,7 @@ export class ReadAuditOutbox {
         this.scheduleDrain(0);
       },
       (row) => {
-        if (this.closed) throw new ReadAuditUnavailable('The read audit outbox is closed.');
+        if (this.closed || this.closing) throw new ReadAuditUnavailable('The read audit outbox is closed.');
         assertReadAuditRow(row);
         if (this.pendingCount >= this.maxRows)
           throw new ReadAuditUnavailable('The read audit outbox is full; the database could not keep up.');
@@ -132,7 +133,7 @@ export class ReadAuditOutbox {
 
   /** Durably persist one row into the local WAL outbox before returning, then drain asynchronously. */
   enqueue(row: ReadAuditRow): Promise<void> {
-    if (this.closed) return Promise.reject(new ReadAuditUnavailable('The read audit outbox is closed.'));
+    if (this.closed || this.closing) return Promise.reject(new ReadAuditUnavailable('The read audit outbox is closed.'));
     return this.commitLocal(row);
   }
 
@@ -179,7 +180,24 @@ export class ReadAuditOutbox {
               }
               return;
             }
-            const parsed = queued.map((entry) => JSON.parse(entry.row_json) as ReadAuditRow);
+            const parsed: ReadAuditRow[] = [];
+            const validEntries: typeof queued = [];
+            const badSeqs: Array<number | bigint> = [];
+            for (const entry of queued) {
+              try {
+                parsed.push(JSON.parse(entry.row_json) as ReadAuditRow);
+                validEntries.push(entry);
+              } catch (parseError) {
+                this.logFault(parseError);
+                badSeqs.push(entry.seq);
+              }
+            }
+            if (badSeqs.length) {
+              const ph = badSeqs.map(() => '?').join(', ');
+              this.db.prepare(`DELETE FROM read_audit_outbox WHERE seq IN (${ph})`).run(...badSeqs);
+              this.pendingCount = Math.max(0, this.pendingCount - badSeqs.length);
+            }
+            if (!validEntries.length) continue;
             try {
               await this.flushBatch(parsed);
             } catch (error) {
@@ -193,7 +211,7 @@ export class ReadAuditOutbox {
                 const bump = this.db.prepare(
                   'UPDATE read_audit_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE seq = ?',
                 );
-                for (const entry of queued) {
+                for (const entry of validEntries) {
                   const attempts = Number(entry.attempts) + 1;
                   const delay = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * 2 ** Math.min(attempts - 1, 7));
                   const nextAt = failedAt + delay;
@@ -212,9 +230,9 @@ export class ReadAuditOutbox {
               return;
             }
             if (this.closed) return;
-            const placeholders = queued.map(() => '?').join(', ');
-            this.db.prepare(`DELETE FROM read_audit_outbox WHERE seq IN (${placeholders})`).run(...queued.map((entry) => entry.seq));
-            this.pendingCount = Math.max(0, this.pendingCount - queued.length);
+            const placeholders = validEntries.map(() => '?').join(', ');
+            this.db.prepare(`DELETE FROM read_audit_outbox WHERE seq IN (${placeholders})`).run(...validEntries.map((entry) => entry.seq));
+            this.pendingCount = Math.max(0, this.pendingCount - validEntries.length);
           }
         }),
       ),
@@ -238,7 +256,8 @@ export class ReadAuditOutbox {
 
   /** Attempt a bounded final flush, then close the local SQLite file (any undelivered rows remain on disk for next startup). */
   async close(timeoutMs = 5_000): Promise<void> {
-    if (this.closed) return;
+    if (this.closed || this.closing) return;
+    this.closing = true;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;

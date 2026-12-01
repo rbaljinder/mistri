@@ -758,8 +758,6 @@ export declare function useCommand<const N extends import('./app.js').CommandNam
   reason(record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined;
   /** Whether a run on this record is on its way. */
   isPending(record: Readonly<Record<string, unknown>>): boolean;
-  /** @deprecated Use `isPending`, the name every hook says it by; this one still answers the same. */
-  pending(record: Readonly<Record<string, unknown>>): boolean;
   run(record: Readonly<Record<string, unknown>>, input?: CommandInput<N>, options?: CommandRunOptions): Promise<CommandOutcome<import('./app.js').CommandOutputOf<N>>>;
   open(record: Readonly<Record<string, unknown>>, input?: CommandInput<N>, options?: CommandRunOptions): Promise<CommandOutcome<import('./app.js').CommandOutputOf<N>>>;
   /** What a review shows before the person confirms: the values the command starts from on the record now, with

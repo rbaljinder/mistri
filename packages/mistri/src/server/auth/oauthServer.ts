@@ -69,7 +69,7 @@ const REQUEST_SECONDS = 600;
 const REGISTRATIONS_PER_HOUR = 10;
 /** What one address may ask of the authorize, consent-view and token doors in a minute. Generous for a person and their
     client, small for a flood: each authorize writes a ten-minute record, so an unbudgeted door is a way to fill the store. */
-const REQUESTS_PER_MINUTE = { authorize: 30, consent: 60, token: 120 } as const;
+const REQUESTS_PER_MINUTE = { authorize: 30, consent: 60, token: 120, revoke: 120 } as const;
 const BODY_LIMIT = 64 * 1024;
 const CONSENT_BODY_LIMIT = 16 * 1024;
 const CLIENT_NAME_LENGTH = 100;
@@ -612,6 +612,11 @@ export function createOAuthServer(input: {
   }
 
   async function revoke(req: IncomingMessage, res: ServerResponse) {
+    const budget = await spend(req, 'revoke');
+    if (!budget.allowed) {
+      res.setHeader('retry-after', String(budget.retryAfter ?? 60));
+      return json(res, 429, { error: 'slow_down', error_description: 'Too many requests; try again shortly.' }, open);
+    }
     const fields = single(await formParams(req, BODY_LIMIT));
     const clientId = fields.get('client_id') ?? '';
     const client = /^twc1\.[0-9a-f-]{36}$/.test(clientId) ? await store((t) => readClient(t, clientId)) : null;

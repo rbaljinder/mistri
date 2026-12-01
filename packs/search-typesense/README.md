@@ -1,10 +1,10 @@
 # @mistriwork/search-typesense
 
-Typesense as the search provider for a tablewalk App's `search` blocks.
+Typesense as the search provider for a mistri App's `search` blocks.
 
 **Unpublished until after 1.0.** It is `"private": true`, it is not in the
-`tablewalk` npm package (`packs/` is outside the `files` allowlist), and the
-tablewalk binary does not load it. Core rides on the database: without a
+`@mistriwork/mistri` npm package (`packs/` is outside the `files` allowlist), and the
+mistri binary does not load it. Core rides on the database: without a
 provider, a text filter runs there, and an App that declares `search` is
 refused at startup with a sentence that points here.
 

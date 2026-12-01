@@ -134,12 +134,16 @@ export async function appFileRoute(ctx: RequestContext, source: ResolvedSource):
           presign: rule.bucket?.presign === true,
         });
       /* A picture is sniffed, sized and tagged here as one from the database is, so its bytes come through. */
-      const read = await found.bucket.bytes(found.object);
+      const read = await found.bucket.bytesAtMost(found.object, rule.maxBytes);
       if (!read) {
         send(res, 404, { error: 'No file here.' });
         return true;
       }
-      bytes = read;
+      if ('over' in read) {
+        send(res, 413, { error: 'This file is larger than the limit.' });
+        return true;
+      }
+      bytes = read.bytes;
     } catch (error) {
       return bucketFailure(ctx, error);
     }

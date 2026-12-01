@@ -777,6 +777,14 @@ export interface AppSource<Connection extends string = string> {
    * looked up by a command or served through the App API.
    */
   realm?: 'platform';
+  /**
+   * Horizontal sharding co-location groups for a sharded PostgreSQL source (`sources.<name>.sharding`).
+   * @preview
+   */
+  sharding?: {
+    readonly buckets?: number;
+    readonly groups: Readonly<Record<string, { readonly keyType: 'bigint' | 'int' | 'text' | 'uuid'; readonly strategy?: 'hash' | 'range' | 'list' | 'directory' }>>;
+  };
 }
 
 export interface AppFieldAccess<Column extends string = string> {
@@ -881,6 +889,20 @@ export interface AppResource<Column extends string = string, Page extends string
       it declares, signed in or not, and a declared one reads; say `'write'` for
       one the App writes. With `auth.roles`, roles grant within the ceilings. */
   access?: 'write';
+  /**
+   * Horizontal shard placement for this resource on a sharded PostgreSQL source (`resources.<name>.placement`).
+   * @preview
+   */
+  placement?:
+    | { readonly kind: 'unsharded' }
+    | { readonly kind: 'reference'; readonly writable?: false }
+    | {
+        readonly kind: 'sharded';
+        readonly group: string;
+        readonly key: string;
+        readonly id?: 'vbucket-int64' | 'vbucket-ulid' | 'composite' | 'directory';
+        readonly scatter?: 'refuse' | 'bounded' | 'allow';
+      };
   /** true lets this resource's records be deleted: Delete is offered last in
       the record's More menu, and the server accepts it. Absent, nothing in
       the App deletes them, whatever `access` and the connection allow.
@@ -3924,13 +3946,13 @@ export interface AssistantDeclaration {
   /** Declarative signed inbound webhooks that launch durable background runs (`POST /api/assistant/webhooks/:app/:id`). */
   readonly webhooks?: readonly AssistantWebhookDeclaration[];
 }
-/** Parameter schema entry for a declarative external tool. */
+/** @preview Parameter schema entry for a declarative external tool. */
 export interface AssistantExternalInputFieldDeclaration {
   readonly type: 'string' | 'number' | 'boolean';
   readonly description?: string | AppMessageRef;
   readonly required?: boolean;
 }
-/** A declarative outbound HTTP or MCP (JSON-RPC 2.0) tool callable by an App's assistant. */
+/** @preview A declarative outbound HTTP or MCP (JSON-RPC 2.0) tool callable by an App's assistant. */
 export interface AssistantExternalToolDeclaration {
   /** Short human-readable label shown on tool steps and approval checkpoints. */
   readonly label: string | AppMessageRef;
@@ -3955,7 +3977,7 @@ export interface AssistantExternalToolDeclaration {
   /** Optional typed input parameters validated before invoking the external endpoint. */
   readonly input?: Readonly<Record<string, AssistantExternalInputFieldDeclaration>>;
 }
-/** A declarative MCP server whose tools are discovered live via JSON-RPC 2.0 `tools/list`. */
+/** @preview A declarative MCP server whose tools are discovered live via JSON-RPC 2.0 `tools/list`. */
 export interface AssistantMcpServerDeclaration {
   /** Short label shown in the Run Monitor Automations view. */
   readonly label: string | AppMessageRef;
@@ -3974,7 +3996,7 @@ export interface AssistantMcpServerDeclaration {
   /** Roles permitted to discover and invoke tools from this server; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** A declarative progressive-disclosure skill whose full instructions load on demand via `load_skill`. */
+/** @preview A declarative progressive-disclosure skill whose full instructions load on demand via `load_skill`. */
 export interface AssistantSkillDeclaration {
   /** Short label shown in the Run Monitor Automations view and tool step trace. */
   readonly label: string | AppMessageRef;
@@ -3985,7 +4007,7 @@ export interface AssistantSkillDeclaration {
   /** Roles permitted to load this skill; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** A declarative signed inbound webhook trigger that dispatches a durable background run. */
+/** @preview A declarative signed inbound webhook trigger that dispatches a durable background run. */
 export interface AssistantWebhookDeclaration {
   /** Stable identifier used in the endpoint path `/api/assistant/webhooks/:app/:id`. */
   readonly id: string;
@@ -4004,7 +4026,7 @@ export interface AssistantWebhookDeclaration {
   /** Whether enabled by default (default `true`). */
   readonly enabled?: boolean;
 }
-/** Expectations graded against a declarative assistant evaluation case. */
+/** @preview Expectations graded against a declarative assistant evaluation case. */
 export interface AssistantEvalExpectDeclaration {
   /** Case-insensitive substring expected in the assistant's final answer text. */
   readonly answerMatches?: string;
@@ -4023,7 +4045,7 @@ export interface AssistantEvalExpectDeclaration {
   /** Upper bound on tool-calling rounds executed during the eval turn (1–32). */
   readonly maxSteps?: number;
 }
-/** A declarative evaluation case for an App's assistant. */
+/** @preview A declarative evaluation case for an App's assistant. */
 export interface AssistantEvalCaseDeclaration {
   /** Stable identifier for this eval case (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4040,7 +4062,7 @@ export interface AssistantEvalCaseDeclaration {
   /** Grading expectations evaluated against the resulting trace. */
   readonly expect: AssistantEvalExpectDeclaration;
 }
-/** Durable background agent run settings for an App's assistant. */
+/** @preview Durable background agent run settings for an App's assistant. */
 export interface AssistantBackgroundRunsDeclaration {
   /** Maximum active concurrent background runs per person (1–5, default 2). */
   readonly maxConcurrent?: number;
@@ -4053,7 +4075,7 @@ export interface AssistantBackgroundRunsDeclaration {
   /** Optional record-change event-triggered background runs shown in the Run Monitor's Automations view. */
   readonly triggers?: readonly AssistantRunTriggerDeclaration[];
 }
-/** A one-click background agent run preset shown in the Run Monitor. */
+/** @preview A one-click background agent run preset shown in the Run Monitor. */
 export interface AssistantRunPresetDeclaration {
   /** Stable identifier for this preset (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4068,7 +4090,7 @@ export interface AssistantRunPresetDeclaration {
   /** Roles permitted to launch this preset; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** A declarative cron-scheduled background agent run. */
+/** @preview A declarative cron-scheduled background agent run. */
 export interface AssistantRunScheduleDeclaration {
   /** Stable identifier for this schedule (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4089,7 +4111,7 @@ export interface AssistantRunScheduleDeclaration {
   /** Whether enabled by default before a person pauses it (default `true`). */
   readonly enabled?: boolean;
 }
-/** A declarative record-change triggered background agent run. */
+/** @preview A declarative record-change triggered background agent run. */
 export interface AssistantRunTriggerDeclaration {
   /** Stable identifier for this trigger (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4114,7 +4136,7 @@ export interface AssistantRunTriggerDeclaration {
   /** Minimum seconds between automatic fires for the same record (0–86400, default `60`). */
   readonly cooldownSeconds?: number;
 }
-/** Scoped durable memory configuration for an App's assistant. */
+/** @preview Scoped durable memory configuration for an App's assistant. */
 export interface AssistantMemoryDeclaration {
   /** Memory scopes enabled: `'person'` (private per signed-in user) and/or `'app'` (shared across the App/tenant). Default `['person']`. */
   readonly scopes?: readonly ('person' | 'app')[];
@@ -4123,7 +4145,7 @@ export interface AssistantMemoryDeclaration {
   /** Roles allowed to write or delete `'app'`-scoped shared memories; absent, everyone who may open the assistant. */
   readonly sharedRoles?: readonly string[];
 }
-/** An authority-scoped knowledge source backed by an App resource/table, searched with inline record citations. */
+/** @preview An authority-scoped knowledge source backed by an App resource/table, searched with inline record citations. */
 export interface AssistantKnowledgeDeclaration {
   /** Resource/table name in the App; every search runs through the viewer's own grants, hidden columns, and row policy. */
   readonly resource: string;
@@ -4140,7 +4162,7 @@ export interface AssistantKnowledgeDeclaration {
   /** Maximum citations returned per search (1–12, default 6). */
   readonly limit?: number;
 }
-/** A named agent inside a multi-agent App's assistant: narrows tools, blocks, starters, roles, instructions, and may delegate to sibling `subagents`. */
+/** @preview A named agent inside a multi-agent App's assistant: narrows tools, blocks, starters, roles, instructions, and may delegate to sibling `subagents`. */
 export interface AssistantAgentDeclaration {
   /** Human-readable name shown in the agent switcher and delegation trace. */
   readonly name: string;
@@ -4181,7 +4203,7 @@ export interface AssistantAgentDeclaration {
   /** Subset of `assistant.skills` keys this agent may load on demand. */
   readonly skills?: readonly string[];
 }
-/** An author-declared custom assistant block backed by a validated prop schema and optional interactive React component. */
+/** @preview An author-declared custom assistant block backed by a validated prop schema and optional interactive React component. */
 export interface AssistantCustomBlockDeclaration {
   /** Short description shown to the model in its catalog so it knows when to draw this block. */
   readonly description: string | AppMessageRef;

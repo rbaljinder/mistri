@@ -1,9 +1,8 @@
 # Changelog
 
 Releases are tagged `v<version>`. The App framework is published to npm as
-`@mistriwork/mistri` and the database browser as `tablewalk`, with the layers
-beneath them as `@mistriwork/engine`, `@mistriwork/kit` and `@mistriwork/ui`. The
-desktop app has its own version in `desktop/package.json`.
+`@mistriwork/mistri`, with the layers beneath it as `@mistriwork/engine`,
+`@mistriwork/kit`, `@mistriwork/ui`, and `@mistriwork/cloudflare`.
 
 ## 1.0.0-rc.98 — 2026-12-01
 

@@ -501,6 +501,7 @@ export async function runGrade(
                 desk: false,
                 cold: false,
                 tree,
+                rowPolicy: isRowPolicyApp(loaded.app),
               });
               const codes = new Set(plain.found.map((finding) => finding.code));
               found = found.map((finding) =>
@@ -564,8 +565,6 @@ export async function runGrade(
           }
         for (const look of looks) {
           if (look.overridden) warn(`note: ${look.overridden}`);
-          const definition = [...own, ...THEME_PRESETS].find((theme) => theme.id === look.theme)!;
-          const palettes = everyPalette ? (definition.palettes ?? []).map((item) => item.id) : [];
           for (const { role, session: signed } of roles) {
             const rowShots = everyRole ? shotsFor(loaded.app, role, shots) : shots;
             if (!rowShots.length) continue;
@@ -582,6 +581,8 @@ export async function runGrade(
                     offered: (id) => [...own, ...THEME_PRESETS].some((theme) => theme.id === id),
                   });
             const rowLook = audience && audience.id !== look.theme ? (shotLooks(loaded, [audience.id])[0] ?? look) : look;
+            const rowDefinition = [...own, ...THEME_PRESETS].find((theme) => theme.id === rowLook.theme);
+            const palettes = everyPalette ? (rowDefinition?.palettes ?? []).map((item) => item.id) : [];
             const rowOutOfScope: Array<{ what: string; why: string }> = [];
             const rowFindings = await gradeRow(rowLook, signed, rowShots, WINDOWS, false, rowOutOfScope);
             const rowDenied = new Set(rowOutOfScope.map((entry) => entry.what));
@@ -597,13 +598,13 @@ export async function runGrade(
               ...(rowOutOfScope.length ? { outOfScope: rowOutOfScope.length } : {}),
             });
             for (const palette of palettes) {
-              const [variant] = shotLooks(loaded, [look.theme], palette);
+              const [variant] = shotLooks(loaded, [rowLook.theme], palette);
               const paletteOutOfScope: Array<{ what: string; why: string }> = [];
               const paletteFindings = await gradeRow(variant, signed, rowShots, phone, true, paletteOutOfScope);
               const paletteDenied = new Set(paletteOutOfScope.map((entry) => entry.what));
               const paletteCaptures = rowShots.filter((shot) => !paletteDenied.has(shot.path)).length * phone.length;
               rows.push({
-                theme: look.theme,
+                theme: rowLook.theme,
                 palette,
                 role,
                 windows: phone.map((window) => window.label),

@@ -572,15 +572,7 @@ function rgbOf(said: string): Rgb | undefined {
   return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : undefined;
 }
 
-function luminance([r, g, b]: Rgb): number {
-  const lin = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-function contrast(a: Rgb, b: Rgb): number {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-}
+import { rgbContrast as contrast } from '@mistriwork/engine/shared/theme.js';
 
 /**
  * A tile's step and ink: the ground's colour where it reads on the step at 4.5:1, else the ink; where neither does

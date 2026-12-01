@@ -466,9 +466,27 @@ export function appRoleReach(
        section names a table/column the role cannot read or a free-form page requires a read it lacks. (Ungranted
        commands in `page.commands` simply omit their buttons at runtime and do NOT refuse the page.) */
     for (const [key, raw] of Object.entries(app.views)) {
-      if (!('sections' in raw) || !opensTo(raw, [role], app.auth)) continue;
-      if (raw.page?.public) continue;
+      if (!('sections' in raw)) continue;
       const isHomeForRole = homeForRole(key);
+      if (!opensTo(raw, [role], app.auth)) {
+        if (isHomeForRole && !raw.page?.public) {
+          const kindWord = raw.page ? 'home page' : 'home dashboard';
+          note(
+            warnings,
+            {
+              file: manifest,
+              head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: its "roles" gate excludes`),
+              missing: `"${role}"`,
+              tail: (roles) =>
+                `so ${roles.length === 1 ? 'that role lands' : 'those roles land'} on an empty fallback instead of its home view. ` +
+                `Add ${roles.map((r) => `"${r}"`).join(', ')} to "${key}.roles", or give ${roles.length === 1 ? 'that role' : 'them'} a home rule of its own.`,
+            },
+            role,
+          );
+        }
+        continue;
+      }
+      if (raw.page?.public) continue;
       const kindWord = isHomeForRole ? `home ${raw.page ? 'page' : 'dashboard'}` : raw.page ? 'page' : 'dashboard';
       if (raw.page) {
         const missingTable = raw.page.reads
@@ -730,7 +748,7 @@ export function appRoleWarnings(loaded: LoadedApp, schema: DatabaseSchema, comma
     try {
       access = resolveAppAccess(app, schema, [role]);
     } catch {
-      return warnings;
+      continue;
     }
     for (const id of appCommandGrants(app, [role])) {
       const command = commands?.[id];

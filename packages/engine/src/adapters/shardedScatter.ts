@@ -31,14 +31,45 @@ export interface ShardedTarget {
 
 const DEFAULT_SCATTER_BOUND_SHARDS = 32;
 
-/** Compare two scalar values deterministically across shards (nulls high for PG consistency, numeric by value, text bytewise). */
+const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?$/;
+
+function compareNumericStrings(a: string, b: string): number {
+  const aNeg = a.startsWith('-');
+  const bNeg = b.startsWith('-');
+  if (aNeg !== bNeg) return aNeg ? -1 : 1;
+  const [aInt, aFrac = ''] = (aNeg ? a.slice(1) : a).split('.');
+  const [bInt, bFrac = ''] = (bNeg ? b.slice(1) : b).split('.');
+  const aNorm = aInt!.replace(/^0+/, '') || '0';
+  const bNorm = bInt!.replace(/^0+/, '') || '0';
+  let cmp = aNorm.length !== bNorm.length ? aNorm.length - bNorm.length : aNorm < bNorm ? -1 : aNorm > bNorm ? 1 : 0;
+  if (cmp === 0 && (aFrac || bFrac)) {
+    const len = Math.max(aFrac.length, bFrac.length);
+    const af = aFrac.padEnd(len, '0');
+    const bf = bFrac.padEnd(len, '0');
+    cmp = af < bf ? -1 : af > bf ? 1 : 0;
+  }
+  return aNeg ? -cmp : cmp;
+}
+
+/** Compare two scalar values deterministically across shards (nulls high for PG consistency, numeric/Date by value, text bytewise). */
 function compareShardValues(a: unknown, b: unknown): number {
   if (a === b) return 0;
   if (a === null || a === undefined) return 1;
   if (b === null || b === undefined) return -1;
   if (typeof a === 'number' && typeof b === 'number') return a - b;
-  const left = String(a),
-    right = String(b);
+  if (typeof a === 'bigint' && typeof b === 'bigint') return a < b ? -1 : a > b ? 1 : 0;
+  if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
+  if (typeof a === 'string' && typeof b === 'string' && NUMERIC_TEXT.test(a) && NUMERIC_TEXT.test(b)) {
+    return compareNumericStrings(a, b);
+  }
+  if ((typeof a === 'number' || typeof a === 'bigint') && typeof b === 'string' && NUMERIC_TEXT.test(b)) {
+    return compareNumericStrings(String(a), b);
+  }
+  if ((typeof b === 'number' || typeof b === 'bigint') && typeof a === 'string' && NUMERIC_TEXT.test(a)) {
+    return compareNumericStrings(a, String(b));
+  }
+  const left = a instanceof Date ? a.toISOString() : String(a),
+    right = b instanceof Date ? b.toISOString() : String(b);
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
@@ -264,9 +295,19 @@ export async function scatterBreakdown(
   const limit = breakdown.limit ?? 50;
   // Over-fetch per shard when grouped so top-K across shards has accurate merged groups.
   const shardLimit = breakdown.by.length ? Math.min(Math.max((offset + limit) * 4, 200), 2_000) : 1;
+  const orderMap = new Map<string, string | null>();
+  for (const plan of plans) {
+    orderMap.set(plan.outputName, plan.original.fn === 'avg' ? null : (pushed[plan.pushIndices[0]!]?.alias ?? null));
+  }
+  const shardOrderBy = breakdown.orderBy?.flatMap((spec) => {
+    if (!orderMap.has(spec.name)) return [spec];
+    const mapped = orderMap.get(spec.name);
+    return mapped ? [{ ...spec, name: mapped }] : [];
+  });
   const perShard: BreakdownDef = {
     ...breakdown,
     measures: pushed,
+    ...(shardOrderBy ? { orderBy: shardOrderBy } : {}),
     limit: shardLimit,
   };
 
@@ -287,7 +328,7 @@ export async function scatterBreakdown(
 
   type Acc = {
     keys: Record<string, unknown>;
-    values: Array<number | null>;
+    values: Array<unknown>;
     counts: Array<number>;
   };
 
@@ -308,19 +349,22 @@ export async function scatterBreakdown(
           const sumVal = toFiniteNumber(row[pushedColNames[plan.pushIndices[0]!]!]);
           const cntVal = toFiniteNumber(row[pushedColNames[plan.pushIndices[1]!]!]);
           if (sumVal !== null && cntVal !== null && cntVal > 0) {
-            acc!.values[pIdx] = (acc!.values[pIdx] ?? 0) + sumVal;
+            acc!.values[pIdx] = ((acc!.values[pIdx] as number | null) ?? 0) + sumVal;
             acc!.counts[pIdx] = acc!.counts[pIdx]! + cntVal;
           }
-        } else {
+        } else if (fn === 'count' || fn === 'sum') {
           const val = toFiniteNumber(row[pushedColNames[plan.pushIndices[0]!]!]);
           if (val === null) return;
+          acc!.values[pIdx] = ((acc!.values[pIdx] as number | null) ?? 0) + val;
+        } else if (fn === 'min' || fn === 'max') {
+          const rawVal = row[pushedColNames[plan.pushIndices[0]!]!];
+          if (rawVal === null || rawVal === undefined) return;
           const prev = acc!.values[pIdx];
-          if (fn === 'count' || fn === 'sum') {
-            acc!.values[pIdx] = (prev ?? 0) + val;
-          } else if (fn === 'min') {
-            acc!.values[pIdx] = prev === null ? val : Math.min(prev, val);
-          } else if (fn === 'max') {
-            acc!.values[pIdx] = prev === null ? val : Math.max(prev, val);
+          if (prev === null || prev === undefined) {
+            acc!.values[pIdx] = rawVal;
+          } else {
+            const cmp = compareShardValues(rawVal, prev);
+            if ((fn === 'min' && cmp < 0) || (fn === 'max' && cmp > 0)) acc!.values[pIdx] = rawVal;
           }
         }
       });
@@ -334,11 +378,11 @@ export async function scatterBreakdown(
     plans.forEach((plan, pIdx) => {
       if (plan.original.fn === 'avg') {
         const cnt = acc.counts[pIdx]!;
-        out[plan.outputName] = cnt > 0 && acc.values[pIdx] !== null ? acc.values[pIdx]! / cnt : null;
+        out[plan.outputName] = cnt > 0 && typeof acc.values[pIdx] === 'number' ? (acc.values[pIdx] as number) / cnt : null;
       } else if (plan.original.fn === 'count') {
         out[plan.outputName] = acc.values[pIdx] ?? 0;
       } else {
-        out[plan.outputName] = acc.values[pIdx];
+        out[plan.outputName] = acc.values[pIdx] ?? null;
       }
     });
     return out;

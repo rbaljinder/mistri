@@ -240,7 +240,7 @@ export class ReplicaSet<Pool> {
    * saturated, refuse rather than tipping the primary into metastable collapse.
    */
   async read<T>(onReplica: (pool: Pool) => Promise<T>, onPrimary: () => Promise<T>, scope?: string): Promise<T> {
-    const chosen = replicaReadWanted(Date.now(), scope) ? this.pick() : undefined;
+    const chosen = replicaReadWanted(this.now(), scope) ? this.pick() : undefined;
     const span = currentSpan();
     if (!chosen) {
       span?.setAttribute('mistri.read.pool', 'primary');

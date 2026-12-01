@@ -1491,12 +1491,19 @@ function inertBehind(panel: HTMLElement): () => void {
       if (sibling === node || !(sibling instanceof HTMLElement) || sibling.inert) continue;
       if (sibling.matches('[popover], [aria-live], [role="status"], [role="alert"]')) continue;
       sibling.inert = true;
+      sibling.dataset.newRecordInert = '1';
       made.push(sibling);
     }
     if (node.parentElement === top) break;
   }
   return () => {
-    for (const el of made) el.inert = false;
+    const suspended = top.classList.contains('tenant-suspended');
+    for (const el of made) {
+      if (el.dataset.newRecordInert === '1') {
+        delete el.dataset.newRecordInert;
+        if (!suspended) el.inert = false;
+      }
+    }
   };
 }
 
@@ -1527,7 +1534,10 @@ function NewRecordSheet(props: NewRecordProps) {
      control drawn over the form's fields. Released before focus goes back to the New button, which is behind. */
   useLayoutEffect(() => (root.current ? inertBehind(root.current) : undefined), []);
   useEffect(() => {
-    const popupOpen = () => shellQuery('.picker-popup:not([data-closed]) .picker-list, [data-slot="select-content"][data-open]');
+    const popupOpen = () =>
+      shellQuery(
+        '.picker-popup:not([data-closed]) .picker-list, [data-slot="select-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="menu-content"][data-open]',
+      );
     /* Tab stays in the drawer. A pointer on the list closes the drawer first,
        so the keyboard gets no more of the list than the pointer does; and the
        drawer covers the list's right side, where Tab walked on under it. An

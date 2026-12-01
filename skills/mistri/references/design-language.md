@@ -21,11 +21,12 @@ Write `ui.theme` with the look and a palette, an accent or a theme with `brand`:
 | A dense console people are in all day: operations, support, finance | `preset: 'graphite'` | `mistri docs looks` |
 | A friendly product people meet now and then: bookings, a members' area | `preset: 'bloom'` | `mistri docs looks` |
 | Editorial public site, curated catalog, gallery or storefront: warm linen ground, lifted white tiles, book-serif display headlines, accent primary buttons | `preset: 'gallery'` | [foundry/app.ts](../../../examples/apps/foundry/app.ts) |
+| Warm hospitality, memberships, booking or editorial workspace: warm stone ground, peach sidebar, navy ink, Gabarito headings and generous rounded cards | `preset: 'parlor'` | `mistri docs looks` |
 | A brand or a reading product with its own grounds and inks | a `defineTheme` in `theme.ts`, `extends` a built-in | `mistri docs themes` |
 | A tenant App whose tenants want their own logo and accent | `branding` plus a `brandingForm()` section | `mistri docs themes` |
 
-- **Adjust before you define**: `palette` (one of the twelve every look offers: `crimson`, `safety`, `amber`, `moss`, `emerald`, `teal`, `cobalt`, `violet`, `plum`, `rose`, `slate`, `ink`), then `accent`, `radius`, `font` on a built-in look,
-  beside `preset` in `ui.theme` (Lintel writes only the preset, line 159 above).
+- **Adjust before you define**: `palette` (one of the fourteen every look offers: `crimson`, `safety`, `amber`, `moss`, `fern`, `emerald`, `teal`, `sky`, `cobalt`, `violet`, `plum`, `rose`, `slate`, `ink`), then `accent`, `radius`, `font` on a built-in look,
+  beside `preset` in `ui.theme` (Lintel writes only the preset, line 178 above).
 - **A theme of your own is small**: `extends: 'sage'` (or any other built-in look)
   and only what differs, registered in `customThemes` and named in
   `theme: { preset }`. It is done when `mistri check --app .` passes: the

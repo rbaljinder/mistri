@@ -90,6 +90,7 @@ export function homeRealm(tenants: readonly FederatedProviderConfig[]) {
   const byDomain = new Map(
     tenants.flatMap((config) => (config.domains ?? []).map((domain) => [domain, { name: config.name, kind: config.kind }] as const)),
   );
+  const buckets = new Map<string, { count: number; resetAt: number }>();
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const send = (status: number, body: unknown) => {
       res.statusCode = status;
@@ -98,6 +99,17 @@ export function homeRealm(tenants: readonly FederatedProviderConfig[]) {
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'POST') return send(405, { error: 'POST an email.' });
+    const nowMs = Date.now();
+    const key = req.socket?.remoteAddress ?? 'unknown';
+    if (buckets.size > 4096) {
+      for (const [k, v] of buckets) if (v.resetAt <= nowMs) buckets.delete(k);
+    }
+    const slot = buckets.get(key);
+    if (!slot || slot.resetAt <= nowMs) buckets.set(key, { count: 1, resetAt: nowMs + 60_000 });
+    else if (slot.count >= 60) {
+      res.setHeader('retry-after', String(Math.max(1, Math.ceil((slot.resetAt - nowMs) / 1000))));
+      return send(429, { error: 'Too many requests; try again shortly.' });
+    } else slot.count++;
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {

@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: '../..',
   testMatch: 'tenant-administration.spec.ts',
-  outputDir: '/tmp/tablewalk-administration-browser-results',
+  outputDir: '../../.tmp/administration-browser-results',
   workers: 1,
   fullyParallel: false,
   retries: 0,

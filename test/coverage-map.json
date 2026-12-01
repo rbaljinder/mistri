@@ -109,6 +109,7 @@
       "browser": true
     },
     { "id": "search", "surface": ["dsl: app: resources.*.search"], "tests": [{ "file": "test/app-search-paths.test.ts" }] },
+    { "id": "sharding-placement", "surface": ["dsl: app: resources.*.placement"], "tests": [{ "file": "test/sharding-non-tenant.test.ts" }] },
     {
       "id": "trigger-effects",
       "surface": ["dsl: app: resources.*.triggers"],

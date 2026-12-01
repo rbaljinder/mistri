@@ -74,7 +74,7 @@ function viewToText(view: ViewDef, nameConstraint?: ConstraintNamer): string {
     lines.push(`  ${aggregateToText(aggregate, nameConstraint)}`);
   }
 
-  const where = filterToText(view);
+  const where = filterToText(view.filter);
   if (where) lines.push(`  where ${where}`);
 
   /* A closest-first order (`near`, a similar list's) has no words in the
@@ -126,10 +126,11 @@ export function viewToTextWithSchema(schema: DatabaseSchema, view: ViewDef): str
   return viewToText(view, constraintNamer(schema, view));
 }
 
-function filterToText(view: ViewDef): string {
-  const groups = view.filter?.groups ?? [];
+export function filterToText(filter: ViewDef['filter']): string {
+  const groups = filter?.groups ?? [];
   if (!groups.length) return '';
-  const rendered = groups.map((group) => group.map(conditionToText).join(' and '));
+  const rendered = groups.map((group) => group.map(conditionToText).filter(Boolean).join(' and ')).filter(Boolean);
+  if (!rendered.length) return '';
   // A single group needs no parentheses; several are OR-ed and each is
   // bracketed, matching how the parser reads them back.
   return rendered.length === 1 ? rendered[0] : rendered.map((g) => `(${g})`).join(' or ');

@@ -130,12 +130,17 @@ export function transactionScoped(
   const simple = (request: unknown, params: unknown) =>
     typeof request === 'string' && (params === undefined || (Array.isArray(params) && params.length === 0));
 
+  const TRAILING_END = /;\s*(?:COMMIT|ROLLBACK)\s*$/i;
+  const CHAINED_BEGIN = /^([^;]+;\s*(?:BEGIN|START\s+TRANSACTION)[^;]*;)(.*)$/is;
+
   const begin = async (text: string, request: unknown, params: unknown): Promise<unknown> => {
     /* Open from the moment the BEGIN is sent, not answered: a statement a
        pipelining caller sends right behind it (pipelined,
        postgresTransactionHandle.ts) belongs to this transaction, and must not
        be wrapped in one of its own. */
-    open = true;
+    const statement = trimStatement(text);
+    const closes = simple(request, params) && TRAILING_END.test(statement);
+    open = !closes;
     try {
       let result: unknown;
       if (simple(request, params)) {
@@ -145,8 +150,7 @@ export function transactionScoped(
            and the settings' own results are taken out of the answer. The
            BEGIN is one of this codebase's literals, so its first `;` is
            where it ends. */
-        const statement = trimStatement(text),
-          cut = statement.indexOf(';');
+        const cut = statement.indexOf(';');
         if (cut < 0) result = first(await raw(`${statement}; ${settings}`));
         else {
           const answers = (await raw(`${statement.slice(0, cut)}; ${settings}; ${statement.slice(cut + 1).trimStart()}`)) as unknown[];
@@ -170,13 +174,26 @@ export function transactionScoped(
     }
   };
 
-  const end = async (request: unknown, params: unknown): Promise<unknown> => {
-    open = false;
+  const end = async (text: string, request: unknown, params: unknown): Promise<unknown> => {
+    const statement = trimStatement(text);
+    const chained = simple(request, params) ? CHAINED_BEGIN.exec(statement) : null;
+    open = Boolean(chained && !TRAILING_END.test(statement));
     if (options.untrusted) {
       try {
         await raw(RESET);
       } catch (error) {
+        open = false;
         // A transaction that cannot shed what its statement left behind does not commit with it.
+        await raw('ROLLBACK').catch(() => {});
+        throw error;
+      }
+    }
+    if (chained) {
+      try {
+        const answers = (await raw(`${chained[1]} ${settings}; ${chained[2]!.trimStart()}`)) as unknown[];
+        return [answers[0], answers[1], ...answers.slice(2 + settingCount)];
+      } catch (error) {
+        open = false;
         await raw('ROLLBACK').catch(() => {});
         throw error;
       }
@@ -269,7 +286,7 @@ export function transactionScoped(
     if (text === undefined) return raw(request, params);
     const statement = statementHead(text);
     if (BEGINS.test(statement)) return open ? raw(request, params) : begin(text, request, params);
-    if (ENDS.test(statement)) return open ? end(request, params) : raw(request, params);
+    if (ENDS.test(statement)) return open ? end(text, request, params) : raw(request, params);
     if (EDGES.test(statement)) return raw(request, params);
     return open ? within(request, params) : alone(request, params);
   };

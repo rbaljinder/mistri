@@ -299,6 +299,7 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
       app,
       owner: { app: app.id, tenant: tenantId, account },
       store: opened,
+      roles: payload.viewerRoles ?? [],
       loop: () => loop,
       ...(propose ? { propose } : {}),
       ...(policy?.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: policy.tokensPerTenantPerDay }),

@@ -44,6 +44,7 @@ import {
   UiPageContext,
   UiParamKindsContext,
   UiScopeContext,
+  useHostIfAny,
   useUiHost,
   type UiCommandOutcome,
   type UiScope,
@@ -208,8 +209,10 @@ export function definePage<D = unknown>(
   function useParam(name: string) {
     const [raw, set] = useAddressState(name);
     const frame = useContext(UiPageContext);
+    const host = useHostIfAny();
+    const activeSchema = host?.schema ?? state.schema;
     /* An id param named for a resource the page reads is that resource's key: text for a tenant's opaque ids. */
-    const table = kinds[name] === 'id' && frame?.reads.includes(name) && state.schema ? tableNamed(state.schema, name) : undefined;
+    const table = kinds[name] === 'id' && frame?.reads.includes(name) && activeSchema ? tableNamed(activeSchema, name) : undefined;
     return [paramValue(raw, kinds[name] ?? 'text', idKeyOf(table)), set] as [
       ParamValue | undefined,
       (value: string | number | undefined, options?: { push?: boolean }) => void,

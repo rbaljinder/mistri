@@ -27,7 +27,7 @@ interface TypesenseConnection {
   label: string;
   apiKey?: string;
   policy: EgressPolicy;
-  /** Default `tablewalk`. */
+  /** Default `mistri`. */
   collectionPrefix?: string;
 }
 

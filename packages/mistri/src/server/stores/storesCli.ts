@@ -656,6 +656,11 @@ async function provisionAppStores(
   const { storeTargetOf } = await import('../commands/appCommandEvents.js');
   let code: number = EXIT.ok;
   /* Each connection's steps, in the order a start attests them: a step that cannot be kept on its engine is said and the rest go on. */
+  const targetEntriesOf = (config: ReturnType<Registry['configs']>[number]) =>
+    config.shards?.nodes?.length
+      ? config.shards.nodes.map((node) => ({ label: `${config.name}:${node.id}`, url: node.url }))
+      : [{ label: config.name, url: config.url }];
+
   for (const name of new Set(steps.map((step) => step.connection))) {
     const config = registry.configs().find((each) => each.id === name || each.name === name);
     if (!config) {
@@ -666,22 +671,24 @@ async function provisionAppStores(
     /* An HTTP source keeps no change store: live sync watches only the databases it writes (liveStore.ts liveStoreOf). */
     const owed = steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => id === 'live-change')));
     if (!owed.length) continue;
-    try {
-      const { url } = await resolveConnection(config.name, config.url, { secrets: true });
-      const where = { url, dialect: dialectOf(url), target: storeTargetOf(url) };
-      for (const step of owed) {
-        try {
-          const done = await step.run(where);
-          if (done !== undefined) write(`  ${config.name}: ${done}`);
-        } catch (error) {
-          if (!(error instanceof Unkept)) throw error;
-          write(`  ${config.name}: ${error.message}, and this connection is ${where.dialect}`);
-          if (code === EXIT.ok) code = EXIT.refused;
+    for (const entry of targetEntriesOf(config)) {
+      try {
+        const { url } = await resolveConnection(entry.label, entry.url, { secrets: true });
+        const where = { url, dialect: dialectOf(url), target: storeTargetOf(url) };
+        for (const step of owed) {
+          try {
+            const done = await step.run(where);
+            if (done !== undefined) write(`  ${entry.label}: ${done}`);
+          } catch (error) {
+            if (!(error instanceof Unkept)) throw error;
+            write(`  ${entry.label}: ${error.message}, and this connection is ${where.dialect}`);
+            if (code === EXIT.ok) code = EXIT.refused;
+          }
         }
+      } catch (error) {
+        write(`  ${entry.label}: the App's stores could not be provisioned: ${(error as Error).message}`);
+        code = EXIT.failed;
       }
-    } catch (error) {
-      write(`  ${config.name}: the App's stores could not be provisioned: ${(error as Error).message}`);
-      code = EXIT.failed;
     }
   }
   return code;
@@ -738,56 +745,63 @@ export async function appStoresPlan(input: { registry: Registry; loaded: LoadedA
       problems.push(`connection "${name}" is not in the config`);
       continue;
     }
-    let db: Awaited<ReturnType<typeof openMigrationDb>>;
-    let url: string;
-    const ids = [...new Set(found.steps.filter((step) => step.connection === name).flatMap((step) => step.ids))];
-    try {
-      url = (await resolveConnection(config.name, config.url, { secrets: true })).url;
-      /* A SQLite file not made yet holds none of them; `up` makes the file with its migrations. */
-      if (dialectOf(url) === 'sqlite' && !existsSync(url.replace(/^sqlite:(\/\/)?/i, ''))) {
-        stores.push(...ids.map((id) => ({ connection: config.name, id, state: 'absent' as const })));
-        continue;
-      }
-      db = await openMigrationDb(url, [], false);
-    } catch (error) {
-      problems.push(`${config.name}: ${(error as Error).message}`);
-      continue;
-    }
-    try {
-      const statuses = new Map((await storeStatuses(db)).map((status) => [status.id, status]));
-      for (const id of ids) {
-        const status = statuses.get(id);
-        if (status?.refused !== undefined) {
-          stores.push({ connection: config.name, id, state: 'refused', refused: status.refused });
+    const owed = found.steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => id === 'live-change')));
+    if (!owed.length) continue;
+    const ids = [...new Set(owed.flatMap((step) => step.ids))];
+    const targets = config.shards?.nodes?.length
+      ? config.shards.nodes.map((node) => ({ label: `${config.name}:${node.id}`, url: node.url }))
+      : [{ label: config.name, url: config.url }];
+    for (const entry of targets) {
+      let db: Awaited<ReturnType<typeof openMigrationDb>>;
+      let url: string;
+      try {
+        url = (await resolveConnection(entry.label, entry.url, { secrets: true })).url;
+        /* A SQLite file not made yet holds none of them; `up` makes the file with its migrations. */
+        if (dialectOf(url) === 'sqlite' && !existsSync(url.replace(/^sqlite:(\/\/)?/i, ''))) {
+          stores.push(...ids.map((id) => ({ connection: entry.label, id, state: 'absent' as const })));
           continue;
         }
-        let state: PlannedStore['state'] =
-          status === undefined || status.found === null ? 'absent' : status.pending.length ? 'behind' : 'present';
-        /* The event store is one per App: present for another App is absent for this one. */
-        if (id === 'command-events' && state === 'present' && !isTenantApp(input.loaded.app)) {
-          const emitting = Object.values(input.loaded.commands?.registry ?? {}).find((command) => getCommandEvents(command));
-          const target = storeTargetOf(url);
-          if (emitting && target && !(await eventStoreAttests(target, appCommandEventStore(input.loaded.app.id, emitting.source))))
-            state = 'absent';
-        }
-        stores.push({ connection: config.name, id, state });
+        db = await openMigrationDb(url, [], false);
+      } catch (error) {
+        problems.push(`${entry.label}: ${(error as Error).message}`);
+        continue;
       }
-      /* A destination made for another producer version: a start refuses it, and `up` replaces it. */
-      const deliveries = found.steps.filter((step) => step.connection === name).flatMap((step) => step.deliveries ?? []);
-      const target = storeTargetOf(url);
-      if (deliveries.length && target && statuses.get('event-delivery')?.found != null) {
-        const changed = (await changedDestinations(target, deliveries)).map((each) => each.summary);
-        if (changed.length) {
-          const held = stores.findIndex((store) => store.connection === config.name && store.id === 'event-delivery');
-          const entry: PlannedStore = { connection: config.name, id: 'event-delivery', state: 'changed', changed };
-          if (held >= 0) stores[held] = entry;
-          else stores.push(entry);
+      try {
+        const statuses = new Map((await storeStatuses(db)).map((status) => [status.id, status]));
+        for (const id of ids) {
+          const status = statuses.get(id);
+          if (status?.refused !== undefined) {
+            stores.push({ connection: entry.label, id, state: 'refused', refused: status.refused });
+            continue;
+          }
+          let state: PlannedStore['state'] =
+            status === undefined || status.found === null ? 'absent' : status.pending.length ? 'behind' : 'present';
+          /* The event store is one per App: present for another App is absent for this one. */
+          if (id === 'command-events' && state === 'present' && !isTenantApp(input.loaded.app)) {
+            const emitting = Object.values(input.loaded.commands?.registry ?? {}).find((command) => getCommandEvents(command));
+            const target = storeTargetOf(url);
+            if (emitting && target && !(await eventStoreAttests(target, appCommandEventStore(input.loaded.app.id, emitting.source))))
+              state = 'absent';
+          }
+          stores.push({ connection: entry.label, id, state });
         }
+        /* A destination made for another producer version: a start refuses it, and `up` replaces it. */
+        const deliveries = owed.flatMap((step) => step.deliveries ?? []);
+        const target = storeTargetOf(url);
+        if (deliveries.length && target && statuses.get('event-delivery')?.found != null) {
+          const changed = (await changedDestinations(target, deliveries)).map((each) => each.summary);
+          if (changed.length) {
+            const held = stores.findIndex((store) => store.connection === entry.label && store.id === 'event-delivery');
+            const changedEntry: PlannedStore = { connection: entry.label, id: 'event-delivery', state: 'changed', changed };
+            if (held >= 0) stores[held] = changedEntry;
+            else stores.push(changedEntry);
+          }
+        }
+      } catch (error) {
+        problems.push(`${entry.label}: ${(error as Error).message}`);
+      } finally {
+        await db.close().catch(() => {});
       }
-    } catch (error) {
-      problems.push(`${config.name}: ${(error as Error).message}`);
-    } finally {
-      await db.close().catch(() => {});
     }
   }
   return { stores, problems };

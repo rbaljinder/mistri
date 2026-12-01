@@ -380,7 +380,6 @@ export interface CapturedJobModule {
   readonly decisions?: ReadonlyMap<string, CapturedDecision>;
 }
 
-const reserved = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const JOB_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const COMMAND_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 /** A principal's name; its actor id is `service:<name>`. */
@@ -393,18 +392,10 @@ const modules = new WeakMap<object, CapturedJobModule>();
 /** What defineJobs captured, so the captured module passes where the export does. */
 const captures = new WeakSet<object>();
 
+import { validatePlainRecord } from '../plainRecord.js';
+
 function plainRecord(value: unknown, where: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || isProxy(value)) return fail(`${where} must be a plain object.`);
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== null && prototype !== Object.prototype) return fail(`${where} must not inherit configuration.`);
-  const copy: Record<string, unknown> = Object.create(null);
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || reserved.has(key)) return fail(`${where} has an unsafe property.`);
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (!descriptor.enumerable || !('value' in descriptor)) return fail(`${where} must contain only enumerable data properties.`);
-    copy[key] = descriptor.value;
-  }
-  return copy;
+  return validatePlainRecord(value, where, fail, { copy: true });
 }
 function exactly(value: Record<string, unknown>, keys: readonly string[], where: string, optional: readonly string[] = []): void {
   for (const key of Object.keys(value)) if (!keys.includes(key) && !optional.includes(key)) fail(`${where} has an unknown option: ${key}.`);

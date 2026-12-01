@@ -378,8 +378,6 @@ export interface PageCommand<Input extends string = string, Output = unknown> {
   reason(record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined;
   /** Whether a run on this record is on its way. */
   isPending(record: Readonly<Record<string, unknown>>): boolean;
-  /** @deprecated Use `isPending`, the name every hook says it by; this one still answers the same. */
-  pending(record: Readonly<Record<string, unknown>>): boolean;
   /** Run it. On a public page, a public command is run through the page's own door as the public principal, whoever
       is signed in: `run({}, input)` — applied, its `output` is `{ reference, receipt }` and its `message` a thank-you
       naming the reference, for the page to show or to follow with `useNavigate()` — and `challenge` carries the token

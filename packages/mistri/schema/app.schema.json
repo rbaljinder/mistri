@@ -2145,6 +2145,35 @@
           "minLength": 1,
           "description": "The physical table id when it is not inferred. The only place an engine-schema-qualified id (\"public.opportunity\") appears."
         },
+        "placement": {
+          "description": "Horizontal shard placement for this resource on a sharded PostgreSQL source (Preview).",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind"],
+              "properties": { "kind": { "const": "unsharded" } }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind"],
+              "properties": { "kind": { "const": "reference" }, "writable": { "const": false } }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "group", "key"],
+              "properties": {
+                "kind": { "const": "sharded" },
+                "group": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+                "key": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+                "id": { "enum": ["vbucket-int64", "vbucket-ulid", "composite", "directory"] },
+                "scatter": { "enum": ["refuse", "bounded", "allow"] }
+              }
+            }
+          ]
+        },
         "query": {
           "type": "string",
           "minLength": 1,
@@ -7518,6 +7547,29 @@
         "realm": {
           "const": "platform",
           "description": "A platform-only source: read by a tenant App's platform realm alone, never the default, never written. Its resources are owner platform, access read."
+        },
+        "sharding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["groups"],
+          "description": "Horizontal sharding co-location groups for a sharded PostgreSQL source (Preview).",
+          "properties": {
+            "buckets": { "type": "integer", "minimum": 1, "maximum": 65536 },
+            "groups": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["keyType"],
+                "properties": {
+                  "keyType": { "enum": ["bigint", "int", "text", "uuid"] },
+                  "strategy": { "enum": ["hash", "range", "list", "directory"] }
+                }
+              }
+            }
+          }
         }
       }
     },

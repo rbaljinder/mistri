@@ -34,9 +34,9 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^resources\.[^.]+\.query( = .*)?$/, // rc.16: one table bound as several resources, each on fixed conditions (appNarrowed.ts)
   /^resources\.[^.]+\.computed\.[^.]+(\[type=text\]|\.type = "text")$/, // rc.16: a JSON column's member as text, display only
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
-  /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|$)/, // rc.93: PostgreSQL horizontal sharding (no field mileage yet)
-  /* rc.93-94 Assistant Waves 1-5: core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
-  /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[|$)/,
+  /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
+  /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
+  /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
 ];
 
 /** Whole package entry points that are Preview. */
@@ -72,12 +72,28 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './app: FlagObject',
   './app: FlagOptions',
   './app: FlagValue',
+  './app: AssistantAgentDeclaration',
+  './app: AssistantBackgroundRunsDeclaration',
+  './app: AssistantCustomBlockDeclaration',
+  './app: AssistantEvalCaseDeclaration',
+  './app: AssistantEvalExpectDeclaration',
+  './app: AssistantExternalInputFieldDeclaration',
+  './app: AssistantExternalToolDeclaration',
+  './app: AssistantKnowledgeDeclaration',
+  './app: AssistantMcpServerDeclaration',
+  './app: AssistantMemoryDeclaration',
+  './app: AssistantRunPresetDeclaration',
+  './app: AssistantRunScheduleDeclaration',
+  './app: AssistantRunTriggerDeclaration',
+  './app: AssistantSkillDeclaration',
+  './app: AssistantWebhookDeclaration',
   './commands: ExperimentConversion',
   './commands: defineExperimentConversion',
   './maintenance: AnalyticsFunnel',
   './maintenance: AnalyticsLocation',
   './maintenance: FunnelResult',
   './maintenance: inspectFunnel',
+  './maintenance: provisionPostgresShardDirectory',
   './maintenance: pruneAnalyticsEvents',
   './page: Gantt',
   './page: useAssistantContext',

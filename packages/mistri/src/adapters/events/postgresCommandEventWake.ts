@@ -111,6 +111,7 @@ export async function listenForWake(
     }, RECONNECT_MS);
     retry.unref?.();
   };
+  let everOpened = false;
   const open = async (): Promise<void> => {
     const next = new Client({ ...pgConnectionOptions(connectionString), connectionTimeoutMillis: 10_000 });
     let lost = false;
@@ -120,8 +121,6 @@ export async function listenForWake(
       if (client === next) client = undefined;
       void next.end().catch(() => {});
       if (closed) return;
-      /* A fact may have been written while no one listened: look once. */
-      wake();
       again();
     };
     next.on('error', reconnect);
@@ -142,6 +141,9 @@ export async function listenForWake(
       return;
     }
     client = next;
+    /* A fact may have been written while disconnected: wake once LISTEN is active again. */
+    if (everOpened) wake();
+    everOpened = true;
   };
 
   await open();

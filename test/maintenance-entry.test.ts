@@ -65,6 +65,7 @@ test('the package maps and builds the maintenance entry, and it exports the oper
     'migratePostgresTenantInvitations',
     'migratePostgresTenantStore',
     'migrateSqliteCommandJournal',
+    'provisionPostgresShardDirectory',
     'provisionStores',
     'pruneAnalyticsEvents',
     'pruneEventDeliveries',

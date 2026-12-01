@@ -300,7 +300,6 @@ test.describe('private tenant browser links', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
     expect(seen.resources).toEqual([]);
     expect(seen.opens).toBe(0);
-    await page.screenshot({ path: '/tmp/tablewalk-tenant-link-hint-390.png', fullPage: true });
   });
 
   test('header switch replaces the old record with the new tenant-qualified home in the same document', async ({ page, context }) => {

@@ -176,9 +176,10 @@ export function createWorkflowStore(
         )
           return undefined;
         const id = randomUUID();
-        await db.run(
+        const inserted = await db.run(
           `INSERT INTO ${table(t.instance)} (id,workflow,version,key,state,epoch,start_event_id,start_json,signal_floor,created_at,updated_at${col})
-        VALUES (?,?,?,?,'running',0,?,?,(SELECT COALESCE(MAX(seq),0) FROM ${table(t.event)}),?,?${val})`,
+        VALUES (?,?,?,?,'running',0,?,?,(SELECT COALESCE(MAX(seq),0) FROM ${table(t.event)}),?,?${val})
+        ON CONFLICT DO NOTHING`,
           id,
           input.workflow,
           input.version,
@@ -189,14 +190,25 @@ export function createWorkflowStore(
           now,
           ...ns,
         );
+        if (inserted === 0) {
+          const raced = (
+            await db.all(
+              `SELECT id FROM ${table(t.instance)} WHERE workflow=? AND start_event_id=?${and}`,
+              input.workflow,
+              input.eventId,
+              ...ns,
+            )
+          )[0];
+          return raced ? { id: String(raced.id), created: false } : undefined;
+        }
         return { id, created: true };
       }),
 
     signal: (input, now) =>
       transaction(true, async (db) => {
-        // Locked, so a run suspending now either sees this signal or is seen waiting for it.
+        // Locked in deterministic id order, so concurrent signals never invert locks or race suspension.
         const instances = await db.all(
-          `SELECT id,state,wait_event FROM ${table(t.instance)} WHERE workflow=? AND state IN (${live})${and}${forUpdate}`,
+          `SELECT id,state,wait_event FROM ${table(t.instance)} WHERE workflow=? AND state IN (${live})${and} ORDER BY id${forUpdate}`,
           input.workflow,
           ...ns,
         );

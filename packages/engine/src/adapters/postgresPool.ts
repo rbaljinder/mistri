@@ -604,7 +604,12 @@ export class PgConnectionManager {
     this.releaseBudget();
     for (const off of this.gauges.splice(0)) off();
     for (const timer of Object.values(this.limitHolds)) clearTimeout(timer);
-    this.closing ??= Promise.all([this.endPools(), ...(this.replicas?.pools ?? []).map((replica) => replica.close())]).then(() => {});
+    this.closing ??= Promise.allSettled([this.endPools(), ...(this.replicas?.pools ?? []).map((replica) => replica.close())]).then(
+      (results) => {
+        const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      },
+    );
     return this.closing;
   }
 
@@ -860,7 +865,10 @@ export class PgConnectionManager {
           } catch {
             /* No retry of a possibly released client. */
           }
-        } else stop?.(reason);
+        } else {
+          scoped.close(reason);
+          stop?.(reason);
+        }
       } else void this.cancel(client.processID);
     });
     let lent: PgQuery | undefined;

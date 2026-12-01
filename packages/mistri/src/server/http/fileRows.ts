@@ -246,8 +246,10 @@ export async function readStoredFile(
 ): Promise<StoredFile | { status: number; error: string }> {
   const found = await readFileRow(reader, table, rule, key, variant, scope);
   if ('error' in found || 'bytes' in found) return found;
-  const bytes = await found.bucket.bytes(found.object);
-  return bytes ? { bytes, name: found.name, claimed: found.claimed } : { status: 404, error: 'No file here.' };
+  const read = await found.bucket.bytesAtMost(found.object, rule.maxBytes);
+  if (!read) return { status: 404, error: 'No file here.' };
+  if ('over' in read) return { status: 413, error: 'This file is larger than the limit.' };
+  return { bytes: read.bytes, name: found.name, claimed: found.claimed };
 }
 
 /**

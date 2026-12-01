@@ -79,7 +79,9 @@ export const MISTRI_COMMANDS: Subcommands = {
      App that is only an API (newApi.ts). mistri opens no bare file, so the word is always the command. */
   new: {
     run: async (argv) =>
-      argv[0] === '--api' ? (await import('./newApi.js')).runNewApi(argv) : (await import('./newApp.js')).runNewApp(argv),
+      argv.includes('--api')
+        ? (await import('./newApi.js')).runNewApi(['--api', ...argv.filter((arg) => arg !== '--api')])
+        : (await import('./newApp.js')).runNewApp(argv),
   },
   build: {
     async run(argv) {

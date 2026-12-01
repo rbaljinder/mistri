@@ -23,7 +23,14 @@ export const MUTATION_PATHS = [
 ] as const;
 
 /* Writes the transport does not carry: a record flow, an agent's tool call and an HTTP operation run the App's own work. */
-const OTHER_WRITES = new Set(['/api/record-flows/start', '/api/agent/call', '/api/http/operation']);
+const OTHER_WRITES = new Set([
+  '/api/record-flows/start',
+  '/api/agent/call',
+  '/api/http/operation',
+  '/api/commands/proposals/approve',
+  '/api/commands/proposals/dismiss',
+  '/api/commands/provenance/confirm',
+]);
 const MUTATIONS = new Set<string>(MUTATION_PATHS);
 
 /**

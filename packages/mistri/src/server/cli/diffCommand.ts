@@ -39,8 +39,10 @@ function roleTableSet(grant: boolean | readonly string[] | undefined, resourceNa
   return new Set(Array.isArray(grant) ? grant : []);
 }
 
+const ACCESS_RANK: Readonly<Record<string, number>> = { read: 0, create: 1, write: 2 };
+
 function viewKindOf(view: NonNullable<AppDef['views']>[string]): string {
-  if ('sections' in view) return 'dashboard';
+  if ('sections' in view) return 'page' in view && view.page ? 'page' : 'dashboard';
   if ('command' in view) return 'form';
   return 'list';
 }
@@ -65,20 +67,24 @@ export function diffAppConfigs(previous: AppDef, current: AppDef): ManifestDiffR
     }
     const beforeAccess = before.access ?? 'read';
     const afterAccess = after.access ?? 'read';
-    if (beforeAccess === 'write' && afterAccess !== 'write') {
-      breaking.push({
-        severity: 'breaking',
-        area: 'resource',
-        target: name,
-        detail: `Resource "${name}" access narrowed from "${beforeAccess}" to "${afterAccess}".`,
-      });
-    } else if (beforeAccess !== 'write' && afterAccess === 'write') {
-      nonBreaking.push({
-        severity: 'non-breaking',
-        area: 'resource',
-        target: name,
-        detail: `Resource "${name}" access widened from "${beforeAccess}" to "${afterAccess}".`,
-      });
+    if (beforeAccess !== afterAccess) {
+      const beforeRank = ACCESS_RANK[beforeAccess] ?? 0;
+      const afterRank = ACCESS_RANK[afterAccess] ?? 0;
+      if (afterRank < beforeRank) {
+        breaking.push({
+          severity: 'breaking',
+          area: 'resource',
+          target: name,
+          detail: `Resource "${name}" access narrowed from "${beforeAccess}" to "${afterAccess}".`,
+        });
+      } else {
+        nonBreaking.push({
+          severity: 'non-breaking',
+          area: 'resource',
+          target: name,
+          detail: `Resource "${name}" access widened from "${beforeAccess}" to "${afterAccess}".`,
+        });
+      }
     }
     if ((before.owner ?? 'tenant') !== (after.owner ?? 'tenant')) {
       breaking.push({
@@ -129,6 +135,13 @@ export function diffAppConfigs(previous: AppDef, current: AppDef): ManifestDiffR
           });
         }
       }
+    } else if (beforeWrite.size === 0 && afterWrite.size > 0) {
+      breaking.push({
+        severity: 'breaking',
+        area: 'field',
+        target: name,
+        detail: `Resource "${name}" introduced a fields.write allowlist (${afterWrite.size} field(s)).`,
+      });
     }
 
     const beforeHidden = asSet(before.hidden);
@@ -196,7 +209,7 @@ export function diffAppConfigs(previous: AppDef, current: AppDef): ManifestDiffR
     }
   }
 
-  // 4. Auth roles & row-scope mode
+  // 4. Auth roles, public grants & row-scope mode
   const prevRowsMode = typeof previous.auth?.rows === 'string' ? previous.auth.rows : previous.auth?.rows ? 'custom' : 'none';
   const currRowsMode = typeof current.auth?.rows === 'string' ? current.auth.rows : current.auth?.rows ? 'custom' : 'none';
   if (prevRowsMode !== currRowsMode) {
@@ -208,6 +221,59 @@ export function diffAppConfigs(previous: AppDef, current: AppDef): ManifestDiffR
     });
   }
 
+  const prevPubRead = roleTableSet(previous.auth?.public?.read, prevResNames);
+  const currPubRead = roleTableSet(current.auth?.public?.read, currResNames);
+  for (const table of prevPubRead) {
+    if (currResources[table] && !currPubRead.has(table)) {
+      breaking.push({
+        severity: 'breaking',
+        area: 'auth',
+        target: 'auth.public',
+        detail: `Public visitors lost read access to "${table}".`,
+      });
+    }
+  }
+  for (const table of currPubRead) {
+    if (!prevPubRead.has(table)) {
+      nonBreaking.push({
+        severity: 'non-breaking',
+        area: 'auth',
+        target: 'auth.public',
+        detail: `Public visitors gained read access to "${table}".`,
+      });
+    }
+  }
+
+  const diffRoleTableGrant = (
+    role: string,
+    kind: 'read' | 'write' | 'create',
+    prevGrant: boolean | readonly string[] | undefined,
+    currGrant: boolean | readonly string[] | undefined,
+  ) => {
+    const prevSet = roleTableSet(prevGrant, prevResNames);
+    const currSet = roleTableSet(currGrant, currResNames);
+    for (const table of prevSet) {
+      if (currResources[table] && !currSet.has(table)) {
+        breaking.push({
+          severity: 'breaking',
+          area: 'auth',
+          target: `role:${role}`,
+          detail: `Role "${role}" lost ${kind} access to "${table}".`,
+        });
+      }
+    }
+    for (const table of currSet) {
+      if (!prevSet.has(table)) {
+        nonBreaking.push({
+          severity: 'non-breaking',
+          area: 'auth',
+          target: `role:${role}`,
+          detail: `Role "${role}" gained ${kind} access to "${table}".`,
+        });
+      }
+    }
+  };
+
   const prevRoles = previous.auth?.roles ?? {};
   const currRoles = current.auth?.roles ?? {};
   for (const role of Object.keys(prevRoles).sort()) {
@@ -217,28 +283,49 @@ export function diffAppConfigs(previous: AppDef, current: AppDef): ManifestDiffR
       breaking.push({ severity: 'breaking', area: 'auth', target: `role:${role}`, detail: `Role "${role}" was removed.` });
       continue;
     }
-    const prevRead = roleTableSet(before.read, prevResNames);
-    const currRead = roleTableSet(after.read, currResNames);
-    for (const table of prevRead) {
-      if (currResources[table] && !currRead.has(table)) {
-        breaking.push({
-          severity: 'breaking',
-          area: 'auth',
-          target: `role:${role}`,
-          detail: `Role "${role}" lost read access to "${table}".`,
-        });
+    diffRoleTableGrant(role, 'read', before.read, after.read);
+    diffRoleTableGrant(role, 'write', before.write, after.write);
+    diffRoleTableGrant(role, 'create', before.create, after.create);
+
+    const prevRoleFields = before.fields ?? {};
+    const currRoleFields = after.fields ?? {};
+    for (const table of new Set([...Object.keys(prevRoleFields), ...Object.keys(currRoleFields)])) {
+      if (!currResources[table]) continue;
+      for (const mode of ['read', 'write'] as const) {
+        const prevF = asSet(prevRoleFields[table]?.[mode]);
+        const currF = asSet(currRoleFields[table]?.[mode]);
+        if (prevF.size === 0 && currF.size > 0) {
+          breaking.push({
+            severity: 'breaking',
+            area: 'auth',
+            target: `role:${role}.${table}`,
+            detail: `Role "${role}" introduced a fields.${mode} allowlist on "${table}" (${currF.size} field(s)).`,
+          });
+        } else if (prevF.size > 0 && currF.size > 0) {
+          for (const col of prevF) {
+            if (!currF.has(col)) {
+              breaking.push({
+                severity: 'breaking',
+                area: 'auth',
+                target: `role:${role}.${table}.${col}`,
+                detail: `Role "${role}" lost ${mode} access to "${table}.${col}".`,
+              });
+            }
+          }
+          for (const col of currF) {
+            if (!prevF.has(col)) {
+              nonBreaking.push({
+                severity: 'non-breaking',
+                area: 'auth',
+                target: `role:${role}.${table}.${col}`,
+                detail: `Role "${role}" gained ${mode} access to "${table}.${col}".`,
+              });
+            }
+          }
+        }
       }
     }
-    for (const table of currRead) {
-      if (!prevRead.has(table)) {
-        nonBreaking.push({
-          severity: 'non-breaking',
-          area: 'auth',
-          target: `role:${role}`,
-          detail: `Role "${role}" gained read access to "${table}".`,
-        });
-      }
-    }
+
     const prevCmds = asSet(before.commands);
     const currCmds = asSet(after.commands);
     for (const cmd of prevCmds) {

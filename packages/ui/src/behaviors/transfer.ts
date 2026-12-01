@@ -85,7 +85,13 @@ export const transfer = definePrimitive({
     });
     const roving = createRovingFocus(context, { slot: 'handle', key: 'focused', orientation: () => 'both' });
     /* Follows the pointer that pressed an item until it lifts, and says when it has gone astray. */
-    const follow = (key: string, page: Document): void => {
+    let activeDragCleanup: (() => void) | undefined;
+    context.onDestroy(() => {
+      activeDragCleanup?.();
+      activeDragCleanup = undefined;
+    });
+    const follow = (key: string, page: Document, stopDress?: () => void): void => {
+      activeDragCleanup?.();
       context.store.set({ astray: false });
       const moved = (event: PointerEvent) => {
         const under = page.elementFromPoint(event.clientX, event.clientY);
@@ -99,14 +105,16 @@ export const transfer = definePrimitive({
         if (astray && home !== undefined && at >= 0) moves.moveTo(home, at);
       };
       const lifted = () => {
+        if (activeDragCleanup === lifted) activeDragCleanup = undefined;
         page.removeEventListener('pointermove', moved, true);
         page.removeEventListener('pointerup', lifted, true);
         page.removeEventListener('pointercancel', lifted, true);
+        stopDress?.();
       };
+      activeDragCleanup = lifted;
       page.addEventListener('pointermove', moved, true);
       page.addEventListener('pointerup', lifted, true);
       page.addEventListener('pointercancel', lifted, true);
-      context.onDestroy(lifted);
     };
     /* Where the carried item stands now, when that is not where it came from. */
     const over = (state: { moving: TransferDraft | null; astray: boolean }): string | undefined => {
@@ -174,8 +182,8 @@ export const transfer = definePrimitive({
           if (event.pointerType === 'touch' || !el) return;
           if ((event.target as Element).closest('button, input, select, textarea, [role="menu"]')) return;
           api.pressed.on = event.target as Element;
-          dressCopyOf(el);
-          api.follow(key, el.ownerDocument);
+          const stopDress = dressCopyOf(el);
+          api.follow(key, el.ownerDocument, stopDress);
           api.moves.pointerdown(event, key);
         },
         click: (event, { api, el }) => {
@@ -212,8 +220,8 @@ export const transfer = definePrimitive({
         },
         pointerdown: (event, { api, key, el }) => {
           const item = el?.closest<HTMLElement>('[data-slot="transfer-item"]');
-          if (item) dressCopyOf(item);
-          if (el) api.follow(key, el.ownerDocument);
+          const stopDress = item ? dressCopyOf(item) : undefined;
+          if (el) api.follow(key, el.ownerDocument, stopDress);
           api.moves.pointerdown(event, key);
           // The item around the handle hears the same press; it has been answered here.
           event.stopPropagation();

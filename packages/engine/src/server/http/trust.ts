@@ -214,13 +214,13 @@ export function httpsAddress(url: string | undefined): boolean {
  * forms/savedForms.ts `secureRequest`).
  */
 export function arrivedOverHttps(req: Pick<IncomingMessage, 'headers' | 'socket'>, trusted: readonly ProxyRange[] = []): boolean {
-  if ((req.socket as { encrypted?: boolean }).encrypted) return true;
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted) return true;
   if (serverSettings().httpsFront) return true;
   const forwarded = String(req.headers['x-forwarded-proto'] ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  return forwarded === 'https' && trustedProxyPeer(req.socket.remoteAddress, trusted);
+  return forwarded === 'https' && trustedProxyPeer(req.socket?.remoteAddress, trusted);
 }
 
 /*
@@ -484,7 +484,7 @@ export function hostRefusal(req: IncomingMessage, bound: Bound): string | null {
  * not the serving socket's scheme: TLS proxies may terminate HTTPS upstream.
  * Full scheme equality needs explicitly trusted external-origin metadata.
  * A part of `doorRefusal`, which is what a surface calls; `ownOrigin` asks it as a question. */
-export function originRefusal(req: IncomingMessage): string | null {
+export function originRefusal(req: IncomingMessage, requireHttps = false): string | null {
   const origin = req.headers.origin;
   if (origin !== undefined) {
     let parsed: URL;
@@ -495,6 +495,9 @@ export function originRefusal(req: IncomingMessage): string | null {
     }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin) {
       return `Refused: "${origin}" is not a valid origin.`;
+    }
+    if (requireHttps && parsed.protocol !== 'https:') {
+      return `Refused: a page at ${origin} tried to make this request. ${product()} only accepts requests from its own page.`;
     }
     if (parsed.host !== req.headers.host) {
       return `Refused: a page at ${origin} tried to make this request. ${product()} only accepts requests from its own page.`;
@@ -587,7 +590,15 @@ export function doorRefusal(req: IncomingMessage, bound: Bound, rule: DoorRule):
         check: 'site',
         error: 'Refused: another site made this request. ' + product() + ' only accepts requests from its own page.',
       };
-    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req);
+    const httpsOrigin =
+      arrivedOverHttps(req, bound.trustedProxies) &&
+      (!(serverSettings().httpsFront && LOOPBACK.test(req.headers.host ?? '')) ||
+        Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted) ||
+        String(req.headers['x-forwarded-proto'] ?? '')
+          .split(',')[0]
+          .trim()
+          .toLowerCase() === 'https');
+    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req, httpsOrigin);
     if (wrongOrigin) return { check: 'origin', error: wrongOrigin };
   }
   if (rule.writing && (rule.json ?? true) && !jsonBody(req))

@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
+import { formatLocale } from '@mistriwork/kit/client/locale.js';
 import { roleLabel } from '@mistriwork/kit/client/roleLabels.js';
 import { say } from '../copy/account/components/ConnectedClients.js';
 
@@ -32,7 +33,7 @@ const grantsOf = (body: unknown): Grant[] | undefined => {
   );
 };
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const formatGrantDay = (ms: number): string => new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium' }).format(new Date(ms));
 
 export function ConnectedClients() {
   const [grants, setGrants] = useState<Grant[] | null>(null);
@@ -40,19 +41,23 @@ export function ConnectedClients() {
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
+    const signal =
+      typeof AbortSignal.any === 'function' ? AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) : controller.signal;
     void (async () => {
       try {
-        const res = await fetchServer('/api/auth/oauth/grants', { credentials: 'same-origin', signal: AbortSignal.timeout(15_000) });
+        const res = await fetchServer('/api/auth/oauth/grants', { credentials: 'same-origin', signal });
         const list = res.ok ? grantsOf(await res.json()) : undefined;
         if (!alive) return;
         if (list) setGrants(list);
         else setMessage({ text: say('couldNotLoad'), alert: true });
       } catch {
-        if (alive) setMessage({ text: say('couldNotLoad'), alert: true });
+        if (alive && !controller.signal.aborted) setMessage({ text: say('couldNotLoad'), alert: true });
       }
     })();
     return () => {
       alive = false;
+      controller.abort();
     };
   }, []);
 
@@ -95,7 +100,7 @@ export function ConnectedClients() {
                   <span className="account-profile-client-roles">
                     {say('until', {
                       roles: grant.roles.map((role) => roleLabel(role) ?? role).join(', '),
-                      date: day.format(new Date(grant.expiresAt)),
+                      date: formatGrantDay(grant.expiresAt),
                     })}
                   </span>
                 </div>

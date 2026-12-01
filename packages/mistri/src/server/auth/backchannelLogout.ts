@@ -53,6 +53,7 @@ export function backchannelLogout(options: {
   context: () => Promise<LogoutContext>;
   where: string;
 }) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
   return async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const send = (status: number, body?: unknown) => {
       res.statusCode = status;
@@ -67,6 +68,17 @@ export function backchannelLogout(options: {
       res.setHeader('allow', 'POST');
       return send(405, { error: 'invalid_request' });
     }
+    const nowMs = Date.now();
+    const key = `${req.socket?.remoteAddress ?? 'unknown'}\0${name}`;
+    if (buckets.size > 4096) {
+      for (const [k, v] of buckets) if (v.resetAt <= nowMs) buckets.delete(k);
+    }
+    const slot = buckets.get(key);
+    if (!slot || slot.resetAt <= nowMs) buckets.set(key, { count: 1, resetAt: nowMs + 60_000 });
+    else if (slot.count >= 120) {
+      res.setHeader('retry-after', String(Math.max(1, Math.ceil((slot.resetAt - nowMs) / 1000))));
+      return send(429, { error: 'too_many_requests' });
+    } else slot.count++;
     if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(String(req.headers['content-type'] ?? '')))
       return send(400, { error: 'invalid_request' });
     const chunks: Buffer[] = [];

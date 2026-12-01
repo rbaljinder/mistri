@@ -143,7 +143,11 @@ export function stepUpInstant(claims: Readonly<Record<string, unknown>>, provide
   return Math.floor(authTime * 1000);
 }
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a: string, b: string) => {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.byteLength === bb.byteLength && timingSafeEqual(ba, bb);
+};
 export const domainOf = (email: string | undefined) => email?.slice(email.lastIndexOf('@') + 1).toLowerCase() ?? '';
 
 /** A name worth showing: one short line. Anything else is left for the email to stand in for. */

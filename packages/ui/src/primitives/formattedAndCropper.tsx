@@ -514,14 +514,14 @@ export function ImageCropper(props: ImageCropperProps) {
                 <SdkImageCropperZoom aria-label={zoomLabel} className="nx-cropper-zoom" />
               </div>
               <div className="nx-cropper-actions">
-                <SdkImageCropperRotate data-slot="button" data-size="xs" data-variant="ghost" data-icon-only="" aria-label={rotateLabel}>
+                <SdkImageCropperRotate data-slot="button" data-size="xs" data-variant="quiet" data-icon-only="" aria-label={rotateLabel}>
                   <Icon name="arrow-clockwise" size={14} />
                 </SdkImageCropperRotate>
                 <SdkImageCropperFlip
                   direction="horizontal"
                   data-slot="button"
                   data-size="xs"
-                  data-variant="ghost"
+                  data-variant="quiet"
                   data-icon-only=""
                   aria-label={flipLabel}
                 >

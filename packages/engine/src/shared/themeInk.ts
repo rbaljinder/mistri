@@ -15,16 +15,33 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** Text needs this much against what it is drawn on (WCAG 1.4.3). */
 const TEXT = 4.5;
 
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((start) => {
-    const value = parseInt(hex.slice(start, start + 2), 16) / 255;
+export type RgbChannels = readonly [number, number, number];
+
+/** WCAG 2.x relative luminance from 0–255 sRGB channel triples. */
+function rgbLuminance([r, g, b]: RgbChannels): number {
+  const lin = (channel: number) => {
+    const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return r! * 0.2126 + g! * 0.7152 + b! * 0.0722;
+  };
+  return lin(r) * 0.2126 + lin(g) * 0.7152 + lin(b) * 0.0722;
 }
-function contrast(a: string, b: string): number {
-  const x = luminance(a),
-    y = luminance(b);
+
+/** WCAG 2.x contrast ratio between two 0–255 sRGB channel triples. */
+export function rgbContrast(a: RgbChannels, b: RgbChannels): number {
+  const x = rgbLuminance(a);
+  const y = rgbLuminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** WCAG 2.x relative luminance from an opaque #rrggbb hex string. */
+export function hexLuminance(hex: string): number {
+  return rgbLuminance([parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]);
+}
+
+/** WCAG 2.x contrast ratio between two opaque #rrggbb hex strings. */
+export function contrast(a: string, b: string): number {
+  const x = hexLuminance(a);
+  const y = hexLuminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 function mix(a: string, b: string, weight: number): string {

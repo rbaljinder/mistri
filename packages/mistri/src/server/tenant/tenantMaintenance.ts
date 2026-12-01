@@ -1811,7 +1811,14 @@ export async function findAppAccount(
 /** A development store's account given a password it will sign in with: `mistri dev` adopting an account the store
  * already holds for a dev address, whose own password it does not know. */
 export async function setDevAccountPassword(appDir: string, accountId: string, password: string): Promise<void> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('setDevAccountPassword cannot run under NODE_ENV=production.');
+  }
   const loaded = await loadedApp(appDir);
+  const storePath = loaded.app.auth?.store;
+  if (typeof storePath === 'string' && !/[\\/]\.mistri[\\/]/.test(storePath)) {
+    throw new Error('setDevAccountPassword only operates on a local .mistri/ development auth store.');
+  }
   await accountsOf(loaded, (runtime) => setNativeAccountPassword(runtime, accountId, password));
 }
 

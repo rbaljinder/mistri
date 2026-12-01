@@ -559,7 +559,8 @@ export async function sharedCatalogValue<T>(client: PgQuery, key: string, read: 
   const bucket = sharedCatalogValues.get(version.version, version.database);
   if (bucket?.has(key)) return bucket.get(key) as T;
   const value = await read();
-  const target = bucket ?? sharedCatalogValues.set(version.version, version.database, new Map());
+  const target =
+    sharedCatalogValues.get(version.version, version.database) ?? sharedCatalogValues.set(version.version, version.database, new Map());
   target.set(key, value);
   return value;
 }

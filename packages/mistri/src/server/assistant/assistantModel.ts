@@ -233,6 +233,7 @@ export function anthropicModel(key: string, fetchImpl: typeof fetch = fetch, dea
   async function call(request: ModelRequest, sink: ModelStreamSink, signal: AbortSignal): Promise<ModelReply> {
     const response = await fetchImpl(API, {
       method: 'POST',
+      redirect: 'manual',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify(anthropicBody(request)),
       signal,

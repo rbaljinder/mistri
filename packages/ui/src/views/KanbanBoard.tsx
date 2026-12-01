@@ -405,13 +405,13 @@ export function KanbanBoard({
                           autoFocus
                         />
                         <div className="nx-kanban-creator-actions">
-                          <Button type="submit" data-size="xs" data-variant="primary">
+                          <Button type="submit" data-size="xs" data-variant="solid">
                             {words?.add ?? 'Add'}
                           </Button>
                           <Button
                             type="button"
                             data-size="xs"
-                            data-variant="ghost"
+                            data-variant="quiet"
                             onClick={() => {
                               setAddingColumnId(null);
                               setDraftTitle('');

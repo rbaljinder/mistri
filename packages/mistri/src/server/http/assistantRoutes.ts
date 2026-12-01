@@ -427,7 +427,7 @@ export async function answerAssistant(
         const bgLoop = runLoopFactory();
         const prepSignal = new AbortController().signal;
         const payload = await servedTo(bgLoop, app.id, prepSignal);
-        const viewerRoles = scope.roles ?? payload.viewerRoles;
+        const viewerRoles = scope.roles ?? payload.viewerRoles ?? (app.auth ? [] : undefined);
         let resolvedAgent: ReturnType<typeof resolveAgentAssistant>;
         try {
           resolvedAgent = resolveAgentAssistant(assistant, agentId, viewerRoles);
@@ -751,12 +751,13 @@ export async function answerAssistant(
       if (bgCfg.schedules.length) {
         // Snapshot detached loopback on the live request so background cron ticks stay valid after this response closes.
         const detached = runLoopFactory();
+        const roleArg = app.auth ? { viewerRoles: roles } : scope.roles ? { viewerRoles: scope.roles } : {};
         registerScheduleOwner({
           store,
           owner,
           app,
           bgLoop: () => detached,
-          ...(scope.roles ? { viewerRoles: scope.roles } : {}),
+          ...roleArg,
           ...(scope.propose ? { propose: scope.propose } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
@@ -840,12 +841,13 @@ export async function answerAssistant(
             `At most ${bgCfg.maxConcurrent} background ${bgCfg.maxConcurrent === 1 ? 'run' : 'runs'} may run at once: wait for one to finish or cancel it.`,
           );
         }
+        const roleArg = app.auth ? { viewerRoles: roles } : scope.roles ? { viewerRoles: scope.roles } : {};
         const run = await dispatchAutomatedRun({
           store,
           owner,
           app,
           bgLoop: runLoopFactory(),
-          ...(scope.roles ? { viewerRoles: scope.roles } : {}),
+          ...roleArg,
           title: schedule.label,
           prompt: schedule.prompt,
           source: `schedule:${schedule.id}`,
@@ -864,12 +866,13 @@ export async function answerAssistant(
         if (!resolveAssistantModel(assistant))
           throw new HttpError(503, 'The assistant has no model set up. The operator sets ANTHROPIC_API_KEY.');
         const detached = runLoopFactory();
+        const roleArg = app.auth ? { viewerRoles: roles } : scope.roles ? { viewerRoles: scope.roles } : {};
         const fired = await tickSchedulesForOwner({
           store,
           owner,
           app,
           bgLoop: () => detached,
-          ...(scope.roles ? { viewerRoles: scope.roles } : {}),
+          ...roleArg,
           ...(scope.propose ? { propose: scope.propose } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
@@ -883,14 +886,19 @@ export async function answerAssistant(
       if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       if (!assistant.evals?.length) throw new HttpError(404, 'This App declares no assistant eval cases.');
       const evalId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined;
+      const evalRoles = scope.roles ?? (app.auth ? [] : undefined);
       if (evalId) {
         const decl = assistant.evals.find((e) => e.id === evalId);
         if (!decl) throw new HttpError(404, `Unknown eval case "${evalId}".`);
-        const roles = scope.roles ?? [];
-        if (decl.roles && !roles.some((role) => decl.roles!.includes(role))) {
+        if (decl.roles && evalRoles && !evalRoles.some((role) => decl.roles!.includes(role))) {
           throw new HttpError(403, 'That eval case is not offered to your role.');
         }
       }
+      const whose = JSON.stringify([owner.app, owner.tenant, owner.account]);
+      if ((turnsOf.get(whose) ?? 0) >= TURNS_PER_PERSON)
+        throw new HttpError(429, `${TURNS_PER_PERSON} answers are already under way for you: wait for one to finish.`);
+      person = whose;
+      turnsOf.set(whose, (turnsOf.get(whose) ?? 0) + 1);
       const controller = new AbortController();
       const abort = () => controller.abort();
       req.once('aborted', abort);
@@ -901,7 +909,9 @@ export async function answerAssistant(
           owner,
           app,
           loop: loop(),
-          ...(scope.roles ? { viewerRoles: scope.roles } : {}),
+          ...(evalRoles ? { viewerRoles: evalRoles } : {}),
+          ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
           ...(evalId ? { evalId } : {}),
           signal: controller.signal,
         });
@@ -963,7 +973,8 @@ export async function answerAssistant(
         send(res, 200, { ok: result.ok, status: result.status, output: result.output });
       } catch (err) {
         if (err instanceof HttpError) throw err;
-        throw new HttpError(502, err instanceof Error ? err.message : 'External tool request failed.');
+        console.error('mistri: external tool request failed:', err instanceof Error ? err.message : err);
+        throw new HttpError(502, 'External tool request failed.');
       } finally {
         req.off('aborted', abort);
         res.off('close', abort);
@@ -1002,7 +1013,7 @@ export async function answerAssistant(
             ...(r.description ? { description: r.description } : {}),
             defaultAccess: r.defaultAccess,
             ok: r.ok,
-            ...(r.error ? { error: r.error } : {}),
+            ...(r.error ? { error: /^MCP server returned HTTP \d+\.$/.test(r.error) ? r.error : 'MCP server discovery failed.' } : {}),
             tools: r.tools.map((t) => ({
               id: t.id,
               mcpTool: t.mcpTool ?? t.id,
@@ -1174,7 +1185,7 @@ export async function answerAssistant(
       if (!res.writableEnded) controller.abort();
     });
     const payload = await servedTo(loop(), app.id, controller.signal);
-    const viewerRoles = scope.roles ?? payload.viewerRoles;
+    const viewerRoles = scope.roles ?? payload.viewerRoles ?? (app.auth ? [] : undefined);
     const chosenAgentId = requestedAgent ?? lastAgentOf(events);
     let resolvedAgent: ReturnType<typeof resolveAgentAssistant>;
     try {
@@ -1335,6 +1346,8 @@ async function readRawWebhookBody(req: IncomingMessage): Promise<Buffer> {
  * Runs before the browser session gate because external callers authenticate via HMAC-SHA256
  * over raw request bytes rather than a browser cookie.
  */
+const WEBHOOK_BUCKETS = new Map<string, { count: number; resetAt: number }>();
+
 export async function assistantWebhookRoute(input: {
   req: IncomingMessage;
   res: ServerResponse;
@@ -1360,6 +1373,18 @@ export async function assistantWebhookRoute(input: {
     send(res, 400, { error: 'Invalid webhook path.' });
     return true;
   }
+  const nowMs = Date.now();
+  const bucketKey = `${req.socket.remoteAddress ?? 'unknown'}\0${appId}\0${webhookId}`;
+  if (WEBHOOK_BUCKETS.size > 4096) {
+    for (const [k, v] of WEBHOOK_BUCKETS) if (v.resetAt <= nowMs) WEBHOOK_BUCKETS.delete(k);
+  }
+  const slot = WEBHOOK_BUCKETS.get(bucketKey);
+  if (!slot || slot.resetAt <= nowMs) WEBHOOK_BUCKETS.set(bucketKey, { count: 1, resetAt: nowMs + 60_000 });
+  else if (slot.count >= 60) {
+    res.setHeader('retry-after', String(Math.max(1, Math.ceil((slot.resetAt - nowMs) / 1000))));
+    send(res, 429, { error: 'Too many webhook requests; try again shortly.' });
+    return true;
+  } else slot.count++;
   const host = (input.appHosts ?? []).find((each) => each.app.app.id === appId);
   const app = host?.app.app;
   const webhook = app?.assistant?.webhooks?.find((each) => each.id === webhookId);
@@ -1378,7 +1403,7 @@ export async function assistantWebhookRoute(input: {
   }
   const secret = process.env[webhook.secretEnv];
   if (!secret) {
-    send(res, 503, { error: `Webhook secret "${webhook.secretEnv}" is not configured.` });
+    send(res, 503, { error: 'Webhook secret is not configured.' });
     return true;
   }
   let rawBody: Buffer;

@@ -406,18 +406,11 @@ function parsePaletteVariants(raw: unknown, where: string): ThemePaletteVariant[
   });
 }
 
-/** WCAG relative luminance, for the opaque hex colors accepted by the contract. */
-function luminance(hex: string): number {
-  const channels = [1, 3, 5]
-    .map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
-    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-  return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
-}
+import { contrast as hexContrast, hexLuminance as luminance } from './themeInk.js';
+export { rgbContrast, type RgbChannels } from './themeInk.js';
 
 export function contrastRatio(a: string, b: string): number {
-  const left = luminance(a),
-    right = luminance(b);
-  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+  return hexContrast(a, b);
 }
 
 /**

@@ -96,11 +96,12 @@ An App is trusted server code. Its `app.ts`, `commands.ts`, jobs and custom comp
 
 ## Report a vulnerability
 
-<!-- TODO(1.0): reporting address -->
+Report vulnerabilities privately rather than in a public issue:
 
-Email security@mistriwork.dev rather than opening a public issue. You will get
-an acknowledgement within a few days. The repository's `SECURITY.md` holds the
-whole model, point by point.
+- **GitHub Security Advisories (preferred):** [Report a vulnerability privately](https://github.com/rbaljinder/mistri/security/advisories/new)
+- **Email:** `security@mistriwork.dev`
+
+Reports are acknowledged within 48 business hours and triaged within 7 calendar days, with coordinated disclosure upon release or no later than 90 days after report. The repository's `SECURITY.md` holds the full security model and supported-version policy.
 
 ## Related
 

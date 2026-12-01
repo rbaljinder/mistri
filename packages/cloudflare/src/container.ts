@@ -155,16 +155,16 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     if (this.replacing || !this.runtime?.running || Date.now() - this.lastReplace < REPLACE_GAP_MS) return;
     const want = this.desired();
     if (want.image === null && want.deployId === null) return;
-    const had = await this.startedWith();
-    const differs =
-      had === null ||
-      (want.deployId !== null && had.deployId !== want.deployId) ||
-      (want.image !== null && had.image !== want.image) ||
-      (want.instanceType !== null && had.instanceType !== want.instanceType);
-    if (!differs || (await this.getState()).status !== 'healthy') return;
     this.replacing = true;
-    this.lastReplace = Date.now();
     try {
+      const had = await this.startedWith();
+      const differs =
+        had === null ||
+        (want.deployId !== null && had.deployId !== want.deployId) ||
+        (want.image !== null && had.image !== want.image) ||
+        (want.instanceType !== null && had.instanceType !== want.instanceType);
+      if (!differs || (await this.getState()).status !== 'healthy') return;
+      this.lastReplace = Date.now();
       console.log(`mistri container replaced: started with ${had?.deployId ?? 'unrecorded'}, wanted ${want.deployId ?? want.image}`);
       await this.destroy();
     } finally {
@@ -237,7 +237,7 @@ export class MistriContainer extends Container<Record<string, unknown>> {
    * sockets open in the container after the browser navigates away.
    */
   private async proxyEventStreamToContainer(request: Request): Promise<Response> {
-    if (this.runtime?.running !== true) {
+    if (this.runtime?.running !== true || (await this.getState()).status !== 'healthy') {
       await this.startAndWaitForPorts(this.defaultPort);
     }
     const tcpPort = this.runtime!.getTcpPort!(this.defaultPort);
