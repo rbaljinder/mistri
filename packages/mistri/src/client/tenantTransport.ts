@@ -1446,17 +1446,27 @@ export async function tenantMutationApi(
       ? value.errors
           .filter(object)
           .filter((item) => typeof item.message === 'string')
-          .map((item) => ({ message: item.message, ...(typeof item.code === 'string' ? { code: item.code } : {}) }))
+          .map((item) => ({
+            message: item.message,
+            ...(typeof item.code === 'string' ? { code: item.code } : {}),
+            ...(typeof item.field === 'string' ? { field: item.field } : {}),
+          }))
       : [];
     /* A refused write is answered, not failed (core.js request): the App's rules or a value refusing it say 422,
        the database's keys 409, in the one `rejected` envelope. */
     const rejected = (response.status === 409 || response.status === 422) && outcome === 'rejected' && diagnostics.length > 0;
     if (!response.ok && !rejected)
-      throw mutationError(message, outcome, { status: response.status, ...(typeof value.code === 'string' ? { code: value.code } : {}) });
+      throw mutationError(message, outcome, {
+        status: response.status,
+        ...(typeof value.code === 'string' ? { code: value.code } : {}),
+        ...(typeof value.field === 'string' ? { field: value.field } : {}),
+        ...(object(value.key) ? { key: value.key } : {}),
+      });
     return {
       error: message,
       errors: diagnostics.length ? diagnostics : [{ message }],
       outcome,
+      ...(typeof value.field === 'string' ? { field: value.field } : {}),
       ...(path.split('?')[0] === '/api/revert'
         ? { reverted: false }
         : path.split('?')[0] === '/api/delete'
