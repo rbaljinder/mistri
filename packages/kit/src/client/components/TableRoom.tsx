@@ -58,14 +58,18 @@ import { RowTitleContext } from './rowTitle.js';
  * tenant's public address keeps the top bar's door, which leaves that address
  * behind on purpose (app.js, showAccount).
  */
-function NotYours({ thing, onStand }: { thing: string; onStand?: (title: string | null) => void }) {
+const TABLE_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function NotYours({ thing, tableName, onStand }: { thing: string; tableName?: string; onStand?: (title: string | null) => void }) {
   const app = state.activeConnection;
+  const servedApp = shell().app() as { assistantUnavailable?: 'unconfigured' } | null;
+  const visitor = shell().publicVisitor();
+  const unconfiguredAssistant = !visitor && tableName === 'assistant' && servedApp?.assistantUnavailable === 'unconfigured';
+  const unmapped = !visitor && !unconfiguredAssistant && Boolean(tableName && !TABLE_IDENT.test(tableName));
   const noun = { thing };
   /* The room around it named itself from the address before the answer came ("No-such-page"), which is no name: while
-     the refusal stands it gives the room's head its own (`onStand`), and the pane bar's trail, which has no menu row
-     to read (sidebarShell.js hears `mistri:room-title`). One title for a room the role may not see and an address
-     that names nothing: the catalog leaves out what the reader cannot see, so the two are not told apart here. */
-  const title = say('notAvailable');
+     the state stands it gives the room's head its own (`onStand`), and the pane bar's trail (`mistri:room-title`). */
+  const title = unconfiguredAssistant ? say('notConfigured') : unmapped ? say('pageNotFound') : say('notAvailable');
   useEffect(() => {
     onStand?.(title);
     document.dispatchEvent(new CustomEvent('mistri:room-title', { detail: title }));
@@ -75,11 +79,18 @@ function NotYours({ thing, onStand }: { thing: string; onStand?: (title: string 
     };
   }, [title]); // eslint-disable-line react-hooks/exhaustive-deps
   // An App with no roles has none to blame: the list is simply not one this address names.
-  if (!shell().publicVisitor())
+  if (!visitor) {
+    const stateKind = unconfiguredAssistant ? 'unconfigured' : unmapped || !appKeepsRoles() ? 'not-found' : 'refused';
+    const text = unconfiguredAssistant
+      ? say('assistantNotConfigured')
+      : unmapped
+        ? say('pageNotFoundDetail')
+        : say(appKeepsRoles() ? 'notAvailableToYou' : 'notAvailableHere', noun);
     return (
       <Refused
         room
-        text={say(appKeepsRoles() ? 'notAvailableToYou' : 'notAvailableHere', noun)}
+        state={stateKind}
+        text={text}
         /* A person told no is told where to go: the App's home, which every role has. The wordmark's own press, so
            home is reached the one way (app.js, goHome). */
         action={
@@ -89,11 +100,13 @@ function NotYours({ thing, onStand }: { thing: string; onStand?: (title: string 
         }
       />
     );
+  }
   // Signed out, no role is the reason, wherever the door is.
-  if (typeof app !== 'string' || arrivedPlacement()) return <Refused room text={say('signInToSeeThis', noun)} />;
+  if (typeof app !== 'string' || arrivedPlacement()) return <Refused room state="refused" text={say('signInToSeeThis', noun)} />;
   return (
     <Refused
       room
+      state="refused"
       text={say('signInToSeeThis', noun)}
       action={
         <button type="button" className="ghost" onClick={() => shell().signInHere(app)}>
@@ -496,7 +509,7 @@ function Rows({
   /* A signed-out visitor asking past what the App opens to the public is asked to sign in (401), whether the table
      is a member's or no table at all: offered in place. */
   if (run.isError && (run.error as { code?: string }).code === 'members_only' && !chrome)
-    return <NotYours thing={thingOf(entry, table)} onStand={onRefused} />;
+    return <NotYours thing={thingOf(entry, table)} tableName={entry.table} onStand={onRefused} />;
   /* An App's list that could not be read says so as every place does (Notes.tsx): the warn mark, the sentence and Try
      again on the list's edge. A bare grey line was a dead end only a reload got out of. The Workbench keeps its note
      under the query bar it can fix the question in. */
@@ -525,7 +538,7 @@ function Rows({
      there is no query bar to fix, only a list that is not this reader's. */
   if (!('ms' in data))
     return !chrome && !table ? (
-      <NotYours thing={thingOf(entry, table)} onStand={onRefused} />
+      <NotYours thing={thingOf(entry, table)} tableName={entry.table} onStand={onRefused} />
     ) : (
       <p className="note">{say('fixTheQueryAbove')}</p>
     );

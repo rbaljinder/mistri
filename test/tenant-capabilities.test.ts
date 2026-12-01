@@ -9,6 +9,7 @@ import { TenantContextError } from '../packages/engine/src/server/evidence.js';
 import { MAX_COMMAND_IDS } from '../packages/mistri/src/server/commands/commandLimits.js';
 import { tenantDeleteEligible } from '../packages/mistri/src/server/tenant/tenantInverseImages.js';
 import { captureTenantOwnership } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
+import { tenantVisibleFields } from '../packages/mistri/src/server/tenant/tenantVisibleFields.js';
 
 const columns = () => [
   { name: 'id', type: 'TEXT', nullable: false, primaryKey: true },
@@ -470,4 +471,30 @@ test('structural predicate refuses unknown/private/global/view targets and missi
   assert.equal(tenantDeleteEligible(input.ownership, access, 'item', true)?.id, 'item');
   input.ownership.schema.tables[0].isView = true;
   assert.equal(tenantDeleteEligible(input.ownership, access, 'item', true), undefined);
+});
+
+test('composite tenant FK (tenant_id, name) -> other(tenant_id, id) stays deletable after tenantVisibleFields strips tenant_id', async () => {
+  const { declaredReferences, physicalBindings } = await import('../packages/mistri/src/shared/app.js');
+  const { appResourceCatalog } = await import('../packages/mistri/src/server/app/appResources.js');
+  const input = mutable();
+  const owned = input.ownership as unknown as {
+    schema: DatabaseSchema;
+    physicalSchema: DatabaseSchema;
+  };
+  owned.physicalSchema.tables[0].columns[2].references = { table: 'db_other', column: 'id' };
+  owned.physicalSchema.foreignKeys.push({
+    name: 'item_other_tenant_fk',
+    from: { table: 'db_item', columns: ['tenant_id', 'name'] },
+    to: { table: 'db_other', columns: ['tenant_id', 'id'] },
+  });
+  owned.schema = appResourceCatalog(
+    owned.physicalSchema,
+    physicalBindings(input.app, 'business'),
+    declaredReferences(input.app, 'business'),
+  ).schema;
+  input.app.auth!.roles!.editor = { read: ['item', 'other'], write: ['item'] };
+  const rawAccess = resolveAppAccess(input.app, input.ownership.schema, ['editor']);
+  const visibleAccess = tenantVisibleFields(input.ownership, rawAccess);
+  assert.equal(tenantDeleteEligible(input.ownership, visibleAccess, 'item', true)?.id, 'item');
+  assert.equal(project(input).resources.item.deletable, true);
 });

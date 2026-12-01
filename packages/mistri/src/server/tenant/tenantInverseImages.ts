@@ -83,7 +83,9 @@ export function tenantDeleteEligible(
   const physicalToLogical = new Map(Object.entries(owned.resources).map(([logical, physical]) => [physical, logical]));
   const parentReadable = (target: string, columns: readonly string[]) => {
     const logical = physicalToLogical.get(target);
-    return logical !== undefined && columns.every((column) => canRead(logical, column));
+    if (logical === undefined || !readable.has(logical)) return false;
+    const targetRule = owned.ownership[logical];
+    return columns.every((column) => (targetRule?.kind === 'tenant' && column === targetRule.column) || canRead(logical, column));
   };
   /* The row's own tenant, `tenant_id` → the tenancy's profile table: the
      platform stamps that column and the member never reads the profile, but

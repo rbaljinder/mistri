@@ -148,7 +148,8 @@ export function enteredTenant(
   const only = soleTenant(memberships, platform, named);
   if (only !== undefined) return only;
   const chosen = named ?? kept;
-  return chosen !== undefined && chosen !== PLATFORM_TENANT_ID && memberships.includes(chosen) ? chosen : undefined;
+  if (chosen === PLATFORM_TENANT_ID) return platform ? PLATFORM_TENANT_ID : undefined;
+  return chosen !== undefined && memberships.includes(chosen) ? chosen : undefined;
 }
 
 /** Whether a boot request says an address it can plan: two strings within the bound, the path the App's own. */

@@ -218,9 +218,10 @@ export function browserApp(ctx: RequestContext, source: ResolvedSource) {
      is drawn while the server has no model to talk to; its routes refuse the
      same (assistantRoutes.ts). */
   const offeredTo = host?.app.app.assistant?.roles;
-  if (app?.assistant && ((offeredTo && !roles.some((role) => offeredTo.includes(role))) || !assistantModel())) {
+  const assistantRoleAllowed = !offeredTo || roles.some((role) => offeredTo.includes(role));
+  if (app?.assistant && (!assistantRoleAllowed || !assistantModel())) {
     const { assistant: _assistant, ...rest } = app;
-    app = rest;
+    app = assistantRoleAllowed && !assistantModel() ? { ...rest, assistantUnavailable: 'unconfigured' as const } : rest;
   }
   /* The fields a decision answers, of the tables this reader is served, where they could accept it (granted its answer
      command): a record reserves the suggestion's place. The routes answer no one else (decisionRoutes.ts). */

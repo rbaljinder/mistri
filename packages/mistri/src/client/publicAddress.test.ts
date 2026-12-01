@@ -141,7 +141,9 @@ const rooms: Record<string, unknown> = {
 };
 const tables: Record<string, unknown> = { vehicle, lead, work_order: workOrder, account, opportunity };
 
-vi.mock('./appState.js', () => ({ activeApp: () => ({ id: 'forecourt' }) }));
+vi.mock('./appState.js', () => ({
+  activeApp: () => ({ id: 'forecourt', views: rooms, nav: Object.keys(rooms).map((view) => ({ view })), resources: {} }),
+}));
 /* The kit reads the App through the shell's answers (shellMode.ts), which the mock above gives it. */
 beforeEach(bridgeShell);
 vi.mock('../../../kit/src/client/components/appRooms.js', async (importOriginal) => ({
@@ -349,4 +351,17 @@ test("a dashboard's drill, said as the view's address and read back, keeps the v
   const search = listParams(drilled, { adoptOrder: true })!;
   expect(search).toBe('created_on=last+30+days');
   expect(squeeze(listEntry('recent', search).query)).toBe('lead created_on = last 30 days show name, status, id');
+});
+
+test('a split record address preserves active list filter parameters across formatting and deep-link reload', async () => {
+  const { appAddress, appStackFrom } = await import('./publicAddress.js');
+  const filtered = listEntry('inbox', 'status=new');
+  const row = { kind: 'row' as const, table: 'lead', key: { id: 42 }, label: 'Ada', view: 'inbox' };
+  const url = appAddress('desk', [filtered as never, row]);
+  expect(url).toBe('/desk/inbox/42?status=new');
+  const restored = appStackFrom(url!);
+  expect(restored?.stack).toHaveLength(2);
+  expect(restored?.stack[0]).toMatchObject({ kind: 'table', table: 'lead', view: 'inbox' });
+  expect(listParams({ table: 'lead', view: 'inbox', query: (restored!.stack[0] as { query: string }).query })).toBe('status=new');
+  expect(restored?.stack[1]).toMatchObject({ kind: 'row', table: 'lead', key: { id: '42' }, view: 'inbox' });
 });

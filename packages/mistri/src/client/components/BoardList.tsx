@@ -413,7 +413,9 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
   const laneOfValue = (value: string) => (done?.includes(value) ? DONE : value);
   const countIn = (lane: string) =>
     lane === DONE ? (done ?? []).reduce((sum, value) => sum + (counted?.get(value) ?? 0), 0) : (counted?.get(lane) ?? 0);
-  const finals: readonly string[] = byColumn?.states?.final ?? table.columns.find((c) => c.name === spec.by)?.states?.final ?? [];
+  const stateMeta = byColumn?.states ?? table.columns.find((c) => c.name === spec.by)?.states;
+  const finals: readonly string[] = stateMeta?.final ?? [];
+  const stateOrder = stateMeta ? [...stateMeta.open, ...stateMeta.final].filter((value) => !done?.includes(value)) : undefined;
   /* A closed stage folds to a strip until the reader opens it, which this browser remembers for this board. It is known
      from the machine, not from the counts, so the first paint is the last: nothing moves when the counts land. */
   const foldKey = `mistri.board-folds:${activeApp()?.id ?? ''}:${table.id}:${spec.by}:${label ?? ''}`;
@@ -437,12 +439,14 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
         })),
       ]
     : [
-        ...(spec.lanes ?? (vocabulary?.length ? vocabulary : observed).slice(0, LANE_CAP)).map((value) => ({
-          id: value,
-          label: laneWord(table.id, spec.by, value),
-          mark: laneMark(table.id, spec.by, value, laneWord(table.id, spec.by, value)),
-          ...(laneWord(table.id, spec.by, value) !== value ? { title: value } : {}),
-        })),
+        ...(spec.lanes ?? (stateOrder?.length ? stateOrder : vocabulary?.length ? vocabulary : observed).slice(0, LANE_CAP)).map(
+          (value) => ({
+            id: value,
+            label: laneWord(table.id, spec.by, value),
+            mark: laneMark(table.id, spec.by, value, laneWord(table.id, spec.by, value)),
+            ...(laneWord(table.id, spec.by, value) !== value ? { title: value } : {}),
+          }),
+        ),
         ...(noneLane ? [{ id: NONE, label: none(caption(spec.by)) }] : []),
         /* Done comes last, folded, and is there only where the list can hold a finished record: on a tab of open work
            it would say 0 of something the tab left out. A tab that names no state shows it from the first paint. */

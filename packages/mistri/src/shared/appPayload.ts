@@ -213,6 +213,8 @@ export interface AppPayloadApp extends ServedApp<ResolvedListView | AppDashboard
     /** Viewer-safe signed inbound webhook summaries (`secretEnv` stripped). */
     webhooks?: ServedAssistantWebhook[];
   };
+  /** Set when the App declares an assistant for this viewer's role, but no model or tenant switch is enabled. */
+  assistantUnavailable?: 'unconfigured';
   /** The fields a decision answers, by table id then column (decide/decisionServing.ts): where a record reserves a
       suggestion's place, and the command its Accept runs. Only the tables this reader is served. */
   decisions?: Readonly<Record<string, Readonly<Record<string, { readonly decision: string; readonly command: string }>>>>;

@@ -189,3 +189,38 @@ test('postgres app_setting and app_blob: provision idempotently and attest layou
     await database.drop();
   }
 });
+
+test('postgresRuntimeSchemaProblems uses PostgreSQL 16 ROWS FROM for backstop role pairs', async () => {
+  const { declareBackstopRoles, forgetBackstopRoles, postgresRuntimeSchemaProblems } =
+    await import('../packages/engine/src/adapters/postgresMaintenance.js');
+  const queries: Array<{ sql: string; params?: unknown[] }> = [];
+  const fakeClient = {
+    async query(sql: string | { text: string; values?: unknown[] }, params?: unknown[]) {
+      queries.push({ sql: typeof sql === 'string' ? sql : sql.text, params: typeof sql === 'string' ? params : sql.values });
+      return {
+        fields: [],
+        rowCount: 1,
+        rows: [
+          {
+            schema_present: true,
+            schema_ours: true,
+            schema_foreign_acl: [],
+            foreign_objects: [],
+            unowned_relations: [],
+            relation_foreign_acl: [],
+            column_foreign_acl: [],
+          },
+        ],
+      };
+    },
+  };
+  declareBackstopRoles('app_runtime', 'app_owner');
+  try {
+    await postgresRuntimeSchemaProblems(fakeClient as unknown as Parameters<typeof postgresRuntimeSchemaProblems>[0], 'auth_');
+    assert.equal(queries.length, 1);
+    assert.match(queries[0]!.sql, /ROWS FROM \(pg_catalog\.unnest\(\$7::text\[\]\), pg_catalog\.unnest\(\$8::text\[\]\)\)/);
+    assert.doesNotMatch(queries[0]!.sql, /pg_catalog\.unnest\(\$7::text\[\],\s*\$8::text\[\]\)/);
+  } finally {
+    forgetBackstopRoles();
+  }
+});

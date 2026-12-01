@@ -45,10 +45,12 @@ function followTrailPage(entry: object & { trail?: RecordTrail }) {
 
 const noKeys = {};
 
-export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: string }; spec: ListSpec }) {
+export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: string; trail?: RecordTrail }; spec: ListSpec }) {
   followTrailPage(entry);
   const listSpec = splitListSpec(spec);
-  const listQuery = splitListQuery(spec);
+  const below = state.stack[state.stack.length - 2] as { kind?: string; table?: string; view?: string; query?: string } | undefined;
+  const belowList = below?.kind === 'table' && below.table === entry.table && below.view === entry.view ? below : undefined;
+  const listQuery = belowList?.query || entry.trail?.list?.query || splitListQuery(spec);
   const detail = splitOf(spec)?.detail;
   const tableName = (findTable(entry.table) as TableMeta | undefined)?.name ?? entry.table;
   const close = () => {
@@ -56,11 +58,10 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
     /* Back to the list the pick stood on, when it is this view's own: a
        second list above it read `/thread/inbox/inbox` and drew the list twice
        in the trail. Replaced, not stepped, as any close is. */
-    const below = state.stack[state.stack.length - 2] as { kind?: string; table?: string; view?: string } | undefined;
-    if (below?.kind === 'table' && below.table === entry.table && below.view === entry.view) {
+    if (belowList) {
       if (!allowMutationExit()) return;
       state.stack.pop();
-      go(below, 'replace');
+      go(belowList, 'replace');
       return;
     }
     go({ ...tableView(entry.table, listQuery), view: entry.view }, 'replace');

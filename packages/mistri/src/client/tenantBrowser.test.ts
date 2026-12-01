@@ -837,3 +837,25 @@ test('a reentered reload defers tenant discovery until the reader opens the tena
   expect(mocks.discover).toHaveBeenCalledOnce();
   expect(props()).toMatchObject({ tenantIds: ['north', 'south'] });
 });
+
+test('a direct ?realm=platform link and a platform tab reload enter the platform realm without showing the chooser', async () => {
+  const platformLease: TenantContextReply = { ...reply('@platform'), realm: 'platform' };
+  mocks.discover.mockResolvedValueOnce(['north', '@platform']);
+  mocks.choose.mockResolvedValueOnce(platformLease);
+  const chosen = await browser.initialTenantSelection(host, 'Atlas', '@platform');
+  expect(chosen).toEqual(platformLease);
+  expect(mocks.choose).toHaveBeenCalledExactlyOnceWith('@platform');
+  expect(mocks.mount).not.toHaveBeenCalled();
+
+  // Reloading the same tab remembers @platform and re-enters without drawing the chooser.
+  identity.lockSessionIdentity();
+  identity.establishSessionIdentity({ signedIn: true, appId: 'atlas', accountId: 'alice' });
+  mocks.choose.mockClear();
+  mocks.mount.mockClear();
+  mocks.discover.mockResolvedValueOnce(['north', '@platform']);
+  mocks.choose.mockResolvedValueOnce(platformLease);
+  const reloaded = await browser.initialTenantSelection(host, 'Atlas');
+  expect(reloaded).toEqual(platformLease);
+  expect(mocks.choose).toHaveBeenCalledExactlyOnceWith('@platform');
+  expect(mocks.mount).not.toHaveBeenCalled();
+});

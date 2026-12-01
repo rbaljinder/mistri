@@ -11,8 +11,11 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@mistriwork/ui/Modal.js';
+import { humanName } from '@mistriwork/engine/shared/model.js';
 import { currentEntry, state } from '../core.js';
 import { SECTIONS, buildExamples, runExample, sampleRows } from '../helpContent.js';
+import { shell } from '../shellMode.js';
+import { appListFor } from './appListModel.js';
 import { say } from '../copy/workbench/components/HelpPanel.js';
 import '../help.css';
 import { addHostListener, removeHostListener } from '../shellHost.js';
@@ -35,6 +38,39 @@ interface SectionSpec {
   rooms?: string[];
   /** Shown in an App's keys-only panel too. */
   app?: boolean;
+}
+
+/** Active view's authored single-key shortcuts (`listView.shortcuts`), when the current room has any. */
+function activeViewShortcuts(): SectionSpec | undefined {
+  if (!shell().inApp()) return undefined;
+  const entry = currentEntry() as { kind?: string; table?: string; query?: string; view?: string } | undefined;
+  if (!entry?.table || (entry.kind !== 'table' && entry.kind !== 'row')) return undefined;
+  const spec = appListFor(entry.table, entry.query, entry.view) as {
+    keys?: Record<string, string>;
+    actions?: Array<{ name?: string; command?: string; label?: string }>;
+  };
+  const bindings = spec.keys ? Object.entries(spec.keys) : [];
+  if (!bindings.length) return undefined;
+  const app = shell().app() as {
+    commands?: Record<string, { label?: string }>;
+    resources?: Record<string, { actions?: Array<{ id?: string; name?: string; command?: string; label?: string }> }>;
+  } | null;
+  const actionLabels = new Map<string, string>();
+  for (const action of [...(app?.resources?.[entry.table]?.actions ?? []), ...(spec.actions ?? [])]) {
+    const id = action.name ?? (action as { id?: string }).id ?? action.command;
+    if (id && action.label) actionLabels.set(id, action.label);
+  }
+  const grammar: Array<[string, string]> = bindings.map(([key, action]) => [
+    key,
+    actionLabels.get(action) ?? app?.commands?.[action]?.label ?? humanName(action),
+  ]);
+  return {
+    title: say('viewShortcuts'),
+    note: say('viewShortcutsNote'),
+    grammar,
+    rooms: [entry.kind],
+    app: true,
+  };
 }
 
 /**
@@ -84,7 +120,8 @@ export function HelpPanel({ onClose, keysOnly = false }: { onClose: () => void; 
   const label = (state as { schema?: { label?: string } }).schema?.label ?? say('thisDatabase');
   /* The room the panel was opened over: its keys first, the rest in their order. */
   const here = (currentEntry() as { kind?: string } | undefined)?.kind;
-  const offered = (SECTIONS as SectionSpec[]).filter((spec) => !keysOnly || spec.app);
+  const viewSection = activeViewShortcuts();
+  const offered = [...(viewSection ? [viewSection] : []), ...(SECTIONS as SectionSpec[]).filter((spec) => !keysOnly || spec.app)];
   const ordered = [
     ...offered.filter((spec) => here && spec.rooms?.includes(here)),
     ...offered.filter((spec) => !(here && spec.rooms?.includes(here))),

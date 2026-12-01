@@ -999,12 +999,17 @@ function withMachineLanes(views: AppDef['views'], resources: AppDef['resources']
   const lanesOf = (table: string | undefined, by: string | undefined, query: string | undefined): string[] | undefined => {
     const machine = table === undefined ? undefined : resources?.[table]?.machine;
     if (!machine || machine.column !== by) return undefined;
-    /* The forward path, then the states off it that are not an exit: a lane each, the first eight. A state the
-       view's standing query never admits (`status != collected`) is no lane: it could only ever stand empty. */
+    /* Open states along the forward path, then remaining open states in declared machine order, then final states
+       on the path — so a terminal state like "Won" or "Approved" never precedes an open stage like "Negotiation".
+       A state the view's standing query never admits (`status != collected`) is omitted. */
     const path = machinePath(machine);
+    const finalNames = new Set(machine.states.filter((state) => state.final).map((state) => state.name));
+    const openOnPath = path.filter((name) => !finalNames.has(name));
+    const openOffPath = machine.states.filter((state) => !state.final && !path.includes(state.name)).map((state) => state.name);
+    const finalOnPath = path.filter((name) => finalNames.has(name));
     const segments = resources?.[table!]?.segments;
     const named = segments && Object.fromEntries(Object.entries(segments).map(([name, segment]) => [name, segment.query]));
-    return [...path, ...machine.states.filter((state) => !state.final && !path.includes(state.name)).map((state) => state.name)]
+    return [...openOnPath, ...openOffPath, ...finalOnPath]
       .filter((state) => admits(table!, query, by, state, machineStates(machine), named))
       .slice(0, 8);
   };
@@ -1014,14 +1019,17 @@ function withMachineLanes(views: AppDef['views'], resources: AppDef['resources']
     out[key] = view;
     if ('sections' in view) {
       const sections = view.sections.map((section) => {
-        const lanes = section.kind === 'board' ? lanesOf(section.table, section.by, (section as { query?: string }).query) : undefined;
+        const lanes =
+          section.kind === 'board' && (section as { lanes?: string[] }).lanes === undefined
+            ? lanesOf(section.table, section.by, (section as { query?: string }).query)
+            : undefined;
         return lanes ? { ...section, lanes } : section;
       });
       if (sections.some((section, index) => section !== view.sections[index])) {
         out[key] = { ...view, sections };
         changed = true;
       }
-    } else if ('table' in view && view.presentation?.kind === 'board') {
+    } else if ('table' in view && view.presentation?.kind === 'board' && view.presentation.lanes === undefined) {
       const lanes = lanesOf(view.table, view.presentation.by, view.query);
       if (lanes) {
         out[key] = { ...view, presentation: { ...view.presentation, lanes } };

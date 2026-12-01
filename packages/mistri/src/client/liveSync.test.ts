@@ -317,3 +317,28 @@ test('a refused stream (400 tenant_context_unavailable) waits for a new lease an
   expect(captureSessionIdentity()).toBe(before);
   expect(captureSessionIdentity().mode).toBe('authenticated');
 });
+
+test('platform and support leases suppress /api/live until a member tenant lease is selected', async () => {
+  const { accountId } = tenantAccount();
+  establishTenantSelection({
+    appId: 'spoke',
+    accountId,
+    tenantId: '@platform',
+    realm: 'platform',
+    tabId: 'tab-platform',
+    context: 'context-platform',
+    revision: 1,
+    expiresAt: Date.now() + 5 * 60_000,
+  });
+  tenantStart();
+  await settle();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(opened).toEqual([]);
+
+  // Switching to a member tenant lease immediately connects /api/live for that tenant.
+  const memberLease = chooseTenant(accountId);
+  answerTenantStream(memberLease);
+  await settle();
+  expect(opened).toHaveLength(1);
+  expect(new URL(opened[0].url, 'http://x').searchParams.get('tenant')).toBe('north');
+});

@@ -421,46 +421,53 @@ export function appRoleReach(
       };
       const meBlocked = meSegmentRefusal();
       if (!dropped && !plain && !meBlocked) continue;
-      let missing = words.map((path) => unreadable(whole, view, table.id, path)).find(Boolean);
-      let fixTarget = missing;
-      if (!missing && meBlocked) {
-        missing = meBlocked.seg
+      const emit = (missing: string, fixTarget: string | undefined, refusedAtRuntime: boolean) => {
+        const explained = explain(missing);
+        const said = explained.said;
+        const fix = fixTarget ? explain(fixTarget).fix : explained.fix;
+        const kindWord = isHomeForRole ? 'home view' : 'view';
+        note(
+          warnings,
+          {
+            file: manifest,
+            head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: ${refusedAtRuntime ? 'it' : 'its presentation'} names`),
+            missing: said,
+            tail: (roles) =>
+              `so ${refusedAtRuntime ? `the view is not served to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' (landing on an empty fallback instead of its home view)' : ''}` : `the view is drawn as a plain grid for ${roles.length === 1 ? 'that role' : 'them'}`}. ` +
+              `${fixTarget || !missing.startsWith('the segment') ? grantFix(roles, fix) : 'Give the role what that segment reads'}, or leave it out of the view.`,
+          },
+          role,
+        );
+      };
+      let emitted = false;
+      const columnMissing = words.map((path) => unreadable(whole, view, table.id, path)).find(Boolean);
+      if (columnMissing) {
+        emit(columnMissing, columnMissing, dropped || Boolean(meBlocked));
+        emitted = true;
+      }
+      if (meBlocked) {
+        const segMissing = meBlocked.seg
           ? `the segment "${table.id}.${meBlocked.seg}", which reads "${meTable!.id}" (for "me")`
           : `"${meTable!.id}" (for "me")`;
-        fixTarget = `"${meTable!.id}"`;
+        if (segMissing !== columnMissing) {
+          emit(segMissing, `"${meTable!.id}"`, true);
+          emitted = true;
+        }
       }
-      if (!missing) {
+      if (!emitted) {
         const droppedSeg = words.find((word) => Object.hasOwn(allSegs, word) && !Object.hasOwn(keptSegs, word));
         if (droppedSeg) {
           const segQuery = allSegs[droppedSeg] ?? '';
-          missing = segmentWhy(table.id, droppedSeg, segQuery);
+          const segMissing = segmentWhy(table.id, droppedSeg, segQuery);
           const colFix = queryColumns(whole, table.id, segQuery)
             .map((path) => unreadable(whole, view, table.id, path))
             .find(Boolean);
-          fixTarget = colFix ?? (meTable && !view.reads.has(meTable.id) && /\bme\b/.test(segQuery) ? `"${meTable.id}"` : undefined);
+          const fixTarget = colFix ?? (meTable && !view.reads.has(meTable.id) && /\bme\b/.test(segQuery) ? `"${meTable.id}"` : undefined);
+          emit(segMissing, fixTarget, dropped);
         } else if (meTable && !view.reads.has(meTable.id) && words.includes('me')) {
-          missing = `"${meTable.id}" (for "me")`;
-          fixTarget = `"${meTable.id}"`;
+          emit(`"${meTable.id}" (for "me")`, `"${meTable.id}"`, dropped);
         }
       }
-      if (!missing) continue;
-      const explained = explain(missing);
-      const said = explained.said;
-      const fix = fixTarget ? explain(fixTarget).fix : explained.fix;
-      const kindWord = isHomeForRole ? 'home view' : 'view';
-      const refusedAtRuntime = dropped || Boolean(meBlocked);
-      note(
-        warnings,
-        {
-          file: manifest,
-          head: locateProblem(loaded.origins, `${kindWord} "${key}" [${CODE}]: ${refusedAtRuntime ? 'it' : 'its presentation'} names`),
-          missing: said,
-          tail: (roles) =>
-            `so ${refusedAtRuntime ? `the view is not served to ${roles.length === 1 ? 'that role' : 'them'}${isHomeForRole ? ' (landing on an empty fallback instead of its home view)' : ''}` : `the view is drawn as a plain grid for ${roles.length === 1 ? 'that role' : 'them'}`}. ` +
-            `${fixTarget || !missing.startsWith('the segment') ? grantFix(roles, fix) : 'Give the role what that segment reads'}, or leave it out of the view.`,
-        },
-        role,
-      );
     }
     /* Dashboards and free-form pages: one that opens to this role by `roles`, yet cannot be drawn for it because a
        section names a table/column the role cannot read or a free-form page requires a read it lacks. (Ungranted

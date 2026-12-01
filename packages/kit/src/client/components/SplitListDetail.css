@@ -80,19 +80,25 @@
 .split-list-detail-actions { display: flex; align-items: center; gap: var(--space-3); flex: none; }
 .split-list-detail-actions .record-trail { margin-inline-start: 0; }
 
-.split-list-detail-close { margin-left: auto; flex: none; }
+.split-list-detail-close { flex: none; }
 
 /* The row the detail is showing, marked in the list beside it so J and K
    read as moving down the list: a current item is a tint and the accent's ink
    (docs/design.md), never a bar down its side, which the refusal list names. */
 .split-list-detail-list tbody tr[aria-current="true"] td { background: var(--accent-soft); color: var(--accent-ink); }
+.split-list-detail-list .applist-head-row { flex-wrap: wrap; }
+.split-list-detail-list .applist-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .split-list-detail-body { min-width: 0; padding-top: var(--space-5); }
 
 /* The pane reads the App's record. Its head already names the kind ("Issue")
    and holds the trail, so the page's own kind line would say it twice, and a
-   page-sized title would crowd a pane. */
+   page-sized title would crowd a pane. In a split pane, stack actions cleanly
+   below the title so long titles never collide with action buttons at 1280-1440px. */
 .split-list-detail-body .page-head-top { display: none; }
+.split-list-detail-body .page-head.has-record { grid-template-columns: minmax(0, 1fr); }
+.split-list-detail-body .page-head.has-record > :is(.root-bar, .page-head-actions) { grid-column: 1 / -1; }
+.split-list-detail-body .page-head.has-record > .page-head-actions { margin-left: 0; justify-content: flex-start; }
 
 /* The record being left, held over the pane until the next one settles
    (SplitDetailPane.tsx, recordPicture.ts). */

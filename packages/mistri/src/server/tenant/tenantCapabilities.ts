@@ -149,7 +149,7 @@ export function projectTenantCapabilities(input: TenantCapabilityOptions): Tenan
     const known = byInput.get(key);
     if (known) return known;
     capabilityCounters.projected++;
-    const grants = resolveAppAccess(app, owned.schema, [...principal.roles]);
+    const grants = tenantVisibleFields(owned, resolveAppAccess(app, owned.schema, [...principal.roles]));
     const resources: Record<string, TenantResourceCapabilities> = Object.create(null);
     const writable = new Set<string>();
     const fields = new Map<string, { read: ReadonlySet<string>; write: ReadonlySet<string> }>();

@@ -279,4 +279,76 @@ describe('role/page checks, money-unit page lint, and dev-store detection', () =
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('co-emits unreadable column warning and me-segment refusal warning on the same list view', () => {
+    const loaded = makeLoaded({
+      id: 'desk',
+      name: 'Desk',
+      connection: 'main',
+      auth: {
+        me: { from: 'staff', column: 'email' },
+        roles: {
+          viewer: {
+            read: ['shipment'],
+            fields: { shipment: { read: ['id', 'reference', 'owner_id'] } },
+          },
+        },
+      },
+      resources: {
+        shipment: {
+          segments: {
+            mine: 'owner_id = me',
+          },
+        },
+      },
+      views: {
+        'my-shipments': {
+          kind: 'list',
+          from: 'shipment',
+          query: 'mine',
+          show: ['reference', 'quoted_price'],
+        },
+      },
+      home: 'my-shipments',
+    });
+    const schema: DatabaseSchema = {
+      label: 'desk',
+      dialect: 'sqlite',
+      readAt: '',
+      tables: [
+        {
+          id: 'staff',
+          name: 'staff',
+          schema: 'main',
+          isView: false,
+          columns: [
+            { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+            { name: 'email', type: 'TEXT', primaryKey: false, nullable: false },
+          ],
+        },
+        {
+          id: 'shipment',
+          name: 'shipment',
+          schema: 'main',
+          isView: false,
+          columns: [
+            { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+            { name: 'reference', type: 'TEXT', primaryKey: false, nullable: false },
+            { name: 'quoted_price', type: 'REAL', primaryKey: false, nullable: true },
+            { name: 'owner_id', type: 'INTEGER', primaryKey: false, nullable: true },
+          ],
+        },
+      ],
+      foreignKeys: [],
+    };
+    const warnings = appRoleReach(loaded, schema).warnings;
+    assert.ok(
+      warnings.some((w) => w.includes('quoted_price')),
+      `expected unreadable column warning, got:\n${warnings.join('\n')}`,
+    );
+    assert.ok(
+      warnings.some((w) => w.includes('mine') || w.includes('me')),
+      `expected me-segment warning alongside column warning, got:\n${warnings.join('\n')}`,
+    );
+  });
 });

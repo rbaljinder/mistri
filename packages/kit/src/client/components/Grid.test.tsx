@@ -1038,4 +1038,37 @@ describe('the building blocks under and beside the rows', () => {
     expect(document.querySelector('.virtual-note')).not.toBeNull();
     expect(document.querySelectorAll('tbody tr:not(.virtual-spacer)').length).toBeLessThan(200);
   });
+
+  test('in App mode, tooltips omit raw SQL types, raw column names, literal null, and raw reference UUIDs', async () => {
+    const { installShell } = await import('../shellMode.js');
+    document.body.classList.add('app-mode');
+    installShell({ inApp: () => true });
+    try {
+      const uuid = '723f6564-5c32-4b86-985d-2662e2c569fd';
+      const { container } = draw(
+        <Grid
+          table={invoice}
+          labels={{ customer_id: 'Customer' }}
+          referenceLabels={{ customer_id: '__name' }}
+          data={{
+            columns: ['customer_id', 'memo'],
+            rows: [{ id: 1, customer_id: uuid, __name: 'Jordan Reyes', memo: null }],
+          }}
+        />,
+      );
+      const headers = [...container.querySelectorAll('thead th')];
+      for (const th of headers) {
+        expect(th.getAttribute('title') ?? '').not.toMatch(/INTEGER|TEXT|NOT NULL/i);
+      }
+      const sortBtn = container.querySelector('button.th-sort');
+      expect(sortBtn?.getAttribute('title')).toBe('Sort by Customer');
+      const refCell = screen.getByText('Jordan Reyes').closest('td');
+      expect(refCell?.getAttribute('title')).toBeNull();
+      const nullCell = container.querySelector('td.null');
+      expect(nullCell?.getAttribute('title')).toBeNull();
+    } finally {
+      installShell({ inApp: () => false });
+      document.body.classList.remove('app-mode');
+    }
+  });
 });

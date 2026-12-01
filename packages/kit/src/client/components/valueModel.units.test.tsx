@@ -284,3 +284,24 @@ test('a rule that words true and false words a truth however the engine stores i
   expect(wordFor({ values: { '1': 'One' } }, '1')).toBe('One');
   expect(wordFor({ values: { open: 'Open' } }, '1')).toBeUndefined();
 });
+
+test('format: relative preserves sub-24h hours/minutes and overdue status for timestamps', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    const { dressFor } = await import('./valueModel.js');
+    const rule = { format: 'relative', open: true };
+    const dueSoon = dressFor(rule, '2026-06-15T14:00:00Z');
+    expect(dueSoon).toMatchObject({ kind: 'relative', text: 'in 2 hours' });
+    expect((dueSoon as { overdue?: boolean }).overdue).toBeUndefined();
+    expect((dueSoon as { title: string }).title).not.toBe('2026-06-15T14:00:00Z');
+
+    const breached = dressFor(rule, '2026-06-15T11:15:00Z');
+    expect(breached).toMatchObject({ kind: 'relative', text: '45 minutes ago', overdue: true });
+
+    // Date-only values still render at day granularity.
+    expect(dressFor(rule, '2026-06-15')).toMatchObject({ kind: 'relative', text: 'today' });
+  } finally {
+    vi.useRealTimers();
+  }
+});

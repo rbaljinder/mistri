@@ -333,13 +333,16 @@ function RowButton({
   const resource = handle.resource ?? resourceOfRow(row) ?? listed ?? scope?.from;
   const title = resource ? host.rowTitle(resource, row) : undefined;
   const loading = handle.isPending(row);
+  const available = handle.available(row);
+  const why = available === false ? handle.reason(row) : undefined;
   return (
     <Button
       variant={variant}
       size={size}
       className={className}
       loading={loading}
-      disabled={loading || handle.available(row) === false}
+      disabled={loading || available === false}
+      title={why}
       ariaLabel={title ? `${said} ${title}` : said}
       onClick={run}
     >

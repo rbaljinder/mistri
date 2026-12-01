@@ -517,8 +517,19 @@ const BLOCK_NAMES: Readonly<
   command: { what: 'commands', on: new Set(['CommandForm', 'CommandButton', 'Steps']) },
   action: { what: 'actions', on: new Set(['ActionButton']) },
 };
-/* The blocks that take a `show`, `query` or `sort` the host sends as one read of the resource they name. */
-const PATH_BLOCKS = new Set(['Rows', 'RecordList', 'RecordSplit', 'RecordCard']);
+/* The blocks that take a `show`, `query`, `sort`, `where` or `include` the host sends as one read of the resource they name. */
+const PATH_BLOCKS = new Set([
+  'Rows',
+  'RecordList',
+  'RecordSplit',
+  'RecordCard',
+  'Board',
+  'Calendar',
+  'Gallery',
+  'Timeline',
+  'Tree',
+  'Gantt',
+]);
 /** What a JSX attribute is given: the expression inside its braces, or its quoted text. */
 function jsxAttribute(opening: AstNode, name: string): AstNode | undefined {
   const attribute = ((opening.attributes as AstNode[]) ?? []).find(
@@ -552,9 +563,9 @@ interface PageScan {
  * refuses it if it is not declared. Types catch most of this; this is for
  * a widget the page draws and JavaScript without types.
  *
- * With the App's catalog, a literal `show`, `query` or `sort` of `useRows`,
+ * With the App's catalog, a literal `show`, `query`, `sort`, `where` or `include` of `useRows`,
  * `useRecord` or `useBreakdown` is held to the page's reads as well: a path
- * across a reference reads the table it lands on, which the types allow and
+ * across a reference or rollup reads the table it lands on, which the types allow and
  * the server refuses (http/tablesReached.ts strayRead).
  */
 export function scanPageSource(
@@ -618,17 +629,23 @@ export function scanPageSource(
       });
     }
   };
-  /* The module's own constants, so a read's paths are held where typed code writes them: `as const`, `satisfies`, or
-     named once at the top of the file (a field report: eight pages broke on upgrade while check said ok). Only the
-     module's level, where no parameter or inner binding can shadow the name, and only a `const`, which cannot change. */
+  /* Static `const` bindings in the file (unshadowed names only), so a read's paths are held whether defined at
+     module top level or as a local `const cols = [...]` inside the page component. */
   const constants = new Map<string, AstNode>();
-  for (const statement of ((program as AstNode).body as AstNode[]) ?? []) {
-    const declaration = statement.type === 'ExportNamedDeclaration' ? (statement.declaration as AstNode | undefined) : statement;
-    if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') continue;
-    for (const each of (declaration.declarations as AstNode[]) ?? []) {
+  const constCounts = new Map<string, number>();
+  walk(program, (node) => {
+    if (node.type !== 'VariableDeclaration' || node.kind !== 'const') return;
+    for (const each of (node.declarations as AstNode[]) ?? []) {
       const id = each.id as AstNode;
-      if (id.type === 'Identifier' && each.init) constants.set(id.name as string, each.init as AstNode);
+      if (id.type === 'Identifier' && each.init) {
+        const name = id.name as string;
+        constCounts.set(name, (constCounts.get(name) ?? 0) + 1);
+        constants.set(name, each.init as AstNode);
+      }
     }
+  });
+  for (const [name, count] of constCounts) {
+    if (count > 1) constants.delete(name);
   }
   const WRAPPERS = new Set([
     'TSAsExpression',
@@ -642,6 +659,65 @@ export function scanPageSource(
     if (WRAPPERS.has(node.type)) return resolved(node.expression as AstNode, depth + 1);
     if (node.type === 'Identifier' && constants.has(node.name as string)) return resolved(constants.get(node.name as string), depth + 1);
     return node;
+  };
+  const propKey = (prop: AstNode): string | undefined => {
+    if (prop.type !== 'Property' || prop.computed) return undefined;
+    const key = prop.key as AstNode;
+    if (key.type === 'Identifier' && typeof key.name === 'string') return key.name;
+    if (key.type === 'Literal' && typeof key.value === 'string') return key.value;
+    return undefined;
+  };
+  const wherePaths = (given: AstNode | undefined, depth = 0): string[] => {
+    if (depth > 8) return [];
+    const node = resolved(given);
+    if (!node) return [];
+    if (node.type === 'ArrayExpression') return (node.elements as AstNode[]).flatMap((each) => wherePaths(each, depth + 1));
+    if (node.type !== 'ObjectExpression') return [];
+    const found: string[] = [];
+    for (const prop of (node.properties as AstNode[]) ?? []) {
+      const key = propKey(prop);
+      if (!key) continue;
+      if (key === 'and' || key === 'or' || key === 'not') {
+        found.push(...wherePaths(prop.value as AstNode | undefined, depth + 1));
+      } else {
+        found.push(key);
+      }
+    }
+    return found;
+  };
+  const includeTables = (given: AstNode | undefined): string[] => {
+    const node = resolved(given);
+    if (!node) return [];
+    if (node.type === 'ArrayExpression') {
+      return (node.elements as AstNode[]).flatMap((each) => {
+        const item = resolved(each);
+        const text = literal(item);
+        if (text !== undefined) return [text];
+        if (item?.type === 'ObjectExpression') {
+          const tableProp = (item.properties as AstNode[]).find((prop) => {
+            const k = propKey(prop);
+            return k === 'from' || k === 'table';
+          });
+          const tableName = literal(resolved(tableProp?.value as AstNode | undefined));
+          return tableName !== undefined ? [tableName] : [];
+        }
+        return [];
+      });
+    }
+    if (node.type === 'ObjectExpression') {
+      return ((node.properties as AstNode[]) ?? []).flatMap((prop) => {
+        const key = propKey(prop);
+        if (!key) return [];
+        const val = resolved(prop.value as AstNode | undefined);
+        if (val?.type === 'ObjectExpression') {
+          const fromProp = (val.properties as AstNode[]).find((inner) => propKey(inner) === 'from');
+          const fromName = literal(resolved(fromProp?.value as AstNode | undefined));
+          if (fromName !== undefined) return [fromName];
+        }
+        return [key];
+      });
+    }
+    return [];
   };
   /* The pieces of a literal read the host sends as one request (shared/uiSdk.ts), each asked alone, so a finding names
      the path that crossed into a table the page does not read. A piece written as any other expression is the types' to judge. */
@@ -688,6 +764,7 @@ export function scanPageSource(
       if (query !== undefined) pieces.push([`query "${query}"`, view([], uiRowsQuery(query, undefined))]);
       const sort = literal(option(options, 'sort'));
       if (sort !== undefined) pieces.push([`sort "${sort}"`, view([], uiRowsQuery(undefined, sort))]);
+      for (const field of wherePaths(option(options, 'where'))) pieces.push([`where "${field}"`, view([field], '')]);
     }
     const said = new Set<string>();
     for (const [piece, [path, body]] of pieces) {
@@ -698,6 +775,17 @@ export function scanPageSource(
         line: lineOf(at),
         text: `[page-undeclared] ${as} reads "${stray}" through its ${piece}, which the page "${manifest.key}" does not declare in its reads`,
       });
+    }
+    if (hook === 'useRows' && schema) {
+      for (const included of includeTables(option(args[1], 'include'))) {
+        const target = tableNamed(schema, included)?.id ?? included;
+        if (manifest.reads.includes(target) || manifest.reads.includes(included) || said.has(target)) continue;
+        said.add(target);
+        scan.undeclared.push({
+          line: lineOf(at),
+          text: `[page-undeclared] ${as} reads "${target}" through its include "${included}", which the page "${manifest.key}" does not declare in its reads`,
+        });
+      }
     }
   };
   /* A `<Scope from>` held where it names its resource; a block with none of its own reads the innermost one around it. */
@@ -744,14 +832,14 @@ export function scanPageSource(
         const given = value?.type === 'JSXExpressionContainer' ? (value.expression as AstNode) : value;
         hold(named.what, `<${block} ${prop}>`, given, attribute.start);
       }
-      /* A literal `show`, `query` or `sort` of a block that reads rows is held as `useRows` holds it: a path across a
-         reference reads the table it lands on (the same server refusal), and check said ok to it (a field report). */
+      /* A literal `show`, `query`, `sort`, `where` or `include` of a block that reads rows is held as `useRows` holds it:
+         a path across a reference or rollup reads the table it lands on (the same server refusal), and check said ok to it. */
       if (PATH_BLOCKS.has(block)) {
         const value = (name: string) => jsxAttribute(node, name);
         const own = literal(value('from'));
         const at = typeof node.start === 'number' ? node.start : -1;
         const around = scopes.filter((scope) => scope.start <= at && at < scope.end).sort((a, b) => b.start - a.start)[0];
-        const properties = ['show', 'query', 'sort'].flatMap((key) => {
+        const properties = ['show', 'query', 'sort', 'where', 'include'].flatMap((key) => {
           const each = value(key);
           return each ? [{ type: 'Property', computed: false, key: { name: key }, value: each } as AstNode] : [];
         });
