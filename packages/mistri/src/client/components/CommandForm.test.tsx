@@ -409,6 +409,104 @@ test('an invalid_input refusal without a drawn field keeps the dialog editable w
   await vi.waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Assigned.'));
 });
 
+test('a field refusal on a reference picker or text input in a dialog opened with initial values leaves both editable and keeps the submit button', async () => {
+  let executes = 0;
+  api.mockImplementation(async (path: string) => {
+    if (path.endsWith('/prepare')) return { expectedVersion: 3 };
+    if (path.endsWith('/run')) {
+      return {
+        rows: [
+          { id: 1, name: 'General form' },
+          { id: 2, name: 'Recording form' },
+        ],
+      };
+    }
+    if (path.endsWith('/execute')) {
+      executes += 1;
+      if (executes === 1)
+        throw Object.assign(new Error('Selected template does not match this request type.'), {
+          code: 'invalid_input',
+          outcome: 'not_applied',
+          field: 'template_id',
+        });
+      if (executes === 2)
+        throw Object.assign(new Error('Enter the full signer name.'), {
+          code: 'invalid_input',
+          outcome: 'not_applied',
+          field: 'signer_name',
+        });
+      return { ...success, command: 'recordAgreement', result: { message: 'Recorded.' } };
+    }
+    return { rows: [] };
+  });
+  const { CommandForm } = await import('./CommandForm.js');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
+  const user = userEvent.setup();
+  const dialogAction: AppCommandAction = {
+    id: 'recordAgreement',
+    label: 'Record agreement',
+    command: {
+      id: 'recordAgreement',
+      version: 1,
+      target: 'loan_application',
+      input: [
+        { name: 'kind', label: 'Kind', type: 'text' },
+        { name: 'template_id', label: 'Template', type: 'reference', from: 'template', by: 'id', labelColumn: 'name', required: true },
+        { name: 'signer_name', label: 'Signer name', type: 'text', required: true },
+      ],
+    },
+  };
+  const dialogOwner: CommandOwner = {
+    connection: 'loans',
+    target: 'loan_application',
+    command: 'recordAgreement',
+    commandVersion: 1,
+    key: { id: 1 },
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <CommandForm
+        action={dialogAction}
+        owner={dialogOwner}
+        label=""
+        initial={{ kind: 'recording', template_id: 1, signer_name: 'Alex' }}
+        headless
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Record agreement' });
+  await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Record agreement' })).toBeEnabled());
+  // First submit: server refuses the reference picker field.
+  await user.click(within(dialog).getByRole('button', { name: 'Record agreement' }));
+  const templateInput = within(dialog).getByLabelText('Template (required)');
+  const signerInput = within(dialog).getByLabelText('Signer name (required)');
+  await vi.waitFor(() =>
+    expect(templateInput).toHaveAccessibleDescription(expect.stringContaining('Selected template does not match this request type.')),
+  );
+  expect(templateInput).toHaveAttribute('aria-invalid', 'true');
+  expect(templateInput).toBeEnabled();
+  expect(signerInput).toBeEnabled();
+  expect(within(dialog).queryByRole('button', { name: 'Refresh and review' })).toBeNull();
+  await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Record agreement' })).toBeEnabled());
+  // Second submit: server refuses the plain text field.
+  await user.click(within(dialog).getByRole('button', { name: 'Record agreement' }));
+  await vi.waitFor(() => expect(signerInput).toHaveAccessibleDescription(expect.stringContaining('Enter the full signer name.')));
+  expect(signerInput).toHaveAttribute('aria-invalid', 'true');
+  expect(templateInput).toBeEnabled();
+  expect(signerInput).toBeEnabled();
+  expect(within(dialog).queryByRole('button', { name: 'Refresh and review' })).toBeNull();
+  // Correcting the text field and resubmitting succeeds.
+  await user.clear(signerInput);
+  await user.type(signerInput, 'Alex Morgan');
+  expect(signerInput).not.toHaveAttribute('aria-invalid', 'true');
+  await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Record agreement' })).toBeEnabled());
+  await user.click(within(dialog).getByRole('button', { name: 'Record agreement' }));
+  await vi.waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Recorded.'));
+});
+
 test('reference search uses authored columns, bounded authorized queries, and preserves large string and numeric IDs', async () => {
   api.mockResolvedValue({
     rows: [

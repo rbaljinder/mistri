@@ -445,6 +445,35 @@ test('non-2xx command refusal preserves field and key alongside code and outcome
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+test('commandOperations.send captures field from a tenantMutationApi 400 refusal so forms unlock inline', async () => {
+  const { commandOperations } = await import('./commandState.js');
+  fetchReply(
+    response(
+      {
+        code: 'invalid_input',
+        message: 'Selected template does not match this request type.',
+        outcome: 'not_applied',
+        field: 'form_id',
+      },
+      null,
+      400,
+    ),
+  );
+  const owner = { connection: 'atlas', target: 'record', command: 'recordAgreement', commandVersion: 1, key: { id: 1 } };
+  const operation = commandOperations.start(owner, 1, { form_id: 1 });
+  await commandOperations.send(
+    operation,
+    'execute',
+    (path, envelope) => transport.tenantMutationApi(path, envelope as unknown as Record<string, unknown>),
+    () => {},
+  );
+  expect(operation.phase).toBe('error');
+  expect(operation.code).toBe('invalid_input');
+  expect(operation.field).toBe('form_id');
+  expect(operation.message).toBe('Selected template does not match this request type.');
+  commandOperations.forget(owner);
+});
+
 test.each([400, 401, 403, 404, 409, 422, 500, 503])(
   'bare HTTP %i, including an admission-looking code, is not rollback evidence',
   async (status) => {
