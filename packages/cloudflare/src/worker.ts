@@ -41,6 +41,7 @@ export function mistriWorker(options: MistriWorkerOptions) {
       const base = (env.MISTRI_PUBLIC_URL as string | undefined) ?? 'http://container';
       const answer = await instance(env).fetch(stamped(new Request(new URL('/readyz', base)), env, true));
       if (!answer.ok) console.warn(`/readyz answered ${answer.status}`);
+      await answer.body?.cancel().catch(() => {});
     },
   };
 }

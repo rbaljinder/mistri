@@ -230,7 +230,6 @@ test.describe('tenant renewal preserves mounted work', () => {
       });
       await expect(page.locator('#late-private-portal')).toHaveAttribute('inert', '');
       expect(await page.locator('#late-private-portal span').evaluate((node) => getComputedStyle(node).visibility)).toBe('hidden');
-      await page.screenshot({ path: `/tmp/tablewalk-tenant-renewal-cover-${width}.png` });
       await page.locator('#late-private-portal').evaluate((node) => node.remove());
       await context.setOffline(false);
       await expect(page.getByRole('dialog', { name: 'Tenant access paused' })).toHaveCount(0);

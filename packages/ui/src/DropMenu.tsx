@@ -16,10 +16,11 @@
  * it fetches.
  */
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
-import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { ChangeDetails } from './changeDetails.js';
 import { heard } from './internal/layers.js';
 import { popupContainer, useDialogContainer } from './internal/popups.js';
+import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 import { slotted } from './internal/uiKitContext.js';
 
 /** Props for the `DropMenu` trigger-and-popup menu control. */
@@ -121,6 +122,7 @@ function DefaultDropMenu({
      keyboard, and UI SDK leaves it on the button. When the first item is drawn the keyboard is given it, as it
      would have been had the item been there: only while it is still where the opening left it, and only for a
      menu that opened empty, so one that opened with its items under a pointer keeps no item lit. */
+  const componentScope = useContext(ComponentStyleScope);
   const [own, setOwn] = useState(false);
   const isOpen = disabled ? false : (open ?? own);
   const openedEmpty = useRef(false);
@@ -182,6 +184,7 @@ function DefaultDropMenu({
         <MenuContent
           ref={popup}
           className={popupClassName}
+          data-component={componentScope}
           side={side}
           align={align}
           sideOffset={sideOffset}

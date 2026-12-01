@@ -432,7 +432,10 @@ const pageHost: UiHost = {
   token: (name) => getComputedStyle(root()).getPropertyValue(name).trim(),
   subscribeLook(listener) {
     const observer = new MutationObserver(listener);
-    observer.observe(root(), { attributes: true, attributeFilter: ['data-theme', 'data-visual-theme', 'data-palette', 'style', 'class'] });
+    observer.observe(root(), {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-visual-theme', 'data-theme-preset', 'data-palette', 'data-density', 'style', 'class'],
+    });
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     media?.addEventListener?.('change', listener);
     return () => {

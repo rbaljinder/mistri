@@ -115,6 +115,7 @@ export class Bucket {
         response = await this.fetcher(url, {
           method,
           headers: signed,
+          redirect: 'manual',
           // A Buffer over a shared ArrayBuffer is still bytes to fetch; only the DOM's types say otherwise.
           ...(body ? { body: body as Uint8Array<ArrayBuffer> } : {}),
           signal: AbortSignal.timeout(TIMEOUT_MS),

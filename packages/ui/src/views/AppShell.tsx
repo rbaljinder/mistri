@@ -1,6 +1,7 @@
 /** Responsive workspace frame combining a collapsible navigation sidebar, breadcrumb top bar, and tabbed page header. */
 import { Button } from '../Button.js';
 import { Icon } from '../Icon.js';
+import { handleTablistKeyDown } from './tablistNav.js';
 import { Avatar, AvatarFallback, AvatarImage } from '@ui-sdk/react/avatar';
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer';
 import { Menu, MenuContent, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
@@ -608,7 +609,7 @@ export function PageHeader(props: PageHeaderProps) {
       </div>
 
       {tabs && tabs.length > 0 && (
-        <div className="nx-page-header-tabs" role="tablist">
+        <div className="nx-page-header-tabs" role="tablist" onKeyDown={handleTablistKeyDown}>
           {tabs.map((tab) => {
             const isActive = tab.id === currentTab;
             return (
@@ -618,6 +619,7 @@ export function PageHeader(props: PageHeaderProps) {
                 role="tab"
                 disabled={tab.disabled}
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 className="nx-page-header-tab"
                 data-active={isActive ? '' : undefined}
                 onClick={() => selectTab(tab.id)}

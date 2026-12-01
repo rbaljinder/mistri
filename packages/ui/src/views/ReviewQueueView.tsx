@@ -594,7 +594,7 @@ export function ReviewQueueView<T = unknown>({
                           </Button>
                         </div>
 
-                        <TurnsSkip data-variant="ghost" data-size="md" className="nx-button nx-review-skip-btn nx-focusable">
+                        <TurnsSkip data-variant="quiet" data-size="md" className="nx-button nx-review-skip-btn nx-focusable">
                           <span className="nx-btn-icon" data-side="start" aria-hidden="true">
                             <Icon name="skip-forward" size={14} weight="bold" />
                           </span>

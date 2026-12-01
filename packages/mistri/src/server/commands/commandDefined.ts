@@ -168,7 +168,7 @@ function submittedQueriedReferences(fields: readonly AppCommandField[], values: 
     if (field.type === 'group') {
       if (Array.isArray(value)) {
         value.forEach((item, index) => {
-          out.push(...submittedQueriedReferences(field.fields, item, `${path}.${index}`));
+          out.push(...submittedQueriedReferences(field.fields, item, `${path}[${index}]`));
         });
       } else if (value && typeof value === 'object') {
         out.push(...submittedQueriedReferences(field.fields, value, path));
@@ -225,8 +225,11 @@ export async function referenceQueryBreak(
 
     for (const queryText of queryTexts) {
       if (!lookedUpMe && options.actor) {
-        lookedUpMe = true;
-        resolvedMe = await whenPerson(reader, options.actor, options.people, [queryText]);
+        const person = await whenPerson(reader, options.actor, options.people, [queryText]);
+        if (person !== undefined) {
+          resolvedMe = person;
+          lookedUpMe = true;
+        }
       }
       let compiled: ReturnType<typeof compileWhen>;
       try {

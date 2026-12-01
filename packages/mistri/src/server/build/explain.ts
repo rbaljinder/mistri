@@ -4,24 +4,10 @@
  * package ships, so the command and the documentation cannot disagree.
  * An unknown code lists the nearest ones.
  */
+import { distance } from '@mistriwork/engine/shared/suggest.js';
 import { codeRows, type CodeRow } from './checkCodes.js';
 
 const EXPLAIN_USAGE = 'mistri explain <check-code>   e.g. mistri explain unknown-column';
-
-/** Edit distance, for "did you mean"; codes are short. */
-function distance(a: string, b: string): number {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-      diagonal = above;
-    }
-  }
-  return row[b.length];
-}
 
 export function nearestCodes(wanted: string, codes: readonly string[], limit = 5): string[] {
   return [...codes]

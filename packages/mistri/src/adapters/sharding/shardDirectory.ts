@@ -325,6 +325,7 @@ export class MemoryShardDirectory implements ShardDirectory {
   async putLookup(entry: DirectoryLookupEntry): Promise<void> {
     if (!this.shards.has(entry.shardId)) throw new Error(`Unknown shard "${entry.shardId}".`);
     this.lookups.set(`${entry.resource}\0${entry.lookupKey}`, Object.freeze({ ...entry }));
+    this.notify();
   }
 
   async getLookup(resource: string, lookupKey: string): Promise<DirectoryLookupEntry | undefined> {
@@ -332,7 +333,9 @@ export class MemoryShardDirectory implements ShardDirectory {
   }
 
   async removeLookup(resource: string, lookupKey: string): Promise<boolean> {
-    return this.lookups.delete(`${resource}\0${lookupKey}`);
+    const deleted = this.lookups.delete(`${resource}\0${lookupKey}`);
+    if (deleted) this.notify();
+    return deleted;
   }
 
   async router(): Promise<ShardRouter> {
@@ -371,6 +374,7 @@ export class CachedShardDirectory {
   private readonly tenantRoutes = new Map<string, CacheEntry<string | undefined>>();
   private readonly lookupRoutes = new Map<string, CacheEntry<DirectoryLookupEntry | undefined>>();
   private routerCache?: CacheEntry<ShardRouter>;
+  private epoch = 0;
   private readonly unsubscribe: () => void;
   private readonly ttlMs: number;
   private readonly maxEntries: number;
@@ -390,13 +394,14 @@ export class CachedShardDirectory {
     const at = this.now();
     const hit = this.tenantRoutes.get(tenantId);
     if (hit && hit.expiresAt > at) return hit.value;
+    const seen = this.epoch;
     const shardId = await this.underlying.shardForTenant(tenantId);
-    if (shardId !== undefined) {
+    if (shardId !== undefined && this.epoch === seen) {
       if (this.tenantRoutes.size >= this.maxEntries) {
         const oldest = this.tenantRoutes.keys().next().value;
         if (oldest !== undefined) this.tenantRoutes.delete(oldest);
       }
-      this.tenantRoutes.set(tenantId, { value: shardId, expiresAt: at + this.ttlMs });
+      this.tenantRoutes.set(tenantId, { value: shardId, expiresAt: this.now() + this.ttlMs });
     }
     return shardId;
   }
@@ -406,13 +411,14 @@ export class CachedShardDirectory {
     const at = this.now();
     const hit = this.lookupRoutes.get(key);
     if (hit && hit.expiresAt > at) return hit.value;
+    const seen = this.epoch;
     const found = await this.underlying.getLookup(resource, lookupKey);
-    if (found !== undefined) {
+    if (found !== undefined && this.epoch === seen) {
       if (this.lookupRoutes.size >= this.maxEntries) {
         const oldest = this.lookupRoutes.keys().next().value;
         if (oldest !== undefined) this.lookupRoutes.delete(oldest);
       }
-      this.lookupRoutes.set(key, { value: found, expiresAt: at + this.ttlMs });
+      this.lookupRoutes.set(key, { value: found, expiresAt: this.now() + this.ttlMs });
     }
     return found;
   }
@@ -420,20 +426,24 @@ export class CachedShardDirectory {
   async router(): Promise<ShardRouter> {
     const at = this.now();
     if (this.routerCache && this.routerCache.expiresAt > at) return this.routerCache.value;
+    const seen = this.epoch;
     const built = await this.underlying.router();
-    this.routerCache = { value: built, expiresAt: at + this.ttlMs };
+    if (this.epoch === seen) this.routerCache = { value: built, expiresAt: this.now() + this.ttlMs };
     return built;
   }
 
   invalidateTenant(tenantId: string): void {
+    this.epoch++;
     this.tenantRoutes.delete(tenantId);
   }
 
   invalidateLookup(resource: string, lookupKey: string): void {
+    this.epoch++;
     this.lookupRoutes.delete(`${resource}\0${lookupKey}`);
   }
 
   invalidateAll(): void {
+    this.epoch++;
     this.tenantRoutes.clear();
     this.lookupRoutes.clear();
     this.routerCache = undefined;

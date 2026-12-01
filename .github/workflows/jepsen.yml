@@ -51,6 +51,7 @@ jobs:
         run: |
           mkdir -p ~/.cache/elle-cli
           curl -fsSL https://github.com/ligurio/elle-cli/releases/download/0.1.11/elle-cli-bin-0.1.11.zip -o /tmp/elle-cli.zip
+          echo "9d3c72eaf3ccc4d0c7dc1da710264dee01f03af58c9fa177fec3f78ff5af1779  /tmp/elle-cli.zip" | sha256sum -c -
           unzip -o /tmp/elle-cli.zip -d /tmp/elle-cli
           cp /tmp/elle-cli/target/elle-cli-0.1.11-standalone.jar ~/.cache/elle-cli/elle-cli-0.1.11-standalone.jar
           rm -rf /tmp/elle-cli /tmp/elle-cli.zip

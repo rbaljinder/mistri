@@ -16,6 +16,9 @@ on:
 # waiting on — queued behind four superseded runs of the same suite. The
 # answer to "did that push pass" should not depend on how fast the previous
 # four were.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -227,7 +230,12 @@ jobs:
       # The suite's legs serve the build's client from tsx servers; this serves
       # the whole package, as users get it — compressed, content-named, split —
       # in the browser.
-      - run: npm run build && npm run test:built:browser
+      - run: npm run build
+      - name: Verify built artifact dependencies and SDK export manifest
+        env:
+          MISTRI_REQUIRE_BUILT_ARTIFACTS: '1'
+        run: node --import tsx --test test/repo/server-dependencies.test.ts test/component-sdk-artifact.test.ts
+      - run: npm run test:built:browser
       - name: Installed public testing package
         run: |
           # Every package's tarball: mistri installs the @mistriwork packages at its own version.

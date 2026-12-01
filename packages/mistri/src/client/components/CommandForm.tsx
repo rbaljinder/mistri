@@ -21,6 +21,7 @@ import {
   askedFields,
   servedWithheldOptions,
   commandInput,
+  commandPathLabel,
   commandProblems,
   prefilledCommandValues,
   type CommandQuestions,
@@ -258,7 +259,7 @@ export function CommandForm({
       const logic = asksDraftLogic(action.command.input, action.command.rules) ? draftLogic.ready() : undefined;
       if (each) {
         await logic;
-        if (!current()) throw new Error(say('theSessionChanged'));
+        if (signal.aborted || !current()) throw new Error(say('theSessionChanged'));
         return { expectedVersion: 0, seen };
       }
       if (group) {
@@ -270,7 +271,7 @@ export function CommandForm({
           ),
         );
         const result = await prepareBulkCommand(owner.connection, action, keys);
-        if (!current()) throw new Error(say('theSessionChanged'));
+        if (signal.aborted || !current()) throw new Error(say('theSessionChanged'));
         const statuses = new Map(result.map((target) => [commandKeyText(target.key), target]));
         groupSeen.set(statuses, seen);
         return statuses;
@@ -282,7 +283,7 @@ export function CommandForm({
         key: owner.key,
       });
       await logic;
-      if (!current()) throw new Error(say('theSessionChanged'));
+      if (signal.aborted || !current()) throw new Error(say('theSessionChanged'));
       if (!Number.isSafeInteger(result.expectedVersion) || result.expectedVersion < 0)
         throw new Error(say('common.theRecordVersionIsUnavailable'));
       const initial =
@@ -450,7 +451,12 @@ export function CommandForm({
     go(rowView(owner.target, owner.key, named ?? headingOf(recordNounOf(owner.target))));
   };
   const refusedInput = operation?.field ? action.command.input.find((field) => field.name === operation.field) : undefined;
-  const fieldLabel = refusedInput ? fieldWord(refusedInput.label, refusedInput) : undefined;
+  const nestedFieldLabel = !refusedInput && operation?.field ? commandPathLabel(action.command.input, operation.field) : undefined;
+  const fieldLabel = refusedInput
+    ? fieldWord(refusedInput.label, refusedInput)
+    : nestedFieldLabel
+      ? fieldWord(nestedFieldLabel)
+      : undefined;
   const outcome =
     operation &&
     outcomeOfOperation(

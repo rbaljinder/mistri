@@ -369,7 +369,7 @@ edits a running App.
 ## More
 
 - [Documentation](https://mistriwork.dev/docs/getting-started/), and offline: `npx @mistriwork/mistri docs`
-- [Sample Apps](examples/apps/README.md): Tick (a to-do list in one file), Lintel (the flagship, a property company's staff desk and resident portal) and Ladle (an App inside a React site of its own)
+- [Sample Apps](examples/apps/README.md): Tick (a to-do list in one file), Lintel (the flagship, a property company's staff desk and resident portal), Ladle (an App inside a React site of its own), and Foundry (a public editorial catalog and storefront)
 - [The package's README](packages/mistri/README.md), the npm page
 - [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Deploying](docs/deploy.md)
 

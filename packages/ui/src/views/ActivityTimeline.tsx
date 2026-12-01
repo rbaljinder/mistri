@@ -249,7 +249,7 @@ export function CommentComposer({
           </span>
         </div>
 
-        <Button type="submit" data-size="sm" data-variant="primary" disabled={body.trim().length === 0}>
+        <Button type="submit" data-size="sm" data-variant="solid" disabled={body.trim().length === 0}>
           <span>{submitLabel}</span>
           <Icon name="paper-plane-tilt" size={13} weight="bold" />
         </Button>

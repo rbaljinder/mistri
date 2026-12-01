@@ -761,17 +761,26 @@ export async function lintComponents(
           const pageTables = manifest.reads
             .map((name) => schema.tables.find((t) => t.id === name || t.name === name))
             .filter((t): t is DatabaseSchema['tables'][number] => Boolean(t));
+          const isFractionalType = (type: string) =>
+            /\b(?:REAL|NUMERIC|DECIMAL|FLOAT|DOUBLE)\b/i.test(type) && !/\b(?:NUMERIC|DECIMAL)\s*\(\s*\d+\s*,\s*0\s*\)/i.test(type);
           const floatCols = new Map<string, { table: string; type: string }>();
+          const intCols = new Set<string>();
           for (const t of pageTables) {
             for (const c of t.columns) {
-              if (/\b(?:REAL|NUMERIC|DECIMAL|FLOAT|DOUBLE)\b/i.test(c.type)) {
+              if (isFractionalType(c.type)) {
                 if (!floatCols.has(c.name)) floatCols.set(c.name, { table: t.id, type: c.type });
+              } else if (
+                /\b(?:INT|INTEGER|BIGINT|SMALLINT)\b/i.test(c.type) ||
+                /\b(?:NUMERIC|DECIMAL)\s*\(\s*\d+\s*,\s*0\s*\)/i.test(c.type)
+              ) {
+                intCols.add(c.name);
               }
             }
           }
           if (floatCols.size) {
             for (const match of text.matchAll(/\.money\s*\(\s*[^,)\n]*?\.([A-Za-z_]\w*)\s*,\s*\{[^}]*\bminor\s*:\s*true\b/g)) {
               const colName = match[1]!;
+              if (intCols.has(colName)) continue;
               const hit = floatCols.get(colName);
               if (!hit) continue;
               const line = text.slice(0, match.index).split('\n').length;

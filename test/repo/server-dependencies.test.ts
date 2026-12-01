@@ -159,7 +159,12 @@ test('the server imports only what an install brings, or an optional peer it ref
 });
 
 test('@mistriwork/mistri/ui and @mistriwork/mistri/react import only optional peers, which an author or a host installs', (t) => {
-  if (!existsSync(DIST_UI)) return t.skip('no build: npm run build writes dist/ui');
+  if (!existsSync(DIST_UI)) {
+    if (process.env.MISTRI_REQUIRE_BUILT_ARTIFACTS === '1') {
+      assert.fail('no build: npm run build must write dist/ui before running this check');
+    }
+    return t.skip('no build: npm run build writes dist/ui');
+  }
   const ui = [DIST_UI, DIST_EMBED].filter((dir) => existsSync(dir)).flatMap((dir) => files(dir, /\.js$/));
   const imports = importedBy(ui);
   const stray = ui.flatMap((file) =>

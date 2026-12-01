@@ -31,7 +31,6 @@ import type { OpenTarget } from '@mistriwork/engine/shared/servedApp.js';
 import { filterAddressWord, listFilterKey } from '@mistriwork/engine/shared/listFilters.js';
 import { parseViewImport } from './appImport.js';
 import { collectSiteAndOpenReachable } from './appSiteRefs.js';
-import { LABEL_SEGMENT } from '@mistriwork/engine/shared/recordLabel.js';
 import { parseCaption } from '@mistriwork/engine/shared/appMessages.js';
 import { andQuery, splitClauseTail } from '@mistriwork/engine/shared/query.js';
 import { segmentBookOf, unfoldSegments } from './appSegments.js';
@@ -70,7 +69,6 @@ import {
 import {
   FIGURE_FORMATS,
   FIGURE_FORMAT_WORDS,
-  DISPLAY_TONES,
   VIEW_KEY,
   allowKeys,
   humanName,
@@ -78,31 +76,18 @@ import {
   keyHomesOf,
   optionalText,
 } from '@mistriwork/engine/shared/model.js';
-import {
-  CALENDAR_BACKDROPS_MAX,
-  CALENDAR_SPANS,
-  type CalendarSpan,
-  type AppBoardFact,
-  type AppCalendarBackdrop,
-  type AppListPresentation,
-  type AppListTab,
-  type AppSplitListDetail,
-} from '@mistriwork/engine/shared/listPresentations.js';
+import { type AppListPresentation, type AppListTab } from '@mistriwork/engine/shared/listPresentations.js';
 import { parseEditable } from './appListEditable.js';
 import { parseFormView } from './appForms.js';
 import { headingOf } from '@mistriwork/engine/shared/appNoun.js';
 import { landingViews, parseLandingView } from './appLanding.js';
-import { CARDS_MAX_LINES, parseCards } from '@mistriwork/engine/shared/appCards.js';
 import { checkDeclaredResource, checkResourceSlot, type ParsedData } from './appResourceBlocks.js';
 import { parseHome, type HomeView } from './appHome.js';
 import {
-  BACKDROP_RENAMED as BACKDROP_RENAMES,
-  CARDS_RENAMED,
   CUSTOM_SECTION_RENAMED,
   DASHBOARD_VIEW_RENAMED as DASHBOARD_VIEW_RENAMES,
   LIST_VIEW_RENAMED as LIST_VIEW_RENAMES,
   METRIC_SECTION_RENAMED,
-  QUEUE_RENAMED,
   VIEW_SECTION_RENAMED,
   renamedMessages,
 } from './renamedWords.js';
@@ -121,7 +106,6 @@ import {
   integrationNames,
   parseSectionWindows,
 } from './appDashSections.js';
-import { parseCustomList } from '@mistriwork/engine/shared/appComponents.js';
 import { conditionsOnly, parseChartShape, parseAreas, parseFunnelStages, parseNoteBanner, parseStepsShape } from './appDashShapes.js';
 import { AppProblems, gather } from './appProblems.js';
 import { autoKeyOf } from '@mistriwork/engine/shared/autoBucket.js';
@@ -184,12 +168,6 @@ interface ParsedContent {
 
 /* Spellings renamed before 1.0, refused with the word that replaced them (allowKeys' `refused`). */
 const LIST_VIEW_RENAMED = renamedMessages(LIST_VIEW_RENAMES);
-const BACKDROP_RENAMED = renamedMessages(BACKDROP_RENAMES);
-/* Captioned values are `properties` (a fields section's presentation of that name); `facts` is the dotted line only. */
-const PRESENTATION_RENAMED = {
-  queue: renamedMessages(QUEUE_RENAMED),
-  cards: renamedMessages(CARDS_RENAMED),
-} as const;
 const DASHBOARD_VIEW_RENAMED = renamedMessages(DASHBOARD_VIEW_RENAMES);
 const VIEW_SECTION_REFUSED = renamedMessages(VIEW_SECTION_RENAMED);
 export const LIST_VIEW_KEYS = [
@@ -254,25 +232,8 @@ export const DASHBOARD_VIEW_KEYS = [
   'favorite',
   'roles',
 ] as const;
-export const PRESENTATION_KEYS = {
-  checklist: ['kind', 'primary', 'checked', 'lines'],
-  queue: ['kind', 'primary', 'lines', 'properties', 'badge', 'openLabel'],
-  board: ['kind', 'by', 'lanes', 'order', 'swimlanes', 'limits', 'primary', 'lines', 'category', 'footer', 'sum', 'folded'],
-  calendar: ['kind', 'date', 'end', 'span', 'primary', 'lines', 'badge', 'backdrop'],
-  tree: ['kind', 'parent', 'primary', 'lines'],
-  gantt: ['kind', 'start', 'end', 'primary', 'by', 'progress'],
-  cards: ['kind', 'primary', 'description', 'value', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
-  split: ['kind', 'detail', 'limit', 'row'],
-} as const;
-/** How many `lines` a card below its primary may carry, by presentation. */
-const MAX_LINES = {
-  checklist: 1,
-  queue: 2,
-  board: 1,
-  calendar: 1,
-  tree: 1,
-  cards: CARDS_MAX_LINES,
-} as const;
+import { PRESENTATION_KEYS, parsePresentation, parseShow } from './appViewPresentations.js';
+export { PRESENTATION_KEYS, parsePresentation } from './appViewPresentations.js';
 /* A sort as the query bar writes one: columns or label paths, each with an optional direction. */
 const SORT_TEXT = /^\s*[A-Za-z_][\w.]*(\s+(asc|desc))?(\s*,\s*[A-Za-z_][\w.]*(\s+(asc|desc))?)*\s*$/i;
 
@@ -1113,18 +1074,6 @@ function tabCountsFlag(value: unknown, at: string): boolean | undefined {
   return value;
 }
 
-/**
- * A view's `show`: plain strings, each a column or a dotted label path. The
- * caption is the resource's (`resources.<table>.labels`), wherever it shows.
- */
-function parseShow(raw: unknown, at: string): string[] {
-  if (!Array.isArray(raw)) throw new Error(`${at} has a "show" that is not a list of column names.`);
-  return raw.map((entry, i) => {
-    if (typeof entry !== 'string' || !entry.trim()) throw new Error(`${at}, "show" entry ${i + 1} is not a column name or a label path.`);
-    return entry.trim();
-  });
-}
-
 /** What a list that names nothing is called: its records, several of them, as the resource's noun says, else its table's name. */
 function listLabel(table: string, data: ParsedData): string {
   const noun = data.resources?.[table]?.noun;
@@ -1184,355 +1133,6 @@ function parseEachTab(raw: unknown[], at: string): AppListTab[] {
       ...(empty ? { empty } : {}),
     };
   });
-}
-
-/** A local column for a card: bare, non-empty, never a path. */
-function localColumn(o: Record<string, unknown>, key: string, at: string): string {
-  const value = o[key];
-  if (typeof value !== 'string' || !value.trim() || value.includes('.'))
-    throw new Error(`${at}: "${key}" must name a local column, not a path.`);
-  return value.trim();
-}
-
-/** A card's title: its own column, or one read through a reference, one hop (`vehicle_id.title`). */
-function cardTitle(value: unknown, at: string): string {
-  if (typeof value !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/.test(value.trim()))
-    throw new Error(`${at}: "primary" must be a local column or a one-hop path like "vehicle_id.title".`);
-  return value.trim();
-}
-
-/** A queue may say a referenced record's name, but never walk past one join. */
-function queueColumn(value: unknown, key: string, at: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${at}: "${key}" must be a local column or a one-hop label path like "employee_id.name".`);
-  }
-  const name = value.trim();
-  /* Keep legacy local names verbatim (apart from outer whitespace): before
-     paths, a local column was any non-empty spelling without a dot. */
-  if (!name.includes('.')) return name;
-  if (/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return name;
-  throw new Error(`${at}: "${key}" must be a local column or a one-hop label path like "employee_id.name".`);
-}
-
-/**
- * A calendar's shaded spans: one kind or a list of them, each another
- * resource's rows from one of its date columns to another, labeled by a third
- * and shaded in a display tone. The resource is checked as declared where the
- * view is (parseListView), and its columns against the catalog (listProblem).
- */
-function parseCalendarBackdrop(raw: unknown, at: string): AppCalendarBackdrop[] {
-  const list = Array.isArray(raw) ? raw : [raw];
-  if (!list.length || list.length > CALENDAR_BACKDROPS_MAX) {
-    throw new Error(
-      `${at}: a calendar shades one to ${CALENDAR_BACKDROPS_MAX} kinds of span, like { from: 'blackout', start: 'starts_on', end: 'ends_on', labelColumn: 'name' }.`,
-    );
-  }
-  return list.map((entry, i) => {
-    const here = list.length > 1 ? `${at} ${i + 1}` : at;
-    if (!isRecord(entry)) throw new Error(`${here} is not { from, start, end, labelColumn }.`);
-    allowKeys(entry, ['from', 'start', 'end', 'labelColumn', 'tone'], here, BACKDROP_RENAMED);
-    if (typeof entry.from !== 'string' || !entry.from.trim())
-      throw new Error(`${here} has no "from": the resource whose rows are the spans, like 'blackout'.`);
-    const start = localColumn(entry, 'start', here);
-    const end = localColumn(entry, 'end', here);
-    const labelColumn = localColumn(entry, 'labelColumn', here);
-    if (entry.tone !== undefined && !(DISPLAY_TONES as readonly unknown[]).includes(entry.tone)) {
-      throw new Error(`${here} has a "tone" of "${String(entry.tone)}". Use ${DISPLAY_TONES.join(', ')}.`);
-    }
-    return {
-      from: entry.from.trim(),
-      start,
-      end,
-      labelColumn,
-      ...(entry.tone === undefined ? {} : { tone: entry.tone as AppCalendarBackdrop['tone'] }),
-    };
-  });
-}
-
-/**
- * How a list's rows draw: a checklist, a queue, a board — each a card of one
- * `primary` column and up to its `lines` — or a split list/detail workspace.
- * Local readable columns only for the cards, refused by name, so an author
- * learns one grammar.
- */
-/** Shared shape validation for authored lists and captured App embeds. */
-export function parsePresentation(raw: unknown, at: string): AppListPresentation {
-  const here = `${at}, presentation`;
-  if (!isRecord(raw)) throw new Error(`${here} must be a checklist, queue, board, calendar, tree, gantt, cards, split or custom object.`);
-  const kind = raw.kind;
-  /* The author's own component draws the rows; the list around them is the platform's. */
-  if (kind === 'custom') return parseCustomList(raw, `${here} (a custom list)`);
-  if (
-    kind !== 'checklist' &&
-    kind !== 'queue' &&
-    kind !== 'board' &&
-    kind !== 'calendar' &&
-    kind !== 'tree' &&
-    kind !== 'gantt' &&
-    kind !== 'cards' &&
-    kind !== 'split'
-  ) {
-    throw new Error(`${here} needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split" or "custom".`);
-  }
-  allowKeys(raw, PRESENTATION_KEYS[kind], `${here} (a ${kind})`, PRESENTATION_RENAMED[kind as keyof typeof PRESENTATION_RENAMED]);
-  if (kind === 'split') return parseSplit(raw, `${here} (a split)`);
-  if (kind === 'gantt') {
-    const start = localColumn(raw, 'start', here);
-    const end = localColumn(raw, 'end', here);
-    if (end === start) throw new Error(`${here}: "end" names "${end}", the same column as "start"; a bar needs the column it ends on.`);
-    return {
-      kind,
-      start,
-      end,
-      primary: queueColumn(raw.primary, 'primary', here),
-      ...(raw.by === undefined ? {} : { by: queueColumn(raw.by, 'by', here) }),
-      ...(raw.progress === undefined ? {} : { progress: localColumn(raw, 'progress', here) }),
-    };
-  }
-  /* A card with no title of its own is titled by its record's name, `$label`, which resolving the view against
-     the catalog makes the path that name is read from (appCards.ts cardsTitled). */
-  /* A board, a queue or a calendar with no `primary` says the record's name too: resolving the list against the
-     catalog reads it where the resource names its records (app.ts titledPresentation). */
-  const primary =
-    (kind === 'board' || kind === 'queue' || kind === 'calendar') && raw.primary === undefined
-      ? LABEL_SEGMENT
-      : kind === 'queue' || kind === 'calendar' || kind === 'tree' || kind === 'board'
-        ? queueColumn(raw.primary, 'primary', here)
-        : kind === 'cards' && raw.primary === undefined
-          ? LABEL_SEGMENT
-          : kind === 'cards'
-            ? cardTitle(raw.primary, here)
-            : localColumn(raw, 'primary', here);
-  /* A card's captioned values are its `properties`; every other presentation's quiet lines under the title are `lines`.
-     The model keeps one list for both. */
-  const linesKey = kind === 'cards' ? 'properties' : 'lines';
-  const rawLines = raw[linesKey];
-  let lines: string[] = [];
-  if (rawLines !== undefined) {
-    const max = MAX_LINES[kind];
-    if (!Array.isArray(rawLines) || rawLines.length > max) {
-      throw new Error(`${here}: "${linesKey}" must be a list of at most ${max} local column${max === 1 ? '' : 's'} beneath the primary.`);
-    }
-    /* Cards, queues, calendars and boards may say a referenced record's name; the
-       other presentations' lines stay the row's own columns. */
-    lines = rawLines.map((_, i) => {
-      const line = (rawLines as unknown[])[i];
-      if (kind === 'queue' || kind === 'calendar' || kind === 'tree' || kind === 'board')
-        return queueColumn(line, String(i), `${here}, lines`);
-      if (kind !== 'cards') return localColumn(rawLines as unknown as Record<string, unknown>, String(i), `${here}, lines`);
-      if (typeof line !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/.test(line.trim())) {
-        throw new Error(`${here}, properties: a card's property is a local column or a one-hop label path like "dealer_id.name".`);
-      }
-      return line.trim();
-    });
-  }
-  if (kind === 'checklist')
-    return {
-      kind,
-      primary,
-      checked: localColumn(raw, 'checked', here),
-      ...(lines.length ? { lines } : {}),
-    };
-  if (kind === 'tree')
-    return {
-      kind,
-      parent: localColumn(raw, 'parent', here),
-      primary,
-      ...(lines.length ? { lines } : {}),
-    };
-  if (kind === 'queue') {
-    let facts: string[] | undefined;
-    if (raw.properties !== undefined) {
-      if (!Array.isArray(raw.properties) || !raw.properties.length || raw.properties.length > 6) {
-        throw new Error(`${here}: "properties" must be one to 6 local columns or one-hop label paths.`);
-      }
-      facts = raw.properties.map((fact, i) => queueColumn(fact, String(i), `${here}, properties`));
-    }
-    const badge = raw.badge === undefined ? undefined : queueColumn(raw.badge, 'badge', here);
-    const openLabel = raw.openLabel;
-    if (openLabel !== undefined && (typeof openLabel !== 'string' || !openLabel.trim())) {
-      throw new Error(`${here}: "openLabel" must be a non-empty string.`);
-    }
-    return {
-      kind,
-      primary,
-      ...(lines.length ? { lines } : {}),
-      ...(facts?.length ? { facts } : {}),
-      ...(badge === undefined ? {} : { badge }),
-      ...(typeof openLabel === 'string' ? { openLabel: openLabel.trim() } : {}),
-    };
-  }
-  if (kind === 'calendar') {
-    const date = localColumn(raw, 'date', here);
-    /* A range: the record spans its days from `date` to `end`, both its own
-       columns, so a move can shift the two together. */
-    const end = raw.end === undefined ? undefined : localColumn(raw, 'end', here);
-    if (end !== undefined && end === date)
-      throw new Error(`${here}: "end" names "${end}", the same column as "date"; a range needs the column its last day is in.`);
-    /* A month is what a calendar always was, so it is said by leaving the span out: the model keeps a week or a day. */
-    if (raw.span !== undefined && !CALENDAR_SPANS.includes(raw.span as CalendarSpan))
-      throw new Error(
-        `${here}: "span" must be ${CALENDAR_SPANS.map((one) => `"${one}"`).join(', ')}: what one page of the calendar shows.`,
-      );
-    const span = raw.span === undefined || raw.span === 'month' ? undefined : (raw.span as Exclude<CalendarSpan, 'month'>);
-    const badge = raw.badge === undefined ? undefined : queueColumn(raw.badge, 'badge', here);
-    const backdrop = raw.backdrop === undefined ? undefined : parseCalendarBackdrop(raw.backdrop, `${here}, backdrop`);
-    return {
-      kind,
-      date,
-      ...(end === undefined ? {} : { end }),
-      ...(span ? { span } : {}),
-      primary,
-      ...(lines.length ? { lines } : {}),
-      ...(badge === undefined ? {} : { badge }),
-      ...(backdrop ? { backdrop } : {}),
-    };
-  }
-  if (kind === 'cards') return parseCards(raw, `${here} (cards)`, primary, lines);
-  const by = localColumn(raw, 'by', here);
-  let lanes: string[] | undefined;
-  if (raw.lanes !== undefined) {
-    if (
-      !Array.isArray(raw.lanes) ||
-      !raw.lanes.length ||
-      raw.lanes.length > 8 ||
-      raw.lanes.some((lane) => typeof lane !== 'string' || !lane.trim())
-    ) {
-      throw new Error(`${here}: "lanes" must be one to eight non-empty lane values.`);
-    }
-    lanes = (raw.lanes as string[]).map((lane) => lane.trim());
-    if (new Set(lanes).size !== lanes.length) throw new Error(`${here}: "lanes" must be unique.`);
-  }
-  const order = raw.order === undefined ? undefined : localColumn(raw, 'order', here);
-  const swimlanes = raw.swimlanes === undefined ? undefined : localColumn(raw, 'swimlanes', here);
-  /* A row, a lane and a place are three questions; one column cannot answer two of them. */
-  if (swimlanes !== undefined && (swimlanes === by || swimlanes === order)) {
-    throw new Error(
-      `${here}: "swimlanes" names "${swimlanes}", which is already the board's "${swimlanes === by ? 'by' : 'order'}". Rows need a column of their own.`,
-    );
-  }
-  let limits: Record<string, number> | undefined;
-  if (raw.limits !== undefined) {
-    if (!isRecord(raw.limits) || !Object.keys(raw.limits).length) {
-      throw new Error(`${here}: "limits" must be an object of lane values to whole numbers, like { in_progress: 4 }.`);
-    }
-    limits = {};
-    for (const [key, n] of Object.entries(raw.limits)) {
-      const lane = key.trim();
-      if (!lane) throw new Error(`${here}: "limits" has a blank lane value.`);
-      if (lanes && !lanes.includes(lane))
-        throw new Error(`${here}: "limits" names "${lane}", which is not one of its "lanes" (${lanes.join(', ')}).`);
-      if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 999) {
-        throw new Error(`${here}: "limits.${lane}" must be a whole number from 1 to 999: the lane's work-in-progress limit.`);
-      }
-      limits[lane] = n;
-    }
-  }
-  const category = raw.category === undefined ? undefined : localColumn(raw, 'category', here);
-  if (category !== undefined && category === by)
-    throw new Error(`${here}: "category" names "${category}", the board's "by": every card in a lane would wear the lane's chip.`);
-  const footer = raw.footer === undefined ? undefined : parseBoardFooter(raw.footer, here);
-  const sum = raw.sum === undefined ? undefined : localColumn(raw, 'sum', here);
-  if (sum !== undefined && sum === by)
-    throw new Error(`${here}: "sum" names "${sum}", the board's "by": a lane's own value is not an amount.`);
-  let folded: string[] | undefined;
-  if (raw.folded !== undefined) {
-    if (
-      !Array.isArray(raw.folded) ||
-      !raw.folded.length ||
-      raw.folded.length > 8 ||
-      raw.folded.some((lane) => typeof lane !== 'string' || !lane.trim())
-    )
-      throw new Error(`${here}: "folded" must be one to eight lane values, like ['won', 'lost'].`);
-    folded = (raw.folded as string[]).map((lane) => lane.trim());
-    const stray = lanes && folded.find((lane) => !lanes!.includes(lane));
-    if (stray) throw new Error(`${here}: "folded" names "${stray}", which is not one of its "lanes" (${lanes!.join(', ')}).`);
-  }
-  return {
-    kind,
-    by,
-    ...(lanes ? { lanes } : {}),
-    ...(order === undefined ? {} : { order }),
-    ...(swimlanes === undefined ? {} : { swimlanes }),
-    ...(limits ? { limits } : {}),
-    primary,
-    ...(lines.length ? { lines } : {}),
-    ...(category === undefined ? {} : { category }),
-    ...(footer ? { footer } : {}),
-    ...(sum === undefined ? {} : { sum }),
-    ...(folded ? { folded: [...new Set(folded)] } : {}),
-  };
-}
-
-/** A card's foot: one to four local columns, each bare or `{ column, icon }`. */
-function parseBoardFooter(raw: unknown, here: string): AppBoardFact[] {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 4)
-    throw new Error(`${here}: "footer" must be one to four local columns or one-hop label paths, each a name or { column, icon }.`);
-  const facts = raw.map((item, index): AppBoardFact => {
-    const at = `${here}, footer[${index}]`;
-    /* A fact may say a referenced record's own column (`owner_id.name`), as a list's `show` does. */
-    if (typeof item === 'string') return { column: queueColumn(item, 'column', at) };
-    if (!isRecord(item)) throw new Error(`${at} must be a local column or { column, icon }.`);
-    allowKeys(item, ['column', 'icon'], at);
-    return {
-      column: queueColumn(item.column, 'column', at),
-      ...(item.icon === undefined ? {} : { icon: parseIcon(item.icon, at) }),
-    };
-  });
-  const seen = new Set<string>();
-  for (const fact of facts) {
-    if (seen.has(fact.column)) throw new Error(`${here}: "footer" names "${fact.column}" twice.`);
-    seen.add(fact.column);
-  }
-  return facts;
-}
-
-/**
- * A split draws the view's own list — its show, query, tabs and filter bar —
- * beside the record the reader picks, so all it says itself is the detail's
- * fields and the list's page size. The detail is headed by the resource's
- * noun, as New is.
- */
-function parseSplit(input: Record<string, unknown>, at: string): AppSplitListDetail {
-  const result: AppSplitListDetail = { kind: 'split' };
-  if (input.detail !== undefined) {
-    if (!Array.isArray(input.detail) || input.detail.length > 64) {
-      throw new Error(`${at}: "detail" must be a list of at most 64 columns or label paths: the picked record's fields.`);
-    }
-    const detail = parseShow(input.detail, `${at}, detail`);
-    if (new Set(detail).size !== detail.length) throw new Error(`${at}: "detail" names one column twice.`);
-    result.detail = detail;
-  }
-  if (input.limit !== undefined) {
-    if (!Number.isInteger(input.limit) || (input.limit as number) < 1 || (input.limit as number) > 200) {
-      throw new Error(`${at}: "limit" must be an integer from 1 to 200: the list's page size.`);
-    }
-    result.limit = input.limit as number;
-  }
-  if (input.row !== undefined) {
-    /* The queue's vocabulary: a split's rows are the queue's rows, narrowed to the pane beside a record. */
-    const here = `${at}, "row"`;
-    if (!isRecord(input.row)) throw new Error(`${here} must be an object: { primary, lines, properties, badge, avatar }.`);
-    allowKeys(input.row, ['primary', 'lines', 'properties', 'badge', 'avatar'], here, PRESENTATION_RENAMED.queue);
-    const row = input.row;
-    const primary = queueColumn(row.primary, 'primary', here);
-    if (row.lines !== undefined && (!Array.isArray(row.lines) || row.lines.length > MAX_LINES.queue)) {
-      throw new Error(`${here}: "lines" must be a list of at most ${MAX_LINES.queue} columns beneath the primary.`);
-    }
-    const lines = ((row.lines ?? []) as unknown[]).map((line, i) => queueColumn(line, String(i), `${here}, lines`));
-    if (row.properties !== undefined && (!Array.isArray(row.properties) || !row.properties.length || row.properties.length > 6)) {
-      throw new Error(`${here}: "properties" must be one to 6 local columns or one-hop label paths.`);
-    }
-    const facts = ((row.properties ?? []) as unknown[]).map((fact, i) => queueColumn(fact, String(i), `${here}, properties`));
-    result.row = {
-      primary,
-      ...(lines.length ? { lines } : {}),
-      ...(facts.length ? { facts } : {}),
-      ...(row.badge === undefined ? {} : { badge: queueColumn(row.badge, 'badge', here) }),
-      ...(row.avatar === undefined ? {} : { avatar: queueColumn(row.avatar, 'avatar', here) }),
-    };
-  }
-  return result;
 }
 
 /* ---------- dashboard views ---------- */

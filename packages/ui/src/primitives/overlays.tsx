@@ -10,11 +10,13 @@ import {
   AlertDialogTitle as SdkAlertDialogTitle,
   AlertDialogTrigger as SdkAlertDialogTrigger,
 } from '@ui-sdk/react/alert-dialog';
-import { Fragment, isValidElement, type CSSProperties, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Fragment, isValidElement, useContext, type CSSProperties, type ReactElement, type ReactNode, type Ref } from 'react';
 import { Drawer, type DrawerProps, type DrawerSide } from '../Drawer.js';
 import { HelpTip, type HelpTipProps } from '../FormParts.js';
 import { Icon } from '../Icon.js';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
+import { popupContainer } from '../internal/popups.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
 import { Modal, type ModalHandle, type ModalProps } from '../Modal.js';
 import { Popover, type PopoverProps } from '../Popover.js';
 import { Tooltip, type TooltipProps } from '../Tooltip.js';
@@ -81,6 +83,7 @@ export function AlertDialog({
   ref,
   children,
 }: AlertDialogProps) {
+  const componentScope = useContext(ComponentStyleScope);
   const dataTone = toDataTone(tone as string | undefined);
   const isDanger =
     variant === 'danger' || dataTone === 'critical' || (tone as string | undefined) === 'default'
@@ -106,6 +109,8 @@ export function AlertDialog({
       <SdkAlertDialogContent
         ref={ref}
         aria-label={ariaLabel}
+        container={popupContainer()}
+        data-component={componentScope}
         data-tone={isDanger ? 'danger' : resolvedDataTone}
         className={cx('nx-alert-dialog-content', className)}
         style={style}
@@ -135,7 +140,7 @@ export function AlertDialog({
           <SdkAlertDialogClose
             value="confirm"
             data-slot="button"
-            data-variant={isDanger ? 'danger' : 'solid'}
+            data-variant={isDanger ? 'destructive' : 'solid'}
             action={onConfirm ? () => onConfirm() : undefined}
           >
             {confirmLabel}

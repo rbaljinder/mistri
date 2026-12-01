@@ -397,7 +397,7 @@ export function FilterBar({
         )}
 
         {hasActiveState && (
-          <Button data-variant="ghost" data-size="sm" onClick={handleResetAll} className="nx-filter-reset-btn">
+          <Button data-variant="quiet" data-size="sm" onClick={handleResetAll} className="nx-filter-reset-btn">
             Reset
           </Button>
         )}

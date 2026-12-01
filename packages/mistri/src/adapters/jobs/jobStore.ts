@@ -399,7 +399,7 @@ export function openSqliteJobStore(existingPath: string, input: JobPolicyInput):
     redrive: (id, operator, now) =>
       later(() => {
         const who = captureJobOperator(operator);
-        return transaction(
+        const redriven = transaction(
           true,
           () => {
             const row = rowById(id);
@@ -418,6 +418,8 @@ export function openSqliteJobStore(existingPath: string, input: JobPolicyInput):
           },
           now,
         );
+        jobEnqueued();
+        return redriven;
       }),
     prune: (olderThanMs, now, limit = 256) =>
       later(() => {

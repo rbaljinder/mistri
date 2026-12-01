@@ -113,8 +113,14 @@ test('valkey: an outage reads as a miss, quickly, and the cache comes back when 
   assert.equal(await store.get('k'), undefined);
   assert.ok(Date.now() - started < 1_000);
   await fake.start();
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  await store.set('k', 'back', 60_000);
+  {
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      await store.set('k', 'back', 60_000);
+      if ((await store.get('k')) === 'back') break;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
   assert.equal(await store.get('k'), 'back');
   await store.close();
 });
@@ -181,13 +187,17 @@ test('valkey: pub/sub delivers across connections, respects prefixes, and calls 
   await waitFor(() => heard.includes('hello'));
   // Simulate Valkey drop and restart: subscriber reconnects, fires onReconnect, and resumes receiving messages.
   await fake.stop();
-  await new Promise((resolve) => setTimeout(resolve, 40));
   await fake.start();
   await waitFor(() => reconnects >= 1);
-  // Wait for publisher retry window to clear, then publish again.
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  await scopedA.publish!('evict', 'after-restart');
-  await waitFor(() => heard.includes('after-restart'));
+  // Retry publish until publisher retry window clears and subscriber receives the post-restart message.
+  {
+    const deadline = Date.now() + 2_000;
+    while (!heard.includes('after-restart') && Date.now() < deadline) {
+      await scopedA.publish!('evict', 'after-restart');
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  }
+  assert.ok(heard.includes('after-restart'));
   unsub();
   await Promise.all([podA.close(), podB.close()]);
 });

@@ -164,4 +164,10 @@
       --m-enter: 0ms;
     }
   }
+
+  :root[data-nx-motion='reduced'],
+  :root[data-nx-motion='reduced'] body {
+    --m-fast: 0ms;
+    --m-enter: 0ms;
+  }
 }

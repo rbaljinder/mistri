@@ -240,8 +240,9 @@ async function listProposals(
   if (!granted.length) return request.unconfirmed === true ? { proposals: [], unconfirmed: [] } : { proposals: [] };
   // One transaction for the lot: every command of an App shares its journal, and each row names its command.
   const [, first] = granted[0];
+  const grantedById = new Map(granted);
   const appId = first.actor.appId;
-  return inJournal(first, async (journal) => {
+  const listed = await inJournal(first, async (journal) => {
     await member(journal, 'expireProposals')(appId, now().getTime());
     let proposals: CommandProposalRow[];
     if (ids) {
@@ -264,6 +265,65 @@ async function listProposals(
       for (const mark of await member(journal, 'unconfirmedProvenance')(appId, resource, null)) unconfirmed.push({ ...mark, command });
     return { proposals, unconfirmed };
   });
+  if (!granted.some(([, auth]) => auth.assertTarget)) return listed;
+  const visibleTargets = async (items: ReadonlyArray<{ command: string; target: string }>) => {
+    const byCommand = new Map<string, Set<string>>();
+    for (const item of items) {
+      const auth = grantedById.get(item.command);
+      if (!auth?.assertTarget) continue;
+      let set = byCommand.get(item.command);
+      if (!set) {
+        set = new Set();
+        byCommand.set(item.command, set);
+      }
+      set.add(item.target);
+    }
+    const allowed = new Set<string>();
+    for (const [command, targets] of byCommand) {
+      const auth = grantedById.get(command)!;
+      await inJournal(auth, async (_journal, records) => {
+        for (const rawTarget of targets) {
+          if (await targetVisible(auth, records, rawTarget)) allowed.add(`${command}\0${rawTarget}`);
+        }
+      });
+    }
+    return allowed;
+  };
+  const proposalTargets = listed.proposals
+    .filter((row) => row.target !== null)
+    .map((row) => ({ command: row.command, target: row.target! }));
+  const allowedProposals = proposalTargets.length ? await visibleTargets(proposalTargets) : new Set<string>();
+  const proposals = listed.proposals.filter((row) => {
+    const auth = grantedById.get(row.command);
+    if (!auth?.assertTarget || row.target === null) return true;
+    return allowedProposals.has(`${row.command}\0${row.target}`);
+  });
+  if (!listed.unconfirmed) return { proposals };
+  const markTargets = listed.unconfirmed.map((mark) => ({ command: mark.command, target: mark.rowKey }));
+  const allowedMarks = markTargets.length ? await visibleTargets(markTargets) : new Set<string>();
+  const unconfirmed = listed.unconfirmed.filter((mark) => {
+    const auth = grantedById.get(mark.command);
+    if (!auth?.assertTarget) return true;
+    return allowedMarks.has(`${mark.command}\0${mark.rowKey}`);
+  });
+  return { proposals, unconfirmed };
+}
+
+async function targetVisible(authorized: AuthorizedBusinessCommand, records: WriteTransaction, targetJson: string): Promise<boolean> {
+  if (!authorized.assertTarget) return true;
+  let parsed: Readonly<Record<string, string | number>>;
+  try {
+    parsed = parseCommandKey(JSON.parse(targetJson) as unknown);
+  } catch {
+    return false;
+  }
+  try {
+    await authorized.assertTarget(records, parsed);
+    return true;
+  } catch (error) {
+    if (error instanceof AppAccessDenied || isBusinessCommandExecutionError(error) || error instanceof CommandInputError) return false;
+    throw error;
+  }
 }
 
 /** The approver's own request: which proposal, its command, the revision of the record they saw, and, where they
@@ -305,8 +365,13 @@ async function approveProposal<T>(
   run: (envelope: Record<string, unknown>, proposalId: string) => Promise<T>,
 ): Promise<T> {
   const authorized = binding.authorize(approval.command, actor);
-  const proposal = await inJournal(authorized, (journal) => member(journal, 'readProposal')(authorized.actor.appId, approval.id));
-  if (!proposal || proposal.command !== approval.command) throw missing();
+  const proposal = await inJournal(authorized, async (journal, records) => {
+    const found = await member(journal, 'readProposal')(authorized.actor.appId, approval.id);
+    if (!found || found.command !== approval.command) return undefined;
+    if (authorized.assertTarget && found.target !== null && !(await targetVisible(authorized, records, found.target))) return undefined;
+    return found;
+  });
+  if (!proposal) throw missing();
   if (proposal.state !== 'proposed') throw proposal.state === 'expired' ? gone() : taken();
   return run(
     {
@@ -395,9 +460,11 @@ async function refusedApproval(
   }
   const appId = authorized.actor.appId;
   try {
-    return await inJournal(authorized, async (journal) => {
+    return await inJournal(authorized, async (journal, records) => {
       const proposal = await member(journal, 'readProposal')(appId, approval.id);
       if (!proposal || proposal.command !== approval.command) return missing();
+      if (authorized.assertTarget && proposal.target !== null && !(await targetVisible(authorized, records, proposal.target)))
+        return missing();
       if (proposal.state === 'expired') return gone();
       if (proposal.state !== 'proposed') return taken();
       const at = now().getTime();
@@ -423,16 +490,21 @@ async function dismissProposal(
   now: () => Date = () => appTime(),
 ): Promise<{ id: string; state: 'dismissed' }> {
   const authorized = binding.authorize(reference.command, actor);
-  const decided = await inJournal(authorized, (journal) =>
-    member(journal, 'decideProposal')(
+  const decided = await inJournal(authorized, async (journal, records) => {
+    if (authorized.assertTarget) {
+      const proposal = await member(journal, 'readProposal')(authorized.actor.appId, reference.id);
+      if (!proposal || proposal.command !== reference.command) return 'missing' as const;
+      if (proposal.target !== null && !(await targetVisible(authorized, records, proposal.target))) return 'missing' as const;
+    }
+    return member(journal, 'decideProposal')(
       authorized.actor.appId,
       reference.id,
       reference.command,
       'dismissed',
       authorized.actor.id,
       now().getTime(),
-    ),
-  );
+    );
+  });
   if (decided === 'missing') throw missing();
   if (decided === 'expired') throw gone();
   if (decided === 'taken') throw taken();
@@ -510,8 +582,10 @@ async function confirmProvenance(
 ): Promise<{ confirmed: number; fields: string[] }> {
   const authorized = onResource(binding, actor, request.command, request.resource);
   const rowKey = rowKeyOf(authorized, request.key);
+  const parsedKey = parseCommandKey(request.key);
   const at = now();
-  const confirmed = await inJournal(authorized, async (journal) => {
+  const confirmed = await inJournal(authorized, async (journal, records) => {
+    if (authorized.assertTarget) await authorized.assertTarget(records, parsedKey);
     /* The fields vouched for, read before they are stamped: the receipt names them, so the history says what the
        person confirmed and not only how many marks. A row's own mark (no field) is named by the row. */
     const marks = await member(journal, 'unconfirmedProvenance')(authorized.actor.appId, authorized.resource, rowKey);

@@ -1202,8 +1202,9 @@ export async function createAppAuth(
     );
   }
 
+  const isDevAuth = opts.development === true && environment.NODE_ENV !== 'production';
   const mail = transport ? { send: transport.send.bind(transport), app: loaded.app.name } : undefined;
-  const providers = sessions ? appAuthProviders(spec, environment, at, mail, opts.development === true) : {};
+  const providers = sessions ? appAuthProviders(spec, environment, at, mail, isDevAuth) : {};
   /* Identity providers: each `oidc('<name>')` or `saml('<name>')` the App
      names is the config file's entry of that name, and `oidc.tenants()` and
      `saml.tenants()` are every entry of that kind a tenant owns. A process
@@ -1763,6 +1764,12 @@ export async function createAppAuth(
         ...(spec.signUp === 'open' && !verified ? { emailUnproven: true as const } : {}),
       };
     };
+    const activeBan = (user: { banned?: unknown; banExpires?: unknown }) => {
+      if (user.banned !== true && user.banned !== 1) return false;
+      if (user.banExpires === null || user.banExpires === undefined) return true;
+      const until = instantOf(user.banExpires);
+      return !Number.isSafeInteger(until) || until > Date.now();
+    };
     const surfaceAdmitted = new WeakMap<IncomingMessage, Identity>();
     const surfaceTokens: AppAuthRuntime['surfaceTokens'] = sessions
       ? Object.freeze({
@@ -1773,7 +1780,7 @@ export async function createAppAuth(
             const cookie = request.headers.get('cookie');
             // The session as the cookie says it, never refreshed by asking: a render must not extend anyone's sign-in.
             const got = cookie ? await sessionOf({ headers: { cookie } } as IncomingMessage, true) : null;
-            if (!got?.user || !got.session) {
+            if (!got?.user || !got.session || activeBan(got.user as { banned?: unknown; banExpires?: unknown })) {
               throw new SurfaceTokenRefused(
                 'no_session',
                 'tokenFor: the request carries no signed-in session, so there is no one to mint a token for.',
@@ -1936,7 +1943,7 @@ export async function createAppAuth(
             req,
             (asked = (async () => {
               const got = await sessionOf(req, false);
-              if (!got?.user) return null;
+              if (!got?.user || activeBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
               /* The same rule as `sessionInstance`; a store that cannot say is no session here. */
               const pin = typeof got.session?.id === 'string' ? await pinOf(got.session.id).catch(() => undefined) : null;
               if (pin === undefined || !countsHere(req, pin)) return null;
@@ -1953,6 +1960,7 @@ export async function createAppAuth(
           if (closed) return denyTenant();
           if (got === null) return null;
           if (!got?.user || !got.session) return denyTenant();
+          if (activeBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
           const user = got.user,
             session = got.session;
           // Native deployment admins may impersonate users in ordinary auth.

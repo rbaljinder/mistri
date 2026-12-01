@@ -372,51 +372,7 @@ function payload() {
    screen denies exists. Rendering it back into the language closes that gap
    and makes the box the single thing the view's filter *is*. */
 
-const OP_TEXT = {
-  '=': '=',
-  '!=': '!=',
-  '<': '<',
-  '<=': '<=',
-  '>': '>',
-  '>=': '>=',
-  contains: 'contains',
-  startsWith: 'startswith',
-  endsWith: 'endswith',
-  like: 'like',
-};
-
-function filterToText(filter) {
-  if (!filter?.groups?.length) return '';
-  return filter.groups
-    .map((group) => group.map(conditionToText).filter(Boolean).join(' and '))
-    .filter(Boolean)
-    .map((text, _, all) => (all.length > 1 ? `(${text})` : text))
-    .join(' or ');
-}
-
-function conditionToText(condition) {
-  const { path, op, value } = condition;
-  if (op === 'isNull') return `${path} is empty`;
-  if (op === 'isNotNull') return `${path} is not empty`;
-  if (op === 'in') {
-    const list = (Array.isArray(value) ? value : [value]).map(valueToText).join(', ');
-    return `${path} in (${list})`;
-  }
-  const word = OP_TEXT[op];
-  return word ? `${path} ${word} ${valueToText(value)}` : '';
-}
-
-function valueToText(value) {
-  /* Quoted whenever a bare word would not survive the round trip. The parser
-     treats an explicit quote as "this is text", which is exactly right for a
-     value that came out of a config file already typed.
-  
-     This kept its own copy with a slightly wider bare-word set (`$`), so the
-     same value written here and in the query bar could come out differently.
-     A `$` now gets quoted instead of passing bare, which the grammar reads
-     identically — one rule beats two nearly-identical ones. */
-  return quote(String(value ?? ''));
-}
+import { filterToText } from '@mistriwork/engine/shared/viewtext.js';
 
 /* ---------- preview ----------
 

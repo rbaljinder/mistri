@@ -7,6 +7,7 @@ import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
 import { IconButton } from '../primitives/actions.js';
 import { Badge } from '../primitives/display.js';
 import { FileLightbox } from './MediaLightbox.js';
+import { handleTablistKeyDown } from './tablistNav.js';
 import {
   SafeMediaPreview,
   fileBadgeMeta,
@@ -427,11 +428,12 @@ export function MediaGallery({
   return (
     <div aria-label={ariaLabel ?? legacyAriaLabel} data-slot="media-gallery" className={cx('nx-media-gallery', className)} {...props}>
       {showFilters && categories.length > 0 ? (
-        <div className="nx-gallery-filters" role="tablist" aria-label="Filter media by category">
+        <div className="nx-gallery-filters" role="tablist" aria-label="Filter media by category" onKeyDown={handleTablistKeyDown}>
           <button
             type="button"
             role="tab"
             aria-selected={selectedCategory === 'all'}
+            tabIndex={selectedCategory === 'all' ? 0 : -1}
             data-active={selectedCategory === 'all' ? '' : undefined}
             onClick={() => setSelectedCategory('all')}
             className="nx-gallery-filter-pill nx-focusable"
@@ -447,6 +449,7 @@ export function MediaGallery({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 data-active={active ? '' : undefined}
                 onClick={() => setSelectedCategory(cat)}
                 className="nx-gallery-filter-pill nx-focusable"

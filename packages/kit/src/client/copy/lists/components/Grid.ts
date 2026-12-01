@@ -3,10 +3,6 @@ import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   moreTags: '+{count}',
-  moreCharactersOpenTheRow: {
-    one: '{count} more character — open the row to read it',
-    other: '{count} more characters — open the row to read it',
-  },
   total: 'Total',
   noRowsMatch: 'No rows match.',
   thisTableIsEmpty: 'This table is empty.',

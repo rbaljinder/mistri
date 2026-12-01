@@ -251,21 +251,7 @@ const KNOWN: ReadonlySet<string> = new Set(APP_ICONS);
 
 export const isAppIcon = (value: unknown): value is AppIconName => typeof value === 'string' && KNOWN.has(value);
 
-/* Edit distance, for "did you mean": a typo is a letter or two away, and a
-   near synonym usually shares its first word ("chart" → chart-bar). */
-function distance(a: string, b: string): number {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const kept = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = kept;
-    }
-  }
-  return row[b.length];
-}
+import { distance } from './suggest.js';
 
 function nearest(name: string): string[] {
   const lower = name.toLowerCase();

@@ -26,6 +26,7 @@ import {
   type IncludedChildPayload,
   type ViewIncludeSpec,
 } from '@mistriwork/engine/shared/viewInclude.js';
+import { rowLabel } from '@mistriwork/kit/client/core.js';
 import type { DisplayRule } from '@mistriwork/kit/client/components/valueModel.js';
 import type { DashboardDef } from '@mistriwork/kit/client/components/dashboardModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
@@ -33,6 +34,9 @@ import { viewOrder } from '../../shared/appModel.js';
 import { appAddressBook, recordSegments, viewAddress } from '../../shared/appAddress.js';
 import { HOST_MODULES, SDK_PATH, uiBreakdownText, uiRowsQuery, uiViewRunBody } from '../../shared/uiSdk.js';
 import type { UiAddress, UiHost, UiPageFrame, UiRow } from '../components/sdk/context.js';
+import { noTeamAccess } from '../teamTypes.js';
+import { noAccountProfileAccess } from '../accountProfileTypes.js';
+import { noReadAuditAccess } from '../readAuditTypes.js';
 import { sayAppMessage } from '../components/sdk/appMessage.js';
 import { rowsByPath } from '../components/sdk/rows.js';
 import { pruneOptionalIncludes } from '../components/sdk/optionalIncludes.js';
@@ -288,6 +292,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       ...(hasReadableChildren ? { include: readableChildren } : {}),
     };
     const reply = await read('POST', '/api/view/run', body, askingPage ? { 'x-mistri-page': askingPage } : undefined, activeSignal);
+    if (reply.status === 401 || reply.status === 403) {
+      throw Object.assign(new Error(`Read refused (${reply.status})`), { status: reply.status });
+    }
     if (reply.status >= 400) return [];
     const got = reply.body as Parameters<typeof rowsByPath>[1] & { included?: Readonly<Record<string, IncludedChildPayload>> };
     const rawRows = rowsByPath(paths, got, `Could not read ${table.name}`, { schema, base: table.id });
@@ -327,7 +334,15 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     return segments ? outward(mount, `${root}/${segments.join('/')}`) : undefined;
   };
 
-  const theme = app.ui.theme as { preset?: string; scheme?: string; density?: string } | undefined;
+  const theme = app.ui.theme as
+    | {
+        preset?: string;
+        scheme?: string;
+        density?: string;
+        accent?: unknown;
+        branding?: { content?: { name?: string }; mark?: { src?: string }; theme?: { light?: { accent?: unknown } } };
+      }
+    | undefined;
   const lookPreset = theme?.preset ?? 'workshop';
   const lookMode = theme?.scheme === 'dark' ? 'dark' : 'light';
   const lookDensity = (theme?.density === 'compact' || theme?.density === 'spacious' ? theme.density : 'comfortable') as
@@ -335,10 +350,28 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     | 'comfortable'
     | 'spacious';
 
+  const logo = app.ui.logo as string | { href?: string; markHref?: string } | undefined;
+  const deploymentInfo = {
+    name: app.name,
+    mark: logo && typeof logo === 'object' ? (logo.markHref ?? logo.href ?? null) : null,
+    theme: theme?.preset ?? null,
+    locale: app.ui.locale ?? null,
+    basePath: outward(mount, ''),
+  };
+  const tenantBrand = theme?.branding;
+  const rawAccent = tenantBrand?.theme?.light?.accent ?? theme?.accent;
+  const lightAccent = rawAccent && typeof rawAccent === 'object' ? (rawAccent as { light?: unknown }).light : rawAccent;
+  const brandingInfo = {
+    name: tenantBrand?.content?.name ?? deploymentInfo.name,
+    logo: tenantBrand?.mark?.src ?? deploymentInfo.mark,
+    accent: typeof lightAccent === 'string' ? lightAccent : null,
+  };
+
   const host: UiHost = {
     flags: NOOP_FLAGS,
     analytics: NOOP_ANALYTICS,
     scope: ['ssr', app.id],
+    schema,
     app: true,
     ssrPrefetch(queryKey, queryFn, enabled, infinite) {
       if (enabled === false || activeSignal?.aborted) return;
@@ -398,6 +431,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
         askingPage ? { 'x-mistri-page': askingPage } : undefined,
         activeSignal,
       );
+      if (reply.status === 401 || reply.status === 403) {
+        throw Object.assign(new Error(`Breakdown refused (${reply.status})`), { status: reply.status });
+      }
       if (reply.status >= 400) return [];
       return ((reply.body as { rows?: UiRow[] } | undefined)?.rows ?? []) as UiRow[];
     },
@@ -411,6 +447,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
         return (carried as { data?: unknown }).data;
       }
       const reply = await read('POST', PAGE_LOAD_PATH, bodyScoped, { 'x-mistri-page': pageName }, activeSignal);
+      if (reply.status === 401 || reply.status === 403) {
+        throw Object.assign(new Error(`Loader refused (${reply.status})`), { status: reply.status });
+      }
       if (reply.status >= 400) return undefined;
       return (reply.body as { data?: unknown } | undefined)?.data;
     },
@@ -418,13 +457,11 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     openView() {},
     follow() {},
     openForm() {},
-    form: (view) =>
-      ({
-        state: async () => ({ steps: [], draft: null }),
-        open: async () => ({ status: 'cancelled' as const }),
-        startOver: async () => false,
-        label: view,
-      }) as never,
+    form: (view) => ({
+      state: async () => ({ label: view, granted: false, steps: [], draft: null, pending: false }),
+      open: async () => ({ status: 'closed' as const }),
+      startOver: async () => false,
+    }),
     publicLink: () => undefined,
     fillComposer: () => false,
     assistantOffered: () => false,
@@ -469,7 +506,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     },
     announce() {},
     href,
-    rowTitle: (_resource, row) => {
+    rowTitle: (resource, row) => {
+      const table = tableNamed(schema, resource);
+      if (table) return rowLabel(table, row) as string;
       const first = Object.values(row).find((v) => typeof v === 'string' && v.trim());
       return typeof first === 'string' ? first : undefined;
     },
@@ -478,11 +517,11 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     look: () => ({ look: lookPreset, preset: lookPreset, mode: lookMode, density: lookDensity }),
     subscribeLook: () => () => {},
     token: () => '',
-    team: {} as UiHost['team'],
-    accountProfile: {} as UiHost['accountProfile'],
-    reads: {} as UiHost['reads'],
-    branding: () => ({}) as ReturnType<UiHost['branding']>,
-    deployment: () => ({ id: app.id, name: app.name }) as unknown as ReturnType<UiHost['deployment']>,
+    team: noTeamAccess,
+    accountProfile: noAccountProfileAccess,
+    reads: noReadAuditAccess,
+    branding: () => brandingInfo,
+    deployment: () => deploymentInfo,
   };
 
   const frame: UiPageFrame = {

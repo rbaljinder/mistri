@@ -441,9 +441,9 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       closed = true;
       const entries = [...opened.entries()];
       opened.clear();
-      for (const [shardId, adapter] of entries) {
-        await (options.closeShard ? options.closeShard(shardId, adapter) : adapter.close());
-      }
+      await Promise.allSettled(
+        entries.map(([shardId, adapter]) => (options.closeShard ? options.closeShard(shardId, adapter) : adapter.close())),
+      );
     },
   };
 }

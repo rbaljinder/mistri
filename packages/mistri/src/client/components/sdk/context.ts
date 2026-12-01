@@ -13,7 +13,7 @@
  */
 import { createContext, useContext, type MouseEvent } from 'react';
 import { andQuery } from '@mistriwork/engine/shared/query.js';
-import type { ColumnMeta } from '@mistriwork/engine/shared/schema.js';
+import type { ColumnMeta, DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import type { DisplayRule } from '@mistriwork/kit/client/components/valueModel.js';
 import { resolveInAppSpaHref } from '@mistriwork/kit/client/inAppLink.js';
@@ -283,6 +283,8 @@ export interface UiHost {
   scope: readonly unknown[];
   /** Server-side prefetch collector used only by the SSR host to warm React Query before final render; undefined in the browser. */
   ssrPrefetch?(queryKey: readonly unknown[], queryFn: () => Promise<unknown>, enabled?: boolean, infinite?: boolean): void;
+  /** Per-request schema exposed by the SSR host so blocks and param hooks resolve resources without browser globals. */
+  readonly schema?: DatabaseSchema | null;
   /* A read the reader may not make rejects with an error carrying `status` 401 or 403: that is all `optional: true`
      reads to say `refused` (hooks.ts), so a host surfaces a refusal as it always has and adds nothing. */
   rows(resource: string, options: UiRowsOptions): Promise<UiRowsPage>;

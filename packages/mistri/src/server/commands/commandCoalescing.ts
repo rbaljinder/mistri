@@ -31,6 +31,10 @@ function waitForInFlight<T extends { readonly replayed: boolean }>(promise: Prom
       },
       (error) => {
         signal.removeEventListener('abort', onAbort);
+        if (!signal.aborted && error instanceof BusinessCommandExecutionError && error.code === 'cancelled') {
+          reject(new BusinessCommandExecutionError('temporarily_unavailable', 'unknown'));
+          return;
+        }
         reject(error);
       },
     );

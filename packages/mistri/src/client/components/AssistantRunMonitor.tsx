@@ -704,12 +704,35 @@ export function AssistantRunMonitor({
               </span>
             </div>
             <span className="assistant-runs-whisper">{metadataLine(activeDetail)}</span>
-            <div className="assistant-runs-tabs" role="tablist" aria-label={activeDetail.title}>
+            <div
+              className="assistant-runs-tabs"
+              role="tablist"
+              aria-label={activeDetail.title}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+                const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])')];
+                if (tabs.length < 2) return;
+                const cur = tabs.indexOf(document.activeElement as HTMLElement);
+                const idx = cur >= 0 ? cur : 0;
+                const next =
+                  e.key === 'ArrowRight'
+                    ? (idx + 1) % tabs.length
+                    : e.key === 'ArrowLeft'
+                      ? (idx - 1 + tabs.length) % tabs.length
+                      : e.key === 'Home'
+                        ? 0
+                        : tabs.length - 1;
+                e.preventDefault();
+                tabs[next]?.focus();
+                tabs[next]?.click();
+              }}
+            >
               <button
                 type="button"
                 role="tab"
                 className="assistant-runs-tab"
                 aria-selected={detailMode === 'conversation'}
+                tabIndex={detailMode === 'conversation' ? 0 : -1}
                 onClick={() => setDetailMode('conversation')}
               >
                 {say('detailConversation')}
@@ -719,6 +742,7 @@ export function AssistantRunMonitor({
                 role="tab"
                 className="assistant-runs-tab"
                 aria-selected={detailMode === 'trace'}
+                tabIndex={detailMode === 'trace' ? 0 : -1}
                 onClick={() => setDetailMode('trace')}
               >
                 {say('detailTrace')}

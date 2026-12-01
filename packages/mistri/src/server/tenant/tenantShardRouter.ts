@@ -188,6 +188,7 @@ export function createTenantShardRouter<Cell>(options: TenantShardRouterOptions<
         frozen = true;
         const snapshot = await hooks.exportFromSource(sourceCell, tenantId);
         await hooks.importToTarget(targetCell, tenantId, snapshot);
+        await hooks.activateOnTarget(targetCell, tenantId);
       } catch (error) {
         if (frozen) await hooks.unfreezeOnSource(sourceCell, tenantId).catch(() => {});
         await directory.setTenantStatus(tenantId, current.status).catch(() => {});
@@ -197,7 +198,6 @@ export function createTenantShardRouter<Cell>(options: TenantShardRouterOptions<
 
       const placement = await directory.moveTenantPlacement(tenantId, targetShardId, 'active');
       cache.invalidateTenant(tenantId);
-      await hooks.activateOnTarget(targetCell, tenantId);
       await hooks.retireOnSource?.(sourceCell, tenantId);
       return { fromShardId, toShardId: targetShardId, placement };
     },
@@ -209,10 +209,10 @@ export function createTenantShardRouter<Cell>(options: TenantShardRouterOptions<
       closed = true;
       const entries = [...cells.entries()];
       cells.clear();
-      for (const [shardId, opened] of entries) {
-        await options.closeCell?.(shardId, opened);
-      }
-      await cache.close();
+      await Promise.allSettled([
+        ...entries.map(([shardId, opened]) => Promise.resolve(options.closeCell?.(shardId, opened))),
+        cache.close(),
+      ]);
     },
   };
   return Object.freeze(router);

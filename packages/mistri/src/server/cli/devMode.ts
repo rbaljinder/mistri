@@ -244,6 +244,7 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
   const meRows = Boolean(me && table && key && table.columns.some((column) => column.name === me.column));
   const named = table && ['name', 'full_name', 'display_name', 'title'].find((column) => table.columns.some((c) => c.name === column));
   const taken = new Set<unknown>();
+  const takenEmails = new Set<string>([ADMIN.toLowerCase()]);
   const word = (role: string) => role.toLowerCase().replace(/[_-]+/g, ' ');
   const singular = (name: string) => word(name).replace(/s$/, '');
   let rows: Record<string, unknown>[] = [];
@@ -255,8 +256,10 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
     const result = await adapter.query({ table: table.id, columns, orderBy: [{ column: key, direction: 'asc' }], limit: 200, offset: 0 });
     rows = result.rows.filter((row) => typeof row[me.column] === 'string' && /@/.test(row[me.column] as string));
     const take = (role: string, row: Record<string, unknown>) => {
+      const email = row[me.column] as string;
       taken.add(row);
-      chosen.set(role, { email: row[me.column] as string, ...(named && typeof row[named] === 'string' ? { name: row[named] } : {}) });
+      takenEmails.add(email.toLowerCase());
+      chosen.set(role, { email, ...(named && typeof row[named] === 'string' ? { name: row[named] } : {}) });
     };
     /* A role named as the table is (mechanic, of mechanic or mechanics) is the one the table's rows are people of: it
        is given a row first, so a manager declared before it does not take the row its views are about. */
@@ -265,6 +268,7 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
       const own = rows.find(
         (row) =>
           !taken.has(row) &&
+          !takenEmails.has((row[me.column] as string).toLowerCase()) &&
           Object.entries(row).some(
             ([column, value]) => column !== me.column && typeof value === 'string' && value.toLowerCase() === word(role),
           ),
@@ -311,7 +315,12 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
       limit: 50,
       offset: 0,
     });
-    const valid = found.rows.filter((row) => typeof row[address.name] === 'string' && /@/.test(row[address.name] as string));
+    const valid = found.rows.filter(
+      (row) =>
+        typeof row[address.name] === 'string' &&
+        /@/.test(row[address.name] as string) &&
+        !takenEmails.has((row[address.name] as string).toLowerCase()),
+    );
     if (!valid.length) return undefined;
     let chosenRow = valid[0]!;
     if (valid.length > 1 && foreignKeys.length) {
@@ -391,8 +400,10 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
         chosenRow = valid[bestIdx]!;
       }
     }
+    const email = chosenRow[address.name] as string;
+    takenEmails.add(email.toLowerCase());
     return {
-      email: chosenRow[address.name] as string,
+      email,
       from: candidate.name,
       ...(names && typeof chosenRow[names] === 'string' ? { name: chosenRow[names] as string } : {}),
     };
@@ -409,17 +420,11 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
           .split(/[_-]+/)
           .some((part) => part.replace(/s$/, '') === roleWord),
     );
+    const readable = readableTablesFor(role);
     const grant = loaded.app.auth?.roles?.[role];
-    const readList = Array.isArray(grant?.read) ? grant.read : undefined;
-    const readsMeTable =
-      !table || grant?.read === true || (readList !== undefined && (readList.includes(table.id) || readList.includes(table.name)));
-    const readableOthers = readList
-      ? others.filter(
-          (candidate) =>
-            !exact.includes(candidate) &&
-            !prefixed.includes(candidate) &&
-            (readList.includes(candidate.id) || readList.includes(candidate.name)),
-        )
+    const readsMeTable = !table || readable.has(table.id);
+    const readableOthers = Array.isArray(grant?.read)
+      ? others.filter((candidate) => !exact.includes(candidate) && !prefixed.includes(candidate) && readable.has(candidate.id))
       : [];
     const personReadable = readableOthers.filter((candidate) => PERSON_TABLE.test(candidate.name));
     const fallbackReadable = !readsMeTable ? readableOthers.filter((candidate) => !personReadable.includes(candidate)) : [];
@@ -436,10 +441,12 @@ export async function devPeople(loaded: LoadedApp, roles: readonly string[], reg
       chosen.set(role, matched);
       continue;
     }
-    const next = rows.find((row) => !taken.has(row));
+    const next = rows.find((row) => !taken.has(row) && !takenEmails.has((row[me!.column] as string).toLowerCase()));
     if (next && me) {
+      const email = next[me.column] as string;
       taken.add(next);
-      chosen.set(role, { email: next[me.column] as string, ...(named && typeof next[named] === 'string' ? { name: next[named] } : {}) });
+      takenEmails.add(email.toLowerCase());
+      chosen.set(role, { email, ...(named && typeof next[named] === 'string' ? { name: next[named] } : {}) });
     }
   }
   return chosen;
@@ -515,20 +522,22 @@ async function tenantAccounts(opts: Options, loaded: LoadedApp, dev: DevFile, fi
   let stale = false;
   for (const role of roles) {
     const kept = accounts[role];
-    if (!kept) continue;
     const found = await findAppAccount(loaded.dir, emailOf(role));
-    if (found === kept) continue;
+    if (kept && found === kept) continue;
+    if (!kept && !found) continue;
     stale = true;
     if (found) {
       accounts[role] = found;
       // The account was made with a password this file never held: set to the one it keeps, so the sign-in printed works.
       await setDevAccountPassword(loaded.dir, found, dev.passwords[role]);
     } else delete accounts[role];
-    console.log(
-      found
-        ? `mistri dev: ${emailOf(role)} in the sign-in store is not the ${role} account ${named} named; that account is used.`
-        : `mistri dev: the sign-in store does not hold the ${role} account ${named} named; it is made again.`,
-    );
+    if (kept) {
+      console.log(
+        found
+          ? `mistri dev: ${emailOf(role)} in the sign-in store is not the ${role} account ${named} named; that account is used.`
+          : `mistri dev: the sign-in store does not hold the ${role} account ${named} named; it is made again.`,
+      );
+    }
   }
   if (stale) save();
   const missing = roles.filter((role) => !accounts[role]);
@@ -599,7 +608,9 @@ async function accounts(opts: Options, loadedApps: LoadedApp[], dev: DevFile, fi
         `signing in ${ADMIN} answered ${signedIn.status}. If ${file} was replaced after the accounts were made, delete ${join(file, '..')} and start again.`,
       );
     const persons = await devPeople(loaded, roles.slice(1), registry).catch((error: Error) => {
-      console.error(`mistri dev: the accounts keep throwaway addresses; reading ${loaded.app.auth?.me?.from} failed: ${error.message}`);
+      console.error(
+        `mistri dev: the accounts keep throwaway addresses; reading ${loaded.app.auth?.me?.from ?? 'people table'} failed: ${error.message}`,
+      );
       return new Map<string, Person>();
     });
     const addressOf = (role: string) => persons.get(role)?.email ?? emailOf(role);

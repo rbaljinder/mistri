@@ -61,46 +61,105 @@ interface ParsedConnection {
   readonly replicas: number;
 }
 
-function parseConfigConnections(raw: Record<string, unknown>): {
-  postgres: ParsedConnection[];
-  cacheUrl?: string;
-} {
-  const postgres: ParsedConnection[] = [];
-  const entries =
-    raw.connections && typeof raw.connections === 'object' && !Array.isArray(raw.connections)
-      ? Object.entries(raw.connections as Record<string, unknown>)
-      : [];
-  for (const [name, value] of entries) {
-    if (typeof value === 'string') {
-      if (/^postgres(ql)?:\/\//i.test(value)) {
-        postgres.push({ name, url: value, readPool: DEFAULT_READ_POOL, writePool: DEFAULT_WRITE_POOL, replicas: 0 });
-      }
-      continue;
-    }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const obj = value as Record<string, unknown>;
-    const url = typeof obj.url === 'string' ? obj.url : typeof obj.postgres === 'string' ? obj.postgres : '';
-    if (!/^postgres(ql)?:\/\//i.test(url)) continue;
-    const readPool = typeof obj.readPool === 'number' && obj.readPool > 0 ? obj.readPool : DEFAULT_READ_POOL;
-    const writePool = typeof obj.writePool === 'number' && obj.writePool > 0 ? obj.writePool : DEFAULT_WRITE_POOL;
-    const replicas = Array.isArray(obj.replicas) ? obj.replicas.length : 0;
-    postgres.push({
+function expandEnvRefs(text: string, env: NodeJS.ProcessEnv): string {
+  return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, key: string) => {
+    const value = env[key];
+    return typeof value === 'string' ? value : match;
+  });
+}
+
+function parsePgObject(name: string, obj: Record<string, unknown>, env: NodeJS.ProcessEnv, out: ParsedConnection[]): void {
+  const rawUrl = typeof obj.url === 'string' ? obj.url : typeof obj.postgres === 'string' ? obj.postgres : '';
+  const url = rawUrl ? expandEnvRefs(rawUrl, env) : '';
+  const poolObj = obj.pool && typeof obj.pool === 'object' && !Array.isArray(obj.pool) ? (obj.pool as Record<string, unknown>) : undefined;
+  const readPool =
+    typeof poolObj?.read === 'number' && poolObj.read > 0
+      ? poolObj.read
+      : typeof obj.readPool === 'number' && obj.readPool > 0
+        ? obj.readPool
+        : DEFAULT_READ_POOL;
+  const writePool =
+    typeof poolObj?.write === 'number' && poolObj.write > 0
+      ? poolObj.write
+      : typeof obj.writePool === 'number' && obj.writePool > 0
+        ? obj.writePool
+        : DEFAULT_WRITE_POOL;
+  const replicas = Array.isArray(obj.replicas) ? obj.replicas.length : 0;
+  const pooler = typeof obj.pooler === 'string' ? obj.pooler : undefined;
+  const listen = typeof obj.listen === 'string' ? expandEnvRefs(obj.listen, env) : undefined;
+  if (/^postgres(ql)?:\/\//i.test(url)) {
+    out.push({
       name,
       url,
-      ...(typeof obj.pooler === 'string' ? { pooler: obj.pooler } : {}),
-      ...(typeof obj.listen === 'string' ? { listen: obj.listen } : {}),
+      ...(pooler ? { pooler } : {}),
+      ...(listen ? { listen } : {}),
       readPool,
       writePool,
       replicas,
     });
   }
+  const shardList = Array.isArray(obj.shards)
+    ? obj.shards
+    : obj.shards && typeof obj.shards === 'object' && Array.isArray((obj.shards as Record<string, unknown>).nodes)
+      ? ((obj.shards as Record<string, unknown>).nodes as unknown[])
+      : [];
+  for (let i = 0; i < shardList.length; i++) {
+    const shard = shardList[i];
+    if (!shard || typeof shard !== 'object' || Array.isArray(shard)) continue;
+    const shardObj = shard as Record<string, unknown>;
+    const shardId = typeof shardObj.id === 'string' && shardObj.id ? shardObj.id : `shard-${i + 1}`;
+    parsePgObject(`${name}:${shardId}`, { pool: poolObj, pooler, listen, ...shardObj }, env, out);
+  }
+}
+
+function parseConfigConnections(
+  raw: Record<string, unknown>,
+  env: NodeJS.ProcessEnv,
+): {
+  postgres: ParsedConnection[];
+  cacheUrl?: string;
+} {
+  const postgres: ParsedConnection[] = [];
+  let cacheUrl: string | undefined;
+
+  if (Array.isArray(raw.connections)) {
+    for (let i = 0; i < raw.connections.length; i++) {
+      const item = raw.connections[i];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      if (obj.kind === 'cache' && typeof obj.url === 'string') {
+        cacheUrl ??= expandEnvRefs(obj.url, env);
+        continue;
+      }
+      if (typeof obj.kind === 'string' && obj.kind !== 'database') continue;
+      const name =
+        typeof obj.name === 'string' && obj.name ? obj.name : typeof obj.id === 'string' && obj.id ? obj.id : `connection-${i + 1}`;
+      parsePgObject(name, obj, env, postgres);
+    }
+  } else if (raw.connections && typeof raw.connections === 'object') {
+    for (const [name, value] of Object.entries(raw.connections as Record<string, unknown>)) {
+      if (typeof value === 'string') {
+        const expanded = expandEnvRefs(value, env);
+        if (/^postgres(ql)?:\/\//i.test(expanded)) {
+          postgres.push({ name, url: expanded, readPool: DEFAULT_READ_POOL, writePool: DEFAULT_WRITE_POOL, replicas: 0 });
+        }
+        continue;
+      }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      parsePgObject(name, value as Record<string, unknown>, env, postgres);
+    }
+  }
+
   const cacheSection = raw.cache;
-  const cacheUrl =
-    typeof cacheSection === 'string'
-      ? cacheSection
-      : cacheSection && typeof cacheSection === 'object' && typeof (cacheSection as Record<string, unknown>).url === 'string'
-        ? ((cacheSection as Record<string, unknown>).url as string)
-        : undefined;
+  if (!cacheUrl) {
+    const rawCacheUrl =
+      typeof cacheSection === 'string'
+        ? cacheSection
+        : cacheSection && typeof cacheSection === 'object' && typeof (cacheSection as Record<string, unknown>).url === 'string'
+          ? ((cacheSection as Record<string, unknown>).url as string)
+          : undefined;
+    if (rawCacheUrl) cacheUrl = expandEnvRefs(rawCacheUrl, env);
+  }
   return { postgres, ...(cacheUrl ? { cacheUrl } : {}) };
 }
 
@@ -108,6 +167,42 @@ function encodeResp(args: readonly string[]): string {
   let out = `*${args.length}\r\n`;
   for (const arg of args) out += `$${Buffer.byteLength(arg, 'utf8')}\r\n${arg}\r\n`;
   return out;
+}
+
+type DecodedResp = { readonly kind: 'ok' | 'err'; readonly value: unknown; readonly next: number };
+
+function tryDecodeRespFrame(buf: Buffer, offset: number): DecodedResp | undefined {
+  if (offset >= buf.length) return undefined;
+  const nl = buf.indexOf('\r\n', offset);
+  if (nl < 0) return undefined;
+  const prefix = buf[offset];
+  const line = buf.toString('utf8', offset + 1, nl);
+  if (prefix === 0x2b /* + */) return { kind: 'ok', value: line, next: nl + 2 };
+  if (prefix === 0x2d /* - */) return { kind: 'err', value: line, next: nl + 2 };
+  if (prefix === 0x3a /* : */) return { kind: 'ok', value: Number(line), next: nl + 2 };
+  if (prefix === 0x24 /* $ */) {
+    const len = Number(line);
+    if (!Number.isSafeInteger(len)) return { kind: 'err', value: 'Malformed bulk string length', next: nl + 2 };
+    if (len < 0) return { kind: 'ok', value: null, next: nl + 2 };
+    const end = nl + 2 + len;
+    if (buf.length < end + 2) return undefined;
+    return { kind: 'ok', value: buf.toString('utf8', nl + 2, end), next: end + 2 };
+  }
+  if (prefix === 0x2a /* * */) {
+    const count = Number(line);
+    if (!Number.isSafeInteger(count)) return { kind: 'err', value: 'Malformed array length', next: nl + 2 };
+    if (count < 0) return { kind: 'ok', value: null, next: nl + 2 };
+    const items: unknown[] = [];
+    let pos = nl + 2;
+    for (let i = 0; i < count; i++) {
+      const elem = tryDecodeRespFrame(buf, pos);
+      if (!elem) return undefined;
+      items.push(elem.value);
+      pos = elem.next;
+    }
+    return { kind: 'ok', value: items, next: pos };
+  }
+  return { kind: 'err', value: `Unexpected RESP prefix 0x${prefix?.toString(16)}`, next: nl + 2 };
 }
 
 async function probeValkeyEvictionPolicy(
@@ -136,7 +231,10 @@ async function probeValkeyEvictionPolicy(
     };
     const socket = tls ? connectTls({ host, port, servername: host }) : createConnection({ host, port });
     const timer = setTimeout(() => done({ ok: false, error: `Timed out after ${timeoutMs}ms.` }), timeoutMs);
-    let buffer = '';
+    timer.unref?.();
+    const expectedReplies = (password ? 1 : 0) + 2;
+    const replies: DecodedResp[] = [];
+    let pendingBuf: Buffer = Buffer.alloc(0);
     socket.on('error', (error) => done({ ok: false, error: error.message }));
     socket.on('connect', () => {
       const cmds: string[] = [];
@@ -146,11 +244,34 @@ async function probeValkeyEvictionPolicy(
       socket.write(cmds.join(''));
     });
     socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      if (buffer.includes('PONG') && (buffer.includes('maxmemory-policy') || buffer.includes('-ERR') || buffer.includes('-NOPERM'))) {
-        const match = /maxmemory-policy\r\n\$\d+\r\n([^\r\n]+)/i.exec(buffer);
-        done({ ok: true, ...(match ? { policy: match[1] } : {}) });
+      pendingBuf = Buffer.concat([pendingBuf, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
+      let offset = 0;
+      while (replies.length < expectedReplies) {
+        const frame = tryDecodeRespFrame(pendingBuf, offset);
+        if (!frame) break;
+        replies.push(frame);
+        offset = frame.next;
+        if (frame.kind === 'err' && /^(WRONGPASS|NOAUTH)\b/i.test(String(frame.value))) {
+          done({ ok: false, error: `Authentication failed: ${String(frame.value)}` });
+          return;
+        }
       }
+      if (offset > 0) pendingBuf = pendingBuf.subarray(offset);
+      if (replies.length < expectedReplies) return;
+      const pingReply = replies[password ? 1 : 0]!;
+      if (pingReply.kind === 'err') {
+        done({ ok: false, error: String(pingReply.value) });
+        return;
+      }
+      const configReply = replies[replies.length - 1]!;
+      let policy: string | undefined;
+      if (configReply.kind === 'ok' && Array.isArray(configReply.value)) {
+        const idx = configReply.value.findIndex((item) => String(item).toLowerCase() === 'maxmemory-policy');
+        if (idx >= 0 && typeof configReply.value[idx + 1] === 'string') {
+          policy = configReply.value[idx + 1] as string;
+        }
+      }
+      done({ ok: true, ...(policy ? { policy } : {}) });
     });
   });
 }
@@ -225,7 +346,7 @@ export async function diagnoseDeployment(input: DoctorInput = {}): Promise<Docto
       try {
         const raw = JSON.parse(readFileSync(autoConfig, 'utf8')) as unknown;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Config root must be a JSON object.');
-        parsedConfig = parseConfigConnections(raw as Record<string, unknown>);
+        parsedConfig = parseConfigConnections(raw as Record<string, unknown>, env);
         findings.push({
           id: 'config.file',
           status: 'ok',

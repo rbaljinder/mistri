@@ -74,7 +74,6 @@ export class JobDefinitionError extends Error {
   }
 }
 
-const reserved = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const jobIdentifier = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const registered = new WeakSet<object>();
 const fields = new Set(['version', 'input', 'handle']);
@@ -82,16 +81,10 @@ const fail = (message: string): never => {
   throw new JobDefinitionError(message);
 };
 
+import { validatePlainRecord } from '../plainRecord.js';
+
 function plainRecord(value: unknown, where: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(`${where} must be a plain object.`);
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== null && prototype !== Object.prototype) return fail(`${where} must not inherit configuration.`);
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || reserved.has(key)) return fail(`${where} has an unsafe property.`);
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (!descriptor.enumerable || !('value' in descriptor)) return fail(`${where} must contain only enumerable data properties.`);
-  }
-  return value as Record<string, unknown>;
+  return validatePlainRecord(value, where, fail);
 }
 
 function validator<T>(value: unknown, where: string): JobValidator<T> {

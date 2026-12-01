@@ -183,6 +183,9 @@ export async function readPostgresSessionDirect(
 
   // Delegate expired sessions to Better Auth so it performs its standard expired-row cleanup.
   if (expiresAt.getTime() <= now()) return undefined;
+  // Reject actively banned accounts immediately rather than returning a valid session.
+  const banned = row.u_banned === true || row.u_banned === 1;
+  if (banned && (!banExpires || banExpires.getTime() > now())) return null;
 
   return {
     session: {

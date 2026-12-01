@@ -22,6 +22,7 @@ test('a bump moves every place at once, renames Unreleased to the release and le
       ...manifest.workspaces.map((dir: string) => `${dir}/package.json`),
       'packages/mistri/README.md',
       'site/src/content/docs/docs/status.md',
+      'examples/embed/package.json',
     ];
     for (const file of files) {
       mkdirSync(dirname(join(root, file)), { recursive: true });

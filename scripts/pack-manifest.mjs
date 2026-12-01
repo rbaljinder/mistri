@@ -156,8 +156,8 @@ function strip(dir) {
   for (const [path, from] of Object.entries(carried))
     cpSync(join(ROOT, from), join(dir, path), {
       recursive: true,
-      /* A sample's local database and an App's own install are the checkout's, never the package's. */
-      filter: (source) => !/(?:^|\/)node_modules(?:\/|$)|\.db(?:-wal|-shm|\.json)?$/.test(source),
+      /* A sample's local database, dev state, env files, and install are the checkout's, never the package's. */
+      filter: (source) => !/(?:^|\/)(?:node_modules|\.mistri)(?:\/|$)|(?:^|\/)\.env(?:\..+)?$|\.db(?:-wal|-shm|\.json)?$/.test(source),
     });
   for (const [path, make] of Object.entries(generated)) writeFileSync(join(dir, path), make());
   writeFileSync(backup, text);

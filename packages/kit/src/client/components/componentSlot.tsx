@@ -85,7 +85,7 @@ export function componentSlot<P extends object>({ className, load, couldNotLoad,
     const component = drawn.get(key);
     if (!component) return <>{fallback}</>;
     return (
-      <Contained id={id} slot={key} fallback={fallback}>
+      <Contained key={key} id={id} slot={key} fallback={fallback}>
         <span className={className} data-component={id}>
           {createElement(component, props)}
         </span>

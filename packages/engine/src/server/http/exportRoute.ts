@@ -331,21 +331,55 @@ function refusal(code: 'forbidden' | 'not_found' | 'invalid_request', messages: 
 /** Stands for a table a view reaches that cannot be named (a many-valued condition it cannot resolve): never exportable. */
 const UNKNOWN_TABLE = '\u0000unknown';
 
-/** Every table a view reads from: its base, each table along a reference path in its columns, filter and order, and the rows its aggregates and `any` conditions read. */
+function walkExportFilter(
+  schema: DatabaseSchema,
+  base: string,
+  groups: ReadonlyArray<
+    ReadonlyArray<{
+      path?: string;
+      column?: string;
+      other?: string;
+      any?: { via: string; filter?: { groups?: ReadonlyArray<ReadonlyArray<Record<string, unknown>>> } };
+      within?: { table: string; filter?: { groups?: ReadonlyArray<ReadonlyArray<Record<string, unknown>>> } };
+    }>
+  >,
+  tables: Set<string>,
+): void {
+  const path = pathReach(schema, base, tables);
+  for (const group of groups) {
+    for (const condition of group) {
+      if (condition.within) {
+        const inner = schema.tables.find((t) => t.id === condition.within!.table || t.name === condition.within!.table);
+        if (inner) {
+          tables.add(inner.id);
+          if (condition.within.filter?.groups) walkExportFilter(schema, inner.id, condition.within.filter.groups, tables);
+        } else {
+          tables.add(UNKNOWN_TABLE);
+        }
+      } else if (condition.any) {
+        const child = backrefsTo(schema, base).find((b) => b.name === condition.any!.via);
+        if (child) {
+          tables.add(child.child);
+          if (condition.any.filter?.groups) walkExportFilter(schema, child.child, condition.any.filter.groups, tables);
+        } else {
+          tables.add(UNKNOWN_TABLE);
+        }
+      } else {
+        if (condition.path) path(condition.path);
+        if (condition.column) path(condition.column);
+      }
+      if (condition.other) path(condition.other);
+    }
+  }
+}
+
+/** Every table a view reads from: its base, each table along a reference path in its columns, filter and order, and the rows its aggregates and `any`/`within` conditions read. */
 function viewTables(schema: DatabaseSchema, view: ViewDef): Set<string> {
   const tables = new Set<string>([view.base]);
   const path = pathReach(schema, view.base, tables);
   for (const column of view.columns) path(column.path);
   for (const order of view.orderBy ?? []) if (!order.alias) path(order.path);
-  for (const group of view.filter?.groups ?? []) {
-    for (const condition of group) {
-      if (condition.any) {
-        const child = backrefsTo(schema, view.base).find((b) => b.name === condition.any!.via);
-        tables.add(child ? child.child : UNKNOWN_TABLE);
-      } else path(condition.path);
-      if (condition.other) path(condition.other);
-    }
-  }
+  if (view.filter?.groups) walkExportFilter(schema, view.base, view.filter.groups as never, tables);
   // The ones pinned to the view already (viewLabels.ts withViewComputed), as a read pins them.
   for (const rollup of Object.values(view.computed ?? {})) for (const { table } of rollupReads(rollup)) tables.add(table);
   for (const expressed of Object.values(view.expressions ?? {}))
@@ -362,7 +396,7 @@ function viewTables(schema: DatabaseSchema, view: ViewDef): Set<string> {
   return tables;
 }
 
-/** Every table a single-table query's file reads: its own, and those its computed columns and rollups read. */
+/** Every table a single-table query's file reads: its own, and those its computed columns, rollups, and filter subqueries read. */
 function queryTables(
   schema: DatabaseSchema,
   table: TableMeta,
@@ -372,15 +406,22 @@ function queryTables(
   const tables = new Set<string>([table.id]);
   const path = pathReach(schema, table.id, tables);
   // A stored column is the table's own; an unknown one the read refuses by name.
-  const derived = (name: string) => Object.hasOwn(table.rollups ?? {}, name) || Object.hasOwn(table.computed ?? {}, name);
-  const names = [
-    ...(wanted ?? table.columns.map((each) => each.name)),
-    ...(query.orderBy ?? []).map((order) => order.column),
-    ...(query.filter?.groups ?? []).flatMap((group) =>
-      group.flatMap((condition) => [condition.column, ...(condition.other ? [condition.other] : [])]),
-    ),
-  ];
+  const derived = (name: string) =>
+    Object.hasOwn(table.rollups ?? {}, name) ||
+    Object.hasOwn(table.computed ?? {}, name) ||
+    Object.hasOwn(table.tags ?? {}, name) ||
+    Object.hasOwn(table.cover ?? {}, name);
+  const names = [...(wanted ?? table.columns.map((each) => each.name)), ...(query.orderBy ?? []).map((order) => order.column)];
   for (const name of new Set(names)) if (derived(name)) path(name);
+  if (query.filter?.groups) {
+    for (const group of query.filter.groups) {
+      for (const condition of group as unknown as ReadonlyArray<Record<string, unknown>>) {
+        if (typeof condition.column === 'string' && derived(condition.column)) path(condition.column);
+        if (typeof condition.other === 'string' && derived(condition.other)) path(condition.other);
+        if (condition.within || condition.any) walkExportFilter(schema, table.id, [[condition as never]], tables);
+      }
+    }
+  }
   return tables;
 }
 
@@ -395,6 +436,11 @@ function pathReach(schema: DatabaseSchema, base: string, tables: Set<string>): (
     }
     for (const hop of resolved.hops) tables.add(hop.to.table);
     tables.add(resolved.table.id);
+    if (resolved.cover) tables.add(resolved.cover.from);
+    if (resolved.tags) {
+      tables.add(resolved.tags.through);
+      tables.add(resolved.tags.to);
+    }
     /* A rollup is a figure of another table's rows, and a computed column is
        worked out of the columns it reads: either carries those tables into
        the file as surely as a column through a reference does. */
@@ -488,6 +534,7 @@ async function stream(
           ? createGzip({ level: 6 })
           : res;
     if (out !== res) {
+      out.on('error', () => stop.abort());
       (out as unknown as NodeJS.ReadableStream).pipe(res);
       stop.signal.addEventListener('abort', () => out.destroy(), { once: true });
     }
@@ -496,16 +543,20 @@ async function stream(
        would hold the loop and its batch for good). */
     const write = (chunk: string) =>
       new Promise<void>((resolve, reject) => {
-        if (stop.signal.aborted || res.destroyed) return reject(new Abandoned());
+        if (stop.signal.aborted || res.destroyed || out.destroyed) return reject(new Abandoned());
         if (out.write(chunk)) return resolve();
         const settle = (fn: () => void) => () => {
           out.off('drain', drained);
+          out.off('close', gone);
+          out.off('error', gone);
           stop.signal.removeEventListener('abort', gone);
           fn();
         };
         const drained = settle(resolve);
         const gone = settle(() => reject(new Abandoned()));
         out.once('drain', drained);
+        out.once('close', gone);
+        out.once('error', gone);
         stop.signal.addEventListener('abort', gone, { once: true });
       });
     try {

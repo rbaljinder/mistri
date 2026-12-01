@@ -268,7 +268,7 @@ export default defineCommands({ complete });
     '  -H "Idempotency-Key: create-task-000001" -H "Content-Type: application/json" -d \'{"title":"Call the bank"}\'',
     `curl -si ${base}/task/1/commands/complete/v1/prepare -H "Authorization: Bearer $TOKEN"   # its ETag`,
     `curl -s -X POST ${base}/task/1/commands/complete/v1 -H "Authorization: Bearer $TOKEN" \\`,
-    '  -H \'If-Match: "<etag>"\' -H "Idempotency-Key: complete-task-00001" -d \'{}\'',
+    '  -H \'If-Match: "<etag>"\' -H "Idempotency-Key: complete-task-00001" -H "Content-Type: application/json" -d \'{}\'',
     `curl -s ${base}/\\$events -H "Authorization: Bearer $TOKEN"                      # task.completed, oldest first`,
     `curl -s ${base}/\\$openapi -H "Authorization: Bearer $TOKEN"                     # what this token may do`,
     '```',

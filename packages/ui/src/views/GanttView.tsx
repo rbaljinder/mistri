@@ -455,11 +455,11 @@ export function WaterfallView({
 
         {branchIds.length > 0 && (
           <div className="nx-waterfall-toolbar-actions">
-            <Button data-size="xs" data-variant="ghost" onClick={() => setExpanded(branchIds)}>
+            <Button data-size="xs" data-variant="quiet" onClick={() => setExpanded(branchIds)}>
               <Icon name="arrows-out-line-vertical" size={12} />
               <span>Expand all</span>
             </Button>
-            <Button data-size="xs" data-variant="ghost" onClick={() => setExpanded([])}>
+            <Button data-size="xs" data-variant="quiet" onClick={() => setExpanded([])}>
               <Icon name="arrows-in-line-vertical" size={12} />
               <span>Collapse all</span>
             </Button>

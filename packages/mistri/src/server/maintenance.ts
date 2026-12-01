@@ -119,6 +119,8 @@ export { migratePostgresTenantAdministrationJournal } from './tenant/tenantAdmin
 export { migratePostgresTenantInvitations } from './tenant/tenantInvitationStorePostgres.js';
 export { verifySqliteSupportAudit } from './tenant/tenantSupportAudit.js';
 export { migratePostgresSupportAudit, verifyPostgresSupportAudit } from './tenant/tenantSupportAuditPostgres.js';
+/** @preview Provision the PostgreSQL control-plane routing directory tables for horizontal sharding. */
+export { provisionPostgresShardDirectory } from '../adapters/sharding/postgresShardDirectory.js';
 export type { TenantStoreBinding };
 
 /** Where a store lives: an existing SQLite file, or a PostgreSQL database. */

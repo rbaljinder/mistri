@@ -190,6 +190,7 @@ export class PoolAdmission {
         recordPoolRefusal(this.role, 'queue_timeout');
         reject(new PoolBusy(this.role, 'queue_timeout'));
       }, waitMs);
+      waiter.timer.unref?.();
       const line = this.lines.get(key);
       if (line) line.push(waiter);
       else this.lines.set(key, [waiter]);

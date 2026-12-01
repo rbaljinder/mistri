@@ -79,7 +79,7 @@ audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
 Console, behavior analytics, SCIM, the Gantt presentation, a resource's
 `search` (its packs ship after 1.0), `ui.pwa`, `@mistriwork/ui`, control kits
 (`uiKit`), `@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
-`@mistriwork/mistri/agents`, Assistant Waves 1–5 advanced keys and
+`@mistriwork/mistri/agents`, extended assistant keys and
 `useAssistantContext`, horizontal PostgreSQL sharding, the embed router
 adapters (`@mistriwork/mistri/react/next`, `/react-router`,
 `/tanstack-router`), `mistri deploy` / `@mistriwork/cloudflare`, `mistri doctor`

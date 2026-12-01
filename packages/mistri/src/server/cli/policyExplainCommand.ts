@@ -206,7 +206,11 @@ export function explainAppPolicy(app: AppDef, question: PolicyExplainQuestion, p
   const rowScope = describeRowScope(app, table.id);
 
   const describeRoleRule = (kind: 'read' | 'write') => {
-    if (isPublic) return `auth.public.${kind}`;
+    if (isPublic) return kind === 'read' ? 'auth.public.read' : 'auth.public grants no write';
+    if (kind === 'write' && appendOnly) {
+      const createVal = grant?.create;
+      if (Array.isArray(createVal)) return `auth.roles.${question.role}.create is [${createVal.map((n) => `"${n}"`).join(', ')}]`;
+    }
     const value = grant?.[kind];
     if (value === true) return `auth.roles.${question.role}.${kind} is true`;
     if (Array.isArray(value)) return `auth.roles.${question.role}.${kind} is [${value.map((n) => `"${n}"`).join(', ')}]`;
@@ -226,6 +230,10 @@ export function explainAppPolicy(app: AppDef, question: PolicyExplainQuestion, p
       rowScope,
       because: `${ceiling}; ${describeRoleRule('read')}; ${describeRoleRule('write')}${appendOnly ? ' (append-only via create)' : ''}; ${rowScope}.`,
     };
+  }
+
+  if (schema.label !== 'synthetic' && !table.columns.some((col) => col.name === question.column)) {
+    throw new Error(`Unknown column "${question.column}" on table "${table.id}" in app "${app.id}".`);
   }
 
   const hidden = access.hidden?.get(table.id)?.has(question.column) === true || resource?.hidden?.includes(question.column) === true;
@@ -344,17 +352,54 @@ export async function runPolicyCommand(
   let command: string | undefined;
   let json = false;
 
+  const takeValue = (flag: string, idx: number): string | undefined => {
+    const next = args[idx + 1];
+    if (!next || next.startsWith('-')) {
+      stderr.write(`mistri policy explain: ${flag} requires a value.\n`);
+      return undefined;
+    }
+    return next;
+  };
+
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === '--json') json = true;
-    else if (arg === '--app' && i + 1 < args.length) appPath = args[++i]!;
-    else if (arg === '--config' && i + 1 < args.length) configPath = args[++i]!;
-    else if (arg === '--db' && i + 1 < args.length) dbUrl = args[++i]!;
-    else if (arg === '--role' && i + 1 < args.length) role = args[++i]!;
-    else if (arg === '--table' && i + 1 < args.length) table = args[++i]!;
-    else if (arg === '--column' && i + 1 < args.length) column = args[++i]!;
-    else if (arg === '--command' && i + 1 < args.length) command = args[++i]!;
-    else {
+    else if (arg === '--app') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      appPath = val;
+      i++;
+    } else if (arg === '--config') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      configPath = val;
+      i++;
+    } else if (arg === '--db') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      dbUrl = val;
+      i++;
+    } else if (arg === '--role') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      role = val;
+      i++;
+    } else if (arg === '--table') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      table = val;
+      i++;
+    } else if (arg === '--column') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      column = val;
+      i++;
+    } else if (arg === '--command') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      command = val;
+      i++;
+    } else {
       stderr.write(`mistri policy explain: unknown argument "${arg}". Run "mistri policy explain --help" for usage.\n`);
       return 2;
     }

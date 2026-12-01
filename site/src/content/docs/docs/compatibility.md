@@ -58,7 +58,7 @@ At 1.0 these stay Preview:
 - A resource's `search` (its packs ship after 1.0).
 - An installable PWA (`ui.pwa`).
 - `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
-- `@mistriwork/mistri/agents`, Assistant Waves 1–5 advanced keys (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
+- `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
 - Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`).
 - `mistri deploy` and `@mistriwork/cloudflare`.
 - `mistri doctor`, `mistri policy explain`, and `mistri diff`.

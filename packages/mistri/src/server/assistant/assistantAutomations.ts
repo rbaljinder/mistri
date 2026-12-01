@@ -261,8 +261,9 @@ export async function tickSchedulesForOwner(params: {
   const stateById = new Map(states.filter((s) => s.kind === 'schedule').map((s) => [s.automationId, s]));
   const fired: StoredRun[] = [];
 
+  const effectiveRoles = params.viewerRoles ?? (params.app.auth ? [] : undefined);
   for (const schedule of schedules) {
-    if (schedule.roles && params.viewerRoles && !params.viewerRoles.some((r) => schedule.roles!.includes(r))) continue;
+    if (schedule.roles && effectiveRoles && !effectiveRoles.some((r) => schedule.roles!.includes(r))) continue;
     const saved = stateById.get(schedule.id);
     const enabled = saved ? saved.enabled : schedule.enabled;
     if (!enabled) continue;

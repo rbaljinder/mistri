@@ -556,7 +556,9 @@ export async function openPostgresShardDirectory(
            ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, meta_json = EXCLUDED.meta_json`,
           [entry.resource, entry.lookupKey, entry.shardId, metaJson],
         );
+        await notifyInTx(client);
       });
+      fireListeners();
     },
 
     async getLookup(resource, lookupKey) {
@@ -579,10 +581,16 @@ export async function openPostgresShardDirectory(
     },
 
     async removeLookup(resource, lookupKey) {
-      const res = await manager.withWriteClient((client) =>
-        client.query(`DELETE FROM ${ROUTE} WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`, [resource, lookupKey]),
-      );
-      return Boolean(res.rowCount);
+      const deleted = await manager.withWriteClient(async (client) => {
+        const res = await client.query(`DELETE FROM ${ROUTE} WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`, [
+          resource,
+          lookupKey,
+        ]);
+        if (res.rowCount) await notifyInTx(client);
+        return Boolean(res.rowCount);
+      });
+      if (deleted) fireListeners();
+      return deleted;
     },
 
     async router(): Promise<ShardRouter> {

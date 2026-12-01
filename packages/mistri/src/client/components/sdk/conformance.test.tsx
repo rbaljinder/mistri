@@ -291,20 +291,18 @@ describe('the states a page meets, as fixtures', () => {
     expect(view.commands).toHaveLength(1);
   });
 
-  test('a run on its way is said by isPending, and by pending, the name it had', async () => {
+  test('a run on its way is reported per record by isPending', async () => {
     const seen: string[] = [];
     function Settle() {
       const settle = useCommand('settle');
-      // `pending` is the deprecated spelling an App written before rc.85 calls: both answer for the same record.
-      seen.push(`${settle.isPending({ id: 1 })}/${settle.pending({ id: 1 })}/${settle.isPending({ id: 2 })}`);
+      seen.push(`${settle.isPending({ id: 1 })}/${settle.isPending({ id: 2 })}`);
       return <button onClick={() => void settle.run({ id: 1 })}>Settle</button>;
     }
     renderSection(Settle, { component: { id: 'settle' } }, { viewer: SIGNED_IN, commands: { settle: { label: 'Settle' } } });
     fireEvent.click(await screen.findByRole('button', { name: 'Settle' }));
-    await waitFor(() => expect(seen.at(-1)).toBe('false/false/false'));
-    expect(seen).toContain('true/true/false');
-    expect(seen).not.toContain('true/false/false');
-    expect(seen).not.toContain('false/true/false');
+    await waitFor(() => expect(seen.at(-1)).toBe('false/false'));
+    expect(seen).toContain('true/false');
+    expect(seen).not.toContain('false/true');
   });
 
   test('a review the record moved past is refused stale and shown again, never run over what nobody saw', async () => {

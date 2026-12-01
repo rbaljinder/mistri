@@ -33,23 +33,24 @@ import * as ReactDOM from 'react-dom';
 import { createElement, type ReactNode } from 'react';
 import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { installSurfaceSeam } from '@mistriwork/ui';
+import { ComponentStyleScope, installSurfaceSeam, UiSurfaceSeamContext } from '@mistriwork/ui';
 import type { AppLanding } from '../../shared/app.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
 import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
+import { rooted } from '@mistriwork/kit/client/components/mount.js';
+import { installShell } from '@mistriwork/kit/client/shellMode.js';
 import { FormSurface, type FormPresentation } from '../components/FormSurface.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { say as saySiteHeader } from '../copy/components/components/SiteHeader.js';
-import { rooted } from '@mistriwork/kit/client/components/mount.js';
 import { UiHostContext, UiPageContext, UiParamKindsContext } from '../components/sdk/context.js';
 import * as sdkUi from '../components/sdk/index.js';
 import * as sdkPage from '../components/sdk/page.js';
 import { registerPageBlocks } from '../components/sdk/pageBlocks.js';
 import { mistriSurfaceSeam } from '../components/sdk/seam.js';
 import { PublicRoom } from './PublicRoom.js';
-import { withMount } from './requestMount.js';
+import { currentFormat, withFormat, withMount } from './requestMount.js';
 import { createSsrPageHost, loadSsrPageComponent, type SsrPageInput } from './pageHost.js';
 
 type LandingApp = Parameters<typeof LandingSurface>[0]['app'];
@@ -77,8 +78,9 @@ let ssrHostModulesReady: Promise<Readonly<Record<string, unknown>>> | undefined;
 
 function getSsrHostModules(): Promise<Readonly<Record<string, unknown>>> {
   if (!ssrHostModulesReady) {
-    ssrHostModulesReady = (async () => {
+    const loading = (async () => {
       installSurfaceSeam(mistriSurfaceSeam);
+      installShell({ format: () => currentFormat() });
       registerPageBlocks(() => import('../components/sdk/blocks.js'));
       const [behaviors, primitives, charts, views] = await Promise.all([
         import('../components/sdk/behaviors.js'),
@@ -105,6 +107,10 @@ function getSsrHostModules(): Promise<Readonly<Record<string, unknown>>> {
         '@mistriwork/mistri/views': views,
       });
     })();
+    ssrHostModulesReady = loading;
+    loading.catch(() => {
+      if (ssrHostModulesReady === loading) ssrHostModulesReady = undefined;
+    });
   }
   return ssrHostModulesReady;
 }
@@ -157,10 +163,17 @@ function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortS
   });
 }
 
+function ssrRooted(tree: ReactNode): ReactNode {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  return rooted(tree, client);
+}
+
 function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
-  if (input.kind === 'landing') return rooted(createElement(LandingSurface, { landing: input.landing, app: input.app }));
+  if (input.kind === 'landing') return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }));
   if (input.kind === 'form')
-    return rooted(
+    return ssrRooted(
       createElement(FormSurface, {
         form: input.form,
         appName: input.app.name,
@@ -182,100 +195,123 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
     else input.signal.addEventListener('abort', onParentAbort, { once: true });
   }
   const mount = readMountJson(input.mount);
+  const ui = input.app.ui as { locale?: string; currency?: string; timezone?: string; clockZone?: string } | undefined;
+  const format = ui
+    ? {
+        ...(ui.locale ? { locale: ui.locale } : {}),
+        ...(ui.currency ? { currency: ui.currency } : {}),
+        ...(ui.timezone ? { timezone: ui.timezone } : {}),
+        ...(ui.clockZone ? { clockZone: ui.clockZone } : {}),
+      }
+    : null;
   try {
-    return await withMount(mount, async () => {
-      if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-      const hostModules = await getSsrHostModules();
-      if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-      timeout = setTimeout(() => controller.abort(), MOST_MS);
-      const PageComponent = await loadSsrPageComponent(input.code, hostModules);
-      if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-      });
-      const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
+    return await withMount(mount, () =>
+      withFormat(format, async () => {
+        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+        const hostModules = await getSsrHostModules();
+        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+        timeout = setTimeout(() => controller.abort(), MOST_MS);
+        const PageComponent = await loadSsrPageComponent(input.code, hostModules);
+        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+        const queryClient = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        });
+        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
 
-      /* Preload the page's primary loader result (`data` prop) if declared. */
-      const initialData = input.page.loader
-        ? await host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined)
-        : undefined;
-      if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+        /* Preload the page's primary loader result (`data` prop) if declared. */
+        const initialData = input.page.loader
+          ? await host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined)
+          : undefined;
+        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
-      const bare = input.dashboard.layout === 'bare';
-      const site = !bare ? input.app.ui.site : undefined;
-      const siteFooter = site?.footer;
-      const footer = siteFooter
-        ? {
-            ...(siteFooter.text ? { text: siteFooter.text } : {}),
-            ...(siteFooter.links?.length
-              ? { links: siteFooter.links.map((link) => ({ label: link.label, href: resolveSiteLinkHref(link) })) }
-              : {}),
-          }
-        : input.app.ui.footer;
-      const signInHref =
-        site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
+        const bare = input.dashboard.layout === 'bare';
+        const site = !bare ? input.app.ui.site : undefined;
+        const siteFooter = site?.footer;
+        const footer = siteFooter
+          ? {
+              ...(siteFooter.text ? { text: siteFooter.text } : {}),
+              ...(siteFooter.links?.length
+                ? { links: siteFooter.links.map((link) => ({ label: link.label, href: resolveSiteLinkHref(link) })) }
+                : {}),
+            }
+          : input.app.ui.footer;
+        const signInHref =
+          site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
 
-      const noopRefresh = () => {};
-      const pageProps = { data: initialData ?? null, props: {}, refresh: noopRefresh };
-
-      const buildElement = (): ReactNode =>
-        createElement(
-          QueryClientProvider,
-          { client: queryClient },
-          createElement(
-            UiHostContext.Provider,
-            { value: host },
-            createElement(
-              UiPageContext.Provider,
-              { value: frame },
+        const noopRefresh = () => {};
+        const pageProps = { data: initialData ?? null, props: {}, refresh: noopRefresh };
+        const componentId = input.dashboard.sections[0]?.component?.id;
+        const renderedPage = componentId
+          ? createElement(
+              'div',
+              { className: 'custom-room', 'data-component': componentId },
               createElement(
-                UiParamKindsContext.Provider,
-                { value: {} },
+                UiSurfaceSeamContext.Provider,
+                { value: mistriSurfaceSeam },
+                createElement(ComponentStyleScope.Provider, { value: componentId }, createElement(PageComponent, pageProps)),
+              ),
+            )
+          : createElement(UiSurfaceSeamContext.Provider, { value: mistriSurfaceSeam }, createElement(PageComponent, pageProps));
+
+        const buildElement = (): ReactNode =>
+          createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            createElement(
+              UiHostContext.Provider,
+              { value: host },
+              createElement(
+                UiPageContext.Provider,
+                { value: frame },
                 createElement(
-                  'div',
-                  { className: `page-body free-page-body${bare ? ' is-bare' : ''}` },
-                  site
-                    ? createElement(
-                        'header',
-                        { className: 'ssr-site-header' },
-                        createElement(SiteHeader, {
-                          app: { id: input.app.id, name: input.app.name, views: input.app.views },
-                          site,
-                          resolveHref: resolveSiteLinkHref,
-                          activeView: input.viewKey,
-                        }),
-                      )
-                    : null,
-                  createElement('section', { className: 'page-section width-full' }, createElement(PageComponent, pageProps)),
-                  !bare && (footer || signInHref)
-                    ? createElement(AppFooter, {
-                        footer,
-                        signInHref,
-                        signInLabel: signInHref ? saySiteHeader('signIn') : undefined,
-                      })
-                    : null,
+                  UiParamKindsContext.Provider,
+                  { value: {} },
+                  createElement(
+                    'div',
+                    { className: `page-body free-page-body${bare ? ' is-bare' : ''}` },
+                    site
+                      ? createElement(
+                          'header',
+                          { className: 'ssr-site-header' },
+                          createElement(SiteHeader, {
+                            app: { id: input.app.id, name: input.app.name, views: input.app.views },
+                            site,
+                            resolveHref: resolveSiteLinkHref,
+                            activeView: input.viewKey,
+                          }),
+                        )
+                      : null,
+                    createElement('section', { className: 'page-section width-full' }, renderedPage),
+                    !bare && (footer || signInHref)
+                      ? createElement(AppFooter, {
+                          footer,
+                          signInHref,
+                          signInLabel: signInHref ? saySiteHeader('signIn') : undefined,
+                        })
+                      : null,
+                  ),
                 ),
               ),
             ),
-          ),
-        );
+          );
 
-      /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
-         dependent queries (e.g., <Photos> after useRecord resolves). */
-      for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
-        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        try {
-          renderToStaticMarkup(buildElement());
-        } catch {
-          /* Any throw during prefetch is caught; final pass determines whether SSR succeeds or falls back. */
+        /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
+           dependent queries (e.g., <Photos> after useRecord resolves). */
+        for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
+          if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+          try {
+            renderToStaticMarkup(buildElement());
+          } catch {
+            /* Any throw during prefetch is caught; final pass determines whether SSR succeeds or falls back. */
+          }
+          const ran = await drain();
+          if (!ran) break;
         }
-        const ran = await drain();
-        if (!ran) break;
-      }
 
-      if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-      return await renderStream(input.mount, buildElement(), controller.signal);
-    });
+        if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+        return await renderStream(input.mount, buildElement(), controller.signal);
+      }),
+    );
   } finally {
     clearTimeout(timeout);
     if (input.signal) input.signal.removeEventListener('abort', onParentAbort);

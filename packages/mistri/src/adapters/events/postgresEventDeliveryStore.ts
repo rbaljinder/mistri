@@ -42,6 +42,7 @@ import type { PgQuery, PgWriteClientSource } from '@mistriwork/engine/adapters/p
 import { foldRelations, layoutTrust, type LayoutTrust } from '../commands/postgresRelations.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { COMMAND_EVENT_TABLES as eventTables } from './commandEventSchema.js';
+import { commandEventsAppended } from './commandEventSignal.js';
 import { NOTIFY_COMMAND_EVENTS } from './postgresCommandEventWake.js';
 import type { CommandEventEnvelope } from './commandEventTypes.js';
 import type { EventDeliveryStore } from './eventDeliveryContract.js';
@@ -948,6 +949,9 @@ export async function openPostgresEventDeliveryStore(
         // Due again: a host anywhere hears it at commit (postgresCommandEventWake.ts).
         await client.query(NOTIFY_COMMAND_EVENTS);
         return inspectDeliveryRow(after);
+      }).then((inspected) => {
+        commandEventsAppended();
+        return inspected;
       });
     },
     prune: async (olderThanMs, now, limit = 64) => {
@@ -967,11 +971,11 @@ export async function openPostgresEventDeliveryStore(
             await read(
               client,
               `SELECT event_count FROM ${q(t.delivery)}
-            WHERE kind = 'receipt' AND destination_id = $1 AND receipt_id = $2 AND pruned_at IS NULL FOR UPDATE`,
+            WHERE kind = 'receipt' AND destination_id = $1 AND receipt_id = $2 AND pruned_at IS NULL FOR UPDATE SKIP LOCKED`,
               [destination, receiptId],
             )
           )[0];
-          if (!marker) return deliveryFail();
+          if (!marker) continue;
           await client.query(
             `DELETE FROM ${q(t.attempt)} WHERE destination_id = $1 AND event_id IN
             (SELECT event_id FROM ${q(t.delivery)} WHERE kind = 'event' AND destination_id = $1 AND receipt_id = $2)`,

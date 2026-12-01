@@ -146,13 +146,13 @@ function DefaultDrawer({
         className={className}
         aria-label={ariaLabel ?? (typeof title === 'string' ? title : undefined)}
         render={
-          role || (hideHeader && ariaLabel) || ariaModal !== undefined
+          role || ((hideHeader || title === undefined) && ariaLabel) || ariaModal !== undefined
             ? (drawn) => (
                 <div
                   {...drawn}
                   role={role ?? drawn.role}
                   aria-modal={ariaModal !== undefined ? (ariaModal ? 'true' : undefined) : drawn['aria-modal']}
-                  aria-labelledby={hideHeader && ariaLabel ? undefined : drawn['aria-labelledby']}
+                  aria-labelledby={(hideHeader || title === undefined) && ariaLabel ? undefined : drawn['aria-labelledby']}
                 />
               )
             : undefined

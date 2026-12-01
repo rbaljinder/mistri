@@ -127,7 +127,7 @@ function Walk({
       );
     }
     const available = pick.available({ id: list.id });
-    const busy = pick.pending({ id: list.id });
+    const busy = pick.isPending({ id: list.id });
     return (
       <div className="c-page-pick-walk">
         {head}

@@ -97,9 +97,9 @@ is shown, not what is served.
   [lintel/views.ts:42](../../../examples/apps/lintel/views.ts#L42).
 - **A human check before it goes live**: `auth: { challenge: 'verifyHuman' }`
   naming a `challenges` export of the commands module
-  (`defineChallenges` from `@mistriwork/mistri/commands`); the Turnstile pack
-  (`@mistriwork/challenge-turnstile`) is one
-  provider, `turnstileStub()` its stand-in in tests. It guards every public
+  (`defineChallenges` from `@mistriwork/mistri/commands`); the in-repo Turnstile pack
+  (`packs/challenge-turnstile`, unpublished until post-1.0) is one reference
+  provider, with `turnstileStub()` as its stand-in in tests. It guards every public
   submit, saved step and public page's command; a missing token is 403
   `challenge_failed`, and its secret is the deployment's (`mistri docs integrations`).
 - **A choice from a table on a public form** (`field.choice({ from })`) needs
@@ -112,7 +112,7 @@ is shown, not what is served.
   `/form/<key>?via=<address>`; an address on a mapped host is `400`. A
   submission that places nobody goes to the platform's triage (`mistri docs tenant-apps`).
 - **The limits are fixed**: five submissions a minute and thirty an hour per
-  client, an App-wide ceiling after the check, a body of at most 64 KB (`413`)
+  client, an App-wide ceiling after the check, a body of at most 512 KB (`413`)
   that must arrive within 10 s (`408`). Behind a proxy name it with
   `--trust-proxy`, on the tenant host too, or every visitor shares one budget;
   several instances share one `MISTRI_FORM_KEY` and a cache.
@@ -173,7 +173,7 @@ Never issue sequential `useRecord`/`useRows` waterfalls on a page or N+1 `db.*.g
 ## Headless embedding, assistant, and operations
 
 - **Headless React front ends**: when a host React app renders its own elements instead of `<App>`, bind to the served App with `@mistriwork/mistri/react/headless` (`useRows`, `useRecord`, `useCommand`) — Stable at 1.0 (`examples/embed`).
-- **Built-in assistant**: core `assistant()` (`model`, `instructions`, `roles`, `tools`, `blocks`, `exclude`, `limits`, `placement`, `starters`) enforces the signed-in person's grants and confirms every command (`mistri docs assistant`). Advanced Wave 1–5 keys (`agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `roleInstructions`, `autoApproveCommands`, `webhooks`), `useAssistantContext`, and `@mistriwork/mistri/agents` stay Preview at 1.0.
+- **Built-in assistant**: core `assistant()` (`model`, `instructions`, `roles`, `tools`, `blocks`, `exclude`, `limits`, `placement`, `starters`) enforces the signed-in person's grants and confirms every command (`mistri docs assistant`). Extended assistant keys (`agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `roleInstructions`, `autoApproveCommands`, `webhooks`), `useAssistantContext`, and `@mistriwork/mistri/agents` stay Preview at 1.0.
 - **Multi-instance cache & pre-flight checks**: add a `"kind": "cache"` Valkey/Redis connection in `mistri.json` to share rate limits and sealed L2 response caching with Pub/Sub invalidation (`mistri docs services`). For pre-flight environment checks, offline access-policy explanations, and manifest diffs, use `mistri doctor`, `mistri policy explain`, and `mistri diff` (Preview).
 
 

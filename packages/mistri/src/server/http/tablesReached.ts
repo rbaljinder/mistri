@@ -6,10 +6,12 @@
  */
 import { measurePaths, type BreakdownDef, type Measure } from '@mistriwork/engine/shared/breakdown.js';
 import { textToBreakdown } from '@mistriwork/engine/shared/breakdowntext.js';
+import { compileWhere } from '@mistriwork/engine/shared/pageWhere.js';
+import { andQuery } from '@mistriwork/engine/shared/query.js';
 import { rollupReads } from '@mistriwork/engine/shared/rollups.js';
 import { tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { parseViewQuery } from '@mistriwork/engine/shared/view.js';
-import { childIncludeTables } from '@mistriwork/engine/shared/viewInclude.js';
+import { childIncludeTables, splitInclude, type ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { textToView } from '@mistriwork/engine/shared/viewtext.js';
 import { PathError, resolveAggregate, tableAtPrefix, tryResolvePath, type ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
 
@@ -23,6 +25,8 @@ interface Asked {
   text?: unknown;
   /** The query box's text, which a view run merges into its view: its paths are read from the view's base. */
   query?: unknown;
+  /** Structured where clause merged into a view run. */
+  where?: unknown;
 }
 
 /** The paths a read walks from one base, collected into the tables they land on. */
@@ -51,6 +55,16 @@ function walker(schema: DatabaseSchema, baseId: string, into: Set<string>) {
       path(condition.path);
       path(condition.column);
       path(condition.other);
+      const within = isRecord(condition.within) ? condition.within : undefined;
+      if (typeof within?.table === 'string') {
+        const inner = tableNamed(schema, within.table);
+        if (inner) {
+          into.add(inner.id);
+          walker(schema, inner.id, into).filter(within.filter);
+        } else {
+          into.add(within.table);
+        }
+      }
       /* `any child where …` asks the rows that point at this one: the child is reached, and its filter reads from it. */
       const any = isRecord(condition.any) ? condition.any : undefined;
       if (typeof any?.via !== 'string') continue;
@@ -105,6 +119,36 @@ function walkBreakdown(schema: DatabaseSchema, def: Partial<BreakdownDef>, into:
   }
 }
 
+function walkChildIncludes(schema: DatabaseSchema | undefined, raw: unknown): string[] {
+  const names = childIncludeTables(raw);
+  if (!schema || !isRecord(raw)) return names;
+  const into = new Set<string>(names);
+  const { children } = splitInclude(raw as ViewIncludeSpec);
+  for (const child of Object.values(children)) {
+    const childTable = tableNamed(schema, child.from);
+    if (!childTable) continue;
+    into.add(childTable.id);
+    const walk = walker(schema, childTable.id, into);
+    for (const col of child.show ?? []) walk.path(col);
+    let queryText = '';
+    if (child.where !== undefined) {
+      const extra = compileWhere(child.where, childTable);
+      if (!('error' in extra)) queryText = andQuery(queryText, extra.text);
+    }
+    if (child.query) queryText = andQuery(queryText, child.query);
+    if (child.sort) queryText = queryText ? `${queryText} sort ${child.sort}` : `sort ${child.sort}`;
+    if (queryText) {
+      const parsed = parseViewQuery(schema, childTable.id, queryText, undefined, { me: null });
+      walkView(
+        schema,
+        { base: childTable.id, columns: parsed.columns.map((path) => ({ path })), orderBy: parsed.orderBy, filter: parsed.filter },
+        into,
+      );
+    }
+  }
+  return [...into];
+}
+
 /** The base one read names, and with a catalog every table its paths reach. */
 function reachedBy(schema: DatabaseSchema | undefined, asked: Asked): string[] {
   const structured = isRecord(asked.def) ? asked.def : isRecord(asked.view) ? asked.view : undefined;
@@ -124,16 +168,24 @@ function reachedBy(schema: DatabaseSchema | undefined, asked: Asked): string[] {
       const breakdown = textToBreakdown(schema, text, { me: null }).breakdown;
       if (breakdown) walkBreakdown(schema, breakdown, into);
     }
-    /* The route parses the query box against the base it runs (the request's text's, when it has one) and merges
+    /* The route parses the query box (and structured `where`) against the base it runs and merges
        its columns, conditions and orders into the view: each path it walks reaches a table as the view's own do. */
-    const baseId = runBase && tableNamed(schema, runBase)?.id;
-    if (baseId && typeof asked.query === 'string' && asked.query.trim()) {
-      const parsed = parseViewQuery(schema, baseId, asked.query, undefined, { me: null });
-      walkView(
-        schema,
-        { base: baseId, columns: parsed.columns.map((path) => ({ path })), orderBy: parsed.orderBy, filter: parsed.filter },
-        into,
-      );
+    const baseTable = runBase ? tableNamed(schema, runBase) : undefined;
+    if (baseTable) {
+      let queryText = '';
+      if (asked.where !== undefined) {
+        const extra = compileWhere(asked.where, baseTable);
+        if (!('error' in extra)) queryText = andQuery(queryText, extra.text);
+      }
+      if (typeof asked.query === 'string' && asked.query.trim()) queryText = andQuery(queryText, asked.query);
+      if (queryText) {
+        const parsed = parseViewQuery(schema, baseTable.id, queryText, undefined, { me: null });
+        walkView(
+          schema,
+          { base: baseTable.id, columns: parsed.columns.map((path) => ({ path })), orderBy: parsed.orderBy, filter: parsed.filter },
+          into,
+        );
+      }
     }
   }
   return [base, ...into];
@@ -145,7 +197,10 @@ function reachedBy(schema: DatabaseSchema | undefined, asked: Asked): string[] {
  */
 export function tablesReached(schema: DatabaseSchema | undefined, path: string, body: Record<string, unknown>): string[] | undefined {
   if (path === '/api/view/run') {
-    return [...reachedBy(schema, { view: body.view, text: body.text, query: body.query }), ...childIncludeTables(body.include)];
+    return [
+      ...reachedBy(schema, { view: body.view, text: body.text, query: body.query, where: body.where }),
+      ...walkChildIncludes(schema, body.include),
+    ];
   }
   if (path === '/api/breakdown') return reachedBy(schema, { def: body.def, text: body.text });
   if (path === '/api/breakdowns' && Array.isArray(body.items)) {
@@ -155,7 +210,11 @@ export function tablesReached(schema: DatabaseSchema | undefined, path: string, 
       const run = isRecord(given.run) ? given.run : undefined;
       /* A batched view (a free-form page's rows) reaches what `/api/view/run` would. */
       const view = isRecord(given.view) ? given.view : undefined;
-      if (view) return [...reachedBy(schema, { view: view.view, text: view.text, query: view.query }), ...childIncludeTables(view.include)];
+      if (view)
+        return [
+          ...reachedBy(schema, { view: view.view, text: view.text, query: view.query, where: view.where }),
+          ...walkChildIncludes(schema, view.include),
+        ];
       return reachedBy(schema, run ? { text: run.q } : { def: given.def, text: given.text });
     });
   }

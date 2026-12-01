@@ -24,9 +24,9 @@ a pointer into it.
    exceptions).
 3. **Tokens only.** Every colour, radius, face, duration, space and text
    size is a custom property; a literal outside the tokens (`tokens.css`) and the looks'
-   presets is a bug (Tokens; Space and text). Eight looks dress Apps; the database browser wears none of them, only its own (Two dresses). Workshop is
+   presets is a bug (Tokens; Space and text). Ten looks dress Apps; the database browser wears none of them, only its own (Two dresses). Workshop is
    the default, and draws paper on its frame only: its working surfaces are white, and capitals are for the
-   brand, not for headings and labels (Workshop's exceptions). Twelve palettes are the same twelve in every look
+   brand, not for headings and labels (Workshop's exceptions). Fourteen palettes are the same fourteen in every look
    (Palettes).
 4. **The cascade is layered.** A later layer wins by order, never by
    specificity; layout no look may move lives in `structure.css` (The cascade).
@@ -663,7 +663,7 @@ nothing floats. Its palettes keep this rule: a palette's hue takes the
 orange's place on those marks and nothing else. (Workshop first drew links,
 the current tab and the menu's mark in the ink too, so that the primary
 verb was a page's only color; on most screens that hid the palette
-altogether, and twelve palettes a reader could not see were not a choice.
+altogether, and fourteen palettes a reader could not see were not a choice.
 The maintainer chose to let the palette show, 2026-10-27. Until rc.18 the
 paper lay under the work as well, titles, section heads, tabs and column
 heads were condensed capitals under 2px ink rules, and the current entry
@@ -2423,12 +2423,12 @@ there: a room that draws no rule still draws none, and a lane keeps its
 border's width, so the drop mark (its edge in the accent) moves nothing.
 
 **Palettes.** A palette is a colour identity, apart from the look: one
-registry (`packages/engine/src/shared/lookPalettes.ts`) of twelve —
-Crimson, Safety orange, Amber, Moss, Emerald, Teal, Cobalt, Violet, Plum,
+registry (`packages/engine/src/shared/lookPalettes.ts`) of fourteen —
+Crimson, Safety orange, Amber, Moss, Fern, Emerald, Teal, Sky, Cobalt, Violet, Plum,
 Rose, Slate and Ink — each its hue at the depths a look draws it (the
 accent as text and fill, a brighter link by night, the pale tint, the
 focus ring, a signal fill and the words on it, the lead chart series),
-light and dark. Every look offers all twelve and wears one by default
+light and dark. Every look offers all fourteen and wears one by default
 (Workshop Safety orange, Lumen Cobalt, Mono and Sage Ink, which is each
 look's own ink, Ledger Emerald, in the book's own deeper green, Atelier Safety orange at its rust depth,
 Graphite Teal, Bloom Slate, grey until an App picks a hue, its page, hairlines and ink turning with the palette); the look keeps its grounds, neutrals, type, shape and

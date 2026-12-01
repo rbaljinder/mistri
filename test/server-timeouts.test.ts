@@ -32,9 +32,18 @@ test('every server tablewalk creates applies them and sets none of its own', () 
 });
 
 test('close() does not wait out keep-alive on a response that finished after it ran', async () => {
+  let markReceived!: () => void;
+  const received = new Promise<void>((resolve) => {
+    markReceived = resolve;
+  });
+  let finishResponse!: () => void;
+  const releaseResponse = new Promise<void>((resolve) => {
+    finishResponse = resolve;
+  });
   const server = applyServerTimeouts(
     createServer((_req, res) => {
-      setTimeout(() => res.end('ok'), 200);
+      markReceived();
+      void releaseResponse.then(() => res.end('ok'));
     }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -46,9 +55,10 @@ test('close() does not wait out keep-alive on a response that finished after it 
         res.on('end', () => resolve(res.headers.connection));
       }).on('error', reject);
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await received;
     const started = Date.now();
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    finishResponse();
     assert.equal(await answered, 'keep-alive', 'the in-flight response kept its socket, as Node does');
     await closed;
     assert.ok(Date.now() - started < 2_000, `close took ${Date.now() - started} ms`);
@@ -64,12 +74,12 @@ test("the request listener stays the server's only one", () => {
 
 test('close() does not wait on a connection that never sent a request', async () => {
   const server = applyServerTimeouts(createServer((_req, res) => res.end('ok')));
+  const accepted = new Promise<void>((resolve) => server.once('connection', () => resolve()));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   /* A browser's spare connection: open, and silent. */
   const spare = connect((server.address() as { port: number }).port, '127.0.0.1');
   try {
-    await new Promise<void>((resolve) => spare.once('connect', () => resolve()));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await Promise.all([new Promise<void>((resolve) => spare.once('connect', () => resolve())), accepted]);
     const started = Date.now();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     assert.ok(Date.now() - started < 2_000, `close took ${Date.now() - started} ms`);

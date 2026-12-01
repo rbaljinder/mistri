@@ -739,8 +739,6 @@ interface UiCommand {
   reason(record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined;
   /** Whether a run on this record is on its way. */
   isPending(record: Readonly<Record<string, unknown>>): boolean;
-  /** @deprecated `isPending`, the name every hook says it by. Kept, since Apps written before 1.0.0-rc.85 call it. */
-  pending(record: Readonly<Record<string, unknown>>): boolean;
   run(
     record: Readonly<Record<string, unknown>>,
     input?: Readonly<Record<string, unknown>>,
@@ -929,7 +927,6 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
       return available(record) === false ? 'unavailable' : undefined;
     },
     isPending: (record) => running.has(keyText(record)),
-    pending: (record) => running.has(keyText(record)),
     run: (record, input, options) => track(keyText(record), handle.run(record, input, options)),
     open: (record, input, options) => track(keyText(record), handle.open(record, input, options)),
     prepare: async (record = {}, input) => {
@@ -1030,7 +1027,7 @@ function sayMoney(value: number | string, options: string | UiMoneyFormat = {}):
   const major = minor ? minorFigure(value, code) : value;
   if (major === undefined) return String(value);
   if (compact && Math.abs(Number(major)) >= COMPACT_FROM)
-    return formatMoney(Number(major), code, { notation: 'compact', maximumFractionDigits: 1 });
+    return formatMoney(Number(major), code, { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 });
   if (round) return formatMoney(major, code, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   return whole ? formatWholeMoney(major, code) : formatMoney(major, code);
 }

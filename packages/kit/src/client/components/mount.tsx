@@ -146,10 +146,10 @@ export function mount(host: Element, tree: ReactNode, takeOver?: (host: Element,
    says so where it stood rather than leaving its host blank, and the
    browser suites see the mark it leaves (ErrorBoundary.tsx). The server
    draws a public page inside the same wrappers, so the two trees match. */
-export function rooted(tree: ReactNode): ReactNode {
+export function rooted(tree: ReactNode, client: QueryClient = queryClient): ReactNode {
   return createElement(
     QueryClientProvider,
-    { client: queryClient },
+    { client },
     createElement(ListNavigationProvider, null, createElement(ErrorBoundary, null, tree)),
   );
 }

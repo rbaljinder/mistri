@@ -484,7 +484,7 @@ export function hostRefusal(req: IncomingMessage, bound: Bound): string | null {
  * not the serving socket's scheme: TLS proxies may terminate HTTPS upstream.
  * Full scheme equality needs explicitly trusted external-origin metadata.
  * A part of `doorRefusal`, which is what a surface calls; `ownOrigin` asks it as a question. */
-export function originRefusal(req: IncomingMessage): string | null {
+export function originRefusal(req: IncomingMessage, requireHttps = false): string | null {
   const origin = req.headers.origin;
   if (origin !== undefined) {
     let parsed: URL;
@@ -495,6 +495,9 @@ export function originRefusal(req: IncomingMessage): string | null {
     }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== origin) {
       return `Refused: "${origin}" is not a valid origin.`;
+    }
+    if (requireHttps && parsed.protocol !== 'https:') {
+      return `Refused: a page at ${origin} tried to make this request. ${product()} only accepts requests from its own page.`;
     }
     if (parsed.host !== req.headers.host) {
       return `Refused: a page at ${origin} tried to make this request. ${product()} only accepts requests from its own page.`;
@@ -587,7 +590,7 @@ export function doorRefusal(req: IncomingMessage, bound: Bound, rule: DoorRule):
         check: 'site',
         error: 'Refused: another site made this request. ' + product() + ' only accepts requests from its own page.',
       };
-    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req);
+    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req, arrivedOverHttps(req, bound.trustedProxies));
     if (wrongOrigin) return { check: 'origin', error: wrongOrigin };
   }
   if (rule.writing && (rule.json ?? true) && !jsonBody(req))

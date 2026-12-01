@@ -416,6 +416,10 @@ const start = async (): Promise<void> => {
         : opts.checkApp
           ? 'mistri check'
           : undefined;
+  if (opts.dev && process.env.NODE_ENV === 'production') {
+    console.error('mistri: --dev is for local development and cannot run when NODE_ENV=production.');
+    process.exit(2);
+  }
   if (opts.dev && noHttp) {
     console.error(
       `mistri: --dev watches a running server's requests, and ${noHttp} serves none. Drop --dev; ` +

@@ -86,25 +86,33 @@ export const sortable = definePrimitive({
        does not say it apart, so it is followed here from the press: `--drag-dx` and `--drag-dy` are how far the
        pointer has gone, and `--drag-ease` what to scale that by to take the excess back. The sheet adds the
        product. On a page that is not zoomed none of it is set. */
-    const measure = (item: HTMLElement, down: PointerEvent): void => {
+    let activeDragCleanup: (() => void) | undefined;
+    context.onDestroy(() => {
+      activeDragCleanup?.();
+      activeDragCleanup = undefined;
+    });
+    const measure = (item: HTMLElement, down: PointerEvent, stopDress?: () => void): void => {
+      activeDragCleanup?.();
       const zoom = zoomOf(item);
-      if (zoom === 1) return;
       const page = item.ownerDocument;
-      item.style.setProperty('--drag-ease', String(1 / zoom - 1));
+      if (zoom !== 1) item.style.setProperty('--drag-ease', String(1 / zoom - 1));
       const moved = (event: PointerEvent) => {
+        if (zoom === 1) return;
         item.style.setProperty('--drag-dx', `${event.clientX - down.clientX}px`);
         item.style.setProperty('--drag-dy', `${event.clientY - down.clientY}px`);
       };
       const lifted = () => {
+        if (activeDragCleanup === lifted) activeDragCleanup = undefined;
         page.removeEventListener('pointermove', moved, true);
         page.removeEventListener('pointerup', lifted, true);
         page.removeEventListener('pointercancel', lifted, true);
-        for (const name of ['--drag-ease', '--drag-dx', '--drag-dy']) item.style.removeProperty(name);
+        stopDress?.();
+        if (zoom !== 1) for (const name of ['--drag-ease', '--drag-dx', '--drag-dy']) item.style.removeProperty(name);
       };
-      page.addEventListener('pointermove', moved, true);
+      activeDragCleanup = lifted;
+      if (zoom !== 1) page.addEventListener('pointermove', moved, true);
       page.addEventListener('pointerup', lifted, true);
       page.addEventListener('pointercancel', lifted, true);
-      context.onDestroy(lifted);
     };
     return { reorder, roving, orientation, handled, preview, measure };
   },
@@ -146,8 +154,8 @@ export const sortable = definePrimitive({
         },
         pointerdown: (event, { api, key, el }) => {
           if (api.handled() && (event.pointerType === 'touch' || (event.target as Element).closest(CONTROLS))) return;
-          if (api.preview && el) dressCopyOf(el);
-          if (el) api.measure(el, event);
+          const stopDress = api.preview && el ? dressCopyOf(el) : undefined;
+          if (el) api.measure(el, event, stopDress);
           api.reorder.pointerdown(event, key);
         },
       },

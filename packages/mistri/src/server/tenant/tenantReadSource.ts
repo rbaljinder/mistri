@@ -1,4 +1,4 @@
-import { postgresSandboxSession, sandboxAmongStatement, sandboxRows, sandboxStorePresent } from './tenantSandboxStore.js';
+import { postgresSandboxSession, sandboxRows, sandboxStorePresent } from './tenantSandboxStore.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { TransactionOutcomeUnknown, type ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import type { PostgresAdapter, PostgresReadSnapshot } from '@mistriwork/engine/adapters/postgres.js';
@@ -43,11 +43,7 @@ import {
 } from './tenantPublicRead.js';
 import { assertSupportEvidenceObserved, supportAsMember } from './tenantSupportMembership.js';
 import type { SupportMembershipEvidence } from './tenantSupportLease.js';
-import {
-  observePostgresSupportMembership,
-  postgresSupportMembershipRows,
-  postgresSupportMembershipStatement,
-} from './tenantSupportMembershipPostgres.js';
+import { observePostgresSupportMembership, postgresSupportMembershipRows } from './tenantSupportMembershipPostgres.js';
 import { postgresTenantLocator, registerTenantSourceIdentity } from './tenantSourceIdentity.js';
 import { type TenantMembershipListLookup, type TenantStoreBinding } from './tenantStore.js';
 import {
@@ -57,14 +53,12 @@ import {
   assertPostgresTenantMembershipSnapshot,
   assertPostgresTenantStore,
   attestedPostgresTenantStore,
-  postgresPlatformMembershipEvidenceStatement,
   postgresTenantMembershipLookupRows,
   postgresPlatformMembershipRows,
   postgresPlatformMembershipStatement,
   postgresTenantMembershipLookupStatement,
   postgresTenantMembershipsRows,
   postgresTenantMembershipsStatement,
-  postgresTenantMembershipStatement,
   readPostgresActiveTenants,
   readPostgresIntakeAnchor,
   readPostgresIntakeAnchors,
@@ -86,15 +80,10 @@ import {
   captureIntakeEvidence,
   captureIntakeLookup,
   captureIntakeTenantLookup,
-  heldAddress,
   intakeAddressQuery,
   intakePlace,
   intakeTenantOf,
-  tenantOwnAddress,
   tenantOwnAddressesStatement,
-  ownAddressResolution,
-  literal,
-  type TenantAddresses,
   type TenantAddressesLookup,
   type TenantProfileLookup,
   captureProfileLookup,
@@ -139,8 +128,6 @@ import {
 } from '../../adapters/branding/branding.js';
 import { readPostgresBranding, readPostgresBrandingLogo } from '../../adapters/branding/postgresBranding.js';
 import { postgresInboxMail, readPostgresInbox } from '../../adapters/inbox/postgresInbox.js';
-import { TENANT_TABLES } from './tenantStoreContract.js';
-import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import {
   type EmailSwitchQuery,
   assertEmailSwitchQuery,
@@ -170,7 +157,16 @@ export {
 } from './tenantReadSourceShared.js';
 export { openSqliteTenantReadSource } from './tenantReadSourceSqlite.js';
 
-const TENANT_ANCHOR_TABLE = runtimeTable('postgres', TENANT_TABLES.tenant);
+import {
+  SANDBOX_STORE,
+  assertFenceRowsFor,
+  buildMarksAsked,
+  fenceKeyOf,
+  fenceSqlFor,
+  ownAddresses,
+  publicFenceRows as parsePublicFenceRows,
+  publicFenceStatement as buildPublicFenceStatement,
+} from './tenantReadSourcePostgresHelpers.js';
 
 /* A whole snapshot begun under an attestation another has replaced since: asked again with the catalog attested. */
 const MOVED: unique symbol = Symbol('moved');
@@ -193,8 +189,6 @@ type Snapshot = PostgresReadSnapshot & {
    * stood (`on`): absent otherwise, and every store read attests in full. */
   readonly stores?: StoreLedger;
 };
-/* The sandbox store in a snapshot's ledger of attested stores (`attestedStore`). */
-const SANDBOX_STORE = 'sandbox';
 
 /**
  * The PostgreSQL counterpart of openSqliteTenantReadSource: the same source
@@ -504,57 +498,10 @@ export async function openPostgresTenantReadSource(
         throw error;
       }
     };
-    const publicFenceStatement = (lookup: TenantPublicLookup): string => {
-      const value = capturePublicLookup(lookup, owner);
-      if (value.address === null) {
-        const id = value.tenant as string;
-        return `SELECT 'anchor'::text AS _role, id, status, version, kind FROM ${TENANT_ANCHOR_TABLE} WHERE id IN (${literal(PLATFORM_TENANT_ID)}, ${literal(id)})`;
-      }
-      const addressSql = intakeAddressQuery(owned, value.column).replace(/\$1\b/, () => literal(value.address!));
-      return (
-        `WITH matched AS (${addressSql}), ` +
-        `chosen AS (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(tenant) ELSE NULL END AS tenant_id FROM matched), ` +
-        `anc AS (SELECT id, status, version, kind FROM ${TENANT_ANCHOR_TABLE} WHERE id = ${literal(PLATFORM_TENANT_ID)} OR id = (SELECT tenant_id FROM chosen)) ` +
-        `SELECT 'match'::text AS _role, tenant AS id, NULL::text AS status, NULL::text AS version, NULL::text AS kind FROM matched ` +
-        `UNION ALL ` +
-        `SELECT 'anchor'::text AS _role, id, status, version, kind FROM anc`
-      );
-    };
-    const publicFenceRows = (lookup: TenantPublicLookup, rows: readonly Record<string, unknown>[]): TenantPublicResolution | null => {
-      const value = capturePublicLookup(lookup, owner);
-      const matched: Record<string, unknown>[] = [];
-      const anchors = new Map<string, string | null>();
-      for (const row of rows) {
-        if (row._role === 'match') matched.push({ tenant: row.id });
-        else if (row._role === 'anchor') {
-          const id = row.id as string;
-          const expectedKind = id === PLATFORM_TENANT_ID ? 'platform' : 'tenant';
-          if (row.kind === expectedKind && row.status === 'active') {
-            if (typeof row.version !== 'string') return denyTenant();
-            anchors.set(id, row.version);
-          }
-        } else return denyTenant();
-      }
-      const tenantId = value.address === null ? (value.tenant as string) : publicTenantOf(matched);
-      if (tenantId === undefined) return null;
-      return publicResolution(tenantId, (id) => anchors.get(id) ?? null);
-    };
-    const fenceSql = (fence: ReadFence): string => {
-      switch (fence.kind) {
-        case 'tenant':
-          return postgresTenantMembershipStatement(owner, fence.evidence);
-        case 'platform':
-          return postgresPlatformMembershipEvidenceStatement(owner, fence.evidence);
-        case 'support':
-          return postgresSupportMembershipStatement(owner, {
-            supportId: fence.evidence.supportId,
-            accountId: fence.evidence.accountId,
-            tenantId: fence.evidence.tenantId,
-          });
-        case 'public':
-          return publicFenceStatement(publicLookupOf(capturePublicEvidence(fence.evidence, owned)));
-      }
-    };
+    const publicFenceStatement = (lookup: TenantPublicLookup): string => buildPublicFenceStatement(owned, owner, lookup);
+    const publicFenceRows = (lookup: TenantPublicLookup, rows: readonly Record<string, unknown>[]): TenantPublicResolution | null =>
+      parsePublicFenceRows(owner, lookup, rows);
+    const fenceSql = (fence: ReadFence): string => fenceSqlFor(owned, owner, fence);
     type WholeLock = 'all' | 'profile' | 'none';
     const on = async <T>(
       target: Target,
@@ -911,48 +858,7 @@ export async function openPostgresTenantReadSource(
       active();
       return instant;
     };
-    /* A tenant's own addresses from `tenantOwnAddressesStatement`'s rows: each kind's held address, where it resolves
-       back to this tenant alone. */
-    const ownAddresses = (lookup: TenantAddressesLookup, rows: readonly Record<string, unknown>[]): TenantAddresses => {
-      const found: Record<string, string> = {};
-      for (const kind of Object.keys(lookup.columns)) {
-        if (lookup.columns[kind as keyof typeof lookup.columns] === undefined) continue;
-        const own = rows.filter((row) => row.kind === kind);
-        const address = heldAddress(own);
-        const mine = address && tenantOwnAddress(lookup.tenantId, address, ownAddressResolution(own));
-        if (mine) found[kind] = mine;
-      }
-      return Object.freeze(found) as TenantAddresses;
-    };
-    /* What an arrival's marks ask (`readTenantMarks`), each part checked as its own read checks it, and the
-       statements they are sent as, in the one order their answers are read in: names, addresses, sandboxes. Asked
-       with the sandbox store unattested, no statement at all: the store's layout is read first, on the snapshot. */
-    const marksAsked = (query: TenantMarksLookup) => {
-      const names = namesLookup(owned, query.names);
-      const addresses = query.addresses === undefined ? undefined : captureAddressesLookup(owned, query.addresses);
-      const tenants = query.sandboxes === undefined ? [] : sandboxLookup(query.sandboxes);
-      const sandboxes = tenants.length ? tenants : undefined;
-      return {
-        names,
-        addresses,
-        sandboxes,
-        statements: (sandboxStoreAttested: boolean): readonly string[] | undefined =>
-          sandboxes && !sandboxStoreAttested
-            ? undefined
-            : [
-                ...(names ? [tenantNamesStatement(owned, names.plan, names.tenants)] : []),
-                ...(addresses ? [tenantOwnAddressesStatement(owned, addresses) ?? denyTenant()] : []),
-                ...(sandboxes ? [sandboxAmongStatement(owner.appId, sandboxes, literal)] : []),
-              ],
-        fromLeads: (leads: readonly (readonly Record<string, unknown>[])[]): TenantMarks => {
-          const rest = [...leads];
-          const foundNames = names ? tenantNamesOf(names.plan, rest.shift()!, names.tenants) : Object.freeze({});
-          const foundAddresses = addresses ? ownAddresses(addresses, rest.shift()!) : undefined;
-          const foundSandboxes = sandboxes ? new Set<string>(rest.shift()!.map((row) => String(row.tenant_id))) : new Set<string>();
-          return Object.freeze({ names: foundNames, sandboxes: foundSandboxes, ...(foundAddresses ? { addresses: foundAddresses } : {}) });
-        },
-      };
-    };
+    const marksAsked = (query: TenantMarksLookup) => buildMarksAsked(owned, owner, query);
     const current = async (lease: Snapshot, evidence: TenantMembershipEvidence) => {
       /* Read as the snapshot began, where it was begun for this evidence; asked in its turn otherwise. */
       if (lease.fenced?.fence.kind === 'tenant' && lease.fenced.fence.evidence === evidence)
@@ -1038,48 +944,9 @@ export async function openPostgresTenantReadSource(
           return currentPublic(lease, fence.evidence);
       }
     };
-    const assertFenceRows = (fence: ReadFence, rows: readonly Record<string, unknown>[]): void => {
-      switch (fence.kind) {
-        case 'tenant':
-          assertPostgresTenantMembershipRows(owner, fence.evidence, rows, clock);
-          break;
-        case 'platform':
-          assertPostgresPlatformMembershipRows(owner, fence.evidence, rows, clock);
-          break;
-        case 'support': {
-          const instant = clock();
-          assertSupportEvidenceObserved(
-            postgresSupportMembershipRows(
-              owner,
-              {
-                supportId: fence.evidence.supportId,
-                accountId: fence.evidence.accountId,
-                tenantId: fence.evidence.tenantId,
-                at: instant,
-              },
-              rows,
-            ),
-            fence.evidence,
-            instant,
-          );
-          break;
-        }
-        case 'public': {
-          const value = capturePublicEvidence(fence.evidence, owned);
-          assertPublicResolved(value, publicFenceRows(publicLookupOf(value), rows), clock());
-          break;
-        }
-      }
-    };
+    const assertFenceRows = (fence: ReadFence, rows: readonly Record<string, unknown>[]): void =>
+      assertFenceRowsFor(owned, owner, clock, fence, rows);
     const fenceRoute = (fence: ReadFence): Route => (fence.kind === 'platform' ? OWNER : fence.evidence.tenantId);
-    const fenceKeyOf = (f: ReadFence): string =>
-      f.kind === 'tenant'
-        ? `t\0${f.evidence.tenantId}\0${f.evidence.accountId}\0${f.evidence.membershipId}\0${f.evidence.membershipVersion}\0${f.evidence.tenantVersion}\0${f.evidence.validUntil}\0${f.evidence.roles.join(',')}`
-        : f.kind === 'platform'
-          ? `p\0${f.evidence.accountId}\0${f.evidence.membershipId}\0${f.evidence.membershipVersion}\0${f.evidence.platformVersion}\0${f.evidence.validUntil}\0${f.evidence.roles.join(',')}`
-          : f.kind === 'support'
-            ? `s\0${f.evidence.tenantId}\0${f.evidence.supportId}\0${f.evidence.membershipVersion}\0${f.evidence.tenantVersion}\0${f.evidence.parentId}\0${f.evidence.parentVersion}\0${f.evidence.platformVersion}\0${f.evidence.validUntil}\0${f.evidence.roles.join(',')}`
-            : `u\0${f.evidence.tenantId}\0${f.evidence.tenantVersion}\0${f.evidence.platformVersion}\0${f.evidence.validUntil}\0${f.evidence.column}\0${f.evidence.address ?? ''}`;
     const targetForRoute = (route: Route): Target => (route === OWNER && ownerTarget ? ownerTarget : primary);
 
     // One compiled reader per admitted scope, tenant, platform, support or public. Each call
@@ -1976,26 +1843,21 @@ export async function openPostgresTenantReadSource(
               return asked.fromLeads(lease.leads);
             }
             const names = asked.names;
-            const [nameRows, addressRows, sandboxes] = await Promise.all([
-              names
-                ? lease.client
-                    .query(tenantNamesQuery(owned, names.plan, names.tenants.length), [names.tenants])
-                    .then((answer) => answer.rows)
-                : ([] as readonly Record<string, unknown>[]),
-              asked.addresses
-                ? lease.client.query(tenantOwnAddressesStatement(owned, asked.addresses) ?? denyTenant()).then((answer) => answer.rows)
-                : ([] as readonly Record<string, unknown>[]),
-              asked.sandboxes
-                ? (async () => {
-                    const rows = postgresSandboxSession(lease.client);
-                    if (!(await sandboxStorePresent(rows))) return new Set<string>();
-                    const found = await sandboxRows(rows, owner.appId).among(asked.sandboxes!);
-                    /* Attested in full just now, on this snapshot: the next arrival's statement may name it. */
-                    lease.stores?.keep(SANDBOX_STORE);
-                    return found;
-                  })()
-                : new Set<string>(),
-            ]);
+            const nameRows = names
+              ? (await lease.client.query(tenantNamesQuery(owned, names.plan, names.tenants.length), [names.tenants])).rows
+              : ([] as readonly Record<string, unknown>[]);
+            const addressRows = asked.addresses
+              ? (await lease.client.query(tenantOwnAddressesStatement(owned, asked.addresses) ?? denyTenant())).rows
+              : ([] as readonly Record<string, unknown>[]);
+            let sandboxes: ReadonlySet<string> = new Set();
+            if (asked.sandboxes) {
+              const rows = postgresSandboxSession(lease.client);
+              if (await sandboxStorePresent(rows)) {
+                sandboxes = await sandboxRows(rows, owner.appId).among(asked.sandboxes);
+                /* Attested in full just now, on this snapshot: the next arrival's statement may name it. */
+                lease.stores?.keep(SANDBOX_STORE);
+              }
+            }
             return Object.freeze({
               names: asked.names ? tenantNamesOf(asked.names.plan, nameRows, asked.names.tenants) : Object.freeze({}),
               sandboxes,

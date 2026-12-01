@@ -72,8 +72,16 @@ const reads = new Set([
   // A free-form page's loader, run for the lease's member on its one context (tenantHttp.ts).
   '/api/pages/load',
   '/api/commands/availability',
-  // A record's history, read on the lease like its page: the tenant host derives the owner from the lease.
+  '/api/commands/check',
+  '/api/commands/proposals',
+  '/api/commands/proposals/approve',
+  '/api/commands/proposals/dismiss',
+  '/api/commands/provenance/confirm',
+  // A record's history, activity, and flows, read/started on the lease like its page.
   '/api/record-history',
+  '/api/record-activity',
+  '/api/record-flows',
+  '/api/record-flows/start',
   // A record's live links and revoking them, for a member who may write it, in their own tenant (server tenantLinkRevoke.ts).
   '/api/record-links',
   '/api/record-links/revoke',
@@ -83,9 +91,10 @@ const reads = new Set([
   '/api/record-decisions/marks',
   '/api/record-decisions/why',
   '/api/record-decisions/settle',
-  // The lease's own inbox, and marking its notices read: the lease names whose inbox it is.
+  // The lease's own inbox, and marking its notices read or toggling email: the lease names whose inbox it is.
   '/api/inbox',
   '/api/inbox/read',
+  '/api/inbox/email',
   // One App-wide pick kept for the lease's member in its tenant (server tenantPreferences.ts): the lease names both.
   '/api/choose',
   // The lease's tenant's branding, and its admins' save of it (server tenantBranding.ts): the lease names the tenant.
@@ -371,18 +380,19 @@ async function request(
   try {
     value = await response.json();
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (response.status === 401) {
       if (currentLease(snapshot, failureOwner)) invalidateSession('expired');
     } else if (transient(response) || error instanceof TypeError || (error instanceof Error && error.name === 'AbortError')) {
-      if (!signal?.aborted)
-        throw slow(
-          Object.assign(new Error(say('theTenantResponseCould')), {
-            ...(retryAfterMs !== undefined ? { retryAfter: retryAfterMs } : {}),
-            ...(errorClaim !== undefined ? { errorClaim } : {}),
-          }),
-        );
-    } else if (failureOwner) unverified(snapshot, failureOwner);
-    throw new Error(say('theTenantResponseCould'));
+      throw slow(
+        Object.assign(new Error(say('theTenantResponseCould')), {
+          status: response.status,
+          ...(retryAfterMs !== undefined ? { retryAfter: retryAfterMs } : {}),
+          ...(errorClaim !== undefined ? { errorClaim } : {}),
+        }),
+      );
+    } else if (failureOwner && response.ok) unverified(snapshot, failureOwner);
+    throw Object.assign(new Error(say('theTenantResponseCould')), { status: response.status });
   }
   account(snapshot);
   if (!object(value)) {
@@ -394,15 +404,29 @@ async function request(
         }),
       );
     if (response.status === 401) refused(snapshot, failureOwner, response, {});
-    else if (failureOwner) unverified(snapshot, failureOwner);
-    throw unavailable();
+    else if (failureOwner && response.ok) unverified(snapshot, failureOwner);
+    throw Object.assign(unavailable(), { status: response.status });
   }
   if (!response.ok && !deferFailure) {
     if (!(renewing && (leaseRefusal(response.status, value.code) || contextUnavailable(response.status, value.code))))
       refused(snapshot, failureOwner, response, value);
-    const failure = Object.assign(new Error(typeof value.error === 'string' ? value.error : say('theTenantRequestWasRefused')), {
+    if (value.observe && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('mistri:observe', { detail: value.observe }));
+      } catch {
+        /* non-browser or sandboxed host */
+      }
+    }
+    const text =
+      typeof value.error === 'string' ? value.error : typeof value.message === 'string' ? value.message : say('theTenantRequestWasRefused');
+    const failure = Object.assign(new Error(text), {
       status: response.status,
       ...(typeof value.code === 'string' ? { code: value.code } : {}),
+      ...(typeof value.cause === 'string' ? { cause: value.cause } : {}),
+      ...(typeof value.field === 'string' ? { field: value.field } : {}),
+      ...(typeof value.outcome === 'string' ? { outcome: value.outcome } : {}),
+      ...(Array.isArray(value.columns) ? { columns: value.columns } : {}),
+      ...(value.observe ? { observe: value.observe } : {}),
       ...(value.lost === true ? { lost: true } : {}),
       ...(retryAfterMs !== undefined ? { retryAfter: retryAfterMs } : {}),
       ...(errorClaim !== undefined ? { errorClaim } : {}),
@@ -1182,9 +1206,9 @@ const mutationFields: Record<(typeof MUTATION_PATHS)[number], readonly string[]>
   '/api/revert': ['limit', 'confirm', 'expectedId'],
   // A CSV file into a resource this member writes: checked, then written in one transaction of the lease's tenant.
   '/api/import': ['table', 'view', 'name', 'csv', 'mapping', 'mode', 'skipRefused'],
-  '/api/commands/prepare': ['command', 'commandVersion', 'key'],
-  '/api/commands/execute': ['command', 'commandVersion', 'key', 'expectedVersion', 'idempotencyKey', 'input'],
-  '/api/commands/status': ['command', 'commandVersion', 'key', 'expectedVersion', 'idempotencyKey', 'input'],
+  '/api/commands/prepare': ['command', 'commandVersion', 'key', 'keys'],
+  '/api/commands/execute': ['command', 'commandVersion', 'key', 'keys', 'expectedVersion', 'expectedVersions', 'idempotencyKey', 'input'],
+  '/api/commands/status': ['command', 'commandVersion', 'key', 'keys', 'expectedVersion', 'expectedVersions', 'idempotencyKey', 'input'],
   // A signed-in saved form's step, resume, review, submit or discard: the server finds the draft by its owner.
   '/api/commands/draft': ['form', 'op', 'step', 'draft', 'version', 'request'],
   // A file held for a signed-in form's command: sent on its own as it is picked, named in the input by its id.
@@ -1267,18 +1291,22 @@ function mutationBody(path: string, body: Record<string, unknown>): void {
     if (!id(body.command) || !Number.isSafeInteger(body.commandVersion) || (body.commandVersion as number) < 1)
       throw new Error(say('invalidCommandRequest'));
     /* A command that names no record (`targets: 'none'`: a signed-in form's)
-       sends an empty key, as on a single App. Which commands may, and under
-       what authority, is the server's to decide for this one as for a keyed
-       one; anything else that is not a usable key stays refused here. */
-    if (!(object(body.key) && Object.keys(body.key).length === 0)) recordKey(body.key);
-    if (
-      path !== '/api/commands/prepare' &&
-      (!Number.isSafeInteger(body.expectedVersion) ||
-        (body.expectedVersion as number) < 0 ||
-        !id(body.idempotencyKey) ||
-        !object(body.input))
-    )
-      throw new Error(say('invalidCommandRequest'));
+       sends an empty key; a bulk command (`targets: 'many'`) sends `keys` and `expectedVersions`. */
+    const bulk = body.keys !== undefined;
+    if (bulk) {
+      if (body.key !== undefined || !Array.isArray(body.keys) || !body.keys.length) throw new Error(say('invalidCommandRequest'));
+      for (const each of body.keys) recordKey(each);
+    } else if (!(object(body.key) && Object.keys(body.key).length === 0)) {
+      recordKey(body.key);
+    }
+    if (path !== '/api/commands/prepare') {
+      const validVersions = bulk
+        ? Array.isArray(body.expectedVersions) &&
+          body.expectedVersions.length === (body.keys as unknown[]).length &&
+          body.expectedVersions.every((v) => Number.isSafeInteger(v) && (v as number) >= 0)
+        : Number.isSafeInteger(body.expectedVersion) && (body.expectedVersion as number) >= 0;
+      if (!validVersions || !id(body.idempotencyKey) || !object(body.input)) throw new Error(say('invalidCommandRequest'));
+    }
     return;
   }
   if (!id(body.table)) throw new Error(say('invalidRecordRequest'));
@@ -1442,6 +1470,13 @@ export async function tenantMutationApi(
           : typeof value.message === 'string'
             ? value.message
             : say('theChangeCouldNotBeConfirmed');
+    if (value.observe && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('mistri:observe', { detail: value.observe }));
+      } catch {
+        /* non-browser or sandboxed host */
+      }
+    }
     const diagnostics = Array.isArray(value.errors)
       ? value.errors
           .filter(object)
@@ -1450,22 +1485,34 @@ export async function tenantMutationApi(
             message: item.message,
             ...(typeof item.code === 'string' ? { code: item.code } : {}),
             ...(typeof item.field === 'string' ? { field: item.field } : {}),
+            ...(Array.isArray(item.fields) ? { fields: item.fields } : {}),
+            ...(Array.isArray(item.columns) ? { columns: item.columns } : {}),
           }))
       : [];
     /* A refused write is answered, not failed (core.js request): the App's rules or a value refusing it say 422,
        the database's keys 409, in the one `rejected` envelope. */
     const rejected = (response.status === 409 || response.status === 422) && outcome === 'rejected' && diagnostics.length > 0;
+    const retryHeader = response.headers.get('retry-after');
+    const retrySeconds = retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : undefined;
+    const retryAfterMs = retrySeconds !== undefined ? retrySeconds * 1000 : undefined;
+    const errorClaim = response.headers.get('x-mistri-error-claim') || undefined;
     if (!response.ok && !rejected)
       throw mutationError(message, outcome, {
         status: response.status,
         ...(typeof value.code === 'string' ? { code: value.code } : {}),
+        ...(typeof value.cause === 'string' ? { cause: value.cause } : {}),
         ...(typeof value.field === 'string' ? { field: value.field } : {}),
+        ...(Array.isArray(value.columns) ? { columns: value.columns } : {}),
+        ...(value.observe ? { observe: value.observe } : {}),
+        ...(retryAfterMs !== undefined ? { retryAfter: retryAfterMs } : {}),
+        ...(errorClaim !== undefined ? { errorClaim } : {}),
         ...(object(value.key) ? { key: value.key } : {}),
       });
     return {
       error: message,
       errors: diagnostics.length ? diagnostics : [{ message }],
       outcome,
+      ...(typeof value.code === 'string' ? { code: value.code } : {}),
       ...(typeof value.field === 'string' ? { field: value.field } : {}),
       ...(path.split('?')[0] === '/api/revert'
         ? { reverted: false }

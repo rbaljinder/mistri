@@ -104,14 +104,16 @@ checkout of the repository (the npm package does not ship the script). The [load
 describes concurrent HTTP traffic and real browser journeys against a fresh,
 isolated instance of a test fixture App; existing previews and databases are not load targets.
 
-Two TypeScript example projects ship, a small one and a full one:
+Four TypeScript example projects ship, from a single-file starter to full-featured Apps:
 
 | Sample | Start here for |
 | --- | --- |
 | Tick (`examples/apps/tick/README.md`) | A five-minute TODO app: one DSL file with inline types, plus a README. Seed with `node examples/databases/tick/seed.mjs <db>`. |
 | Lintel (`examples/apps/lintel/README.md`) | The flagship, property operations in the Lumen look: a staff desk and a resident portal in one App under a row policy, roles that extend roles, a rent ledger posted by a job, a late-fee workflow, repairs whose parts come off a storeroom shelf, a signed payment callback, a public listing with a viewing form, and its own test suite. PostgreSQL or SQLite. |
+| Ladle (`examples/apps/ladle/README.md`) | Embedding a mistri App inside a custom React site with free-form pages and shared authentication. |
+| Foundry (`examples/apps/foundry/README.md`) | A public editorial catalog and storefront in the Gallery look with signed-out reads, SSR, and custom pages. |
 
-Both use the shared renderer. Seed fresh disposable databases and follow each
+All four use the shared renderer. Seed fresh disposable databases and follow each
 sample's README. Database setup lives separately under
 `examples/databases/`. Review queues, status strips and action `when`
 conditions are UI curation; server permissions and command checks enforce access
@@ -161,7 +163,7 @@ password, GitHub, Google or any OpenID Connect or SAML 2.0 provider (Entra ID,
 Okta, ADFS, Keycloak…) with roles from its claims, invite-only, open or just-in-time
 sign-up, roles with their own write scope — with sessions in a SQLite file of
 mistri's own and the secrets in the environment. `mistri docs
-access-sources` has the block and `mistri docs identity-providers` the
+sign-in` has the block and `mistri docs identity-providers` the
 providers; it is an optional dependency, installed by default and loaded only by Apps that declare `auth`.
 
 ## Options
@@ -507,7 +509,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                               (a props type for each custom component, from its
                               declaration), typecheck it (file:line, the
                               mismatch, a hint) and validate it. Every
-                              step runs; the errors print first, and warnings are advisory (unless --fail-on-design-warning is set) and print as one line a kind unless --warnings lists them in full. On PostgreSQL an indexes step names each read the App declares that no index leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it A queries step has the database EXPLAIN each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups, and the App's own list tabs, dashboard figures in each window, and segments), one a statement and never run (a READ ONLY transaction on PostgreSQL); a read it refuses is a query-invalid error naming the page:section, list, dashboard or segment, and --no-query-check skips it. --routes also
+                              step runs; the errors print first, and warnings are advisory (unless --fail-on-design-warning is set) and print as one line a kind unless --warnings lists them in full. On PostgreSQL an indexes step names each read the App declares that no index leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it. A queries step has the database EXPLAIN each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups, and the App's own list tabs, dashboard figures in each window, and segments), one a statement and never run (a READ ONLY transaction on PostgreSQL); a read it refuses is a query-invalid error naming the page:section, list, dashboard or segment, and --no-query-check skips it. --routes also
                               prints every address the App answers to, as the
                               --mount and --base-path given would serve it, and
                               fails on a route another App's place would hide;

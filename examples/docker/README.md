@@ -97,8 +97,8 @@ data directory in place on first start:
 ```sh
 npm run build
 node node_modules/@mistriwork/mistri/dist/server/index.js build --app examples/apps/tick --out build/tick
-mkdir -p /tmp/tw-tick
-MISTRI_ROOT="$PWD" MISTRI_BUILDS="$PWD/build" MISTRI_DATA=/tmp/tw-tick \
+mkdir -p /tmp/mistri-tick
+MISTRI_ROOT="$PWD" MISTRI_BUILDS="$PWD/build" MISTRI_DATA=/tmp/mistri-tick \
   MISTRI_HOST=127.0.0.1 MISTRI_PORT=4741 MISTRI_OPEN=0 sh examples/docker/start.sh tick
 ```
 

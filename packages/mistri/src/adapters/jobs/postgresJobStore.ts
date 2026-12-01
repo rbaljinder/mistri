@@ -394,7 +394,8 @@ export async function migratePostgresJobStore(url: string, input: JobPolicyInput
       await assertPostgresJobStore(client, policy);
       return { version: VERSION as 1, migrated };
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof JobStoreUnavailable) throw error;
     return jobFail();
   }
 }
@@ -726,7 +727,7 @@ export async function openPostgresJobStore(
       }
       if (captured.afterId !== undefined) {
         values.push(captured.afterId);
-        clauses.push(`seq > (SELECT seq FROM ${q(t.job)} WHERE id = $${values.length})`);
+        clauses.push(`seq > (SELECT seq FROM ${q(t.job)} WHERE id = $${values.length} AND namespace = $1)`);
       }
       values.push(captured.limit);
       return transaction('read', undefined, async (client) => {
@@ -765,7 +766,7 @@ export async function openPostgresJobStore(
     },
     redrive: async (id, operator, now) => {
       const who = captureJobOperator(operator);
-      return transaction('namespace', now, async (client, at) => {
+      const redriven = await transaction('namespace', now, async (client, at) => {
         const row = await rowById(client, id, true);
         if (!row) return jobRefuse('job_not_found');
         await verifyRow(client, row);
@@ -787,6 +788,8 @@ export async function openPostgresJobStore(
         await client.query(NOTIFY_COMMAND_EVENTS);
         return verifyRow(client, (await rowById(client, row.id as string))!);
       });
+      jobEnqueued();
+      return redriven;
     },
     prune: async (olderThanMs, now, limit = 256) => {
       captureJobPrune(olderThanMs, limit);

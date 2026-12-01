@@ -30,6 +30,7 @@ const findingText = (finding: GradeFinding, passing: (token: NonNullable<Judged[
 
 /** The table: a header of windows, then a row each; `·` where a row was not graded in a window (a palette's desk). */
 export function matrixTable(rows: readonly MatrixRow[]): string[] {
+  if (!rows.length) return [];
   const width = Math.max(...rows.map((row) => labelOf(row).length)) + 3;
   const withScore = rows.some((row) => row.score !== undefined);
   const columns = [...WINDOWS.map((window) => window.label), ...(withScore ? ['score'] : [])];

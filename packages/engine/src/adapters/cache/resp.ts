@@ -81,22 +81,26 @@ export function decodeReply(buffer: Buffer, start = 0): { value: RespValue | Res
       return { value: Number(head), end: next };
     case '$': {
       const size = Number(head);
+      if (!Number.isInteger(size)) throw new CacheUnavailable('the cache answered an invalid bulk string length.');
       if (size < 0) return { value: null, end: next };
       if (buffer.length < next + size + 2) return undefined;
       return { value: buffer.toString('utf8', next, next + size), end: next + size + 2 };
     }
     case '*': {
       const count = Number(head);
+      if (!Number.isInteger(count)) throw new CacheUnavailable('the cache answered an invalid array length.');
       if (count < 0) return { value: null, end: next };
       const items: RespValue[] = [];
+      let firstError: RespReplyError | undefined;
       let at = next;
       for (let i = 0; i < count; i++) {
         const item = decodeReply(buffer, at);
         if (!item) return undefined;
-        if (item.value instanceof RespReplyError) return { value: item.value, end: item.end };
-        items.push(item.value);
+        if (item.value instanceof RespReplyError) firstError ??= item.value;
+        else items.push(item.value);
         at = item.end;
       }
+      if (firstError) return { value: firstError, end: at };
       return { value: items, end: at };
     }
     default:
@@ -170,6 +174,7 @@ export class RespClient {
         () => this.fail(conn, `${this.where} did not answer within ${(this.options.commandTimeoutMs ?? 1_000) / 1000} s.`),
         this.options.commandTimeoutMs ?? 1_000,
       );
+      timer.unref?.();
       conn.waiting.push({
         resolve: (value) => {
           clearTimeout(timer);
@@ -400,6 +405,9 @@ export class RespSubscriber {
     this.opening = true;
     void this.open().finally(() => {
       this.opening = false;
+      if (!this.closed && this.channels.size > 0 && (!this.connection || this.connection.dead) && !this.reconnectTimer) {
+        this.ensureConnected();
+      }
     });
   }
 

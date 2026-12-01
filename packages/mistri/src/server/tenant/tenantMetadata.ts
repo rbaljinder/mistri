@@ -522,6 +522,7 @@ function projectAfresh(
       ? { grantedActions: Object.fromEntries(Object.entries(capabilities.grantedActions).map(([table, ids]) => [table, [...ids]])) }
       : {}),
     ...(capabilities?.formCommands ? { formCommands: structuredClone(capabilities.formCommands) as AppPayloadApp['formCommands'] } : {}),
+    ...(signedOut ? {} : { viewerRoles: [...roles] }),
     ...(supportLog ? { supportLog: true as const } : {}),
   };
   return captureTenantData({

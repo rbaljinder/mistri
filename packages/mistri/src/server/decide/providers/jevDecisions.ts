@@ -42,6 +42,7 @@ export function jevDecisions(key: string, base: string = DEFAULT_BASE, fetchImpl
       try {
         response = await fetchImpl(url, {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
           body: JSON.stringify({
             ...(call.model ? { model: call.model } : {}),

@@ -3,6 +3,7 @@ import { Icon } from '../Icon.js';
 import { Button } from '@ui-sdk/react/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { type Ref, useMemo, useState } from 'react';
+import { handleTablistKeyDown } from './tablistNav.js';
 import {
   addDays,
   addMonths,
@@ -376,13 +377,19 @@ export function CalendarView({
         </div>
 
         <div className="nx-calendar-controls">
-          <div className="nx-calendar-mode-switch" role="tablist" aria-label={words?.viewModeAriaLabel ?? 'Calendar view mode'}>
+          <div
+            className="nx-calendar-mode-switch"
+            role="tablist"
+            aria-label={words?.viewModeAriaLabel ?? 'Calendar view mode'}
+            onKeyDown={handleTablistKeyDown}
+          >
             {(['month', 'week', 'day'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 role="tab"
                 aria-selected={mode === m}
+                tabIndex={mode === m ? 0 : -1}
                 className="nx-calendar-mode-btn"
                 data-active={mode === m ? '' : undefined}
                 onClick={() => setMode(m)}
@@ -393,7 +400,7 @@ export function CalendarView({
           </div>
 
           {onCreateEvent && (
-            <Button data-size="sm" data-variant="primary" onClick={() => onCreateEvent(activeDate, 9 * 60)}>
+            <Button data-size="sm" data-variant="solid" onClick={() => onCreateEvent(activeDate, 9 * 60)}>
               <Icon name="plus" size={13} weight="bold" />
               <span>{words?.newEventLabel ?? 'New event'}</span>
             </Button>
