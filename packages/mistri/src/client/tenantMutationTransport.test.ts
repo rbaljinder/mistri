@@ -413,6 +413,38 @@ for (const outcome of ['not_applied', 'rejected', 'unknown'] as const) {
   });
 }
 
+test('non-2xx command refusal preserves field and key alongside code and outcome without leaking private fields', async () => {
+  const fetcher = fetchReply(
+    response(
+      {
+        code: 'invalid_input',
+        message: 'Selected template does not match this request type.',
+        outcome: 'not_applied',
+        field: 'form_id',
+        key: { id: 7 },
+        rows: ['DO_NOT_PUBLISH'],
+        receipt: { result: 'DO_NOT_PUBLISH' },
+      },
+      null,
+      400,
+    ),
+  );
+  const pending = transport.tenantMutationApi('/api/commands/execute', command());
+  await expect(pending).rejects.toMatchObject({
+    status: 400,
+    code: 'invalid_input',
+    outcome: 'not_applied',
+    field: 'form_id',
+    key: { id: 7 },
+    message: 'Selected template does not match this request type.',
+  });
+  await pending.catch((error) => {
+    expect(error).not.toHaveProperty('rows');
+    expect(error).not.toHaveProperty('receipt');
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 test.each([400, 401, 403, 404, 409, 422, 500, 503])(
   'bare HTTP %i, including an admission-looking code, is not rollback evidence',
   async (status) => {

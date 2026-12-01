@@ -185,21 +185,9 @@ export function CommandForm({
   const touched = useRef(new Set<string>());
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState('');
-  /* A refusal that names one of the inputs — `refuse('Only $12.00 is left to refund', { field: 'amount' })` — is said
+  /* A refusal that names one of the drawn inputs — `refuse('Only $12.00 is left to refund', { field: 'amount' })` — is said
      beside that input, and the form lets go of the attempt so the answer can be changed and sent again: nothing ran. */
   const [beside, setBeside] = useState<Record<string, string> | undefined>(undefined);
-  const refusedField =
-    operation?.phase === 'error' &&
-    operation.field &&
-    action.command.input.some((field) => field.name === operation.field!.split(/[.[]/)[0])
-      ? operation.field
-      : undefined;
-  useEffect(() => {
-    if (!refusedField || !operation || !current()) return;
-    setBeside({ [refusedField]: operation.message });
-    commandOperations.forget(owner);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refusedField, operation]);
   // Only the browser's own prompt (reload, closed tab): in-App Back and navigation stay free, and the guard drops
   // once the command has been sent (an operation exists) and when the form closes or starts over.
   useEffect(() => (dirty && !operation ? armUnloadGuard() : undefined), [dirty, operation]);
@@ -333,6 +321,27 @@ export function CommandForm({
     () => fields.filter((field) => !action.given?.includes(field.name) && (!action.asks || action.asks.includes(field.name))),
     [fields, action.given, action.asks],
   );
+  const refusedField =
+    operation?.phase === 'error' && operation.field && drawn.some((field) => field.name === operation.field!.split(/[.[]/)[0])
+      ? operation.field
+      : undefined;
+  const invalidInputRefusal = operation?.phase === 'error' && !refusedField && operation.code === 'invalid_input';
+  const refusedMessage = operation?.phase === 'error' ? operation.message : undefined;
+  useEffect(() => {
+    if (!operation || !current()) return;
+    if (refusedField) {
+      setBeside({ [refusedField]: operation.message });
+      setProblem('');
+      commandOperations.forget(owner);
+      return;
+    }
+    if (invalidInputRefusal) {
+      setBeside(undefined);
+      setProblem(operation.message);
+      commandOperations.forget(owner);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refusedField, invalidInputRefusal, refusedMessage]);
   /* Another command applied to this record after this form prepared it: the
      revision it holds is one it knows is old, and submitting it could only
      be refused as stale. The form prepares again and holds its submit until

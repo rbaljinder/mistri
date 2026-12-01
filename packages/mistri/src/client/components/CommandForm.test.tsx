@@ -368,6 +368,47 @@ test('a refusal that names an input is said beside it, and the form stays open t
   expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
 });
 
+test('an invalid_input refusal without a drawn field keeps the dialog editable with its submit button instead of locking behind Refresh and review', async () => {
+  let executes = 0;
+  api.mockImplementation(async (path: string) => {
+    if (path.endsWith('/prepare')) return { expectedVersion: 3 };
+    if (++executes === 1)
+      throw Object.assign(new Error('Selected template does not match this request type.'), {
+        code: 'invalid_input',
+        outcome: 'not_applied',
+        field: 'hidden_kind',
+      });
+    return success;
+  });
+  draw({
+    actions: [
+      {
+        ...action,
+        given: ['hidden_kind'],
+        command: {
+          ...action.command,
+          input: [
+            { name: 'hidden_kind', label: 'Kind', type: 'text' },
+            { name: 'reason', label: 'Reason', type: 'text', required: true },
+          ],
+        },
+      },
+    ],
+  });
+  const { user, dialog } = await submit();
+  await vi.waitFor(() =>
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Selected template does not match this request type.'),
+  );
+  const reason = within(dialog).getByLabelText('Reason (required)');
+  expect(reason).toBeEnabled();
+  expect(within(dialog).queryByRole('button', { name: 'Refresh and review' })).toBeNull();
+  await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Assign reviewer' })).toBeEnabled());
+  await user.clear(reason);
+  await user.type(reason, 'Updated reason');
+  await user.click(within(dialog).getByRole('button', { name: 'Assign reviewer' }));
+  await vi.waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Assigned.'));
+});
+
 test('reference search uses authored columns, bounded authorized queries, and preserves large string and numeric IDs', async () => {
   api.mockResolvedValue({
     rows: [
