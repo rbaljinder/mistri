@@ -1,7 +1,7 @@
 /**
  * The identity plugin's tables are tablewalk's own declarations
  * (packages/mistri/src/server/auth/identityStore.ts), and the SCIM ones must stay exactly
- * @better-auth/scim 1.7.10's: field for field, and in the DDL Better Auth's
+ * @better-auth/scim 1.7.29's: field for field, and in the DDL Better Auth's
  * schema merge makes of them. A plugin release that moved its schema would
  * fail here instead of moving the store's layout.
  */
@@ -34,9 +34,9 @@ const planned = async (plugins: unknown[]) => {
   return migrations.compileMigrations();
 };
 
-test('the SCIM tables are @better-auth/scim 1.7.10 schema, field for field', async () => {
+test('the SCIM tables are @better-auth/scim 1.7.29 schema, field for field', async () => {
   const { version } = JSON.parse(readFileSync(join(dirname(require.resolve('@better-auth/scim')), '..', 'package.json'), 'utf8'));
-  assert.equal(version, '1.7.10', 'a new @better-auth/scim is a new auth store layout: review its schema first');
+  assert.equal(version, '1.7.29', 'a new @better-auth/scim is a new auth store layout: review its schema first');
   const exported = JSON.parse(JSON.stringify((await scimPlugin()).schema));
   assert.deepEqual(JSON.parse(JSON.stringify(SCIM_DIRECTORY_SCHEMA)), exported);
   assert.deepEqual(Object.keys(SCIM_DIRECTORY_SCHEMA), Object.keys(exported), 'in its order, which is the order Better Auth creates them');

@@ -55,13 +55,11 @@ export function capturePublicPlacementAdmission(input: PublicPlacementAdmission)
         refuse();
       for (const [column, scalar] of Object.entries(value)) {
         text(column, 'anchor column', 256);
-        if (
-          !(
-            (typeof scalar === 'string' && Buffer.byteLength(scalar) <= 8192) ||
-            (typeof scalar === 'number' && Number.isFinite(scalar)) ||
-            (name === 'expected' && (scalar === null || typeof scalar === 'boolean'))
-          )
-        )
+        if (!(
+          (typeof scalar === 'string' && Buffer.byteLength(scalar) <= 8192) ||
+          (typeof scalar === 'number' && Number.isFinite(scalar)) ||
+          (name === 'expected' && (scalar === null || typeof scalar === 'boolean'))
+        ))
           refuse();
       }
     }

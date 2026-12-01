@@ -1,6 +1,7 @@
 /** Conversational AI copilot prompt composer and streaming assistant thread panel with tool-call traces and citations. */
 'use client';
 
+import { createStickToBottom } from '@ui-sdk/core';
 import {
   type ComponentProps,
   Fragment,
@@ -569,33 +570,25 @@ export function AiAssistantPanel(rawProps: AiAssistantPanelProps) {
     [models],
   );
 
-  /* The thread follows its newest words only while the reader is at the bottom of it. Whether they are is noted as
-     they scroll; once they have scrolled up to read, nothing here moves the page under them, and scrolling back
-     down takes the thread up again. */
-  const pinnedToEnd = useRef(true);
-  const noteScroll = () => {
-    const container = streamRef.current;
-    if (!container) return;
-    pinnedToEnd.current = container.scrollHeight - container.scrollTop - container.clientHeight <= 24;
-  };
-  const followEnd = () => {
-    const container = streamRef.current;
-    if (container && pinnedToEnd.current) container.scrollTop = container.scrollHeight;
-  };
-
-  /* Followed on every change to the messages, not only to their number: a reply that streams in is one message
-     growing, and by its count alone the thread stayed where the reply began while the text ran on below the fold. */
-  useLayoutEffect(followEnd, [activeMessages, isGenerating]);
-
-  /* And on growth that is not a change of `messages` at all: content a host renders as its own component streams by
-     that component's updates, which only the DOM shows. */
+  /* The thread follows its newest words via UI SDK's `createStickToBottom` (ResizeObserver, MutationObserver,
+     wheel/touch/keyboard scroll-up escape, and scroll-anchor coordination). */
+  const stickRef = useRef<ReturnType<typeof createStickToBottom> | null>(null);
   useEffect(() => {
     const container = streamRef.current;
-    if (!container || typeof MutationObserver === 'undefined') return;
-    const observer = new MutationObserver(followEnd);
-    observer.observe(container, { childList: true, subtree: true, characterData: true });
-    return () => observer.disconnect();
+    if (!container) return;
+    const log = createStickToBottom({ threshold: 24 });
+    stickRef.current = log;
+    const disconnect = log.connect(container);
+    return () => {
+      disconnect();
+      if (stickRef.current === log) stickRef.current = null;
+    };
   }, []);
+
+  /* Follow synchronous message/streaming updates as well as DOM growth observed by `createStickToBottom`. */
+  useLayoutEffect(() => {
+    if (stickRef.current?.get().following) stickRef.current.scrollToBottom();
+  }, [activeMessages, isGenerating]);
 
   const handleModelSelect = (next: string | null) => {
     if (!next) return;
@@ -605,7 +598,7 @@ export function AiAssistantPanel(rawProps: AiAssistantPanelProps) {
 
   const dispatchPrompt = (promptText: string, ctxItems: AiContextAttachment[]) => {
     // Sending is the reader's own return to the end of the thread: their message, and its reply, are shown.
-    pinnedToEnd.current = true;
+    stickRef.current?.scrollToBottom();
     if (messages === undefined) {
       const userTurn: AiMessage = {
         id: `msg-user-${Date.now()}`,
@@ -731,7 +724,7 @@ export function AiAssistantPanel(rawProps: AiAssistantPanelProps) {
       </header>
 
       {/* Message Stream or Empty Starter State */}
-      <div ref={streamRef} className="nx-ai-panel-stream" onScroll={noteScroll}>
+      <div ref={streamRef} className="nx-ai-panel-stream">
         {activeMessages.length === 0 ? (
           <div className="nx-ai-empty">
             {empty !== undefined && !isEmptyStateSpec(empty) ? (

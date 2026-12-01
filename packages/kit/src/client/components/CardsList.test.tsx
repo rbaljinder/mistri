@@ -51,7 +51,7 @@ vi.mock('../core.js', async () => ({
   // Fuel maps its values to icons, as a card's icon column does (cardsProblem).
   columnDisplay: (_table: string, column: string) =>
     column === 'fuel' ? { icons: { Hybrid: 'leaf' } } : column === 'highlight' ? { values: { 'One owner': 'Single owner' } } : null,
-  columnLabel: (_table: string, column: string) => (({ fuel: 'Fuel type' }) as Record<string, string>)[column] ?? null,
+  columnLabel: (_table: string, column: string) => ({ fuel: 'Fuel type' } as Record<string, string>)[column] ?? null,
   findTable: (id: string) => (id === 'vehicle_photo' ? photo : vehicle),
   keyOf: (_t: TableMeta, row: Record<string, unknown>) => (row.id == null ? null : { id: row.id }),
   refsFrom: () => [],

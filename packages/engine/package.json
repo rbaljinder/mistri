@@ -1072,7 +1072,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "optionalDependencies": {
-    "pg": "^8.23.0"
+    "pg": "^8.23.1"
   },
   "engines": {
     "node": ">=24"

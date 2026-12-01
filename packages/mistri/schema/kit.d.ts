@@ -101,7 +101,7 @@ export interface SegmentedControlProps<T extends string = string> {
     style?: React.CSSProperties;
     ref?: React.Ref<HTMLDivElement>;
 }
-/** Exclusive radio pill bar with arrow-key roving focus that folds to a native `<select>` past four options on narrow viewports. */
+/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
 export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
 /** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`) accepted by form primitives. */
@@ -197,11 +197,6 @@ export interface ChangeDetails<Reason extends string = string> {
 declare function DefaultHelpTip({ text, label, icon, className, ref }: HelpTipProps): ReactNode;
 /** Press-activated inline help button and note popover beside form field labels. */
 export declare const HelpTip: typeof DefaultHelpTip;
-/**
- * The small parts a form is drawn from: the help tip, the progress bar, a step's heading, the fixed action bar, the
- * review group and a row of columns. Props only: every word and every picture arrives as a prop, and none of them
- * knows a field, a step or an address. Preview: @mistriwork/ui is Preview at 1.0.
- */
 /** Props for the `HelpTip` press-activated label tooltip button. */
 export interface HelpTipProps {
     /** The tip's text. */
@@ -226,7 +221,7 @@ export interface ProgressBarProps {
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
-/** How far along: a filled track. It is information that moves often, so the fill is not animated. */
+/** How far along: a filled track built on `@ui-sdk/react/progress`. It is information that moves often, so the fill is not animated. */
 declare function DefaultProgressBar({ value, max, min, label, ariaLabel, decorative, className, ref }: ProgressBarProps): ReactNode;
 /** Props for the `StepHeader` wizard step heading block. */
 export interface StepHeaderProps {

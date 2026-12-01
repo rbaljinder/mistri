@@ -1,6 +1,7 @@
 /** Split-pane approval triage queue pairing a filterable request list with field-by-field before/after diffs. */
 'use client';
 
+import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Icon } from '../Icon.js';
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Change, Turns, TurnsName, TurnsSkip, type TurnsReason } from '@mistriwork/ui/behaviors/index.js';
@@ -299,7 +300,6 @@ export function ReviewQueueView<T = unknown>({
           const activeItem = current ? (itemMap.get(current) ?? null) : null;
           const reviewedCount = handled.length;
           const remainingCount = left.length;
-          const progressPct = total > 0 ? Math.min(100, Math.round((reviewedCount / total) * 100)) : 100;
           const reviewingPosition = Math.min(total, reviewedCount + 1);
 
           const approvedCount = Object.values(decisions).filter((d) => d.decision === 'approved').length;
@@ -370,16 +370,17 @@ export function ReviewQueueView<T = unknown>({
                   )}
                 </div>
 
-                <div
-                  className="nx-review-progress-track"
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={total}
-                  aria-valuenow={reviewedCount}
+                <Progress
+                  className="nx-review-progress"
+                  value={reviewedCount}
+                  min={0}
+                  max={total}
                   aria-label={words?.progressLabel ?? 'Queue review progress'}
                 >
-                  <div className="nx-review-progress-fill" style={{ width: `${progressPct}%` }} />
-                </div>
+                  <ProgressTrack className="nx-review-progress-track">
+                    <ProgressIndicator className="nx-review-progress-fill" />
+                  </ProgressTrack>
+                </Progress>
               </header>
 
               {/* Split Layout: Left Queue Overview + Right Active Card / Queue Zero */}

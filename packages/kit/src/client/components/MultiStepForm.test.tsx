@@ -235,7 +235,7 @@ describe('MultiStepForm, the intake style', () => {
     expect(bar).toHaveAttribute('aria-valuemin', '1');
     expect(bar).toHaveAttribute('aria-valuemax', '4');
     expect(bar).toHaveAttribute('aria-valuenow', '1');
-    expect((bar.firstElementChild as HTMLElement).style.width).toBe('25%');
+    expect((bar.querySelector('[data-slot="progress-indicator"]') as HTMLElement).style.width).toBe('25%');
     expect(screen.getByRole('heading', { level: 1, name: "Let's start with your email." })).toBeTruthy();
     expect(screen.getByText('We write only about this.')).toBeTruthy();
     expect(screen.getByText('Stored securely')).toBeTruthy();

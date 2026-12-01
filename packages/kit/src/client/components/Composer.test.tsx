@@ -109,7 +109,7 @@ let databaseTools = true;
 vi.mock('../connectionScope.js', () => ({ canUseDatabaseTools: () => databaseTools }));
 vi.mock('../core.js', () => ({
   state: { schema: { tables: [customer, country, invoice], foreignKeys: [fkInvoice, fkCountry] } },
-  findTable: (id: string) => (({ customer, country, invoice }) as Record<string, TableMeta>)[id],
+  findTable: (id: string) => ({ customer, country, invoice } as Record<string, TableMeta>)[id],
   hopsFrom: (id: string) => (id === 'customer' ? [{ name: 'country_code', target: 'country', optional: true, fk: fkCountry }] : []),
   refsTo: (id: string) => (id === 'customer' ? [fkInvoice] : []),
   tableAtPrefix: (_b: string, prefix: string) => (prefix === 'country_code' ? country : null),

@@ -369,23 +369,21 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         metadataGets.has(path) ||
         supportLog ||
         supportSessions;
-      if (
-        !(
-          control ||
-          reads.has(path) ||
-          path === TENANT_EXPORT_PATH ||
-          writes.has(path) ||
-          commands.has(path) ||
-          path === '/api/schema' ||
-          metadataGets.has(path) ||
-          metadataPosts.has(path) ||
-          supportLog ||
-          supportSessions ||
-          flagValues ||
-          flagExposures ||
-          live
-        )
-      )
+      if (!(
+        control ||
+        reads.has(path) ||
+        path === TENANT_EXPORT_PATH ||
+        writes.has(path) ||
+        commands.has(path) ||
+        path === '/api/schema' ||
+        metadataGets.has(path) ||
+        metadataPosts.has(path) ||
+        supportLog ||
+        supportSessions ||
+        flagValues ||
+        flagExposures ||
+        live
+      ))
         return invalid(403);
       if (get ? req.method !== 'GET' && req.method !== 'HEAD' : req.method !== 'POST') return invalid(405);
       if (

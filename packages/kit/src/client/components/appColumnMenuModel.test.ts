@@ -15,7 +15,7 @@ describe("the sorts, in the column's own words", () => {
 
   test('a flag and a vocabulary name their ends, a vocabulary over text included', () => {
     const say = (value: string) =>
-      (({ true: 'Yes', false: 'No', make_ready: 'Make ready', in_progress: 'In progress' }) as Record<string, string>)[value] ??
+      ({ true: 'Yes', false: 'No', make_ready: 'Make ready', in_progress: 'In progress' } as Record<string, string>)[value] ??
       value[0].toUpperCase() + value.slice(1);
     expect(sortWords('boolean', { type: 'BOOLEAN' }, say)).toEqual(['No → Yes', 'Yes → No']);
     // A CHECK's vocabulary over text sorts in the order it was declared (schema.ts declaredOrder), as the words say.

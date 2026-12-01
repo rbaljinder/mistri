@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { masks } from './masks.js';
 import { Slider } from './Slider.js';
+import { SegmentedControl } from './primitives/actions.js';
 import { CodeEditor } from './primitives/codeAndJsonEditors.js';
 import { DateTimePicker } from './primitives/dateTimeAndTreePickers.js';
 import { EntityPicker } from './primitives/entityPicker.js';
@@ -259,5 +260,60 @@ describe('EntityPicker', () => {
       );
     });
     expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('CUS-9 · Northwind Traders');
+  });
+});
+
+describe('SegmentedControl', () => {
+  it('uses UI SDK segmented-control slots, moves selection with arrows, and skips disabled options', () => {
+    const onValueChange = vi.fn();
+    render(
+      <SegmentedControl
+        ariaLabel="View mode"
+        defaultValue="list"
+        onValueChange={onValueChange}
+        options={[
+          { value: 'list', label: 'List', count: 4 },
+          { value: 'board', label: 'Board', disabled: true },
+          { value: 'calendar', label: 'Calendar' },
+        ]}
+      />,
+    );
+    const group = screen.getByRole('radiogroup', { name: 'View mode' });
+    expect(group).toHaveAttribute('data-slot', 'segmented-control');
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toHaveAttribute('data-slot', 'segmented-control-item');
+    expect(radios[0]).toHaveAttribute('aria-checked', 'true');
+    expect(radios[1]).toBeDisabled();
+
+    radios[0]!.focus();
+    fireEvent.keyDown(radios[0]!, { key: 'ArrowRight' });
+    expect(onValueChange).toHaveBeenLastCalledWith('calendar');
+    expect(radios[2]).toHaveAttribute('aria-checked', 'true');
+    expect(document.activeElement).toBe(radios[2]);
+  });
+
+  it('keeps the narrow-viewport select synchronized when folding past four options', () => {
+    const onValueChange = vi.fn();
+    const { container } = render(
+      <SegmentedControl
+        ariaLabel="Window"
+        defaultValue="7d"
+        onValueChange={onValueChange}
+        options={[
+          { value: '1d', label: '1D' },
+          { value: '7d', label: '7D' },
+          { value: '30d', label: '30D' },
+          { value: '90d', label: '90D' },
+          { value: '1y', label: '1Y', count: 12 },
+        ]}
+      />,
+    );
+    const select = container.querySelector('select.kit-segmented-pick') as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect(select.value).toBe('7d');
+    fireEvent.change(select, { target: { value: '1y' } });
+    expect(onValueChange).toHaveBeenLastCalledWith('1y');
+    expect(screen.getByRole('radio', { name: /1Y/ })).toHaveAttribute('aria-checked', 'true');
   });
 });

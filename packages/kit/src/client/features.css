@@ -2133,7 +2133,8 @@ body.app-mode th .pk { display: none; }
    a thin bar with "Step n of m" beside it in tabular figures, so it does not shift from step to step (the bar's own
    name says it to assistive technology). Here and not with the intake's sheet, so the stepper's first paint has it. */
 .multi-step-progress { display: flex; align-items: center; gap: var(--space-4); }
-.multi-step-progress > [data-slot='progress-track'][data-kind='bar'] { flex: 1; height: 4px; overflow: hidden; border-radius: min(3px, var(--radius)); background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.multi-step-progress > [data-slot='progress'][data-kind='bar'] { flex: 1; min-width: 0; gap: 0; }
+.multi-step-progress [data-slot='progress-track'][data-kind='bar'] { flex: 1; height: 4px; overflow: hidden; border-radius: min(3px, var(--radius)); background: color-mix(in oklab, var(--ink) 9%, transparent); }
 .multi-step-progress :is([data-slot='progress-track'][data-kind='bar'] > [data-slot='progress-indicator']) { display: block; height: 100%; border-radius: inherit; background: var(--form-primary, var(--accent)); }
 .multi-step-count { flex: none; font-size: var(--text-sm); line-height: 1; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The stepper's step: the bar, then its name set tight, the step's one strong thing. */

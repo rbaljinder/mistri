@@ -17,7 +17,7 @@ vi.mock('../core.js', () => ({
   api: mocks.api,
   state: mocks.state,
   columnDisplay: () => null,
-  columnLabel: (_t: string, column: string) => (({ mileage: 'Miles' }) as Record<string, string>)[column] ?? null,
+  columnLabel: (_t: string, column: string) => ({ mileage: 'Miles' } as Record<string, string>)[column] ?? null,
 }));
 vi.mock('./Value.js', () => ({ Value: ({ value }: { value: unknown }) => <span className="value">{String(value)}</span> }));
 vi.mock('./viewLink.js', () => ({

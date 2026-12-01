@@ -20,6 +20,7 @@
     gap: 0;
     width: 100%;
     min-width: 0;
+    height: auto;
     min-height: var(--form-control-h, var(--control-h));
     border: var(--control-border-w, 1px) solid var(--field-edge, var(--line-control, var(--line-strong)));
     border-radius: var(--field-radius, var(--radius));

@@ -427,6 +427,14 @@
   .nx-date-picker-control {
     gap: var(--space-2h);
 
+    & > :is(.nx-date-picker-trigger, .nx-date-picker-clear) {
+      margin-inline-start: 0;
+    }
+
+    & > .nx-date-picker-input {
+      padding-inline-end: 0;
+    }
+
     @media (max-width: 420px) {
       flex-wrap: wrap;
       height: auto;

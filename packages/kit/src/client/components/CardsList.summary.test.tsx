@@ -26,8 +26,7 @@ vi.mock('../core.js', () => ({
   api: vi.fn(async () => ({ rows: [] })),
   openRecord: vi.fn(),
   state: { activeConnection: 'market', schema: { foreignKeys: [] } },
-  columnLabel: (_t: string, column: string) =>
-    (({ 'dealer_id.name': 'Dealer', mileage: 'Miles' }) as Record<string, string>)[column] ?? null,
+  columnLabel: (_t: string, column: string) => ({ 'dealer_id.name': 'Dealer', mileage: 'Miles' } as Record<string, string>)[column] ?? null,
   findTable: () => undefined,
   refsFrom: () => [],
   columnDisplay: (_t: string, column: string) => (column === 'title' ? { masked: { prefix: 'ENC:' } } : null),

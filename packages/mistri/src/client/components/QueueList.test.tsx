@@ -45,7 +45,7 @@ vi.mock('../../../../kit/src/client/core.js', () => ({
   api: mocks.api,
   columnDisplay: (_table: string, name: string) => (name === 'status' ? { values: { open: 'Open now', closed: 'Done' } } : null),
   columnLabel: (_table: string, name: string) =>
-    (({ requester: 'Requester', count: 'Employees', active: 'Active' }) as Record<string, string>)[name] ?? null,
+    ({ requester: 'Requester', count: 'Employees', active: 'Active' } as Record<string, string>)[name] ?? null,
   openRecord: mocks.open,
   state: mocks.state,
   toast: mocks.toast,

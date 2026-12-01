@@ -246,6 +246,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    height: auto;
     min-height: var(--form-control-h, var(--control-h));
     box-sizing: border-box;
     border: var(--control-border-w, 1px) solid var(--field-edge, var(--m-line-control));

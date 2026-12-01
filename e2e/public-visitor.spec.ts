@@ -46,7 +46,11 @@ test.describe('a signed-out visitor', () => {
     await expect(form.getByRole('textbox', { name: 'Your name (required)', exact: true })).toBeVisible();
     await expect(form.getByRole('textbox', { name: 'Phone', exact: true })).toBeVisible();
     const unnamed = await form.evaluate((root) =>
-      [...root.querySelectorAll<HTMLElement>('input:not([type=hidden]):not([aria-hidden=true]), textarea, select, button[aria-haspopup]')]
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          'input:not([type=hidden]):not([aria-hidden=true]), textarea:not([aria-hidden=true]), select:not([aria-hidden=true]), button[aria-haspopup]',
+        ),
+      ]
         .filter((control) => !(control as HTMLInputElement).labels?.length && !control.getAttribute('aria-labelledby'))
         .map((control) => control.outerHTML.slice(0, 120)),
     );

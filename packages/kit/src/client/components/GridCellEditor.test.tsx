@@ -47,7 +47,7 @@ vi.mock('../core.js', () => ({
   rowLabel: (_t: unknown, r: Record<string, unknown>) => String(r.title ?? r.id),
   viewportBox: (element: Element) => element.getBoundingClientRect(),
   viewportSize: () => ({ width: 1000, height: 800 }),
-  columnLabel: (_t: string, name: string) => (({ title: 'Title', note: 'Note' }) as Record<string, string>)[name],
+  columnLabel: (_t: string, name: string) => ({ title: 'Title', note: 'Note' } as Record<string, string>)[name],
 }));
 vi.mock('../rowEditing.js', () => ({ canEditRow: () => mocks.editable, booleanChoices: () => mocks.choices }));
 vi.mock('../sessionIdentity.js', () => ({

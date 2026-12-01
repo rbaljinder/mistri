@@ -11,7 +11,7 @@
  * - `idpSession`: which identity provider's session a mistri session came
  *   from (an OIDC `sid`, a SAML SessionIndex), so a provider's back-channel
  *   logout can find the sessions it ends (backchannelLogout.ts).
- * - The seven SCIM tables are @better-auth/scim 1.7.10's own schema, field for
+ * - The seven SCIM tables are @better-auth/scim 1.7.29's own schema, field for
  *   field, declared here so a plugin release can never move the layout:
  *   test/identity-store.test.ts holds them equal to that version's export.
  */
@@ -37,7 +37,7 @@ const IDP_SESSION = {
   },
 };
 
-/** @better-auth/scim 1.7.10's schema, in its own order (its `scim(...).schema`). */
+/** @better-auth/scim 1.7.29's schema, in its own order (its `scim(...).schema`). */
 const SCIM = {
   scimConnectionBinding: {
     fields: {
