@@ -574,7 +574,7 @@ describe('a form the page declares', () => {
   });
 });
 
-describe('N5: useRecord scalar keys and optionalReads include degradation', () => {
+describe('useRecord scalar keys and optionalReads include degradation', () => {
   test('accepts a bare scalar key and degrades refused optional parent includes to null', async () => {
     const Status = () => {
       const rec = useRecord('shipment', 11, {

@@ -25,6 +25,7 @@ import { appDirectoryWord } from '@mistriwork/engine/server/config/profile.js';
 import { readFile, stat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
+import { isRowPolicyApp } from '../../shared/app.js';
 import type { LoadedApp } from '../app/apps.js';
 import { placeOf, sourceLocator } from './checkProblems.js';
 import {
@@ -186,6 +187,8 @@ interface Asked {
   cold: boolean;
   /** The accessibility tree, to hold against the App's own look's (C13), and in a theme's capture what its folds hold. */
   tree: boolean;
+  /** True when the App scopes rows by principal (row policy), so a hidden sampled record is out of scope rather than broken. */
+  rowPolicy?: boolean;
 }
 
 /** A probe that measured nothing: what a finding made outside one capture is judged on. */
@@ -233,12 +236,25 @@ async function measure(
           );
       });
     const status = await openShot(page, origin, shot.path, choice);
-    /* A signed-in role that correctly receives HTTP 403 on a route or row-scoped record is out of scope, not broken. */
-    if (session && isOutOfScopeDenial(status, events)) return { found: [], denied: true };
+    const rowScopedRecord = Boolean(asked.rowPolicy && shot.table);
+    const recordGone = rowScopedRecord ? (await page.locator('.page-gone').count()) > 0 : false;
+    /* A signed-in role that correctly receives HTTP 403 on a route or row-scoped record (or a row-policy-hidden
+       record shell with no data) is out of scope, not broken. */
+    if (session && isOutOfScopeDenial(status, events, { rowScopedRecord, recordGone })) return { found: [], denied: true };
     if (events.denied?.length) events.failed.push(...events.denied);
     const broken = await page.locator('[data-section-error]').count();
     if (broken) events.errors.push(`${count(broken, 'section')} could not be drawn`);
     const probe = (await page.evaluate(inPage(probePage, { tap: window.width <= PHONE ? TAP : 0, record: Boolean(shot.table) }))) as Probe;
+    if (
+      session &&
+      rowScopedRecord &&
+      events.errors.length === 0 &&
+      events.failed.length === 0 &&
+      probe.empty.length > 0 &&
+      (await page.locator('.page-field-grid, dl, table, [data-slot="key-value"]').count()) === 0
+    ) {
+      return { found: [], denied: true };
+    }
     const contrast = (await page.evaluate(inPage(contrastReadings, { states: [], text: true }))) as ContrastReading[];
     /* Every window is opened with motion reduced (shotContext): what moves there moves for a reader who asked it not to. */
     Object.assign(probe, (await page.evaluate(inPage(contractProbe, { reduced: true, ms: MOTION }))) as Partial<Probe>);
@@ -465,11 +481,18 @@ export async function runGrade(
               desk,
               cold: s === 0 && w === 0,
               tree,
+              rowPolicy: isRowPolicyApp(loaded.app),
             });
             if (measured.denied) {
               if (outOfScope && !outOfScope.some((entry) => entry.what === shot.path))
                 outOfScope.push({ what: shot.path, why: 'denied (403 — out of scope for this role)' });
-              progress.total -= windows.length - 1 - w;
+              const remaining = windows.length - 1 - w;
+              if (remaining > 0) {
+                progress.done += remaining;
+                warn(
+                  `grade: ${look?.label ?? wornLabel} · ${shot.path} · skipped (${count(remaining, 'window')}, out of scope) (${progress.done}/${progress.total})`,
+                );
+              }
               break;
             }
             let found = measured.found;

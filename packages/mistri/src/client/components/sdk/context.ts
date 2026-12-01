@@ -26,6 +26,8 @@ export type UiRow = Record<string, unknown>;
 /** The page a read is made for (`x-mistri-page`), where it is a free-form page's. */
 interface UiAsking {
   page?: string;
+  /** The asking page's declared optionalReads (carried from UiPageContext alongside `page`). */
+  optionalReads?: readonly string[];
   /** Structured parent FK joins and bounded 1-to-many child includes returned on each row. */
   include?: ViewIncludeSpec;
 }

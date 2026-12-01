@@ -63,6 +63,7 @@ import { createTeamAccess } from '../../teamAccess.js';
 import { createAccountProfileAccess } from '../../accountProfileAccess.js';
 import { createReadAuditAccess } from '../../readAuditAccess.js';
 import { rowsByPath } from './rows.js';
+import { pruneOptionalIncludes } from './optionalIncludes.js';
 import { sayAppMessage } from './appMessage.js';
 import { publicMessages } from './publicMessages.js';
 import { say } from '../../copy/components/components/sdk/host.js';
@@ -94,6 +95,7 @@ async function viewRows(
   where?: unknown,
   offset?: number,
   include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec,
+  passedOptionalReads?: readonly string[],
 ): Promise<UiRow[]> {
   const { parents, children } = splitInclude(include);
   const basePaths = show?.length ? [...show] : table.columns.map((column) => column.name);
@@ -104,33 +106,19 @@ async function viewRows(
     } | null;
     return app?.views?.[page]?.page;
   })();
-  const pageReads = pageDecl ? [...(pageDecl.reads ?? []), ...(pageDecl.optionalReads ?? [])] : undefined;
-  const optionalReads = new Set(pageDecl?.optionalReads ?? []);
-  const activeSchema = state.schema;
-  const schemaHasTable = (name: string) =>
-    Boolean(activeSchema?.tables.some((t: { id: string; name: string }) => t.id === name || t.name === name));
-  const hasReadableParentRef = (via: string): boolean => {
-    const col = table.columns.find((c) => c.name === via);
-    if (col?.references?.table) return schemaHasTable(col.references.table);
-    const fk = activeSchema?.foreignKeys?.find(
-      (f: { from: { table: string; columns: readonly string[] }; to: { table: string } }) =>
-        f.from.table === table.id && f.from.columns.length === 1 && f.from.columns[0] === via,
-    );
-    return Boolean(fk && schemaHasTable(fk.to.table));
-  };
-  /* When a page declares optionalReads, an include targeting an optional table this reader cannot read degrades to
-     null (parent) or [] (child) instead of failing the entire scoped /api/view/run request. */
-  const readableParents =
-    optionalReads.size > 0 ? parents.filter((p) => hasReadableParentRef(p.via) || !table.columns.some((c) => c.name === p.via)) : parents;
-  const droppedChildAliases: string[] = [];
-  const readableChildren: Record<string, (typeof children)[string]> = {};
-  for (const [alias, spec] of Object.entries(children)) {
-    if (optionalReads.has(spec.from) && !schemaHasTable(spec.from)) {
-      droppedChildAliases.push(alias);
-    } else {
-      readableChildren[alias] = spec;
-    }
-  }
+  const optionalList = [...(pageDecl?.optionalReads ?? []), ...(passedOptionalReads ?? [])];
+  const pageReads = pageDecl ? [...(pageDecl.reads ?? []), ...optionalList] : undefined;
+  const optionalReads = new Set(optionalList);
+  /* When a page declares optionalReads, an include (or dotted path) targeting an optional table this reader cannot read
+     degrades to null (parent) or [] (child) instead of failing the entire scoped /api/view/run request. */
+  const { readableBasePaths, readableParents, readableChildren, droppedChildAliases } = pruneOptionalIncludes(
+    state.schema,
+    table,
+    basePaths,
+    parents,
+    children,
+    optionalReads,
+  );
   const hasReadableChildren = Object.keys(readableChildren).length > 0;
   const parentPaths = parentIncludePaths(readableParents);
   const coverDeclared = !pageReads || (table.cover !== undefined && pageReads.includes(table.cover.from));
@@ -138,8 +126,8 @@ async function viewRows(
     Boolean(table.cover) &&
     coverDeclared &&
     !table.columns.some((column) => column.name === COVER_COLUMN) &&
-    !basePaths.includes(COVER_COLUMN);
-  const paths = [...new Set([...basePaths, ...parentPaths, ...(attachCover ? [COVER_COLUMN] : [])])];
+    !readableBasePaths.includes(COVER_COLUMN);
+  const paths = [...new Set([...readableBasePaths, ...parentPaths, ...(attachCover ? [COVER_COLUMN] : [])])];
   const body = {
     ...uiViewRunBody(table.id, table.name, paths, query, limit),
     /* Sent as written, not compiled here: the server judges it against the columns this reader is served. */
@@ -161,7 +149,7 @@ async function viewRows(
      too, so the read is filed by them and asked again only when one changes (liveInvalidate.ts, commandRefresh.ts). */
   const rawRows = rowsByPath(paths, got, say('theRowsOfCould', { name: table.name }), { schema: state.schema, base: table.id });
   const cover = table.cover;
-  if (cover && (attachCover || basePaths.includes(COVER_COLUMN))) {
+  if (cover && (attachCover || readableBasePaths.includes(COVER_COLUMN))) {
     for (const row of rawRows) {
       const raw = row[COVER_COLUMN];
       row[COVER_COLUMN] =
@@ -171,7 +159,7 @@ async function viewRows(
     }
   }
   const pkCol = (primaryKey(table) as string[])[0];
-  const rows = shapeIncludedRows(rawRows, parents, got.included, pkCol, show?.length ? basePaths : undefined);
+  const rows = shapeIncludedRows(rawRows, parents, got.included, pkCol, show?.length ? readableBasePaths : undefined);
   if (droppedChildAliases.length) {
     for (const row of rows) for (const alias of droppedChildAliases) row[alias] = [];
   }
@@ -283,11 +271,11 @@ const pageHost: UiHost = {
       return false;
     }
   },
-  async rows(resource, { where, query, show, sort, limit, page, keys, offset, include }) {
+  async rows(resource, { where, query, show, sort, limit, page, keys, offset, include, optionalReads }) {
     const table = tableOf(resource);
     const paths = keys && show?.length ? [...new Set([...show, ...(primaryKey(table) as string[])])] : show;
     const size = limit ?? 20;
-    const got = await viewRows(table, paths, uiRowsQuery(query, sort), size + 1, page, where, offset, include);
+    const got = await viewRows(table, paths, uiRowsQuery(query, sort), size + 1, page, where, offset, include, optionalReads);
     return sameReads({ rows: got.slice(0, size), more: got.length > size }, got);
   },
   async record(resource, key, show, asking = {}) {
@@ -297,7 +285,7 @@ const pageHost: UiHost = {
     const where = keyed.map((column) => `${column} = ${quote(String(keyObj[column]))}`).join(' and ');
     /* The key rides beside `show`, as a read's rows carry it: the record's type says it is there. */
     const paths = show?.length ? [...new Set([...show, ...keyed])] : show;
-    const rows = await viewRows(table, paths, where, 1, asking.page, undefined, undefined, asking.include);
+    const rows = await viewRows(table, paths, where, 1, asking.page, undefined, undefined, asking.include, asking.optionalReads);
     return sameReads(rows[0], rows);
   },
   async breakdown(resource, { by, measure, query, limit, page, where }) {
