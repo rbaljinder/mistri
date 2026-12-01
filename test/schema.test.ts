@@ -318,14 +318,15 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'sidebar',
       'width',
     ]);
-    /* a source says whether it is the default (was root `defaultSource`), and
-       `realm: 'platform'` (0.5.0) makes it a tenant App's platform-only source. */
-    assert.deepEqual(props(a.source), ['connection', 'default', 'realm', 'resources', 'schema']);
+    /* a source says whether it is the default (was root `defaultSource`),
+       `realm: 'platform'` (0.5.0) makes it a tenant App's platform-only source,
+       and `sharding` (Preview) declares horizontal PostgreSQL shard groups. */
+    assert.deepEqual(props(a.source), ['connection', 'default', 'realm', 'resources', 'schema', 'sharding']);
     /* one block per resource — binding, ceiling, columns,
        display, validation, captions, the New form, the actions, the default
        page and what the support write trail keeps (`audit`). `owner` is
        declared for tenancy. `live` (0.9.9) only leaves live sync, with false. */
-    assert.deepEqual(props(a.resource), sorted([...RESOURCE_BLOCK_KEYS, 'owner', 'clone', 'live']));
+    assert.deepEqual(props(a.resource), sorted([...RESOURCE_BLOCK_KEYS, 'owner', 'clone', 'live', 'placement']));
     /* access folded into auth; `rows` is the enrollment in
        one word; `tenancy` is declared and refused until T5; `me` (0.8.0)
        says which table's row the signed-in person is, for `owner_id = me`. */
@@ -839,7 +840,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // auto-execution (`autoApproveCommands`: 2 entries; 2 new names): 1994/602.
     // Unreleased: list view `tabCounts` opt-in (1 entry; 1 new name), `retention.reads` and `audit.reads` options
     // (`coalesce`, `delivery`: 3 entries; 2 new names), `ui.languages.signedIn` (2 entries; 2 new names): 2000/607.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2000, names: 607 });
+    // Unreleased: preview PostgreSQL horizontal sharding declarations (`sources.*.sharding` and
+    // `resources.*.placement`: 14 entries; 6 new names): 2014/613.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2014, names: 613 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {
@@ -964,11 +967,31 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     const [importFlag, importObject] = appSchema.$defs.importDecl.oneOf;
     const { group: importGroup, ...importKeys } = importObject.properties;
     assert.equal(importGroup.type, 'array', "an import's group lists the command's inputs");
+    /* And `writable: false` on a reference placement, plus `group` on a sharded placement (naming its sharding group). */
+    const [placementUnsharded, placementRef, placementSharded] = appSchema.$defs.resource.properties.placement.oneOf;
+    const { writable: placementWritable, ...placementRefKeys } = placementRef.properties;
+    assert.deepEqual(placementWritable, { const: false }, 'reference placement only declares writable: false');
+    const { group: placementGroup, ...placementShardedKeys } = placementSharded.properties;
+    assert.equal(placementGroup.type, 'string', 'sharded placement group names a sharding group');
     const app = declaredKeys({
       ...appSchema,
       properties: roots,
       $defs: {
         ...appSchema.$defs,
+        resource: {
+          ...appSchema.$defs.resource,
+          properties: {
+            ...appSchema.$defs.resource.properties,
+            placement: {
+              ...appSchema.$defs.resource.properties.placement,
+              oneOf: [
+                placementUnsharded,
+                { ...placementRef, properties: placementRefKeys },
+                { ...placementSharded, properties: placementShardedKeys },
+              ],
+            },
+          },
+        },
         listView: { ...appSchema.$defs.listView, properties: listKeys },
         importDecl: { ...appSchema.$defs.importDecl, oneOf: [importFlag, { ...importObject, properties: importKeys }] },
       },

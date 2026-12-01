@@ -613,8 +613,8 @@ export function createOAuthServer(input: {
 
   async function revoke(req: IncomingMessage, res: ServerResponse) {
     const budget = await spend(req, 'revoke');
-    if (budget) {
-      res.setHeader('retry-after', String(budget.retryAfter));
+    if (!budget.allowed) {
+      res.setHeader('retry-after', String(budget.retryAfter ?? 60));
       return json(res, 429, { error: 'slow_down', error_description: 'Too many requests; try again shortly.' }, open);
     }
     const fields = single(await formParams(req, BODY_LIMIT));

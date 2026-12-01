@@ -846,6 +846,35 @@ command's id; never a support visit's id or a row's key.
 | --- | --- | --- | --- |
 | `resources.*.physical` | string | Stable | The physical table id when it is not inferred. The only place an engine-schema-qualified id ("public.opportunity") appears. |
 
+## `resources.*.placement`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `resources.*.placement` | object | Preview | Horizontal shard placement for this resource on a sharded PostgreSQL source (Preview). Used in `examples/apps/tick/app.ts`. |
+
+## `resources.*.placement[kind=reference]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `resources.*.placement[kind=reference].kind` |  | Preview |  One of `reference`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `resources.*.placement[kind=reference].writable` |  | Preview |  One of `false`. |
+
+## `resources.*.placement[kind=sharded]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `resources.*.placement[kind=sharded].group` | string | Preview |  Used in `examples/apps/lintel/pages/resident.ts`. |
+| `resources.*.placement[kind=sharded].id` | `"vbucket-int64"` · `"vbucket-ulid"` · `"composite"` · `"directory"` | Preview |  One of `composite`, `directory`, `vbucket-int64`, `vbucket-ulid`. Used in `examples/apps/tick/app.ts`. |
+| `resources.*.placement[kind=sharded].key` | string | Preview |  Used in `examples/apps/lintel/landing.ts`. |
+| `resources.*.placement[kind=sharded].kind` |  | Preview |  One of `sharded`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `resources.*.placement[kind=sharded].scatter` | `"refuse"` · `"bounded"` · `"allow"` | Preview |  One of `allow`, `bounded`, `refuse`. |
+
+## `resources.*.placement[kind=unsharded]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `resources.*.placement[kind=unsharded].kind` |  | Preview |  One of `unsharded`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `resources.*.query`
 
 | Key | Type | Status | What it does |

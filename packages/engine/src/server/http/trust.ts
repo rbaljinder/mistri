@@ -214,13 +214,13 @@ export function httpsAddress(url: string | undefined): boolean {
  * forms/savedForms.ts `secureRequest`).
  */
 export function arrivedOverHttps(req: Pick<IncomingMessage, 'headers' | 'socket'>, trusted: readonly ProxyRange[] = []): boolean {
-  if ((req.socket as { encrypted?: boolean }).encrypted) return true;
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted) return true;
   if (serverSettings().httpsFront) return true;
   const forwarded = String(req.headers['x-forwarded-proto'] ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  return forwarded === 'https' && trustedProxyPeer(req.socket.remoteAddress, trusted);
+  return forwarded === 'https' && trustedProxyPeer(req.socket?.remoteAddress, trusted);
 }
 
 /*
@@ -590,7 +590,15 @@ export function doorRefusal(req: IncomingMessage, bound: Bound, rule: DoorRule):
         check: 'site',
         error: 'Refused: another site made this request. ' + product() + ' only accepts requests from its own page.',
       };
-    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req, arrivedOverHttps(req, bound.trustedProxies));
+    const httpsOrigin =
+      arrivedOverHttps(req, bound.trustedProxies) &&
+      (!(serverSettings().httpsFront && LOOPBACK.test(req.headers.host ?? '')) ||
+        Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted) ||
+        String(req.headers['x-forwarded-proto'] ?? '')
+          .split(',')[0]
+          .trim()
+          .toLowerCase() === 'https');
+    const wrongOrigin = origin === 'writes' && vouched.has(req) ? null : originRefusal(req, httpsOrigin);
     if (wrongOrigin) return { check: 'origin', error: wrongOrigin };
   }
   if (rule.writing && (rule.json ?? true) && !jsonBody(req))

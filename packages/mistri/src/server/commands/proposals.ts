@@ -265,46 +265,45 @@ async function listProposals(
       for (const mark of await member(journal, 'unconfirmedProvenance')(appId, resource, null)) unconfirmed.push({ ...mark, command });
     return { proposals, unconfirmed };
   });
-  if (!granted.some(([, auth]) => auth.assertTarget)) return listed;
-  const visibleTargets = async (items: ReadonlyArray<{ command: string; target: string }>) => {
-    const byCommand = new Map<string, Set<string>>();
-    for (const item of items) {
-      const auth = grantedById.get(item.command);
-      if (!auth?.assertTarget) continue;
-      let set = byCommand.get(item.command);
-      if (!set) {
-        set = new Set();
-        byCommand.set(item.command, set);
+  /* Tenant journals already fence proposals and provenance marks to the active tenant's own rows inside the
+     single-use tenant lease transaction; non-tenant row-policy deployments share one journal across principals,
+     so filter targets through each command's own assertTarget check. */
+  const needsRowPolicyCheck = (auth: AuthorizedBusinessCommand | undefined): auth is AuthorizedBusinessCommand =>
+    Boolean(auth?.assertTarget && !auth.receiptOwner);
+  if (!granted.some(([, auth]) => needsRowPolicyCheck(auth))) return listed;
+  const allowed = new Set<string>();
+  const byCommand = new Map<string, Set<string>>();
+  for (const item of [
+    ...listed.proposals.filter((row) => row.target !== null).map((row) => ({ command: row.command, target: row.target! })),
+    ...(listed.unconfirmed ?? []).map((mark) => ({ command: mark.command, target: mark.rowKey })),
+  ]) {
+    const auth = grantedById.get(item.command);
+    if (!needsRowPolicyCheck(auth)) continue;
+    let set = byCommand.get(item.command);
+    if (!set) {
+      set = new Set();
+      byCommand.set(item.command, set);
+    }
+    set.add(item.target);
+  }
+  for (const [command, targets] of byCommand) {
+    const auth = grantedById.get(command)!;
+    await inJournal(auth, async (_journal, records) => {
+      for (const rawTarget of targets) {
+        if (await targetVisible(auth, records, rawTarget)) allowed.add(`${command}\0${rawTarget}`);
       }
-      set.add(item.target);
-    }
-    const allowed = new Set<string>();
-    for (const [command, targets] of byCommand) {
-      const auth = grantedById.get(command)!;
-      await inJournal(auth, async (_journal, records) => {
-        for (const rawTarget of targets) {
-          if (await targetVisible(auth, records, rawTarget)) allowed.add(`${command}\0${rawTarget}`);
-        }
-      });
-    }
-    return allowed;
-  };
-  const proposalTargets = listed.proposals
-    .filter((row) => row.target !== null)
-    .map((row) => ({ command: row.command, target: row.target! }));
-  const allowedProposals = proposalTargets.length ? await visibleTargets(proposalTargets) : new Set<string>();
+    });
+  }
   const proposals = listed.proposals.filter((row) => {
     const auth = grantedById.get(row.command);
-    if (!auth?.assertTarget || row.target === null) return true;
-    return allowedProposals.has(`${row.command}\0${row.target}`);
+    if (!needsRowPolicyCheck(auth) || row.target === null) return true;
+    return allowed.has(`${row.command}\0${row.target}`);
   });
   if (!listed.unconfirmed) return { proposals };
-  const markTargets = listed.unconfirmed.map((mark) => ({ command: mark.command, target: mark.rowKey }));
-  const allowedMarks = markTargets.length ? await visibleTargets(markTargets) : new Set<string>();
   const unconfirmed = listed.unconfirmed.filter((mark) => {
     const auth = grantedById.get(mark.command);
-    if (!auth?.assertTarget) return true;
-    return allowedMarks.has(`${mark.command}\0${mark.rowKey}`);
+    if (!needsRowPolicyCheck(auth)) return true;
+    return allowed.has(`${mark.command}\0${mark.rowKey}`);
   });
   return { proposals, unconfirmed };
 }

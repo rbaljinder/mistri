@@ -71,14 +71,20 @@ export function pruneOptionalIncludes(
   };
 
   /* Only prune an unresolved parent hop when (a) an optional table is actually unreadable for this reader,
-     (b) the hop names a real column/rollup on `table` (never silently swallow typos), and
+     (b) the hop names a real column/rollup on `table` OR an unreadable optional table (shorthand `tier` or
+     column-ceiling-hidden `client_id`), never silently swallowing unrelated typos, and
      (c) if FK metadata is still present, its target is declared in `optionalReads`. */
   const shouldPruneUnreadableParentHop = (via: string): boolean => {
     if (!hasUnreadableOptional || hasReadableParentRef(via)) return false;
+    if (isOptional(via) && !schemaHasTable(via)) return true;
     const col = table.columns.find((c) => c.name === via);
     if (col) {
       if (col.references?.table) return isOptional(col.references.table) && !schemaHasTable(col.references.table);
       return true;
+    }
+    if (via.endsWith('_id')) {
+      const stem = via.slice(0, -3);
+      if (stem && isOptional(stem) && !schemaHasTable(stem)) return true;
     }
     const fk = schema.foreignKeys?.find((f) => f.from.table === table.id && f.from.columns.length === 1 && f.from.columns[0] === via);
     if (fk) return isOptional(fk.to.table) && !schemaHasTable(fk.to.table);

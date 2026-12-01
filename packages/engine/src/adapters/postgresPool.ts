@@ -605,7 +605,10 @@ export class PgConnectionManager {
     for (const off of this.gauges.splice(0)) off();
     for (const timer of Object.values(this.limitHolds)) clearTimeout(timer);
     this.closing ??= Promise.allSettled([this.endPools(), ...(this.replicas?.pools ?? []).map((replica) => replica.close())]).then(
-      () => {},
+      (results) => {
+        const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      },
     );
     return this.closing;
   }
