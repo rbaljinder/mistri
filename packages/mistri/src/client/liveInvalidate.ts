@@ -121,22 +121,47 @@ function primaryOf(table: string): string[] {
     .map((column: { name: string }) => column.name);
 }
 
-function touches(query: Query, batch: LiveBatch, connection: string): boolean {
+interface PreparedTableChange {
+  readonly table: string;
+  readonly inserted: boolean;
+  readonly keys: ReadonlyArray<Key | undefined>;
+  readonly primary: readonly string[];
+}
+
+interface PreparedBatch {
+  readonly reset: boolean;
+  readonly tables: ReadonlySet<string>;
+  readonly entries: readonly PreparedTableChange[];
+}
+
+function prepareBatch(batch: LiveBatch): PreparedBatch {
+  if (batch.reset) return { reset: true, tables: new Set(), entries: [] };
+  const tables = new Set<string>();
+  const entries: PreparedTableChange[] = [];
+  for (const [table, change] of batch.tables) {
+    tables.add(table);
+    entries.push({
+      table,
+      inserted: change.kinds.has('insert') || change.kinds.has('delete'),
+      keys: change.keys === 'many' ? [undefined] : [...change.keys.values()],
+      primary: primaryOf(table),
+    });
+  }
+  return { reset: false, tables, entries };
+}
+
+function touches(query: Query, prepared: PreparedBatch, connection: string): boolean {
   const key = query.queryKey;
   const family = String(key[0]);
-  if (batch.reset) return !family.startsWith('live-');
-  const tables = new Set(batch.tables.keys());
-  if (TEXT.has(family)) return touchedText(query, tables, connection);
-  if (PLANNED_TEXT.has(family)) return touchedText(query, tables, connection);
-  if (family === 'page-custom' && key[1] === 'reads') return touchedText(query, tables, connection);
-  for (const [table, change] of batch.tables) {
-    const inserted = change.kinds.has('insert') || change.kinds.has('delete');
-    const keys = change.keys === 'many' ? [undefined] : [...change.keys.values()];
-    const primary = primaryOf(table);
+  if (prepared.reset) return !family.startsWith('live-');
+  if (TEXT.has(family)) return touchedText(query, prepared.tables, connection);
+  if (PLANNED_TEXT.has(family)) return touchedText(query, prepared.tables, connection);
+  if (family === 'page-custom' && key[1] === 'reads') return touchedText(query, prepared.tables, connection);
+  const at = KEYED_SECTION_READS[family];
+  for (const { table, inserted, keys, primary } of prepared.entries) {
     if (keys.some((k) => queryTouches(key, connection, table, k, primary, sameLiveKey))) return true;
     // A record that came or went changes the lists, pickers and children that count it, whichever record it was.
     if (inserted && (family === 'record-children' || family === 'record-children-page') && key[1] === table) return true;
-    const at = KEYED_SECTION_READS[family];
     if (at && key[at.table] === table && keys.some((k) => k === undefined || sameLiveKey(key[at.key], k))) return true;
     if (family === 'page-custom' && key[3] === table && keys.some((k) => k === undefined || sameLiveKey(key[4], k))) return true;
   }
@@ -283,14 +308,20 @@ export function invalidateLive(batch: LiveBatch, client: QueryClient = queryClie
           });
     }
   }
+  const prepared = prepareBatch(batch);
+  const allQueries = client.getQueryCache().getAll();
   const touched: Query[] = [];
-  for (const query of client.getQueryCache().getAll()) if (touches(query, batch, connection)) touched.push(query);
+  for (const query of allQueries) if (touches(query, prepared, connection)) touched.push(query);
   prune();
   const quiet = touched.filter((query) => !guarded(query, held, connection));
   /* Inactive reads only go stale; they ask again when next shown. */
-  const asking = quiet.filter((query) => query.getObserversCount() > 0 && query.isActive());
-  const idle = quiet.filter((query) => !asking.includes(query));
-  if (idle.length) void client.invalidateQueries({ predicate: (query) => idle.includes(query), refetchType: 'none' });
+  const asking: Query[] = [];
+  const idleSet = new Set<Query>();
+  for (const query of quiet) {
+    if (query.getObserversCount() > 0 && query.isActive()) asking.push(query);
+    else idleSet.add(query);
+  }
+  if (idleSet.size) void client.invalidateQueries({ predicate: (query) => idleSet.has(query), refetchType: 'none' });
   for (const query of asking) {
     const hold = holdFor(query.queryKey);
     if (hold && isEngaged()) {
@@ -302,18 +333,15 @@ export function invalidateLive(batch: LiveBatch, client: QueryClient = queryClie
   /* A record on screen asks its page as a write to it would: its sections, its verbs.
      A settled echo of this tab's own write (`own !== undefined`) already ran refreshRecordInPlace on save. */
   if (!batch.reset && own === undefined) {
-    const allQueries = client.getQueryCache().getAll();
-    for (const [table, change] of batch.tables) {
-      if (change.keys === 'many') continue;
-      for (const [text, key] of change.keys) {
-        if (held.some((draft) => draft.table === table && sameLiveKey(draft.key, key))) continue;
-        const shown = allQueries.some(
-          (query) =>
-            query.getObserversCount() > 0 &&
-            FORM_FAMILIES.has(String(query.queryKey[0])) &&
-            queryTouches(query.queryKey, connection, table, key, [], sameLiveKey),
-        );
-        if (shown) throttled(`r:${table}:${text}`, () => refreshRecordInPlace(client, { connection, table, key }, true, true, since));
+    const shownForms = allQueries.filter((query) => query.getObserversCount() > 0 && FORM_FAMILIES.has(String(query.queryKey[0])));
+    if (shownForms.length) {
+      for (const [table, change] of batch.tables) {
+        if (change.keys === 'many') continue;
+        for (const [text, key] of change.keys) {
+          if (held.some((draft) => draft.table === table && sameLiveKey(draft.key, key))) continue;
+          const shown = shownForms.some((query) => queryTouches(query.queryKey, connection, table, key, [], sameLiveKey));
+          if (shown) throttled(`r:${table}:${text}`, () => refreshRecordInPlace(client, { connection, table, key }, true, true, since));
+        }
       }
     }
   }

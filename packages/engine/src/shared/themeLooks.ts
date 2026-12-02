@@ -8,15 +8,12 @@
 import type { ThemeBase, ThemeColorsOver, ThemeSpec } from '../../schema/theme.js';
 import { LOOK_PALETTES, infoApart, paletteAccent, paletteColors, rehued } from './lookPalettes.js';
 import { familyRecipes, recipeParts } from './themeRecipeFamilies.js';
+import { BARLOW, INTER } from './themeFaces.js';
 
 /** The system's own interface face on every machine; nothing is fetched and
     nothing is bundled. A look's identity is its type roles: size, weight and tracking. */
 const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 const HELVETICA = '"Helvetica Neue", Helvetica, Arial, ui-sans-serif, sans-serif';
-/** Lumen's face: Inter, shipped as a sheet of its own (interFace.css) and so
-    fetched only by a page set in it, never in the first paint; then Arial
-    cut to Inter's measure while it arrives (docs/design.md, Faces). */
-export const INTER = `Inter, "Inter Fallback", ${SANS}`;
 /** Parlor's faces: Onest for interface and data, Gabarito for headings and figures, each shipped as a sheet of its
     own (onestFace.css, gabaritoFace.css) and fetched only by a page set in them, with Arial cut to each face's measure
     while it arrives. */
@@ -26,10 +23,6 @@ const GABARITO = `Gabarito, "Gabarito Fallback", ${ONEST}`;
     fetched only by a page set in it, with Liberation Mono / Menlo cut to its measure while it arrives. */
 const GEIST_HEADING = `"Geist Mono", "Geist Mono Fallback", ${INTER}`;
 const GEIST_CODE = `"Geist Mono", "Geist Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
-/** Workshop's faces: Barlow for the interface and data, its semi-condensed bold for titles and labels, shipped with
-    a sheet of their own (barlowFace.css) and fetched only by a page set in them; each with Arial cut to its measure
-    while it arrives. */
-export const BARLOW = `Barlow, "Barlow Fallback", "Helvetica Neue", Arial, sans-serif`;
 const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallback", Barlow, "Arial Narrow", sans-serif`;
 /** Ledger's figures and labels: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
     wearing it; the platform's monospace stands in until it arrives. */

@@ -284,10 +284,17 @@ export function useKeptColumns(columns: CellColumn[]): CellColumn[] {
   const sameObj = (a: unknown, b: unknown): boolean => {
     if (a === b) return true;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, idx) => sameObj(item, b[idx]));
+    }
     const ka = Object.keys(a as Record<string, unknown>);
     const kb = Object.keys(b as Record<string, unknown>);
     if (ka.length !== kb.length) return false;
-    return ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+    return ka.every((k) => {
+      const va = (a as Record<string, unknown>)[k];
+      const vb = (b as Record<string, unknown>)[k];
+      return va === vb || ((k === 'plan' || k === 'display') && sameObj(va, vb));
+    });
   };
   const same =
     was.length === columns.length &&

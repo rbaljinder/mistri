@@ -14,6 +14,26 @@ const fail = (): never => {
   throw new TypeError('The API read row cannot be represented by this projection codec.');
 };
 
+type FieldEncoder = Readonly<{ name: string; nullable: boolean; encode: (value: unknown) => WireValue }>;
+const rowCodecFields = new WeakMap<object, readonly FieldEncoder[]>();
+
+/** Encodes a freshly constructed plain object whose own data properties were already validated by materializeApiReadResult. */
+export function encodeValidatedRow(
+  codec: ReturnType<typeof createApiReadRowCodec>,
+  row: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, WireValue>> {
+  const fields = rowCodecFields.get(codec);
+  if (!fields) return codec.encodeRow(row);
+  const result: Record<string, WireValue> = Object.create(null);
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!;
+    if (!Object.hasOwn(row, field.name)) return fail();
+    const value: unknown = row[field.name];
+    result[field.name] = value === null ? (field.nullable ? null : fail()) : field.encode(value);
+  }
+  return Object.freeze(result);
+}
+
 export function createApiReadRowCodec(
   operation: Operation,
   logicalSchema: DatabaseSchema,
@@ -48,7 +68,7 @@ export function createApiReadRowCodec(
     properties: Object.freeze(Object.fromEntries(fields.map((field) => [field.name, field.schema]))),
     required: Object.freeze(fields.map((field) => field.name)),
   });
-  return Object.freeze({
+  const codec = Object.freeze({
     stage: 'read-row-wire-codec' as const,
     envelopeValidation: 'pending' as const,
     schema,
@@ -62,7 +82,8 @@ export function createApiReadRowCodec(
       )
         return fail();
       const result: Record<string, WireValue> = Object.create(null);
-      for (const field of fields) {
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]!;
         const descriptor = Object.getOwnPropertyDescriptor(row, field.name);
         if (!descriptor || !Object.hasOwn(descriptor, 'value')) return fail();
         const value: unknown = descriptor.value;
@@ -71,4 +92,6 @@ export function createApiReadRowCodec(
       return Object.freeze(result);
     },
   });
+  rowCodecFields.set(codec, fields);
+  return codec;
 }

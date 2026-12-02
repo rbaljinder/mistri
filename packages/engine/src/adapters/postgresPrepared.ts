@@ -70,6 +70,11 @@ export function isRealPgClient(client: object): boolean {
   return Boolean(conn && typeof conn === 'object' && 'parsedStatements' in conn);
 }
 
+/** Mark a thin wrapper around a real PG client as supporting `rowMode: 'array'`. */
+export function markArrayRowMode(client: object): void {
+  arrayModeClients.add(client);
+}
+
 /** True when a client (raw or wrapped by `preparedClient`) supports `node-postgres` `rowMode: 'array'`. */
 export function supportsArrayRowMode(client: object): boolean {
   return isRealPgClient(client) || arrayModeClients.has(client);

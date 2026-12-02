@@ -3,7 +3,7 @@
  * which digits a `Number` cannot hold, and the default words for a figure. Shared by the declarative dashboard
  * charts (the kit's) and the free-form page charts (`charts.ts`). No React and no DOM.
  */
-import { resolveLocale } from '../internal/locale.js';
+import { cachedNumberFormat } from '../internal/locale.js';
 
 /** A plotted value as read from a row: where it stands on the scale, and how it is said when a number cannot hold it. */
 export interface ChartReading {
@@ -38,22 +38,22 @@ export function readChartValue(raw: unknown): ChartReading {
 /** Say a digit string no `Number` can hold, grouped for the locale, without passing it through a double. */
 export function formatExactNumeric(exact: string, locale?: string, options: Intl.NumberFormatOptions = {}): string {
   try {
-    return new Intl.NumberFormat(resolveLocale(locale), { maximumFractionDigits: 20, ...options }).format(
-      exact as Intl.StringNumericLiteral,
-    );
+    return cachedNumberFormat(locale, { maximumFractionDigits: 20, ...options }).format(exact as Intl.StringNumericLiteral);
   } catch {
     return exact;
   }
 }
 
+const COMPACT_CHART_OPTS: Intl.NumberFormatOptions = { notation: 'compact', maximumFractionDigits: 1 };
+const PLAIN_CHART_OPTS: Intl.NumberFormatOptions = { maximumFractionDigits: 1 };
+
 /** A figure in a chart's default words: grouped, at most one decimal, compact from ten thousand up. */
 export function formatChartNumber(value: number, locale?: string): string {
   if (!Number.isFinite(value)) return '0';
-  const tag = resolveLocale(locale);
   if (Math.abs(value) >= 10_000) {
-    return new Intl.NumberFormat(tag, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+    return cachedNumberFormat(locale, COMPACT_CHART_OPTS).format(value);
   }
-  return new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }).format(value);
+  return cachedNumberFormat(locale, PLAIN_CHART_OPTS).format(value);
 }
 
 /*
@@ -67,6 +67,6 @@ export function compactAround(ticks: ReadonlyArray<number>, format: (tick: numbe
   const around = /^[-−]?(\D*)\d.*?(\D*)$/.exec(format(Math.abs(largest)));
   const before = around && around[1]!.length <= 4 ? around[1]! : '';
   const after = around && around[2]!.length <= 4 ? around[2]! : '';
-  const compact = new Intl.NumberFormat(resolveLocale(locale), { notation: 'compact', maximumFractionDigits: 1 });
+  const compact = cachedNumberFormat(locale, COMPACT_CHART_OPTS);
   return (tick) => `${tick < 0 ? '−' : ''}${before}${compact.format(Math.abs(tick))}${after}`;
 }

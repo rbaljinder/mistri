@@ -263,7 +263,7 @@ function recording(records: WriteTransaction, wrote: TenantCommittedWrite[], own
     remove: async (request) => {
       /* Read before the row goes: whoever follows this commit (a search index, tenantSearch.ts) removes the record's
          copy within its tenant, and the row can no longer say whose it was. */
-      const rule = owned.ownership[request.table];
+      const rule = commitObservers.size > 0 ? owned.ownership[request.table] : undefined;
       let tenant: string | undefined;
       if (rule && rule.kind === 'tenant' && typeof rule.column === 'string') {
         const read = await records.query({

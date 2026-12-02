@@ -792,8 +792,8 @@ async function serveShell(ctx: RequestContext): Promise<void> {
             /* The answers by request, for a pane the server draws from them: exactly what the client will read. */
             return page.json
               ? {
-                  block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json),
-                  ...(pane ? { answers: (JSON.parse(page.json) as { reads: Record<string, { body: unknown }> }).reads } : {}),
+                  block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json, page.escaped),
+                  ...(pane && page.reads ? { answers: page.reads } : {}),
                 }
               : undefined;
           },

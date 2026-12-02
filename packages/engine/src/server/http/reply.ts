@@ -294,16 +294,17 @@ function writeJson(
     if (compressed.size >= COMPRESSED_KEPT) compressed.delete(compressed.keys().next().value!);
     compressed.set(key, bytes);
   };
+  const cached = Boolean(frozen || key);
   const options =
     encoding === 'br'
       ? {
           params: {
-            [zlib.BROTLI_PARAM_QUALITY]: 4,
+            [zlib.BROTLI_PARAM_QUALITY]: cached ? 4 : 1,
             [zlib.BROTLI_PARAM_SIZE_HINT]: json.length,
             [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
           },
         }
-      : { level: 6 };
+      : { level: cached ? 6 : 1 };
   if (json.length < COMPRESS_INLINE_BELOW) {
     const bytes = encoding === 'br' ? brotliCompressSync(json, options) : gzipSync(json, options);
     keep(bytes);

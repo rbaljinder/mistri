@@ -131,7 +131,8 @@ export function transactionEpoch(
           : `, (SELECT count(*) FROM main."${journal.table}" WHERE singleton = 1 AND version = ${Number(journal.version)}) AS journal`
         : ''
     }`;
-    const row = journal?.storeId ? db.prepare(sql).get(journal.storeId) : db.prepare(sql).get();
+    const stmt = cachedStatement(db, sql);
+    const row = journal?.storeId ? stmt.get(journal.storeId) : stmt.get();
     if (!row || typeof row.main !== 'number' || typeof row.temp !== 'string') return { journal: false };
     return { epoch: `${row.main}.${row.fk}\n${row.temp}`, journal: row.journal === 1 };
   } catch {
@@ -172,14 +173,16 @@ export function cachedStatement(db: DatabaseSync, sql: string): StatementSync {
 export function storeEpoch(db: DatabaseSync, meta: { table: string; version: number; storeId?: string }): string | undefined {
   try {
     const row = meta.storeId
-      ? db
-          .prepare(`SELECT ${SCHEMA_EPOCH},
-        (SELECT count(*) FROM main."${meta.table}" WHERE store_id = ? AND version = ?) AS meta`)
-          .get(meta.storeId, meta.version)
-      : db
-          .prepare(`SELECT ${SCHEMA_EPOCH},
-        (SELECT count(*) FROM main."${meta.table}" WHERE singleton = 1 AND version = ?) AS meta`)
-          .get(meta.version);
+      ? cachedStatement(
+          db,
+          `SELECT ${SCHEMA_EPOCH},
+        (SELECT count(*) FROM main."${meta.table}" WHERE store_id = ? AND version = ?) AS meta`,
+        ).get(meta.storeId, meta.version)
+      : cachedStatement(
+          db,
+          `SELECT ${SCHEMA_EPOCH},
+        (SELECT count(*) FROM main."${meta.table}" WHERE singleton = 1 AND version = ?) AS meta`,
+        ).get(meta.version);
     return row && row.meta === 1 && typeof row.main === 'number' && typeof row.temp === 'string' ? `${row.main}\n${row.temp}` : undefined;
   } catch {
     return undefined;

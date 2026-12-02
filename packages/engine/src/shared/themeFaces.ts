@@ -11,6 +11,16 @@ import type { ThemeDefinition, ThemeFaceDefinition } from '../../schema/theme.js
 /** The path segment an App's fonts are served under, beside its `_components`. */
 export const FONTS_SEGMENT = '_fonts';
 
+const SYSTEM_SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+/** Lumen's face: Inter, shipped as a sheet of its own (interFace.css) and so
+    fetched only by a page set in it, never in the first paint; then Arial
+    cut to Inter's measure while it arrives (docs/design.md, Faces). */
+export const INTER = `Inter, "Inter Fallback", ${SYSTEM_SANS}`;
+/** Workshop's faces: Barlow for the interface and data, shipped with a sheet
+    of its own (barlowFace.css) and fetched only by a page set in it; with
+    Arial cut to its measure while it arrives. */
+export const BARLOW = `Barlow, "Barlow Fallback", "Helvetica Neue", Arial, sans-serif`;
+
 /** A stack's families, unquoted. */
 export function families(stack: string): string[] {
   return stack

@@ -27,7 +27,7 @@ import { withDeclaredDates } from '../../shared/declaredDates.js';
 import type { DeclaredDate } from '../../shared/appModel.js';
 import { renamedComputed } from '@mistriwork/engine/shared/rollups.js';
 import { renameViaTargets, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
-import { captureScopeCatalog, mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
+import { captureScopeCatalog, isCapturedScopeCatalog, mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { runScopedTransactionFacade } from '../policy/scopedTransactionFacade.js';
 import {
   capturePublicPlacementAdmission,
@@ -639,20 +639,34 @@ export function createAppResources(
   return createAppResourcesOver(physicalAdapter, appResourceCatalog(physicalSchema, resources, references, dates, narrowed));
 }
 
+const frozenEvidenceIds = new WeakMap<AppResourceCatalog, Map<string, string>>();
+const detachedCatalogs = new WeakSet<AppResourceCatalog>();
+
+/** Marks a catalog whose schema is already a private detached clone so `createAppResourcesOver` reuses it without re-cloning. */
+export function markDetachedAppCatalog<T extends AppResourceCatalog>(catalog: T): T {
+  detachedCatalogs.add(catalog);
+  return catalog;
+}
+
 /** The facade over a catalog already built: one source's, or several sources' that share one connection (appSourceAdapter.ts). */
 export function createAppResourcesOver(physicalAdapter: Adapter, catalog: AppResourceCatalog): AppResources {
   const { schema, toPhysical, toLogical } = catalog;
+  const immutableSchema = detachedCatalogs.has(catalog) || isCapturedScopeCatalog(schema);
   // Scoped capabilities belong to this deployment, not its mutable presentation
   // metadata. Keep reverse-path resolution detached as well as rule validation.
-  const scopedCatalog = { ...catalog, schema: structuredClone(schema) };
+  const scopedCatalog = immutableSchema ? catalog : { ...catalog, schema: structuredClone(schema) };
   // Keep this exact identity map private: later mutations of a presentation
   // catalog must not enroll newly discovered objects into transaction evidence.
   // A table's own name only: a narrowed resource's copy of it is never what a physical table is evidence of.
-  const evidenceIds = new Map(
-    schema.tables
-      .filter((table) => !catalog.narrowed?.has(table.id) || toLogical(toPhysical(table.id)) === table.id)
-      .map((table) => [toPhysical(table.id), table.id]),
-  );
+  let evidenceIds = immutableSchema ? frozenEvidenceIds.get(catalog) : undefined;
+  if (!evidenceIds) {
+    evidenceIds = new Map(
+      schema.tables
+        .filter((table) => !catalog.narrowed?.has(table.id) || toLogical(toPhysical(table.id)) === table.id)
+        .map((table) => [toPhysical(table.id), table.id]),
+    );
+    if (immutableSchema) frozenEvidenceIds.set(catalog, evidenceIds);
+  }
   const viewToPhysical = (view: ViewDef): ViewDef => resourceView(view, catalog);
   const mapWrite = <T extends { table: string }>(request: T): T => ({ ...request, table: toPhysical(request.table) });
   const mapRead = <T extends { table: string; filter?: Filter }>(request: T): T => physicalRead(request, catalog);

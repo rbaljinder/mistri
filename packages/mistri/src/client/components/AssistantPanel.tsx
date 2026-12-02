@@ -656,16 +656,37 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   }, [items, running]);
   /* A block's rows, a card's fields and the composer's note arrive after the words do; a reader at the foot stays
      at the foot as they settle, rather than left reading whatever they pushed up. */
+  const resizeObserver = useRef<ResizeObserver | null>(null);
+  const observedChildren = useRef(new WeakSet<Element>());
   useEffect(() => {
     const view = body.current;
     if (!view || typeof ResizeObserver !== 'function') return;
     const keep = new ResizeObserver(() => {
       if (pinned.current) view.scrollTop = view.scrollHeight;
     });
+    resizeObserver.current = keep;
+    observedChildren.current = new WeakSet<Element>();
     keep.observe(view);
-    for (const child of view.children) keep.observe(child);
-    return () => keep.disconnect();
-  }, [items]);
+    for (const child of view.children) {
+      observedChildren.current.add(child);
+      keep.observe(child);
+    }
+    return () => {
+      keep.disconnect();
+      resizeObserver.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const view = body.current;
+    const keep = resizeObserver.current;
+    if (!view || !keep) return;
+    for (const child of view.children) {
+      if (!observedChildren.current.has(child)) {
+        observedChildren.current.add(child);
+        keep.observe(child);
+      }
+    }
+  }, [items.length]);
 
   /* The box is as tall as its words, to a limit: measured from its content each time they change. */
   useLayoutEffect(() => {
@@ -739,6 +760,21 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
          report waited seventy seconds under a bare question. Then each tool says what it is doing as it runs. */
       setRunning(say('working'));
       pinned.current = true;
+      const pendingEvents: StreamEvent[] = [];
+      let flushFrame = 0;
+      const flushEvents = () => {
+        if (flushFrame) {
+          cancelAnimationFrame(flushFrame);
+          flushFrame = 0;
+        }
+        if (!pendingEvents.length) return;
+        const batch = pendingEvents.splice(0, pendingEvents.length);
+        setItems((now) => {
+          let next = now;
+          for (const ev of batch) next = applyEvent(next, ev);
+          return next;
+        });
+      };
       try {
         await stream(
           path,
@@ -752,11 +788,21 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             if (event.event === 'text' || event.event === 'reasoning' || event.event === 'done') setRunning(undefined);
             if (event.event === 'error' && typeof event.data.message === 'string')
               setProblem({ text: say('couldNotAnswer', { message: event.data.message }) });
-            setItems((now) => applyEvent(now, event));
+            pendingEvents.push(event);
+            if (event.event === 'text' || event.event === 'reasoning') {
+              if (!flushFrame && typeof requestAnimationFrame === 'function') {
+                flushFrame = requestAnimationFrame(flushEvents);
+              } else if (typeof requestAnimationFrame !== 'function') {
+                flushEvents();
+              }
+            } else {
+              flushEvents();
+            }
           },
           controller.signal,
         );
       } catch (error) {
+        flushEvents();
         if (!controller.signal.aborted)
           setProblem(
             (error as { lost?: boolean } | null)?.lost
@@ -764,6 +810,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
               : { text: say('couldNotAnswer', { message: error instanceof Error ? error.message : String(error) }) },
           );
       } finally {
+        flushEvents();
         if (controller.signal.aborted)
           setItems((now) => [...applyEvent(now, { event: 'done', data: {} }), { type: 'note', text: say('stopped') }]);
         stop.current = null;

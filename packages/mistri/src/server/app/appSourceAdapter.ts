@@ -15,7 +15,13 @@ import {
 import { cteTables } from '@mistriwork/engine/shared/cte.js';
 import type { ViewDef } from '@mistriwork/engine/shared/view.js';
 import { renameViaTargets, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
-import { createAppResourcesOver, mapAppScopedReads, appResourceVerifiedCommandRunner, type AppResourceCatalog } from './appResources.js';
+import {
+  createAppResourcesOver,
+  mapAppScopedReads,
+  markDetachedAppCatalog,
+  appResourceVerifiedCommandRunner,
+  type AppResourceCatalog,
+} from './appResources.js';
 import type { VerifiedCommandRunner } from '../commands/verifiedCommandRunner.js';
 import { runScopedTransactionFacade } from '../policy/scopedTransactionFacade.js';
 import { createAppSourceCatalog, type AppResourceTarget, type AppSourceCatalog, type AppSourceDefinition } from './appSourceCatalog.js';
@@ -48,6 +54,51 @@ const verifiedRunners = new WeakMap<Adapter, VerifiedCommandRunner>();
 export const appSourceVerifiedCommandRunner = (adapter: Adapter): VerifiedCommandRunner | undefined => verifiedRunners.get(adapter);
 
 /**
+ * Precomputes the AppSourceCatalog and detached per-group schemas once so a
+ * serving owner can bind fresh per-request snapshot adapters without repeating
+ * catalog resolution or `structuredClone(schema)` on every request.
+ */
+export function prepareAppSourceAdapter(
+  definitions: Record<string, AppSourceDefinition>,
+  defaultSource: string | undefined,
+  /** Declared references from one source to another, in the App's names (appSourceCatalog.ts). */
+  references: readonly DeclaredReference[] = [],
+) {
+  const catalog = createAppSourceCatalog(definitions, defaultSource, references);
+  const sourceGroups = new Map(Object.entries(definitions).map(([name, source]) => [name, source.group ?? name]));
+  const stitching: StitchedCatalog = { schema: structuredClone(catalog.schema), sourceOf: (resource) => catalog.resolve(resource).source };
+  const scopedSchema = structuredClone(catalog.schema);
+  const preparedGroups = new Map<string, { detached: AppResourceCatalog; scoped: AppResourceCatalog; sourceNames: string[] }>();
+  for (const [group, groupCatalog] of catalog.groups) {
+    const sourceNames = Object.keys(definitions).filter((name) => (definitions[name].group ?? name) === group);
+    preparedGroups.set(group, {
+      detached: markDetachedAppCatalog({ ...groupCatalog, schema: structuredClone(groupCatalog.schema) }),
+      scoped: { ...groupCatalog, schema: structuredClone(groupCatalog.schema) },
+      sourceNames,
+    });
+  }
+  return {
+    catalog,
+    bind(sources: Record<string, { adapter: Adapter; writable?: boolean }>): AppSourceRuntime {
+      const local = new Map<string, { adapter: Adapter; physicalAdapter: Adapter; writable: boolean; scoped: AppResourceCatalog }>();
+      for (const [group, prepared] of preparedGroups) {
+        const members = prepared.sourceNames.map((name) => sources[name]);
+        if (members.some((source) => !source || source.adapter !== members[0].adapter || source.writable !== members[0].writable)) {
+          throw new Error(`The sources of group "${group}" do not share one connection.`);
+        }
+        local.set(group, {
+          adapter: createAppResourcesOver(members[0].adapter, prepared.detached).adapter,
+          physicalAdapter: members[0].adapter,
+          writable: members[0].writable === true,
+          scoped: prepared.scoped,
+        });
+      }
+      return buildAppSourceRuntime(catalog, sourceGroups, stitching, scopedSchema, local, definitions);
+    },
+  };
+}
+
+/**
  * Dispatch through one adapter per connection, never a synthetic
  * cross-database engine. Sources that share a connection (each scoped to a
  * schema) are one group: one catalog in the App's resource names, one
@@ -59,26 +110,17 @@ export function createAppSourceAdapter(
   /** Declared references from one source to another, in the App's names (appSourceCatalog.ts). */
   references: readonly DeclaredReference[] = [],
 ): AppSourceRuntime {
-  const catalog = createAppSourceCatalog(sources, defaultSource, references);
-  const sourceGroups = new Map(Object.entries(sources).map(([name, source]) => [name, source.group ?? name]));
-  const stitching: StitchedCatalog = { schema: structuredClone(catalog.schema), sourceOf: (resource) => catalog.resolve(resource).source };
-  const scopedSchema = structuredClone(catalog.schema);
-  const local = new Map<string, { adapter: Adapter; physicalAdapter: Adapter; writable: boolean; scoped: AppResourceCatalog }>();
-  for (const [group, groupCatalog] of catalog.groups) {
-    const members = Object.entries(sources)
-      .filter(([name]) => (sources[name].group ?? name) === group)
-      .map(([, source]) => source);
-    if (members.some((source) => source.adapter !== members[0].adapter || source.writable !== members[0].writable)) {
-      throw new Error(`The sources of group "${group}" do not share one connection.`);
-    }
-    const detached = { ...groupCatalog, schema: structuredClone(groupCatalog.schema) };
-    local.set(group, {
-      adapter: createAppResourcesOver(members[0].adapter, detached).adapter,
-      physicalAdapter: members[0].adapter,
-      writable: members[0].writable === true,
-      scoped: { ...groupCatalog, schema: structuredClone(groupCatalog.schema) },
-    });
-  }
+  return prepareAppSourceAdapter(sources, defaultSource, references).bind(sources);
+}
+
+function buildAppSourceRuntime(
+  catalog: AppSourceCatalog,
+  sourceGroups: Map<string, string>,
+  stitching: StitchedCatalog,
+  scopedSchema: AppSourceCatalog['schema'],
+  local: Map<string, { adapter: Adapter; physicalAdapter: Adapter; writable: boolean; scoped: AppResourceCatalog }>,
+  sources: Record<string, AppSourceDefinition>,
+): AppSourceRuntime {
   const unsupported = (group: string, operation: string): never => {
     throw new Refusal(`App source "${group}" does not support ${operation}.`);
   };

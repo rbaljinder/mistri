@@ -88,12 +88,18 @@ const DATA_FILE = /\.(?:json|css|lock|woff2?|ttf|otf|png|jpe?g|webp|gif|avif|svg
  * imported (`LoadedApp.modules`). Absolute paths. `undefined` when a module manifest's load gave no graph, and the
  * watcher then judges by file type alone.
  */
+const LOADED_FILES_CACHE = new WeakMap<LoadedApp, ReadonlySet<string> | undefined>();
+
 export function loadedFiles(loaded: LoadedApp): ReadonlySet<string> | undefined {
+  if (LOADED_FILES_CACHE.has(loaded)) return LOADED_FILES_CACHE.get(loaded);
   // A module manifest whose load gave no graph cannot say what it imported: judged by file type, as before.
-  if (!loaded.dir || (!loaded.modules && /\.(?:mjs|ts)$/.test(loaded.path))) return undefined;
+  if (!loaded.dir || (!loaded.modules && /\.(?:mjs|ts)$/.test(loaded.path))) {
+    LOADED_FILES_CACHE.set(loaded, undefined);
+    return undefined;
+  }
   const home = loaded.dir;
   const within = (file: string) => resolve(home, file);
-  return new Set(
+  const files = new Set(
     [
       loaded.path,
       ...(loaded.modules ?? []),
@@ -108,6 +114,8 @@ export function loadedFiles(loaded: LoadedApp): ReadonlySet<string> | undefined 
       ...(loaded.components?.kit?.sources ?? []).map(within),
     ].flatMap((file) => [resolve(file), real(file)]),
   );
+  LOADED_FILES_CACHE.set(loaded, files);
+  return files;
 }
 
 /* A path as the loader sees it, links followed: a module graph is resolved to real paths, an event is named by the watched spelling. */
@@ -219,6 +227,7 @@ export function watchApp(
        (and its -wal and -journal with it), and a server started with its output redirected into the App folder writes
        its log on every request: reloading on those told each open page the App had changed, and a record mid-edit lost
        its editor and its saved note. A burst that names no file still counts. */
+    if (typeof filename === 'string' && DATABASE_FILE.test(basename(filename))) return;
     attach();
     if (typeof filename === 'string' && !movesApp(resolve(dir, filename), root, read())) return;
     if (closed) return;

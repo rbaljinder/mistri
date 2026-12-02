@@ -28,6 +28,7 @@ import {
   apiTransportBound,
   API_PENDING_LIMIT,
   claimsApiNamespace,
+  isDeeplyFrozen,
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
@@ -82,7 +83,9 @@ export function createApiCommandHttp<
 ) {
   const loaded = own(host, 'app') as object,
     auth = own(host, 'auth');
-  const app = captureTenantData(own(loaded, 'app')) as AppHost['app']['app'];
+  const rawInitialApp = own(loaded, 'app');
+  const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+  const app = captureTenantData(rawInitialApp) as AppHost['app']['app'];
   const definition = JSON.stringify(app);
   if (
     !app?.api ||
@@ -110,13 +113,14 @@ export function createApiCommandHttp<
     return owner;
   };
   const currentHost = () => {
+    const observedApp = own(loaded, 'app');
     if (
       retired ||
       own(host, 'app') !== loaded ||
       own(host, 'auth') !== auth ||
       own(host, 'unavailable') ||
       own(host, 'loadError') ||
-      JSON.stringify(captureTenantData(own(loaded, 'app'))) !== definition
+      (!(rawAppFrozen && observedApp === rawInitialApp) && JSON.stringify(captureTenantData(observedApp)) !== definition)
     ) {
       retired = true;
       void owner?.then(

@@ -299,6 +299,9 @@ async function appSession(
       await signedIn.auth.handler(req, res);
       return undefined;
     }
+    if ((req.method === 'GET' || req.method === 'HEAD') && (path.startsWith('/assets/') || /^\/[^/]+\/_fonts\//.test(path))) {
+      return true;
+    }
     const session = await verifySession();
     /* `home` is where the App's home rules start a signed-out visitor, and
        only when that is a public view — the landing or a public form — so the

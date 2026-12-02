@@ -110,6 +110,9 @@ const placeOf = (entry: Place | undefined): string =>
 const sameThing = (a: Place | undefined, b: Place | undefined) =>
   (a?.kind ?? '') === (b?.kind ?? '') && (a?.table ?? '') === (b?.table ?? '') && (a?.pageId ?? '') === (b?.pageId ?? '');
 
+let paneObserver: MutationObserver | null = null;
+const PANE_OBSERVE_OPTS: MutationObserverInit = { childList: true, subtree: true, characterData: true, attributes: true };
+
 /**
  * Start listening. Once, from the shell: Back and Forward are told apart from
  * a click by the `popstate` that precedes their paint, and the hold ends on
@@ -127,11 +130,12 @@ export function installNavigationHold(host: HTMLElement, reads?: HoldProbe): voi
     if (hold) stirred = true;
   });
   /* And a room still drawing itself is still arriving: a commit into the pane
-     (not the picture, whose own drawing is in its shadow root) stirs too. */
+     (not the picture, whose own drawing is in its shadow root) stirs too.
+     Connected only while a hold is active so idle typing and hovering pay zero observer overhead. */
   if (typeof MutationObserver === 'function') {
-    new MutationObserver((records) => {
+    paneObserver = new MutationObserver((records) => {
       if (hold && records.some((record) => record.target !== hold!.copy)) stirred = true;
-    }).observe(host, { childList: true, subtree: true, characterData: true, attributes: true });
+    });
   }
   /* Registered before the shell's own listener, which paints: the mark is set when the paint comes,
      excluding programmatic `navFollow` calls which are forward link navigations. */
@@ -266,6 +270,7 @@ export function beforePaint(room: boolean, entry: Place | undefined, depth: numb
   pane.classList.add('nav-holding');
   pane.classList.toggle('nav-holding-focusable', focusable);
   pane.classList.remove(ENTER_CLASS);
+  paneObserver?.observe(pane, PANE_OBSERVE_OPTS);
   hold = {
     copy,
     picture: made.picture,
@@ -314,6 +319,7 @@ function release(): void {
   const ending = hold;
   if (!ending) return;
   hold = null;
+  paneObserver?.disconnect();
   ending.timers.forEach(clearTimeout);
   if (ending.frame) cancelAnimationFrame(ending.frame);
   const pane = content;
@@ -524,7 +530,9 @@ function picture(pane: HTMLElement): { copy: HTMLElement; picture: HTMLElement; 
  * picture, and a field as the value typed into it.
  */
 function still(node: HTMLElement, fold: number): HTMLElement {
-  const copy = upTo(node, fold);
+  const hasCanvas = node.querySelector('canvas') !== null;
+  const hasFields = node.querySelector('input, textarea, select') !== null;
+  const copy = upTo(node, fold, undefined, hasCanvas, hasFields);
   for (const element of [copy, ...Array.from(copy.querySelectorAll<HTMLElement>('[name], [autofocus]'))]) {
     element.removeAttribute('name');
     element.removeAttribute('autofocus');
@@ -535,39 +543,53 @@ function still(node: HTMLElement, fold: number): HTMLElement {
 /* An element whose children run past the fold is copied child by child, and a child that starts below it is left
    out: in the flow it comes after everything on show, so nothing on show moves without it. Anything that ends
    above the fold is copied whole, natively, as the whole pane once was. */
-function upTo(node: HTMLElement, fold: number): HTMLElement {
-  if (node.childElementCount < 2 || node instanceof HTMLSelectElement || node.getBoundingClientRect().bottom <= fold) return whole(node);
+function upTo(node: HTMLElement, fold: number, knownBottom: number | undefined, hasCanvas: boolean, hasFields: boolean): HTMLElement {
+  if (
+    node.childElementCount < 2 ||
+    node instanceof HTMLSelectElement ||
+    (knownBottom !== undefined ? knownBottom : node.getBoundingClientRect().bottom) <= fold
+  ) {
+    return whole(node, hasCanvas, hasFields);
+  }
   const copy = node.cloneNode(false) as HTMLElement;
   for (const child of Array.from(node.childNodes)) {
-    if (!(child instanceof HTMLElement)) copy.append(child.cloneNode(true));
-    else if (child.getBoundingClientRect().top <= fold) copy.append(upTo(child, fold));
+    if (!(child instanceof HTMLElement)) {
+      copy.append(child.cloneNode(true));
+    } else {
+      const rect = child.getBoundingClientRect();
+      if (rect.top <= fold) copy.append(upTo(child, fold, rect.bottom, hasCanvas, hasFields));
+    }
   }
   return copy;
 }
 
-function whole(node: HTMLElement): HTMLElement {
+function whole(node: HTMLElement, hasCanvas: boolean, hasFields: boolean): HTMLElement {
   const copy = node.cloneNode(true) as HTMLElement;
-  const from = node.querySelectorAll('canvas');
-  if (from.length) {
-    const to = copy.querySelectorAll('canvas');
-    from.forEach((canvas, i) => {
-      try {
-        to[i]?.getContext('2d')?.drawImage(canvas, 0, 0);
-      } catch {
-        /* A tainted or empty canvas is left blank. */
-      }
-    });
+  if (hasCanvas) {
+    const from = node.querySelectorAll('canvas');
+    if (from.length) {
+      const to = copy.querySelectorAll('canvas');
+      from.forEach((canvas, i) => {
+        try {
+          to[i]?.getContext('2d')?.drawImage(canvas, 0, 0);
+        } catch {
+          /* A tainted or empty canvas is left blank. */
+        }
+      });
+    }
   }
   /* Values typed into fields are state, not attributes: carried over so the picture matches. */
-  const fields = node.querySelectorAll('input, textarea, select');
-  if (fields.length) {
-    const copies = copy.querySelectorAll('input, textarea, select');
-    fields.forEach((field, i) => {
-      const twin = copies[i] as HTMLInputElement | undefined;
-      if (!twin) return;
-      if (field instanceof HTMLInputElement && (field.type === 'checkbox' || field.type === 'radio')) twin.checked = field.checked;
-      else twin.value = (field as HTMLInputElement).value;
-    });
+  if (hasFields) {
+    const fields = node.querySelectorAll('input, textarea, select');
+    if (fields.length) {
+      const copies = copy.querySelectorAll('input, textarea, select');
+      fields.forEach((field, i) => {
+        const twin = copies[i] as HTMLInputElement | undefined;
+        if (!twin) return;
+        if (field instanceof HTMLInputElement && (field.type === 'checkbox' || field.type === 'radio')) twin.checked = field.checked;
+        else twin.value = (field as HTMLInputElement).value;
+      });
+    }
   }
   return copy;
 }

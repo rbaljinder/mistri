@@ -1,14 +1,14 @@
 /** Cursor-authenticated predicate planning, not bearer/host authorization or
  * execution. Trusted context must be recomputed by the serving owner. */
 import { createHash } from 'node:crypto';
-import { isProxy } from 'node:util/types';
+import { isProxy, isUint8Array } from 'node:util/types';
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { checkApiReadCatalog } from './apiReadCatalog.js';
 import { planApiReadRequest, planApiViewReadRequest } from './apiReadRequest.js';
-import { createApiReadView } from './apiReadView.js';
+import { buildCheckedReadView } from './apiReadView.js';
 import { createApiReadCursorCodec } from './apiReadCursor.js';
 import { composeApiReadContinuation } from './apiReadContinuation.js';
 import { apiDialectOf, apiValueCodec, apiIntegerRepresentation } from './apiValueCodec.js';
@@ -26,6 +26,97 @@ const refuse = (): never => {
   throw new Error('API cursor read planning is unavailable.');
 };
 const fingerprint = (value: unknown) => createHash('sha256').update(snapshot(value, 1048576).json).digest('hex');
+
+const scopeFingerprintCache = new Map<string, string>();
+const orderFingerprintCache = new Map<string, string>();
+const simpleQueryFingerprintCache = new Map<string, string>();
+const cursorCodecCache = new WeakMap<
+  Uint8Array,
+  WeakMap<DatabaseSchema, Map<string, { keyBytes: Buffer; codec: ReturnType<typeof createApiReadCursorCodec> }>>
+>();
+
+function boundedCache<V>(map: Map<string, V>, key: string, compute: () => V, max = 256): V {
+  const hit = map.get(key);
+  if (hit !== undefined) return hit;
+  const val = compute();
+  if (map.size >= max) map.delete(map.keys().next().value!);
+  map.set(key, val);
+  return val;
+}
+
+function readCursorRequest(raw: unknown): { operationId: string; query: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || isProxy(raw)) return refuse();
+  const proto = Object.getPrototypeOf(raw);
+  if (proto !== Object.prototype && proto !== null) return refuse();
+  const keys = Reflect.ownKeys(raw);
+  if (keys.length !== 2) return refuse();
+  let operationId: unknown;
+  let query: unknown;
+  for (let i = 0; i < 2; i++) {
+    const k = keys[i];
+    if (k !== 'operationId' && k !== 'query') return refuse();
+    const desc = Object.getOwnPropertyDescriptor(raw, k);
+    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+    const val = desc.value;
+    if (typeof val !== 'string' || /\p{Cs}/u.test(val)) return refuse();
+    if (k === 'operationId') operationId = val;
+    else query = val;
+  }
+  if (typeof operationId !== 'string' || typeof query !== 'string') return refuse();
+  if (operationId.length + query.length + 32 > 32768) return refuse();
+  return { operationId, query };
+}
+
+function readCursorContext(context: unknown): { secret: unknown; metadata: Omit<Context, 'secret'> } {
+  if (!context || typeof context !== 'object' || Array.isArray(context) || isProxy(context)) return refuse();
+  const proto = Object.getPrototypeOf(context);
+  if (proto !== Object.prototype && proto !== null) return refuse();
+  const keys = Reflect.ownKeys(context);
+  if (keys.length !== 5) return refuse();
+  let secret: unknown;
+  let scopeFingerprint: unknown;
+  let deploymentId: unknown;
+  let catalogId: unknown;
+  let ttlMs: unknown;
+  let seenMask = 0;
+  for (let i = 0; i < 5; i++) {
+    const k = keys[i];
+    const desc = Object.getOwnPropertyDescriptor(context, k);
+    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+    if (k === 'secret') {
+      seenMask |= 1;
+      secret = desc.value;
+    } else if (k === 'scopeFingerprint') {
+      seenMask |= 2;
+      scopeFingerprint = desc.value;
+    } else if (k === 'deploymentId') {
+      seenMask |= 4;
+      deploymentId = desc.value;
+    } else if (k === 'catalogId') {
+      seenMask |= 8;
+      catalogId = desc.value;
+    } else if (k === 'ttlMs') {
+      seenMask |= 16;
+      ttlMs = desc.value;
+    } else return refuse();
+  }
+  if (seenMask !== 31) return refuse();
+  for (const value of [scopeFingerprint, deploymentId, catalogId]) {
+    if (typeof value !== 'string' || !value || value.trim() !== value || /[\p{Cc}\p{Cs}]/u.test(value) || Buffer.byteLength(value) > 256)
+      return refuse();
+  }
+  if (typeof ttlMs !== 'number' || !Number.isSafeInteger(ttlMs) || ttlMs <= 0) return refuse();
+  return {
+    secret,
+    metadata: {
+      scopeFingerprint: scopeFingerprint as string,
+      deploymentId: deploymentId as string,
+      catalogId: catalogId as string,
+      ttlMs,
+    },
+  };
+}
+
 /* The catalog's identity, streamed into the hash rather than written out first. An App of a few
    hundred tables and their columns is past the 1 MiB and 10,000 nodes a snapshot of untrusted input is held to, and
    every paged read was refused for it. Only already-captured catalog data reaches this (captureTenantData bounds it,
@@ -130,40 +221,11 @@ export function createApiCursorReadView(
       Object.isFrozen(given);
     const capturedApp = trustedFrozen ? app : captureTenantData(app),
       capturedSchema = trustedFrozen ? schema : captureTenantData(schema);
-    const raw = snapshot(request, 32768).value as unknown as { operationId: string; query: string };
-    if (
-      !raw ||
-      typeof raw !== 'object' ||
-      Object.keys(raw).sort().join(',') !== 'operationId,query' ||
-      typeof raw.operationId !== 'string' ||
-      typeof raw.query !== 'string'
-    )
-      return refuse();
-    if (!context || typeof context !== 'object' || isProxy(context)) return refuse();
-    const descriptors = Object.getOwnPropertyDescriptors(context);
-    const keys = ['secret', 'scopeFingerprint', 'deploymentId', 'catalogId', 'ttlMs'];
-    if (
-      Reflect.ownKeys(descriptors).length !== keys.length ||
-      keys.some((key) => !descriptors[key] || !('value' in descriptors[key]) || !descriptors[key].enumerable)
-    )
-      return refuse();
-    const metadata = snapshot(Object.fromEntries(keys.filter((key) => key !== 'secret').map((key) => [key, descriptors[key].value])), 4096)
-      .value as unknown as Omit<Context, 'secret'>;
-    for (const value of [metadata.scopeFingerprint, metadata.deploymentId, metadata.catalogId]) {
-      if (typeof value !== 'string' || !value || value.trim() !== value || /[\p{Cc}\p{Cs}]/u.test(value) || Buffer.byteLength(value) > 256)
-        return refuse();
-    }
+    const raw = readCursorRequest(request);
+    const { secret, metadata } = readCursorContext(context);
     const instant = Date.prototype.getTime.call(now),
       expiresAt = instant + metadata.ttlMs;
-    if (
-      !Number.isSafeInteger(instant) ||
-      instant < 0 ||
-      !Number.isSafeInteger(metadata.ttlMs) ||
-      metadata.ttlMs <= 0 ||
-      !Number.isSafeInteger(expiresAt) ||
-      expiresAt > 8640000000000000
-    )
-      return refuse();
+    if (!Number.isSafeInteger(instant) || instant < 0 || !Number.isSafeInteger(expiresAt) || expiresAt > 8640000000000000) return refuse();
     const integers = apiIntegerRepresentation(options),
       policy = { integers } as const;
     const catalog = given
@@ -180,27 +242,16 @@ export function createApiCursorReadView(
         ? planApiViewReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, new Date(instant), catalog, chosen)
         : planApiReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, catalog, new Date(instant), chosen);
     const table = capturedSchema.tables.find((table) => table.id === operation.resource)!;
+    const dialect = apiDialectOf(capturedSchema, table.id);
     for (const order of plan.order) {
       const column = table.columns.find((column) => column.name === order.column)!;
       // Text is ordered and compared by bytes on both sides (apiReadView,
       // apiReadBoundary). Dates stay refused: their wire form is not the
       // stored value on every engine, so the boundary could not be exact.
-      if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(column, apiDialectOf(capturedSchema, table.id), integers).kind))
-        return refuse();
+      if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(column, dialect, integers).kind)) return refuse();
     }
-    const query = (raw.query.startsWith('?') ? raw.query.slice(1) : raw.query)
-      .split('&')
-      .filter((part) => part && decodeURIComponent(part.slice(0, part.indexOf('=')).replace(/\+/g, ' ')) !== 'cursor')
-      .join('&');
-    const baseline = createApiReadView(
-      capturedApp,
-      capturedSchema,
-      { operationId: raw.operationId, query },
-      policy,
-      new Date(instant),
-      catalog,
-      chosen,
-    );
+    const baselinePlan = plan.unverifiedCursor === undefined ? plan : Object.freeze({ ...plan, unverifiedCursor: undefined });
+    const baseline = buildCheckedReadView(capturedSchema, baselinePlan, policy);
     const actualCatalog = trustedFrozen
       ? cachedActualCatalog(capturedApp, capturedSchema, catalog, operation.resource)
       : catalogFingerprint({
@@ -211,7 +262,7 @@ export function createApiCursorReadView(
           // Introspection timestamp and approximate counts are not schema identity.
           // The engine that reads this operation's table; on several connections each table names its own.
           schema: {
-            dialect: apiDialectOf(capturedSchema, operation.resource),
+            dialect,
             foreignKeys: capturedSchema.foreignKeys,
             tables: capturedSchema.tables.map((table) => ({
               id: table.id,
@@ -223,27 +274,66 @@ export function createApiCursorReadView(
             })),
           },
         });
+    const orderKey = plan.order.map((o) => `${o.column}:${o.direction}`).join('\0');
+    const scopeKey = `${metadata.scopeFingerprint}\0${metadata.deploymentId}\0${metadata.catalogId}\0${metadata.ttlMs}\0${actualCatalog}`;
     const binding = {
       appId: capturedApp.id,
       apiVersion: capturedApp.api!.version,
       operationId: operation.id,
       integers,
-      scopeFingerprint: fingerprint({ ...metadata, actualCatalog }),
-      queryFingerprint: fingerprint({
-        resource: plan.resource,
-        filters: plan.filters,
-        fields: plan.responseFields,
-        limit: plan.limit,
-        count: plan.count,
-        ...(plan.stage === 'view-read-request-plan' ? { tab: plan.tab, standingFilter: plan.standingFilter } : {}),
-        // A page of one segment never continues another's.
-        ...(plan.stage === 'resource-read-request-plan' && plan.segment !== undefined
-          ? { segment: plan.segment, standingFilter: plan.standingFilter }
-          : {}),
-      }),
-      orderFingerprint: fingerprint(plan.order),
+      scopeFingerprint: boundedCache(scopeFingerprintCache, scopeKey, () => fingerprint({ ...metadata, actualCatalog })),
+      queryFingerprint:
+        plan.filters.length === 0 && !('standingFilter' in plan && plan.standingFilter !== undefined)
+          ? boundedCache(
+              simpleQueryFingerprintCache,
+              `${plan.resource}\0${plan.responseFields.join('\0')}\0${plan.limit}\0${plan.count ? 1 : 0}`,
+              () =>
+                fingerprint({
+                  resource: plan.resource,
+                  filters: plan.filters,
+                  fields: plan.responseFields,
+                  limit: plan.limit,
+                  count: plan.count,
+                }),
+            )
+          : fingerprint({
+              resource: plan.resource,
+              filters: plan.filters,
+              fields: plan.responseFields,
+              limit: plan.limit,
+              count: plan.count,
+              ...(plan.stage === 'view-read-request-plan' ? { tab: plan.tab, standingFilter: plan.standingFilter } : {}),
+              // A page of one segment never continues another's.
+              ...(plan.stage === 'resource-read-request-plan' && plan.segment !== undefined
+                ? { segment: plan.segment, standingFilter: plan.standingFilter }
+                : {}),
+            }),
+      orderFingerprint: boundedCache(orderFingerprintCache, orderKey, () => fingerprint(plan.order)),
     };
-    const cursor = createApiReadCursorCodec(descriptors.secret.value, operation, capturedSchema, plan.order, policy);
+    let cursor: ReturnType<typeof createApiReadCursorCodec> | undefined;
+    if (
+      trustedFrozen &&
+      !isProxy(secret) &&
+      isUint8Array(secret) &&
+      (Object.getPrototypeOf(secret) === Buffer.prototype || Object.getPrototypeOf(secret) === Uint8Array.prototype) &&
+      secret.byteLength === 32
+    ) {
+      let bySchema = cursorCodecCache.get(secret);
+      if (!bySchema) cursorCodecCache.set(secret, (bySchema = new WeakMap()));
+      let byOp = bySchema.get(capturedSchema);
+      if (!byOp) bySchema.set(capturedSchema, (byOp = new Map()));
+      const codecKey = `${operation.id}\0${integers}\0${orderKey}`;
+      const hit = byOp.get(codecKey);
+      if (hit && Buffer.compare(hit.keyBytes, secret) === 0) {
+        cursor = hit.codec;
+      } else {
+        cursor = createApiReadCursorCodec(secret, operation, capturedSchema, plan.order, policy);
+        if (byOp.size >= 64) byOp.delete(byOp.keys().next().value!);
+        byOp.set(codecKey, { keyBytes: Buffer.from(secret), codec: cursor });
+      }
+    } else {
+      cursor = createApiReadCursorCodec(secret, operation, capturedSchema, plan.order, policy);
+    }
     const continued =
       plan.unverifiedCursor === undefined
         ? undefined

@@ -65,8 +65,36 @@ export function planApiReadRequest(
   });
 }
 
+type Operation = Catalog['operations'][number];
+interface OperationCodecCache {
+  readonly validatedFull: Set<string>;
+  readonly rows: Map<string, ReturnType<typeof createApiReadRowCodec>>;
+  readonly envelopes: Map<string, ReturnType<typeof createApiReadEnvelopeCodec>>;
+  readonly boundaries: Map<string, ReturnType<typeof createApiReadBoundaryCodec>>;
+  readonly keys: Map<string, ReturnType<typeof createApiReadKeyCodec>>;
+}
+const schemaCodecCache = new WeakMap<DatabaseSchema, WeakMap<Operation, OperationCodecCache>>();
+
+function codecCacheFor(schema: DatabaseSchema, operation: Operation): OperationCodecCache | undefined {
+  if (!Object.isFrozen(schema) || !Object.isFrozen(operation)) return undefined;
+  let byOp = schemaCodecCache.get(schema);
+  if (!byOp) schemaCodecCache.set(schema, (byOp = new WeakMap()));
+  let entry = byOp.get(operation);
+  if (!entry) {
+    entry = { validatedFull: new Set(), rows: new Map(), envelopes: new Map(), boundaries: new Map(), keys: new Map() };
+    byOp.set(operation, entry);
+  }
+  return entry;
+}
+
+function boundedSet<V>(map: Map<string, V>, key: string, value: V, max = 64): V {
+  if (map.size >= max) map.delete(map.keys().next().value!);
+  map.set(key, value);
+  return value;
+}
+
 function listPlan(
-  operation: ReturnType<typeof checkApiReadCatalog>['operations'][number],
+  operation: Operation,
   schema: DatabaseSchema,
   parsed: ReturnType<typeof parseApiListParams>,
   options: { integers: 'decimal-string' | 'number' },
@@ -81,15 +109,37 @@ function listPlan(
   const responseFields = Object.freeze([...parsed.fields]);
   const needed = new Set([...responseFields, ...order.order.map((item) => item.column)]);
   const fetchFields = Object.freeze(operation.fields.filter((field) => needed.has(field)));
+  const cache = codecCacheFor(schema, operation);
+  const integers = options.integers;
   // Validate even the full exposure, so narrowing fields cannot make an
   // unsupported wire type appear to be a publishable operation.
-  createApiReadRowCodec(operation, schema, options);
-  const response = createApiReadRowCodec({ ...operation, fields: responseFields }, schema, options);
-  const envelope = createApiReadEnvelopeCodec({ ...operation, fields: responseFields }, schema, {
-    integers: options.integers,
-    limit: parsed.limit,
-    countRequested: parsed.count,
-  });
+  if (!cache?.validatedFull.has(integers)) {
+    createApiReadRowCodec(operation, schema, options);
+    cache?.validatedFull.add(integers);
+  }
+  const fieldsKey = responseFields.join('\0');
+  const rowKey = `${integers}\0${fieldsKey}`;
+  let response = cache?.rows.get(rowKey);
+  if (!response) {
+    response = createApiReadRowCodec({ ...operation, fields: responseFields }, schema, options);
+    if (cache) boundedSet(cache.rows, rowKey, response);
+  }
+  const envKey = `${rowKey}\0${parsed.limit}\0${parsed.count ? 1 : 0}`;
+  let envelope = cache?.envelopes.get(envKey);
+  if (!envelope) {
+    envelope = createApiReadEnvelopeCodec({ ...operation, fields: responseFields }, schema, {
+      integers,
+      limit: parsed.limit,
+      countRequested: parsed.count,
+    });
+    if (cache) boundedSet(cache.envelopes, envKey, envelope);
+  }
+  const orderKey = `${integers}\0${order.order.map((o) => `${o.column}:${o.direction}`).join('\0')}`;
+  let boundary = cache?.boundaries.get(orderKey);
+  if (!boundary) {
+    boundary = createApiReadBoundaryCodec(operation, schema, order.order, options);
+    if (cache) boundedSet(cache.boundaries, orderKey, boundary);
+  }
   return Object.freeze({
     authorization: 'pending' as const,
     execution: 'pending' as const,
@@ -105,7 +155,7 @@ function listPlan(
     order: order.order,
     response,
     envelope,
-    boundary: createApiReadBoundaryCodec(operation, schema, order.order, options),
+    boundary,
     ...(parsed.cursor === undefined ? {} : { unverifiedCursor: parsed.cursor }),
   });
 }
@@ -174,8 +224,20 @@ export function planApiItemReadRequest(
   if (!app.api) throw new Error('API read request requires explicit exposure.');
   const operation = (given ?? checkApiReadCatalog(app.api, app, schema)).operations.find((operation) => operation.id === operationId);
   if (!operation || operation.kind !== 'item') throw new Error('API item request supports exposed item operations only.');
-  const key = createApiReadKeyCodec(operation, schema, options).decode(rawKey);
-  const response = createApiReadRowCodec(operation, schema, options);
+  const cache = codecCacheFor(schema, operation);
+  const integers = options.integers;
+  let keyCodec = cache?.keys.get(integers);
+  if (!keyCodec) {
+    keyCodec = createApiReadKeyCodec(operation, schema, options);
+    if (cache) boundedSet(cache.keys, integers, keyCodec, 8);
+  }
+  const key = keyCodec.decode(rawKey);
+  const rowKey = `${integers}\0${operation.fields.join('\0')}`;
+  let response = cache?.rows.get(rowKey);
+  if (!response) {
+    response = createApiReadRowCodec(operation, schema, options);
+    if (cache) boundedSet(cache.rows, rowKey, response);
+  }
   return Object.freeze({
     stage: 'item-read-request-plan' as const,
     authorization: 'pending' as const,

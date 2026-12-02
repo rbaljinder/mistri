@@ -10,7 +10,7 @@
  * meanwhile, so nothing moves. A page's icon weight, when it wears one beyond
  * the two every glyph carries, is lent the same way (`weighIconsWith`).
  */
-import { useEffect, useSyncExternalStore, type CSSProperties, type Ref } from 'react';
+import { memo, useEffect, useSyncExternalStore, type CSSProperties, type Ref } from 'react';
 import type { AppIconName } from './iconNames.js';
 
 export type { AppIconName };
@@ -40,6 +40,15 @@ const answered = new Map<string, string | undefined>();
 const unweighted: IconWeighting = { weight: () => 'regular', drawing: () => undefined, subscribe: () => () => {}, version: () => 0 };
 let weighting = unweighted;
 
+const noopUnsubscribe = () => {};
+const noopSubscribe = () => noopUnsubscribe;
+const zeroVersion = () => 0;
+
+function notifyListeners(): void {
+  known += 1;
+  for (const listener of listeners) listener();
+}
+
 /** Glyphs to draw, by name. A name already known keeps its glyph. */
 export function registerIcons(sent: Readonly<Record<string, IconGlyph>> | undefined): void {
   if (!sent) return;
@@ -50,8 +59,7 @@ export function registerIcons(sent: Readonly<Record<string, IconGlyph>> | undefi
     added = true;
   }
   if (!added) return;
-  known += 1;
-  for (const listener of listeners) listener();
+  notifyListeners();
 }
 
 /** Where the glyphs not yet registered come from: called once, when an icon first names one. */
@@ -77,10 +85,10 @@ function loadEveryGlyph(): void {
   if (!loader) return;
   loading ??= loader()
     .then((sent) => {
-      registerIcons(sent);
+      const before = known;
       everyGlyph = true;
-      known += 1;
-      for (const listener of listeners) listener();
+      registerIcons(sent);
+      if (known === before) notifyListeners();
     })
     // A failed load is tried again by the next icon that asks.
     .catch(() => {
@@ -113,8 +121,7 @@ export interface IconProps<Name extends AppIconName = AppIconName> {
   [dataAttribute: `data-${string}`]: string | undefined;
 }
 
-/** Renders a registered vector icon glyph on a 256×256 viewBox in `currentColor`. */
-export function Icon<Name extends AppIconName = AppIconName>({
+function IconInner<Name extends AppIconName = AppIconName>({
   name,
   label,
   ariaLabel,
@@ -125,9 +132,10 @@ export function Icon<Name extends AppIconName = AppIconName>({
   ref,
   ...rest
 }: IconProps<Name>) {
-  useSyncExternalStore(subscribe, version, version);
+  const alreadyKnown = glyphs.has(name);
+  useSyncExternalStore(alreadyKnown ? noopSubscribe : subscribe, alreadyKnown ? zeroVersion : version, zeroVersion);
   const weights = weighting;
-  useSyncExternalStore(weights.subscribe, weights.version, weights.version);
+  useSyncExternalStore(weight ? noopSubscribe : weights.subscribe, weight ? zeroVersion : weights.version, zeroVersion);
   const own = glyphs.get(name);
   if (!own && everyGlyph && unknown && !answered.has(name)) answered.set(name, unknown(name, [...glyphs.keys()]));
   const instead = own ? undefined : answered.get(name);
@@ -160,3 +168,6 @@ export function Icon<Name extends AppIconName = AppIconName>({
     </svg>
   );
 }
+
+/** Renders a registered vector icon glyph on a 256×256 viewBox in `currentColor`. */
+export const Icon = memo(IconInner) as typeof IconInner;

@@ -30,11 +30,29 @@ import { parseAst } from 'rolldown/parseAst';
 import { RolldownMagicString, type CodeSplittingGroup } from 'rolldown';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { KIT_CLIENT } from './clientFiles.js';
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+
+async function runBounded<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  if (!items.length) return;
+  let index = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (index < items.length) {
+      const current = items[index++];
+      if (current !== undefined) await work(current);
+    }
+  });
+  await Promise.all(workers);
+}
 
 /** The name the page's entry starts the product's main by (shellStart.js; shellMain.d.ts types it). */
 export const SHELL_MAIN = 'virtual:mistri/shell-main';
@@ -302,23 +320,28 @@ function precompress(outDir: string): Plugin {
   return {
     name: 'mistri:precompress',
     apply: 'build',
-    writeBundle(options, bundle) {
+    async writeBundle(options, bundle) {
       const dir = options.dir ?? outDir;
-      for (const name of Object.keys(bundle)) {
-        if (!TEXT.test(name)) continue;
+      const targets = Object.keys(bundle).filter((name) => TEXT.test(name));
+      const limit = Math.min(8, Math.max(2, availableParallelism()));
+      await runBounded(targets, limit, async (name) => {
         const path = join(dir, name);
-        const data = readFileSync(path);
-        const br = brotliCompressSync(data, {
-          params: {
-            [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-            [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
-            [constants.BROTLI_PARAM_SIZE_HINT]: data.length,
-          },
-        });
-        const gz = gzipSync(data, { level: constants.Z_BEST_COMPRESSION });
-        if (br.length < data.length) writeFileSync(`${path}.br`, br);
-        if (gz.length < data.length) writeFileSync(`${path}.gz`, gz);
-      }
+        const data = await readFile(path);
+        const [br, gz] = await Promise.all([
+          brotliCompressAsync(data, {
+            params: {
+              [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+              [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+              [constants.BROTLI_PARAM_SIZE_HINT]: data.length,
+            },
+          }),
+          gzipAsync(data, { level: constants.Z_BEST_COMPRESSION }),
+        ]);
+        const writes: Promise<void>[] = [];
+        if (br.length < data.length) writes.push(writeFile(`${path}.br`, br));
+        if (gz.length < data.length) writes.push(writeFile(`${path}.gz`, gz));
+        if (writes.length) await Promise.all(writes);
+      });
     },
   };
 }
@@ -338,18 +361,19 @@ export function ownSourcesOnly(outDir: string): Plugin {
   return {
     name: 'mistri:own-sources-only',
     apply: 'build',
-    writeBundle(options, bundle) {
+    async writeBundle(options, bundle) {
       const dir = options.dir ?? outDir;
       // A chunk's map is written beside it and may not be an entry of its own.
-      const maps = new Set(Object.keys(bundle).map((name) => (name.endsWith('.map') ? name : `${name}.map`)));
-      for (const name of maps) {
+      const maps = [...new Set(Object.keys(bundle).map((name) => (name.endsWith('.map') ? name : `${name}.map`)))];
+      const limit = Math.min(8, Math.max(2, availableParallelism()));
+      await runBounded(maps, limit, async (name) => {
         const path = join(dir, name);
-        if (!existsSync(path)) continue;
-        const map = JSON.parse(readFileSync(path, 'utf8')) as { sources: string[]; sourcesContent?: (string | null)[] };
-        if (!map.sourcesContent) continue;
+        if (!existsSync(path)) return;
+        const map = JSON.parse(await readFile(path, 'utf8')) as { sources: string[]; sourcesContent?: (string | null)[] };
+        if (!map.sourcesContent) return;
         map.sourcesContent = map.sourcesContent.map((content, at) => (LIBRARY.test(map.sources[at]) ? null : content));
-        writeFileSync(path, JSON.stringify(map));
-      }
+        await writeFile(path, JSON.stringify(map));
+      });
     },
   };
 }
@@ -382,12 +406,23 @@ export function shortCatalogKeys(clients: readonly string[] = []): Plugin {
   const letters = (n: number): string =>
     n < LETTERS.length ? LETTERS[n] : letters(Math.floor(n / LETTERS.length) - 1) + LETTERS[n % LETTERS.length];
   type Node = { type: string; start: number; end: number; [field: string]: unknown };
-  const children = (node: Node): Node[] =>
-    Object.values(node).flatMap((value) =>
-      (Array.isArray(value) ? value : [value]).filter(
-        (item): item is Node => !!item && typeof item === 'object' && typeof (item as Node).type === 'string',
-      ),
-    );
+  const children = (node: Node): Node[] => {
+    const out: Node[] = [];
+    for (const key in node) {
+      if (key === 'type' || key === 'start' || key === 'end') continue;
+      const value = node[key];
+      if (!value || typeof value !== 'object') continue;
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          const item = value[i];
+          if (item && typeof item === 'object' && typeof (item as Node).type === 'string') out.push(item as Node);
+        }
+      } else if (typeof (value as Node).type === 'string') {
+        out.push(value as Node);
+      }
+    }
+    return out;
+  };
   const nameOf = (key: Node): string | undefined =>
     key.type === 'Identifier' ? (key.name as string) : key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined;
   const parsed = (file: string) => parseAst(readFileSync(file, 'utf8'), { lang: file.endsWith('.js') ? 'js' : 'ts' }) as unknown as Node;

@@ -112,28 +112,46 @@ function layout(card: ShareCard): Node {
 export async function loadCardDrawing(): Promise<CardDrawing | undefined> {
   const satoriName = 'satori';
   const resvgName = '@resvg/resvg-js';
-  let satori: Satori | undefined;
-  let Resvg: ResvgLike | undefined;
   try {
-    const [laid, painted] = await Promise.all([
-      import(satoriName) as Promise<{ default?: Satori }>,
-      import(resvgName) as Promise<{ Resvg?: ResvgLike; default?: { Resvg?: ResvgLike } }>,
-    ]);
-    satori = laid.default;
-    Resvg = painted.Resvg ?? painted.default?.Resvg;
+    import.meta.resolve(satoriName);
+    import.meta.resolve(resvgName);
   } catch {
     return undefined;
   }
-  if (typeof satori !== 'function' || typeof Resvg !== 'function') return undefined;
-  const fonts = [
-    { name: 'Inter', data: Buffer.from(INTER_400, 'base64'), weight: 400 as const, style: 'normal' as const },
-    { name: 'Inter', data: Buffer.from(INTER_700, 'base64'), weight: 700 as const, style: 'normal' as const },
-  ];
-  const lay = satori;
-  const Paint = Resvg;
+  let runtime:
+    | Promise<
+        | {
+            lay: Satori;
+            Paint: ResvgLike;
+            fonts: Array<{ name: string; data: Buffer; weight: 400 | 700; style: 'normal' }>;
+          }
+        | undefined
+      >
+    | undefined;
+  const loadRuntime = () =>
+    (runtime ??= (async () => {
+      try {
+        const [laid, painted] = await Promise.all([
+          import(satoriName) as Promise<{ default?: Satori }>,
+          import(resvgName) as Promise<{ Resvg?: ResvgLike; default?: { Resvg?: ResvgLike } }>,
+        ]);
+        const lay = laid.default;
+        const Paint = painted.Resvg ?? painted.default?.Resvg;
+        if (typeof lay !== 'function' || typeof Paint !== 'function') return undefined;
+        const fonts = [
+          { name: 'Inter', data: Buffer.from(INTER_400, 'base64'), weight: 400 as const, style: 'normal' as const },
+          { name: 'Inter', data: Buffer.from(INTER_700, 'base64'), weight: 700 as const, style: 'normal' as const },
+        ];
+        return { lay, Paint, fonts };
+      } catch {
+        return undefined;
+      }
+    })());
   const paint: CardDrawing = async (card) => {
-    const svg = await lay(layout(card), { width: WIDTH, height: HEIGHT, fonts });
-    return new Paint(svg, { fitTo: { mode: 'width', value: WIDTH }, font: { loadSystemFonts: false } }).render().asPng();
+    const loaded = await loadRuntime();
+    if (!loaded) throw new Error('Share card renderer is unavailable.');
+    const svg = await loaded.lay(layout(card), { width: WIDTH, height: HEIGHT, fonts: loaded.fonts });
+    return new loaded.Paint(svg, { fitTo: { mode: 'width', value: WIDTH }, font: { loadSystemFonts: false } }).render().asPng();
   };
   paint.drawable = drawable;
   return paint;

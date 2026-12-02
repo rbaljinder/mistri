@@ -104,12 +104,7 @@ export async function loadAppRuntimeResources(
       mapOpenedAppRuntimeResources(app, connection, new Map([['', active]]), new Map([['', connection]])),
     );
     openedDatabases.set(resources, new Map([[connection, active.adapter]]));
-    if (checksApi) {
-      const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
-      const resolvedApp = resolveAutoReadApi(app, resources.schema);
-      checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
-      assertApiWrites(resolvedApp, resources.schema);
-    }
+    if (checksApi) verifyApiReadCatalogOnce(resources, app, readApp);
     return resources;
   }
   const bindings = appSourceConnections(registry, app);
@@ -148,13 +143,19 @@ export async function loadAppRuntimeResources(
   ];
   const resources = keptResources(app, connection, inputs, () => mapSources(app, connection, bindings, databases, registry));
   openedDatabases.set(resources, new Map([...databases].map(([owner, database]) => [owner, database.adapter])));
-  if (checksApi) {
-    const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
-    const resolvedApp = resolveAutoReadApi(app, resources.schema);
-    checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
-    assertApiWrites(resolvedApp, resources.schema);
-  }
+  if (checksApi) verifyApiReadCatalogOnce(resources, app, readApp);
   return resources;
+}
+
+const verifiedApiCatalog = new WeakMap<RuntimeResources, { readonly app: AppDef; readonly api: AppDef['api'] }>();
+function verifyApiReadCatalogOnce(resources: RuntimeResources, app: AppDef, readApp: AppDef): void {
+  const prev = verifiedApiCatalog.get(resources);
+  if (prev && prev.app === app && prev.api === app.api) return;
+  const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
+  const resolvedApp = resolveAutoReadApi(app, resources.schema);
+  checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
+  assertApiWrites(resolvedApp, resources.schema);
+  verifiedApiCatalog.set(resources, { app, api: app.api });
 }
 
 /* The mapping is 15–20 ms of every App request — every source's catalog

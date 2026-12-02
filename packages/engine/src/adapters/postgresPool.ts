@@ -51,7 +51,14 @@ import { pgConnectionOptions } from './postgresValues.js';
 import { sealedPgOptions } from './net/untrustedDatabase.js';
 import type { NetworkPolicy } from './net/networkPolicy.js';
 import { transactionScoped } from './postgresPooler.js';
-import { isRealPgClient, preparedClient, preparedStatementsEnabled, syncPreparedClient } from './postgresPrepared.js';
+import {
+  isRealPgClient,
+  markArrayRowMode,
+  preparedClient,
+  preparedStatementsEnabled,
+  supportsArrayRowMode,
+  syncPreparedClient,
+} from './postgresPrepared.js';
 import { balancedPoolSize, inBackgroundWork, isWriterCount, lockTimeoutMs, MAX_WRITERS, writeOrder, writerPoolSize } from './writeLanes.js';
 import { startSpan } from './telemetry/trace.js';
 import { delayFlights } from './dbLatency.js';
@@ -926,6 +933,7 @@ export class PgConnectionManager {
           }
         }
         borrowed = Object.freeze({ query });
+        if (supportsArrayRowMode(target)) markArrayRowMode(borrowed);
       }
       /* A write's own reads — the pre-flight count, a reread — are of the
          primary it writes. */

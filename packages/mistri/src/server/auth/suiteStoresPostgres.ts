@@ -241,9 +241,11 @@ const canonical = (value: readonly PostgresRelationDescription[]) =>
     foldRelations(value).sort((a, b) => byCodeUnit(`${a.schema}.${a.name}`, `${b.schema}.${b.name}`)),
     1_048_576,
   );
-const EXPECTED: Readonly<Record<string, string>> = Object.fromEntries(
-  POSTGRES_SUITE_PREFIXES.map((store) => [store, canonical(LAYOUTS[store])]),
-);
+let cachedExpected: Readonly<Record<string, string>> | undefined;
+function expectedDigest(prefix: string): string {
+  cachedExpected ??= Object.fromEntries(POSTGRES_SUITE_PREFIXES.map((store) => [store, canonical(LAYOUTS[store])]));
+  return cachedExpected[prefix];
+}
 
 /** Each store as its refusals name it, with the error it refuses in: the SQLite store's own. */
 const STORES: Readonly<Record<string, { readonly name: string; readonly unavailable: (message?: string) => never }>> = {
@@ -298,7 +300,7 @@ async function attest(client: PgQuery, prefix: string, suiteId: string): Promise
   try {
     // The description prints a name qualified or not by what is on the path: pinned, it reads the same everywhere.
     await client.query(`SET LOCAL search_path TO pg_catalog, "${S}", pg_temp`);
-    same = canonical(await describePostgresRelations(client, prefix)) === EXPECTED[prefix];
+    same = canonical(await describePostgresRelations(client, prefix)) === expectedDigest(prefix);
     if (same) same = await postgresStoreMetaTableReady(client);
     if (same && prefix === P) same = await postgresAppSettingTableReady(client);
     if (same) {

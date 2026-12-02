@@ -20,7 +20,10 @@ export type Route<C extends RequestContext> = (ctx: C) => boolean | Promise<bool
 
 /** Try `routes` in order; true when one answered. */
 export async function route<C extends RequestContext>(ctx: C, routes: readonly Route<C>[]): Promise<boolean> {
-  for (const each of routes) if (await each(ctx)) return true;
+  for (const each of routes) {
+    const matched = each(ctx);
+    if (matched === true || (matched !== false && (await matched))) return true;
+  }
   return false;
 }
 

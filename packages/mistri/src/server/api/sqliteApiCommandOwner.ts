@@ -15,7 +15,8 @@ import { commandKeyText } from '../../shared/command.js';
 import { appSourceConnections, loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { CommandHosting } from '../http/appContext.js';
 import { defineCommands } from '../commands/businessCommands.js';
-import { bindVerifiedBusinessCommands } from '../commands/businessCommandAccess.js';
+import { createVerifiedBusinessCommandBinder } from '../commands/businessCommandAccess.js';
+import { isDeeplyFrozen } from './apiHttpAdmission.js';
 import { executeBusinessCommand } from '../commands/businessCommandExecution.js';
 import { recoverBusinessCommandReceipt } from '../commands/businessCommandRecovery.js';
 import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalApiDetail } from '../commands/commandErrors.js';
@@ -125,6 +126,10 @@ export async function createSqliteApiCommandOwner(
     const configs = new Map([...new Set(bindings.values())].map((id) => [id, registry.configOf(id)]));
     if ([...configs.values()].some((config) => !config)) return refuse();
     if (single && configs.get(connection)!.writable !== true) return refuse();
+    const rawInitialApp = own(initial.loaded, 'app');
+    const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+    const configsFrozen = [...configs.values()].every((config) => isDeeplyFrozen(config));
+    const commandsFrozen = !isProxy(originalCommands) && Object.isFrozen(originalCommands);
     const definition = JSON.stringify(app),
       configuration = JSON.stringify([...configs.values()].map((config) => captureTenantData(config)));
     let retired = false,
@@ -132,25 +137,29 @@ export async function createSqliteApiCommandOwner(
     const adapterCurrent = new Map<string, () => void>();
     const current = () => {
       try {
-        const state = hostState(host);
+        if (retired || own(host, 'unavailable') || own(host, 'loadError')) return refuse();
+        const observedLoaded = own(host, 'app') as LoadedApp,
+          observedAuth = own(host, 'auth') as AppAuthRuntime;
+        if (observedLoaded !== initial.loaded || observedAuth !== initial.auth) return refuse();
+        const observedRawApp = own(observedLoaded, 'app');
+        if (!(rawAppFrozen && observedRawApp === rawInitialApp) && JSON.stringify(captureTenantData(observedRawApp)) !== definition)
+          return refuse();
+        for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
         if (
-          retired ||
-          state.loaded !== initial.loaded ||
-          state.auth !== initial.auth ||
-          JSON.stringify(state.app) !== definition ||
-          [...configs].some(([id, config]) => registry.configOf(id) !== config) ||
-          JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration ||
+          (!configsFrozen && JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration) ||
           own(hosting, 'appId') !== app.id ||
           own(hosting, 'registry') !== originalCommands ||
           own(hosting, 'events') !== events
         )
           return refuse();
-        const observed = defineCommands(originalCommands);
-        if (
-          Object.keys(observed).length !== Object.keys(commands).length ||
-          Object.keys(commands).some((id) => observed[id] !== commands[id])
-        )
-          return refuse();
+        if (!commandsFrozen) {
+          const observed = defineCommands(originalCommands);
+          if (
+            Object.keys(observed).length !== Object.keys(commands).length ||
+            Object.keys(commands).some((id) => observed[id] !== commands[id])
+          )
+            return refuse();
+        }
         captureAppAuthRuntime(initial.auth).assertCurrent();
         for (const check of adapterCurrent.values()) check();
       } catch {
@@ -213,6 +222,13 @@ export async function createSqliteApiCommandOwner(
             integers: integers as 'decimal-string' | 'number',
           })
         : undefined;
+    const bindCommand = createVerifiedBusinessCommandBinder({
+      app,
+      registry: apiCommands,
+      resources,
+      writableConnection: evidence.writableConnection,
+      ...(events ? { events } : {}),
+    });
     current();
     acquisitionRelease();
     type Observation = ReturnType<typeof auth.inspect>;
@@ -335,10 +351,7 @@ export async function createSqliteApiCommandOwner(
             if ((await registry.open(lane)).adapter !== physical) return refuse();
             current();
             const verify = () => fresh(credential, observation, signal);
-            const binding = bindVerifiedBusinessCommands(
-              { app, registry: apiCommands, resources, writableConnection: evidence.writableConnection, ...(events ? { events } : {}) },
-              verify,
-            );
+            const binding = bindCommand(verify);
             // A public verb runs as its form's principal under the token's id;
             // the token's roles never widen what the door grants.
             const actor =
