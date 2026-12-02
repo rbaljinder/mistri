@@ -105,8 +105,8 @@ test("the road is each state's first verb's first state, and a board over the co
     },
   );
   const board = parsed.views.board as { presentation: { lanes?: string[] } };
-  // The road, then the open states off it; the exits are not lanes.
-  assert.deepEqual(board.presentation.lanes, ['submitted', 'in_review', 'manager_review', 'approved', 'documents']);
+  // Open states on the road, then remaining open states, then final states on the road; other exits are not lanes.
+  assert.deepEqual(board.presentation.lanes, ['submitted', 'in_review', 'manager_review', 'documents', 'approved']);
   assert.equal(resolveViews(parsed, schema).board.error, undefined);
   // Served, the machine says its states in the column's words.
   const served = resolveResources(parsed, schema).resources.application.machine!;
@@ -641,8 +641,8 @@ test("a board over a machine draws no lane its view's query (or its section's) c
   const lanes = (key: string) => (parsed.views[key] as { presentation: { lanes?: string[] } }).presentation.lanes;
   assert.deepEqual(lanes('board'), ['submitted', 'in_review', 'manager_review', 'documents']);
   assert.deepEqual(lanes('open'), ['submitted', 'in_review']);
-  // A condition on another column may admit any state: every lane stays.
-  assert.deepEqual(lanes('either'), ['submitted', 'in_review', 'manager_review', 'approved', 'documents']);
+  // A condition on another column may admit any state: every lane stays, open states before final.
+  assert.deepEqual(lanes('either'), ['submitted', 'in_review', 'manager_review', 'documents', 'approved']);
 });
 
 test("a command verb says {to} in its state's words, differently from different states, and carries each step for a board (G62)", () => {
@@ -820,3 +820,46 @@ test("a command that inserts a record in a state past the first, and not in the 
   assert.deepEqual(said({ machine: graph }, chosen), []);
 });
 const pick = () => 'submitted';
+
+test('a state-machine Kanban board keeps open stages with back-edges before final states and allows explicit lanes', () => {
+  const pipeline = machine('status', {
+    qualify: { on: { start_discovery: 'discover', lose: 'lost' } },
+    discover: { on: { send_proposal: 'propose', lose: 'lost' } },
+    propose: { on: { start_negotiation: 'negotiate', win: 'won', lose: 'lost' } },
+    negotiate: { on: { revise: 'propose', win: 'won', lose: 'lost' } },
+    won: { final: true },
+    lost: { final: true },
+  });
+  const parsed = app(
+    { machine: pipeline },
+    {
+      views: {
+        pipeline: { kind: 'list', from: 'application', board: { by: 'status', primary: 'status' } },
+        custom: {
+          kind: 'list',
+          from: 'application',
+          board: { by: 'status', primary: 'status', lanes: ['qualify', 'propose', 'negotiate', 'won', 'lost'] },
+        },
+      },
+      home: 'pipeline',
+    },
+  );
+  const autoLanes = (parsed.views.pipeline as { presentation: { lanes?: string[] } }).presentation.lanes;
+  assert.deepEqual(autoLanes, ['qualify', 'discover', 'propose', 'negotiate', 'won']);
+  assert.ok(autoLanes!.indexOf('negotiate') < autoLanes!.indexOf('won'));
+  const customLanes = (parsed.views.custom as { presentation: { lanes?: string[] } }).presentation.lanes;
+  assert.deepEqual(customLanes, ['qualify', 'propose', 'negotiate', 'won', 'lost']);
+  assert.throws(
+    () =>
+      app(
+        { machine: pipeline },
+        {
+          views: {
+            bad: { kind: 'list', from: 'application', board: { by: 'status', primary: 'status', lanes: ['qualify', 'unknown_stage'] } },
+          },
+          home: 'bad',
+        },
+      ),
+    /unknown_stage.*not a state/,
+  );
+});

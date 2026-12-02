@@ -2053,7 +2053,7 @@ body.app-mode th .pk { display: none; }
 .applist-head-tools { align-self: center; flex-shrink: 0; }
 /* A list's summary (`summary` on its view): a dashboard's strip of figures between the list's name and its tabs, on
    the room's own edge. */
-.applist-host > .list-summary { margin: var(--space-3) var(--room-inset) 0; }
+.applist-host > .list-summary { flex: none; margin: var(--space-3) var(--room-inset) 0; }
 /* A page's verbs are one family at the head's end, in one order: the list's link to another room (its view's `link`,
    a quiet link, not a verb), Views, Export, Import, then New (AppList.tsx).
    Each of the first three is a mark and its word; on a phone the mark stands for the word (structure.css). Under a

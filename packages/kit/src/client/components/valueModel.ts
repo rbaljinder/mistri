@@ -19,6 +19,7 @@ import {
   formatNumber,
   formatPercent,
   formatRelativeDay,
+  formatRelativeMoment,
   formatTimeOfDay,
   appToday,
   daysFromToday,
@@ -536,6 +537,11 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
     if (items.length) return { kind: 'items', items, text: items.join(', ') };
   }
   if (rule.format === 'relative') {
+    const moment = !rule.absolute ? formatRelativeMoment(text) : null;
+    if (moment) {
+      const overdue = rule.open === true && moment.overdue ? { overdue: true as const } : {};
+      return { kind: 'relative', text: moment.text, title: moment.title, date: formatDateTime(text, 'short'), ...overdue };
+    }
     const said = relativeSaid(rule, text);
     const days = daysFromToday(text);
     /* Passed while its row is still open: drawn in the warning tone, however it is said. */
@@ -552,6 +558,8 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
  * relative phrase its tooltip.
  */
 function relativeSaid(rule: DisplayRule, text: string): { text: string; title: string; date?: string } | null {
+  const moment = !rule.absolute ? formatRelativeMoment(text) : null;
+  if (moment) return { text: moment.text, title: moment.title, date: formatDateTime(text, 'short') };
   const said = formatRelativeDay(text);
   if (!said) return null;
   const days = daysFromToday(text);

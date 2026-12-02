@@ -101,6 +101,7 @@ function StateBlock({
   className,
   role,
   room,
+  state,
 }: {
   mark: 'tray' | 'lock' | null;
   text: ReactNode;
@@ -109,9 +110,10 @@ function StateBlock({
   className: string;
   role?: 'status';
   room?: boolean;
+  state?: 'not-found' | 'refused' | 'unconfigured';
 }) {
   return (
-    <div className={`${className}${room ? ' is-room' : ''}`} {...(role ? { role } : {})}>
+    <div className={`${className}${room ? ' is-room' : ''}`} {...(role ? { role } : {})} {...(state ? { 'data-mistri-state': state } : {})}>
       {mark ? <Icon name={mark} className="empty-note-mark" /> : null}
       <p className="empty-note-text">
         {text}
@@ -170,6 +172,7 @@ export function Refused({
   action,
   className = '',
   room,
+  state = 'refused',
 }: {
   text: ReactNode;
   detail?: ReactNode;
@@ -177,6 +180,8 @@ export function Refused({
   className?: string;
   /** The refusal is the whole room's answer, and stands in its middle. */
   room?: boolean;
+  /** Stable state hook (`data-mistri-state`) distinguishing refusal from not-found and unconfigured states. */
+  state?: 'not-found' | 'refused' | 'unconfigured';
 }) {
   return (
     <StateBlock
@@ -186,6 +191,7 @@ export function Refused({
       detail={detail}
       action={action}
       room={room}
+      state={state}
       className={`empty-note is-refused${className ? ` ${className}` : ''}`}
     />
   );

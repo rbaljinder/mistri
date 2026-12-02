@@ -490,7 +490,7 @@ function PlatformCell({
   }
   if (value === null || value === undefined) {
     return (
-      <td className={`null align-${plan.align}${pinClass}`} title="null" {...pinAttrs}>
+      <td className={`null align-${plan.align}${pinClass}`} title={app ? undefined : 'null'} {...pinAttrs}>
         {(display as DisplayRule | null)?.empty ?? emptyWord()}
       </td>
     );
@@ -504,13 +504,10 @@ function PlatformCell({
     );
   const raw = String(value);
   if (label !== null && label !== undefined && String(label) !== '') {
+    const labeled = clampCell(String(label));
     return (
-      <td className={`align-left reflink${pinClass}`} title={`${String(label)} (${raw})`} {...peek} {...pinAttrs}>
-        {(display as DisplayRule | null)?.avatar ? (
-          <AvatarText text={clampCell(String(label)).text} photo={photo} />
-        ) : (
-          clampCell(String(label)).text
-        )}
+      <td className={`align-left reflink${pinClass}`} title={app ? labeled.title : `${String(label)} (${raw})`} {...peek} {...pinAttrs}>
+        {(display as DisplayRule | null)?.avatar ? <AvatarText text={labeled.text} photo={photo} /> : labeled.text}
       </td>
     );
   }
@@ -528,7 +525,7 @@ function PlatformCell({
   if (plan.kind === 'boolean') {
     const on = value === true || value === 1 || value === '1' || value === 't';
     return (
-      <td className={`${classes.join(' ')} bool${pinClass}`} title={raw} {...peek} {...pinAttrs}>
+      <td className={`${classes.join(' ')} bool${pinClass}`} title={app ? undefined : raw} {...peek} {...pinAttrs}>
         {/* An App draws what is: a tick, and for false an empty cell, said as "No" to assistive technology, so a
             column of flags is the rows that are and not a column of crosses. The Workbench shows the data as it is. */}
         {on ? (
@@ -569,7 +566,7 @@ function PlatformCell({
   if (meta?.references) {
     return (
       <td className={`${classes.join(' ')}${pinClass}`} {...peek} {...pinAttrs}>
-        <span className="ref" title={`→ ${meta.references.table}`}>
+        <span className="ref" title={app ? undefined : `→ ${meta.references.table}`}>
           {raw}
         </span>
       </td>
@@ -578,7 +575,7 @@ function PlatformCell({
   /* In an App a vocabulary's value is a word (Value.tsx says why); the Workbench's grid shows the data. */
   if (shellBody().classList.contains('app-mode') && meta?.allowed?.includes(raw))
     return (
-      <td className={`${classes.join(' ')}${pinClass}`} title={raw} {...pinAttrs}>
+      <td className={`${classes.join(' ')}${pinClass}`} title={app ? undefined : raw} {...pinAttrs}>
         {vocabularyWord(raw)}
       </td>
     );

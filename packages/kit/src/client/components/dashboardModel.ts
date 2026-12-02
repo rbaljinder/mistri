@@ -316,6 +316,10 @@ export function legendSayer(section: Section, figures: readonly number[]): (valu
   return sayer(section, undefined, { compact: figures.some((n) => Math.abs(n) / major >= COMPACT_FROM) });
 }
 
+/** Measures whose SQL NULL means "no data", never zero. */
+const NULLABLE_MEASURE = /^(?:avg|min|max|median)\b/i;
+const isNullableMeasure = (measure?: string): boolean => Boolean(measure && NULLABLE_MEASURE.test(measure.trim()));
+
 /** How a section says a figure: in its measure's dress, else as a number. */
 export function sayer(
   section: Section,
@@ -326,6 +330,7 @@ export function sayer(
   { card = false, whole = false, compact = false }: { card?: boolean; whole?: boolean; compact?: boolean } = {},
 ): ((value: unknown) => string) & { tick: (value: unknown) => string; among: (values: readonly unknown[]) => (value: unknown) => string } {
   const rule = measureRule(section);
+  const emptyText = isNullableMeasure(section.measure) ? '—' : undefined;
   /* Figures in one currency, read apart per currency: its change and its goal are said in it too. */
   const one = measured instanceof CurrencyFigures && measured.figures.length === 1 ? measured.figures[0][0] : undefined;
   const dress = one && rule ? { ...rule, currency: one } : rule;
@@ -335,6 +340,7 @@ export function sayer(
     whole ? EXACT : compact ? CARD_COMPACT : card ? (section.figure === 'compact' ? CARD_COMPACT : EXACT) : COMPACT_FROM,
     /* `figure: 'whole'` rounds a card's money to the major unit: a six-figure sum with cents wrapped in a quarter-width card. */
     card && !whole && section.figure === 'whole' ? false : undefined,
+    emptyText,
   );
   /* A card's exact money that is whole is said whole: a headline reads "$56,130", and "$56,130.00" beside a strip's
      other figures read as a second format. A figure with cents keeps them, and a table's cell is not a card. Each
@@ -366,8 +372,12 @@ export function sayer(
     const compact = majors.some((n) => Number.isFinite(n) && Math.abs(n) >= COMPACT_FROM);
     /* Cents for every figure where one has some and none is large or compact; else none. */
     const cents = !large && !compact && majors.some((n) => Number.isFinite(n) && Math.round(n * 100) % 100 !== 0);
-    const one = (v: unknown) => dressedFigure(dress, v, cents, compact ? CARD_COMPACT : COMPACT_FROM) ?? said(v);
-    return section.unit ? (v: unknown) => withUnit(one(v), section.unit!) : one;
+    const one = (v: unknown) => {
+      if (emptyText !== undefined && (v === null || v === undefined || v === '')) return emptyText;
+      const text = dressedFigure(dress, v, cents, compact ? CARD_COMPACT : COMPACT_FROM);
+      return text === null ? said(v) : section.unit ? withUnit(text, section.unit) : text;
+    };
+    return one;
   };
   return Object.assign(headline === said ? said : (v: unknown) => headline(v), { tick: tickSayer(dress, section.unit), among });
 }
@@ -414,10 +424,16 @@ export function figureSayer(
   compactFrom = COMPACT_FROM,
   /** `false`: money to the currency's major unit, no minor digits (a metric's `figure: 'whole'`). */
   cents?: boolean,
+  /** Text returned for SQL NULL / empty values (without appending a unit), e.g. `'—'` for `avg(...)`. */
+  emptyText?: string,
 ): (value: unknown) => string {
   const said = (v: unknown) =>
     dressedFigure(rule, v, cents, compactFrom) ?? sharedFigure(rule, v) ?? durationFigure(rule, v) ?? measuredFraction(v) ?? figure(v);
-  return unit ? (v) => withUnit(said(v), unit) : said;
+  return (v) => {
+    if (emptyText !== undefined && (v === null || v === undefined || v === '')) return emptyText;
+    const text = said(v);
+    return unit ? withUnit(text, unit) : text;
+  };
 }
 
 /** A share said as one: 78.261 is "78.3%". */

@@ -203,3 +203,17 @@ test('a figure whose own query says a time is about that time, so it is never ca
   expect(saysOwnTime('note contains "last week"')).toBe(false);
   expect(saysOwnTime(undefined)).toBe(false);
 });
+
+test('empty avg, min, max, and median measures render an em-dash without appending a unit, while count and sum keep zero', () => {
+  installShell({ display: () => null });
+  for (const measure of ['avg resolve_minutes', 'min resolve_minutes', 'max resolve_minutes', 'median resolve_minutes']) {
+    const say = sayer({ kind: 'metric', title: 'MTTR', table: 'ticket', measure, unit: 'min' } as Section, null, { card: true });
+    expect(say(null)).toBe('—');
+    expect(say(undefined)).toBe('—');
+    expect(say(12)).toBe('12 min');
+  }
+  const sayCount = sayer({ kind: 'metric', title: 'Open', table: 'ticket', measure: 'count' } as Section, null, { card: true });
+  expect(sayCount(null)).toBe('0');
+  const saySum = sayer({ kind: 'metric', title: 'Total', table: 'ticket', measure: 'sum amount' } as Section, null, { card: true });
+  expect(saySum(null)).toBe('0');
+});

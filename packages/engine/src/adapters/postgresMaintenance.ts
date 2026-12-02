@@ -127,7 +127,7 @@ export function forgetBackstopRoles(): void {
 /* The pair the connecting role belongs to, as SQL over two text-array parameters at `at`: a CTE `bk(rt, owner)`
    holding it, or nothing. */
 const backstopPair = (at: number) =>
-  `bk AS (SELECT p.rt, p.owner FROM pg_catalog.unnest($${at}::text[], $${at + 1}::text[]) AS p(rt, owner)
+  `bk AS (SELECT p.rt, p.owner FROM ROWS FROM (pg_catalog.unnest($${at}::text[]), pg_catalog.unnest($${at + 1}::text[])) AS p(rt, owner)
            WHERE CURRENT_USER IN (p.rt, p.owner) LIMIT 1)`;
 const backstopValues = () => [[...backstopRoles.keys()], [...backstopRoles.values()]];
 

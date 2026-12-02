@@ -1559,4 +1559,63 @@ function Board() {
       assert.match(output, /\[page-undeclared\].*reads \\"comment\\" through its show \\"comment_count\\"/, output);
     },
   );
+
+  test('page-undeclared: scanPageSource catches rollup and child reads via local consts, where, include, and Board blocks', async (t) => {
+    const { parseAppConfig, withRollups } = await import('../packages/mistri/src/shared/app.js');
+    const dir = mkdtempSync(join(tmpdir(), 'mistri-page-rollup-local-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const dbFile = join(dir, 'desk.db');
+    const db = new DatabaseSync(dbFile);
+    db.exec(`
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+      CREATE TABLE comment (id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES ticket(id), body TEXT NOT NULL);
+    `);
+    db.close();
+    const adapter = connect(dbFile);
+    t.after(() => adapter.close());
+    const rawSchema = await adapter.introspect();
+    const app = parseAppConfig(
+      {
+        id: 'desk',
+        name: 'Desk',
+        connection: 'desk',
+        resources: {
+          ticket: { rollups: { comment_count: { from: 'comment', whose: 'ticket_id', fn: 'count' } } },
+          comment: {},
+        },
+        views: { tickets: { kind: 'list', from: 'ticket' } },
+        home: 'tickets',
+      },
+      'fixture',
+    );
+    const decorated = withRollups(app, rawSchema);
+    const parseAst = await astParser();
+    const manifest = { key: 'board', reads: ['ticket'], commands: [] };
+    const localConstSource = `import { definePage } from '@mistriwork/mistri/page';
+const page = definePage({ label: 'Board', reads: ['ticket'], component: Board });
+export default page;
+function Board() {
+  const cols = ['title', 'comment_count'] as const;
+  const rows = page.useRows('ticket', { show: cols });
+  return <div>{rows.data?.length ?? 0}</div>;
+}
+`;
+    assert.match(
+      scanPageSource(parseAst, localConstSource, 'tsx', manifest, decorated)
+        .undeclared.map((p) => p.text)
+        .join('\n'),
+      /reads "comment" through its show "comment_count"/,
+    );
+    const whereAndIncludeSource = `import { useRows, Board } from '@mistriwork/mistri/ui';
+export function View() {
+  useRows('ticket', { where: { comment_count: { gt: 0 } } });
+  useRows('ticket', { include: ['comment'] });
+  return <Board from="ticket" show={['comment_count']} />;
+}
+`;
+    const problems = scanPageSource(parseAst, whereAndIncludeSource, 'tsx', manifest, decorated).undeclared.map((p) => p.text);
+    assert.ok(problems.some((text) => text.includes('where "comment_count"') && text.includes('"comment"')));
+    assert.ok(problems.some((text) => text.includes('include "comment"') && text.includes('"comment"')));
+    assert.ok(problems.some((text) => text.includes('<Board from="ticket">') && text.includes('"comment"')));
+  });
 });

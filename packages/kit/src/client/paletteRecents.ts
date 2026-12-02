@@ -39,6 +39,23 @@ function recordId(table: string, key: Record<string, unknown>): string {
   )}`;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A placeholder label copied from a link's key (or a raw UUID) before the record's real name hydrates. */
+function isPlaceholderLabel(label: string, key: Record<string, unknown>): boolean {
+  const trimmed = label.trim();
+  if (!trimmed || UUID.test(trimmed)) return true;
+  const values = Object.values(key)
+    .filter((value) => value != null)
+    .map((value) => String(value));
+  if (values.some((value) => value === trimmed)) return true;
+  if (trimmed.endsWith('…')) {
+    const prefix = trimmed.slice(0, -1);
+    if (prefix.length >= 8 && values.some((value) => value.startsWith(prefix))) return true;
+  }
+  return false;
+}
+
 /** The visit a walk entry is, or undefined for one that is no place worth coming back to (a drawer, a page with nothing chosen). */
 function visitOf(entry: WalkEntry): Visit | undefined {
   if (entry.kind === 'table' && typeof entry.view === 'string') return { id: `room:${entry.view}`, room: entry.view };
@@ -47,13 +64,14 @@ function visitOf(entry: WalkEntry): Visit | undefined {
     return room === undefined ? undefined : { id: `room:${room}`, room };
   }
   /* A record, on its row's entry or on a page rooted at it. Its name may arrive a tick after it (a link carries only the
-     key), and a visit with no name is nothing to say in a list, so it is noted once it has one. */
+     key), and a visit with no name — or only its raw key/UUID placeholder — is not noted until its real name arrives. */
   if (
     (entry.kind === 'row' || entry.kind === 'page') &&
     typeof entry.table === 'string' &&
     isKey(entry.key) &&
     typeof entry.label === 'string' &&
-    entry.label
+    entry.label &&
+    !isPlaceholderLabel(entry.label, entry.key)
   ) {
     return { id: recordId(entry.table, entry.key), table: entry.table, key: entry.key, label: entry.label };
   }
@@ -63,7 +81,11 @@ function visitOf(entry: WalkEntry): Visit | undefined {
 /** Note where the walk now stands. Called on every tick of the walk, so a repeat is cheap and moves nothing. */
 export function noteVisit(entry: WalkEntry | undefined): void {
   const visit = entry ? visitOf(entry) : undefined;
-  here = visit?.id;
+  here =
+    visit?.id ??
+    (entry && (entry.kind === 'row' || entry.kind === 'page') && typeof entry.table === 'string' && isKey(entry.key)
+      ? recordId(entry.table, entry.key)
+      : undefined);
   if (!visit) return;
   const at = visits.findIndex((seen) => seen.id === visit.id);
   if (at === 0) {

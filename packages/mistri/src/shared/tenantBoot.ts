@@ -147,6 +147,7 @@ export function enteredTenant(
 ): string | undefined {
   const only = soleTenant(memberships, platform, named);
   if (only !== undefined) return only;
+  if (named === PLATFORM_TENANT_ID) return platform ? PLATFORM_TENANT_ID : undefined;
   const chosen = named ?? kept;
   return chosen !== undefined && chosen !== PLATFORM_TENANT_ID && memberships.includes(chosen) ? chosen : undefined;
 }

@@ -358,6 +358,7 @@ export function projectTenantMetadata(
   zone?: string,
   locale?: string,
   signedOut = false,
+  fullSchema?: DatabaseSchema,
 ): ReturnType<typeof projectAfresh> {
   /* The key is every argument by content, in order: a pure function of them, so an answer is another reader's only
      where it would have been built the same for them. Roles keep their order — the first decides a home. */
@@ -371,6 +372,7 @@ export function projectTenantMetadata(
     zone ?? null,
     locale ?? null,
     signedOut,
+    fullSchema === undefined ? null : fingerprint(fullSchema),
   ]);
   const held = projections.get(key);
   if (held) {
@@ -379,7 +381,7 @@ export function projectTenantMetadata(
     projections.set(key, held);
     return held;
   }
-  const built = projectAfresh(app, pages, schema, capabilities, roles, realm, zone, locale, signedOut);
+  const built = projectAfresh(app, pages, schema, capabilities, roles, realm, zone, locale, signedOut, fullSchema);
   projectionsBuilt++;
   if (projections.size >= PROJECTIONS_HELD) projections.delete(projections.keys().next().value!);
   projections.set(key, built);
@@ -433,6 +435,7 @@ function projectAfresh(
   locale?: string,
   /** A visitor's read (tenantPublicReadHttp.ts): the signed-out home, and nothing only a signed-in reader is offered. */
   signedOut = false,
+  fullSchema?: DatabaseSchema,
 ) {
   const surface = appSurfaceForRealm(app, pages, realm);
   /* The member's roles in this tenant decide which views and pages that name roles are theirs, as on a single App (appViewRoles.ts). */
@@ -509,6 +512,15 @@ function projectAfresh(
           (table) => !capabilities?.resources[table]?.appendOnly && Object.keys(app.resources?.[table]?.links ?? {}).length > 0,
         )
       : [];
+  const allViewsVisible = Object.keys(permitted.views).length === Object.keys(surface.app.views).length;
+  const allPagesVisible = realmPages.length === surface.pages.length;
+  const allTablesVisible =
+    fullSchema !== undefined &&
+    fullSchema.tables.every(
+      (table) =>
+        (realm === 'tenant' && app.resources?.[table.id]?.owner === 'platform') || schema.tables.some((shown) => shown.id === table.id),
+    );
+  const allRoutesVisible = !signedOut && allViewsVisible && allPagesVisible && allTablesVisible;
   const answer: AppPayloadApp = {
     ...withGrantedCommandSections(signedOut ? withoutSignedInParts(served, schema) : served, [...granted]),
     ui: {
@@ -524,6 +536,7 @@ function projectAfresh(
     ...(capabilities?.formCommands ? { formCommands: structuredClone(capabilities.formCommands) as AppPayloadApp['formCommands'] } : {}),
     ...(signedOut ? {} : { viewerRoles: [...roles] }),
     ...(supportLog ? { supportLog: true as const } : {}),
+    ...(allRoutesVisible ? { allRoutesVisible: true as const } : {}),
   };
   return captureTenantData({
     app: answer,

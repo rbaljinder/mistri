@@ -10,4 +10,6 @@ export const say = defineMessages({
   closeParenEsc: 'Close (Esc)',
   thisPage: '· this page',
   runThisQuery: 'Run this query',
+  viewShortcuts: 'View shortcuts',
+  viewShortcutsNote: 'Single-key actions on this list.',
 });

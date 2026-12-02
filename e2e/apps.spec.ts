@@ -250,7 +250,7 @@ test('an App has no Workbench: no row for it, and w is only a letter', async ({ 
   await expect(page.locator('#db-label')).toBeHidden();
 });
 
-test('app mode humanizes column headers without hiding the real names', async ({ page }) => {
+test('app mode humanizes column headers and keeps raw column names out of tooltips', async ({ page }) => {
   /* Engineers, because its nav entry chose no columns and no labels: every
      header the reader sees is derived, which is the surface that could
      silently regress to raw snake_case. */
@@ -260,9 +260,8 @@ test('app mode humanizes column headers without hiding the real names', async ({
 
   const header = page.locator('th button.th-sort', { hasText: 'First name' });
   await expect(header).toBeVisible();
-  /* The label is for reading; the tooltip keeps speaking the column's real
-     name, so the humanized word never hides what the data is. */
-  await expect(header).toHaveAttribute('title', /first_name/);
+  /* App mode speaks the column's humanized label in its tooltip rather than leaking raw SQL column names. */
+  await expect(header).toHaveAttribute('title', 'Sort by First name');
 });
 
 test('a head’s sort ends where its resizer begins, with the sort’s arrow at its floor, in every look', async ({ page }) => {

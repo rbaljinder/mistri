@@ -753,6 +753,10 @@ export interface ServedApp<View extends object = ServedDashboardView | ServedFor
   grantedCommands?: string[];
   grantedActions?: Record<string, string[]>;
   assistant?: { page?: true; record?: true };
+  /** Set when the App declares an assistant for this user's role, but no model/tenant switch is enabled. */
+  assistantUnavailable?: 'unconfigured';
+  /** Set when no views, pages, or non-hidden tables in this viewer's realm were withheld by role rules. */
+  allRoutesVisible?: true;
   /** The menu holds more than `DIRECTORY_AT` places: a Directory room lists them all, at `/{app}/all-pages`. Its icon
       is named here so its glyph rides the payload, as the assistant's does. */
   directory?: { icon: import('./appIcons.js').AppIconName };

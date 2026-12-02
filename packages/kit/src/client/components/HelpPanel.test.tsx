@@ -121,3 +121,36 @@ test('an example runs and closes the panel; Escape and ? close it and go no furt
   expect(onClose).toHaveBeenCalledTimes(3);
   document.removeEventListener('keydown', outer);
 });
+
+test('in App mode, HelpPanel surfaces active listView.shortcuts', async () => {
+  const { installShell } = await import('../shellMode.js');
+  here = { kind: 'table', table: 'ticket', query: 'ticket', view: 'inbox' } as { kind: string };
+  installShell({
+    inApp: () => true,
+    app: () =>
+      ({
+        id: 'desk',
+        nav: [{ view: 'inbox' }],
+        resources: {
+          ticket: { actions: [{ id: 'assign', label: 'Assign to me' }] },
+        },
+        views: {
+          inbox: {
+            kind: 'list',
+            table: 'ticket',
+            label: 'Inbox',
+            keys: { a: 'assign', e: 'escalate' },
+          },
+        },
+        commands: { escalate: { label: 'Escalate ticket' } },
+      }) as never,
+  });
+  try {
+    render(<HelpPanel onClose={() => {}} keysOnly />);
+    expect(screen.getByText('Assign to me')).toBeInTheDocument();
+    expect(screen.getByText('Escalate ticket')).toBeInTheDocument();
+    expect(titles()[0]).toBe('View shortcuts · this page');
+  } finally {
+    installShell({ inApp: () => false, app: () => null });
+  }
+});

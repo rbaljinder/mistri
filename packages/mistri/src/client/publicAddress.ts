@@ -377,6 +377,7 @@ type Entry = {
   rootBody?: string;
   /** A natural key's value, when the route has one and it is known (url.js fills it). */
   address?: string;
+  trail?: { list?: { query?: string } };
 };
 
 let held: { app: object; schema: object; book: AddressBook } | undefined;
@@ -499,7 +500,7 @@ interface Said {
  * shows — and the caller writes the walk's own form for it. A tenant's
  * address is the same, its selector after these (tenantLink.ts).
  */
-function sayEntry(book: AddressBook, entry: Entry): Said | undefined {
+function sayEntry(book: AddressBook, entry: Entry, below?: Entry): Said | undefined {
   const app = activeApp();
   if (entry.kind === 'table') {
     if (entry.tab && entry.tab !== 'rows' && entry.tab !== 'new') return undefined;
@@ -533,7 +534,17 @@ function sayEntry(book: AddressBook, entry: Entry): Said | undefined {
       slug: isPublicVisitor() ? addressSlug(knownName(entry)) : undefined,
       tab: entry.tab ? tabWord(entry.tab) : undefined,
     });
-    return segments && { segments };
+    if (!segments) return undefined;
+    let search: string | undefined;
+    if (via && entry.view) {
+      const listQuery =
+        below?.kind === 'table' && below.table === entry.table && below.view === entry.view ? below.query : entry.trail?.list?.query;
+      if (listQuery) {
+        const params = listParams({ table: entry.table!, query: listQuery, view: entry.view });
+        if (params) search = params;
+      }
+    }
+    return search ? { segments, search } : { segments };
   }
   if (entry.kind === 'page') {
     if (entry.pageId === INBOX_PAGE) return book.routes.get(INBOX_SEGMENT)?.kind === 'inbox' ? { segments: [INBOX_SEGMENT] } : undefined;
@@ -615,7 +626,7 @@ export function appAddress(connection: string, stack: readonly Entry[]): string 
   const root = `/${encodeURIComponent(connection)}`;
   const last = stack[stack.length - 1];
   if (!last) return root;
-  const said = sayEntry(book, last);
+  const said = sayEntry(book, last, stack[stack.length - 2]);
   if (!said) return undefined;
   const path = said.segments.length ? `${root}/${said.segments.join('/')}` : root;
   return said.search ? `${path}?${said.search}` : path;
@@ -718,9 +729,9 @@ export const assistantEntry = (conversation?: string): Entry => ({
 const labelFor = (text: string) => (text.length > 24 ? `${text.slice(0, 23)}…` : text);
 
 /** The list a record route stands under, as it opens: the crumb back to it. */
-function listEntryFor(target: RouteTarget): Entry[] {
+function listEntryFor(target: RouteTarget, search = ''): Entry[] {
   if (target.kind !== 'list') return [];
-  const entry = viewEntryFromAddress(target.view, '');
+  const entry = viewEntryFromAddress(target.view, search);
   return entry ? [entry as Entry] : [];
 }
 
@@ -791,7 +802,11 @@ export function appStackFrom(hash: string): { connection: string; stack: Entry[]
   if (target.kind === 'list') {
     const room = listRoom(target.view);
     if (!room || room.table !== parsed.table) return { connection, stack: [row], slugged: parsed.slugged };
-    return { connection, stack: [...listEntryFor(target), { ...row, view: target.view }], slugged: parsed.slugged };
+    return {
+      connection,
+      stack: [...listEntryFor(target, splitOf(room) ? search : ''), { ...row, view: target.view }],
+      slugged: parsed.slugged,
+    };
   }
   if (target.kind === 'dashboard' && target.recordTable) {
     const param = target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';

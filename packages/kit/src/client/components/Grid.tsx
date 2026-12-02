@@ -1120,11 +1120,15 @@ export function Grid({
         }}
         aria-sort={explicit ? (explicit === 'desc' ? 'descending' : 'ascending') : undefined}
         title={
-          implied
-            ? `${meta ? `${meta.type} · ` : ''}${say('defaultOrderRowsHaveToCome')}`
-            : meta?.type
-              ? `${meta.type}${meta.nullable ? '' : ' NOT NULL'}`
-              : name
+          inApp
+            ? implied
+              ? say('defaultOrderRowsHaveToCome')
+              : undefined
+            : implied
+              ? `${meta ? `${meta.type} · ` : ''}${say('defaultOrderRowsHaveToCome')}`
+              : meta?.type
+                ? `${meta.type}${meta.nullable ? '' : ' NOT NULL'}`
+                : name
         }
       >
         <span className="th-controls">
@@ -1136,13 +1140,13 @@ export function Grid({
             title={
               !language
                 ? say(inApp ? 'notSortableHere' : 'sortingAResultLike', {
-                    name,
+                    name: inApp ? headLabel : name,
                   })
                 : sortable
-                  ? say('sortBy', { name })
+                  ? say('sortBy', { name: inApp ? headLabel : name })
                   : table?.sortable
-                    ? say('theApiDocumentsNoSort', { name })
-                    : say(inApp ? 'isNotIndexedSortingInApp' : 'isNotIndexedSorting', { name })
+                    ? say('theApiDocumentsNoSort', { name: inApp ? headLabel : name })
+                    : say(inApp ? 'isNotIndexedSortingInApp' : 'isNotIndexedSorting', { name: inApp ? headLabel : name })
             }
             onClick={(e) => {
               if (!language || !sortable) return;

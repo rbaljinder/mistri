@@ -1010,18 +1010,24 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               /* The assistant is drawn only where its routes answer (tenantAssistant.ts): a tenant's own lease, a
                  role it is offered to, a model to talk to, and the tenant's switch on, read on every page load. Never
                  on the platform realm or a support session. */
+              const assistantRoleAllowed = !offeredTo || context.principal.roles.some((role: string) => offeredTo.includes(role));
               const keepAssistant =
                 path === '/api/app' &&
                 shown?.assistant !== undefined &&
                 !platform &&
                 !onSupport &&
                 typeof tenantId === 'string' &&
-                (!offeredTo || context.principal.roles.some((role: string) => offeredTo.includes(role))) &&
+                assistantRoleAllowed &&
                 assistantSwitch !== undefined &&
                 (await (assistantAsked ?? assistantSwitch.offered(tenantId)));
               let served = shown;
               if (served?.assistant !== undefined && !keepAssistant) {
                 const { assistant: _assistant, ...rest } = served;
+                const unconfigured = path === '/api/app' && !platform && !onSupport && assistantRoleAllowed;
+                served = unconfigured ? { ...rest, assistantUnavailable: 'unconfigured' as const } : rest;
+              }
+              if (served?.allRoutesVisible && app.assistant && !assistantRoleAllowed) {
+                const { allRoutesVisible: _allRoutesVisible, ...rest } = served;
                 served = rest;
               }
               /* The fields a decision answers, where this member could accept one (granted its answer command): a

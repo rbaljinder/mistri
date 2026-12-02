@@ -290,3 +290,48 @@ test("a board's rows are its lanes' first pages in one read windowed by its lane
     lanes: { by: 'status', limit: 20 },
   });
 });
+
+test('unknown App URLs render Page not found with data-mistri-state="not-found" when allRoutesVisible is true and refused otherwise', async () => {
+  request.mockResolvedValue({ errors: [{ message: 'No table called "no-such-page".', at: 0 }] });
+  setAppKeepsRoles(true);
+  installShell({ app: () => ({ id: 'demo', allRoutesVisible: true }) as never });
+  const onRefused = vi.fn();
+  try {
+    const { container, unmount } = render(
+      wrap(<TableRoom entry={{ kind: 'table', table: 'no-such-page', query: 'no-such-page' }} chrome={false} onRefused={onRefused} />),
+    );
+    expect(await screen.findByText('This page does not exist.')).toBeInTheDocument();
+    expect(onRefused).toHaveBeenLastCalledWith('Page not found');
+    expect(container.querySelector('[data-mistri-state="not-found"]')).not.toBeNull();
+    unmount();
+
+    // Without allRoutesVisible (restricted role), both unknown slugs and withheld routes render identical refusal state.
+    installShell({ app: () => ({ id: 'demo' }) as never });
+    const denied = render(
+      wrap(<TableRoom entry={{ kind: 'table', table: 'no-such-page', query: 'no-such-page' }} chrome={false} onRefused={onRefused} />),
+    );
+    expect(await screen.findByText('Your account does not open this page.')).toBeInTheDocument();
+    expect(denied.container.querySelector('[data-mistri-state="refused"]')).not.toBeNull();
+  } finally {
+    installShell({ app: () => null });
+    setAppKeepsRoles(false);
+  }
+});
+
+test('unconfigured /assistant renders AI assistant is not configured with data-mistri-state="unconfigured"', async () => {
+  request.mockResolvedValue({ errors: [{ message: 'No table called "assistant".', at: 0 }] });
+  setAppKeepsRoles(true);
+  installShell({ app: () => ({ id: 'demo', assistantUnavailable: 'unconfigured' }) as never });
+  const onRefused = vi.fn();
+  try {
+    const { container } = render(
+      wrap(<TableRoom entry={{ kind: 'table', table: 'assistant', query: 'assistant' }} chrome={false} onRefused={onRefused} />),
+    );
+    expect(await screen.findByText('AI assistant is not configured.')).toBeInTheDocument();
+    expect(onRefused).toHaveBeenLastCalledWith('Not configured');
+    expect(container.querySelector('[data-mistri-state="unconfigured"]')).not.toBeNull();
+  } finally {
+    installShell({ app: () => null });
+    setAppKeepsRoles(false);
+  }
+});

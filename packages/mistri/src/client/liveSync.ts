@@ -30,6 +30,7 @@ import { resetLiveState, setLiveActive, setLiveOff } from '@mistriwork/kit/clien
 import { equalJitter, retryAfterWithJitter } from '@mistriwork/engine/shared/retry.js';
 import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
 import { forgetOwnWrites, ownWritesAnswered, ownWritesOut } from '@mistriwork/kit/client/ownWrites.js';
+import { PLATFORM_TENANT_ID } from '../shared/tenantContext.js';
 
 const MERGE_MS = 150;
 /* Spread reconnect-reset refetches across tabs so a server restart or cursor reset does not trigger a read herd. */
@@ -73,7 +74,10 @@ let unsubscribe: Array<() => void> = [];
    yet: the loop waits for its lease rather than asking without one. */
 const tenantOf = (): string | undefined => {
   const snapshot = captureSessionIdentity();
-  return snapshot.tenantRequired || options?.tenant ? (captureTenantLease(snapshot)?.tenantId ?? '') : undefined;
+  if (!snapshot.tenantRequired && !options?.tenant) return undefined;
+  const lease = captureTenantLease(snapshot);
+  if (!lease || lease.tenantId === PLATFORM_TENANT_ID || lease.realm !== undefined) return '';
+  return lease.tenantId;
 };
 /* A locked session (signed out, another account, a denied context) has no stream to open: the server could only
    refuse it, and the identity that replaces it starts another (onIdentity). */
@@ -209,7 +213,7 @@ function open(current: Session, signal: AbortSignal): Promise<Response> {
 async function follow(current: Session): Promise<void> {
   let failures = 0;
   while (!current.stopped) {
-    if (document.hidden || locked()) {
+    if (document.hidden || locked() || current.tenant === '') {
       await untilWoken(current);
       continue;
     }

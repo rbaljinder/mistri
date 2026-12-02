@@ -39,3 +39,14 @@ test('the list is a shortlist and forgetting empties it', () => {
   forgetVisits();
   expect(recentVisits()).toEqual([]);
 });
+
+test('raw UUID and key placeholder labels are ignored until the record name hydrates', () => {
+  const uuid = '723f6564-5c32-4b86-985d-2662e2c569fd';
+  noteVisit({ kind: 'row', table: 'ticket', key: { id: uuid }, label: uuid });
+  noteVisit({ kind: 'row', table: 'ticket', key: { id: uuid }, label: '723f6564-5c32-4b86-985d…' });
+  noteVisit({ kind: 'table', view: 'tickets' });
+  expect(recentVisits()).toEqual([]);
+  noteVisit({ kind: 'row', table: 'ticket', key: { id: uuid }, label: 'DNS outage in region A' });
+  noteVisit({ kind: 'table', view: 'tickets' });
+  expect(recentVisits()).toEqual([expect.objectContaining({ table: 'ticket', label: 'DNS outage in region A' })]);
+});

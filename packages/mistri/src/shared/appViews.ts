@@ -813,12 +813,17 @@ function parseListView(v: Record<string, unknown>, at: string, data: ParsedData)
       `${at} has filterBar 'rail' and a split presentation. A rail sits beside a full list; a split's list keeps the bar (or filterBar: 'none').`,
     );
   }
-  /* A board over a machine's column reads its lanes from the machine (app.ts withMachineLanes): one order, said once. */
+  /* A board over a machine's column defaults its lanes from the machine (app.ts withMachineLanes),
+     and when the author supplies explicit "lanes", every lane must name a declared state of that machine. */
   if (presentation?.kind === 'board' && presentation.lanes !== undefined && resource?.machine?.column === presentation.by) {
-    throw new Error(
-      `${at}: presentation "lanes" orders "${presentation.by}", which the machine of resources.${table} moves; ` +
-        'its lanes are the machine\'s states in its order. Drop "lanes".',
-    );
+    const known = new Set(resource.machine.states.map((state) => state.name));
+    const unknown = presentation.lanes.filter((lane) => !known.has(lane));
+    if (unknown.length) {
+      throw new Error(
+        `${at}: presentation "lanes" names ${unknown.map((lane) => JSON.stringify(lane)).join(', ')}, ` +
+          `which ${unknown.length === 1 ? 'is not a state' : 'are not states'} of resources.${table}'s machine (${[...known].join(', ')}).`,
+      );
+    }
   }
   /* A card's place is the reader's to change by hand; a column the resource moves only through its actions never is. */
   if (presentation?.kind === 'board' && presentation.order !== undefined && resource?.machine?.column === presentation.order) {

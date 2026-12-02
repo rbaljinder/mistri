@@ -88,6 +88,17 @@ function iconOfTable(tableId: string): string | undefined {
   return app ? (appRooms(app).find((room) => isListRoom(room) && room.table === tableId)?.icon as string | undefined) : undefined;
 }
 
+const UUID_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function recordDetail(tableName: string, key: Record<string, unknown>): string {
+  const shown = humanName(tableName);
+  const parts = Object.values(key)
+    .filter((value) => value != null)
+    .map((value) => String(value));
+  if (!parts.length || parts.every((value) => UUID_KEY.test(value))) return shown;
+  return `${shown} · ${parts.join('/')}`;
+}
+
 /** Where the reader just was: the rooms they left (found among the palette's own pages) and the records they read. */
 function recentItems(listed: readonly PaletteItem[]): PaletteItem[] {
   const places = new Map(listed.flatMap((item) => (item.kind === 'page' && item.room !== undefined ? [[item.room, item] as const] : [])));
@@ -103,7 +114,7 @@ function recentItems(listed: readonly PaletteItem[]): PaletteItem[] {
           kind: 'record',
           label: visit.label,
           search: '',
-          detail: `${humanName(table?.name ?? visit.table)} · ${Object.values(visit.key).join('/')}`,
+          detail: recordDetail(table?.name ?? visit.table, visit.key),
           icon: iconOfTable(visit.table),
           run: () => void openRecord(visit.table, visit.key, visit.label),
         },
@@ -212,7 +223,7 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
               kind: 'record',
               label: each.label,
               search: '',
-              detail: `${humanName(tables[at].table.name)} · ${Object.values(each.key).join('/')}`,
+              detail: recordDetail(tables[at].table.name, each.key),
               icon: tables[at].room.icon as string | undefined,
               run: each.open,
             })),

@@ -264,8 +264,11 @@ export function listProblem(
       }
     }
   }
+  const laneVocabulary = (
+    column: { allowed?: readonly string[]; states?: { open: readonly string[]; final: readonly string[] } } | undefined,
+  ) => column?.allowed ?? (column?.states ? [...column.states.open, ...column.states.final] : undefined);
   if (list.kind === 'board' && list.lanes) {
-    const allowed = table.columns.find((column) => column.name === list.by)?.allowed;
+    const allowed = laneVocabulary(table.columns.find((column) => column.name === list.by));
     const unknown = allowed && list.lanes.filter((lane) => !allowed.includes(lane));
     if (unknown?.length)
       return `Board lanes ${unknown.map((lane) => JSON.stringify(lane)).join(', ')} are not in the declared vocabulary of "${list.by}".`;
@@ -289,14 +292,14 @@ export function listProblem(
     if (columnKind(sum.type) !== 'number') return `Board sum: "${list.sum}" is ${sum.type || 'untyped'}; a lane's sum adds numbers.`;
   }
   if (list.kind === 'board' && list.folded && !list.lanes) {
-    const allowed = table.columns.find((column) => column.name === list.by)?.allowed;
+    const allowed = laneVocabulary(table.columns.find((column) => column.name === list.by));
     const unknown = allowed && list.folded.filter((lane) => !allowed.includes(lane));
     if (unknown?.length)
       return `Board folded ${unknown.map((lane) => JSON.stringify(lane)).join(', ')} are not in the declared vocabulary of "${list.by}".`;
   }
   /* Authored lanes already bound the limits' keys (the parser checks them); otherwise a vocabulary does. */
   if (list.kind === 'board' && list.limits && !list.lanes) {
-    const allowed = table.columns.find((column) => column.name === list.by)?.allowed;
+    const allowed = laneVocabulary(table.columns.find((column) => column.name === list.by));
     const unknown = allowed && Object.keys(list.limits).filter((lane) => !allowed.includes(lane));
     if (unknown?.length)
       return `Board limits ${unknown.map((lane) => JSON.stringify(lane)).join(', ')} are not in the declared vocabulary of "${list.by}".`;
