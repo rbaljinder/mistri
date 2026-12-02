@@ -609,6 +609,10 @@
       "mistri-built": "./dist/client/fonts/gabarito-latin.woff2",
       "default": "./src/client/fonts/gabarito-latin.woff2"
     },
+    "./client/fonts/geist-mono-latin.woff2": {
+      "mistri-built": "./dist/client/fonts/geist-mono-latin.woff2",
+      "default": "./src/client/fonts/geist-mono-latin.woff2"
+    },
     "./client/fonts/ibm-plex-mono-400.woff2": {
       "mistri-built": "./dist/client/fonts/ibm-plex-mono-400.woff2",
       "default": "./src/client/fonts/ibm-plex-mono-400.woff2"

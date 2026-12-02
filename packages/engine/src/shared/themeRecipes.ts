@@ -124,6 +124,7 @@ const KIT_FACE_SHEETS: Readonly<Record<string, string>> = {
   Manrope: 'manrope',
   Gabarito: 'gabarito',
   Onest: 'onest',
+  'Geist Mono': 'geistmono',
 };
 
 /** The attributes a worn theme sets on the root, and the look sheets they need. */

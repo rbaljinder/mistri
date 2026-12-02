@@ -1724,5 +1724,201 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
       }
     },
     "base": "parlor"
+  },
+  {
+    "id": "signal",
+    "label": "Signal",
+    "light": p("#f6f7f9 #ffffff #eceff3 #dfe3ea #8b93a4 #6c7485 #12151c #4c5362 #5c6475 #6534d8 #f1ecff #6534d8 #8a6ee6 2 #137a46 #8f5900 #c42b38 #0b6d8a #f6f7f9 #12151c #4c5362 #dfe3ea #6534d8 #ffffff #12151c #6534d8 #d946a8 #0d9468 #e06b0a #3457e6 #d9384a #0891b2 #5c6475 #dfe3ea #dfe3ea 1px 1 #12151c #ffffff 2 #ffffff"),
+    "dark": p("#0b0d11 #131720 #1c222e #262d3c #566075 #717c94 #f4f6f9 #aeb5c4 #9098aa #ad91ff #2a2154 #bea8ff #7c63cf 2 #5ce09b #f4bc54 #ff8a8a #5ad0e6 #0b0d11 #f4f6f9 #aeb5c4 #262d3c #bea8ff #171c26 #f4f6f9 #ad91ff #4ade9c #f472d0 #fb923c #7396ff #ff7b89 #38d3eb #9098aa #262d3c #262d3c 1px 1 #f4f6f9 #0b0d11 2 #131720"),
+    "palettes": [
+      {
+        "id": "crimson",
+        "label": "Crimson",
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 10 #b42318 2 #d63a32 #6534d8 #d946a8 #0d9468 #e06b0a #3457e6"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #ad91ff #4ade9c #f472d0 #fb923c #7396ff")
+      },
+      {
+        "id": "safety",
+        "label": "Safety orange",
+        "light": p("9 #b33d0b #fdeee4 #b33d0b #d4612a 10 #b33d0b 2 #e8691f #6534d8 #d946a8 #0d9468"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #ad91ff #4ade9c #f472d0 #ff7b89 #7396ff")
+      },
+      {
+        "id": "amber",
+        "label": "Amber",
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 10 #875a00 2 #d97706 #6534d8 #d946a8 #0d9468"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #ad91ff #4ade9c #f472d0 #ff7b89 #7396ff")
+      },
+      {
+        "id": "moss",
+        "label": "Moss",
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 10 #436e10 2 #6b9e1f #6534d8 #d946a8"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 #ad91ff #fb923c #f472d0 #ff7b89 #7396ff")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 10 #445941 2 #5b7457 #6534d8 #d946a8 #0d9468 #e06b0a #3457e6 1 #d9384a"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #ad91ff #4ade9c #f472d0 #fb923c #7396ff 1 #ff7b89")
+      },
+      {
+        "id": "emerald",
+        "label": "Emerald",
+        "light": p("9 #08734f #e4f6ed #08734f #36966f 10 #08734f 2 #0e9a6c #6534d8 #d946a8"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 5 #8dc1ff 4 #7ee6bd 2 #12a678 #ad91ff #4ade9c #f472d0 #fb923c #7396ff 1 #ff7b89")
+      },
+      {
+        "id": "teal",
+        "label": "Teal",
+        "light": p("9 #0b6f86 #e3f5f8 #0b6f86 #3c90a4 5 #675791 4 #0b6f86 2 #0e8fb0 #6534d8 #d946a8 #0d9468 #e06b0a 1 #3457e6"),
+        "dark": p("9 #4cc6db #0f3540 #79d6e6 #2a8a9c 5 #c2affd 4 #79d6e6 2 #0c8ab0 #ad91ff #4ade9c #f472d0 #fb923c #7396ff 1 #ff7b89")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 5 #675791 4 #286492 2 #4c93c9 #6534d8 #d946a8 #0d9468 #e06b0a 1 #3457e6"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #c2affd 4 #b5ddff 2 #6ba8d9 1 #ad91ff 1 #f472d0 1 #7396ff #38d3eb")
+      },
+      {
+        "id": "cobalt",
+        "label": "Cobalt",
+        "light": p("9 #3457e6 #eaefff #2a49cc #5c79f2 5 #006f83 4 #2a49cc 2 #3457e6 1 #6534d8 #0d9468 #e06b0a"),
+        "dark": p("9 #7396ff #182347 #8dabff #5272e6 10 #8dabff 2 #7396ff 1 #ad91ff 1 #f472d0")
+      },
+      {
+        "id": "violet",
+        "label": "Violet",
+        "light": p(""),
+        "dark": p("")
+      },
+      {
+        "id": "plum",
+        "label": "Plum",
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #0d9468 #6534d8"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 10 #edaef2 2 #d062d8 1 #ad91ff")
+      },
+      {
+        "id": "rose",
+        "label": "Rose",
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f 10 #b4185a 2 #e0428a #6534d8"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b #ad91ff #4ade9c")
+      },
+      {
+        "id": "slate",
+        "label": "Slate",
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #00736a 4 #3f5670 2 #5f7690 #6534d8 #d946a8 #0d9468 #e06b0a #3457e6 1 #d9384a"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #5dd4c6 4 #c2d0e1 2 #8a9fba #ad91ff #4ade9c #f472d0 #fb923c #7396ff 1 #ff7b89")
+      },
+      {
+        "id": "ink",
+        "label": "Ink",
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 10 #1c1a17 2 #2b2620 #6534d8 #d946a8 #0d9468 #e06b0a #3457e6 1 #d9384a"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #ad91ff #4ade9c #f472d0 #fb923c 1 #7396ff")
+      }
+    ],
+    "defaultPalette": "violet",
+    "fonts": {
+      "ui": "Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "data": "Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "heading": "\"Geist Mono\", \"Geist Mono Fallback\", Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "code": "\"Geist Mono\", \"Geist Mono Fallback\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "figures": "Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    },
+    "radius": {
+      "control": "0px",
+      "field": "0px",
+      "pill": "2px",
+      "panel": "2px"
+    },
+    "recipes": {
+      "nav": "slot",
+      "bar": "ruled",
+      "tabs": "rule",
+      "windows": "segmented",
+      "stat": "divided",
+      "section": "card",
+      "fields": "card",
+      "table": "card",
+      "status": "dot",
+      "board": "ruled",
+      "chart": "line",
+      "buttons": "accent",
+      "links": "plain",
+      "rules": "hairline",
+      "avatar": "plain",
+      "workflow": "segments",
+      "banner": "plain",
+      "steps": "strip",
+      "lanes": "tag",
+      "header": "plain",
+      "pane": "edge",
+      "filters": "solid",
+      "required": "star",
+      "formStep": "plain",
+      "actionBar": "plain",
+      "choice": "tint"
+    },
+    "elevation": "hairline",
+    "type": {
+      "roles": {
+        "title": {
+          "face": "heading",
+          "size": "34px",
+          "weight": 400,
+          "tracking": "-0.03em"
+        },
+        "heading": {
+          "face": "heading",
+          "size": "21px",
+          "weight": 400,
+          "tracking": "-0.025em"
+        },
+        "section": {
+          "face": "heading",
+          "size": "14px",
+          "weight": 500,
+          "tracking": "-0.01em"
+        },
+        "label": {
+          "face": "code",
+          "size": "11.5px",
+          "weight": 500,
+          "case": "upper",
+          "tracking": "0.06em"
+        },
+        "data": {
+          "features": [
+            "tnum"
+          ]
+        },
+        "figure": {
+          "face": "heading",
+          "size": "30px",
+          "weight": 400,
+          "tracking": "-0.03em",
+          "features": [
+            "tnum"
+          ]
+        },
+        "nav": {
+          "face": "code",
+          "weight": 400
+        }
+      }
+    },
+    "density": "compact",
+    "rhythm": "house",
+    "surface": {
+      "ground": {
+        "kind": "dots",
+        "strength": 2
+      }
+    },
+    "parts": {
+      "ground": {
+        "ground": "ground"
+      }
+    },
+    "base": "signal"
   }
 ];

@@ -521,6 +521,10 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card);
   }
+  /* A record's sub-table also stands on the surface so a patterned or tinted page ground does not bleed behind rows. */
+  :root[data-look-table='card'] .page-list .table-wrap {
+    background: var(--surface);
+  }
   :root[data-look-table='card'] .applist-room :is(.result-table > .table-wrap, .table-wrap):not([data-fits]) {
     overflow: hidden;
   }
@@ -2008,11 +2012,11 @@
   /* A strip's figure and a record's leading figures are in the heading's face (Inter, interFace.css): the
      figure is the page's largest word after its title, and the two read as one hand. A table's figures keep theirs. */
   :root[data-look-stat='divided'] :is(.dash-strip .home-card-value, .page-field-summary .page-field > dd) {
-    font-family: var(--heading-font, var(--sans));
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-family: var(--type-figure-font, var(--heading-font, var(--sans)));
+    font-weight: var(--type-figure-weight, 700);
+    letter-spacing: var(--type-figure-tracking, -0.02em);
     /* Proportional figures for a standalone headline figure, since a figure alone in its tile has no column to keep. */
-    font-variant-numeric: normal;
+    font-variant-numeric: var(--type-figure-numeric, normal);
   }
   /* The door stands on the shell's ground, the form on a panel: the brand's tint is the first thing seen. */
   :root[data-look-buttons='raised']:has(.signin-card) :is(body, .layout, .content) {

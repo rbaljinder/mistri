@@ -22,6 +22,10 @@ export const INTER = `Inter, "Inter Fallback", ${SANS}`;
     while it arrives. */
 const ONEST = `Onest, "Onest Fallback", ${SANS}`;
 const GABARITO = `Gabarito, "Gabarito Fallback", ${ONEST}`;
+/** Signal's heading, figure, label and nav face: Geist Mono, shipped as a sheet of its own (geistmonoFace.css) and
+    fetched only by a page set in it, with Liberation Mono / Menlo cut to its measure while it arrives. */
+const GEIST_HEADING = `"Geist Mono", "Geist Mono Fallback", ${INTER}`;
+const GEIST_CODE = `"Geist Mono", "Geist Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 /** Workshop's faces: Barlow for the interface and data, its semi-condensed bold for titles and labels, shipped with
     a sheet of their own (barlowFace.css) and fetched only by a page set in them; each with Arial cut to its measure
     while it arrives. */
@@ -1085,6 +1089,110 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       formStep: 'ruled',
       actionBar: 'raised',
       filters: 'quiet',
+    },
+  },
+  {
+    // Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with
+    // crisp drafting dots (`surface.ground: dots`), hairline 1px white panels with razor 0px controls / 2px panels, deep carbon
+    // ink (#12151c) and inverted-ink primary actions (deep obsidian #0b0d11 with chalk ink #f4f6f9 in dark mode).
+    // Calm regular-weight (400) oversized Geist Mono sets titles, headings and KPI figures beside tracked uppercase
+    // micro-labels and recessed-slot nav; Inter carries body copy and tables. Quiet neutral frame paired with an
+    // unclaimed electric Violet default accent and high-chroma telemetry charts.
+    id: 'signal',
+    label: 'Signal',
+    defaultPalette: 'violet',
+    colors: {
+      light: {
+        ground: '#f6f7f9',
+        surface: '#ffffff',
+        field: '#ffffff',
+        raised: '#eceff3',
+        ink: '#12151c',
+        inkMuted: '#4c5362',
+        inkSubtle: '#5c6475',
+        line: '#dfe3ea',
+        lineStrong: '#8b93a4',
+        lineControl: '#6c7485',
+        primary: '#12151c',
+        onPrimary: '#ffffff',
+        status: { good: '#137a46', warning: '#8f5900', critical: '#c42b38', info: '#0b6d8a' },
+        nav: {
+          ground: '#f6f7f9',
+          ink: '#12151c',
+          muted: '#4c5362',
+          line: '#dfe3ea',
+          current: '#ffffff',
+          onCurrent: '#12151c',
+        },
+        rules: { section: '#dfe3ea', head: '#dfe3ea' },
+        chart: ['#6534d8', '#d946a8', '#0d9468', '#e06b0a', '#3457e6', '#0891b2', '#d9384a', '#5c6475'],
+      },
+      dark: {
+        ground: '#0b0d11',
+        surface: '#131720',
+        field: '#131720',
+        raised: '#1c222e',
+        ink: '#f4f6f9',
+        inkMuted: '#aeb5c4',
+        inkSubtle: '#9098aa',
+        line: '#262d3c',
+        lineStrong: '#566075',
+        lineControl: '#717c94',
+        primary: '#f4f6f9',
+        onPrimary: '#0b0d11',
+        status: { good: '#5ce09b', warning: '#f4bc54', critical: '#ff8a8a', info: '#5ad0e6' },
+        nav: {
+          ground: '#0b0d11',
+          ink: '#f4f6f9',
+          muted: '#aeb5c4',
+          line: '#262d3c',
+          current: '#171c26',
+          onCurrent: '#f4f6f9',
+        },
+        rules: { section: '#262d3c', head: '#262d3c' },
+        chart: ['#ad91ff', '#f472d0', '#4ade9c', '#fb923c', '#7396ff', '#38d3eb', '#ff7b89', '#9098aa'],
+      },
+    },
+    surface: { ground: { kind: 'dots', strength: 2 } },
+    parts: { ground: { ground: 'ground' } },
+    shape: { radius: { control: '0px', field: '0px', pill: '2px', panel: '2px' }, elevation: 'hairline', border: { rule: '1px' } },
+    density: 'compact',
+    rhythm: 'house',
+    type: {
+      font: { ui: INTER, data: INTER, heading: GEIST_HEADING, code: GEIST_CODE },
+      roles: {
+        title: { face: 'heading', size: '34px', weight: 400, tracking: '-0.03em' },
+        heading: { face: 'heading', size: '21px', weight: 400, tracking: '-0.025em' },
+        section: { face: 'heading', size: '14px', weight: 500, tracking: '-0.01em' },
+        label: { face: 'code', size: '11.5px', weight: 500, case: 'upper', tracking: '0.06em' },
+        figure: { face: 'heading', size: '30px', weight: 400, tracking: '-0.03em', features: ['tnum'] },
+        data: { features: ['tnum'] },
+        nav: { face: 'code', weight: 400 },
+      },
+    },
+    recipes: {
+      nav: 'slot',
+      bar: 'ruled',
+      tabs: 'rule',
+      windows: 'segmented',
+      stat: 'divided',
+      section: 'card',
+      fields: 'card',
+      table: 'card',
+      status: 'dot',
+      board: 'ruled',
+      chart: 'line',
+      buttons: 'accent',
+      links: 'plain',
+      rules: 'hairline',
+      avatar: 'plain',
+      workflow: 'segments',
+      banner: 'plain',
+      steps: 'strip',
+      lanes: 'tag',
+      header: 'plain',
+      pane: 'edge',
+      filters: 'solid',
     },
   },
 ];

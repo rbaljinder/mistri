@@ -1,10 +1,10 @@
 ---
 title: Looks
-description: Dress an App in one of ten built-in looks, adjust its accent and corners, or register a look of your own.
+description: Dress an App in one of eleven built-in looks, adjust its accent and corners, or register a look of your own.
 keywords: [theme, look, style, colors, dark mode, branding, accent, font, palette, design]
 ---
 
-Dress an App in one of ten built-in looks, adjust its accent and corners, or register a look of your own.
+Dress an App in one of eleven built-in looks, adjust its accent and corners, or register a look of your own.
 
 ```ts title="examples/apps/lintel/app.ts"
   ui: {
@@ -26,7 +26,7 @@ See it in the sample (`examples/apps/lintel/app.ts:176`): Lintel names a look of
 - Readers may pick another look, one of the fourteen palettes, and System, Light or Dark under Preferences, kept in their browser; the App's choice is the default.
 - The accent dresses the selected tab, links, the filled button and the first series of every chart; the database browser and the Workbench keep their own look.
 
-## The ten, side by side
+## The eleven, side by side
 
 Lintel's leases in each look. Every component in every look is in the [component showcase](/components/).
 
@@ -87,66 +87,72 @@ Lintel's leases in each look. Every component in every look is in the [component
 
 <figcaption><strong>Parlor</strong> — warm and friendly front-of-house workspace: warm stone ground, a peach wash on the menu, deep navy ink, and confident raspberry for what to do next (deep plum-eggplant with soft rose in dark mode). Gabarito sets names, titles and figures; Onest carries the rest. Generous corners (12px controls, 20px panels), soft elevation, pill nav and tabs, and hero record heads. Opt in with <code>preset: 'parlor'</code>.</figcaption>
 </figure>
+<figure>
+
+![Lintel's leases in Signal: a cool mineral-chalk menu with a crisp white recessed active slot and electric Violet left rail, an edge-to-edge dot-matrix drafting canvas, regular-weight Geist Mono title and rule-underlined tabs, solid filters, and a crisp 1px white card table in Inter with dotted statuses.](../../../assets/looks/signal.webp)
+
+<figcaption><strong>Signal</strong> — a Swiss dot-matrix data journal and telemetry workspace: an edge-to-edge blueprint pane (<code>pane: 'edge'</code>) dotted with drafting dots (deep obsidian in dark mode), crisp 1px white cards with razor 0px controls and 2px panels, calm regular-weight (400) oversized Geist Mono titles, headings and KPI figures beside tracked uppercase micro-labels and recessed-slot nav over Inter tables and prose, inverted-ink primary actions, segmented switches and telemetry workflow bar, dot statuses, electric Violet accent and high-chroma telemetry charts. Opt in with <code>preset: 'signal'</code>.</figcaption>
+</figure>
 </div>
 
 ## Recipes, look by look
 
 Each part's treatment in each look, as `mistri theme show <look>` prints it. A theme that `extends` a look starts from its column; `mistri theme show . --diff lumen` says what yours changes.
 
-| Part | Workshop | Lumen | Mono | Sage | Ledger | Atelier | Graphite | Bloom | Gallery | Parlor |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `nav` | `slot` | `pill` | `inverted` | `quiet` | `wash` | `quiet` | `slot` | `float` | `quiet` | `pill` |
-| `bar` | `ruled` | `airy` | `ruled` | `soft` | `dark` | `plain` | `dark` | `soft` | `plain` | `soft` |
-| `tabs` | `rule` | `underline` | `inverted` | `tint` | `rule` | `rule` | `lifted` | `pill` | `rule` | `pill` |
-| `windows` | `segmented` | `lifted` | `segmented` | `tint` | `segmented` | `tint` | `segmented` | `lifted` | `lifted` | `lifted` |
-| `stat` | `divided` | `icon` | `framed` | `panel` | `divided` | `plain` | `panel` | `bento` | `plain` | `panel` |
-| `section` | `open` | `card` | `open` | `panel` | `panel` | `open` | `card` | `panel` | `panel` | `card` |
-| `fields` | `open` | `card` | `open` | `panel` | `panel` | `rail` | `card` | `panel` | `panel` | `card` |
-| `table` | `open` | `card` | `open` | `hairline` | `banded` | `open` | `card` | `rows` | `open` | `card` |
-| `status` | `dot` | `pill-dot` | `dot` | `pill` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `pill` |
-| `board` | `ruled` | `strip` | `ruled` | `soft` | `ruled` | `ruled` | `strip` | `soft` | `ruled` | `soft` |
-| `chart` | `plain` | `gradient` | `plain` | `wash` | `plain` | `line` | `gradient` | `wash` | `line` | `wash` |
-| `buttons` | `keyed` | `raised` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` |
-| `links` | `plain` | `plain` | `underline` | `plain` | `plain` | `name` | `plain` | `plain` | `name` | `plain` |
-| `rules` | `hairline` | `hairline` | `ink` | `hairline` | `double` | `ink` | `hairline` | `hairline` | `hairline` | `hairline` |
-| `avatar` | `plain` | `round` | `plain` | `large` | `plain` | `plain` | `plain` | `round` | `plain` | `round` |
-| `workflow` | `markers` | `markers` | `markers` | `markers` | `markers` | `markers` | `pills` | `segments` | `markers` | `pills` |
-| `banner` | `plain` | `plain` | `tint` | `tint` | `plain` | `plain` | `plain` | `gradient` | `plain` | `tint` |
-| `steps` | `strip` | `strip` | `flat` | `flat` | `strip` | `strip` | `strip` | `tinted` | `tinted` | `tinted` |
-| `lanes` | `tag` | `tint` | `tint` | `tint` | `plain` | `plain` | `tag` | `tint` | `plain` | `tint` |
-| `header` | `band` | `plain` | `plain` | `band` | `plain` | `plain` | `plain` | `plain` | `plain` | `hero` |
-| `pane` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` |
-| `filters` | `solid` | `solid` | `solid` | `solid` | `solid` | `quiet` | `solid` | `solid` | `quiet` | `quiet` |
-| `required` | `star` | `star` | `star` | `star` | `star` | `optional-word` | `star` | `star` | `optional-word` | `optional-word` |
-| `formStep` | `plain` | `plain` | `plain` | `plain` | `plain` | `ruled` | `ruled` | `plain` | `ruled` | `ruled` |
-| `actionBar` | `plain` | `plain` | `plain` | `plain` | `plain` | `plain` | `plain` | `raised` | `plain` | `raised` |
-| `choice` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` |
+| Part | Workshop | Lumen | Mono | Sage | Ledger | Atelier | Graphite | Bloom | Gallery | Parlor | Signal |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `nav` | `slot` | `pill` | `inverted` | `quiet` | `wash` | `quiet` | `slot` | `float` | `quiet` | `pill` | `slot` |
+| `bar` | `ruled` | `airy` | `ruled` | `soft` | `dark` | `plain` | `dark` | `soft` | `plain` | `soft` | `ruled` |
+| `tabs` | `rule` | `underline` | `inverted` | `tint` | `rule` | `rule` | `lifted` | `pill` | `rule` | `pill` | `rule` |
+| `windows` | `segmented` | `lifted` | `segmented` | `tint` | `segmented` | `tint` | `segmented` | `lifted` | `lifted` | `lifted` | `segmented` |
+| `stat` | `divided` | `icon` | `framed` | `panel` | `divided` | `plain` | `panel` | `bento` | `plain` | `panel` | `divided` |
+| `section` | `open` | `card` | `open` | `panel` | `panel` | `open` | `card` | `panel` | `panel` | `card` | `card` |
+| `fields` | `open` | `card` | `open` | `panel` | `panel` | `rail` | `card` | `panel` | `panel` | `card` | `card` |
+| `table` | `open` | `card` | `open` | `hairline` | `banded` | `open` | `card` | `rows` | `open` | `card` | `card` |
+| `status` | `dot` | `pill-dot` | `dot` | `pill` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `pill` | `dot` |
+| `board` | `ruled` | `strip` | `ruled` | `soft` | `ruled` | `ruled` | `strip` | `soft` | `ruled` | `soft` | `ruled` |
+| `chart` | `plain` | `gradient` | `plain` | `wash` | `plain` | `line` | `gradient` | `wash` | `line` | `wash` | `line` |
+| `buttons` | `keyed` | `raised` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` | `accent` |
+| `links` | `plain` | `plain` | `underline` | `plain` | `plain` | `name` | `plain` | `plain` | `name` | `plain` | `plain` |
+| `rules` | `hairline` | `hairline` | `ink` | `hairline` | `double` | `ink` | `hairline` | `hairline` | `hairline` | `hairline` | `hairline` |
+| `avatar` | `plain` | `round` | `plain` | `large` | `plain` | `plain` | `plain` | `round` | `plain` | `round` | `plain` |
+| `workflow` | `markers` | `markers` | `markers` | `markers` | `markers` | `markers` | `pills` | `segments` | `markers` | `pills` | `segments` |
+| `banner` | `plain` | `plain` | `tint` | `tint` | `plain` | `plain` | `plain` | `gradient` | `plain` | `tint` | `plain` |
+| `steps` | `strip` | `strip` | `flat` | `flat` | `strip` | `strip` | `strip` | `tinted` | `tinted` | `tinted` | `strip` |
+| `lanes` | `tag` | `tint` | `tint` | `tint` | `plain` | `plain` | `tag` | `tint` | `plain` | `tint` | `tag` |
+| `header` | `band` | `plain` | `plain` | `band` | `plain` | `plain` | `plain` | `plain` | `plain` | `hero` | `plain` |
+| `pane` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `inset` | `edge` |
+| `filters` | `solid` | `solid` | `solid` | `solid` | `solid` | `quiet` | `solid` | `solid` | `quiet` | `quiet` | `solid` |
+| `required` | `star` | `star` | `star` | `star` | `star` | `optional-word` | `star` | `star` | `optional-word` | `optional-word` | `star` |
+| `formStep` | `plain` | `plain` | `plain` | `plain` | `plain` | `ruled` | `ruled` | `plain` | `ruled` | `ruled` | `plain` |
+| `actionBar` | `plain` | `plain` | `plain` | `plain` | `plain` | `plain` | `plain` | `raised` | `plain` | `raised` | `plain` |
+| `choice` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` | `tint` |
 
 ## Type, look by look
 
 The type roles each look says (`type.roles`, [Theme recipes](/docs/theme-recipes/#type)); a role it leaves out is drawn as the platform draws it.
 
-| Role | Workshop | Lumen | Mono | Sage | Ledger | Atelier | Graphite | Bloom | Gallery | Parlor |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `title` | condensed, 28px, 700 | 22px, 600, -0.022em | 30px, 700 | 600 | 26px, 600, -0.01em | serif, 30px, 400, -0.01em | 600, -0.015em | 30px, 700, -0.02em | serif, 34px, 500, -0.02em | Gabarito, 34px, 700, -0.02em |
-| `heading` | condensed, 23px, 700 | 19px, 600, -0.018em | | | 20px, 600, -0.018em | serif, 26px, 400, -0.01em | | | serif, 26px, 500, -0.015em | Gabarito, 26px, 700, -0.015em |
-| `section` | 15px, 600 | 14px, 600, -0.01em | | | `data`, 12px, 500, `upper` | 12px, 600, `upper`, 0.09em | `mono`, 12px, 600, `upper` | 16px, 600, -0.01em | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em |
-| `label` | 12px, 600 | | `mono`, `upper` | | `data`, 500, `upper` | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | | 12.5px, 500 |
-| `figure` | condensed, 38px, 700, `tnum` | 24px, 600, -0.025em, `tnum` | `mono`, 700 | | `data`, 30px, 500, `tnum` | serif, 34px, 400, -0.01em, `lnum` | `mono`, 500, `tnum` | 32px, 700, -0.03em | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` |
-| `nav` | 500 | | `mono`, `upper` | | 400 | | | | | 500 |
+| Role | Workshop | Lumen | Mono | Sage | Ledger | Atelier | Graphite | Bloom | Gallery | Parlor | Signal |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `title` | condensed, 28px, 700 | 22px, 600, -0.022em | 30px, 700 | 600 | 26px, 600, -0.01em | serif, 30px, 400, -0.01em | 600, -0.015em | 30px, 700, -0.02em | serif, 34px, 500, -0.02em | Gabarito, 34px, 700, -0.02em | Geist Mono, 34px, 400, -0.03em |
+| `heading` | condensed, 23px, 700 | 19px, 600, -0.018em | | | 20px, 600, -0.018em | serif, 26px, 400, -0.01em | | | serif, 26px, 500, -0.015em | Gabarito, 26px, 700, -0.015em | Geist Mono, 21px, 400, -0.025em |
+| `section` | 15px, 600 | 14px, 600, -0.01em | | | `data`, 12px, 500, `upper` | 12px, 600, `upper`, 0.09em | `mono`, 12px, 600, `upper` | 16px, 600, -0.01em | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em | Geist Mono, 14px, 500, -0.01em |
+| `label` | 12px, 600 | | `mono`, `upper` | | `data`, 500, `upper` | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | | 12.5px, 500 | `code`, 11.5px, 500, `upper`, 0.06em |
+| `figure` | condensed, 38px, 700, `tnum` | 24px, 600, -0.025em, `tnum` | `mono`, 700 | | `data`, 30px, 500, `tnum` | serif, 34px, 400, -0.01em, `lnum` | `mono`, 500, `tnum` | 32px, 700, -0.03em | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` | Geist Mono, 30px, 400, -0.03em, `tnum` |
+| `nav` | 500 | | `mono`, `upper` | | 400 | | | | | 500 | `code`, 400 |
 
 ## When to use it, and when not
 
-- Use a built-in look (`preset`) for almost every App: Workshop for operations and field work, Lumen for a polished workspace product, Mono for dense daily operations, Sage for a soft workspace, Ledger for books, figures and records kept in ruled columns, Atelier for what is read more than it is worked (a client's portal, a report), Graphite for a dense console people are in all day, Bloom for a friendly product people meet now and then, Gallery for editorial public sites, curated catalogs and storefronts, Parlor for warm, welcoming front-of-house practices, clinics and service workspaces with peach navigation, deep navy ink, Gabarito headings and generous rounded cards.
+- Use a built-in look (`preset`) for almost every App: Workshop for operations and field work, Lumen for a polished workspace product, Mono for dense daily operations, Sage for a soft workspace, Ledger for books, figures and records kept in ruled columns, Atelier for what is read more than it is worked (a client's portal, a report), Graphite for a dense console people are in all day, Bloom for a friendly product people meet now and then, Gallery for editorial public sites, curated catalogs and storefronts, Parlor for warm, welcoming front-of-house practices, clinics and service workspaces, Signal for Swiss dot-matrix telemetry dashboards, rankings, and high-clarity data journals.
 - Use `accent`, `radius` and `font` to carry a brand's color into a built-in look without leaving it.
 - Use [`defineTheme`](/docs/themes/) when a brand needs its own grounds and inks or another look's treatments; [Themes and branding](/docs/themes/#three-themes-to-start-from) has three to copy.
 
 ## Options
 
 | Key | What it does | Default | Status |
-| --- | --- | --- | --- | --- |
-| `ui.theme.preset` | `workshop`, `lumen`, `mono`, `sage`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery`, `parlor`, or a registered look's id | `workshop` | Stable |
-| `ui.theme.palette` | One of fourteen palettes every built-in look offers: `crimson`, `safety`, `amber`, `moss`, `fern`, `emerald`, `teal`, `sky`, `cobalt`, `violet`, `plum`, `rose`, `slate`, `ink` | Workshop, Atelier and Gallery `safety`, Lumen `cobalt`, Ledger `emerald`, Graphite `teal`, Bloom `slate`, Parlor `rose`, Mono and Sage `ink` | Stable |
+| --- | --- | --- | --- |
+| `ui.theme.preset` | `workshop`, `lumen`, `mono`, `sage`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery`, `parlor`, `signal`, or a registered look's id | `workshop` | Stable |
+| `ui.theme.palette` | One of fourteen palettes every built-in look offers: `crimson`, `safety`, `amber`, `moss`, `fern`, `emerald`, `teal`, `sky`, `cobalt`, `violet`, `plum`, `rose`, `slate`, `ink` | Workshop, Atelier and Gallery `safety`, Lumen `cobalt`, Signal `violet`, Ledger `emerald`, Graphite `teal`, Bloom `slate`, Parlor `rose`, Mono and Sage `ink` | Stable |
 | `ui.theme.accent` | One color, or `{ light, dark }`; one color is mixed toward white on dark | the look's | Stable |
 | `ui.theme.radius`, `font` | Corners (Mono keeps its square ones) and the interface face | the look's | Stable |
 | `ui.customThemes` | Up to 20 themes of the App's own from `defineTheme`, offered in the reader's picker; `ui.theme.preset` names one as the App's look | none | Stable |

@@ -140,6 +140,14 @@
   :root[data-look-table='banded'] .table-wrap tbody tr:nth-child(even):hover td {
     background: color-mix(in srgb, var(--ink) 6%, var(--band, var(--raised)));
   }
+  /* Ruled tabs are words to choose between, not column heads: keep them in sentence case even where a look's label
+     role sets tracked capitals (as Ledger and Signal do). */
+  :root[data-look-tabs='rule'][data-type-label~='upper'] :is(.tab, :where(body.app-mode) .page-tab) {
+    font-family: var(--sans);
+    font-size: var(--text-base);
+    text-transform: none;
+    letter-spacing: 0;
+  }
   :root[data-look-tabs='rule'] :is(.tab, :where(body.app-mode) .page-tab):is([aria-selected='true'], [aria-pressed='true']) {
     background: none;
     color: var(--ink);

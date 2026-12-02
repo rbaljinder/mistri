@@ -380,6 +380,15 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.rule).toBeLessThan(1.5);
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
+      } else if (id === 'signal') {
+        /* Signal's: hairline card table (`table: 'card'`, `elevation: 'hairline'`) over the dot-matrix ground with a
+       hairline head rule and unboxed dot statuses. */
+        expect(shape.box!.border).toBe('1px');
+        expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
+        expect(shape.rule).toBeGreaterThan(0.5);
+        expect(shape.rule).toBeLessThan(1.5);
+        expect(shape.boxedNeutral).toEqual([]);
+        expect(shape.boxedTones).toEqual([]);
       } else {
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         // 2px, snapped to whole device pixels under the density zoom.

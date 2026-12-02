@@ -5,7 +5,19 @@
  */
 import type { ThemePalette } from '../../schema/theme.js';
 
-export const THEME_BASES = ['workshop', 'lumen', 'mono', 'sage', 'ledger', 'atelier', 'graphite', 'bloom', 'gallery', 'parlor'] as const;
+export const THEME_BASES = [
+  'workshop',
+  'lumen',
+  'mono',
+  'sage',
+  'ledger',
+  'atelier',
+  'graphite',
+  'bloom',
+  'gallery',
+  'parlor',
+  'signal',
+] as const;
 /** Each role as the custom property it is worn as: its spec path, hyphenated (`nav.ground` is `--nav-ground`, `chart[0]` is `--chart-1`). */
 export const PALETTE_TOKENS = {
   ground: '--ground',

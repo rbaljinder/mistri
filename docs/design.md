@@ -24,7 +24,7 @@ a pointer into it.
    exceptions).
 3. **Tokens only.** Every colour, radius, face, duration, space and text
    size is a custom property; a literal outside the tokens (`tokens.css`) and the looks'
-   presets is a bug (Tokens; Space and text). Ten looks dress Apps; the database browser wears none of them, only its own (Two dresses). Workshop is
+   presets is a bug (Tokens; Space and text). Eleven looks dress Apps; the database browser wears none of them, only its own (Two dresses). Workshop is
    the default, and draws paper on its frame only: its working surfaces are white, and capitals are for the
    brand, not for headings and labels (Workshop's exceptions). Fourteen palettes are the same fourteen in every look
    (Palettes).

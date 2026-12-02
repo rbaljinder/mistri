@@ -1531,7 +1531,9 @@
     /* A look that rules its bar in ink keeps that rule: it is the bar's foot, not the pane's edge. */
     border-top: var(--pane-rule, 1px solid var(--part-ground-edge, var(--line)));
     border-radius: 0 0 var(--part-ground-radius, calc(var(--radius) + 4px)) var(--part-ground-radius, calc(var(--radius) + 4px));
-    background: var(--part-ground-ground, var(--surface));
+    /* `background-color`, not the `background` shorthand: `@layer structure` sits above `@layer theme`, so a shorthand
+       here would reset `surfacesLook.css`'s `background-image` patterns (`grid`, `dots`, `paper`, etc.) to `none`. */
+    background-color: var(--part-ground-ground, var(--surface));
   }
   /* The pane's own edge is a margin already: the room keeps a step less of its gutter inside it, so what stands
      in it starts where it would under a bar. An App's own gutter and a bare page keep theirs (features.css). */
