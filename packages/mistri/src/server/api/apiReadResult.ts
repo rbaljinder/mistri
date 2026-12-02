@@ -1,8 +1,9 @@
 /** Pure result materialization. The checked-view input is trusted program data,
  * not proof of execution, authorization, count bounds or transaction ownership. */
 import { isProxy } from 'node:util/types';
+import { isTrustedSnapshotRows } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import type { createApiReadView } from './apiReadView.js';
-import { encodeValidatedRow } from './apiReadRowCodec.js';
+import { rowCodecFieldsOf } from './apiReadRowCodec.js';
 
 const LONE_SURROGATE = /\p{Cs}/u;
 
@@ -87,18 +88,63 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
       if (!desc?.enumerable || !Object.hasOwn(desc, 'value') || desc.value !== fields[i]) return refuse();
     }
     const maxRows = plan.stage === 'item-read-request-plan' ? 2 : plan.limit + 1;
-    if (rawRows.length > maxRows) return refuse();
+    const rowCount = rawRows.length;
+    if (rowCount > maxRows) return refuse();
     const budget = { bytes: 8 * 1024 * 1024 };
-    const rows: Record<string, unknown>[] = [];
-    for (let i = 0; i < rawRows.length; i++) {
-      const rowDesc = Object.getOwnPropertyDescriptor(rawRows, i);
+    const encoders = rowCodecFieldsOf(plan.response);
+    const trustedSnapshot = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH && isTrustedSnapshotRows(rawRows, fields);
+
+    if (plan.stage === 'item-read-request-plan') {
+      if (boundedCount !== undefined || rowCount > 1) return refuse();
+      if (rowCount === 0) {
+        return Object.freeze({
+          stage: 'item-read-result' as const,
+          authorization: 'pending' as const,
+          status: 'not-found' as const,
+        });
+      }
+      if (trustedSnapshot && encoders && encoders.length === fields.length) {
+        const row = rawRows[0] as Record<string, unknown>;
+        const encoded: Record<string, unknown> = Object.create(null);
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const val = captureSafeValue(row[field], budget, 1);
+          const enc = encoders[j]!;
+          if (enc.name !== field) return refuse();
+          encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+        }
+        return Object.freeze({
+          stage: 'item-read-result' as const,
+          authorization: 'pending' as const,
+          status: 'found' as const,
+          item: Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>,
+        });
+      }
+      const rowDesc = Object.getOwnPropertyDescriptor(rawRows, 0);
       if (!rowDesc?.enumerable || !Object.hasOwn(rowDesc, 'value')) return refuse();
       const row = rowDesc.value;
       if (!row || typeof row !== 'object' || Array.isArray(row) || isProxy(row)) return refuse();
       const proto = Object.getPrototypeOf(row);
       if (proto !== Object.prototype && proto !== null) return refuse();
-      const keys = Reflect.ownKeys(row);
-      if (keys.length !== fields.length) return refuse();
+      if (Reflect.ownKeys(row).length !== fields.length) return refuse();
+      if (encoders && encoders.length === fields.length) {
+        const encoded: Record<string, unknown> = Object.create(null);
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const desc = Object.getOwnPropertyDescriptor(row, field);
+          if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+          const val = captureSafeValue(desc.value, budget, 1);
+          const enc = encoders[j]!;
+          if (enc.name !== field) return refuse();
+          encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+        }
+        return Object.freeze({
+          stage: 'item-read-result' as const,
+          authorization: 'pending' as const,
+          status: 'found' as const,
+          item: Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>,
+        });
+      }
       const clean: Record<string, unknown> = Object.create(null);
       for (let j = 0; j < fields.length; j++) {
         const field = fields[j]!;
@@ -106,30 +152,119 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
         if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
         clean[field] = captureSafeValue(desc.value, budget, 1);
       }
-      rows.push(clean);
-    }
-    if (plan.stage === 'item-read-request-plan') {
-      if (boundedCount !== undefined || rows.length > 1) return refuse();
       return Object.freeze({
         stage: 'item-read-result' as const,
         authorization: 'pending' as const,
-        ...(rows.length === 0
-          ? { status: 'not-found' as const }
-          : { status: 'found' as const, item: encodeValidatedRow(plan.response, rows[0]!) }),
+        status: 'found' as const,
+        item: plan.response.encodeRow(clean),
       });
     }
+
     if (plan.count ? boundedCount === undefined : boundedCount !== undefined) return refuse();
     let count: Readonly<{ value: number; exact: true; capped: boolean }> | undefined;
     if (boundedCount !== undefined) {
-      if (!Number.isSafeInteger(boundedCount) || boundedCount < 0 || boundedCount > 10001 || boundedCount < rows.length) return refuse();
+      if (!Number.isSafeInteger(boundedCount) || boundedCount < 0 || boundedCount > 10001 || boundedCount < rowCount) return refuse();
       count = Object.freeze({ value: Math.min(boundedCount, 10000), exact: true, capped: boundedCount > 10000 });
     }
-    const more = rows.length > plan.limit;
-    const pageLen = more ? plan.limit : rows.length;
+    const more = rowCount > plan.limit;
+    const pageLen = more ? plan.limit : rowCount;
     if (count && !count.capped && count.value < pageLen) return refuse();
-    const items = Array.from<ReturnType<typeof encodeValidatedRow>>({ length: pageLen });
-    for (let i = 0; i < pageLen; i++) items[i] = encodeValidatedRow(plan.response, rows[i]!);
-    const boundary = more ? plan.boundary.encode(rows[pageLen - 1]) : undefined;
+
+    // Check if encoders align 1-to-1 with fetchFields (common case when sort key is in responseFields).
+    let directAligned = encoders !== undefined && encoders.length === fields.length;
+    if (directAligned) {
+      for (let j = 0; j < fields.length; j++) {
+        if (encoders![j]!.name !== fields[j]) {
+          directAligned = false;
+          break;
+        }
+      }
+    }
+
+    const items = Array.from<ReturnType<typeof plan.response.encodeRow>>({ length: pageLen });
+    let boundaryRow: Record<string, unknown> | undefined;
+
+    if (trustedSnapshot && directAligned) {
+      for (let i = 0; i < rowCount; i++) {
+        const row = rawRows[i] as Record<string, unknown>;
+        if (i >= pageLen) {
+          for (let j = 0; j < fields.length; j++) captureSafeValue(row[fields[j]!], budget, 1);
+          continue;
+        }
+        const encoded: Record<string, unknown> = Object.create(null);
+        const needBoundary = more && i === pageLen - 1;
+        const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const val = captureSafeValue(row[field], budget, 1);
+          if (rawBoundary) rawBoundary[field] = val;
+          const enc = encoders![j]!;
+          encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+        }
+        items[i] = Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>;
+        if (rawBoundary) boundaryRow = rawBoundary;
+      }
+    } else {
+      for (let i = 0; i < rowCount; i++) {
+        const rowDesc = Object.getOwnPropertyDescriptor(rawRows, i);
+        if (!rowDesc?.enumerable || !Object.hasOwn(rowDesc, 'value')) return refuse();
+        const row = rowDesc.value;
+        if (!row || typeof row !== 'object' || Array.isArray(row) || isProxy(row)) return refuse();
+        const proto = Object.getPrototypeOf(row);
+        if (proto !== Object.prototype && proto !== null) return refuse();
+        if (Reflect.ownKeys(row).length !== fields.length) return refuse();
+
+        if (i >= pageLen) {
+          // Lookahead row: still validate every cell & budget so malformed/hostile rows fail closed.
+          for (let j = 0; j < fields.length; j++) {
+            const desc = Object.getOwnPropertyDescriptor(row, fields[j]!);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+            captureSafeValue(desc.value, budget, 1);
+          }
+          continue;
+        }
+
+        if (directAligned) {
+          const encoded: Record<string, unknown> = Object.create(null);
+          const needBoundary = more && i === pageLen - 1;
+          const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
+          for (let j = 0; j < fields.length; j++) {
+            const field = fields[j]!;
+            const desc = Object.getOwnPropertyDescriptor(row, field);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+            const val = captureSafeValue(desc.value, budget, 1);
+            if (rawBoundary) rawBoundary[field] = val;
+            const enc = encoders![j]!;
+            encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+          }
+          items[i] = Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>;
+          if (rawBoundary) boundaryRow = rawBoundary;
+        } else {
+          const clean: Record<string, unknown> = Object.create(null);
+          for (let j = 0; j < fields.length; j++) {
+            const field = fields[j]!;
+            const desc = Object.getOwnPropertyDescriptor(row, field);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+            clean[field] = captureSafeValue(desc.value, budget, 1);
+          }
+          if (encoders) {
+            const encoded: Record<string, unknown> = Object.create(null);
+            for (let j = 0; j < encoders.length; j++) {
+              const enc = encoders[j]!;
+              if (!Object.hasOwn(clean, enc.name)) return refuse();
+              const val = clean[enc.name];
+              encoded[enc.name] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+            }
+            items[i] = Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>;
+          } else {
+            items[i] = plan.response.encodeRow(clean);
+          }
+          if (more && i === pageLen - 1) boundaryRow = clean;
+        }
+      }
+    }
+
+    const boundary = more ? plan.boundary.encode(boundaryRow) : undefined;
     return Object.freeze({
       stage: 'list-read-result' as const,
       authorization: 'pending' as const,
@@ -138,6 +273,227 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
       ...(boundary ? { boundary } : {}),
       ...(count ? { count } : {}),
     });
+  } catch {
+    return refuse();
+  }
+}
+
+const NOT_FOUND_BODY = JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } });
+const keyPrefixCache = new WeakMap<object, readonly string[]>();
+
+function keyPrefixesOf(codec: object, encoders: readonly { readonly name: string }[]): readonly string[] {
+  let prefixes = keyPrefixCache.get(codec);
+  if (!prefixes) {
+    prefixes = encoders.map((enc, i) => (i === 0 ? '{' : ',') + JSON.stringify(enc.name) + ':');
+    keyPrefixCache.set(codec, prefixes);
+  }
+  return prefixes;
+}
+
+function encodeJsonString(value: string): string {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 32 || c === 34 || c === 92 || c >= 0xd800) return JSON.stringify(value);
+  }
+  return '"' + value + '"';
+}
+
+function encodeJsonWireValue(value: unknown): string {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return encodeJsonString(value);
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  return JSON.stringify(value);
+}
+
+/**
+ * Direct JSON serialization equivalent to `materializeApiReadResult` + `JSON.stringify`,
+ * avoiding intermediate per-row `Object.create(null)` + `Object.freeze()` allocations on
+ * the HTTP transport hot path while enforcing identical validation, budget, and codec rules.
+ */
+export function serializeApiReadResult(
+  checked: ReturnType<typeof createApiReadView>,
+  raw: unknown,
+  boundedCount: number | undefined,
+  sealNext?: (boundary: unknown) => string,
+): Readonly<{ status: 200 | 404; body: string }> {
+  try {
+    const plan = checked.plan;
+    const encoders = rowCodecFieldsOf(plan.response);
+    if (!encoders) {
+      const wire = materializeApiReadResult(checked, raw, boundedCount);
+      if (wire.stage === 'item-read-result') {
+        return wire.status === 'not-found'
+          ? Object.freeze({ status: 404 as const, body: NOT_FOUND_BODY })
+          : Object.freeze({ status: 200 as const, body: JSON.stringify(wire.item) });
+      }
+      return Object.freeze({
+        status: 200 as const,
+        body: JSON.stringify({
+          items: wire.items,
+          next: wire.more ? sealNext!(wire.boundary) : null,
+          ...(wire.count ? { count: wire.count } : {}),
+        }),
+      });
+    }
+
+    const rawCols = own(raw, 'columns');
+    const rawRows = own(raw, 'rows');
+    const fields = plan.stage === 'item-read-request-plan' ? plan.responseFields : plan.fetchFields;
+    if (!Array.isArray(rawCols) || isProxy(rawCols) || rawCols.length !== fields.length || !Array.isArray(rawRows) || isProxy(rawRows))
+      return refuse();
+    for (let i = 0; i < fields.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(rawCols, i);
+      if (!desc?.enumerable || !Object.hasOwn(desc, 'value') || desc.value !== fields[i]) return refuse();
+    }
+    const maxRows = plan.stage === 'item-read-request-plan' ? 2 : plan.limit + 1;
+    const rowCount = rawRows.length;
+    if (rowCount > maxRows) return refuse();
+    const budget = { bytes: 8 * 1024 * 1024 };
+    const trustedSnapshot = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH && isTrustedSnapshotRows(rawRows, fields);
+    const prefixes = keyPrefixesOf(plan.response, encoders);
+
+    if (plan.stage === 'item-read-request-plan') {
+      if (boundedCount !== undefined || rowCount > 1) return refuse();
+      if (rowCount === 0) return Object.freeze({ status: 404 as const, body: NOT_FOUND_BODY });
+      if (encoders.length !== fields.length) {
+        const wire = materializeApiReadResult(checked, raw, boundedCount);
+        return wire.stage === 'item-read-result' && wire.status === 'found'
+          ? Object.freeze({ status: 200 as const, body: JSON.stringify(wire.item) })
+          : Object.freeze({ status: 404 as const, body: NOT_FOUND_BODY });
+      }
+      let row: Record<string, unknown>;
+      if (trustedSnapshot) {
+        row = rawRows[0] as Record<string, unknown>;
+      } else {
+        const rowDesc = Object.getOwnPropertyDescriptor(rawRows, 0);
+        if (!rowDesc?.enumerable || !Object.hasOwn(rowDesc, 'value')) return refuse();
+        const candidate = rowDesc.value;
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) || isProxy(candidate)) return refuse();
+        const proto = Object.getPrototypeOf(candidate);
+        if (proto !== Object.prototype && proto !== null) return refuse();
+        if (Reflect.ownKeys(candidate).length !== fields.length) return refuse();
+        row = candidate as Record<string, unknown>;
+      }
+      let json = '';
+      for (let j = 0; j < fields.length; j++) {
+        const field = fields[j]!;
+        let rawVal: unknown;
+        if (trustedSnapshot) {
+          rawVal = row[field];
+        } else {
+          const desc = Object.getOwnPropertyDescriptor(row, field);
+          if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+          rawVal = desc.value;
+        }
+        const val = captureSafeValue(rawVal, budget, 1);
+        const enc = encoders[j]!;
+        if (enc.name !== field) return refuse();
+        const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+        json += prefixes[j]! + encodeJsonWireValue(wireVal);
+      }
+      json += '}';
+      return Object.freeze({ status: 200 as const, body: json });
+    }
+
+    if (plan.count ? boundedCount === undefined : boundedCount !== undefined) return refuse();
+    let count: Readonly<{ value: number; exact: true; capped: boolean }> | undefined;
+    if (boundedCount !== undefined) {
+      if (!Number.isSafeInteger(boundedCount) || boundedCount < 0 || boundedCount > 10001 || boundedCount < rowCount) return refuse();
+      count = Object.freeze({ value: Math.min(boundedCount, 10000), exact: true, capped: boundedCount > 10000 });
+    }
+    const more = rowCount > plan.limit;
+    const pageLen = more ? plan.limit : rowCount;
+    if (count && !count.capped && count.value < pageLen) return refuse();
+
+    let directAligned = encoders.length === fields.length;
+    if (directAligned) {
+      for (let j = 0; j < fields.length; j++) {
+        if (encoders[j]!.name !== fields[j]) {
+          directAligned = false;
+          break;
+        }
+      }
+    }
+    if (!directAligned) {
+      const wire = materializeApiReadResult(checked, raw, boundedCount);
+      if (wire.stage !== 'list-read-result') return refuse();
+      return Object.freeze({
+        status: 200 as const,
+        body: JSON.stringify({
+          items: wire.items,
+          next: wire.more ? sealNext!(wire.boundary) : null,
+          ...(wire.count ? { count: wire.count } : {}),
+        }),
+      });
+    }
+
+    let body = '{"items":[';
+    let boundaryRow: Record<string, unknown> | undefined;
+
+    if (trustedSnapshot) {
+      for (let i = 0; i < rowCount; i++) {
+        const row = rawRows[i] as Record<string, unknown>;
+        if (i >= pageLen) {
+          for (let j = 0; j < fields.length; j++) captureSafeValue(row[fields[j]!], budget, 1);
+          continue;
+        }
+        if (i > 0) body += ',';
+        const needBoundary = more && i === pageLen - 1;
+        const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const val = captureSafeValue(row[field], budget, 1);
+          if (rawBoundary) rawBoundary[field] = val;
+          const enc = encoders[j]!;
+          const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+          body += prefixes[j]! + encodeJsonWireValue(wireVal);
+        }
+        body += '}';
+        if (rawBoundary) boundaryRow = rawBoundary;
+      }
+    } else {
+      for (let i = 0; i < rowCount; i++) {
+        const rowDesc = Object.getOwnPropertyDescriptor(rawRows, i);
+        if (!rowDesc?.enumerable || !Object.hasOwn(rowDesc, 'value')) return refuse();
+        const row = rowDesc.value;
+        if (!row || typeof row !== 'object' || Array.isArray(row) || isProxy(row)) return refuse();
+        const proto = Object.getPrototypeOf(row);
+        if (proto !== Object.prototype && proto !== null) return refuse();
+        if (Reflect.ownKeys(row).length !== fields.length) return refuse();
+        if (i >= pageLen) {
+          for (let j = 0; j < fields.length; j++) {
+            const desc = Object.getOwnPropertyDescriptor(row, fields[j]!);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+            captureSafeValue(desc.value, budget, 1);
+          }
+          continue;
+        }
+        if (i > 0) body += ',';
+        const needBoundary = more && i === pageLen - 1;
+        const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const desc = Object.getOwnPropertyDescriptor(row, field);
+          if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+          const val = captureSafeValue(desc.value, budget, 1);
+          if (rawBoundary) rawBoundary[field] = val;
+          const enc = encoders[j]!;
+          const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+          body += prefixes[j]! + encodeJsonWireValue(wireVal);
+        }
+        body += '}';
+        if (rawBoundary) boundaryRow = rawBoundary;
+      }
+    }
+
+    const next = more ? sealNext!(plan.boundary.encode(boundaryRow)) : null;
+    body += '],"next":' + (next === null ? 'null' : encodeJsonString(next));
+    if (count) {
+      body += `,"count":{"value":${count.value},"exact":true,"capped":${count.capped}}`;
+    }
+    body += '}';
+    return Object.freeze({ status: 200 as const, body });
   } catch {
     return refuse();
   }

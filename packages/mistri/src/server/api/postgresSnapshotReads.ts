@@ -7,28 +7,54 @@ import type { PinnedPostgresRead } from '@mistriwork/engine/adapters/postgresRea
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { compileView, compileViewCount } from '@mistriwork/engine/shared/view.js';
 
-type CompiledViewResult = ReturnType<typeof compileView>;
+interface CachedCompiledView {
+  readonly compiled: ReturnType<typeof compileView>;
+  readonly columnNames: string[];
+  readonly fragment: Readonly<{ text: string; params: unknown[] }>;
+}
 const MAX_COMPILED_CACHE = 256;
-const viewCaches = new WeakMap<DatabaseSchema, Map<string, CompiledViewResult>>();
+const viewCaches = new WeakMap<DatabaseSchema, Map<string, CachedCompiledView>>();
+const frozenViewCaches = new WeakMap<DatabaseSchema, WeakMap<object, CachedCompiledView>>();
 const countCaches = new WeakMap<DatabaseSchema, Map<string, ReturnType<typeof compileViewCount>>>();
 
-function cachedCompiledView(schema: DatabaseSchema, view: Parameters<typeof compileView>[1], offset: number): CompiledViewResult {
+function cachedCompiledView(schema: DatabaseSchema, view: Parameters<typeof compileView>[1], offset: number): CachedCompiledView {
+  if (offset === 0 && Object.isFrozen(view)) {
+    let byView = frozenViewCaches.get(schema);
+    const hit = byView?.get(view);
+    if (hit) return hit;
+    const entry = cachedCompiledViewByKey(schema, view, 0);
+    if (!byView) {
+      byView = new WeakMap();
+      frozenViewCaches.set(schema, byView);
+    }
+    byView.set(view, entry);
+    return entry;
+  }
+  return cachedCompiledViewByKey(schema, view, offset);
+}
+
+function cachedCompiledViewByKey(schema: DatabaseSchema, view: Parameters<typeof compileView>[1], offset: number): CachedCompiledView {
   let cache = viewCaches.get(schema);
   if (!cache) {
     cache = new Map();
     viewCaches.set(schema, cache);
   }
   const key = JSON.stringify([view, offset]);
-  let compiled = cache.get(key);
-  if (compiled) {
+  let entry = cache.get(key);
+  if (entry) {
     cache.delete(key);
-    cache.set(key, compiled);
-    return compiled;
+    cache.set(key, entry);
+    return entry;
   }
-  compiled = compileView(schema, view, POSTGRES_STYLE, offset);
+  const compiled = compileView(schema, view, POSTGRES_STYLE, offset);
+  entry = {
+    compiled,
+    columnNames: compiled.columns.map((column) => column.name),
+    fragment: Object.freeze({ text: compiled.text, params: compiled.params }),
+  };
   if (cache.size >= MAX_COMPILED_CACHE) cache.delete(cache.keys().next().value!);
-  cache.set(key, compiled);
-  return compiled;
+  cache.set(key, entry);
+  return entry;
 }
 
 function cachedCompiledCount(
@@ -70,10 +96,10 @@ export function postgresSnapshotReads(read: PinnedPostgresRead): Adapter {
     close: unavailable,
     runView: async (view, offset = 0) => {
       read.assertCurrent();
-      const compiled = cachedCompiledView(read.schema, view, offset);
-      const result = await read.execute({ text: compiled.text, params: compiled.params });
+      const entry = cachedCompiledView(read.schema, view, offset);
+      const result = await read.execute(entry.fragment);
       read.assertCurrent();
-      return { ...result, columns: compiled.columns.map((column) => column.name), resolved: compiled.columns, joins: compiled.joins };
+      return { ...result, columns: entry.columnNames, resolved: entry.compiled.columns, joins: entry.compiled.joins };
     },
     countView: async (view, limit) => {
       read.assertCurrent();

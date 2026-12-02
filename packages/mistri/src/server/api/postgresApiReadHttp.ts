@@ -28,8 +28,8 @@ import {
   apiTransportBound,
   API_PENDING_LIMIT,
   claimsApiNamespace,
+  compileCapturedTenantMatcher,
   isDeeplyFrozen,
-  matchesCapturedTenantData,
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
@@ -133,16 +133,21 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
   const publicSpec = app.api.publicSpec ? options.publicSpec : undefined;
   const pending = new Set<Promise<boolean>>();
   let retired = false,
-    owner: Promise<Owner> | undefined;
+    owner: Promise<Owner> | undefined,
+    settledOwner: Owner | undefined;
   // One owner for this serving lifetime, never built in a request's
   // cancellation context; a failed acquisition stays failed.
   const acquire = () => {
     if (!owner) {
-      owner = withoutCancellation(build);
+      owner = withoutCancellation(build).then((resolved) => {
+        settledOwner = resolved;
+        return resolved;
+      });
       void owner.catch(() => {});
     }
     return owner;
   };
+  const matchApp = rawAppFrozen ? undefined : compileCapturedTenantMatcher(app);
   const currentHost = () => {
     try {
       const observedApp = own(loaded, 'app');
@@ -152,7 +157,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
         own(host, 'auth') !== auth ||
         own(host, 'unavailable') ||
         own(host, 'loadError') ||
-        (!(rawAppFrozen && observedApp === rawInitialApp) && !matchesCapturedTenantData(observedApp, app))
+        (!(rawAppFrozen && observedApp === rawInitialApp) && !(matchApp ?? compileCapturedTenantMatcher(app))(observedApp))
       )
         throw new Error();
     } catch {
@@ -336,8 +341,11 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
               return true;
             }
           }
-          const active = await acquire();
-          currentHost();
+          let active = settledOwner;
+          if (!active) {
+            active = await acquire();
+            currentHost();
+          }
           const isSpec = route.operationId === '$openapi' || route.operationId === '$openapi.yaml';
           const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
           // Synchronous and void, as the owner requires: it runs inside the
