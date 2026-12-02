@@ -39,6 +39,16 @@ export interface ShellHead {
   title?: string;
   canonical?: string;
   redirect?: string;
+  /** Matched view key for this public route (used by public cache planning and custom page SEO). */
+  viewKey?: string;
+  /** Robots meta directive (`<meta name="robots" content="...">`). */
+  robots?: string;
+  /** Structured data (`<script type="application/ld+json">`). */
+  jsonLd?: Readonly<Record<string, unknown>> | readonly Readonly<Record<string, unknown>>[];
+  /** Explicit Open Graph type override (`website` or `article`). */
+  seoType?: 'website' | 'article';
+  /** Explicit Open Graph preview image override from `definePage({ seo })`. */
+  seoImage?: { readonly src: string; readonly alt?: string };
   /** The page in words (publicPage.ts): its room as a document, its description and preview picture. */
   page?: PublicPage;
   /** The App's or the white-label brand's name, for a preview's site name. */
@@ -177,7 +187,7 @@ export async function publicHead(ctx: Omit<RequestContext, 'policyContext'>, who
   const host = ctx.signedIn!;
   const appId = host.app.app.id;
   const segments = path.split('/').filter(Boolean);
-  if (segments.length < 2) return undefined;
+  if (segments.length < 1) return undefined;
   let head: string;
   try {
     head = decodeURIComponent(segments[0]);
@@ -201,16 +211,67 @@ export async function publicHead(ctx: Omit<RequestContext, 'policyContext'>, who
   }
 }
 
+type PublicViewMeta = {
+  label?: string;
+  description?: string;
+  tabs?: Array<{ label: string; slug?: string }>;
+  page?: {
+    public?: true;
+    seo?: {
+      title?: string;
+      description?: string;
+      robots?: string;
+      type?: 'website' | 'article';
+      image?: string;
+      imageAlt?: string;
+      jsonLd?: Readonly<Record<string, unknown>>;
+    };
+  };
+};
+
+function customPageHead(viewKey: string, view: PublicViewMeta, site: string, canonical: string): ShellHead | undefined {
+  if (!view.label) return undefined;
+  const seo = view.page?.seo;
+  const title = seo?.title ? (seo.title.includes(site) ? seo.title : `${seo.title} · ${site}`) : `${view.label} · ${site}`;
+  const description = seo?.description ?? view.description;
+  return {
+    title,
+    site,
+    canonical,
+    viewKey,
+    ...(seo?.robots ? { robots: seo.robots } : {}),
+    ...(seo?.type ? { seoType: seo.type } : {}),
+    ...(seo?.image ? { seoImage: { src: seo.image, ...(seo.imageAlt ? { alt: seo.imageAlt } : {}) } } : {}),
+    ...(seo?.jsonLd ? { jsonLd: seo.jsonLd } : {}),
+    ...(description ? { page: { description } } : {}),
+  };
+}
+
 async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | undefined> {
   const source = await resolveSource(ctx, ctx.signedIn!.app.app.id);
   const { app } = browserApp(ctx, source);
   if (!app || !source.schema) return undefined;
   const schema = source.schema;
+  const branding = await requestRecordBranding(ctx, source);
+  const site = branding?.value.content.name ?? app.name;
+  /* Signed-out home (`/{app}`): when publicHome is a public custom page or list, serve its head & SEO metadata. */
+  if (rest.length === 0) {
+    const homeKey = publicHome(ctx.signedIn!.app.app);
+    if (!homeKey || !Object.hasOwn(app.views, homeKey)) return undefined;
+    const view = app.views[homeKey] as PublicViewMeta | undefined;
+    if (!view?.label) return undefined;
+    if (view.page?.public) return customPageHead(homeKey, view, site, ctx.path);
+    return {
+      title: `${view.label} · ${site}`,
+      site,
+      canonical: ctx.path,
+      viewKey: homeKey,
+      ...(view.description ? { page: { description: view.description } } : {}),
+    };
+  }
   const book = publicAddressBook(app, schema);
   const parsed = readAppSegments(book, rest);
   if (!parsed) return undefined;
-  const branding = await requestRecordBranding(ctx, source);
-  const site = branding?.value.content.name ?? app.name;
   const titled = (name: string) => ({ title: `${name} · ${site}`, site });
   const reading: PublicReading = {
     source,
@@ -239,8 +300,11 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
     if (parsed.kind === 'route' && target.kind === 'settings') return { ...titled('Settings'), canonical: ctx.path };
     if (parsed.kind === 'route' && target.kind === 'review') return { ...titled('For review'), canonical: ctx.path };
     if (parsed.kind === 'route' && (target.kind === 'list' || target.kind === 'dashboard')) {
-      const view = app.views[target.view] as { label?: string; tabs?: Array<{ label: string; slug?: string }> } | undefined;
+      const view = app.views[target.view] as PublicViewMeta | undefined;
       if (!view?.label) return undefined;
+      if (target.kind === 'dashboard' && view.page?.public) {
+        return customPageHead(target.view, view, site, ctx.path + ctx.url.search);
+      }
       /* A list as it opens, or on a tab: a search or a refinement is the client's question to ask (publicAddress.ts). */
       const params = [...ctx.url.searchParams.keys()];
       const tab = ctx.url.searchParams.get('tab');
@@ -249,6 +313,7 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
       return {
         ...titled(view.label),
         canonical: ctx.path + ctx.url.search,
+        viewKey: target.view,
         ...(plain ? await worded(() => listPage(reading, target.view, index)) : {}),
       };
     }
@@ -315,9 +380,17 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
   const list = listKey ? (app.views[listKey] as { label?: string } | undefined) : undefined;
   const up =
     listSeg && list?.label ? { href: outward(ctx.mount, `/${encodeURIComponent(app.id)}/${listSeg}`), label: list.label } : undefined;
+  const viewKey = target.kind === 'dashboard' || target.kind === 'list' ? target.view : undefined;
+  const pageView = viewKey ? (app.views[viewKey] as PublicViewMeta | undefined) : undefined;
+  const seo = pageView?.page?.public ? pageView.page.seo : undefined;
   return {
     ...titled(title),
     canonical,
+    ...(viewKey ? { viewKey } : {}),
+    ...(seo?.robots ? { robots: seo.robots } : {}),
+    ...(seo?.type ? { seoType: seo.type } : {}),
+    ...(seo?.image ? { seoImage: { src: seo.image, ...(seo.imageAlt ? { alt: seo.imageAlt } : {}) } } : {}),
+    ...(seo?.jsonLd ? { jsonLd: seo.jsonLd } : {}),
     ...(parsed.tab
       ? {}
       : await worded(() => recordPage(reading, table, Object.fromEntries(key.map((column) => [column, row[column]])), title, up))),

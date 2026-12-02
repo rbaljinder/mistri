@@ -65,6 +65,8 @@ const PAGE_KEYS = [
   'favorite',
   'head',
   'layout',
+  'cache',
+  'seo',
 ];
 const NAV_KEYS = ['group', 'position'];
 /* Spellings renamed before 1.0, refused with the word that replaced them. */
@@ -269,6 +271,8 @@ export function placePages(raw: Record<string, unknown>, pages: readonly PageFil
         'forms',
         'roles',
         'public',
+        'cache',
+        'seo',
       ]),
     };
     if (!placing) continue;

@@ -28,6 +28,7 @@ import type { RecordHooks, RecordRules } from '@mistriwork/engine/server/http/re
 import { send, sendResource } from '@mistriwork/engine/server/http/reply.js';
 import { writeRefusal } from '@mistriwork/engine/server/http/writeRefusal.js';
 import { onAppRecordWritten } from '../assistant/assistantAutomations.js';
+import { invalidatePublicTables } from './publicPageCache.js';
 
 /** The most tags a New form sends with its record. */
 const TAGS_MOST = 50;
@@ -48,7 +49,8 @@ export function appIndexed(post: Post & Pick<PostContext, 'schema' | 'resources'
   return (table, key) => {
     const host = hostOf(post);
     const tableId = findTable(schema, table)?.id;
-    if (host && tableId)
+    if (host && tableId) {
+      invalidatePublicTables(registry, host.app.app.id, [tableId]);
       indexerFor(registry).touched(
         host.app.app,
         {
@@ -58,6 +60,7 @@ export function appIndexed(post: Post & Pick<PostContext, 'schema' | 'resources'
         },
         key,
       );
+    }
   };
 }
 

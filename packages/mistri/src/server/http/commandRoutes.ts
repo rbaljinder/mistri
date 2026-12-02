@@ -22,6 +22,7 @@ import { personLocale, requestLocale } from '../app/readerLocale.js';
 import { CHOICE_HEADER, readChosen, type Chosen } from '../app/appChoices.js';
 import { storedForPerson } from '../app/appPreferences.js';
 import { resolveSource } from './source.js';
+import { invalidatePublicApp, invalidatePublicTables } from './publicPageCache.js';
 import type { AppDef } from '../../shared/appModel.js';
 
 /** Who runs a command on an App with no row policy: the verified session's account, roles and words. */
@@ -110,7 +111,7 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
           ...(locale ? { locale } : {}),
           ...(chosen ? { chosen } : {}),
         });
-        sayWrites(res, signedIn.app.app, path, heard, answer);
+        sayWrites(ctx.registry, res, signedIn.app.app, path, heard, answer);
         return answer;
       });
       send(res, 200, path === COMMAND_ROUTES.execute ? await policyLinkUrls(ctx, result) : result);
@@ -145,7 +146,7 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
         actor,
         ...(await browserChosen(ctx, signedIn.app.app, path)),
       });
-      sayWrites(res, signedIn.app.app, path, heard, answer);
+      sayWrites(registry, res, signedIn.app.app, path, heard, answer);
       return answer;
     });
     send(res, 200, result);
@@ -156,9 +157,23 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
 }
 
 /* What an executed command wrote, for the page that ran it (commands/commandWrites.ts): said with its own answer only. */
-function sayWrites(res: ServerResponse, app: AppDef, path: string, heard: ReadonlyMap<string, readonly string[]>, answer: unknown): void {
+function sayWrites(
+  registry: RequestContext['registry'],
+  res: ServerResponse,
+  app: AppDef,
+  path: string,
+  heard: ReadonlyMap<string, readonly string[]>,
+  answer: unknown,
+): void {
   const wrote = path === COMMAND_ROUTES.execute ? writesHeader(app, heard, answer) : undefined;
   if (wrote !== undefined && !res.headersSent) res.setHeader(WRITES_HEADER, wrote);
+  if (path === COMMAND_ROUTES.execute) {
+    const tables = [...new Set([...heard.values()].flat())];
+    if (tables.length) invalidatePublicTables(registry, app.id, tables);
+    else if (answer && typeof answer === 'object' && (answer as { status?: unknown }).status === 'applied') {
+      invalidatePublicApp(registry, app.id);
+    }
+  }
 }
 
 /* A link a row-policy command minted is said as its URL to whoever ran it, as on the unscoped path

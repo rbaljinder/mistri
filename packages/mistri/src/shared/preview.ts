@@ -35,6 +35,7 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^resources\.[^.]+\.computed\.[^.]+(\[type=text\]|\.type = "text")$/, // rc.16: a JSON column's member as text, display only
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
+  /^auth\.public\.cache(\.|\[|$)/, // public HTML ISR/SWR caching (web platform phase 1, preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
   /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
 ];

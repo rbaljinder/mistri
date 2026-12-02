@@ -704,6 +704,25 @@ export declare function definePage<
   /** More loaders the page runs by name (`page.useLoader('name')`), beside `loader`: each reads what the page reads, and has
       its own result, loading state and refetch. */
   loaders?: readonly LS[];
+  /** Optional ISR / CDN caching policy on a `public: true` page (Preview). */
+  cache?: {
+    /** Freshness window in seconds (`1..86400`), emitted as `s-maxage` and used as server cache TTL. */
+    readonly revalidate: number;
+    /** Extra seconds stale HTML may be served while refreshing in background (`0..604800`). */
+    readonly staleWhileRevalidate?: number;
+    /** Extra logical cache tags beside automatic app + table tags. */
+    readonly tags?: readonly string[];
+  };
+  /** Optional static SEO metadata and JSON-LD structured data on a `public: true` page (Preview). */
+  seo?: {
+    readonly title?: string;
+    readonly description?: string;
+    readonly robots?: string;
+    readonly type?: 'website' | 'article';
+    readonly image?: string;
+    readonly imageAlt?: string;
+    readonly jsonLd?: Readonly<Record<string, unknown>>;
+  };
   component: (props: LoaderPageProps<L>) => ReactTypes.ReactNode;
 }): PageDefinition<R, C, ParamNames<PD>, L, A, ParamKinds<PD>, F, LS, O>;
 

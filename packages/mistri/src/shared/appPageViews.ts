@@ -13,6 +13,7 @@ import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { parsePage } from '@mistriwork/engine/shared/appComponents.js';
 import { parseOpenRoles } from './appViewRoles.js';
 import { isRegisteredCommand, registeredCommand } from './command.js';
+import { parsePageSeo, parsePublicCache } from './appPublicCache.js';
 import type { ContentContext, DashboardView, FormView, ParsedView } from './appViews.js';
 
 /** A view's Favorites star is opt-in: true, or false, which is the same as leaving it out. */
@@ -49,6 +50,8 @@ const PAGE_VIEW_KEYS = [
   'props',
   'roles',
   'public',
+  'cache',
+  'seo',
   'record',
 ] as const;
 
@@ -166,6 +169,14 @@ export function parsePageView(
     throw new Error(
       `[page-layout] ${at} is bare and names "head": a bare page draws no head of the platform's (its title stays for a screen reader). Remove "head".`,
     );
+  if (v.cache !== undefined && v.public !== true) {
+    throw new Error(`[page-cache] ${at} declares "cache", which is only allowed on a public page (public: true).`);
+  }
+  if (v.seo !== undefined && v.public !== true) {
+    throw new Error(`[page-seo] ${at} declares "seo", which is only allowed on a public page (public: true).`);
+  }
+  const cache = v.cache === undefined ? undefined : parsePublicCache(v.cache, `[page-cache] ${at}`);
+  const seo = v.seo === undefined ? undefined : parsePageSeo(v.seo, `[page-seo] ${at}`);
   return {
     kind: 'dashboard',
     key,
@@ -195,6 +206,8 @@ export function parsePageView(
         ...(page.loaders?.length ? { loaders: page.loaders } : {}),
         ...(forms.length ? { forms: forms.map((form) => form.key) } : {}),
         ...(v.public === true ? { public: true as const } : {}),
+        ...(cache ? { cache } : {}),
+        ...(seo ? { seo } : {}),
         ...(record ? { record } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),

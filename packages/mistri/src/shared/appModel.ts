@@ -365,8 +365,10 @@ export interface AppPublicGrant {
   read: string[];
   /** A narrowing of the column ceiling for signed-out visitors; reads only. */
   fields?: Record<string, AppFieldAccess>;
-  /** Of `read`, the resources a visitor reads one record at a time, by its key, and never lists: a link's page, not a directory. */
+  /** Of `read`, the resources a visitor opens one record at a time, by its key, and never lists: a link's page, not a directory. */
   byKey?: string[];
+  /** Optional ISR / CDN caching policy for anonymous public HTML pages (Preview). */
+  cache?: import('./appPublicCache.js').AppPublicCache;
 }
 
 export interface AppRoleGrant {
@@ -865,6 +867,10 @@ interface AppPageManifest {
   /** The App's form views it opens (`page.useForm`); left out when it opens none. */
   forms?: string[];
   public?: true;
+  /** Optional ISR / CDN caching policy on a public free-form page (Preview). */
+  cache?: import('./appPublicCache.js').AppPublicCache;
+  /** Optional static SEO and JSON-LD overrides on a public free-form page (Preview). */
+  seo?: import('./appPublicCache.js').AppPageSeo;
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word
       after the record's address (`/compass/accounts/13/map`). Such a page has no address or menu entry of its own. */
   record?: AppPageRecord;

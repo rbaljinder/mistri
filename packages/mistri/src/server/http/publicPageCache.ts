@@ -1,0 +1,430 @@
+/**
+ * Server-side ISR / stale-while-revalidate HTML cache for anonymous public pages,
+ * with O(1) version-epoch invalidation by table or tag and optional Valkey L2
+ * sharing + Pub/Sub cross-instance invalidation.
+ *
+ * Security invariant: only strictly anonymous public responses (no authenticated
+ * identity, no session cookie, no auth-proxy header, non-tenant, non-private
+ * branding, complete render) ever enter or leave this cache. Any write to a
+ * table a cached page depends on bumps that table's epoch immediately so the
+ * next request re-renders fresh HTML rather than serving stale data.
+ */
+import { createHash } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import type { Registry } from '@mistriwork/engine/server/connections.js';
+import type { RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
+import { isTenantApp, type AppDef } from '../../shared/app.js';
+import type { AppPublicCache } from '../../shared/appPublicCache.js';
+
+const DEFAULT_MAX_ENTRIES = 512;
+const MAX_KEY_LENGTH = 1_024;
+const L2_KEY_PREFIX = 'mistri:pubhtml:v1:';
+const INVALIDATE_CHANNEL = 'mistri:public-page-invalidate:v1';
+
+/** Better Auth / mistri session cookie presence check (fails closed on any auth session cookie). */
+const SESSION_COOKIE = /(?:^|;\s*)(?:__Secure-|__Host-)?(?:mistri-[^=;\s]+|better-auth)\.session_token=/i;
+
+export function hasSessionCookie(cookieHeader: string | undefined): boolean {
+  return Boolean(cookieHeader && SESSION_COOKIE.test(cookieHeader));
+}
+
+export interface PublicCachePlan {
+  readonly policy: AppPublicCache;
+  /** Logical table ids this page reads (used for automatic write invalidation and CDN tags). */
+  readonly tables: readonly string[];
+  /** CDN Cache-Tag / Surrogate-Key values (`mistri:<app>`, `mistri:<app>:<table>`, custom tags). */
+  readonly tags: readonly string[];
+  /** Logical custom tags (without app prefix) tracked by epoch invalidation. */
+  readonly customTags: readonly string[];
+  /** Whether the response varies by Accept-Language (multi-locale App). */
+  readonly varyLanguage: boolean;
+}
+
+interface PublicCacheLookup {
+  readonly key: string;
+  readonly appId: string;
+  readonly plan: PublicCachePlan;
+  readonly render: () => Promise<RenderedHtmlPage | undefined>;
+}
+
+interface PublicCacheResult {
+  readonly status: 'HIT' | 'STALE' | 'MISS' | 'BYPASS';
+  readonly page: RenderedHtmlPage;
+}
+
+interface CacheEntry {
+  readonly page: RenderedHtmlPage;
+  readonly freshUntil: number;
+  readonly staleUntil: number;
+  readonly appEpoch: number;
+  readonly tableEpochs: Readonly<Record<string, number>>;
+  readonly tagEpochs: Readonly<Record<string, number>>;
+}
+
+interface InvalidationNotice {
+  readonly origin: string;
+  readonly appId: string;
+  readonly tables?: readonly string[];
+  readonly tags?: readonly string[];
+  readonly all?: boolean;
+}
+
+/**
+ * Resolve the effective cache plan for a public page request, or `undefined`
+ * if the request is not eligible for public HTML caching.
+ */
+export function resolvePublicCachePlan(input: {
+  readonly req: IncomingMessage;
+  readonly served: AppDef | undefined;
+  readonly identityId: string | undefined;
+  readonly authProxyHeader?: string;
+  readonly privateBranding: boolean;
+  readonly placedFormPage: boolean;
+  readonly framed: boolean;
+  readonly consenting: boolean;
+  readonly viewKey?: string;
+  readonly multiLocale: boolean;
+}): PublicCachePlan | undefined {
+  const { req, served, identityId, authProxyHeader, privateBranding, placedFormPage, framed, consenting, viewKey, multiLocale } = input;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return undefined;
+  if (!served || !served.auth?.public || isTenantApp(served)) return undefined;
+  if (identityId !== undefined) return undefined;
+  if (hasSessionCookie(req.headers.cookie)) return undefined;
+  if (req.headers.authorization) return undefined;
+  if (authProxyHeader && req.headers[authProxyHeader.toLowerCase()]) return undefined;
+  if (privateBranding || placedFormPage || framed || consenting) return undefined;
+
+  const view = viewKey && Object.hasOwn(served.views, viewKey) ? served.views[viewKey] : undefined;
+  const pageManifest =
+    view && typeof view === 'object' && 'page' in view
+      ? (view as { page?: { public?: true; reads?: readonly string[]; cache?: AppPublicCache } }).page
+      : undefined;
+
+  const policy = pageManifest?.public ? (pageManifest.cache ?? served.auth.public.cache) : served.auth.public.cache;
+  if (!policy) return undefined;
+
+  /* Determine the tables this page depends on for O(1) write invalidation. */
+  let tables: readonly string[];
+  if (pageManifest?.reads?.length) {
+    tables = [...new Set(pageManifest.reads)];
+  } else if (view && typeof view === 'object' && 'table' in view && typeof (view as { table?: unknown }).table === 'string') {
+    tables = [(view as { table: string }).table];
+  } else {
+    tables = [...new Set(served.auth.public.read)];
+  }
+
+  const customTags = policy.tags ? [...policy.tags] : [];
+  const tags = [
+    `mistri:${served.id}`,
+    ...tables.map((table) => `mistri:${served.id}:${table}`),
+    ...customTags.map((tag) => `mistri:${served.id}:tag:${tag}`),
+  ];
+
+  return { policy, tables, tags, customTags, varyLanguage: multiLocale };
+}
+
+/**
+ * Bounded LRU + optional Valkey L2 ISR cache with stampede coalescing,
+ * background stale-while-revalidate, and O(1) version-epoch invalidation.
+ */
+export class PublicPageCache {
+  private readonly entries = new Map<string, CacheEntry>();
+  private readonly inFlight = new Map<string, Promise<RenderedHtmlPage | undefined>>();
+  private readonly revalidating = new Set<string>();
+  private readonly appEpochs = new Map<string, number>();
+  private readonly tableEpochs = new Map<string, number>();
+  private readonly tagEpochs = new Map<string, number>();
+  private readonly instanceId = Math.random().toString(36).slice(2, 10);
+  private readonly l2: CacheStore | undefined;
+  private readonly maxEntries: number;
+  private readonly now: () => number;
+  private unsubscribe?: () => void;
+
+  constructor(options: { maxEntries?: number; now?: () => number; l2?: CacheStore } = {}) {
+    this.maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+    this.now = options.now ?? Date.now;
+    this.l2 = options.l2?.kind === 'valkey' ? options.l2 : undefined;
+    if (this.l2?.subscribe) {
+      this.unsubscribe = this.l2.subscribe(
+        INVALIDATE_CHANNEL,
+        (raw) => {
+          try {
+            const msg = JSON.parse(raw) as InvalidationNotice;
+            if (!msg || msg.origin === this.instanceId || typeof msg.appId !== 'string') return;
+            if (msg.all) this.bumpApp(msg.appId);
+            if (Array.isArray(msg.tables)) this.bumpTables(msg.appId, msg.tables);
+            if (Array.isArray(msg.tags)) this.bumpTags(msg.appId, msg.tags);
+          } catch {
+            /* Ignore malformed pub/sub payloads. */
+          }
+        },
+        {
+          onReconnect: () => {
+            /* Conservative: drop local entries on Valkey pub/sub reconnect so missed invalidations cannot linger. */
+            this.entries.clear();
+          },
+        },
+      );
+    }
+  }
+
+  /** Number of entries currently retained in L1 memory (for diagnostics & tests). */
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** Bump version epochs for mutated tables so cached pages depending on them re-render immediately. */
+  invalidateTables(appId: string, tables: readonly string[]): void {
+    if (!tables.length) return;
+    this.bumpTables(appId, tables);
+    this.publish({ origin: this.instanceId, appId, tables });
+  }
+
+  /** Bump version epochs for logical cache tags (on-demand revalidation). */
+  invalidateTags(appId: string, tags: readonly string[]): void {
+    if (!tags.length) return;
+    this.bumpTags(appId, tags);
+    this.publish({ origin: this.instanceId, appId, tags });
+  }
+
+  /** Invalidate every cached public page for an App (e.g., on App hot-reload). */
+  invalidateApp(appId: string): void {
+    this.bumpApp(appId);
+    this.publish({ origin: this.instanceId, appId, all: true });
+  }
+
+  close(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.entries.clear();
+    this.inFlight.clear();
+    this.revalidating.clear();
+  }
+
+  /**
+   * Look up a cached public page or render it with stampede coalescing and
+   * stale-while-revalidate semantics.
+   */
+  async getOrRender(lookup: PublicCacheLookup): Promise<PublicCacheResult | undefined> {
+    const { key, appId, plan, render } = lookup;
+    if (key.length > MAX_KEY_LENGTH) {
+      const page = await render();
+      return page ? { status: 'BYPASS', page } : undefined;
+    }
+
+    const now = this.now();
+    const hit = this.readValidL1(key, appId, now);
+    if (hit) {
+      if (now < hit.freshUntil) {
+        return { status: 'HIT', page: hit.page };
+      }
+      if (now < hit.staleUntil) {
+        this.revalidateInBackground(key, appId, plan, render);
+        return { status: 'STALE', page: hit.page };
+      }
+      this.entries.delete(key);
+    }
+
+    /* Check shared Valkey L2 cache when configured. */
+    if (this.l2) {
+      const l2Hit = await this.readL2(key, appId, now);
+      if (l2Hit) {
+        this.putL1(key, l2Hit);
+        if (now < l2Hit.freshUntil) return { status: 'HIT', page: l2Hit.page };
+        if (now < l2Hit.staleUntil) {
+          this.revalidateInBackground(key, appId, plan, render);
+          return { status: 'STALE', page: l2Hit.page };
+        }
+      }
+    }
+
+    /* Stampede coalescing: concurrent misses share one render. */
+    let pending = this.inFlight.get(key);
+    if (!pending) {
+      const snapshot = this.snapshotEpochs(appId, plan);
+      pending = render()
+        .then((page) => {
+          if (page?.complete) {
+            const entry = this.makeEntry(page, plan.policy, snapshot);
+            this.putL1(key, entry);
+            void this.writeL2(key, entry, plan.policy);
+          }
+          return page;
+        })
+        .finally(() => {
+          if (this.inFlight.get(key) === pending) this.inFlight.delete(key);
+        });
+      this.inFlight.set(key, pending);
+    }
+
+    const page = await pending;
+    if (!page) return undefined;
+    return { status: page.complete ? 'MISS' : 'BYPASS', page };
+  }
+
+  private revalidateInBackground(
+    key: string,
+    appId: string,
+    plan: PublicCachePlan,
+    render: () => Promise<RenderedHtmlPage | undefined>,
+  ): void {
+    if (this.revalidating.has(key)) return;
+    this.revalidating.add(key);
+    const snapshot = this.snapshotEpochs(appId, plan);
+    void render()
+      .then((page) => {
+        if (page?.complete) {
+          const entry = this.makeEntry(page, plan.policy, snapshot);
+          this.putL1(key, entry);
+          void this.writeL2(key, entry, plan.policy);
+        }
+      })
+      .catch(() => {
+        /* Background revalidation errors keep the stale copy until expiry. */
+      })
+      .finally(() => {
+        this.revalidating.delete(key);
+      });
+  }
+
+  private readValidL1(key: string, appId: string, now: number): CacheEntry | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (now >= entry.staleUntil || !this.epochsValid(appId, entry)) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    /* Refresh LRU order. */
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry;
+  }
+
+  private putL1(key: string, entry: CacheEntry): void {
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+      else break;
+    }
+  }
+
+  private snapshotEpochs(appId: string, plan: PublicCachePlan) {
+    const appEpoch = this.appEpochs.get(appId) ?? 0;
+    const tableEpochs: Record<string, number> = {};
+    for (const table of plan.tables) tableEpochs[table] = this.tableEpochs.get(`${appId}\0${table}`) ?? 0;
+    const tagEpochs: Record<string, number> = {};
+    for (const tag of plan.customTags) tagEpochs[tag] = this.tagEpochs.get(`${appId}\0${tag}`) ?? 0;
+    return { appEpoch, tableEpochs, tagEpochs };
+  }
+
+  private makeEntry(
+    page: RenderedHtmlPage,
+    policy: AppPublicCache,
+    snapshot: { appEpoch: number; tableEpochs: Record<string, number>; tagEpochs: Record<string, number> },
+  ): CacheEntry {
+    const createdAt = this.now();
+    const freshUntil = createdAt + policy.revalidate * 1_000;
+    const staleUntil = freshUntil + (policy.staleWhileRevalidate ?? 0) * 1_000;
+    return {
+      page,
+      freshUntil,
+      staleUntil,
+      appEpoch: snapshot.appEpoch,
+      tableEpochs: snapshot.tableEpochs,
+      tagEpochs: snapshot.tagEpochs,
+    };
+  }
+
+  private epochsValid(appId: string, entry: CacheEntry): boolean {
+    if ((this.appEpochs.get(appId) ?? 0) !== entry.appEpoch) return false;
+    for (const [table, version] of Object.entries(entry.tableEpochs)) {
+      if ((this.tableEpochs.get(`${appId}\0${table}`) ?? 0) !== version) return false;
+    }
+    for (const [tag, version] of Object.entries(entry.tagEpochs)) {
+      if ((this.tagEpochs.get(`${appId}\0${tag}`) ?? 0) !== version) return false;
+    }
+    return true;
+  }
+
+  private bumpApp(appId: string): void {
+    this.appEpochs.set(appId, (this.appEpochs.get(appId) ?? 0) + 1);
+  }
+
+  private bumpTables(appId: string, tables: readonly string[]): void {
+    for (const table of tables) {
+      const k = `${appId}\0${table}`;
+      this.tableEpochs.set(k, (this.tableEpochs.get(k) ?? 0) + 1);
+    }
+  }
+
+  private bumpTags(appId: string, tags: readonly string[]): void {
+    for (const tag of tags) {
+      const k = `${appId}\0${tag}`;
+      this.tagEpochs.set(k, (this.tagEpochs.get(k) ?? 0) + 1);
+    }
+  }
+
+  private publish(notice: InvalidationNotice): void {
+    if (this.l2?.publish) {
+      void this.l2.publish(INVALIDATE_CHANNEL, JSON.stringify(notice)).catch(() => {});
+    }
+  }
+
+  private l2Key(key: string): string {
+    return `${L2_KEY_PREFIX}${createHash('sha256').update(key).digest('base64url')}`;
+  }
+
+  private async readL2(key: string, appId: string, now: number): Promise<CacheEntry | undefined> {
+    if (!this.l2) return undefined;
+    try {
+      const raw = await this.l2.get(this.l2Key(key));
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw) as CacheEntry;
+      if (!parsed?.page || typeof parsed.page.html !== 'string') return undefined;
+      if (now >= parsed.staleUntil) return undefined;
+      /* Re-bind epochs to this instance's current epochs only if created after any local invalidation. */
+      if (!this.epochsValid(appId, parsed)) return undefined;
+      return parsed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async writeL2(key: string, entry: CacheEntry, policy: AppPublicCache): Promise<void> {
+    if (!this.l2) return;
+    const ttlMs = Math.max(1_000, (policy.revalidate + (policy.staleWhileRevalidate ?? 0)) * 1_000);
+    try {
+      await this.l2.set(this.l2Key(key), JSON.stringify(entry), ttlMs);
+    } catch {
+      /* Cache write failures never fail page serving. */
+    }
+  }
+}
+
+/* Per-Registry cache instance so isolated servers & parallel tests never share state. */
+const caches = new WeakMap<Registry, PublicPageCache>();
+
+export function publicPageCacheFor(registry: Registry): PublicPageCache {
+  let cache = caches.get(registry);
+  if (!cache) {
+    const store = registry.cache();
+    cache = new PublicPageCache({ l2: store });
+    caches.set(registry, cache);
+  }
+  return cache;
+}
+
+/** Notify the registry's public HTML cache that tables of an App were mutated. */
+export function invalidatePublicTables(registry: Registry | undefined, appId: string | undefined, tables: readonly string[]): void {
+  if (!registry || !appId || !tables.length) return;
+  caches.get(registry)?.invalidateTables(appId, tables);
+}
+
+/** Notify the registry's public HTML cache that an App reloaded. */
+export function invalidatePublicApp(registry: Registry | undefined, appId: string | undefined): void {
+  if (!registry || !appId) return;
+  caches.get(registry)?.invalidateApp(appId);
+}

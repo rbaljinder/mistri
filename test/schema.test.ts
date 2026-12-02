@@ -842,7 +842,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // (`coalesce`, `delivery`: 3 entries; 2 new names), `ui.languages.signedIn` (2 entries; 2 new names): 2000/607.
     // Unreleased: preview PostgreSQL horizontal sharding declarations (`sources.*.sharding` and
     // `resources.*.placement`: 14 entries; 6 new names): 2014/613.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2014, names: 613 });
+    // Unreleased (Web Platform Phase 1): preview public HTML ISR caching (`auth.public.cache`: `cache`, `revalidate`,
+    // `staleWhileRevalidate`, `tags`: 4 entries; 3 new names): 2018/616.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2018, names: 616 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

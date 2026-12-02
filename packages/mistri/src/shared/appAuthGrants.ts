@@ -13,6 +13,7 @@
  * readers, which judge an identity only after the whole policy, inactive
  * roles included, checks out: a hand-built or mutated AppDef fails closed.
  */
+import { parsePublicCache } from './appPublicCache.js';
 import {
   AUTH_PROVIDERS,
   NAMED_PROVIDER,
@@ -685,8 +686,8 @@ const ROLE_RENAMED = {
  * one is refused where ownership is read (appTenancy.ts).
  */
 function parsePublicGrant(raw: unknown, here: string, readable: ReadonlySet<string>): AppPublicGrant {
-  if (!isRecord(raw)) throw new Error(`${here} is not an object { read, fields?, byKey? }.`);
-  allowKeys(raw, ['read', 'fields', 'byKey'], here);
+  if (!isRecord(raw)) throw new Error(`${here} is not an object { read, fields?, byKey?, cache? }.`);
+  allowKeys(raw, ['read', 'fields', 'byKey', 'cache'], here);
   if (raw.read === true)
     throw new Error(`${here}, "read" is true; name each resource a signed-out visitor reads, so none is public by accident.`);
   const read = accessResources(raw.read, `${here}, "read"`);
@@ -707,7 +708,8 @@ function parsePublicGrant(raw: unknown, here: string, readable: ReadonlySet<stri
   const byKey = raw.byKey === undefined ? undefined : accessResources(raw.byKey, `${here}, "byKey"`);
   for (const resource of byKey ?? [])
     if (!read.includes(resource)) throw new Error(`${here}, "byKey" names "${resource}", which "read" does not.`);
-  return { read, ...(fields ? { fields } : {}), ...(byKey?.length ? { byKey } : {}) };
+  const cache = raw.cache === undefined ? undefined : parsePublicCache(raw.cache, here);
+  return { read, ...(fields ? { fields } : {}), ...(byKey?.length ? { byKey } : {}), ...(cache ? { cache } : {}) };
 }
 
 /* ---------- the policy, as the resolve-time readers re-read it ---------- */
