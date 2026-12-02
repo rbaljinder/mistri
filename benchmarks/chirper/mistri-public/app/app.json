@@ -1,0 +1,27 @@
+{
+  "id": "chirper",
+  "name": "Chirper",
+  "sources": {
+    "business": {
+      "connection": "data",
+      "default": true
+    }
+  },
+  "resources": {
+    "authors": {
+      "physical": "public.authors",
+      "recordLabel": "{username}"
+    },
+    "chirps": {
+      "physical": "public.chirps",
+      "recordLabel": "{text}"
+    }
+  },
+  "views": {
+    "chirps": {
+      "kind": "list",
+      "from": "chirps"
+    }
+  },
+  "home": "chirps"
+}

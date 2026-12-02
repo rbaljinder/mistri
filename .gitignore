@@ -42,3 +42,13 @@ package.json.pack-original
 
 # scripts/capacity-harness.mjs: reports and CPU/allocation profiles are local.
 .capacity/
+
+# benchmarks/chirper: local run outputs, built app artifacts, and generated auth tokens.
+benchmarks/chirper/results/
+benchmarks/chirper/mistri-token.txt
+benchmarks/chirper/mistri/app/authority.lock
+benchmarks/chirper/**/.next/
+benchmarks/chirper/**/.output/
+benchmarks/chirper/**/.nitro/
+benchmarks/chirper/**/routeTree.gen.ts
+
