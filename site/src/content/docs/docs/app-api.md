@@ -33,6 +33,8 @@ and the operator both choose the network. It works on SQLite and PostgreSQL.
 | `events` | Command events the feed serves (`task.completed`); each is a token operation, `event:<name>`. Apps whose roles read all rows only. |
 | `network` | `true` lets the API answer beyond loopback when the server listens there. Off by default. |
 | `publicSpec` | `true` serves the whole OpenAPI document to a request with no token. Off by default. |
+| `explorer` | `true` serves the self-hosted OpenAPI 3.1 Explorer at `/$docs` (zero external CDN, Bearer-token interactive console, JSON/YAML download, and Mistri `prepare` → `If-Match` / `Idempotency-Key` helpers). Off by default. |
+| `auto` | `true` (or `{ resources?, writes?, views?, commands?, events?, exclude? }`) derives API exposure automatically from the App's tables, role grants, views and commands — still enforcing every role grant, row policy, tenant scope, and `hidden`/file column exclusion. Explicit `resources`, `views`, `commands` and `events` entries override or extend it. Recorded in `authority.lock`. |
 | `commands` | Commands by name, from the App's commands module, that name a record; preparation returns its opaque revision to send back as `If-Match`, with no required version column, or `{ command, label, description }`. Each route carries the command's version from `authority.lock` (`…/commands/change/v2`). A signed-in form's command (`targets: 'none'`) is exposed too, on its resource with no record. A public form's is served as well: the token alone grants it, and its scope must name `command:<id>`. It runs with the public door's grants, never the token's roles, is marked `x-mistri-door: public`, and the door's submit budget applies (429). In a tenant App it runs in the token's tenant. |
 
 The declaration is checked against the catalog and the App's grants and
@@ -133,7 +135,9 @@ defaults. Leave out `--commands` when the App exposes none. Routes live under
 | `POST /<resource>/commands/<id>/v<n>` | Runs a signed-in form's command: the input as the body, an `Idempotency-Key` and no `If-Match` |
 | `POST /<resource>/commands/create-<resource>/v1` | A generic create, with an `Idempotency-Key`; answers the new record's key |
 | `GET /$events?after=<next>&limit=<n>` | The event feed, oldest first: `{ items, next }`; only the token's `event:` operations, about records its roles read |
-| `GET /$openapi` | The OpenAPI document, narrowed to this token; with `publicSpec`, the whole document to a request with no `Authorization` |
+| `GET /$openapi` | The OpenAPI 3.1 document (JSON, or YAML with `Accept: application/yaml`), narrowed to this token; with `publicSpec`, the whole document to a request with no `Authorization` |
+| `GET /$openapi.yaml` | The same OpenAPI 3.1 document serialized as YAML (`application/yaml`) |
+| `GET /$docs` | With `explorer: true`, the self-hosted OpenAPI 3.1 Explorer UI |
 | `GET /$asyncapi` | The AsyncAPI 3 document of the feed, narrowed to this token |
 
 A command's input is read as the form reads it. An amount from `field.money({ minor: true })` is sent in the

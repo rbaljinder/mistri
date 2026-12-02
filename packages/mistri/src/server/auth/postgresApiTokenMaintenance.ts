@@ -15,6 +15,7 @@ import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { issueAccountToken, issueServiceToken, type IssueCatalog } from './apiTokenIssuance.js';
 import { apiReadTokenCatalog } from '../api/apiEventOperations.js';
+import { resolveAutoApi } from '../api/apiAutoExposure.js';
 import {
   assertPostgresAuthStoreSeparation,
   assertPostgresAuthStoreServerSeparation,
@@ -318,10 +319,11 @@ async function issuePostgresAccountToken(
     const binding = owner({ appId: app.id, storeId: options.storeId, excludeConnections: options.excludeConnections });
     const now = clockReader(clock);
     if (!app.api) return refuse();
-    const catalog = commands ?? apiReadTokenCatalog(app.api, app, schema!);
+    const resolved = commands ? app : resolveAutoApi(app, schema!);
+    const catalog = commands ?? apiReadTokenCatalog(resolved.api!, resolved, schema!);
     const prepare = () =>
       issueAccountToken({
-        app,
+        app: resolved,
         appId: binding.appId,
         catalog,
         tokenId,

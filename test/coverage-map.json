@@ -1138,6 +1138,11 @@
       "tests": [{ "file": "test/flows-start.test.ts" }, { "file": "test/migrate-desired.test.ts" }]
     },
     {
+      "id": "cli-flag-explorer",
+      "surface": ["cli: flag --explorer"],
+      "tests": [{ "file": "test/api-first-class.test.ts" }]
+    },
+    {
       "id": "cli-flag-export",
       "surface": ["cli: flag --export"],
       "tests": [{ "file": "test/app-multisource-cli.test.ts" }, { "file": "test/cli.test.ts" }]
@@ -1219,6 +1224,7 @@
     { "id": "cli-flag-errors", "surface": ["cli: flag --errors"], "tests": [{ "file": "test/observe-cli.test.ts" }] },
     { "id": "cli-flag-no-index-check", "surface": ["cli: flag --no-index-check"], "tests": [{ "file": "test/check-indexes.test.ts" }] },
     { "id": "cli-flag-no-live", "surface": ["cli: flag --no-live"], "tests": [{ "file": "test/live-sync-route.test.ts" }] },
+    { "id": "cli-flag-no-writes", "surface": ["cli: flag --no-writes"], "tests": [{ "file": "test/api-first-class.test.ts" }] },
     { "id": "cli-flag-open", "surface": ["cli: flag --open"], "tests": [{ "file": "test/cli-open-defaults.test.ts" }] },
     {
       "id": "cli-flag-openapi",
@@ -1257,6 +1263,7 @@
     },
     { "id": "cli-flag-number", "surface": ["cli: flag --number"], "tests": [{ "file": "test/migrate-flags.test.ts" }] },
     { "id": "cli-flag-press", "surface": ["cli: flag --press"], "tests": [{ "file": "test/shot-interaction.test.ts" }] },
+    { "id": "cli-flag-public-spec", "surface": ["cli: flag --public-spec"], "tests": [{ "file": "test/api-first-class.test.ts" }] },
     { "id": "cli-flag-read-pool", "surface": ["cli: flag --read-pool"], "tests": [{ "file": "test/connection-pool-config.test.ts" }] },
     { "id": "cli-flag-recipes", "surface": ["cli: flag --recipes"], "tests": [{ "file": "test/theme-bench.test.ts" }] },
     {

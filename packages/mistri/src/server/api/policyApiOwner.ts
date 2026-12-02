@@ -74,6 +74,7 @@ import { ApiReadFailure } from './apiReadFailure.js';
 import { createApiScopeMint } from './apiScopeMint.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { commandsOf } from '../stores/commandStores.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 
 type Answer = Readonly<{ status: 200 | 404; body: string }>;
 type Send = (answer: Answer) => void;
@@ -106,26 +107,24 @@ export async function createPolicyApiOwner(input: {
 }) {
   let capability: { retire(): unknown } | undefined;
   try {
-    const { policy, app: served, registry, integers } = input;
-    if (!['decimal-string', 'number'].includes(integers) || !served.api || !isRowPolicyApp(served) || !policy.matches(served))
+    const { policy, app: rawServed, registry, integers } = input;
+    if (!['decimal-string', 'number'].includes(integers) || !rawServed.api || !isRowPolicyApp(rawServed) || !policy.matches(rawServed))
       return refuse();
     // A row-policy App writes through its commands; its feed's events are not re-read through the policy.
-    if (apiWrites(served.api).length || served.api.events?.length) return refuse();
-    const exposesCommands = served.api.commands.length > 0;
+    if (apiWrites(rawServed.api).length || rawServed.api.events?.length) return refuse();
     // Its commands run from the registry the deployment itself was built with.
     const declared = policy.commands;
-    if (exposesCommands && !declared) return refuse();
-    const app = readApiApp(served);
+    if (rawServed.api.commands.length > 0 && !declared) return refuse();
+    const initialRead = readApiApp(rawServed);
     /* The logical catalog, for planning and token scope only: no request
        reads through it. Rows are read only in the deployment's context. */
-    const reference = served.sources ? served.sources[homeSourceOf(served)!]?.connection : served.connection;
+    const reference = rawServed.sources ? rawServed.sources[homeSourceOf(rawServed)!]?.connection : rawServed.connection;
     const matches = registry
       .list()
       .filter((connection) => reference === undefined || connection.id === reference || connection.name === reference);
     if (matches.length !== 1) return refuse();
-    const resources = await loadAppRuntimeResources(registry, app, matches[0].id);
+    const resources = await loadAppRuntimeResources(registry, initialRead, matches[0].id);
     const schema = resources.schema;
-    const catalog = checkApiReadCatalog(app.api!, app, schema);
     /* With several connections, a read is served on its operation's source
        alone (apiSourceLanes.ts): the deployment's reader anchored there, so
        nothing the request does reaches a second database. One connection
@@ -136,10 +135,16 @@ export async function createPolicyApiOwner(input: {
       writableConnection: (id: string) => registry.configOf(id)?.writable === true,
       transactionalConnection: (id: string) => !!commandsOf(resources.forConnection(id)).commandTransaction,
     });
+    const served = rawServed.api.auto
+      ? resolveAutoApi(rawServed, schema, { ...(declared ? { commands: declared } : {}), evidence })
+      : rawServed;
+    const app = readApiApp(served);
+    const catalog = checkApiReadCatalog(app.api!, app, schema);
+    const exposesCommands = served.api!.commands.length > 0;
     const registryOf = exposesCommands ? defineCommands(declared!) : undefined;
-    const commands = registryOf ? checkApiCommandCatalog(served.api, served, schema, registryOf, evidence) : undefined;
+    const commands = registryOf ? checkApiCommandCatalog(served.api!, served, schema, registryOf, evidence) : undefined;
     const mapper = commands ? createApiCommandRequestMapper(served, schema, registryOf!, evidence, { integers }, commands) : undefined;
-    const exposed = new Set(served.api.commands.map((exposure) => exposure.command.id));
+    const exposed = new Set(served.api!.commands.map((exposure) => exposure.command.id));
     const synchronous = captureAppAuthRuntime(input.auth).synchronous;
     const sqlite = synchronous
       ? registryOf

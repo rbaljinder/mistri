@@ -35,6 +35,7 @@ import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { projectApiMcpCommandTools } from './apiMcpCommandTools.js';
 import { readApiApp } from './appApiValidation.js';
 import { apiWrites, withApiWrites } from './apiGenericWrites.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { AppAccessDenied, authorizeResources } from '../app/appAccess.js';
 import { resolveAppAccess } from '../../shared/app.js';
 import { resolveApiChosen, takeChosenAsk } from './apiChosen.js';
@@ -176,25 +177,26 @@ export async function createPostgresApiCommandOwner(
     current();
     // The API serves the App's commands and its generic writes (apiGenericWrites.ts):
     // the binding keeps the App itself, whose roles grant both.
-    const served = withApiWrites(app, resources.schema, commands),
-      apiApp = served.app,
-      apiCommands = served.registry!;
-    for (const write of apiWrites(app.api)) exposed.add(write.id);
-    const lanes = single ? [connection] : apiCommandLaneConnections(app, apiCommands, resources, exposed);
-    if (!lanes.length || lanes.some((lane) => configs.get(lane)?.writable !== true)) return refuse();
-    for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
-    for (const [lane, physical] of physicals) if ((await registry.open(lane)).adapter !== physical) return refuse();
-    current();
-    const targets = [...exposed].flatMap((id) =>
-      Object.hasOwn(apiCommands, id) ? [logicalResource(app, apiCommands[id].source, apiCommands[id].target)] : [],
-    );
-    if (!apiCatalogOn(resources.schema, 'postgres', targets) || appProblems(initial.loaded, resources.schema).length) return refuse();
-    // As on SQLite: every command connection is evidence, judged by its own config.
     const evidence = {
       connectionFor: resources.connectionFor,
       writableConnection: (id: string) => configs.has(id) && registry.configOf(id)?.writable === true,
       transactionalConnection: (id: string) => configs.has(id) && !!commandsOf(resources.forConnection(id)).commandTransaction,
     };
+    const autoApp = app.api.auto ? resolveAutoApi(app, resources.schema, { commands, evidence }) : app;
+    const served = withApiWrites(autoApp, resources.schema, commands),
+      apiApp = served.app,
+      apiCommands = served.registry!;
+    for (const exposure of apiApp.api!.commands) exposed.add(exposure.command.id);
+    for (const write of apiWrites(autoApp.api)) exposed.add(write.id);
+    const lanes = single ? [connection] : apiCommandLaneConnections(autoApp, apiCommands, resources, exposed);
+    if (!lanes.length || lanes.some((lane) => configs.get(lane)?.writable !== true)) return refuse();
+    for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
+    for (const [lane, physical] of physicals) if ((await registry.open(lane)).adapter !== physical) return refuse();
+    current();
+    const targets = [...exposed].flatMap((id) =>
+      Object.hasOwn(apiCommands, id) ? [logicalResource(autoApp, apiCommands[id].source, apiCommands[id].target)] : [],
+    );
+    if (!apiCatalogOn(resources.schema, 'postgres', targets) || appProblems(initial.loaded, resources.schema).length) return refuse();
     capability = await acquirePostgresApiCommandTokenObservation(initial.auth, apiApp, resources.schema, apiCommands, evidence);
     const auth = capability;
     const mapper =

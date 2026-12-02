@@ -10,6 +10,7 @@ import { createApiReadEnvelopeCodec } from './apiReadEnvelope.js';
 import { createApiReadKeyCodec } from './apiReadKey.js';
 import { createApiFilterParameter } from './apiFilterParameter.js';
 import { parseApiListParams } from './apiListParams.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 
 type Json = Record<string, unknown>;
 const name = (value: string) => Buffer.from(value, 'utf8').toString('hex');
@@ -97,15 +98,17 @@ function chosenParameters(app: AppDef): Json[] {
 }
 
 export function renderApiReadOpenApi(
-  app: AppDef,
+  rawApp: AppDef,
   schema: DatabaseSchema,
   options: { integers: 'number' | 'decimal-string' },
   /** A tenant App's catalog, from trusted composition; otherwise checked here. */
   given?: ReturnType<typeof checkApiReadCatalog>,
 ) {
-  if (!app.api) throw new Error('The App API read document requires an explicit api declaration.');
+  if (!rawApp.api) throw new Error('The App API read document requires an explicit api declaration.');
   if (!options || !['number', 'decimal-string'].includes(options.integers)) throw new Error('Choose an explicit integer representation.');
-  const catalog = given ?? checkApiReadCatalog(app.api, app, schema);
+  const app = given ? rawApp : resolveAutoApi(rawApp, schema);
+  const api = app.api!;
+  const catalog = given ?? checkApiReadCatalog(api, app, schema);
   const several = apiSeveralSources(app);
   const paths: Record<string, Json> = {},
     schemas: Record<string, Json> = {};
@@ -114,7 +117,7 @@ export function renderApiReadOpenApi(
     const row = createApiReadRowCodec(operation, schema, options);
     const component = `Row_${name(operation.resource)}`;
     schemas[component] = row.schema;
-    const exposure = app.api.resources[operation.resource];
+    const exposure = api.resources[operation.resource];
     const item = operation.kind === 'item';
     const projected = `ProjectedRow_${name(operation.resource)}`;
     if (!item)
@@ -244,8 +247,8 @@ export function renderApiReadOpenApi(
   }
   const document = {
     openapi: '3.1.0',
-    info: { title: app.name, version: String(app.api.version), ...(app.api.description ? { description: app.api.description } : {}) },
-    servers: [{ url: `/api/apps/${encodeURIComponent(app.id)}/v${app.api.version}` }],
+    info: { title: app.name, version: String(api.version), ...(api.description ? { description: api.description } : {}) },
+    servers: [{ url: `/api/apps/${encodeURIComponent(app.id)}/v${api.version}` }],
     security: [{ bearer: [] }],
     paths,
     components: { schemas, securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },

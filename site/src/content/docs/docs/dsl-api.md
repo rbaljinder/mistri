@@ -13,6 +13,18 @@ The App-shaped HTTP API an App can opt into. Every key here is stable ([status](
 | --- | --- | --- | --- |
 | `api` | apiRead | Stable | Exposure metadata; it opens no routes by itself. Commands must be targeted and are served only beside their --commands registry. Runtime checks logical catalog, roles, the command registry and authority lock. |
 
+## `api.auto`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.auto` | boolean \| object | Stable | Automatically derive API exposure from the App's resources, views, commands and role grants; explicit resources, views, commands and events override or extend it. |
+| `api.auto.commands` | boolean | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `api.auto.events` | boolean | Stable |  |
+| `api.auto.exclude` | array | Stable |  |
+| `api.auto.resources` | boolean | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `api.auto.views` | boolean | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `api.auto.writes` | boolean | Stable |  |
+
 ## `api.commands`
 
 | Key | Type | Status | What it does |
@@ -38,6 +50,12 @@ The App-shaped HTTP API an App can opt into. Every key here is stable ([status](
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `api.events` | array | Stable | Command events the event feed serves, each its own token operation (event:&lt;name>). |
+
+## `api.explorer`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.explorer` | boolean | Stable | Serve the self-hosted OpenAPI Explorer page at …/$docs. |
 
 ## `api.network`
 

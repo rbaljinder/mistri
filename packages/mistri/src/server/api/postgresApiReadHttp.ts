@@ -31,6 +31,8 @@ import {
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
+import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
+import { sendApiExplorer } from './apiExplorer.js';
 
 type Send = (response: Readonly<{ status: number; body: string }>) => void;
 /** An owner that hands its one answer over through `send`, after its own
@@ -204,6 +206,33 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, admitted.status, admitted.code);
             return true;
           }
+          // Self-hosted OpenAPI Explorer at `/$docs` when `api.explorer` is enabled:
+          // serves only the static shell (no private spec or secrets), charged to the address budget.
+          if (app.api!.explorer && (req.method === 'GET' || req.method === 'HEAD')) {
+            let docsRoute: ReturnType<typeof parseApiReadRoute> | undefined;
+            try {
+              docsRoute = parseApiReadRoute(req.url);
+            } catch {
+              /* Not `$docs`; fall through to normal checks. */
+            }
+            if (docsRoute?.operationId === '$docs' && docsRoute.appId === app.id && docsRoute.version === app.api!.version) {
+              const charged = admission.charge(admitted.client);
+              if (!charged.ok) {
+                res.setHeader('retry-after', charged.retryAfterSeconds);
+                respond(res, 429, 'rate_limited');
+                return true;
+              }
+              currentHost();
+              written = true;
+              sendApiExplorer(req, res, {
+                appId: app.id,
+                appName: app.name,
+                version: app.api!.version,
+                publicSpec: app.api!.publicSpec,
+              });
+              return true;
+            }
+          }
           // `$scope` is the one address with a body: POST, JSON, small; every other address is a GET without one.
           const scoping = isScopeRoute(req.url);
           const method = scoping ? 'POST' : 'GET';
@@ -233,7 +262,11 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             } catch {
               /* Not the document; the credential check below answers. */
             }
-            if (published?.operationId === '$openapi' && published.appId === app.id && published.version === app.api!.version) {
+            if (
+              (published?.operationId === '$openapi' || published?.operationId === '$openapi.yaml') &&
+              published.appId === app.id &&
+              published.version === app.api!.version
+            ) {
               const charged = admission.charge(admitted.client);
               if (!charged.ok) {
                 res.setHeader('retry-after', charged.retryAfterSeconds);
@@ -245,8 +278,12 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
               if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
               currentHost();
               written = true;
-              res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-              res.end(body);
+              const yaml = published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
+              res.writeHead(200, {
+                'content-type': yaml ? 'application/yaml; charset=utf-8' : 'application/json; charset=utf-8',
+                vary: 'accept, authorization',
+              });
+              res.end(yaml ? renderOpenApiYaml(JSON.parse(body)) : body);
               return true;
             }
           }
@@ -273,7 +310,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, 400, 'invalid_request');
             return true;
           }
-          if (route.appId !== app.id || route.version !== app.api!.version) {
+          if (route.appId !== app.id || route.version !== app.api!.version || route.operationId === '$docs') {
             respond(res, 404, 'not_found');
             return true;
           }
@@ -297,6 +334,8 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           }
           const active = await acquire();
           currentHost();
+          const isSpec = route.operationId === '$openapi' || route.operationId === '$openapi.yaml';
+          const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
           // Synchronous and void, as the owner requires: it runs inside the
           // native handoff, after the owner's final authorization.
           const send = (response: Readonly<{ status: number; body: string }>) => {
@@ -305,8 +344,14 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return;
             written = true;
             if (response.status === 401) res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', true));
-            res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8' });
-            res.end(response.body);
+            const vary = isSpec ? { vary: 'accept, authorization' } : {};
+            if (response.status === 200 && wantYaml) {
+              res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', ...vary });
+              res.end(renderOpenApiYaml(JSON.parse(response.body)));
+            } else {
+              res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8', ...vary });
+              res.end(response.body);
+            }
           };
           const signal = cancellation.signal;
           if (scoping) {
@@ -323,7 +368,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, 404, 'not_found');
             return true;
           }
-          await (route.operationId === '$openapi'
+          await (isSpec
             ? active.readSpec(credential, send, signal)
             : route.operationId === '$events'
               ? active.readEvents!(credential, route.rawQuery, send, signal)

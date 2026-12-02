@@ -248,7 +248,9 @@ export async function appOpenApi(
   if (lock.problem) throw new Error(lock.problem);
   // Command code loads only when asked for, and only for an App that exposes
   // commands — decided before any data is acquired or module imported.
-  const exposed = apiExposesCommands(loaded.app.api);
+  const api = loaded.app.api!;
+  const exposed = apiExposesCommands(api);
+  const autoCommands = Boolean(api.auto && (api.auto.writes || api.auto.commands));
   const loadedCommands = loaded.commands?.registry;
   if (exposed && !loadedCommands && commandsFile === undefined) {
     throw new Error(
@@ -258,7 +260,10 @@ export async function appOpenApi(
   if (isTenantApp(loaded.app)) {
     // A tenant App's document is judged against its policy's ownership, read for that shape alone (tenantApiExport.ts).
     const { loadBusinessCommands } = await import('../commands/businessCommandLoader.js');
-    const commands = !exposed ? undefined : (loadedCommands ?? (await loadBusinessCommands(commandsFile!)));
+    const commands =
+      !exposed && !autoCommands
+        ? undefined
+        : (loadedCommands ?? (commandsFile !== undefined ? await loadBusinessCommands(commandsFile) : undefined));
     const { tenantOpenApi } = await import('./tenantCommand.js');
     return tenantOpenApi(registry, loaded, policyFile, integers, commands);
   }
@@ -282,9 +287,10 @@ export async function appOpenApi(
      the parameter, as the served one does. A generated client must be given
      that serializer, and mistri's own OpenAPI importer skips such a
      resource rather than misreading it. */
-  if (!exposed) return JSON.stringify(await renderApiExport(registry, loaded.app, runtime, integers), null, 2);
+  if (!exposed && !autoCommands) return JSON.stringify(await renderApiExport(registry, loaded.app, runtime, integers), null, 2);
   const { loadBusinessCommands } = await import('../commands/businessCommandLoader.js');
-  const commands = loadedCommands ?? (await loadBusinessCommands(commandsFile!));
+  const { defineCommands } = await import('../commands/businessCommands.js');
+  const commands = loadedCommands ?? (commandsFile !== undefined ? await loadBusinessCommands(commandsFile) : defineCommands({}));
   return JSON.stringify(await renderApiExport(registry, loaded.app, runtime, integers, commands), null, 2);
 }
 
@@ -351,6 +357,12 @@ export async function exportSchema(
     }
     if (format === 'openapi') {
       process.stdout.write(`${await appOpenApi(registry, loadedApps, integers, commandsFile, policyFile)}\n`);
+      return;
+    }
+    if (format === 'openapi-yaml') {
+      const json = await appOpenApi(registry, loadedApps, integers, commandsFile, policyFile);
+      const { renderOpenApiYaml } = await import('../api/apiYaml.js');
+      process.stdout.write(renderOpenApiYaml(JSON.parse(json)));
       return;
     }
     if (format === 'types' && loadedApps.length > 1) {
@@ -661,9 +673,12 @@ async function apiExportProblems(
   const { apiEventProblems } = await import('../api/apiEventFeed.js');
   const events = apiEventProblems(app.app, commands).map((problem) => `${app.path}: ${problem}`);
   const exposed = apiExposesCommands(app.app.api);
+  const autoCommands = Boolean(app.app.api.auto && (app.app.api.auto.writes || app.app.api.auto.commands));
   if (exposed && !commands) return events;
   try {
-    await renderApiExport(registry, app.app, resources, 'decimal-string', exposed ? commands : undefined);
+    const resolvedCommands =
+      exposed || autoCommands ? (commands ?? (await import('../commands/businessCommands.js')).defineCommands({})) : undefined;
+    await renderApiExport(registry, app.app, resources, 'decimal-string', resolvedCommands);
     return events;
   } catch (error) {
     // Every exposure's refusal of the run, each its own problem (api/apiRefusals.ts).

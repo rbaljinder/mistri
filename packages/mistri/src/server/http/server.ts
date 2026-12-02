@@ -162,11 +162,15 @@ export function createApp(options: {
     throw new Error('The App API requires one authenticated application: an ordinary one, or a row-policy one under its policy.');
   }
   const apiHost = options.apiReads ? options.apps![0] : undefined;
-  const exposesCommands = apiExposesCommands(apiHost?.app.app.api);
+  const apiApp = apiHost?.app.app;
+  const autoWrites = Boolean(apiApp?.api?.auto?.writes && (apiApp.auth?.rows ?? 'all') === 'all');
+  const autoCommands = Boolean(
+    apiApp?.api?.auto?.commands && (policyApi ? options.policy!.commands : options.commands?.appId === apiApp.id),
+  );
+  const exposesCommands = apiExposesCommands(apiApp?.api) || autoWrites || autoCommands;
   if (exposesCommands && (policyApi ? !options.policy!.commands : options.commands?.appId !== apiHost!.app.app.id)) {
     throw new Error("The command API requires the application's registered commands.");
   }
-  const apiApp = apiHost?.app.app;
   // Both must choose the network: the App in its authority-locked api, the operator by where it listens.
   if (options.apiReads?.network !== undefined && (options.apiReads.network !== true || apiApp?.api?.network !== true)) {
     throw new Error('The App API serves beyond loopback only for an App whose api declares network: true.');

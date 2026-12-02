@@ -15,6 +15,7 @@ import { renderApiCommandOpenApi } from './apiCommandOpenApi.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { renderApiOpenApi } from './apiOpenApiDocument.js';
 import { apiExposesCommands, withApiWrites } from './apiGenericWrites.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { apiJudgment } from './apiRefusals.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
 
@@ -28,7 +29,7 @@ const OPERATOR_ONLY = ['x-mistri-eligible-roles', 'x-mistri-standing-contract'];
  * a tenant App's two catalogs, from its owner's trusted routing.
  */
 export function renderAppApiOpenApi(
-  app: AppDef,
+  rawApp: AppDef,
   schema: DatabaseSchema,
   options: Readonly<{
     integers: 'decimal-string' | 'number';
@@ -37,7 +38,13 @@ export function renderAppApiOpenApi(
     tenant?: Readonly<{ reads: ReturnType<typeof checkApiReadCatalog>; commands?: ReturnType<typeof checkApiCommandCatalog> }>;
   }>,
 ): Json {
-  if (!app.api) throw new Error('The App API document requires an explicit api declaration.');
+  if (!rawApp.api) throw new Error('The App API document requires an explicit api declaration.');
+  const app = options.tenant
+    ? rawApp
+    : resolveAutoApi(rawApp, schema, {
+        ...(options.commands ? { commands: options.commands } : {}),
+        ...(options.evidence ? { evidence: options.evidence } : {}),
+      });
   if (!apiExposesCommands(app.api)) {
     const read = readApiApp(app);
     if (!options.tenant) assertAppApiContext(read);
@@ -67,7 +74,7 @@ export function renderAppApiOpenApi(
       assertAppApiContext(read);
       return renderApiReadOpenApi(read, schema, { integers: options.integers });
     });
-    if (options.commands && app.api.commands.length)
+    if (options.commands && app.api!.commands.length)
       judged.run(() => renderApiCommandOpenApi(app, schema, options.commands!, options.evidence!, { integers: options.integers }));
     judged.done();
   }

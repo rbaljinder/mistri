@@ -7,6 +7,7 @@ import { mapOpenedAppRuntimeResources } from './appRuntimeResourceMapping.js';
 import { openShardedAppSource } from './appShardedSource.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
+import { resolveAutoReadApi } from '../api/apiAutoReadExposure.js';
 import { checkApiReadCatalog } from '../api/apiReadCatalog.js';
 import { apiWriteProblems } from '../api/apiGenericWrites.js';
 import { ApiRefusals } from '../api/apiRefusals.js';
@@ -104,8 +105,10 @@ export async function loadAppRuntimeResources(
     );
     openedDatabases.set(resources, new Map([[connection, active.adapter]]));
     if (checksApi) {
-      checkApiReadCatalog(readApp.api!, readApp, resources.schema);
-      assertApiWrites(app, resources.schema);
+      const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
+      const resolvedApp = resolveAutoReadApi(app, resources.schema);
+      checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
+      assertApiWrites(resolvedApp, resources.schema);
     }
     return resources;
   }
@@ -146,8 +149,10 @@ export async function loadAppRuntimeResources(
   const resources = keptResources(app, connection, inputs, () => mapSources(app, connection, bindings, databases, registry));
   openedDatabases.set(resources, new Map([...databases].map(([owner, database]) => [owner, database.adapter])));
   if (checksApi) {
-    checkApiReadCatalog(readApp.api!, readApp, resources.schema);
-    assertApiWrites(app, resources.schema);
+    const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
+    const resolvedApp = resolveAutoReadApi(app, resources.schema);
+    checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
+    assertApiWrites(resolvedApp, resources.schema);
   }
   return resources;
 }
