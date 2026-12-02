@@ -17,6 +17,7 @@ import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { createApiMcpReadArguments } from './apiMcpReadArguments.js';
 import { projectApiMcpCommandTools, type ApiMcpCommandBinding } from './apiMcpCommandTools.js';
 import { withApiWrites } from './apiGenericWrites.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { createApiReadKeyCodec } from './apiReadKey.js';
 import { ApiReadFailure } from './apiReadFailure.js';
 import { checkChosenAsk, type ApiChosenAsk } from './apiChosen.js';
@@ -185,7 +186,7 @@ export function createAppMcpSession(options: {
    * whether the token observes, and answer nothing when it does not. */
   verifyHandshake?: boolean;
 }) {
-  const { input, output, credential, app, schema, integers, deliver, commands, tenant } = options;
+  const { input, output, credential, app: rawApp, schema, integers, deliver, commands, tenant } = options;
   const refusedToken = (error: unknown) => {
     const refused = (error instanceof ApiReadFailure && error.code === 'unauthenticated') || error instanceof ApiCommandUnauthenticated;
     if (refused) options.unauthenticated?.();
@@ -194,8 +195,14 @@ export function createAppMcpSession(options: {
   const refusedAnswer = (answer: Answer) => {
     if (answer.status === 401) options.unauthenticated?.();
   };
-  if (!app.api || typeof credential !== 'string' || typeof deliver !== 'function') throw new Error('The App MCP session is unavailable.');
-  const api = app.api,
+  if (!rawApp.api || typeof credential !== 'string' || typeof deliver !== 'function')
+    throw new Error('The App MCP session is unavailable.');
+  const app = tenant
+    ? rawApp
+    : resolveAutoApi(rawApp, schema, {
+        ...(commands ? { commands: commands.registry, evidence: commands.evidence } : {}),
+      });
+  const api = app.api!,
     readApp = readApiApp(app);
   // Routing only: every tool name this catalog could list, to what it runs.
   // The owner still authorizes each call, so a hidden name is simply refused.

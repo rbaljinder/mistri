@@ -309,7 +309,7 @@ const start = async (): Promise<void> => {
     process.exit(1);
   }
   if (
-    ['openapi', 'asyncapi'].includes(opts.export?.toLowerCase() ?? '') &&
+    ['openapi', 'openapi-yaml', 'asyncapi'].includes(opts.export?.toLowerCase() ?? '') &&
     (opts.fromOpenapi !== undefined ||
       opts.openapi !== undefined ||
       opts.scaffoldApp !== undefined ||
@@ -372,7 +372,8 @@ const start = async (): Promise<void> => {
   }
   /* A document describes the App's API, which no job is part of: the jobs a config's `app` block names (or --jobs) are
      left out of `--export openapi`, rather than refused as a mode that reads none (a field report). */
-  if (opts.jobs !== undefined && opts.export?.toLowerCase() === 'openapi') delete opts.jobs;
+  const exportsOpenApi = opts.export?.toLowerCase() === 'openapi' || opts.export?.toLowerCase() === 'openapi-yaml';
+  if (opts.jobs !== undefined && exportsOpenApi) delete opts.jobs;
   if (opts.jobs !== undefined) {
     const refusal =
       !opts.jobs || opts.jobs.startsWith('-') || (opts.export && opts.export.toLowerCase() !== 'asyncapi') || opts.scaffoldApp
@@ -394,7 +395,6 @@ const start = async (): Promise<void> => {
     process.exit(1);
   }
   /* `--export openapi` reads a tenant App's policy for its ownership, the shape its document is judged against, and serves nothing. */
-  const exportsOpenApi = opts.export?.toLowerCase() === 'openapi';
   const nonPolicyMode = (opts.export && !exportsOpenApi) || opts.scaffoldApp;
   if (opts.policy !== undefined && (!opts.policy || opts.policy.startsWith('-') || nonPolicyMode)) {
     console.error('mistri: --policy requires a file and the HTTP App runtime (or mistri check).');

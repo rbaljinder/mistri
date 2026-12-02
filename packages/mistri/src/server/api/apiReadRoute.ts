@@ -24,6 +24,14 @@ export function parseApiReadRoute(raw: unknown): Readonly<{
     if (parts.length !== 6 || hasQuery) return refuse();
     return Object.freeze({ appId, version, operationId: '$openapi', rawQuery: '' });
   }
+  if (resource === '$openapi.yaml') {
+    if (parts.length !== 6 || hasQuery) return refuse();
+    return Object.freeze({ appId, version, operationId: '$openapi.yaml', rawQuery: '' });
+  }
+  if (resource === '$docs') {
+    if (parts.length !== 6 || hasQuery) return refuse();
+    return Object.freeze({ appId, version, operationId: '$docs', rawQuery: '' });
+  }
   if (resource === '$asyncapi') {
     if (parts.length !== 6 || hasQuery) return refuse();
     return Object.freeze({ appId, version, operationId: '$asyncapi', rawQuery: '' });

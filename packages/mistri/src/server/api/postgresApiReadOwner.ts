@@ -27,6 +27,7 @@ import { materializeApiReadResult } from './apiReadResult.js';
 import { ApiReadFailure } from './apiReadFailure.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
@@ -77,8 +78,8 @@ export async function createPostgresApiReadOwner(
     if (isProxy(registry) || !(registry instanceof Registry) || !['number', 'decimal-string'].includes(integers)) return refuse();
     // As on SQLite: the read half of a command-exposing App, currentness
     // against the real App.
-    const initial = state(host),
-      app = readApiApp(initial.app),
+    const initial = state(host);
+    let app = readApiApp(initial.app),
       exposesCommands = app !== initial.app;
     assertAppApiContext(app);
     // Reads whole tables: a row-policy App's are its deployment's to narrow (policyApiOwner.ts).
@@ -160,7 +161,12 @@ export async function createPostgresApiReadOwner(
     // is used to execute a request or authorize a final native handoff.
     const discovery = await loadAppRuntimeResources(registry, app, connection);
     current();
-    const catalog = checkApiReadCatalog(app.api, app, discovery.schema);
+    if (app.api.auto) {
+      const full = resolveAutoApi(initial.app, discovery.schema, { commands });
+      app = readApiApp(full);
+      exposesCommands = app !== full;
+    }
+    const catalog = checkApiReadCatalog(app.api!, app, discovery.schema);
     const lanes = single ? [connection] : apiReadLaneConnections(catalog, bindings);
     for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
     for (const [lane, { physical }] of physicals) if ((await registry.open(lane)).adapter !== physical) return refuse();
@@ -253,8 +259,8 @@ export async function createPostgresApiReadOwner(
       deploymentId = randomUUID();
     // The event feed reads the App's command-event store beside its data, on
     // the server stores' shared manager for the owner's lifetime (apiEventFeed.ts).
-    const feedSource = eventFeedSource(initial.app, commands, discovery, connection);
-    const store = app.api.events.length ? storeTargetOf(configs.get(feedSource.connection)?.url) : undefined;
+    const feedSource = eventFeedSource(app, commands, discovery, connection);
+    const store = app.api!.events.length ? storeTargetOf(configs.get(feedSource.connection)?.url) : undefined;
     const events = store && 'postgres' in store ? sharedPgConnections(store.postgres, RUNTIME_STORE_POOL) : undefined;
     const run = (
       credential: unknown,

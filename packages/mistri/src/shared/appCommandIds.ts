@@ -33,7 +33,11 @@ export function appUsesCommands(app: Pick<AppDef, 'resources' | 'auth'> & { api?
   return (
     appUsesCommandsOfItsOwn(app) ||
     // An API's generic writes run on the command journal.
-    Boolean(app.api && Object.values(app.api.resources).some((resource) => resource.create || resource.update || resource.delete))
+    Boolean(
+      app.api &&
+      ((app.api.auto?.writes && (app.auth?.rows ?? 'all') === 'all') ||
+        Object.values(app.api.resources).some((resource) => resource.create || resource.update || resource.delete)),
+    )
   );
 }
 

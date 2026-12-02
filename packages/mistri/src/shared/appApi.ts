@@ -29,10 +29,23 @@ interface ApiCommandExposure {
   label?: string;
   description?: string;
 }
+export interface ApiAutoDef {
+  resources: boolean;
+  writes: boolean;
+  views: boolean;
+  commands: boolean;
+  events: boolean;
+  exclude: string[];
+}
 export interface AppApiDef {
   version: number;
   roles: string[];
   publicSpec: boolean;
+  /** Serve the self-hosted OpenAPI Explorer page at `…/$docs`. Absent or false: disabled. */
+  explorer?: true;
+  /** Automatically derive API exposure from the App's resources, views, commands and role grants.
+   * Explicit `resources`, `views`, `commands` and `events` declarations override or extend it. */
+  auto?: ApiAutoDef;
   /** Served beyond loopback when the operator listens there (`--host`,
    * `--allowed-host`, `--trust-proxy`); absent, the API answers loopback only.
    * Present only when true, so an App that never says it keeps its lock. */
@@ -97,7 +110,7 @@ export function composeAppApi(
         at = `${where}, ${by}`;
       const raw = record(feature.api, at);
       for (const key of Object.keys(raw)) {
-        if (['version', 'roles', 'description', 'publicSpec', 'network', 'scopes', 'service'].includes(key))
+        if (['version', 'roles', 'description', 'publicSpec', 'explorer', 'auto', 'network', 'scopes', 'service'].includes(key))
           fail(at, `"${key}" belongs to the root App only, even when identical`);
         if (!['resources', 'views', 'commands', 'events'].includes(key)) fail(at, `unknown property "${key}"`);
       }
@@ -110,6 +123,8 @@ export function composeAppApi(
   };
   credit(apiAuthorityKey('version'), 'the App');
   credit(apiAuthorityKey('publicSpec'), 'the App');
+  if (rootApi.explorer) credit(apiAuthorityKey('explorer'), 'the App');
+  if (rootApi.auto) credit(apiAuthorityKey('auto'), 'the App');
   if (rootApi.network) credit(apiAuthorityKey('network'), 'the App');
   rootApi.roles.forEach((role) => credit(apiAuthorityKey('role', role), 'the App'));
   rootApi.service?.roles.forEach((role) => credit(apiAuthorityKey('serviceRole', role), 'the App'));
@@ -202,6 +217,8 @@ const ROOT_KEYS = [
   'version',
   'roles',
   'publicSpec',
+  'explorer',
+  'auto',
   'network',
   'description',
   'resources',
@@ -294,6 +311,8 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
   });
   if (!roles.length) return fail(where, 'roles must not be empty');
   if (input.publicSpec !== undefined && typeof input.publicSpec !== 'boolean') return fail(where, 'publicSpec must be true or false');
+  if (input.explorer !== undefined && typeof input.explorer !== 'boolean') return fail(where, 'explorer must be true or false');
+  const auto = input.auto === undefined ? undefined : parseAuto(input.auto, `${where}.auto`);
   if (input.network !== undefined && typeof input.network !== 'boolean') return fail(where, 'network must be true or false');
   const resources: Record<string, ApiResourceExposure> = {};
   if (input.resources !== undefined) {
@@ -355,6 +374,8 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
     version: input.version as number,
     roles,
     publicSpec: input.publicSpec === true,
+    ...(input.explorer === true ? { explorer: true as const } : {}),
+    ...(auto ? { auto } : {}),
     ...(input.network === true ? { network: true as const } : {}),
     resources,
     views,
@@ -363,6 +384,29 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
     ...(input.description === undefined ? {} : { description: prose(input.description, `${where}.description`) }),
     ...(scopes ? { scopes } : {}),
     ...(service ? { service } : {}),
+  };
+}
+
+const AUTO_KEYS = ['resources', 'writes', 'views', 'commands', 'events', 'exclude'];
+
+function parseAuto(raw: unknown, where: string): ApiAutoDef | undefined {
+  if (raw === false) return undefined;
+  if (raw === true) return { resources: true, writes: true, views: true, commands: true, events: true, exclude: [] };
+  const entry = record(raw, where, AUTO_KEYS);
+  const flag = (key: 'resources' | 'writes' | 'views' | 'commands' | 'events') => {
+    if (entry[key] === undefined) return true;
+    if (typeof entry[key] !== 'boolean') return fail(`${where}.${key}`, 'expected true or false');
+    return entry[key] as boolean;
+  };
+  const exclude =
+    entry.exclude === undefined ? [] : strings(entry.exclude, `${where}.exclude`, MAX_ENTRIES, (name, spot) => identifier(name, spot));
+  return {
+    resources: flag('resources'),
+    writes: flag('writes'),
+    views: flag('views'),
+    commands: flag('commands'),
+    events: flag('events'),
+    exclude,
   };
 }
 

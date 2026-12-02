@@ -70,10 +70,13 @@ export const MISTRI_COMMANDS: Subcommands = {
       }
     },
   },
-  /* A typed fetch client written from an exported App API document (apiClientCommand.ts); only `api client` is its. */
+  /* App API offline helpers (`api client` and `api init`). */
   api: {
-    takes: (argv) => argv[0] === 'client',
-    run: async (argv) => (await import('./apiClientCommand.js')).runApiClient(argv.slice(1)),
+    takes: (argv) => argv[0] === 'client' || argv[0] === 'init',
+    run: async (argv) =>
+      argv[0] === 'init'
+        ? (await import('./apiInitCommand.js')).runApiInit(argv.slice(1))
+        : (await import('./apiClientCommand.js')).runApiClient(argv.slice(1)),
   },
   /* A new App, written whole with its database: a starter to serve with `mistri dev` (newApp.ts), or with --api an
      App that is only an API (newApi.ts). mistri opens no bare file, so the word is always the command. */

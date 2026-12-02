@@ -1113,6 +1113,50 @@
           "description": "Serve the OpenAPI document at …/$openapi without a token: every operation the API declares, without its roles or standing queries. Absent or false, the document is a token's own, narrowed to what it may do.",
           "type": "boolean"
         },
+        "explorer": {
+          "description": "Serve the self-hosted OpenAPI Explorer page at …/$docs.",
+          "type": "boolean"
+        },
+        "auto": {
+          "description": "Automatically derive API exposure from the App's resources, views, commands and role grants; explicit resources, views, commands and events override or extend it.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "resources": {
+                  "type": "boolean"
+                },
+                "writes": {
+                  "type": "boolean"
+                },
+                "views": {
+                  "type": "boolean"
+                },
+                "commands": {
+                  "type": "boolean"
+                },
+                "events": {
+                  "type": "boolean"
+                },
+                "exclude": {
+                  "type": "array",
+                  "maxItems": 256,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+                  }
+                }
+              }
+            }
+          ]
+        },
         "network": {
           "description": "Let the API and its MCP endpoint answer beyond loopback when the server listens there (--host, --allowed-host, --trust-proxy). Absent, they answer loopback only and a wider listener refuses to start. Recorded in authority.lock.",
           "type": "boolean"

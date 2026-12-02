@@ -22,6 +22,7 @@ import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
 import { ApiReadFailure, type ApiReadFailureCode } from './apiReadFailure.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readSqliteEventFeed } from './apiEventFeed.js';
@@ -74,8 +75,8 @@ export async function createSqliteApiReadOwner(
     if (isProxy(registry) || !(registry instanceof Registry) || !['decimal-string', 'number'].includes(integers)) return refuse();
     // Reads serve the read half of an App that also exposes commands; the
     // deployment is still the real App (see `definition` below).
-    const initial = state(host),
-      app = readApiApp(initial.app),
+    const initial = state(host);
+    let app = readApiApp(initial.app),
       exposesCommands = app !== initial.app;
     assertAppApiContext(app);
     // Reads whole tables: a row-policy App's are its deployment's to narrow (policyApiOwner.ts).
@@ -139,7 +140,12 @@ export async function createSqliteApiReadOwner(
     else acquisitions.push(registry.lease(connection));
     const resources = await loadAppRuntimeResources(registry, app, connection);
     current();
-    const catalog = checkApiReadCatalog(app.api, app, resources.schema);
+    const resolvedFull = app.api.auto ? resolveAutoApi(initial.app, resources.schema, { commands }) : initial.app;
+    if (app.api.auto) {
+      app = readApiApp(resolvedFull);
+      exposesCommands = app !== resolvedFull;
+    }
+    const catalog = checkApiReadCatalog(app.api!, app, resources.schema);
     const lanes = single ? [connection] : apiReadLaneConnections(catalog, bindings);
     for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
     // RuntimeResources exposes a logical mapping wrapper even for identity
@@ -158,7 +164,7 @@ export async function createSqliteApiReadOwner(
         ? [[connection, resources]]
         : lanes.map((lane) => [lane, laneResources(app, connection, bindings, catalogs, lane, physicals.get(lane)!)]),
     );
-    const feedSource = eventFeedSource(initial.app, commands, resources, connection);
+    const feedSource = eventFeedSource(resolvedFull, commands, resources, connection);
     current();
     capability = acquireSqliteApiTokenObservation(initial.auth, app, resources.schema);
     const auth = capability;

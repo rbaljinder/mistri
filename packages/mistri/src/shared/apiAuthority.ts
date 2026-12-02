@@ -11,6 +11,8 @@ export function apiAuthorityFacts(api: AppApiDef | undefined, views: AppDef['vie
   const add = (fact: string, kind: string, ...names: string[]) => facts.push({ fact, path: apiAuthorityKey(kind, ...names) });
   add(`api version ${api.version}`, 'version');
   add(`api public-spec ${api.publicSpec}`, 'publicSpec');
+  if (api.explorer) add('api explorer', 'explorer');
+  if (api.auto) add(`api auto ${JSON.stringify(api.auto)}`, 'auto');
   // Only when set: listening beyond loopback is authority the lock names, and
   // an App that never asked for it keeps the lock it had.
   if (api.network) add('api network', 'network');
