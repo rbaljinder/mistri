@@ -105,7 +105,10 @@ function sessionFromKey(key: string): string {
 }
 
 export function createAdmissionCache(identity: TenantSourceIdentity, deployment: string, l2Override?: SharedCacheHandle): AdmissionCache {
-  const entries = new Map<string, { session: string; evidence: Evidence }>();
+  const entries = new Map<string, { session: string; evidence: Evidence; keyHash?: string; sessionHash?: string }>();
+  const byKeyHash = new Map<string, string>();
+  const bySessionHash = new Map<string, Set<string>>();
+  let indexedCache: SharedCacheHandle | undefined;
   if (!l2Override) live.add(entries);
   const scopePrefix = [identity.appId, deployment, identity.storeId, identity.canonicalPath, identity.source.id, identity.source.connection]
     .map((part) => `${part.length}:${part}`)
@@ -113,10 +116,63 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
   const l2 = (): SharedCacheHandle | undefined => l2Override ?? activeSharedCache();
   let retired = false;
 
-  const keepLocal = (key: string, session: string, evidence: Evidence) => {
+  const unindex = (key: string, entry?: { keyHash?: string; sessionHash?: string }) => {
+    const existing = entry ?? entries.get(key);
+    if (!existing) return;
+    if (existing.keyHash !== undefined && byKeyHash.get(existing.keyHash) === key) byKeyHash.delete(existing.keyHash);
+    if (existing.sessionHash !== undefined) {
+      const group = bySessionHash.get(existing.sessionHash);
+      if (group) {
+        group.delete(key);
+        if (group.size === 0) bySessionHash.delete(existing.sessionHash);
+      }
+    }
+  };
+  const deleteLocal = (key: string): boolean => {
+    const existing = entries.get(key);
+    if (!existing) return false;
+    unindex(key, existing);
     entries.delete(key);
-    if (entries.size >= MAXIMUM) entries.delete(entries.keys().next().value!);
-    entries.set(key, { session, evidence });
+    return true;
+  };
+  const clearIndexes = () => {
+    byKeyHash.clear();
+    bySessionHash.clear();
+    indexedCache = undefined;
+  };
+  const keepLocal = (key: string, session: string, evidence: Evidence) => {
+    deleteLocal(key);
+    if (entries.size >= MAXIMUM) deleteLocal(entries.keys().next().value!);
+    const cache = l2();
+    if (cache && cache !== indexedCache) {
+      clearIndexes();
+      indexedCache = cache;
+      for (const [existingKey, existing] of entries) {
+        const kh = cache.hashKey(existingKey);
+        const sh = cache.hashKey(existing.session);
+        existing.keyHash = kh;
+        existing.sessionHash = sh;
+        byKeyHash.set(kh, existingKey);
+        let group = bySessionHash.get(sh);
+        if (!group) {
+          group = new Set();
+          bySessionHash.set(sh, group);
+        }
+        group.add(existingKey);
+      }
+    }
+    const keyHash = cache ? cache.hashKey(key) : undefined;
+    const sessionHash = cache ? cache.hashKey(session) : undefined;
+    entries.set(key, { session, evidence, keyHash, sessionHash });
+    if (keyHash !== undefined) byKeyHash.set(keyHash, key);
+    if (sessionHash !== undefined) {
+      let group = bySessionHash.get(sessionHash);
+      if (!group) {
+        group = new Set();
+        bySessionHash.set(sessionHash, group);
+      }
+      group.add(key);
+    }
   };
 
   const handleInvalidation = (payload: unknown) => {
@@ -125,16 +181,30 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     const cache = l2();
     if (!cache) return;
     if (msg.kind === 'drop' && typeof msg.keyHash === 'string') {
+      if (indexedCache === cache) {
+        const key = byKeyHash.get(msg.keyHash);
+        if (key !== undefined && deleteLocal(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
+        return;
+      }
       for (const key of entries.keys()) {
         if (cache.hashKey(key) === msg.keyHash) {
-          entries.delete(key);
+          deleteLocal(key);
           metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
         }
       }
     } else if (msg.kind === 'endSession' && typeof msg.sessionHash === 'string') {
+      if (indexedCache === cache) {
+        const group = bySessionHash.get(msg.sessionHash);
+        if (group) {
+          for (const key of [...group]) {
+            if (deleteLocal(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
+          }
+        }
+        return;
+      }
       for (const [key, entry] of entries) {
         if (cache.hashKey(entry.session) === msg.sessionHash) {
-          entries.delete(key);
+          deleteLocal(key);
           metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
         }
       }
@@ -143,6 +213,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
   const flushLocal = () => {
     if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'admission_l1', result: 'evict' });
     entries.clear();
+    clearIndexes();
   };
   const unsubscribe = l2Override
     ? l2Override.subscribe('admission.evict', handleInvalidation, flushLocal)
@@ -213,7 +284,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     },
     drop(key: string | undefined) {
       if (key === undefined) return;
-      if (entries.delete(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
+      if (deleteLocal(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
       const cache = l2();
       if (cache) {
         const keyHash = cache.hashKey(key);
@@ -225,6 +296,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       retired = true;
       unsubscribe();
       entries.clear();
+      clearIndexes();
       live.delete(entries);
     },
   });

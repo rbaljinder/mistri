@@ -64,6 +64,8 @@ over your own database.
                                   compare two exported App API documents; no server
   mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                                   a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server
+  mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+                                  print an explicit expose(...) api declaration derived from an App and its schema; no server
   mistri api-token --help         local token-store maintenance; no server
   mistri mail-dns [<config.json>]
                                   the SPF, DKIM and DMARC records a tenant App's mail
@@ -300,14 +302,15 @@ Options:
                       for the app DSL — save it next to the app and
                       "satisfies App" squiggles a typo the editor can catch
                       before the server has to.
-                      openapi exports one App's API document; it enables
-                      no API routes and requires --api-integers.
+                      openapi exports one App's API document (JSON); openapi-yaml
+                      exports the same contract as YAML; neither enables API routes
+                      and both require --api-integers.
                       asyncapi exports its AsyncAPI 3 document: feed events,
                       webhooks and, with --jobs, inbound endpoints.
                       The schema as md, mermaid or json is the database
                       browser's: npx tablewalk <db> --export md.
       --api-integers <kind>
-                      With --export openapi or asyncapi, --api-reads or --app-mcp:
+                      With --export openapi, openapi-yaml or asyncapi, --api-reads or --app-mcp:
                       decimal-string or number. No default; number refuses
                       unsafe integer responses.
       --api-reads     Serve one authenticated App's API and its MCP (…/$mcp):
@@ -963,6 +966,16 @@ Writing a client from an exported App API document:
   URLSearchParams, so it runs in a browser, Node 20+, Deno and Workers. Loads
   no App and starts no server. Exit 1: no --out, or a file that is not an App
   API document.
+
+Scaffolding an App API declaration from an existing App:
+
+  mistri api init --app <dir> [--config <file>] [--commands <file>]
+                  [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+
+  Inspects the App, its database schema, role grants and commands module and
+  prints a ready-to-paste TypeScript api block using explicit expose(...)
+  declarations. Skipped resources, views or commands are noted on stderr.
+  Starts no server.
 
 Comparing exported App API documents:
 

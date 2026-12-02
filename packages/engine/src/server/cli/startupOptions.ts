@@ -72,13 +72,14 @@ export function apiReadStartupOptions(opts: Options) {
  * what rate — said where the operator is looking, so a network exposure is
  * never a surprise. */
 export function apiServingLine(
-  app: Readonly<{ name: string; id: string; api?: Readonly<{ version: number }> }>,
+  app: Readonly<{ name: string; id: string; api?: Readonly<{ version: number; explorer?: true }> }>,
   api: Readonly<{ requestsPerMinute: number; network?: true }>,
   tenant = false,
 ): string {
   const at = `/api/apps/${app.id}/v${app.api?.version ?? 1}`;
+  const extras = [`MCP at ${at}/$mcp`, ...(app.api?.explorer ? [`Explorer at ${at}/$docs`] : [])].join(', ');
   return (
-    `${product()}: "${app.name}" API at ${at} (MCP at ${at}/$mcp) ` +
+    `${product()}: "${app.name}" API at ${at} (${extras}) ` +
     (api.network ? 'beyond loopback' : 'on loopback') +
     `: scoped bearer tokens only${tenant ? ', each bound to one membership' : ''}; ` +
     `${api.requestsPerMinute} requests a minute per token, counted in this process` +

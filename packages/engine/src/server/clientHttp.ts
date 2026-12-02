@@ -12,11 +12,15 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { brotliCompressSync, constants as zlib, createBrotliCompress, createGzip, gzipSync } from 'node:zlib';
+import { brotliCompress, brotliCompressSync, constants as zlib, createBrotliCompress, createGzip, gzip, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize, relative, sep } from 'node:path';
 import { SOURCE_CLIENT, devClient, type ClientFiles } from './devclient.js';
-import { localePreloads, lookPreloads, SURFACE_PAGES, surfaceFor, tenantPreloads, type PageGrounds } from './clientSurface.js';
+import { indexPreloadAssets, SURFACE_PAGES, surfaceFor, type PageGrounds, type PreloadIndex } from './clientSurface.js';
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
 import { FONT_TOKENS, PALETTE_TOKENS, parseThemes, shapeTokens } from '../shared/theme.js';
 import { headingWeight, inheritThemePreset } from '../shared/themePresets.js';
 import { typeTokens } from '../shared/themeType.js';
@@ -397,52 +401,64 @@ const writesHead = (head: ShellTitle | undefined) =>
 /** What an App's own theme carries that a page's head never writes: its served files and where its menu sits. */
 const HEAD_UNWRITTEN: ReadonlySet<string> = new Set(['faces', 'stylesheet', 'shell']);
 
+const BRANDING_HEAD_CACHE = new WeakMap<HeadBranding, { readonly block: string; readonly attrs: string }>();
+
 /** Generate only registered token names and validated theme values. Row text
  * exists only in escaped JSON; it can never close a style/script element. */
 function brandingHead(html: string, presentation: HeadBranding, base?: string): string {
-  /* A tenant's theme starts from the App's own, which may ship font files, a stylesheet or a menu placement. The head
-     writes none of them (the shell serves the App's already), so the validator is not asked them: a field report's
-     App wore its own faces, and every public form of a tenant that had saved a name answered 403. */
-  const said = presentation.value.theme;
-  const tokens =
-    said && typeof said === 'object' && !Array.isArray(said)
-      ? Object.fromEntries(Object.entries(said).filter(([key]) => !HEAD_UNWRITTEN.has(key)))
-      : said;
-  const theme = parseThemes([tokens], 'Request branding', 'themes', { platform: true })![0];
-  const declarations = (mode: 'light' | 'dark') => {
-    const pairs: Array<[string, string]> = [];
-    for (const [key, token] of Object.entries(PALETTE_TOKENS)) {
-      const value = theme[mode][key as keyof typeof theme.light];
-      if (value) pairs.push([token, value]);
-    }
-    // A command form's field edge at rest, as the App's theme writer derives it (appTheme.js).
-    const edge = fieldEdge(theme[mode]);
-    if (edge) pairs.push(['--field-edge', edge]);
-    for (const [key, token] of Object.entries(FONT_TOKENS)) {
-      const value = theme.fonts?.[key as keyof NonNullable<typeof theme.fonts>];
-      if (value) pairs.push([token, value]);
-    }
-    for (const [token, value] of Object.entries(shapeTokens(theme))) pairs.push([token, value]);
-    for (const [token, value] of Object.entries(typeTokens(inheritThemePreset(theme).type))) pairs.push([token, value]);
-    pairs.push(['--heading-weight', String(headingWeight(theme))]);
-    return pairs.map(([key, value]) => `${key}:${value}`).join(';');
-  };
-  const root = ':root[data-record-branding]';
-  const css = `${root}{${declarations('light')}}@media(prefers-color-scheme:dark){${root}:not([data-theme="light"]){${declarations('dark')}}}${root}[data-theme="dark"]{${declarations('dark')}}`;
-  const json = JSON.stringify(presentation).replace(
-    /[<>&\u2028\u2029]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
-  const block = `<style id="mistri-branding-style">${css}</style><script type="application/json" id="mistri-branding">${json}</script>`;
-  /* The recipes are menu values (parseThemes refused anything else), written as attributes the sheets answer. */
-  const looks = Object.entries(recipeAttributes(inheritThemePreset(theme)).attributes)
-    .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
-    .join('');
-  let out = html.replace(
-    /<html\b([^>]*)>/i,
-    (_, attributes: string) =>
-      `<html${attributes} data-record-branding data-custom-theme data-visual-theme="${theme.id}" data-theme-style="${theme.base ?? ''}" data-theme-palette="default"${looks}>`,
-  );
+  let compiled = BRANDING_HEAD_CACHE.get(presentation);
+  if (!compiled) {
+    /* A tenant's theme starts from the App's own, which may ship font files, a stylesheet or a menu placement. The head
+       writes none of them (the shell serves the App's already), so the validator is not asked them: a field report's
+       App wore its own faces, and every public form of a tenant that had saved a name answered 403. */
+    const said = presentation.value.theme;
+    const tokens =
+      said && typeof said === 'object' && !Array.isArray(said)
+        ? Object.fromEntries(Object.entries(said).filter(([key]) => !HEAD_UNWRITTEN.has(key)))
+        : said;
+    const theme = parseThemes([tokens], 'Request branding', 'themes', { platform: true })![0];
+    const inherited = inheritThemePreset(theme);
+    const sharedTail = [
+      ...Object.entries(FONT_TOKENS)
+        .map(([key, token]): [string, string] | undefined => {
+          const value = theme.fonts?.[key as keyof NonNullable<typeof theme.fonts>];
+          return value ? [token, value] : undefined;
+        })
+        .filter((pair): pair is [string, string] => pair !== undefined),
+      ...Object.entries(shapeTokens(theme)),
+      ...Object.entries(typeTokens(inherited.type)),
+      ['--heading-weight', String(headingWeight(theme))] as [string, string],
+    ];
+    const declarations = (mode: 'light' | 'dark') => {
+      const pairs: Array<[string, string]> = [];
+      for (const [key, token] of Object.entries(PALETTE_TOKENS)) {
+        const value = theme[mode][key as keyof typeof theme.light];
+        if (value) pairs.push([token, value]);
+      }
+      // A command form's field edge at rest, as the App's theme writer derives it (appTheme.js).
+      const edge = fieldEdge(theme[mode]);
+      if (edge) pairs.push(['--field-edge', edge]);
+      pairs.push(...sharedTail);
+      return pairs.map(([key, value]) => `${key}:${value}`).join(';');
+    };
+    const root = ':root[data-record-branding]';
+    const darkDecl = declarations('dark');
+    const css = `${root}{${declarations('light')}}@media(prefers-color-scheme:dark){${root}:not([data-theme="light"]){${darkDecl}}}${root}[data-theme="dark"]{${darkDecl}}`;
+    const json = JSON.stringify(presentation).replace(
+      /[<>&\u2028\u2029]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+    const block = `<style id="mistri-branding-style">${css}</style><script type="application/json" id="mistri-branding">${json}</script>`;
+    /* The recipes are menu values (parseThemes refused anything else), written as attributes the sheets answer. */
+    const looks = Object.entries(recipeAttributes(inherited).attributes)
+      .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
+      .join('');
+    const attrs = ` data-record-branding data-custom-theme data-visual-theme="${theme.id}" data-theme-style="${theme.base ?? ''}" data-theme-palette="default"${looks}`;
+    compiled = { block, attrs };
+    BRANDING_HEAD_CACHE.set(presentation, compiled);
+  }
+  const { block, attrs } = compiled;
+  let out = html.replace(/<html\b([^>]*)>/i, (_, attributes: string) => `<html${attributes}${attrs}>`);
   out = /<meta charset[^>]*>/i.test(out)
     ? out.replace(/<meta charset[^>]*>/i, (match) => `${match}\n${block}`)
     : /<head>/i.test(out)
@@ -629,16 +645,14 @@ async function drawnPane(shell: ShellTitle | undefined, data: ShellData | undefi
 }
 
 /** The page asking for its look's sheets, its reader's words and a tenant host's flows beside the entry (clientSurface.ts), ahead of the entry's own script. */
-function withLooks(html: string, shell: ShellTitle | undefined, files: Iterable<string>): string {
-  const assets = [...files];
+function withLooks(html: string, shell: ShellTitle | undefined, preloads: PreloadIndex | undefined): string {
+  const isShell = !shell?.workbench && surfaceFor(shell?.path ?? '') === 'shell';
   const links =
-    lookPreloads(shell?.looks ?? [], assets, shell?.faces) +
+    (preloads ? preloads.lookLinks(shell?.looks ?? [], shell?.faces) : '') +
     (shell?.appFaces ?? '') +
-    localePreloads(shell?.locale, assets) +
-    (shell?.tenant && !shell.workbench && surfaceFor(shell.path ?? '') === 'shell' ? tenantPreloads(assets) : '') +
-    (shell?.enters && !shell.workbench && surfaceFor(shell.path ?? '') === 'shell'
-      ? '    <meta name="mistri-tenant-enters" content="1">\n'
-      : '');
+    (preloads ? preloads.localeLink(shell?.locale) : '') +
+    (preloads && shell?.tenant && isShell ? preloads.tenantLinks : '') +
+    (shell?.enters && isShell ? '    <meta name="mistri-tenant-enters" content="1">\n' : '');
   if (!links) return html;
   return /<script type="module"/i.test(html)
     ? html.replace(/<script type="module"/i, (match) => `${links.trimStart()}    ${match}`)
@@ -851,7 +865,7 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
               const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
               if (res.destroyed || res.writableEnded) return;
               if (!head && !shell?.staticHtml && !shell?.dynamicSeo && shell?.streamPane && shell?.data) {
-                const baseHtml = withHead(withLooks(template, shell, []), shell);
+                const baseHtml = withHead(withLooks(template, shell, undefined), shell);
                 const headers: Record<string, string> = {
                   'content-type': MIME['.html'],
                   'cache-control': PERSONAL,
@@ -866,7 +880,7 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
               const data = await pageData(shell, head);
               const pane = head ? undefined : await drawnPane(shell, data);
               const effectiveShell = withDynamicSeo(shell, pane?.seo);
-              const baseHtml = withHead(withLooks(template, effectiveShell, []), effectiveShell);
+              const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
               const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
               const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
@@ -909,6 +923,13 @@ interface Asset {
   cache: string;
   variants: Variant[];
   policy?: string;
+  /** Cached UTF-8 template for small built `.html` shell pages so dynamic SSR/streaming avoids disk reads per request. */
+  html?: string;
+}
+
+interface Inventory {
+  assets: Map<string, Asset>;
+  preloads: PreloadIndex;
 }
 
 /** Named for their content (vite.config.ts): a changed file is a new name, never new bytes under an old one. */
@@ -930,14 +951,14 @@ const strongTag = (data: Buffer) => `"${createHash('sha256').update(data).digest
  * request, and every request after it is a map lookup. The hash is of the
  * content rather than a timestamp so two servers behind one balancer agree.
  */
-async function inventory(dir: string): Promise<Map<string, Asset>> {
+async function inventory(dir: string): Promise<Inventory> {
   const names = (await readdir(dir, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
   const present = new Set(names);
   const tag = async (file: string) => {
     const data = await readFile(file);
-    return { size: data.length, etag: strongTag(data) };
+    return { size: data.length, etag: strongTag(data), data };
   };
   const assets = new Map<string, Asset>();
   await Promise.all(
@@ -947,20 +968,26 @@ async function inventory(dir: string): Promise<Map<string, Asset>> {
         const file = join(dir, rel);
         const variants: Variant[] = [];
         for (const [suffix, encoding] of COMPRESSED) {
-          if (present.has(rel + suffix)) variants.push({ file: file + suffix, encoding, ...(await tag(file + suffix)) });
+          if (present.has(rel + suffix)) {
+            const { size, etag } = await tag(file + suffix);
+            variants.push({ file: file + suffix, encoding, size, etag });
+          }
         }
-        variants.push({ file, ...(await tag(file)) });
-        /* A page carries its policy, read from the page itself once (shellPolicy). */
-        const policy = extname(rel) === '.html' ? shellPolicy(await readFile(file, 'utf8')) : undefined;
+        const plain = await tag(file);
+        variants.push({ file, size: plain.size, etag: plain.etag });
+        /* A page carries its policy and cached template, read from the page itself once (shellPolicy). */
+        const html = extname(rel) === '.html' ? plain.data.toString('utf8') : undefined;
+        const policy = html !== undefined ? shellPolicy(html) : undefined;
         assets.set(rel, {
           type: MIME[extname(rel)] ?? 'application/octet-stream',
           cache: hashed(rel) ? IMMUTABLE : 'no-cache',
           variants,
           ...(policy ? { policy } : {}),
+          ...(html !== undefined ? { html } : {}),
         });
       }),
   );
-  return assets;
+  return { assets, preloads: indexPreloadAssets(assets.keys()) };
 }
 
 /**
@@ -981,19 +1008,18 @@ function acceptable(header: string | string[] | undefined): (encoding: 'br' | 'g
   return (encoding) => (weights.get(encoding) ?? (encoding === 'gzip' ? weights.get('x-gzip') : undefined) ?? weights.get('*') ?? 0) > 0;
 }
 
-/** A page with its own head, compressed as it is sent: brotli at quality 4 or
- * gzip at 6, as API replies are (http/reply.ts). The shell is a few kilobytes,
- * well under a millisecond either way. */
-function compressPage(page: Buffer, encoding: 'br' | 'gzip'): Buffer {
+/** A page with its own head, compressed asynchronously on the libuv threadpool:
+ * brotli at quality 4 or gzip at 6, as API replies are (http/reply.ts). */
+function compressPage(page: Buffer, encoding: 'br' | 'gzip'): Promise<Buffer> {
   return encoding === 'br'
-    ? brotliCompressSync(page, {
+    ? brotliCompressAsync(page, {
         params: {
           [zlib.BROTLI_PARAM_QUALITY]: 4,
           [zlib.BROTLI_PARAM_SIZE_HINT]: page.length,
           [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
         },
       })
-    : gzipSync(page, { level: 6 });
+    : gzipAsync(page, { level: 6 });
 }
 
 /** If-None-Match names this representation, by the weak comparison the header is defined with. */
@@ -1008,7 +1034,7 @@ function unchanged(header: string | undefined, etag: string): boolean {
 /** Serves a built client directory: the one the package ships, or a test's. */
 export function builtClient(dir: string): (req: IncomingMessage, res: ServerResponse, head: boolean, shell?: ShellTitle) => Promise<void> {
   const root = dir.endsWith(sep) ? dir : dir + sep;
-  let files: Promise<Map<string, Asset>> | undefined;
+  let files: Promise<Inventory> | undefined;
   return async (req, res, head, shell) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     // Normalize before joining so .. cannot walk out of the client directory.
@@ -1018,13 +1044,14 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       res.writeHead(403).end(head ? undefined : 'Forbidden');
       return;
     }
-    let assets: Map<string, Asset>;
+    let built: Inventory;
     try {
-      assets = await (files ??= inventory(root));
+      built = await (files ??= inventory(root));
     } catch (error) {
       files = undefined;
       throw error;
     }
+    const { assets, preloads } = built;
     /* Unknown paths are SPA routes, not missing files: the page for the
        surface the address will draw, which preloads that part (clientSurface.ts).
        A build without per-surface pages (a test's) has index.html alone.
@@ -1057,13 +1084,15 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       const pane = head ? undefined : await drawnPane(shell, data);
       const effectiveShell = withDynamicSeo(shell, pane?.seo);
       const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
-      const baseHtml = withHead(withLooks(await readFile(plain.file, 'utf8'), effectiveShell, assets.keys()), effectiveShell);
+      const template = asset.html ?? (await readFile(plain.file, 'utf8'));
+      const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
       const text = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
       const page = Buffer.from(text, 'utf8');
       if (res.destroyed || res.writableEnded) return;
       const accepts = acceptable(req.headers['accept-encoding']);
       const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
-      const body = encoding ? compressPage(page, encoding) : page;
+      const body = encoding ? await compressPage(page, encoding) : page;
+      if (res.destroyed || res.writableEnded) return;
       const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
       const headers: Record<string, string> = {
         'cache-control': staticRendered ? 'no-cache' : PERSONAL,
@@ -1093,8 +1122,8 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       return;
     }
     if (isPage && shell?.data) {
-      const plain = asset.variants.find((v) => !v.encoding)!;
-      const text = withHead(withLooks(await readFile(plain.file, 'utf8'), shell, assets.keys()), shell);
+      const template = asset.html ?? (await readFile(asset.variants.find((v) => !v.encoding)!.file, 'utf8'));
+      const text = withHead(withLooks(template, shell, preloads), shell);
       if (res.destroyed || res.writableEnded) return;
       const accepts = acceptable(req.headers['accept-encoding']);
       const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
@@ -1118,14 +1147,15 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       return;
     }
     if (isPage && writesHead(shell)) {
-      const plain = asset.variants.find((v) => !v.encoding)!;
+      const template = asset.html ?? (await readFile(asset.variants.find((v) => !v.encoding)!.file, 'utf8'));
       const pane = head ? undefined : await drawnPane(shell, undefined);
-      const text = withPane(withHead(withLooks(await readFile(plain.file, 'utf8'), shell, assets.keys()), shell), pane);
+      const text = withPane(withHead(withLooks(template, shell, preloads), shell), pane);
       const page = Buffer.from(text, 'utf8');
       if (res.destroyed || res.writableEnded) return;
       const accepts = acceptable(req.headers['accept-encoding']);
       const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
-      const body = encoding ? compressPage(page, encoding) : page;
+      const body = encoding ? await compressPage(page, encoding) : page;
+      if (res.destroyed || res.writableEnded) return;
       const privately = shell?.branding?.private;
       const headers: Record<string, string> = {
         'cache-control': privately ? PERSONAL : 'no-cache',
@@ -1188,8 +1218,8 @@ const fromBuild = (dir: string) => {
 };
 
 /* Cached inventory for renderHtmlPage in built mode, shared per dist/client directory. */
-const builtInventories = new Map<string, Promise<Map<string, Asset>>>();
-async function loadInventory(dir: string): Promise<Map<string, Asset>> {
+const builtInventories = new Map<string, Promise<Inventory>>();
+async function loadInventory(dir: string): Promise<Inventory> {
   const root = dir.endsWith(sep) ? dir : dir + sep;
   let pending = builtInventories.get(root);
   if (!pending) {
@@ -1269,7 +1299,7 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
     const sourceURL = `${base}${req.url ?? '/'}`;
     const raw = await readFile(join(files.source, 'index.html'), 'utf8');
     const template = await vite.transformIndexHtml(sourceURL, raw);
-    const baseHtml = withHead(withLooks(template, effectiveShell, []), effectiveShell);
+    const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
     const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
     const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), effectiveShell);
     return {
@@ -1280,13 +1310,13 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
       complete,
     };
   }
-  const assets = await loadInventory(files.built);
+  const { assets, preloads } = await loadInventory(files.built);
   const surface = SURFACE_PAGES[shell?.workbench ? 'workbench' : surfaceFor(shell?.path ?? path)];
   const asset = assets.get(surface) ?? assets.get('index.html');
   if (!asset || asset.type !== MIME['.html']) return undefined;
   const plain = asset.variants.find((v) => !v.encoding)!;
-  const template = await readFile(plain.file, 'utf8');
-  const baseHtml = withHead(withLooks(template, effectiveShell, assets.keys()), effectiveShell);
+  const template = asset.html ?? (await readFile(plain.file, 'utf8'));
+  const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
   const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
   const rawPolicy = asset.policy ? pagePolicy(asset.policy, effectiveShell) : undefined;
   return {
@@ -1305,6 +1335,17 @@ interface EncodedPage {
 
 const encodedPages = new WeakMap<RenderedHtmlPage, Map<'plain' | 'br' | 'gzip', EncodedPage>>();
 
+function compressPageSync(page: Buffer, encoding: 'br' | 'gzip'): Buffer {
+  return encoding === 'br'
+    ? brotliCompressSync(page, {
+        params: {
+          [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+          [zlib.BROTLI_PARAM_QUALITY]: 4,
+        },
+      })
+    : gzipSync(page, { level: 6 });
+}
+
 function encodeCachedPage(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | undefined): EncodedPage {
   let map = encodedPages.get(page);
   if (!map) {
@@ -1315,7 +1356,7 @@ function encodeCachedPage(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | unde
   let found = map.get(key);
   if (!found) {
     const raw = Buffer.from(page.html, 'utf8');
-    const body = encoding ? compressPage(raw, encoding) : raw;
+    const body = encoding ? compressPageSync(raw, encoding) : raw;
     found = { body, etag: strongTag(body) };
     map.set(key, found);
   }

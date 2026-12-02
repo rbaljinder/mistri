@@ -76,6 +76,19 @@ async function run(reading: PublicReading, q: string, limit: number): Promise<Ro
   return body && !body.errors?.length ? body.rows : undefined;
 }
 
+const NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
+const MAX_NUMBER_FORMATS = 128;
+
+function cachedNumberFormat(locale: string | undefined, key: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const fullKey = `${locale ?? ''}\0${key}`;
+  const hit = NUMBER_FORMATS.get(fullKey);
+  if (hit) return hit;
+  const format = new Intl.NumberFormat(locale, options);
+  if (NUMBER_FORMATS.size >= MAX_NUMBER_FORMATS) NUMBER_FORMATS.delete(NUMBER_FORMATS.keys().next().value!);
+  NUMBER_FORMATS.set(fullKey, format);
+  return format;
+}
+
 /** A value as the App says it, in words: its vocabulary, money, a number with its unit, a percent, a date. */
 export function said(rule: AppDisplayRule | undefined, value: unknown, ui: AppPayloadApp['ui']): string | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -100,22 +113,20 @@ export function said(rule: AppDisplayRule | undefined, value: unknown, ui: AppPa
         const options: Intl.NumberFormatOptions = { style: 'currency', currency, signDisplay: 'negative' };
         /* `round: true` rounds to whole major units; `whole: true` drops the minor digits only where they are zeros (locale.ts formatWholeMoney). */
         const round = Boolean((rule as { round?: true }).round);
+        const baseFmt = cachedNumberFormat(locale, `money:${currency}:0`, options);
         const fraction = round
           ? undefined
-          : new Intl.NumberFormat(locale, options)
-              .formatToParts(figure as Intl.StringNumericLiteral)
-              .find((part) => part.type === 'fraction')?.value;
+          : baseFmt.formatToParts(figure as Intl.StringNumericLiteral).find((part) => part.type === 'fraction')?.value;
         const whole = round || Boolean((rule as { whole?: true }).whole && !/[^0]/.test(fraction ?? ''));
-        return withUnit(
-          new Intl.NumberFormat(locale, whole ? { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 } : options).format(
-            figure as Intl.StringNumericLiteral,
-          ),
-        );
+        const fmt = whole
+          ? cachedNumberFormat(locale, `money:${currency}:1`, { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 })
+          : baseFmt;
+        return withUnit(fmt.format(figure as Intl.StringNumericLiteral));
       }
     }
-    if (rule?.format === 'percent' && safe) return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`;
+    if (rule?.format === 'percent' && safe) return `${cachedNumberFormat(locale, 'pct', { maximumFractionDigits: 1 }).format(n)}%`;
     if (rule?.format === 'items') return text.split(/\r?\n/).filter(Boolean).join(', ');
-    if ((rule?.format === 'number' || unit) && safe) return withUnit(new Intl.NumberFormat(locale).format(n));
+    if ((rule?.format === 'number' || unit) && safe) return withUnit(cachedNumberFormat(locale, 'num').format(n));
   } catch {
     /* An unknown currency or locale: said as stored. */
   }
@@ -136,19 +147,58 @@ function ruleOf(app: AppPayloadApp, schema: DatabaseSchema, table: string, path:
   return target ? app.resources[target]?.display?.[column] : undefined;
 }
 
+interface KeptPublicBook {
+  readonly views: unknown;
+  readonly resources: unknown;
+  readonly pages: unknown;
+  readonly tables: unknown;
+  readonly inbox: boolean;
+  readonly assistant: boolean;
+  readonly directory: boolean;
+  readonly book: AddressBook;
+}
+const PUBLIC_BOOKS = new WeakMap<AppPayloadApp, KeptPublicBook>();
+
 /** The App's addresses as this reader is served them (client publicAddress.ts builds the same book from the same payload). */
 export function publicAddressBook(app: AppPayloadApp, schema: DatabaseSchema): AddressBook {
-  return appAddressBook({
+  const inbox = app.inbox === true;
+  const assistant = app.assistant?.page === true;
+  const directory = app.directory !== undefined;
+  const hit = PUBLIC_BOOKS.get(app);
+  if (
+    hit &&
+    hit.views === app.views &&
+    hit.resources === app.resources &&
+    hit.pages === app.pages &&
+    hit.tables === schema.tables &&
+    hit.inbox === inbox &&
+    hit.assistant === assistant &&
+    hit.directory === directory
+  ) {
+    return hit.book;
+  }
+  const book = appAddressBook({
     views: app.views as never,
     order: viewOrder(app),
     resources: app.resources,
     pages: app.pages ?? [],
     tables: schema.tables,
-    inbox: app.inbox === true,
-    assistant: app.assistant?.page === true,
-    directory: app.directory !== undefined,
+    inbox,
+    assistant,
+    directory,
     projected: true,
   });
+  PUBLIC_BOOKS.set(app, {
+    views: app.views,
+    resources: app.resources,
+    pages: app.pages,
+    tables: schema.tables,
+    inbox,
+    assistant,
+    directory,
+    book,
+  });
+  return book;
 }
 
 /** A record's canonical address, as the browser shows it. */

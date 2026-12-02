@@ -197,7 +197,9 @@ export function TriageBoard({
   const byCell = new Map<string, TriageCard[]>();
   for (const card of cards) {
     const key = cellKey(rowOf(card), card.laneId);
-    byCell.set(key, [...(byCell.get(key) ?? []), card]);
+    let bucket = byCell.get(key);
+    if (!bucket) byCell.set(key, (bucket = []));
+    bucket.push(card);
   }
   const cellOf = (card: TriageCard) => byCell.get(cellKey(rowOf(card), card.laneId)) ?? [];
   /* A moved card is drawn anew in its lane or place; the focus follows it once

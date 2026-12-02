@@ -4680,12 +4680,31 @@ export interface ApiExposureOptions<Field extends string = string> {
 export interface ApiResourceExposure<Field extends string = string> extends ApiExposureOptions<Field> {
   fields: readonly Field[];
 }
+export interface ApiAutoConfig {
+  /** Auto-expose eligible database tables readable by at least one API role. Default true. */
+  resources?: boolean;
+  /** Auto-enable generic create/update/delete commands where the App and role grants allow. Default true. */
+  writes?: boolean;
+  /** Auto-expose eligible list views whose base resource is exposed. Default true. */
+  views?: boolean;
+  /** Auto-expose eligible commands from the App's commands module. Default true. */
+  commands?: boolean;
+  /** Auto-expose declared command events on the event feed. Default true. */
+  events?: boolean;
+  /** Resource names to omit from automatic exposure. */
+  exclude?: readonly string[];
+}
 export interface DraftApiConfig {
   version: number;
   roles: readonly string[];
   /** Serve the OpenAPI document at `…/$openapi` without a token: every declared operation, without roles or
       standing queries. Absent or false, each token reads its own narrowed document. */
   publicSpec?: boolean;
+  /** Serve the self-hosted OpenAPI Explorer page at `…/$docs`. Absent or false: disabled. */
+  explorer?: boolean;
+  /** Automatically derive API exposure from the App's resources, views, commands and role grants; explicit entries
+      override or extend it. Recorded in authority.lock. */
+  auto?: boolean | ApiAutoConfig;
   /** Answer beyond loopback when the server listens there (`--host`, `--allowed-host`, `--trust-proxy`), to scoped
       bearer tokens only. Absent, the API and its MCP endpoint answer loopback only. Recorded in authority.lock. */
   network?: boolean;

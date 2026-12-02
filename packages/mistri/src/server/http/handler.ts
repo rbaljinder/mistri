@@ -893,8 +893,8 @@ async function serveShell(ctx: RequestContext): Promise<void> {
                   });
                   return page.json
                     ? {
-                        block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json),
-                        ...(anonPane ? { answers: (JSON.parse(page.json) as { reads: Record<string, { body: unknown }> }).reads } : {}),
+                        block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json, page.escaped),
+                        ...(anonPane && page.reads ? { answers: page.reads } : {}),
                       }
                     : undefined;
                 },
@@ -935,10 +935,8 @@ async function serveShell(ctx: RequestContext): Promise<void> {
               /* The answers by request, for a pane the server draws from them: exactly what the client will read. */
               return page.json
                 ? {
-                    block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json),
-                    ...(pane || streamPane
-                      ? { answers: (JSON.parse(page.json) as { reads: Record<string, { body: unknown }> }).reads }
-                      : {}),
+                    block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json, page.escaped),
+                    ...((pane || streamPane) && page.reads ? { answers: page.reads } : {}),
                   }
                 : undefined;
             },

@@ -6,8 +6,130 @@
  * authentication or authority: a budget spent is never permission. */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { isProxy, isUint8Array } from 'node:util/types';
 import { doorRefusal, forwardedClient, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { FixedWindowLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
+
+/** True only when `value` is a non-Proxy, deeply frozen plain-data tree whose
+ * serialized representation cannot change without replacing the reference. */
+export function isDeeplyFrozen(value: unknown, seen = new Set<object>()): boolean {
+  if (value === null || typeof value !== 'object') return true;
+  if (isProxy(value) || !Object.isFrozen(value)) return false;
+  if (seen.has(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  if (Array.isArray(value) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !Object.hasOwn(desc, 'value')) return false;
+    if (!isDeeplyFrozen(desc.value, seen)) return false;
+  }
+  return true;
+}
+
+/**
+ * Compiles a captured tenant-data tree once into a specialized matcher function.
+ * Avoids repeated `for..in` / type-dispatch / Map-lookup overhead on hot request paths
+ * and remembers deeply-frozen subtrees after their first successful verification.
+ */
+export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) => boolean {
+  const verifiedFrozen = new WeakSet<object>();
+  const compile = (cap: unknown, depth: number): ((raw: unknown) => boolean) => {
+    if (depth > 24) return () => false;
+    if (cap === undefined || cap === null || typeof cap === 'boolean' || typeof cap === 'string') {
+      return (raw) => raw === cap;
+    }
+    if (typeof cap === 'number') {
+      return (raw) => typeof raw === 'number' && Number.isFinite(raw) && raw === cap;
+    }
+    if (isUint8Array(cap)) {
+      const len = cap.byteLength;
+      return (raw) => {
+        if (typeof raw !== 'object' || raw === null || isProxy(raw) || !isUint8Array(raw) || raw.byteLength !== len) return false;
+        for (let i = 0; i < len; i++) if (raw[i] !== cap[i]) return false;
+        return true;
+      };
+    }
+    if (Array.isArray(cap)) {
+      const len = cap.length;
+      const items = cap.map((item) => compile(item, depth + 1));
+      return (raw) => {
+        if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
+        if (verifiedFrozen.has(raw)) return true;
+        if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return false;
+        const lenDesc = Object.getOwnPropertyDescriptor(raw, 'length');
+        if (!lenDesc || lenDesc.value !== len) return false;
+        if (Reflect.ownKeys(raw).length !== len + 1) return false;
+        for (let i = 0; i < len; i++) {
+          const desc = Object.getOwnPropertyDescriptor(raw, i);
+          if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+          if (!items[i]!(desc.value)) return false;
+        }
+        if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+        return true;
+      };
+    }
+    const capObj = cap as Record<string, unknown>;
+    const expectedKeys: string[] = [];
+    const expectedMatchers: Array<(raw: unknown) => boolean> = [];
+    const matchMap = new Map<string, (raw: unknown) => boolean>();
+    for (const key of Object.keys(capObj)) {
+      const val = capObj[key];
+      if (val !== undefined) {
+        const matcher = compile(val, depth + 1);
+        expectedKeys.push(key);
+        expectedMatchers.push(matcher);
+        matchMap.set(key, matcher);
+      }
+    }
+    const expectedDefined = expectedKeys.length;
+    return (raw) => {
+      if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
+      if (verifiedFrozen.has(raw)) return true;
+      if (Array.isArray(raw)) return false;
+      const proto = Object.getPrototypeOf(raw);
+      if (proto !== Object.prototype && proto !== null) return false;
+      const rawKeys = Reflect.ownKeys(raw);
+      if (rawKeys.length === expectedDefined) {
+        let sameOrder = true;
+        for (let i = 0; i < expectedDefined; i++) {
+          if (rawKeys[i] !== expectedKeys[i]) {
+            sameOrder = false;
+            break;
+          }
+        }
+        if (sameOrder) {
+          for (let i = 0; i < expectedDefined; i++) {
+            const desc = Object.getOwnPropertyDescriptor(raw, expectedKeys[i]!);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value') || !expectedMatchers[i]!(desc.value)) return false;
+          }
+          if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+          return true;
+        }
+      }
+      if (rawKeys.length > 65_537) return false;
+      let matched = 0;
+      for (let i = 0; i < rawKeys.length; i++) {
+        const key = rawKeys[i];
+        if (typeof key !== 'string') return false;
+        const desc = Object.getOwnPropertyDescriptor(raw, key);
+        if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+        const val = desc.value;
+        const child = matchMap.get(key);
+        if (val === undefined) {
+          if (child !== undefined) return false;
+          continue;
+        }
+        if (child === undefined || !child(val)) return false;
+        matched++;
+      }
+      if (matched !== expectedDefined) return false;
+      if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+      return true;
+    };
+  };
+  return compile(captured, 0);
+}
 
 /** Outstanding requests retained across adapter awaits, independent of arrivals. */
 export const API_PENDING_LIMIT = 256;
@@ -20,14 +142,14 @@ const loopbackAddress = (address: string | undefined) => /^(localhost|127\.0\.0\
 /** Claim `/api/apps` and its normalization aliases too, so a raw parser refuses
  * them; they must never fall through to the cookie-authenticated dispatcher. */
 export function claimsApiNamespace(raw: string): boolean {
-  let namespace = raw.startsWith('/api/apps/');
+  if (raw.startsWith('/api/apps/')) return true;
   try {
     const path = new URL(raw, 'http://localhost').pathname;
-    namespace ||= path === '/api/apps' || path.startsWith('/api/apps/');
+    return path === '/api/apps' || path.startsWith('/api/apps/');
   } catch {
     /* An unrelated malformed target belongs to the outer server. */
+    return false;
   }
-  return namespace;
 }
 
 type Spent = Readonly<{ ok: true } | { ok: false; retryAfterSeconds: number }>;

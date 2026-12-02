@@ -220,6 +220,8 @@ mistri compare-openapi <previous.json> <current.json>
                               compare two exported App API documents (below)
 mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                               a typed fetch client and optional TanStack Query hooks (below)
+mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+                              print an explicit expose(...) api declaration from an App (below)
 mistri api-token --help       local token-store maintenance; no server
 mistri mail-dns [<config>]    the SPF, DKIM and DMARC records tenant mail is sent under
 mistri doctor [--config <file>]
@@ -430,10 +432,11 @@ mistri diff <previous-app> <current-app>
       --export <fmt>          print the schema as md, mermaid, json, brief or types
                               (a .d.ts of this connection's names for the app
                               DSL), then exit; openapi exports one App's API
-                              document, enabling no API routes;
+                              document (JSON), openapi-yaml exports it as YAML,
+                              enabling no API routes;
                               asyncapi its AsyncAPI 3 document (feed events,
                               webhooks, and inbound endpoints with --jobs)
-      --api-integers <kind>   required with --export openapi or asyncapi,
+      --api-integers <kind>   required with --export openapi, openapi-yaml or asyncapi,
                               --api-reads or
                               --app-mcp: decimal-string or number; no default
                               integer wire representation
@@ -476,6 +479,11 @@ mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                               the same bytes for the same document; no server
                               or database. Exit 1: no --out, or a file that is
                               not an App API document.
+
+mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+                              inspect an App and its database schema and print
+                              a ready-to-paste TypeScript api declaration using
+                              expose(...); no server.
 
 mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
                               (Preview) audit Node runtime, security secrets,

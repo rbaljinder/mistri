@@ -21,10 +21,13 @@ import {
   apiTransportBound,
   API_PENDING_LIMIT,
   claimsApiNamespace,
+  isDeeplyFrozen,
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
+import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
+import { sendApiExplorer } from './apiExplorer.js';
 
 function own(value: object, key: string): unknown {
   if (!value || typeof value !== 'object' || isProxy(value)) throw new Error('API transport configuration is unavailable.');
@@ -51,7 +54,9 @@ export function createSqliteApiReadHttp(
 ) {
   const loaded = own(host, 'app') as object,
     auth = own(host, 'auth');
-  const app = captureTenantData(own(loaded, 'app')) as AppHost['app']['app'];
+  const rawInitialApp = own(loaded, 'app');
+  const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+  const app = captureTenantData(rawInitialApp) as AppHost['app']['app'];
   const definition = JSON.stringify(app);
   if (
     !app?.api ||
@@ -70,13 +75,14 @@ export function createSqliteApiReadHttp(
   let retired = false;
   const currentHost = () => {
     try {
+      const observedApp = own(loaded, 'app');
       if (
         retired ||
         own(host, 'app') !== loaded ||
         own(host, 'auth') !== auth ||
         own(host, 'unavailable') ||
         own(host, 'loadError') ||
-        JSON.stringify(captureTenantData(own(loaded, 'app'))) !== definition
+        (!(rawAppFrozen && observedApp === rawInitialApp) && JSON.stringify(captureTenantData(observedApp)) !== definition)
       )
         throw new Error();
     } catch {
@@ -130,6 +136,42 @@ export function createSqliteApiReadHttp(
             respond(res, admitted.status, admitted.code);
             return true;
           }
+          const sendSpec = (status: number, body: string, yaml: boolean, isSpecRoute: boolean) => {
+            const vary = isSpecRoute ? { vary: 'accept, authorization' } : {};
+            if (status === 200 && yaml) {
+              res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', ...vary });
+              res.end(renderOpenApiYaml(JSON.parse(body)));
+            } else {
+              res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...vary });
+              res.end(body);
+            }
+          };
+          // Self-hosted OpenAPI Explorer at `/$docs` when `api.explorer` is enabled:
+          // serves only the static shell (no private spec or secrets), charged to the address budget.
+          if (app.api!.explorer && (req.method === 'GET' || req.method === 'HEAD')) {
+            let docsRoute: ReturnType<typeof parseApiReadRoute> | undefined;
+            try {
+              docsRoute = parseApiReadRoute(req.url);
+            } catch {
+              /* Not `$docs`; fall through to normal checks. */
+            }
+            if (docsRoute?.operationId === '$docs' && docsRoute.appId === app.id && docsRoute.version === app.api!.version) {
+              const charged = admission.charge(admitted.client);
+              if (!charged.ok) {
+                res.setHeader('retry-after', charged.retryAfterSeconds);
+                respond(res, 429, 'rate_limited');
+                return true;
+              }
+              currentHost();
+              sendApiExplorer(req, res, {
+                appId: app.id,
+                appName: app.name,
+                version: app.api!.version,
+                publicSpec: app.api!.publicSpec,
+              });
+              return true;
+            }
+          }
           if (req.method !== 'GET') {
             res.setHeader('allow', 'GET');
             respond(res, 405, 'method_not_allowed');
@@ -152,7 +194,11 @@ export function createSqliteApiReadHttp(
             } catch {
               /* Not the document; the credential check below answers. */
             }
-            if (published?.operationId === '$openapi' && published.appId === app.id && published.version === app.api!.version) {
+            if (
+              (published?.operationId === '$openapi' || published?.operationId === '$openapi.yaml') &&
+              published.appId === app.id &&
+              published.version === app.api!.version
+            ) {
               const charged = admission.charge(admitted.client);
               if (!charged.ok) {
                 res.setHeader('retry-after', charged.retryAfterSeconds);
@@ -163,8 +209,7 @@ export function createSqliteApiReadHttp(
               const body = await publicSpec.read();
               if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
               currentHost();
-              res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-              res.end(body);
+              sendSpec(200, body, published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept), true);
               return true;
             }
           }
@@ -191,7 +236,7 @@ export function createSqliteApiReadHttp(
             respond(res, 400, 'invalid_request');
             return true;
           }
-          if (route.appId !== app.id || route.version !== app.api!.version) {
+          if (route.appId !== app.id || route.version !== app.api!.version || route.operationId === '$docs') {
             respond(res, 404, 'not_found');
             return true;
           }
@@ -203,28 +248,28 @@ export function createSqliteApiReadHttp(
             return true;
           }
           client = admitted.client;
-          result =
-            route.operationId === '$openapi'
-              ? await reader.readSpec(credential, cancellation.signal)
-              : route.operationId === '$events'
-                ? await reader.readEvents(credential, route.rawQuery, cancellation.signal)
-                : route.operationId === '$asyncapi'
-                  ? await reader.readAsyncApi(credential, cancellation.signal)
-                  : route.rawKey === undefined
-                    ? await reader.readList(
-                        credential,
-                        route.operationId,
-                        withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
-                        cancellation.signal,
-                      )
-                    : await reader.readItem(credential, route.operationId, route.rawKey, cancellation.signal);
+          const isSpec = route.operationId === '$openapi' || route.operationId === '$openapi.yaml';
+          const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
+          result = isSpec
+            ? await reader.readSpec(credential, cancellation.signal)
+            : route.operationId === '$events'
+              ? await reader.readEvents(credential, route.rawQuery, cancellation.signal)
+              : route.operationId === '$asyncapi'
+                ? await reader.readAsyncApi(credential, cancellation.signal)
+                : route.rawKey === undefined
+                  ? await reader.readList(
+                      credential,
+                      route.operationId,
+                      withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
+                      cancellation.signal,
+                    )
+                  : await reader.readItem(credential, route.operationId, route.rawKey, cancellation.signal);
           if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
           currentHost();
           // Body serialization is already complete. Keep fresh consumption and
           // socket handoff on this stack with no intervening asynchronous work.
           const response = reader.consumeResult(result);
-          res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8' });
-          res.end(response.body);
+          sendSpec(response.status, response.body, wantYaml, isSpec);
           return true;
         } catch (error) {
           if (cancellation.signal.aborted) return true;

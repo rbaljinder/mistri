@@ -105,7 +105,7 @@ await build({
     outDir: OUT_DIR,
     emptyOutDir: true,
     target: 'node24',
-    minify: false,
+    minify: true,
     sourcemap: false,
     rolldownOptions: {
       input: {
@@ -124,6 +124,25 @@ await build({
         format: 'esm',
         entryFileNames: '[name].mjs',
         chunkFileNames: '[name]-[hash].mjs',
+        codeSplitting: {
+          groups: [
+            {
+              name: 'tenant',
+              priority: 20,
+              test: (id) => id.includes('/packages/mistri/dist/server/tenant/') && !id.endsWith('/tenantWriterHealth.js'),
+            },
+            { name: 'assistant', priority: 18, test: /\/packages\/mistri\/dist\/server\/assistant\// },
+            { name: 'auth', priority: 16, test: /\/packages\/mistri\/dist\/(?:server|adapters)\/auth\// },
+            { name: 'commands', priority: 15, test: /\/packages\/mistri\/dist\/(?:server|adapters)\/commands\// },
+            { name: 'api', priority: 14, test: /\/packages\/mistri\/dist\/server\/api\// },
+            { name: 'mistri-http', priority: 12, test: /\/packages\/mistri\/dist\/server\/http\// },
+            { name: 'mistri-app', priority: 11, test: /\/packages\/mistri\/dist\/server\/app\// },
+            { name: 'adapters', priority: 10, test: /\/packages\/engine\/dist\/adapters\// },
+            { name: 'engine-server', priority: 9, test: /\/packages\/engine\/dist\/server\// },
+            { name: 'engine-shared', priority: 8, test: /\/packages\/engine\/dist\/(?:shared|schema)\// },
+            { name: 'mistri-shared', priority: 7, test: /\/packages\/mistri\/dist\/(?:shared|schema)\// },
+          ],
+        },
       },
     },
   },

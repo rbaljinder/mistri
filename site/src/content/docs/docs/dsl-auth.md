@@ -77,6 +77,10 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | --- | --- | --- | --- |
 | `auth.public` | object | Stable | What a signed-out visitor reads: each resource named, read-only, optionally narrowed by fields; the rest of the App still needs a session. Needs roles, and rows 'all'. Used in `examples/apps/lintel/app.ts`. |
 | `auth.public.byKey` | array | Stable | Of read, the resources a visitor opens one record at a time by its key and never lists, counts or searches: a link's page, not a directory. Its key must be unguessable (a UUID or a sealed reference); `check` warns on a numeric key. |
+| `auth.public.cache` | string \| object | Preview | Preview: ISR and CDN caching policy for anonymous public HTML responses using Mistri's Duration grammar. |
+| `auth.public.cache.fresh` | string | Preview | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
+| `auth.public.cache.stale` | string | Preview | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
+| `auth.public.cache.tags` | array | Preview |  |
 | `auth.public.fields` | object | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `auth.public.fields.*.read` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `auth.public.read` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |

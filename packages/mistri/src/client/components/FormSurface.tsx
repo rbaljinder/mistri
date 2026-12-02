@@ -516,11 +516,18 @@ export function FormSurface({
     [form.steps, reviewing, intake],
   );
   const [current, setCurrent] = useState(0);
+  const blankGroupJson = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const field of fields) {
+      if (field.type === 'group') map.set(field.name, JSON.stringify(blankCommandValues([field])[field.name]));
+    }
+    return map;
+  }, [fields]);
   /* Once anything is typed, leaving asks first, until the receipt: what was
      typed lives in this page alone, and a reload loses it. */
   const holds = (field: AppCommandField | undefined, value: unknown): boolean =>
     field?.type === 'group'
-      ? JSON.stringify(value) !== JSON.stringify(blankCommandValues([field])[field.name])
+      ? JSON.stringify(value) !== blankGroupJson.get(field.name)
       : field?.type === 'lines'
         ? // A grid's blank line is where it starts; a line with anything in it is typed.
           Array.isArray(value) && value.some((row) => Object.values((row as { values?: object }).values ?? {}).some(Boolean))
@@ -548,13 +555,25 @@ export function FormSurface({
     if (attempt?.locked) return;
     setValues(next);
     // A changed field, or a group whose rows moved, drops what was said about it and everything under it.
-    setProblems((before) =>
-      Object.fromEntries(
-        Object.entries(before).filter(
-          ([problem]) => problem !== path && !problem.startsWith(`${path}.`) && !problem.startsWith(`${path}[`),
-        ),
-      ),
-    );
+    setProblems((before) => {
+      const prefixDot = `${path}.`;
+      const prefixBracket = `${path}[`;
+      let hit = false;
+      for (const problem in before) {
+        if (problem === path || problem.startsWith(prefixDot) || problem.startsWith(prefixBracket)) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) return before;
+      const kept: Record<string, string> = {};
+      for (const problem in before) {
+        if (problem !== path && !problem.startsWith(prefixDot) && !problem.startsWith(prefixBracket)) {
+          kept[problem] = before[problem]!;
+        }
+      }
+      return kept;
+    });
   };
 
   const complete = async () => {

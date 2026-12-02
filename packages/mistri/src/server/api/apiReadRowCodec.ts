@@ -14,6 +14,14 @@ const fail = (): never => {
   throw new TypeError('The API read row cannot be represented by this projection codec.');
 };
 
+type RowFieldEncoder = Readonly<{ name: string; nullable: boolean; encode: (value: unknown) => WireValue }>;
+const rowCodecFields = new WeakMap<object, readonly RowFieldEncoder[]>();
+
+/** Internal accessor for materializeApiReadResult single-pass row encoding. */
+export function rowCodecFieldsOf(codec: ReturnType<typeof createApiReadRowCodec>): readonly RowFieldEncoder[] | undefined {
+  return rowCodecFields.get(codec);
+}
+
 export function createApiReadRowCodec(
   operation: Operation,
   logicalSchema: DatabaseSchema,
@@ -48,7 +56,7 @@ export function createApiReadRowCodec(
     properties: Object.freeze(Object.fromEntries(fields.map((field) => [field.name, field.schema]))),
     required: Object.freeze(fields.map((field) => field.name)),
   });
-  return Object.freeze({
+  const codec = Object.freeze({
     stage: 'read-row-wire-codec' as const,
     envelopeValidation: 'pending' as const,
     schema,
@@ -62,7 +70,8 @@ export function createApiReadRowCodec(
       )
         return fail();
       const result: Record<string, WireValue> = Object.create(null);
-      for (const field of fields) {
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]!;
         const descriptor = Object.getOwnPropertyDescriptor(row, field.name);
         if (!descriptor || !Object.hasOwn(descriptor, 'value')) return fail();
         const value: unknown = descriptor.value;
@@ -71,4 +80,6 @@ export function createApiReadRowCodec(
       return Object.freeze(result);
     },
   });
+  rowCodecFields.set(codec, fields);
+  return codec;
 }

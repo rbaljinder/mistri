@@ -10,10 +10,22 @@
  * command catalog refuses an exposed lookup into another (apiCommandCatalog.ts).
  * Nothing is promised across requests. */
 import { Refusal, type Adapter } from '@mistriwork/engine/adapters/adapter.js';
-import { declaredDates, declaredReferences, logicalResource, narrowedBindings, physicalBindings, type AppDef } from '../../shared/app.js';
+import {
+  crossSourceReferences,
+  declaredDates,
+  declaredReferences,
+  defaultSourceOf,
+  homeSourceOf,
+  logicalResource,
+  narrowedBindings,
+  physicalBindings,
+  type AppDef,
+} from '../../shared/app.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { appResourceCatalog, createAppResourcesOver, markDetachedAppCatalog } from '../app/appResources.js';
 import { mapOpenedAppRuntimeResources } from '../app/appRuntimeResourceMapping.js';
-import type { AppAdapterSource } from '../app/appSourceAdapter.js';
+import { prepareAppSourceAdapter, type AppAdapterSource } from '../app/appSourceAdapter.js';
+import type { AppSourceDefinition } from '../app/appSourceCatalog.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { ReadCatalog } from './apiReadCatalog.js';
@@ -122,4 +134,106 @@ export function laneResources(
     });
   }
   return mapOpenedAppRuntimeResources(app, home, sources, bindings);
+}
+
+/**
+ * Precomputes the static AppSourceCatalog / AppResourceCatalog for one serving
+ * lane so each request binds its fresh snapshot adapter with zero `structuredClone`
+ * or catalog re-resolution overhead.
+ */
+export function prepareLaneResources(
+  app: AppDef,
+  home: string,
+  bindings: ReadonlyMap<string, string>,
+  catalogs: ReadonlyMap<string, DatabaseSchema>,
+  lane: string,
+): (adapter: Adapter) => RuntimeResources {
+  if (!app.sources) {
+    const schema = catalogs.get(home);
+    if (!schema || bindings.size !== 1 || bindings.get('') !== home) throw new Refusal('The application source is unavailable.');
+    const built = appResourceCatalog(schema, physicalBindings(app), declaredReferences(app), declaredDates(app), narrowedBindings(app));
+    const frozenCatalog = markDetachedAppCatalog({ ...built, schema: structuredClone(built.schema) });
+    const connections = [home];
+    const connectionFor = (resource: string) => {
+      frozenCatalog.toPhysical(resource);
+      return home;
+    };
+    const toLogicalAt = (table: string, owner: string) => {
+      if (owner !== home) throw new Refusal('This write belongs to a different data source.');
+      return frozenCatalog.toLogical(table);
+    };
+    return (adapter: Adapter) => {
+      const reads = home === lane ? adapter : refusingAdapter(schema);
+      const resources = createAppResourcesOver(reads, frozenCatalog);
+      return {
+        ...resources,
+        connections,
+        connectionFor,
+        toLogicalAt,
+        forConnection: (owner) => {
+          if (owner !== home) throw new Refusal('This write belongs to a different data source.');
+          return resources.adapter;
+        },
+      };
+    };
+  }
+  const homeSource = homeSourceOf(app)!;
+  const refusing = new Map<string, Adapter>();
+  const definitions: Record<string, AppSourceDefinition> = Object.create(null);
+  const sourceConnection: Array<[string, string]> = [];
+  for (const [source, connection] of bindings) {
+    const schema = catalogs.get(connection);
+    if (!schema) throw new Refusal('The application source is unavailable.');
+    if (connection !== lane && !refusing.has(connection)) refusing.set(connection, refusingAdapter(schema));
+    const scope = app.sources[source]?.schema;
+    definitions[source] = {
+      schema,
+      resources: physicalBindings(app, source || undefined),
+      references: declaredReferences(app, source || undefined),
+      dates: declaredDates(app, source || undefined),
+      narrowed: narrowedBindings(app, source || undefined),
+      group: connection,
+      ...(scope === undefined ? {} : { scope }),
+    };
+    sourceConnection.push([source, connection]);
+  }
+  if (
+    bindings.get(homeSource) !== home ||
+    Object.keys(app.sources).length !== bindings.size ||
+    sourceConnection.some(([source]) => !Object.hasOwn(app.sources!, source))
+  ) {
+    throw new Refusal('This is not the application entry point.');
+  }
+  const prepared = prepareAppSourceAdapter(definitions, defaultSourceOf(app), crossSourceReferences(app));
+  const connections = [...new Set(bindings.values())];
+  const groupAt = (owner: string) => {
+    const group = prepared.catalog.groups.get(owner);
+    if (!group || !connections.includes(owner)) throw new Refusal('This write belongs to a different data source.');
+    return group;
+  };
+  const toLogicalAt = (table: string, owner: string) => groupAt(owner).toLogical(table);
+  const toPhysical = (resource: string) => prepared.catalog.resolve(resource).physicalTable;
+  const connectionFor = (resource: string) => bindings.get(prepared.catalog.resolve(resource).source)!;
+  const toLogical = (table: string) => toLogicalAt(table, home);
+  return (adapter: Adapter) => {
+    const bound: Record<string, { adapter: Adapter; writable: false }> = Object.create(null);
+    for (let i = 0; i < sourceConnection.length; i++) {
+      const [source, connection] = sourceConnection[i]!;
+      bound[source] = { adapter: connection === lane ? adapter : refusing.get(connection)!, writable: false };
+    }
+    const runtime = prepared.bind(bound);
+    return {
+      adapter: runtime.adapter,
+      schema: runtime.schema,
+      connections,
+      connectionFor,
+      toPhysical,
+      toLogical,
+      toLogicalAt,
+      forConnection: (owner) => {
+        groupAt(owner);
+        return runtime.forGroup(owner);
+      },
+    };
+  };
 }

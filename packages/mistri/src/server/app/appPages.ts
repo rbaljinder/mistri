@@ -203,11 +203,17 @@ export async function readLayoutFiles(dir: string, files: readonly string[]): Pr
  */
 export async function readPageFiles(dir: string, files: readonly string[]): Promise<PageFile[]> {
   if (!files.length) return [];
-  const read: PageFile[] = [];
   /* The file each key came from: a folder's page and a dashed name meet on one key (pages/ops/dispatch.page.tsx and
      pages/ops-dispatch.page.tsx are both `ops-dispatch`, as a tab pages/leads/[id]/map.page.tsx and pages/leads-map.page.tsx
      are both `leads-map`), and a key is one view, one address and one compiled component. */
   const keyed = new Map<string, string>();
+  const specs: Array<{
+    at: string;
+    key: string;
+    module: string;
+    decl: ComponentDecl;
+    record?: { view: string; tab: string };
+  }> = [];
   for (const file of files) {
     const at = `pages/${file}`;
     const tab = RECORD_TAB_FILE.exec(file);
@@ -228,17 +234,35 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
     keyed.set(key, at);
     const module = `./pages/${file}`;
     const decl: ComponentDecl = { id: pageComponentId(key), module, kind: 'page' };
-    const code = await compilePageModule(dir, decl);
-    if (code === undefined)
-      throw new Error('has free-form pages, which are compiled with rolldown: install it beside mistri (`npm i -D rolldown`).');
-    let fields: unknown;
-    try {
-      fields = await evaluate(withStandIns(await astParser(), code));
-    } catch (error) {
-      throw new Error(`[page-file] ${at}: ${(error as Error).message}`);
-    }
-    read.push({ key, module, fields: checkedFields(fields, key, at, Boolean(record)), ...(record ? { record } : {}) });
+    specs.push({ at, key, module, decl, ...(record ? { record } : {}) });
   }
+  const parser = await astParser();
+  const read = Array.from<PageFile>({ length: specs.length });
+  let next = 0;
+  const concurrency = Math.min(4, specs.length);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (next < specs.length) {
+        const index = next++;
+        const spec = specs[index]!;
+        const code = await compilePageModule(dir, spec.decl);
+        if (code === undefined)
+          throw new Error('has free-form pages, which are compiled with rolldown: install it beside mistri (`npm i -D rolldown`).');
+        let fields: unknown;
+        try {
+          fields = await evaluate(withStandIns(parser, code));
+        } catch (error) {
+          throw new Error(`[page-file] ${spec.at}: ${(error as Error).message}`);
+        }
+        read[index] = {
+          key: spec.key,
+          module: spec.module,
+          fields: checkedFields(fields, spec.key, spec.at, Boolean(spec.record)),
+          ...(spec.record ? { record: spec.record } : {}),
+        };
+      }
+    }),
+  );
   return read;
 }
 

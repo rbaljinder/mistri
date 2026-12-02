@@ -1,6 +1,6 @@
 /** Checked read planning -> existing ViewDef, never execution or admission. */
+import { isProxy } from 'node:util/types';
 import type { AppDef } from '../../shared/appModel.js';
-import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { OPS, type Op } from '@mistriwork/engine/shared/filter.js';
 import { declaredOrder, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { ViewCondition, ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
@@ -44,6 +44,38 @@ function standing(raw: unknown): ViewCondition[][] {
   });
 }
 
+function readCheckedRequest(raw: unknown): { operationId: string; query: string; key?: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || isProxy(raw)) return refuse();
+  const proto = Object.getPrototypeOf(raw);
+  if (proto !== Object.prototype && proto !== null) return refuse();
+  const keys = Reflect.ownKeys(raw);
+  let operationId: unknown;
+  let query: unknown;
+  let key: unknown;
+  let bytes = 2;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k !== 'operationId' && k !== 'query' && k !== 'key') return refuse();
+    const desc = Object.getOwnPropertyDescriptor(raw, k);
+    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+    const val = desc.value;
+    if (k === 'key' && val === undefined) continue;
+    if (typeof val !== 'string' || /\p{Cs}/u.test(val)) return refuse();
+    bytes += k.length + val.length + 6;
+    if (bytes > 32768) return refuse();
+    if (k === 'operationId') operationId = val;
+    else if (k === 'query') query = val;
+    else key = val;
+  }
+  if (typeof operationId !== 'string' || typeof query !== 'string') return refuse();
+  return key === undefined ? { operationId, query } : { operationId, query, key: key as string };
+}
+
+type ReadPlan =
+  | ReturnType<typeof planApiItemReadRequest>
+  | ReturnType<typeof planApiReadRequest>
+  | ReturnType<typeof planApiViewReadRequest>;
+
 /** Only raw route inputs accepted: a caller cannot supply a purported checked
  * plan. Cursor continuation awaits verified-boundary integration. A count flag
  * stays in the returned plan, never changes this bounded row-fetch definition.
@@ -59,15 +91,7 @@ export function createApiReadView(
   /** The picks the call named (apiChosen.ts), read again by the owner under the token's reader. */
   chosen?: ApiChosen,
 ) {
-  const raw = object(snapshot(request, 32768).value);
-  if (
-    typeof raw.operationId !== 'string' ||
-    typeof raw.query !== 'string' ||
-    (raw.key !== undefined && typeof raw.key !== 'string') ||
-    Object.keys(raw).some((key) => !['operationId', 'query', 'key'].includes(key))
-  )
-    return refuse();
-  request = { operationId: raw.operationId, query: raw.query, ...(raw.key === undefined ? {} : { key: raw.key }) };
+  request = readCheckedRequest(request);
   if (!Number.isFinite(Date.prototype.getTime.call(now))) return refuse();
   const item = request.operationId.startsWith('item:');
   if (item ? request.query !== '' || typeof request.key !== 'string' : request.key !== undefined) return refuse();
@@ -76,6 +100,11 @@ export function createApiReadView(
     : request.operationId.startsWith('view:')
       ? planApiViewReadRequest(app, schema, request.operationId, request.query, options, now, catalog, chosen)
       : planApiReadRequest(app, schema, request.operationId, request.query, options, catalog, now, chosen);
+  return buildCheckedReadView(schema, plan, options);
+}
+
+/** Converts an already-validated read plan into a frozen checked-read-view. */
+export function buildCheckedReadView(schema: DatabaseSchema, plan: ReadPlan, options: { integers: 'decimal-string' | 'number' }) {
   let groups: ViewCondition[][];
   const view: ViewDef = { id: plan.operationId, name: plan.operationId, base: plan.resource, columns: [], limit: 2 };
   if (plan.stage === 'item-read-request-plan') {

@@ -93,82 +93,191 @@ interface CatalogSource {
   readonly dialect: 'postgres';
 }
 
+/** True when `db` is a Pool or pipelined pg client that handles concurrent `query()` calls without deprecation warnings. */
+function supportsConcurrentQueries(db: PgQuery): boolean {
+  const candidate = db as { pipeline?: unknown; totalCount?: unknown; connect?: unknown };
+  return candidate.pipeline === true || (typeof candidate.connect === 'function' && typeof candidate.totalCount === 'number');
+}
+
 export async function describePostgresCatalog(db: PgQuery, source: CatalogSource): Promise<DatabaseSchema> {
   const filterSchemas = source.schemas.length ? `AND n.nspname = ANY($1)` : `AND n.nspname <> ALL($1)`;
   const schemaParam = source.schemas.length
     ? source.schemas.filter((schema) => !RESERVED_SCHEMAS.includes(schema))
     : [...SYSTEM_SCHEMAS, ...RESERVED_SCHEMAS];
 
-  /* 1. Relations, with the planner's row estimate.
-        `reltuples` is an estimate, not a count, and is labelled as such in
-        the UI. An exact count on a large table is a sequential scan, which
-        is a strange thing for a schema browser to do on connect. */
-  const rels = await db.query(
-    `SELECT n.nspname AS table_schema,
-            c.relname  AS table_name,
-            c.relkind  AS kind,
-            CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples END AS approx_rows,
-            obj_description(c.oid) AS comment
-       FROM pg_class c
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind IN ('r','v','m','p','f')
-        AND ${notExtensionMember('c')}
-        ${filterSchemas}
-        /* Temporary tables belong to one session. Another session's show
-           in pg_class but not in information_schema, so they would arrive
-           with no columns, and none of them is anything to browse. */
-        AND n.nspname !~ '^pg_(toast_)?temp_'
-      ORDER BY n.nspname, c.relname`,
-    [schemaParam],
-  );
+  const tasks = [
+    /* 1. Relations, with the planner's row estimate.
+          `reltuples` is an estimate, not a count, and is labelled as such in
+          the UI. An exact count on a large table is a sequential scan, which
+          is a strange thing for a schema browser to do on connect. */
+    () =>
+      db.query(
+        `SELECT n.nspname AS table_schema,
+                c.relname  AS table_name,
+                c.relkind  AS kind,
+                CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples END AS approx_rows,
+                obj_description(c.oid) AS comment
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r','v','m','p','f')
+            AND ${notExtensionMember('c')}
+            ${filterSchemas}
+            /* Temporary tables belong to one session. Another session's show
+               in pg_class but not in information_schema, so they would arrive
+               with no columns, and none of them is anything to browse. */
+            AND n.nspname !~ '^pg_(toast_)?temp_'
+          ORDER BY n.nspname, c.relname`,
+        [schemaParam],
+      ),
+    /* 2. Columns, in one pass over information_schema. */
+    () =>
+      db.query(
+        /* `col_description` joined on rather than left out.
+
+           A column comment is the table's own documentation — the one place a
+           schema explains itself — and SQLite has none to read. It lives in `pg_description` rather
+           than `information_schema`, which is why it needs the join. */
+        `SELECT c.table_schema, c.table_name, c.column_name, c.data_type,
+                c.is_nullable, c.column_default, c.ordinal_position, c.is_identity, c.identity_generation, c.is_generated,
+                c.character_maximum_length, c.numeric_scale,
+                col_description(pc.oid, c.ordinal_position::int) AS comment,
+                /* Cast to text before aggregating: enumlabel has type "name",
+                   and the driver hands a name[] back as the literal string
+                   '{open,held,closed}' rather than an array — the same value,
+                   typed as something no caller can use. */
+                (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
+                   FROM pg_enum e
+                   JOIN pg_type t ON t.oid = e.enumtypid
+                   JOIN pg_namespace tn ON tn.oid = t.typnamespace
+                  WHERE t.typname = c.udt_name AND tn.nspname = c.udt_schema) AS enum_labels
+           FROM information_schema.columns c
+           LEFT JOIN pg_namespace pn ON pn.nspname = c.table_schema
+           LEFT JOIN pg_class pc ON pc.relname = c.table_name AND pc.relnamespace = pn.oid
+          WHERE c.table_schema ${source.schemas.length ? '= ANY($1)' : '<> ALL($1)'}
+          ORDER BY c.table_schema, c.table_name, c.ordinal_position`,
+        [schemaParam],
+      ),
+    /* Checks, for the other half of the vocabulary. A `status text CHECK
+       (status IN (...))` is far commoner in the wild than a real enum type,
+       and to anything reading the catalog it is an untyped text column unless
+       the constraint is read too. Postgres stores what it rewrote rather than
+       what was written, which `checkVocabulary` knows about. */
+    () =>
+      db.query(
+        `SELECT n.nspname AS table_schema, cl.relname AS table_name,
+                pg_get_constraintdef(co.oid) AS expression
+           FROM pg_constraint co
+           JOIN pg_class cl     ON cl.oid = co.conrelid
+           JOIN pg_namespace n  ON n.oid = cl.relnamespace
+          WHERE co.contype = 'c'
+            AND n.nspname ${source.schemas.length ? '= ANY($1)' : '<> ALL($1)'}
+          ORDER BY n.nspname, cl.relname, co.conname`,
+        [schemaParam],
+      ),
+    /* 3. Keys. `unnest ... WITH ORDINALITY` keeps composite key columns in
+          their declared order, which a plain array_agg over conkey would not
+          guarantee and which matters for a two-column join.
+
+          `attname` is of type `name`, not `text`, so aggregating it yields
+          `name[]` — an array OID the driver has no parser for, which arrives
+          as the raw string "{a,b}" rather than an array. The ::text casts are
+          what make these come back as JavaScript arrays. */
+    () =>
+      db.query(
+        /* Its functions and operators named in pg_catalog, as the scope's own catalog reads are (scoped/postgresTriggers.ts
+           CAT): a `public.unnest(int2[])` or `public.array_agg(text)` would otherwise answer here before the built-in, and
+           a foreign key read with no columns is one a scoped write's parent check never makes. */
+        `SELECT con.conname AS constraint_name,
+                fn.nspname  AS from_schema,
+                f.relname   AS from_table,
+                (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
+                   FROM pg_catalog.unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+                   JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} f.oid AND a.attnum ${EQ} k.attnum) AS from_columns,
+                tn.nspname  AS to_schema,
+                t.relname   AS to_table,
+                (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
+                   FROM pg_catalog.unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+                   JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} t.oid AND a.attnum ${EQ} k.attnum) AS to_columns,
+                con.confdeltype AS delete_rule
+           FROM pg_catalog.pg_constraint con
+           JOIN pg_catalog.pg_class f      ON f.oid ${EQ} con.conrelid
+           JOIN pg_catalog.pg_namespace fn ON fn.oid ${EQ} f.relnamespace
+           JOIN pg_catalog.pg_class t      ON t.oid ${EQ} con.confrelid
+           JOIN pg_catalog.pg_namespace tn ON tn.oid ${EQ} t.relnamespace
+          -- Never a clone that points at a partition: a foreign key to a partitioned table is copied once per partition of
+          -- it (conparentid names the original), each naming a partition the App and its policy never declare, which a
+          -- scoped parent check then counted through and refused. The original is the reference: an ordinary table's
+          -- write is checked through the partitioned table it names. A partition of a referencing table keeps its copy,
+          -- which names the same parent, so the partition shows its reference and a delete of the parent row sees it. A
+          -- key declared on a partition alone, or naming one, is read as declared; no scoped write targets a table in a
+          -- partition or inheritance hierarchy (postgresScopeCatalog.ts), so none is written through a table above it.
+          WHERE con.contype ${EQ} 'f'
+            AND NOT EXISTS (SELECT FROM pg_catalog.pg_constraint pc
+                             WHERE pc.oid ${EQ} con.conparentid AND pc.confrelid ${NE} con.confrelid)
+          ORDER BY fn.nspname, f.relname, con.conname`,
+      ),
+    () =>
+      db.query(
+        `SELECT n.nspname AS table_schema,
+                c.relname AS table_name,
+                (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
+                   FROM pg_catalog.unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+                   JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} c.oid AND a.attnum ${EQ} k.attnum) AS columns
+           FROM pg_catalog.pg_constraint con
+           JOIN pg_catalog.pg_class c      ON c.oid ${EQ} con.conrelid
+           JOIN pg_catalog.pg_namespace n  ON n.oid ${EQ} c.relnamespace
+          WHERE con.contype ${EQ} 'p'
+          ORDER BY n.nspname, c.relname, con.conname`,
+      ),
+    /* Only the leading column of each index.
+
+       `indkey[0]` is the first key column, and it is the only one an ORDER BY
+       can be satisfied by — an index on (customer_id, opened_at) makes
+       `ORDER BY customer_id` free and `ORDER BY opened_at` a full sort. An
+       expression index has attnum 0 and joins to nothing, which drops it, as
+       it should: there is no bare column to sort by. */
+    () =>
+      db.query(
+        `SELECT n.nspname AS table_schema,
+                c.relname AS table_name,
+                a.attname::text AS column_name,
+                -- Unique by itself (an App's natural-key address): one column, the whole table, no expression.
+                (i.indisunique AND i.indnatts = 1 AND i.indpred IS NULL AND i.indexprs IS NULL) AS sole_unique,
+                -- Unique as a pair (a natural key within a tenant): two key columns and nothing included.
+                CASE WHEN i.indisunique AND i.indnatts = 2 AND i.indpred IS NULL AND i.indexprs IS NULL THEN
+                  (SELECT array_agg(pa.attname::text ORDER BY k.ord)
+                     FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+                     JOIN pg_attribute pa ON pa.attrelid = c.oid AND pa.attnum = k.attnum) END AS unique_pair,
+                -- The key columns a pg_trgm operator class indexes, at any position: what
+                -- serves a contains (ILIKE '%x%') search, which a B-tree never does.
+                (SELECT coalesce(array_agg(ta.attname::text), '{}')
+                   FROM unnest(i.indkey::int2[], i.indclass::oid[]) AS k(attnum, opclass)
+                   JOIN pg_opclass oc ON oc.oid = k.opclass
+                   JOIN pg_attribute ta ON ta.attrelid = c.oid AND ta.attnum = k.attnum
+                  WHERE oc.opcname IN ('gin_trgm_ops', 'gist_trgm_ops')) AS trigram_columns
+           FROM pg_index i
+           JOIN pg_class c     ON c.oid = i.indrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
+          WHERE i.indisvalid
+          ORDER BY n.nspname, c.relname, a.attname`,
+      ),
+  ] as const;
+
+  let rels, cols, checks, keys, pks, indexes;
+  if (supportsConcurrentQueries(db)) {
+    [rels, cols, checks, keys, pks, indexes] = await Promise.all(tasks.map((run) => run()));
+  } else {
+    rels = await tasks[0]();
+    cols = await tasks[1]();
+    checks = await tasks[2]();
+    keys = await tasks[3]();
+    pks = await tasks[4]();
+    indexes = await tasks[5]();
+  }
 
   const relRows = rels.rows as unknown as RelRow[];
   const wanted = new Set(relRows.map((r) => `${r.table_schema}.${r.table_name}`));
-
-  /* 2. Columns, in one pass over information_schema. */
-  const cols = await db.query(
-    /* `col_description` joined on rather than left out.
-
-       A column comment is the table's own documentation — the one place a
-       schema explains itself — and SQLite has none to read. It lives in `pg_description` rather
-       than `information_schema`, which is why it needs the join. */
-    `SELECT c.table_schema, c.table_name, c.column_name, c.data_type,
-            c.is_nullable, c.column_default, c.ordinal_position, c.is_identity, c.identity_generation, c.is_generated,
-            c.character_maximum_length, c.numeric_scale,
-            col_description(pc.oid, c.ordinal_position::int) AS comment,
-            /* Cast to text before aggregating: enumlabel has type "name",
-               and the driver hands a name[] back as the literal string
-               '{open,held,closed}' rather than an array — the same value,
-               typed as something no caller can use. */
-            (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
-               FROM pg_enum e
-               JOIN pg_type t ON t.oid = e.enumtypid
-               JOIN pg_namespace tn ON tn.oid = t.typnamespace
-              WHERE t.typname = c.udt_name AND tn.nspname = c.udt_schema) AS enum_labels
-       FROM information_schema.columns c
-       LEFT JOIN pg_namespace pn ON pn.nspname = c.table_schema
-       LEFT JOIN pg_class pc ON pc.relname = c.table_name AND pc.relnamespace = pn.oid
-      WHERE c.table_schema ${source.schemas.length ? '= ANY($1)' : '<> ALL($1)'}
-      ORDER BY c.table_schema, c.table_name, c.ordinal_position`,
-    [schemaParam],
-  );
-
-  /* Checks, for the other half of the vocabulary. A `status text CHECK
-     (status IN (...))` is far commoner in the wild than a real enum type,
-     and to anything reading the catalog it is an untyped text column unless
-     the constraint is read too. Postgres stores what it rewrote rather than
-     what was written, which `checkVocabulary` knows about. */
-  const checks = await db.query(
-    `SELECT n.nspname AS table_schema, cl.relname AS table_name,
-            pg_get_constraintdef(co.oid) AS expression
-       FROM pg_constraint co
-       JOIN pg_class cl     ON cl.oid = co.conrelid
-       JOIN pg_namespace n  ON n.oid = cl.relnamespace
-      WHERE co.contype = 'c'
-        AND n.nspname ${source.schemas.length ? '= ANY($1)' : '<> ALL($1)'}
-      ORDER BY n.nspname, cl.relname, co.conname`,
-    [schemaParam],
-  );
 
   const checksByTable = new Map<string, string[]>();
   for (const row of checks.rows as unknown as CheckRow[]) {
@@ -180,98 +289,10 @@ export async function describePostgresCatalog(db: PgQuery, source: CatalogSource
     checksByTable.set(id, list);
   }
 
-  /* 3. Keys. `unnest ... WITH ORDINALITY` keeps composite key columns in
-        their declared order, which a plain array_agg over conkey would not
-        guarantee and which matters for a two-column join.
-
-        `attname` is of type `name`, not `text`, so aggregating it yields
-        `name[]` — an array OID the driver has no parser for, which arrives
-        as the raw string "{a,b}" rather than an array. The ::text casts are
-        what make these come back as JavaScript arrays. */
-  const keys = await db.query(
-    /* Its functions and operators named in pg_catalog, as the scope's own catalog reads are (scoped/postgresTriggers.ts
-       CAT): a `public.unnest(int2[])` or `public.array_agg(text)` would otherwise answer here before the built-in, and
-       a foreign key read with no columns is one a scoped write's parent check never makes. */
-    `SELECT con.conname AS constraint_name,
-            fn.nspname  AS from_schema,
-            f.relname   AS from_table,
-            (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
-               FROM pg_catalog.unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
-               JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} f.oid AND a.attnum ${EQ} k.attnum) AS from_columns,
-            tn.nspname  AS to_schema,
-            t.relname   AS to_table,
-            (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
-               FROM pg_catalog.unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
-               JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} t.oid AND a.attnum ${EQ} k.attnum) AS to_columns,
-            con.confdeltype AS delete_rule
-       FROM pg_catalog.pg_constraint con
-       JOIN pg_catalog.pg_class f      ON f.oid ${EQ} con.conrelid
-       JOIN pg_catalog.pg_namespace fn ON fn.oid ${EQ} f.relnamespace
-       JOIN pg_catalog.pg_class t      ON t.oid ${EQ} con.confrelid
-       JOIN pg_catalog.pg_namespace tn ON tn.oid ${EQ} t.relnamespace
-      -- Never a clone that points at a partition: a foreign key to a partitioned table is copied once per partition of
-      -- it (conparentid names the original), each naming a partition the App and its policy never declare, which a
-      -- scoped parent check then counted through and refused. The original is the reference: an ordinary table's
-      -- write is checked through the partitioned table it names. A partition of a referencing table keeps its copy,
-      -- which names the same parent, so the partition shows its reference and a delete of the parent row sees it. A
-      -- key declared on a partition alone, or naming one, is read as declared; no scoped write targets a table in a
-      -- partition or inheritance hierarchy (postgresScopeCatalog.ts), so none is written through a table above it.
-      WHERE con.contype ${EQ} 'f'
-        AND NOT EXISTS (SELECT FROM pg_catalog.pg_constraint pc
-                         WHERE pc.oid ${EQ} con.conparentid AND pc.confrelid ${NE} con.confrelid)
-      ORDER BY fn.nspname, f.relname, con.conname`,
-  );
-
-  const pks = await db.query(
-    `SELECT n.nspname AS table_schema,
-            c.relname AS table_name,
-            (SELECT pg_catalog.array_agg(a.attname::pg_catalog.text ORDER BY k.ord)
-               FROM pg_catalog.unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
-               JOIN pg_catalog.pg_attribute a ON a.attrelid ${EQ} c.oid AND a.attnum ${EQ} k.attnum) AS columns
-       FROM pg_catalog.pg_constraint con
-       JOIN pg_catalog.pg_class c      ON c.oid ${EQ} con.conrelid
-       JOIN pg_catalog.pg_namespace n  ON n.oid ${EQ} c.relnamespace
-      WHERE con.contype ${EQ} 'p'
-      ORDER BY n.nspname, c.relname, con.conname`,
-  );
-
   const pkByTable = new Map<string, string[]>();
   for (const row of pks.rows as unknown as PkRow[]) {
     pkByTable.set(`${row.table_schema}.${row.table_name}`, row.columns ?? []);
   }
-
-  /* Only the leading column of each index.
-
-     `indkey[0]` is the first key column, and it is the only one an ORDER BY
-     can be satisfied by — an index on (customer_id, opened_at) makes
-     `ORDER BY customer_id` free and `ORDER BY opened_at` a full sort. An
-     expression index has attnum 0 and joins to nothing, which drops it, as
-     it should: there is no bare column to sort by. */
-  const indexes = await db.query(
-    `SELECT n.nspname AS table_schema,
-            c.relname AS table_name,
-            a.attname::text AS column_name,
-            -- Unique by itself (an App's natural-key address): one column, the whole table, no expression.
-            (i.indisunique AND i.indnatts = 1 AND i.indpred IS NULL AND i.indexprs IS NULL) AS sole_unique,
-            -- Unique as a pair (a natural key within a tenant): two key columns and nothing included.
-            CASE WHEN i.indisunique AND i.indnatts = 2 AND i.indpred IS NULL AND i.indexprs IS NULL THEN
-              (SELECT array_agg(pa.attname::text ORDER BY k.ord)
-                 FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
-                 JOIN pg_attribute pa ON pa.attrelid = c.oid AND pa.attnum = k.attnum) END AS unique_pair,
-            -- The key columns a pg_trgm operator class indexes, at any position: what
-            -- serves a contains (ILIKE '%x%') search, which a B-tree never does.
-            (SELECT coalesce(array_agg(ta.attname::text), '{}')
-               FROM unnest(i.indkey::int2[], i.indclass::oid[]) AS k(attnum, opclass)
-               JOIN pg_opclass oc ON oc.oid = k.opclass
-               JOIN pg_attribute ta ON ta.attrelid = c.oid AND ta.attnum = k.attnum
-              WHERE oc.opcname IN ('gin_trgm_ops', 'gist_trgm_ops')) AS trigram_columns
-       FROM pg_index i
-       JOIN pg_class c     ON c.oid = i.indrelid
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
-      WHERE i.indisvalid
-      ORDER BY n.nspname, c.relname, a.attname`,
-  );
 
   const indexedByTable = new Map<string, Set<string>>();
   const uniqueByTable = new Map<string, Set<string>>();

@@ -23,6 +23,7 @@ const ROW = 'tbody tr, [data-row-key], [role="option"], [role="row"], .board-car
 const CONTENT = '.content';
 
 let lastPointer = 0;
+let lastPointerCheck = 0;
 let quietAt = 0;
 
 function engagedNow(): boolean {
@@ -50,8 +51,11 @@ function engaged(): boolean {
 }
 
 const onMove = (event: PointerEvent) => {
+  const now = Date.now();
+  if (now - lastPointerCheck < 200) return;
+  lastPointerCheck = now;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest(`${CONTENT} :is(${ROW})`)) lastPointer = Date.now();
+  if (target?.closest(`${CONTENT} :is(${ROW})`)) lastPointer = now;
 };
 
 /** Watch the reader, and show held lists their changes when they stop. Returns the way to stop. */
@@ -64,7 +68,7 @@ export function watchEngagement(): () => void {
   }, POLL_MS);
   return () => {
     clearInterval(timer);
-    lastPointer = quietAt = 0;
+    lastPointer = lastPointerCheck = quietAt = 0;
     unlisten();
     setEngagement(() => false);
   };

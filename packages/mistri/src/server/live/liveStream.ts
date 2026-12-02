@@ -403,11 +403,13 @@ class LiveStream {
 
   /** Counted against the caps, or returns the reason it was refused. */
   admit(): 'process' | 'account' | null {
-    /* Reclaim any streams whose underlying socket already closed before checking caps. */
-    for (const existing of [...streams]) {
-      if (existing.isDisconnected()) guard('stream', () => existing.end(undefined));
-    }
     const limits = this.limits;
+    /* Reclaim any streams whose underlying socket already closed only when a cap would be exceeded. */
+    if (streams.size >= limits.streams || (byAccount.get(this.options.account) ?? 0) >= limits.perAccount) {
+      for (const existing of [...streams]) {
+        if (existing.isDisconnected()) guard('stream', () => existing.end(undefined));
+      }
+    }
     if (streams.size >= limits.streams) return 'process';
     if ((byAccount.get(this.options.account) ?? 0) >= limits.perAccount) return 'account';
     streams.add(this);

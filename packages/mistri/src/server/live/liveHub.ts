@@ -107,6 +107,7 @@ export function guard(where: string, run: () => unknown): void {
 
 export class LiveHub {
   private readonly attached = new Set<Attached>();
+  private readonly byTap = new Map<LiveTap, Attached>();
   private readonly byTenant = new Map<string, Set<Attached>>();
   private readonly unscoped = new Set<Attached>();
   private readonly joining: Attached[] = [];
@@ -138,6 +139,7 @@ export class LiveHub {
   }
 
   private indexEntry(entry: Attached): void {
+    this.byTap.set(entry.tap, entry);
     const tenant = entry.tap.tenant;
     if (tenant === undefined) {
       this.unscoped.add(entry);
@@ -150,6 +152,7 @@ export class LiveHub {
 
   private unindexEntry(entry: Attached): void {
     this.attached.delete(entry);
+    this.byTap.delete(entry.tap);
     const tenant = entry.tap.tenant;
     if (tenant === undefined) {
       this.unscoped.delete(entry);
@@ -185,14 +188,14 @@ export class LiveHub {
   }
 
   detach(tap: LiveTap): void {
-    for (const entry of this.attached)
-      if (entry.tap === tap) {
-        this.unindexEntry(entry);
-        /* A subscriber that leaves before its pass is not joined, but its attach settles: whoever awaits it (a
-           choice cache's listening promise) must not wait for a pass that will skip it. */
-        entry.joined?.();
-        entry.joined = undefined;
-      }
+    const entry = this.byTap.get(tap);
+    if (entry) {
+      this.unindexEntry(entry);
+      /* A subscriber that leaves before its pass is not joined, but its attach settles: whoever awaits it (a
+         choice cache's listening promise) must not wait for a pass that will skip it. */
+      entry.joined?.();
+      entry.joined = undefined;
+    }
     if (!this.attached.size) this.stop();
   }
 
@@ -227,6 +230,7 @@ export class LiveHub {
     this.closed = true;
     const attached = [...this.attached];
     this.attached.clear();
+    this.byTap.clear();
     this.byTenant.clear();
     this.unscoped.clear();
     this.joining.length = 0;

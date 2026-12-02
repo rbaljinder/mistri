@@ -747,16 +747,21 @@ function registerAppAuthRuntime(
   /* Listed once: a tenant request asks `assertCurrent` dozens of times, and
      listing the captured descriptors anew each time was one of the largest
      allocations a request made. The runtime itself is still read every time. */
-  const descriptors = Object.entries(Object.getOwnPropertyDescriptors(runtime));
+  const frozen = Object.isFrozen(runtime);
+  const descKeys = frozen ? [] : Object.keys(runtime);
+  const descValues = frozen ? [] : descKeys.map((key) => Object.getOwnPropertyDescriptor(runtime, key)!);
   const prototype = Object.getPrototypeOf(runtime);
   const { handler, sessionInstance, close, spec, embed } = runtime;
   const proofs = new WeakSet<VerifiedSessionInstance>();
   if (!sessionInstance) return denyTenant();
   const assertCurrent = () => {
     try {
-      if (closed() || Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
-      for (const [key, captured] of descriptors) {
-        const current = Object.getOwnPropertyDescriptor(runtime, key);
+      if (closed()) return denyTenant();
+      if (frozen) return;
+      if (Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
+      for (let i = 0; i < descKeys.length; i++) {
+        const captured = descValues[i]!;
+        const current = Object.getOwnPropertyDescriptor(runtime, descKeys[i]!);
         if (
           !current ||
           !('value' in current) ||
@@ -1154,45 +1159,56 @@ export async function createAppAuth(
       throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
     }
   };
-  const { betterAuth } = (await load('better-auth')) as { betterAuth: (o: Record<string, unknown>) => AuthLike };
-  const { toNodeHandler, fromNodeHeaders } = (await load('better-auth/node')) as {
-    toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-    fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
-  };
-  const { admin } = (await load('better-auth/plugins')) as { admin: (o: Record<string, unknown>) => unknown };
-  const { createAuthMiddleware } = (await load('better-auth/api')) as unknown as {
-    createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
-  };
-  const { getMigrations } = (await load('better-auth/db/migration')) as {
-    getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
-  };
-  /* Better Auth's own transaction context, which its adapter calls read: the
-     account-administration trail joins a change's transaction through it. The
-     context lives in module state, so it must be the very copy better-auth
-     loaded: resolved from better-auth's own place, never ours, a second copy
-     (another version hoisted beside it) would put the trail outside the
-     change's transaction without a word. */
-  const { transactions, jose, APIError } = await (async () => {
-    try {
-      const fromBetterAuth = createRequire(import.meta.resolve('better-auth'));
-      const beside = async (name: string) => (await import(pathToFileURL(fromBetterAuth.resolve(name)).href)) as Record<string, unknown>;
-      return {
-        transactions: (await beside('@better-auth/core/context')) as unknown as AuditTransactions & {
-          tryGetCurrentAuthEndpointContext(): object | undefined;
-        },
-        /* The ID token verifier (identityProviders.ts): jose, the copy
-           Better Auth itself verifies with, and its error class, so a hook's
-           refusal is one Better Auth recognises and sends back with a code. */
-        jose: (await beside('jose')) as unknown as Jose,
-        APIError: (await beside('@better-auth/core/error')).APIError as new (
-          status: string,
-          body: { code: string; message: string },
-        ) => Error,
-      };
-    } catch {
-      throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
-    }
-  })();
+  const [
+    { betterAuth },
+    { toNodeHandler, fromNodeHeaders },
+    { admin },
+    { createAuthMiddleware },
+    { getMigrations },
+    { transactions, jose, APIError },
+  ] = await Promise.all([
+    load('better-auth') as Promise<{ betterAuth: (o: Record<string, unknown>) => AuthLike }>,
+    load('better-auth/node') as Promise<{
+      toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+      fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
+    }>,
+    load('better-auth/plugins/admin') as Promise<{ admin: (o: Record<string, unknown>) => unknown }>,
+    load('better-auth/api') as Promise<{
+      createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
+    }>,
+    load('better-auth/db/migration') as Promise<{
+      getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
+    }>,
+    /* Better Auth's own transaction context, which its adapter calls read: the
+       account-administration trail joins a change's transaction through it. The
+       context lives in module state, so it must be the very copy better-auth
+       loaded: resolved from better-auth's own place, never ours, a second copy
+       (another version hoisted beside it) would put the trail outside the
+       change's transaction without a word. */
+    (async () => {
+      try {
+        const fromBetterAuth = createRequire(import.meta.resolve('better-auth'));
+        const beside = async (name: string) => (await import(pathToFileURL(fromBetterAuth.resolve(name)).href)) as Record<string, unknown>;
+        const [txMod, joseMod, errorMod] = await Promise.all([
+          beside('@better-auth/core/context'),
+          /* The ID token verifier (identityProviders.ts): jose, the copy
+             Better Auth itself verifies with, and its error class, so a hook's
+             refusal is one Better Auth recognises and sends back with a code. */
+          beside('jose'),
+          beside('@better-auth/core/error'),
+        ]);
+        return {
+          transactions: txMod as unknown as AuditTransactions & {
+            tryGetCurrentAuthEndpointContext(): object | undefined;
+          },
+          jose: joseMod as unknown as Jose,
+          APIError: errorMod.APIError as new (status: string, body: { code: string; message: string }) => Error,
+        };
+      } catch {
+        throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
+      }
+    })(),
+  ]);
 
   const secret = sessions
     ? (environment.BETTER_AUTH_SECRET ?? '').trim()
@@ -1538,6 +1554,7 @@ export async function createAppAuth(
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
+      if (!req.headers.authorization && (!req.headers.cookie || !req.headers.cookie.includes(`${sessionCookie}=`))) return null;
       /* The store failing beneath it is that failure, not Better Auth's bare 500 over it (storeFailureBeneath): the
          tenant path answers it as the store not answering, never as the session refused. */
       const ask = async () => {

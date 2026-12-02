@@ -26,6 +26,7 @@ import { outward } from '@mistriwork/engine/shared/mount.js';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
+import { publicActorId } from '../../shared/publicActor.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import {
@@ -585,7 +586,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       } else if (ctx.identity.id !== undefined) {
         cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
       } else if (commandDef.public) {
-        cmdActor = { id: `public:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
+        cmdActor = { id: publicActorId(matched.route.pattern), appId, roles: [], kind: 'public' };
       } else {
         throw Object.assign(new Error('Sign in required to run this command.'), { status: 401 });
       }

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { brotliDecompressSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { builtClient } from '../packages/engine/src/server/clientHttp.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
@@ -31,7 +31,6 @@ import { createApp } from './support/createApp.js';
 setFirstPaintBudget(60_000);
 
 const COMMANDS_IMPORT = resolve('packages/mistri/src/server/commands.ts');
-const BUILT_CLIENT_DIR = resolve('packages/mistri/dist/client');
 
 describe('Pre-1.0 Web Platform Hardening: webhooks, mistri build, and builtClient production mode', () => {
   it('validates defineWebhook verify declarations strictly', () => {
@@ -268,39 +267,62 @@ export default defineMiddleware({
   });
 
   it('serves progressive streaming SSR with brotli + CSP nonce and zero-JS staticHtml with ETag/304 through production builtClient', async () => {
-    const serve = builtClient(BUILT_CLIENT_DIR);
-    const server = http.createServer(async (req, res) => {
-      if (req.url === '/stream-test') {
-        await serve(req, res, false, {
-          title: 'Stream Built Test',
-          path: '/demo/stream-test',
-          data: async () => ({
-            block: '<script type="application/json" id="mistri-first-paint">{"reads":{}}</script>',
-            answers: {},
-          }),
-          streamPane: async (_answers, writer, { nonce }) => {
-            writer.open('page');
-            writer.write('<div id="shell">Built Shell</div>');
-            await new Promise((r) => setTimeout(r, 25));
-            writer.write(`<div id="deferred">Deferred Built Chunk</div><script nonce="${nonce}">/*swap*/</script>`);
-            return true;
-          },
-        });
-        return;
-      }
-      if (req.url === '/static-test') {
-        await serve(req, res, false, {
-          title: 'Static Built Test',
-          path: '/demo/static-test',
-          staticHtml: true,
-          robots: 'index, follow',
-          jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Static Built Test' },
-          data: async () => ({ block: '', answers: {} }),
-          pane: async () => ({ kind: 'page', html: '<article><h1>Pure Static Built HTML</h1></article>' }),
-        });
-        return;
-      }
-      res.writeHead(404).end('not found');
+    const distDir = await mkdtemp(join(tmpdir(), 'mistri-built-client-'));
+    const shellHtml = [
+      '<!doctype html>',
+      '<html lang="en" data-starting="1">',
+      '<head>',
+      '<meta charset="utf-8" />',
+      '<title>Mistri</title>',
+      '<link rel="modulepreload" href="/assets/boot.js" />',
+      '</head>',
+      '<body>',
+      '<main class="content" id="content"></main>',
+      '<script type="module" src="/assets/boot.js"></script>',
+      '</body>',
+      '</html>',
+    ].join('\n');
+    await writeFile(join(distDir, 'index.html'), shellHtml, 'utf8');
+    await writeFile(join(distDir, 'index.html.br'), brotliCompressSync(Buffer.from(shellHtml, 'utf8')));
+
+    const serve = builtClient(distDir);
+    const server = http.createServer((req, res) => {
+      void (async () => {
+        if (req.url === '/stream-test') {
+          await serve(req, res, false, {
+            title: 'Stream Built Test',
+            path: '/demo/stream-test',
+            data: async () => ({
+              block: '<script type="application/json" id="mistri-first-paint">{"reads":{}}</script>',
+              answers: {},
+            }),
+            streamPane: async (_answers, writer, { nonce }) => {
+              writer.open('page');
+              writer.write('<div id="shell">Built Shell</div>');
+              await new Promise((r) => setTimeout(r, 25));
+              writer.write(`<div id="deferred">Deferred Built Chunk</div><script nonce="${nonce}">/*swap*/</script>`);
+              return true;
+            },
+          });
+          return;
+        }
+        if (req.url === '/static-test') {
+          await serve(req, res, false, {
+            title: 'Static Built Test',
+            path: '/demo/static-test',
+            staticHtml: true,
+            robots: 'index, follow',
+            jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Static Built Test' },
+            data: async () => ({ block: '', answers: {} }),
+            pane: async () => ({ kind: 'page', html: '<article><h1>Pure Static Built HTML</h1></article>' }),
+          });
+          return;
+        }
+        res.writeHead(404).end('not found');
+      })().catch((err) => {
+        if (!res.headersSent) res.writeHead(500).end(String(err));
+        else if (!res.writableEnded) res.end();
+      });
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -357,6 +379,7 @@ export default defineMiddleware({
       const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       server.closeAllConnections();
       await closed;
+      await rm(distDir, { recursive: true, force: true });
     }
   });
 });

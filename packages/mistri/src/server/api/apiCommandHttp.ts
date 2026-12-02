@@ -28,10 +28,13 @@ import {
   apiTransportBound,
   API_PENDING_LIMIT,
   claimsApiNamespace,
+  isDeeplyFrozen,
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
 import { apiExposesCommands } from './apiGenericWrites.js';
+import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
+import { sendApiExplorer } from './apiExplorer.js';
 
 type Answer = Readonly<{ status: number; headers: Readonly<Record<string, string>>; body: string }>;
 function own(value: object, key: string): unknown {
@@ -80,7 +83,9 @@ export function createApiCommandHttp<
 ) {
   const loaded = own(host, 'app') as object,
     auth = own(host, 'auth');
-  const app = captureTenantData(own(loaded, 'app')) as AppHost['app']['app'];
+  const rawInitialApp = own(loaded, 'app');
+  const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+  const app = captureTenantData(rawInitialApp) as AppHost['app']['app'];
   const definition = JSON.stringify(app);
   if (
     !app?.api ||
@@ -91,7 +96,7 @@ export function createApiCommandHttp<
   )
     throw new Error('API transport configuration is unavailable.');
   const api = app.api,
-    servesSpec = apiExposesCommands(api);
+    servesSpec = apiExposesCommands(api) || Boolean(api.auto && (api.auto.writes || api.auto.commands));
   const admission = options.admission ?? apiAdmission(options.requestsPerMinute);
   if (!(admission instanceof ApiAdmission) || isProxy(admission) || !apiTransportBound(options.bound, admission, app))
     throw new Error('API transport configuration is unavailable.');
@@ -108,13 +113,14 @@ export function createApiCommandHttp<
     return owner;
   };
   const currentHost = () => {
+    const observedApp = own(loaded, 'app');
     if (
       retired ||
       own(host, 'app') !== loaded ||
       own(host, 'auth') !== auth ||
       own(host, 'unavailable') ||
       own(host, 'loadError') ||
-      JSON.stringify(captureTenantData(own(loaded, 'app'))) !== definition
+      (!(rawAppFrozen && observedApp === rawInitialApp) && JSON.stringify(captureTenantData(observedApp)) !== definition)
     ) {
       retired = true;
       void owner?.then(
@@ -127,10 +133,15 @@ export function createApiCommandHttp<
   const send = (res: ServerResponse, status: number, body: string, headers: Readonly<Record<string, string>> = {}) => {
     if (res.destroyed || res.writableEnded) return;
     res.writeHead(status, {
-      ...headers,
       'content-type': status === 200 ? 'application/json; charset=utf-8' : 'application/problem+json; charset=utf-8',
+      ...headers,
     });
     res.end(body);
+  };
+  const sendSpec = (res: ServerResponse, body: string, yaml: boolean) => {
+    const vary = { vary: 'accept, authorization' };
+    if (yaml) send(res, 200, renderOpenApiYaml(JSON.parse(body)), { 'content-type': 'application/yaml; charset=utf-8', ...vary });
+    else send(res, 200, body, vary);
   };
   const refuseEarly = (res: ServerResponse, code: Parameters<typeof apiTransportProblem>[0]) => {
     const problem = apiTransportProblem(code);
@@ -138,9 +149,14 @@ export function createApiCommandHttp<
   };
   // The owner may have had the request: its outcome cannot be denied.
   const unknown = (res: ServerResponse) => send(res, 503, JSON.stringify(commandProblem('temporarily_unavailable', 'unknown')));
-  const isSpec = (raw: string) => servesSpec && raw.split('?')[0].endsWith('/$openapi');
+  const isSpec = (raw: string) => {
+    if (!servesSpec) return false;
+    const path = raw.split('?')[0];
+    return path.endsWith('/$openapi') || path.endsWith('/$openapi.yaml');
+  };
+  const isDocs = (raw: string) => servesSpec && Boolean(api.explorer) && raw.split('?')[0].endsWith('/$docs');
   // Command routes only; a normalization alias still reaches the raw parser.
-  const claims = (raw: string) => claimsApiNamespace(raw) && (/\/commands(?:\/|$)/.test(raw.split('?')[0]) || isSpec(raw));
+  const claims = (raw: string) => claimsApiNamespace(raw) && (/\/commands(?:\/|$)/.test(raw.split('?')[0]) || isSpec(raw) || isDocs(raw));
   return Object.freeze({
     prepare: async (): Promise<void> => {
       currentHost();
@@ -180,8 +196,42 @@ export function createApiCommandHttp<
             refuseEarly(res, admitted.code);
             return true;
           }
+          if (isDocs(req.url ?? '')) {
+            let docsRoute: ReturnType<typeof parseApiReadRoute>;
+            try {
+              docsRoute = parseApiReadRoute(req.url);
+            } catch {
+              refuseEarly(res, 'invalid_request');
+              return true;
+            }
+            if (docsRoute.operationId !== '$docs' || docsRoute.appId !== app.id || docsRoute.version !== api.version) {
+              refuseEarly(res, 'not_found');
+              return true;
+            }
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+              res.setHeader('allow', 'GET, HEAD');
+              refuseEarly(res, 'method_not_allowed');
+              return true;
+            }
+            const charged = admission.charge(admitted.client);
+            if (!charged.ok) {
+              res.setHeader('retry-after', charged.retryAfterSeconds);
+              refuseEarly(res, 'rate_limited');
+              return true;
+            }
+            currentHost();
+            written = true;
+            sendApiExplorer(req, res, {
+              appId: app.id,
+              appName: app.name,
+              version: api.version,
+              publicSpec: api.publicSpec,
+            });
+            return true;
+          }
           const spec = isSpec(req.url ?? '');
           let route: ApiCommandRoute | undefined;
+          let specYaml = false;
           if (spec) {
             let parsed: ReturnType<typeof parseApiReadRoute>;
             try {
@@ -190,10 +240,15 @@ export function createApiCommandHttp<
               refuseEarly(res, 'invalid_request');
               return true;
             }
-            if (parsed.operationId !== '$openapi' || parsed.appId !== app.id || parsed.version !== api.version) {
+            if (
+              (parsed.operationId !== '$openapi' && parsed.operationId !== '$openapi.yaml') ||
+              parsed.appId !== app.id ||
+              parsed.version !== api.version
+            ) {
               refuseEarly(res, 'not_found');
               return true;
             }
+            specYaml = parsed.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
           } else {
             try {
               route = parseApiCommandRoute(req.url);
@@ -230,7 +285,7 @@ export function createApiCommandHttp<
             if (cancellation.signal.aborted) return true;
             currentHost();
             written = true;
-            send(res, 200, body);
+            sendSpec(res, body, specYaml);
             return true;
           }
           let credential: string;
@@ -298,6 +353,10 @@ export function createApiCommandHttp<
             currentHost();
             if (answer.status === 401) admission.charge(admitted.client);
             written = true;
+            if (spec && answer.status === 200) {
+              sendSpec(res, answer.body, specYaml);
+              return;
+            }
             send(
               res,
               answer.status,

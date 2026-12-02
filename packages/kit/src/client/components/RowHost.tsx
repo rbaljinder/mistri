@@ -33,7 +33,13 @@ type RowHostMap = ReadonlyMap<string, HTMLElement>;
 export interface RowHostStore {
   /** The hosts drawn now. The same object until one arrives or leaves. */
   hosts(): RowHostMap;
+  /** The host currently drawn for one row key. */
+  host(key: string): HTMLElement | undefined;
   subscribe(listener: () => void): () => void;
+  /** Subscribe only to arrivals/departures of one row key. */
+  subscribeKey(key: string, listener: () => void): () => void;
+  /** Subscribe only to arrivals/departures of the header cell. */
+  subscribeHead(listener: () => void): () => void;
   /** The grid's side: a stable ref callback for the host of one row. */
   ref(key: string): (element: HTMLElement | null) => (() => void) | undefined;
   /** The header row's leading cell, where what speaks for every row goes (select all). */
@@ -67,17 +73,26 @@ export function createRowHosts(): RowHostStore {
   const live = new Map<string, HTMLElement>();
   const refs = new Map<string, (element: HTMLElement | null) => (() => void) | undefined>();
   const listeners = new Set<() => void>();
+  const keyListeners = new Map<string, Set<() => void>>();
+  const headListeners = new Set<() => void>();
   let snapshot: RowHostMap | null = NONE;
   let head: HTMLElement | null = null;
-  const tell = () => {
+  const tellAll = () => {
     for (const listener of [...listeners]) listener();
   };
-  const changed = () => {
+  const tellHead = () => {
+    for (const listener of [...headListeners]) listener();
+    tellAll();
+  };
+  const changedKey = (key: string) => {
     snapshot = null;
-    tell();
+    const set = keyListeners.get(key);
+    if (set) for (const listener of [...set]) listener();
+    tellAll();
   };
   return {
     hosts: () => (snapshot ??= new Map(live)),
+    host: (key) => live.get(key),
     head: () => head,
     /* The rows' snapshot is left alone: the header arriving is no reason for
        every row's decoration to be handed a new map. */
@@ -85,18 +100,33 @@ export function createRowHosts(): RowHostStore {
       if (!element) return undefined;
       if (head !== element) {
         head = element;
-        tell();
+        tellHead();
       }
       return () => {
         if (head !== element) return;
         head = null;
-        tell();
+        tellHead();
       };
     },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    subscribeKey(key, listener) {
+      let set = keyListeners.get(key);
+      if (!set) keyListeners.set(key, (set = new Set()));
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+        if (!set.size) keyListeners.delete(key);
+      };
+    },
+    subscribeHead(listener) {
+      headListeners.add(listener);
+      return () => {
+        headListeners.delete(listener);
       };
     },
     ref(key) {
@@ -109,7 +139,7 @@ export function createRowHosts(): RowHostStore {
           if (!element) return undefined;
           if (live.get(key) !== element) {
             live.set(key, element);
-            changed();
+            changedKey(key);
           }
           return () => {
             /* Only this element's own departure: a remounted row may already
@@ -117,7 +147,7 @@ export function createRowHosts(): RowHostStore {
             if (live.get(key) !== element) return;
             live.delete(key);
             refs.delete(key);
-            changed();
+            changedKey(key);
           };
         };
         refs.set(key, callback);
@@ -193,6 +223,23 @@ export function useRowHosts(store?: RowHostStore | null): RowHostMap {
   return source ? hosts : NONE;
 }
 
+/** One row's host, subscribed only to that key so virtual row scrolling is O(1). */
+function useRowHost(rowKey: string, store?: RowHostStore | null): HTMLElement | undefined {
+  const scoped = useRowHostScope();
+  const source = store === undefined ? scoped : store;
+  const [host, setHost] = useState<HTMLElement | undefined>(() => source?.host(rowKey));
+  useLayoutEffect(() => {
+    if (!source) {
+      setHost(undefined);
+      return undefined;
+    }
+    const read = () => setHost(source.host(rowKey));
+    read();
+    return source.subscribeKey(rowKey, read);
+  }, [source, rowKey]);
+  return source ? host : undefined;
+}
+
 /**
  * Children drawn into one row's host, for as long as that row is in the
  * result. Nothing is drawn while the row is not (yet) on screen — a
@@ -200,7 +247,7 @@ export function useRowHosts(store?: RowHostStore | null): RowHostMap {
  * it scrolls in.
  */
 export function RowDecoration({ rowKey, store, children }: { rowKey: string; store?: RowHostStore | null; children: ReactNode }) {
-  const host = useRowHosts(store).get(rowKey);
+  const host = useRowHost(rowKey, store);
   return host ? createPortal(children, host, rowKey) : null;
 }
 
@@ -216,7 +263,7 @@ function useRowHead(store?: RowHostStore | null): HTMLElement | null {
     }
     const read = () => setHead(source.head());
     read();
-    return source.subscribe(read);
+    return source.subscribeHead(read);
   }, [source]);
   return source ? head : null;
 }

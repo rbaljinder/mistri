@@ -28,8 +28,8 @@ import type { StreamPaneWriter } from '@mistriwork/engine/server/clientHttp.js';
 import { CLIENT_FILES } from './clientFiles.js';
 import type { PublicRoom } from '../shared/publicDocument.js';
 import type { AppPayloadApp } from '../shared/appPayload.js';
-import { appAddressBook, readAppSegments } from '../shared/appAddress.js';
-import { viewOrder } from '../shared/appModel.js';
+import { readAppSegments } from '../shared/appAddress.js';
+import { publicAddressBook } from './http/publicPage.js';
 import { componentCode, type CompiledComponents } from './app/appComponents.js';
 
 import type { AppPageSeo } from '../shared/appPublicCache.js';
@@ -166,17 +166,7 @@ function resolveCustomPage(
   if (!segments.length) {
     viewKey = app.home;
   } else {
-    const book = appAddressBook({
-      views: app.views as never,
-      order: viewOrder(app),
-      resources: app.resources,
-      pages: app.pages ?? [],
-      tables: schema.tables,
-      inbox: app.inbox === true,
-      assistant: app.assistant?.page === true,
-      directory: app.directory !== undefined,
-      projected: true,
-    });
+    const book = publicAddressBook(app, schema);
     const parsed = readAppSegments(book, segments);
     if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') {
       viewKey = parsed.target.view;

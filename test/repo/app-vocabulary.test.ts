@@ -80,6 +80,7 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'microphone',
       'pwa',
       'redirects',
+      'rewrites',
       'shell',
       'site',
       'theme',

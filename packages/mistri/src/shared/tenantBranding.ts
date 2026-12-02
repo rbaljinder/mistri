@@ -20,8 +20,7 @@ import { compileAppTheme } from './themeSpec.js';
 import type { AppAuth, AppUi } from './appModel.js';
 import { canonicalLocale } from '@mistriwork/engine/shared/appLocale.js';
 import { audienceThemes as audienceThemeIds, resolveTheme, type ThemeAudiences } from '@mistriwork/engine/shared/themeResolve.js';
-import { BARLOW, INTER } from '@mistriwork/engine/shared/themeLooks.js';
-import { families } from '@mistriwork/engine/shared/themeFaces.js';
+import { BARLOW, INTER, families } from '@mistriwork/engine/shared/themeFaces.js';
 
 /** What a tenant may change, when the App allows it. `preset` (the theme it starts from) needs more than one theme to
  * pick from, and names it as `ui.theme.preset` does. `font` is the face of the interface's text (`brandingFonts`). */

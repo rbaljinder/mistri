@@ -14,6 +14,7 @@ import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStore
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { issueAccountToken, issueServiceToken, type IssueCatalog } from './apiTokenIssuance.js';
 import { apiReadTokenCatalog } from '../api/apiEventOperations.js';
+import { resolveAutoApi } from '../api/apiAutoExposure.js';
 import { assertAuthStoreSeparation, type AuthStoreExclusion } from './authStoreSeparation.js';
 import { readSqliteEligibleAccountRoles } from './nativeAccountObservation.js';
 import { createSqliteApiTokenStore } from './sqliteApiTokenStore.js';
@@ -249,10 +250,11 @@ function issueSqliteAccountToken(
     const binding = owner({ appId: app.id, storeId: options.storeId, exclusions: options.exclusions });
     const clock = instant(now);
     if (!app.api) return refuse();
+    const resolved = commands ? app : resolveAutoApi(app, schema!);
     const issue = issueAccountToken({
-      app,
+      app: resolved,
       appId: binding.appId,
-      catalog: commands ?? apiReadTokenCatalog(app.api, app, schema!),
+      catalog: commands ?? apiReadTokenCatalog(resolved.api!, resolved, schema!),
       tokenId: Object.hasOwn(options, 'tokenId') ? (options.tokenId as string) : randomUUID(),
       subjectId: options.subjectId as string,
       actorId: options.actorId as string,

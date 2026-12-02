@@ -7,6 +7,7 @@ import { snapshot } from './commands/canonicalJson.js';
 import { assertScopeCatalog, captureScopeCatalog } from '../shared/scopeCatalog.js';
 import type { DatabaseSchema } from '../shared/schema.js';
 import { isProxy } from 'node:util/types';
+export { isTrustedSnapshotRows } from './postgresReadSnapshot.js';
 
 export interface PostgresReadDependency {
   readonly schema: string;
@@ -46,6 +47,75 @@ const refuse = (): never => {
 };
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const id = (value: PostgresReadDependency) => JSON.stringify([value.schema, value.name]);
+
+const LONE_SURROGATE = /\p{Cs}/u;
+
+/** Fast capture for plain `{ text, params }` SQL fragments with scalar params, avoiding canonical JSON stringification on every query. */
+function captureSqlFragment(statement: unknown): SqlFragment {
+  if (statement && typeof statement === 'object' && !Array.isArray(statement) && !isProxy(statement)) {
+    const proto = Object.getPrototypeOf(statement);
+    if (proto === Object.prototype || proto === null) {
+      const keys = Reflect.ownKeys(statement);
+      if (keys.length === 2) {
+        const textDesc = Object.getOwnPropertyDescriptor(statement, 'text');
+        const paramsDesc = Object.getOwnPropertyDescriptor(statement, 'params');
+        if (
+          textDesc?.enumerable &&
+          Object.hasOwn(textDesc, 'value') &&
+          typeof textDesc.value === 'string' &&
+          paramsDesc?.enumerable &&
+          Object.hasOwn(paramsDesc, 'value') &&
+          Array.isArray(paramsDesc.value) &&
+          !isProxy(paramsDesc.value) &&
+          Object.getPrototypeOf(paramsDesc.value) === Array.prototype
+        ) {
+          const text = textDesc.value;
+          const rawParams = paramsDesc.value;
+          let budget = 1_048_576 - 24 - text.length * 3;
+          if (budget >= 0 && !LONE_SURROGATE.test(text) && rawParams.length <= 2048) {
+            const params: unknown[] = Array.from({ length: rawParams.length });
+            let fastOk = true;
+            for (let i = 0; i < rawParams.length; i++) {
+              const d = Object.getOwnPropertyDescriptor(rawParams, i);
+              if (!d?.enumerable || !Object.hasOwn(d, 'value')) {
+                fastOk = false;
+                break;
+              }
+              const v = d.value;
+              if (v === null || typeof v === 'boolean') {
+                budget -= 6;
+                params[i] = v;
+              } else if (typeof v === 'number') {
+                if (!Number.isFinite(v)) {
+                  fastOk = false;
+                  break;
+                }
+                budget -= 24;
+                params[i] = Object.is(v, -0) ? 0 : v;
+              } else if (typeof v === 'string') {
+                budget -= v.length * 3 + 3;
+                if (budget < 0 || LONE_SURROGATE.test(v)) {
+                  fastOk = false;
+                  break;
+                }
+                params[i] = v;
+              } else {
+                fastOk = false;
+                break;
+              }
+              if (budget < 0) {
+                fastOk = false;
+                break;
+              }
+            }
+            if (fastOk) return Object.freeze({ text, params: Object.freeze(params) }) as unknown as SqlFragment;
+          }
+        }
+      }
+    }
+  }
+  return snapshot(statement, 1048576).value as unknown as SqlFragment;
+}
 
 function dependencies(raw: readonly PostgresReadDependency[]): readonly PostgresReadDependency[] {
   const value = snapshot(raw, 65536).value;
@@ -355,7 +425,7 @@ export async function createPinnedPostgresReadOwner(
                   schema: baseline.schema,
                   assertCurrent: held,
                   execute: (statement: SqlFragment, hint?: { binary?: true }) => {
-                    const captured = snapshot(statement, 1048576).value as unknown as SqlFragment;
+                    const captured = captureSqlFragment(statement);
                     return operations.run(async () => {
                       held();
                       try {
@@ -437,7 +507,7 @@ export async function createPinnedPostgresReadOwner(
                 schema: baseline.schema,
                 assertCurrent: held,
                 execute: (statement: SqlFragment, hint?: { binary?: true }) => {
-                  const captured = snapshot(statement, 1048576).value as unknown as SqlFragment;
+                  const captured = captureSqlFragment(statement);
                   return operations.run(async () => {
                     held();
                     const result = await lease.execute(captured, hint?.binary ? { binary: true } : undefined);

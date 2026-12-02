@@ -35,13 +35,29 @@ export function useStickyHead(wrapRef: RefObject<HTMLElement | null>, repaintKey
       return [run, () => id && cancelAnimationFrame(id)] as const;
     };
     const fit = () => {
-      /* The table's own width against the wrap's, which holds whichever way the wrap overflows. */
-      const fits = table.scrollWidth <= wrap.clientWidth + 1;
-      const top = trail?.offsetHeight ?? 0;
+      /* Read all geometry before mutating attributes/styles so fit() never triggers a forced synchronous reflow. */
+      const wrapClientW = wrap.clientWidth;
+      const fits = table.scrollWidth <= wrapClientW + 1;
+      const topOffset = trail?.offsetHeight ?? 0;
+      const wrapScrollL = wrap.scrollLeft;
+      const past = wrap.scrollWidth - wrapClientW - wrapScrollL;
+      const sides = [wrapScrollL > 1 ? 'start' : '', past > 1 ? 'end' : ''].filter(Boolean).join(' ');
+      let isStuck = false;
+      if (head && fits) {
+        const top = trail ? trail.getBoundingClientRect().bottom : scroller.getBoundingClientRect().top;
+        const box = table.getBoundingClientRect();
+        isStuck = box.top < top - 0.5 && box.bottom > top + head.getBoundingClientRect().height;
+      }
       wrap.toggleAttribute('data-fits', fits);
-      wrap.style.setProperty('--head-top', `${top}px`);
-      more();
-      stuck();
+      const nextTop = `${topOffset}px`;
+      if (wrap.style.getPropertyValue('--head-top') !== nextTop) wrap.style.setProperty('--head-top', nextTop);
+      if (sides) {
+        if (wrap.dataset.more !== sides) wrap.dataset.more = sides;
+      } else if (wrap.dataset.more !== undefined) {
+        delete wrap.dataset.more;
+      }
+      if (head && fits) wrap.toggleAttribute('data-stuck', isStuck);
+      else wrap.removeAttribute('data-stuck');
     };
     const more = () => {
       const past = wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft;

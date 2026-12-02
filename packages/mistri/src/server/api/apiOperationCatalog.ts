@@ -6,6 +6,7 @@ import { captureTenantData, tenantOptions } from '@mistriwork/engine/server/evid
 import { checkApiCommandCatalog } from './apiCommandCatalog.js';
 import { checkApiReadCatalog } from './apiReadCatalog.js';
 import { withApiWrites } from './apiGenericWrites.js';
+import { resolveAutoApi } from './apiAutoExposure.js';
 import { apiEventOperations } from './apiEventOperations.js';
 
 /** App/API are parser-normalized, schema is the App's logical schema, registry
@@ -21,9 +22,24 @@ export function checkApiOperationCatalog(
 ) {
   const declared = captureTenantData({ app, schema });
   if (!declared.app.api) throw new Error("API operation validation requires the App's declared API.");
+  const options =
+    declared.app.api.auto || declared.app.api.commands.length
+      ? tenantOptions(evidence, ['connectionFor', 'writableConnection', 'transactionalConnection'])
+      : undefined;
+  const trustedEvidence = options
+    ? {
+        connectionFor: options.connectionFor as typeof evidence.connectionFor,
+        writableConnection: options.writableConnection as typeof evidence.writableConnection,
+        transactionalConnection: options.transactionalConnection as typeof evidence.transactionalConnection,
+      }
+    : undefined;
+  const autoResolved = resolveAutoApi(declared.app, declared.schema, {
+    commands: registry,
+    ...(trustedEvidence ? { evidence: trustedEvidence } : {}),
+  });
   // Generic writes are commands the platform defines; a caller holding the
   // App's own declaration and registry sees them exactly as the owner does.
-  const served = withApiWrites(declared.app, declared.schema, registry);
+  const served = withApiWrites(autoResolved, declared.schema, registry);
   const captured = { app: served.app, schema: declared.schema };
   const api = captured.app.api!;
   // Only the read checker sees this projection. The original App and grants
@@ -32,12 +48,7 @@ export function checkApiOperationCatalog(
   let commands: ReturnType<typeof checkApiCommandCatalog>['operations'] = [];
   if (api.commands.length) {
     registry = served.registry!;
-    const options = tenantOptions(evidence, ['connectionFor', 'writableConnection', 'transactionalConnection']);
-    commands = checkApiCommandCatalog(api, captured.app, captured.schema, registry, {
-      connectionFor: options.connectionFor as typeof evidence.connectionFor,
-      writableConnection: options.writableConnection as typeof evidence.writableConnection,
-      transactionalConnection: options.transactionalConnection as typeof evidence.transactionalConnection,
-    }).operations;
+    commands = checkApiCommandCatalog(api, captured.app, captured.schema, registry, trustedEvidence!).operations;
   }
   const operations = Object.freeze(
     [...reads.operations, ...commands, ...apiEventOperations(captured.app)].map((operation) =>

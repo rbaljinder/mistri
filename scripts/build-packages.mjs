@@ -24,7 +24,7 @@
  *
  *   node scripts/build-packages.mjs
  */
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +37,16 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const STAGE = join(ROOT, 'node_modules/.cache/build-stage');
 const KIT_STAGE = join(ROOT, 'node_modules/.cache/kit-client-stage');
 const bin = (name) => join(ROOT, 'node_modules/.bin', name);
-const run = (command, args, options = {}) => execFileSync(command, args, { cwd: ROOT, stdio: 'inherit', ...options });
-const node = (...args) => run(process.execPath, args);
+const runAsync = (command, args, options = {}) =>
+  new Promise((resolvePromise, reject) => {
+    const child = spawn(command, args, { cwd: ROOT, stdio: 'inherit', ...options });
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code === 0) resolvePromise();
+      else reject(new Error(`${command} ${args.join(' ')} failed (${signal ? `signal ${signal}` : `exit ${code}`})`));
+    });
+  });
+const nodeAsync = (...args) => runAsync(process.execPath, args);
 
 rmSync(STAGE, { recursive: true, force: true });
 rmSync(KIT_STAGE, { recursive: true, force: true });
@@ -46,21 +54,27 @@ for (const { dir } of PACKAGES) rmSync(join(ROOT, dir, 'dist'), { recursive: tru
 
 /* The first program is checked: a build from a tag or a tarball has not run `npm test` first, and an emit that
    ignores a type error ships it. The second is the same sources again, emitting only declarations, so it is not
-   checked twice (a declaration the checker could not name is still an emit error). */
-run(bin('tsc'), ['-p', 'config/tsconfig.build.json']);
-run(bin('tsc'), ['-p', 'config/tsconfig.commands.json', '--noCheck']);
-for (const { dir } of PACKAGES) {
-  const emitted = join(STAGE, dir.replace(/^packages\//, ''), 'src');
-  if (!existsSync(emitted)) continue;
-  mkdirSync(join(ROOT, dir, 'dist'), { recursive: true });
-  for (const name of readdirSync(emitted)) cpSync(join(emitted, name), join(ROOT, dir, 'dist', name), { recursive: true });
-}
-rmSync(STAGE, { recursive: true, force: true });
-/* The kit's client, emitted unchecked: the build program above does not hold it, and `npm test` checks it
-   (test/check-client-types.mjs, tsconfig.json). Only the client moves: the stage's shared modules are the build's. */
-run(bin('tsc'), ['-p', 'config/tsconfig.kit-client.json', '--noCheck']);
-cpSync(join(KIT_STAGE, 'client'), join(ROOT, 'packages/kit/dist/client'), { recursive: true });
-rmSync(KIT_STAGE, { recursive: true, force: true });
+   checked twice (a declaration the checker could not name is still an emit error). The kit's client compiles into
+   its own stage directory, so it runs concurrently with the server/shared tsc stages. */
+await Promise.all([
+  (async () => {
+    await runAsync(bin('tsc'), ['-p', 'config/tsconfig.build.json']);
+    await runAsync(bin('tsc'), ['-p', 'config/tsconfig.commands.json', '--noCheck']);
+    for (const { dir } of PACKAGES) {
+      const emitted = join(STAGE, dir.replace(/^packages\//, ''), 'src');
+      if (!existsSync(emitted)) continue;
+      mkdirSync(join(ROOT, dir, 'dist'), { recursive: true });
+      for (const name of readdirSync(emitted)) cpSync(join(emitted, name), join(ROOT, dir, 'dist', name), { recursive: true });
+    }
+    rmSync(STAGE, { recursive: true, force: true });
+  })(),
+  (async () => {
+    await runAsync(bin('tsc'), ['-p', 'config/tsconfig.kit-client.json', '--noCheck']);
+    mkdirSync(join(ROOT, 'packages/kit/dist'), { recursive: true });
+    cpSync(join(KIT_STAGE, 'client'), join(ROOT, 'packages/kit/dist/client'), { recursive: true });
+    rmSync(KIT_STAGE, { recursive: true, force: true });
+  })(),
+]);
 /* What the client's modules name that tsc does not write: stylesheets, fonts and their licenses, the page, and the
    declarations written by hand (a stylesheet import, the product's main). */
 cpSync(join(ROOT, 'packages/kit/src/client'), join(ROOT, 'packages/kit/dist/client'), {
@@ -96,19 +110,24 @@ ${BEHAVIOR_PRIMITIVES.map(
 );
 sanitizeUiDistDts(join(ROOT, 'packages/ui/dist'));
 
-node('scripts/package-docs.mjs');
-node('--conditions=mistri-built', 'scripts/package-console.mjs');
-for (const args of [
-  ['-c', 'config/vite.mistri.config.ts'],
-  ['-c', 'config/vite.ui.config.ts'],
-  ['-c', 'config/vite.observe.config.ts'],
-  ['-c', 'config/vite.embed.config.ts'],
-  /* After the embed build, which empties dist/embed: @mistriwork/mistri/react/headless is built apart (the config says why). */
-  ['-c', 'config/vite.embed.config.ts', '--mode', 'headless'],
-  ['-c', 'config/vite.ssr.config.ts'],
-])
-  run(bin('vite'), ['build', ...args]);
-node('scripts/bundle-server.mjs');
+/* Every downstream branch writes to its own dist/ subdirectory: run independent builds concurrently,
+   chaining embed:headless after embed and bundle-server after package-console. */
+await Promise.all([
+  nodeAsync('scripts/package-docs.mjs'),
+  (async () => {
+    await nodeAsync('--conditions=mistri-built', 'scripts/package-console.mjs');
+    await nodeAsync('scripts/bundle-server.mjs');
+  })(),
+  runAsync(bin('vite'), ['build', '-c', 'config/vite.mistri.config.ts']),
+  runAsync(bin('vite'), ['build', '-c', 'config/vite.ui.config.ts']),
+  runAsync(bin('vite'), ['build', '-c', 'config/vite.observe.config.ts']),
+  (async () => {
+    await runAsync(bin('vite'), ['build', '-c', 'config/vite.embed.config.ts']);
+    /* After the embed build, which empties dist/embed: @mistriwork/mistri/react/headless is built apart (the config says why). */
+    await runAsync(bin('vite'), ['build', '-c', 'config/vite.embed.config.ts', '--mode', 'headless']);
+  })(),
+  runAsync(bin('vite'), ['build', '-c', 'config/vite.ssr.config.ts']),
+]);
 
 const expected = [
   'packages/ui/dist/index.js',

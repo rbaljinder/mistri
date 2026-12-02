@@ -5,7 +5,7 @@
  */
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { cx } from '../internal/cx.js';
-import { resolveLocale } from '../internal/locale.js';
+import { cachedNumberFormat } from '../internal/locale.js';
 import { useSurfaceSeam } from '../internal/surfaceSeam.js';
 
 interface FunnelDoorLink {
@@ -41,8 +41,8 @@ interface FunnelWords {
   droppedTitle?: (args: { figure: string; basis: string; stage: string }) => string;
 }
 
-const defaultPercent = (pctValue: number, locale?: string) =>
-  new Intl.NumberFormat(resolveLocale(locale), { maximumFractionDigits: 0 }).format(pctValue) + '%';
+const PCT_ZERO_DECIMALS: Intl.NumberFormatOptions = { maximumFractionDigits: 0 };
+const defaultPercent = (pctValue: number, locale?: string) => cachedNumberFormat(locale, PCT_ZERO_DECIMALS).format(pctValue) + '%';
 
 function Door({ door, className, title, children }: { door?: FunnelDoor; className: string; title: string; children: ReactNode }) {
   const seam = useSurfaceSeam();

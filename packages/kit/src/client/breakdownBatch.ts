@@ -144,7 +144,9 @@ async function flush() {
   const owners = new Map<string, Pending[]>();
   for (const pending of waiting) {
     const key = JSON.stringify([pending.ask.owner ?? {}, pending.ask.page ?? null]);
-    owners.set(key, [...(owners.get(key) ?? []), pending]);
+    let group = owners.get(key);
+    if (!group) owners.set(key, (group = []));
+    group.push(pending);
   }
   for (const group of owners.values()) {
     for (let start = 0; start < group.length; start += MOST) void send(group.slice(start, start + MOST));

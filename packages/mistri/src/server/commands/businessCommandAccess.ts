@@ -204,7 +204,17 @@ export function bindVerifiedBusinessCommands(options: CommandAccessOptions, veri
   return bind(options, verify);
 }
 
-function bind(options: CommandAccessOptions, verify?: () => unknown): BusinessCommandBinding {
+/** Compile the command authorizer and stable grants once for an immutable API
+ * command owner, returning a lightweight per-request binder for `verify`. */
+export function createVerifiedBusinessCommandBinder(options: CommandAccessOptions): (verify: () => unknown) => BusinessCommandBinding {
+  const prepared = prepareBind(options);
+  return (verify: () => unknown) => {
+    if (typeof verify !== 'function' || isProxy(verify)) throw new AppAccessDenied();
+    return bindPrepared(options, prepared, verify);
+  };
+}
+
+function prepareBind(options: CommandAccessOptions) {
   const { resources, writableConnection } = options;
   const authorizer = createBusinessCommandAuthorizer({
     app: options.app,
@@ -225,6 +235,20 @@ function bind(options: CommandAccessOptions, verify?: () => unknown): BusinessCo
   }
   bindMakerWrites(options.app, options.registry);
   const stableCommandGrants = new Map<string, { readonly readable: ReadonlySet<string>; readonly writable: ReadonlySet<string> }>();
+  return { authorizer, stableCommandGrants, events };
+}
+
+function bind(options: CommandAccessOptions, verify?: () => unknown): BusinessCommandBinding {
+  return bindPrepared(options, prepareBind(options), verify);
+}
+
+function bindPrepared(
+  options: CommandAccessOptions,
+  prepared: ReturnType<typeof prepareBind>,
+  verify?: () => unknown,
+): BusinessCommandBinding {
+  const { resources, writableConnection } = options;
+  const { authorizer, stableCommandGrants, events } = prepared;
   const bound: BusinessCommandBinding = Object.freeze({
     ...(options.app.track === undefined ? {} : { track: options.app.track }),
     creates: (id: string): boolean => authorizer.creates(id),
