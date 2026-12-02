@@ -29,18 +29,18 @@ export type Computed = {
 /** Each table's row as a command handler reads it, every column with its
     value's type: what `defineSource<Rows>` in @mistriwork/mistri/commands types. */
 export type Rows = {
-  account: { id: number; name: string; industry_id: number; owner_id: number; parent_account_id: number | null; rating: string; annual_revenue: number | null; employees: number | null; website: string | null; city: string; country: string; created_on: string };
-  activity: { id: number; kind: string; subject: string; account_id: number; contact_id: number | null; opportunity_id: number | null; owner_id: number; happened_on: string; minutes: number };
-  campaign: { id: number; name: string; kind: string; starts_on: string; ends_on: string; budget: number };
+  account: { id: number; name: string; industry_id: number; owner_id: number; parent_account_id: number | null; rating: "hot" | "warm" | "cold"; annual_revenue: number | null; employees: number | null; website: string | null; city: string; country: string; created_on: string };
+  activity: { id: number; kind: "call" | "email" | "meeting" | "demo"; subject: string; account_id: number; contact_id: number | null; opportunity_id: number | null; owner_id: number; happened_on: string; minutes: number };
+  campaign: { id: number; name: string; kind: "email" | "webinar" | "conference" | "content" | "ads"; starts_on: string; ends_on: string; budget: number };
   campaign_member: { campaign_id: number; lead_id: number; responded: number; added_on: string };
   contact: { id: number; name: string; account_id: number; owner_id: number; title: string | null; email: string; phone: string | null; is_primary: number; created_on: string };
   industry: { id: number; name: string };
-  lead: { id: number; name: string; company: string; email: string; phone: string | null; status: string; source: string; owner_id: number; converted_contact_id: number | null; created_on: string };
-  opportunity: { id: number; name: string; account_id: number; owner_id: number; stage: string; amount: number; probability: number; close_date: string; created_on: string; team: string | null };
+  lead: { id: number; name: string; company: string; email: string; phone: string | null; status: "new" | "working" | "qualified" | "converted" | "lost"; source: "web" | "referral" | "event" | "outbound" | "partner"; owner_id: number; converted_contact_id: number | null; created_on: string };
+  opportunity: { id: number; name: string; account_id: number; owner_id: number; stage: "prospecting" | "qualification" | "proposal" | "negotiation" | "closed_won" | "closed_lost"; amount: number; probability: number; close_date: string; created_on: string; team: string | null };
   opportunity_line: { opportunity_id: number; line_no: number; product_sku: string; qty: number; unit_price: number };
-  product: { sku: string | null; name: string; family: string; list_price: number; is_active: number };
-  sales_rep: { id: number; name: string; email: string; title: string; region: string; manager_id: number | null; hired_on: string; quota: number };
-  task: { id: number; subject: string; status: string; priority: number; is_urgent: number; due_on: string; owner_id: number; account_id: number | null; opportunity_id: number | null; created_on: string };
+  product: { sku: string | null; name: string; family: "platform" | "analytics" | "integrations" | "services" | "support"; list_price: number; is_active: number };
+  sales_rep: { id: number; name: string; email: string; title: string; region: "amer" | "emea" | "apac"; manager_id: number | null; hired_on: string; quota: number };
+  task: { id: number; subject: string; status: "open" | "done"; priority: number; is_urgent: number; due_on: string; owner_id: number; account_id: number | null; opportunity_id: number | null; created_on: string };
 };
 
 /** Each table's primary-key columns: what names one of its records. A table without one is absent. */
