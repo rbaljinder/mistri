@@ -871,8 +871,10 @@ interface AppPageManifest {
   cache?: import('./appPublicCache.js').AppPublicCache;
   /** Optional static SEO and JSON-LD overrides on a public free-form page (Preview). */
   seo?: import('./appPublicCache.js').AppPageSeo;
-  /** Hydration mode on a public free-form page: `'full'` (default) or `'none'` for zero-JS static SSR (Preview). */
-  hydrate?: import('./appPublicCache.js').PageHydration;
+  /** True when the page declares a dynamic `seo: ({ data, params }) => ({ ... })` function resolved from its loader during SSR (Preview). */
+  dynamicSeo?: true;
+  /** Render mode on a free-form page: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
+  render?: import('./appPublicCache.js').PageRenderMode;
   /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner (Preview). */
   layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word

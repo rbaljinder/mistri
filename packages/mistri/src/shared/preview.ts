@@ -136,18 +136,28 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './commands: MeasureWord',
   './commands: Page',
   './commands: Period',
-  /* Custom App routes (`routes/*.route.ts`) and scoped request middleware (`middleware.ts`, web platform phase 4). */
+  /* Custom App routes (`routes/*.route.ts`), webhooks (`defineWebhook`), and scoped/composable middleware (`middleware.ts`). */
   './commands: defineRoute',
+  './commands: defineWebhook',
   './commands: AppRoute',
   './commands: AppRouteActor',
   './commands: AppRouteAuth',
   './commands: AppRouteContext',
   './commands: AppRouteMethod',
+  './commands: AppWebhookContext',
+  './commands: RouteResponseHelpers',
+  './commands: RouteReturn',
+  './commands: WebhookHmacVerify',
+  './commands: WebhookVerify',
+  './commands: WebhookVerifyContext',
   './commands: defineMiddleware',
   './commands: AppMiddleware',
   './commands: AppMiddlewareActor',
   './commands: AppMiddlewareContext',
+  './commands: AppMiddlewareControl',
   './commands: AppMiddlewareDecision',
+  './commands: AppMiddlewareMatchContext',
+  './commands: AppMiddlewareMatcher',
 ];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */

@@ -15,7 +15,7 @@ import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
 import { isTenantApp, type AppDef } from '../../shared/app.js';
-import type { AppPublicCache } from '../../shared/appPublicCache.js';
+import { cacheWindowSeconds, type AppPublicCache } from '../../shared/appPublicCache.js';
 
 const DEFAULT_MAX_ENTRIES = 512;
 const MAX_KEY_LENGTH = 1_024;
@@ -326,8 +326,9 @@ export class PublicPageCache {
     snapshot: { appEpoch: number; tableEpochs: Record<string, number>; tagEpochs: Record<string, number> },
   ): CacheEntry {
     const createdAt = this.now();
-    const freshUntil = createdAt + policy.revalidate * 1_000;
-    const staleUntil = freshUntil + (policy.staleWhileRevalidate ?? 0) * 1_000;
+    const window = cacheWindowSeconds(policy);
+    const freshUntil = createdAt + window.revalidate * 1_000;
+    const staleUntil = freshUntil + (window.staleWhileRevalidate ?? 0) * 1_000;
     return {
       page,
       freshUntil,
@@ -395,7 +396,8 @@ export class PublicPageCache {
 
   private async writeL2(key: string, entry: CacheEntry, policy: AppPublicCache): Promise<void> {
     if (!this.l2) return;
-    const ttlMs = Math.max(1_000, (policy.revalidate + (policy.staleWhileRevalidate ?? 0)) * 1_000);
+    const window = cacheWindowSeconds(policy);
+    const ttlMs = Math.max(1_000, (window.revalidate + (window.staleWhileRevalidate ?? 0)) * 1_000);
     try {
       await this.l2.set(this.l2Key(key), JSON.stringify(entry), ttlMs);
     } catch {

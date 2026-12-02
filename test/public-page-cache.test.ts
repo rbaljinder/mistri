@@ -41,7 +41,7 @@ function makeRendered(html: string, complete = true): RenderedHtmlPage {
 
 function makePlan(overrides: Partial<PublicCachePlan> = {}): PublicCachePlan {
   return {
-    policy: { revalidate: 60, staleWhileRevalidate: 300, tags: ['featured'] },
+    policy: { fresh: '1 minute', stale: '5 minutes', tags: ['featured'] },
     tables: ['listing'],
     tags: ['mistri:shop', 'mistri:shop:listing', 'mistri:shop:tag:featured'],
     customTags: ['featured'],
@@ -50,19 +50,22 @@ function makePlan(overrides: Partial<PublicCachePlan> = {}): PublicCachePlan {
   };
 }
 
-test('parsePublicCache validates bounds and tag identifiers', () => {
-  assert.deepEqual(parsePublicCache({ revalidate: 60, staleWhileRevalidate: 300, tags: ['catalog', 'home:hero'] }, 'test'), {
-    revalidate: 60,
-    staleWhileRevalidate: 300,
+test('parsePublicCache validates Mistri durations, bounds, and tag identifiers', () => {
+  assert.deepEqual(parsePublicCache('2 minutes', 'test'), { fresh: '2 minutes' });
+  const parsed = parsePublicCache({ fresh: '1 minute', stale: '5 minutes', tags: ['catalog', 'home:hero'] }, 'test');
+  assert.deepEqual(parsed, {
+    fresh: '1 minute',
+    stale: '5 minutes',
     tags: ['catalog', 'home:hero'],
   });
-  assert.deepEqual(parsePublicCache({ revalidate: 10, staleWhileRevalidate: 0 }, 'test'), { revalidate: 10 });
-  assert.throws(() => parsePublicCache({ revalidate: 0 }, 'test'), /revalidate/);
-  assert.throws(() => parsePublicCache({ revalidate: 86_401 }, 'test'), /revalidate/);
-  assert.throws(() => parsePublicCache({ revalidate: 10.5 }, 'test'), /revalidate/);
-  assert.throws(() => parsePublicCache({ revalidate: 10, staleWhileRevalidate: -1 }, 'test'), /staleWhileRevalidate/);
-  assert.throws(() => parsePublicCache({ revalidate: 10, tags: ['Bad Tag!'] }, 'test'), /cache\.tags/);
-  assert.throws(() => parsePublicCache({ revalidate: 10, tags: ['dup', 'dup'] }, 'test'), /twice/);
+  assert.deepEqual(parsePublicCache(parsed, 'test'), parsed);
+  assert.deepEqual(parsePublicCache({ fresh: '10 seconds', stale: '0 seconds' }, 'test'), { fresh: '10 seconds' });
+  assert.throws(() => parsePublicCache('0 seconds', 'test'), /between 1 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: '2 days' }, 'test'), /between 1 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: 'soon' }, 'test'), /whole number/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', stale: '2 weeks' }, 'test'), /between 0 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', tags: ['Bad Tag!'] }, 'test'), /cache\.tags/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', tags: ['dup', 'dup'] }, 'test'), /twice/);
 });
 
 test('parsePageSeo validates metadata and JSON-LD bounds', () => {
@@ -429,7 +432,7 @@ test('HTTP integration: auth.public.cache serves cached public HTML, bypasses si
         },
         public: {
           read: ['item'],
-          cache: { revalidate: 60, staleWhileRevalidate: 300, tags: ['catalog'] },
+          cache: { fresh: '1 minute', stale: '5 minutes', tags: ['catalog'] },
         },
       },
     },

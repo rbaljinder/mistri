@@ -42,7 +42,7 @@ interface Arrival {
   readonly answered?: boolean;
   /** It names no one, whatever its headers say: a public storefront's request (http/tenantHosts.ts). */
   readonly anonymous?: boolean;
-  /** Public webhook route (`defineRoute({ auth: 'public', originCheck: false })`): skips write Origin/JSON check only when `anonymous` is also true. */
+  /** Public webhook route (`defineWebhook`): skips write Origin/JSON check only when `anonymous` is also true. */
   readonly skipOriginCheck?: boolean;
 }
 
@@ -83,9 +83,9 @@ export async function door<S>(ask: DoorAsk, session: SessionDoor<S>): Promise<{ 
   /* Every request that can change something is checked before it is read, so
      a refusal costs nothing and happens before any work. Admitted on a bearer
      (embedDoor), the Origin was checked against the one the bearer was issued
-     to; the Host and the JSON body still are. Public webhook routes that opt
-     out (`originCheck: false`, attested in authority.lock) run strictly anonymous
-     so no session cookie can be borrowed cross-site. */
+     to; the Host and the JSON body still are. External webhooks (`defineWebhook`,
+     attested in authority.lock) run strictly anonymous so no session cookie
+     can be borrowed cross-site. */
   if (writes(req) && !(arrival.anonymous && arrival.skipOriginCheck)) {
     const refusal = doorRefusal(req, bound, { writing: true })?.error;
     if (refusal) {

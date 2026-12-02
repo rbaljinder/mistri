@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -350,6 +350,199 @@ export default definePage({
     try {
       await assert.rejects(() => loadApp(dir), /auth\.public|public.*secret|secret.*public/i);
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('streams SSR with <Suspense> for signed-in private pages and resolves dynamic seo({ data, params }) from loaders', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mistri-signedin-ssr-seo-'));
+    const dbPath = join(dir, 'app.db');
+    const sqlite = new DatabaseSync(dbPath);
+    sqlite.exec(`
+      CREATE TABLE article (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL);
+      INSERT INTO article (id, slug, title, summary) VALUES (1, 'craft', 'Live Loader Title', 'Dynamic SEO from loader');
+    `);
+    sqlite.close();
+
+    const owner = 'signedin-ssr-main';
+    clearJournal(owner);
+    const registry = new Registry();
+    registry.add({ id: owner, name: 'SignedInSSR', url: dbPath, source: 'config', writable: true });
+
+    await mkdir(join(dir, 'node_modules', '@mistriwork'), { recursive: true });
+    await symlink(join(process.cwd(), 'packages', 'mistri'), join(dir, 'node_modules', '@mistriwork', 'mistri'), 'dir');
+    await writeFile(join(dir, 'package.json'), '{"type":"module"}\n');
+    await mkdir(join(dir, 'pages'), { recursive: true });
+    await writeFile(
+      join(dir, 'app.ts'),
+      `export default {
+  id: 'portal',
+  name: 'Portal',
+  connection: '${owner}',
+  resources: { article: {} },
+  views: { articles: { kind: 'list', from: 'article', label: 'Articles', show: ['title'] } },
+  nav: ['articles'],
+  auth: {
+    roles: { member: { read: true } },
+    public: { read: ['article'] },
+  },
+};
+`,
+    );
+    await writeFile(
+      join(dir, 'commands.ts'),
+      `import { defineCommands, defineLoader, defineLoaders } from '@mistriwork/mistri/commands';
+export default defineCommands({});
+export const loaders = defineLoaders({
+  featured: defineLoader({
+    reads: ['article'],
+    async load({ db }) {
+      const row = await db.article.where({ slug: 'craft' }).first();
+      return { article: row ?? null };
+    },
+  }),
+});
+`,
+    );
+    await writeFile(
+      join(dir, 'pages', '_layout.tsx'),
+      `import { defineLayout, type LayoutProps } from '@mistriwork/mistri/page';
+export default defineLayout({
+  component: function PortalLayout({ children }: LayoutProps) {
+    return <div data-portal-layout="1">{children}</div>;
+  },
+});
+`,
+    );
+    // Private signed-in page (NO public: true!) using <Suspense> streaming SSR
+    await writeFile(
+      join(dir, 'pages', 'workspace.page.tsx'),
+      `import { Suspense } from 'react';
+import { definePage } from '@mistriwork/mistri/page';
+
+let settled = false;
+let pending: Promise<void> | undefined;
+function SlowPrivateMetrics() {
+  if (!settled) {
+    pending ??= new Promise<void>((r) => setTimeout(() => { settled = true; r(); }, 40));
+    throw pending;
+  }
+  return <p data-private-stream="ok">Signed-In Streamed KPI: 42</p>;
+}
+
+const page = definePage({
+  label: 'Workspace',
+  reads: ['article'],
+  component: function WorkspacePage() {
+    const rows = page.useRows('article', { show: ['id', 'title'], limit: 5 });
+    return (
+      <section>
+        <h1>Private Workspace Shell</h1>
+        <p>{(rows.data ?? []).map((r) => String(r.title)).join(', ')}</p>
+        <Suspense fallback={<p>Loading private KPI...</p>}>
+          <SlowPrivateMetrics />
+        </Suspense>
+      </section>
+    );
+  },
+});
+export default page;
+`,
+    );
+    // Public page with dynamic seo({ data, params }) reusing its loader data (zero duplicate DB queries!)
+    await writeFile(
+      join(dir, 'pages', 'spotlight.page.tsx'),
+      `import { definePage } from '@mistriwork/mistri/page';
+export default definePage({
+  label: 'Spotlight',
+  public: true,
+  reads: ['article'],
+  loader: 'featured',
+  seo: ({ data }) => {
+    const item = (data as { article?: { title?: string; summary?: string } } | null)?.article;
+    if (!item?.title) return undefined;
+    return {
+      title: item.title + ' · Portal',
+      description: item.summary,
+      robots: 'index, follow',
+      type: 'article',
+      jsonLd: { '@context': 'https://schema.org', '@type': 'Article', headline: item.title },
+    };
+  },
+  component: function SpotlightPage({ data }) {
+    const item = (data as { article?: { title?: string } } | null)?.article;
+    return <article><h1>{item?.title ?? 'Empty'}</h1></article>;
+  },
+});
+`,
+    );
+
+    const loaded = await loadApp(dir);
+    let currentSession: { id: string; role: string } | null = null;
+    const host: AppHost = {
+      app: loaded,
+      pages: loaded.pages,
+      auth: {
+        spec: loaded.app.auth!,
+        store: 'not-used',
+        handler: async () => {},
+        session: async () =>
+          currentSession ? { id: currentSession.id, who: 'alice@example.com', name: 'Alice', role: currentSession.role } : null,
+        close: async () => {},
+      },
+    };
+
+    const bound = { host: '127.0.0.1', port: 0 };
+    const server = createApp({ registry, bound, apps: [host], pages: loaded.pages });
+    server.listen(0, bound.host);
+    await once(server, 'listening');
+    const { port } = server.address() as { port: number };
+    bound.port = port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Anonymous visitor on private /workspace does NOT receive signed-in SSR markup
+      const anon = await readChunks(`${baseUrl}/workspace`);
+      assert.equal(anon.status, 200);
+      assert.doesNotMatch(anon.body, /Private Workspace Shell/);
+      assert.doesNotMatch(anon.body, /Signed-In Streamed KPI/);
+
+      // 2. Signed-in user on private /workspace DOES receive progressive streaming SSR + nested layout + private no-store!
+      currentSession = { id: 'u-alice', role: 'member' };
+      const signed = await readChunks(`${baseUrl}/workspace`);
+      assert.equal(signed.status, 200);
+      assert.equal(signed.headers['cache-control'], 'private, no-store');
+      assert.equal(signed.headers['x-mistri-cache'], undefined);
+      const csp = String(signed.headers['content-security-policy'] ?? '');
+      const scriptSrc = csp
+        .split(';')
+        .map((s) => s.trim())
+        .find((s) => s.startsWith('script-src '));
+      assert.ok(scriptSrc);
+      assert.match(scriptSrc, /'nonce-[A-Za-z0-9+/=]+'/);
+      assert.doesNotMatch(scriptSrc, /'unsafe-inline'/);
+      assert.match(signed.body, /data-portal-layout="1"/);
+      assert.match(signed.body, /Private Workspace Shell/);
+      assert.match(signed.body, /Live Loader Title/);
+      assert.match(signed.body, /Loading private KPI\.\.\./);
+      assert.match(signed.body, /Signed-In Streamed KPI: 42/);
+
+      // 3. Public page with dynamic seo({ data, params }) populates <title>, description, og:title, robots & JSON-LD from loader!
+      currentSession = null;
+      const spot = await readChunks(`${baseUrl}/spotlight`);
+      assert.equal(spot.status, 200);
+      assert.match(spot.body, /<title>Live Loader Title · Portal<\/title>/);
+      assert.match(spot.body, /<meta name="robots" content="index, follow">/);
+      assert.match(spot.body, /<meta property="og:title" content="Live Loader Title · Portal">/);
+      assert.match(spot.body, /<meta property="og:description" content="Dynamic SEO from loader">/);
+      assert.match(spot.body, /<script type="application\/ld\+json">.*"headline":"Live Loader Title".*<\/script>/);
+      assert.match(spot.body, /<h1>Live Loader Title<\/h1>/);
+    } finally {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeAllConnections();
+      await closed;
+      await registry.closeAll();
+      clearJournal(owner);
       await rm(dir, { recursive: true, force: true });
     }
   });

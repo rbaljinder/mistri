@@ -219,8 +219,10 @@ export interface ShellTitle {
   alternates?: readonly AlternateLink[];
   /** Extra `<meta name|property="..." content="...">` entries for public SEO pages. */
   meta?: readonly MetaEntry[];
-  /** Zero-JS static SSR mode (`hydrate: 'none'`): strips client scripts & preloads when SSR pane renders cleanly. */
+  /** Zero-JS static SSR mode (`render: 'static'`): strips client scripts & preloads when SSR pane renders cleanly. */
   staticHtml?: true;
+  /** True when the SSR pane resolves dynamic `seo({ data, params })` that must populate `<head>` before streaming. */
+  dynamicSeo?: true;
   egress?: ShellEgress;
   /** Origins besides this one that may frame the page (`withFrameAncestors`). */
   frameAncestors?: readonly string[];
@@ -301,10 +303,44 @@ interface HeadBranding {
   readonly private: boolean;
 }
 
-/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, and its markup. */
+/** Dynamic per-page SEO metadata computed during SSR from a page's loader data. */
+interface DrawnPaneSeo {
+  readonly title?: string;
+  readonly description?: string;
+  readonly robots?: string;
+  readonly type?: 'website' | 'article';
+  readonly image?: string;
+  readonly imageAlt?: string;
+  readonly jsonLd?: Readonly<Record<string, unknown>>;
+}
+
+/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, its markup, and optional dynamic SEO. */
 interface DrawnPane {
   kind: string;
   html: string;
+  seo?: DrawnPaneSeo;
+}
+
+/** Merge dynamic per-page SEO computed during SSR into the shell head before writing `<head>`. */
+function withDynamicSeo(shell: ShellTitle | undefined, seo: DrawnPaneSeo | undefined): ShellTitle | undefined {
+  if (!shell || !seo) return shell;
+  const social: SocialHead | undefined = shell.social
+    ? {
+        ...shell.social,
+        ...(seo.title ? { title: seo.title } : {}),
+        ...(seo.description ? { description: seo.description } : {}),
+        ...(seo.type ? { type: seo.type } : {}),
+        ...(seo.image ? { image: seo.image } : {}),
+        ...(seo.imageAlt ? { imageAlt: seo.imageAlt } : {}),
+      }
+    : undefined;
+  return {
+    ...shell,
+    ...(seo.title ? { title: seo.title } : {}),
+    ...(seo.robots ? { robots: seo.robots } : {}),
+    ...(seo.jsonLd ? { jsonLd: seo.jsonLd } : {}),
+    ...(social ? { social } : {}),
+  };
 }
 
 /** A page's data block (firstPaint.ts), written where the page's body ends, and the answers it carries by request. */
@@ -812,10 +848,10 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
                  head, pane or data blocks are spliced in. */
               const template = await vite.transformIndexHtml(sourceURL, raw);
               /* No built files to preload from source; an App theme's own faces are the App's, and are said as in a build. */
-              const baseHtml = withHead(withLooks(template, shell, []), shell);
               const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
               if (res.destroyed || res.writableEnded) return;
-              if (!head && !shell?.staticHtml && shell?.streamPane && shell?.data) {
+              if (!head && !shell?.staticHtml && !shell?.dynamicSeo && shell?.streamPane && shell?.data) {
+                const baseHtml = withHead(withLooks(template, shell, []), shell);
                 const headers: Record<string, string> = {
                   'content-type': MIME['.html'],
                   'cache-control': PERSONAL,
@@ -829,6 +865,8 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
               }
               const data = await pageData(shell, head);
               const pane = head ? undefined : await drawnPane(shell, data);
+              const effectiveShell = withDynamicSeo(shell, pane?.seo);
+              const baseHtml = withHead(withLooks(template, effectiveShell, []), effectiveShell);
               const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
               const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
@@ -1013,12 +1051,13 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
        signed-in shell went as brotli. The tag is of the bytes sent, so each
        coding has its own, as the static copies do. */
     const isPage = asset.type === MIME['.html'];
-    if (isPage && shell?.staticHtml && shell?.pane) {
+    if (isPage && (shell?.staticHtml || shell?.dynamicSeo) && shell?.pane) {
       const plain = asset.variants.find((v) => !v.encoding)!;
       const data = await pageData(shell, head);
       const pane = head ? undefined : await drawnPane(shell, data);
-      const staticRendered = Boolean(pane?.kind === 'page');
-      const baseHtml = withHead(withLooks(await readFile(plain.file, 'utf8'), shell, assets.keys()), shell);
+      const effectiveShell = withDynamicSeo(shell, pane?.seo);
+      const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+      const baseHtml = withHead(withLooks(await readFile(plain.file, 'utf8'), effectiveShell, assets.keys()), effectiveShell);
       const text = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
       const page = Buffer.from(text, 'utf8');
       if (res.destroyed || res.writableEnded) return;
@@ -1171,9 +1210,9 @@ async function loadInventory(dir: string): Promise<Map<string, Asset>> {
  */
 /**
  * Convert a server-rendered public custom page shell into a zero-JS static HTML
- * document (`hydrate: 'none'`): removes `data-starting`, all `<link rel="modulepreload">`,
+ * document (`render: 'static'`): removes `data-starting`, all `<link rel="modulepreload">`,
  * all executable `<script>` elements (preserving `<script type="application/ld+json">`),
- * and replaces `<body>` with only the server-rendered `<main id="content" data-ssr="page" data-hydrate="none">`.
+ * and replaces `<body>` with only the server-rendered `<main id="content" data-ssr="page" data-render="static">`.
  */
 export function stripClientRuntime(shellHtml: string, paneHtml: string): string {
   let out = shellHtml.replace(
@@ -1187,7 +1226,7 @@ export function stripClientRuntime(shellHtml: string, paneHtml: string): string 
     /\btype\s*=\s*["']application\/ld\+json["']/i.test(attrs) ? full : '',
   );
   /* Replace staff shell body (topbar, sidebar, startup skeleton, boot script) with clean SSR content only. */
-  const main = `<body class="app-mode site-mode">\n    <main class="content" id="content" data-ssr="page" data-hydrate="none">${paneHtml}</main>\n  </body>`;
+  const main = `<body class="app-mode site-mode">\n    <main class="content" id="content" data-ssr="page" data-render="static">${paneHtml}</main>\n  </body>`;
   if (/<body\b[^>]*>[\s\S]*?<\/body>/i.test(out)) {
     out = out.replace(/<body\b[^>]*>[\s\S]*?<\/body>/i, () => main);
   }
@@ -1222,6 +1261,7 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
       complete = false;
     }
   }
+  const effectiveShell = withDynamicSeo(shell, pane?.seo);
   const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
   if (SOURCE_CLIENT) {
     const base = shell?.mount?.base ?? '';
@@ -1229,13 +1269,13 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
     const sourceURL = `${base}${req.url ?? '/'}`;
     const raw = await readFile(join(files.source, 'index.html'), 'utf8');
     const template = await vite.transformIndexHtml(sourceURL, raw);
-    const baseHtml = withHead(withLooks(template, shell, []), shell);
+    const baseHtml = withHead(withLooks(template, effectiveShell, []), effectiveShell);
     const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
-    const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
+    const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), effectiveShell);
     return {
       html,
       policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
-      permissions: pagePermissions(shell),
+      permissions: pagePermissions(effectiveShell),
       supportsCompression: false,
       complete,
     };
@@ -1246,13 +1286,13 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
   if (!asset || asset.type !== MIME['.html']) return undefined;
   const plain = asset.variants.find((v) => !v.encoding)!;
   const template = await readFile(plain.file, 'utf8');
-  const baseHtml = withHead(withLooks(template, shell, assets.keys()), shell);
+  const baseHtml = withHead(withLooks(template, effectiveShell, assets.keys()), effectiveShell);
   const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
-  const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
+  const rawPolicy = asset.policy ? pagePolicy(asset.policy, effectiveShell) : undefined;
   return {
     html,
     ...(rawPolicy ? { policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy } : {}),
-    permissions: pagePermissions(shell),
+    permissions: pagePermissions(effectiveShell),
     supportsCompression: asset.variants.some((v) => v.encoding),
     complete,
   };

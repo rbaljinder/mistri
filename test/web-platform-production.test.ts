@@ -1,15 +1,15 @@
 /**
  * Pre-1.0 hardening tests for Web Platform Phases 1–4:
- *  - External server-to-server webhook route (`originCheck: false` on `auth: 'public'`):
- *    accepts raw non-JSON POST without Origin, runs strictly anonymous, attested in authority.lock,
- *    and refused on authenticated routes.
- *  - Full `mistri build` (`buildApp`) -> `loadBuiltApp` round-trip for nested layouts, zero-JS ISR,
- *    custom routes (`server/routes.json` + `server/route-*.mjs`), middleware (`server/middleware.mjs`),
- *    redirects, and rewrites.
+ *  - `defineWebhook`: enforces explicit verification (`verify`), strips auth cookies, accepts raw non-JSON
+ *    POST without Origin, attests cleanly in `authority.lock`, and rejects unsigned/bad requests with 401.
+ *  - Full `mistri build` (`buildApp`) -> `loadBuiltApp` round-trip for nested layouts, `render: 'static'`,
+ *    Mistri Duration ISR `cache`, custom routes (`server/routes.json` + `server/route-*.mjs`),
+ *    middleware (`server/middleware.mjs`), redirects, and rewrites.
  *  - Production `builtClient` (`packages/mistri/dist/client`) verification for streaming SSR with
- *    brotli + per-request CSP `nonce` and zero-JS `staticHtml` with strong ETag + 304.
+ *    brotli + per-request CSP `nonce` and zero-JS `staticHtml` (`data-render="static"`) with ETag + 304.
  */
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -23,7 +23,7 @@ import { Registry } from '../packages/engine/src/server/connections.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
 import { clearJournal } from '../packages/engine/src/server/journal.js';
 import { loadBuiltApp } from '../packages/mistri/src/server/app/appBuild.js';
-import { defineRoute } from '../packages/mistri/src/server/app/appRoutes.js';
+import { defineWebhook } from '../packages/mistri/src/server/app/appRoutes.js';
 import { type AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { buildApp } from '../packages/mistri/src/server/build/build.js';
 import { createApp } from './support/createApp.js';
@@ -34,30 +34,26 @@ const COMMANDS_IMPORT = resolve('packages/mistri/src/server/commands.ts');
 const BUILT_CLIENT_DIR = resolve('packages/mistri/dist/client');
 
 describe('Pre-1.0 Web Platform Hardening: webhooks, mistri build, and builtClient production mode', () => {
-  it('refuses originCheck: false on authenticated routes', () => {
+  it('validates defineWebhook verify declarations strictly', () => {
     assert.throws(
       () =>
-        defineRoute({
-          methods: ['POST'],
-          auth: 'signedIn',
-          originCheck: false,
-          handle: () => new Response('no'),
+        defineWebhook({
+          verify: undefined as never,
+          handle: () => ({ ok: true }),
         }),
-      /originCheck: false.*only allowed when auth is 'public'/i,
+      /requires "verify"/i,
     );
     assert.throws(
       () =>
-        defineRoute({
-          methods: ['POST'],
-          auth: { roles: ['admin'] },
-          originCheck: false,
-          handle: () => new Response('no'),
+        defineWebhook({
+          verify: { hmac: 'sha256', header: 'x-sig', secret: 'not-an-env-var' },
+          handle: () => ({ ok: true }),
         }),
-      /originCheck: false.*only allowed when auth is 'public'/i,
+      /environment variable name/i,
     );
   });
 
-  it('builds and serves an App with layouts, ISR, hydrate: none, custom routes, webhook (originCheck: false), middleware, redirects, and rewrites', async () => {
+  it('builds and serves an App with layouts, duration ISR, render: static, custom routes, HMAC webhook, middleware, redirects, and rewrites', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mistri-wp-build-'));
     const appDir = join(root, 'src-app');
     const outDir = join(root, 'built-app');
@@ -122,8 +118,8 @@ export default defineLayout({
 const page = definePage({
   label: 'About',
   public: true,
-  hydrate: 'none',
-  cache: { revalidate: 120, tags: ['stories'] },
+  render: 'static',
+  cache: { fresh: '2 minutes', tags: ['stories'] },
   reads: ['article'],
   component: function AboutPage() {
     const rows = page.useRows('article', { show: ['id', 'title'], limit: 5 });
@@ -141,11 +137,9 @@ export default defineRoute({
   methods: ['GET'],
   auth: 'public',
   reads: ['article'],
-  async handle({ db }) {
+  async handle({ db, xml }) {
     const rows = await db.article.where({}).limit(5);
-    return new Response('<feed>' + rows.map((r) => String(r.title)).join(',') + '</feed>', {
-      headers: { 'content-type': 'application/xml; charset=utf-8' },
-    });
+    return xml('<feed>' + rows.map((r) => String(r.title)).join(',') + '</feed>');
   },
 });
 `,
@@ -153,15 +147,11 @@ export default defineRoute({
 
     await writeFile(
       join(appDir, 'routes', 'webhooks', 'hook.route.ts'),
-      `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
-export default defineRoute({
-  methods: ['POST'],
-  auth: 'public',
-  originCheck: false,
-  async handle({ req, actor }) {
-    const raw = await req.text();
-    const sig = req.headers.get('x-webhook-sig') ?? '';
-    return Response.json({ ok: true, sig, bodyLength: raw.length, signedIn: actor.signedIn });
+      `import { defineWebhook } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineWebhook({
+  verify: { hmac: 'sha256', header: 'x-webhook-sig', secret: 'MISTRI_BUILD_WEBHOOK_SECRET', prefix: 'sha256=' },
+  handle({ rawBody }) {
+    return { ok: true, bodyLength: rawBody.length };
   },
 });
 `,
@@ -171,8 +161,8 @@ export default defineRoute({
       join(appDir, 'middleware.ts'),
       `import { defineMiddleware } from ${JSON.stringify(COMMANDS_IMPORT)};
 export default defineMiddleware({
-  handle({ path }) {
-    return { action: 'next', headers: { 'x-built-mw': path } };
+  handle(ctx) {
+    ctx.header('x-built-mw', ctx.path);
   },
 });
 `,
@@ -187,7 +177,10 @@ export default defineMiddleware({
     const built = await loadBuiltApp(outDir);
     assert.equal(built.routes?.length, 2);
     assert.ok(built.middleware);
-    assert.match(built.authority?.report ?? '', /route \/webhooks\/hook POST public originCheck:false/);
+    assert.match(
+      built.authority?.report ?? '',
+      /webhook \/webhooks\/hook \(POST, verify:hmac-sha256\(x-webhook-sig,MISTRI_BUILD_WEBHOOK_SECRET\)\)/,
+    );
 
     const host: AppHost = {
       app: built,
@@ -196,7 +189,7 @@ export default defineMiddleware({
         spec: built.app.auth!,
         store: 'not-used',
         handler: async () => {},
-        // Even if session() would return a user, originCheck:false webhooks MUST run strictly anonymous!
+        // Even if session() would return a user, defineWebhook MUST run strictly anonymous!
         session: async () => ({ id: 'u-admin', who: 'admin@example.com', name: 'Admin', role: 'admin' }),
         close: async () => {},
       },
@@ -210,20 +203,34 @@ export default defineMiddleware({
     bound.port = port;
     const baseUrl = `http://127.0.0.1:${port}`;
 
+    const prevSecret = process.env.MISTRI_BUILD_WEBHOOK_SECRET;
+    process.env.MISTRI_BUILD_WEBHOOK_SECRET = 'built-webhook-secret';
+
     try {
-      // 1. External webhook POST with raw text/plain body, NO Origin header, and a session cookie -> 200 & strictly anonymous
+      const payload = 'raw-webhook-payload';
+      const validSig = 'sha256=' + createHmac('sha256', 'built-webhook-secret').update(payload).digest('hex');
+
+      // 1a. Missing/invalid HMAC signature -> 401
+      const badHook = await fetch(`${baseUrl}/webhooks/hook`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'x-webhook-sig': 'sha256=invalid' },
+        body: payload,
+      });
+      assert.equal(badHook.status, 401);
+
+      // 1b. External webhook POST with raw text/plain body, NO Origin header, valid HMAC -> 200
       const hook = await fetch(`${baseUrl}/webhooks/hook`, {
         method: 'POST',
         headers: {
           'content-type': 'text/plain',
-          'x-webhook-sig': 'sha256=abc123',
+          'x-webhook-sig': validSig,
           cookie: 'mistri-prodapp.session_token=fake-token',
         },
-        body: 'raw-webhook-payload',
+        body: payload,
       });
       assert.equal(hook.status, 200);
       assert.equal(hook.headers.get('x-built-mw'), '/webhooks/hook');
-      assert.deepEqual(await hook.json(), { ok: true, sig: 'sha256=abc123', bodyLength: 19, signedIn: false });
+      assert.deepEqual(await hook.json(), { ok: true, bodyLength: 19 });
 
       // 2. Built custom XML route reading DB
       const feed = await fetch(`${baseUrl}/feed.xml`);
@@ -235,16 +242,22 @@ export default defineMiddleware({
       assert.equal(redir.status, 301);
       assert.equal(redir.headers.get('location'), '/about');
 
-      // Use anonymous session for public page test
       host.auth!.session = async () => null;
       const story = await fetch(`${baseUrl}/story`);
       assert.equal(story.status, 200);
       assert.equal(story.headers.get('x-built-mw'), '/story');
+      assert.equal(story.headers.get('x-mistri-cache'), 'MISS');
       assert.match(story.headers.get('content-security-policy') ?? '', /script-src 'none'/);
       const html = await story.text();
       assert.match(html, /Built Layout Chrome/);
       assert.match(html, /Built Production Story/);
+      assert.match(html, /data-ssr="page" data-render="static"/);
+
+      const storyHit = await fetch(`${baseUrl}/story`);
+      assert.equal(storyHit.headers.get('x-mistri-cache'), 'HIT');
     } finally {
+      if (prevSecret === undefined) delete process.env.MISTRI_BUILD_WEBHOOK_SECRET;
+      else process.env.MISTRI_BUILD_WEBHOOK_SECRET = prevSecret;
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections();
       await closed;
@@ -256,83 +269,92 @@ export default defineMiddleware({
 
   it('serves progressive streaming SSR with brotli + CSP nonce and zero-JS staticHtml with ETag/304 through production builtClient', async () => {
     const serve = builtClient(BUILT_CLIENT_DIR);
-    let mode: 'stream' | 'static' = 'stream';
-
-    const server = http.createServer((req, res) => {
-      if (mode === 'stream') {
-        void serve(req, res, req.method === 'HEAD', {
-          path: '/demo/stream',
-          title: 'Streaming Built Page',
-          data: async () => ({ block: '<script type="application/json" id="mistri-first-paint">{}</script>' }),
+    const server = http.createServer(async (req, res) => {
+      if (req.url === '/stream-test') {
+        await serve(req, res, false, {
+          title: 'Stream Built Test',
+          path: '/demo/stream-test',
+          data: async () => ({
+            block: '<script type="application/json" id="mistri-first-paint">{"reads":{}}</script>',
+            answers: {},
+          }),
           streamPane: async (_answers, writer, { nonce }) => {
             writer.open('page');
-            writer.write('<div id="shell">Shell Ready</div>');
-            await new Promise((r) => setTimeout(r, 40));
-            writer.write(`<div hidden id="S:0">Resolved</div><script nonce="${nonce}">/*swap*/</script>`);
+            writer.write('<div id="shell">Built Shell</div>');
+            await new Promise((r) => setTimeout(r, 25));
+            writer.write(`<div id="deferred">Deferred Built Chunk</div><script nonce="${nonce}">/*swap*/</script>`);
             return true;
           },
         });
-      } else {
-        void serve(req, res, req.method === 'HEAD', {
-          path: '/demo/static',
-          title: 'Static Built Page',
-          staticHtml: true,
-          jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Static Built Page' },
-          pane: async () => ({ kind: 'page', html: '<h1>Zero JS Built</h1>' }),
-        });
+        return;
       }
+      if (req.url === '/static-test') {
+        await serve(req, res, false, {
+          title: 'Static Built Test',
+          path: '/demo/static-test',
+          staticHtml: true,
+          robots: 'index, follow',
+          jsonLd: { '@context': 'https://schema.org', '@type': 'WebPage', name: 'Static Built Test' },
+          data: async () => ({ block: '', answers: {} }),
+          pane: async () => ({ kind: 'page', html: '<article><h1>Pure Static Built HTML</h1></article>' }),
+        });
+        return;
+      }
+      res.writeHead(404).end('not found');
     });
-
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const { port } = server.address() as { port: number };
-    const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
-      // 1. Streaming SSR through builtClient with brotli compression and per-request CSP nonce
-      const streamRes = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolveRes, reject) => {
-        http
-          .get(`${baseUrl}/demo/stream`, { headers: { 'accept-encoding': 'br' } }, (res) => {
-            const parts: Buffer[] = [];
-            res.on('data', (chunk: Buffer) => parts.push(chunk));
-            res.on('end', () => resolveRes({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(parts) }));
-            res.on('error', reject);
-          })
-          .on('error', reject);
+      // 1. Streaming SSR through builtClient with brotli + per-request CSP nonce (no unsafe-inline)
+      const streamRes = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolveRes, reject) => {
+        const req = http.get(`http://127.0.0.1:${port}/stream-test`, { headers: { 'accept-encoding': 'br' } }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => {
+            const raw = Buffer.concat(chunks);
+            const body = res.headers['content-encoding'] === 'br' ? brotliDecompressSync(raw).toString('utf8') : raw.toString('utf8');
+            resolveRes({ status: res.statusCode ?? 0, headers: res.headers, body });
+          });
+          res.on('error', reject);
+        });
+        req.on('error', reject);
       });
       assert.equal(streamRes.status, 200);
       assert.equal(streamRes.headers['content-encoding'], 'br');
       const csp = String(streamRes.headers['content-security-policy'] ?? '');
       const scriptSrc = csp
         .split(';')
-        .map((d) => d.trim())
-        .find((d) => d.startsWith('script-src '));
+        .map((s) => s.trim())
+        .find((s) => s.startsWith('script-src '));
       assert.ok(scriptSrc);
       assert.doesNotMatch(scriptSrc, /'unsafe-inline'/);
       const nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(scriptSrc)?.[1];
-      assert.ok(nonce, `expected nonce in builtClient CSP script-src: ${scriptSrc}`);
-      const decoded = brotliDecompressSync(streamRes.body).toString('utf8');
-      assert.match(decoded, /data-ssr="page"/);
-      assert.match(decoded, /Shell Ready/);
-      assert.ok(decoded.includes(`<script nonce="${nonce}">/*swap*/</script>`));
+      assert.ok(nonce, `expected CSP nonce in builtClient streaming response, got ${scriptSrc}`);
+      assert.match(streamRes.body, /Built Shell/);
+      assert.match(streamRes.body, /Deferred Built Chunk/);
+      assert.ok(streamRes.body.includes(`<script nonce="${nonce}">/*swap*/</script>`));
 
-      // 2. Zero-JS staticHtml through builtClient with script-src 'none', JSON-LD intact, strong ETag, and 304 Not Modified
-      mode = 'static';
-      const s1 = await fetch(`${baseUrl}/demo/static`);
-      assert.equal(s1.status, 200);
-      const etag = s1.headers.get('etag');
+      // 2. Zero-JS staticHtml through builtClient with script-src 'none', ETag, and 304 Not Modified
+      const static1 = await fetch(`http://127.0.0.1:${port}/static-test`);
+      assert.equal(static1.status, 200);
+      assert.match(static1.headers.get('content-security-policy') ?? '', /script-src 'none'/);
+      const etag = static1.headers.get('etag');
       assert.ok(etag);
-      assert.match(s1.headers.get('content-security-policy') ?? '', /script-src 'none'/);
-      const html = await s1.text();
-      assert.match(html, /Zero JS Built/);
-      assert.match(html, /data-hydrate="none"/);
-      assert.match(html, /application\/ld\+json/);
-      assert.equal(html.match(/<script\b(?![^>]*type=["']application\/ld\+json["'])/gi), null);
+      const staticHtml = await static1.text();
+      assert.match(staticHtml, /Pure Static Built HTML/);
+      assert.match(staticHtml, /data-ssr="page" data-render="static"/);
+      assert.match(staticHtml, /application\/ld\+json/);
+      const scripts = [...staticHtml.matchAll(/<script\b([^>]*)>/gi)];
+      assert.equal(scripts.length, 1);
 
-      const s2 = await fetch(`${baseUrl}/demo/static`, { headers: { 'if-none-match': etag } });
-      assert.equal(s2.status, 304);
+      const static304 = await fetch(`http://127.0.0.1:${port}/static-test`, {
+        headers: { 'if-none-match': etag },
+      });
+      assert.equal(static304.status, 304);
     } finally {
-      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       server.closeAllConnections();
       await closed;
     }

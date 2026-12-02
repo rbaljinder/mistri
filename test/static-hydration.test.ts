@@ -1,9 +1,10 @@
 /**
  * Phase 2 web-platform tests:
- *  - `definePage({ public: true, hydrate: 'none' })` zero-JS static SSR mode
+ *  - `definePage({ public: true, render: 'static' })` zero-JS static SSR mode
+ *  - `definePage({ render: 'client' })` SPA-only opt-out (skips SSR)
  *  - `stripClientRuntime` & `staticScriptPolicy` (`script-src 'none'`)
- *  - Validation refusals for non-public pages and pages declaring commands/forms
- *  - End-to-end HTTP test combining `hydrate: 'none'`, `cache`, and `seo` (JSON-LD + robots)
+ *  - Validation refusals for `render: 'static'` on non-public pages or pages with commands/forms
+ *  - End-to-end HTTP test combining `render: 'static'`, duration `cache`, and `seo` (JSON-LD + robots)
  */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -17,7 +18,7 @@ import { shellPolicy, staticScriptPolicy, stripClientRuntime, withHead } from '.
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
 import { clearJournal } from '../packages/engine/src/server/journal.js';
 import { loadApp, type AppHost } from '../packages/mistri/src/server/app/apps.js';
-import { parsePageHydrate } from '../packages/mistri/src/shared/appPublicCache.js';
+import { parsePageRender } from '../packages/mistri/src/shared/appPublicCache.js';
 import { createApp } from './support/createApp.js';
 
 setFirstPaintBudget(60_000);
@@ -43,11 +44,12 @@ const SAMPLE_SHELL = `<!doctype html>
   <script type="module" src="/boot.js"></script>
 </html>`;
 
-test('parsePageHydrate accepts full or none and refuses other values', () => {
-  assert.equal(parsePageHydrate('full', 'test'), 'full');
-  assert.equal(parsePageHydrate('none', 'test'), 'none');
-  assert.throws(() => parsePageHydrate('islands', 'test'), /hydrate/);
-  assert.throws(() => parsePageHydrate(false, 'test'), /hydrate/);
+test('parsePageRender accepts stream, static, or client and refuses other values', () => {
+  assert.equal(parsePageRender('stream', 'test'), 'stream');
+  assert.equal(parsePageRender('static', 'test'), 'static');
+  assert.equal(parsePageRender('client', 'test'), 'client');
+  assert.throws(() => parsePageRender('islands', 'test'), /render/);
+  assert.throws(() => parsePageRender(false, 'test'), /render/);
 });
 
 test('stripClientRuntime removes all executable scripts and staff chrome while preserving JSON-LD and CSS', () => {
@@ -75,7 +77,7 @@ test('stripClientRuntime removes all executable scripts and staff chrome while p
   assert.match(stripped, /<script type="application\/ld\+json">.*"AboutPage".*<\/script>/);
   assert.match(
     stripped,
-    /<main class="content" id="content" data-ssr="page" data-hydrate="none"><article><h1>Hello Static World<\/h1><\/article><\/main>/,
+    /<main class="content" id="content" data-ssr="page" data-render="static"><article><h1>Hello Static World<\/h1><\/article><\/main>/,
   );
 
   // Zero executable <script> tags remain (only application/ld+json).
@@ -87,8 +89,8 @@ test('stripClientRuntime removes all executable scripts and staff chrome while p
   assert.match(csp, /(?:^|; )script-src 'none'(?:;|$)/);
 });
 
-test('loadApp refuses hydrate: "none" on non-public pages and on public pages with commands', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mistri-hydrate-refuse-'));
+test('loadApp refuses render: "static" on non-public pages and accepts render: "client" on private pages', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mistri-render-refuse-'));
   try {
     mkdirSync(join(dir, 'pages'), { recursive: true });
     writeFileSync(
@@ -113,18 +115,32 @@ test('loadApp refuses hydrate: "none" on non-public pages and on public pages wi
       `import { definePage } from '@mistriwork/mistri/page';
       export default definePage({
         label: 'Private Static',
-        hydrate: 'none',
+        render: 'static',
         reads: ['item'],
         component: () => null,
       });`,
     );
-    await assert.rejects(() => loadApp(dir), /\[page-hydrate\]/);
+    await assert.rejects(() => loadApp(dir), /\[page-render\]/);
+
+    // render: 'client' (SPA-only opt-out) is valid on any page, including private ones.
+    writeFileSync(
+      join(dir, 'pages', 'private-static.page.tsx'),
+      `import { definePage } from '@mistriwork/mistri/page';
+      export default definePage({
+        label: 'Private Canvas',
+        render: 'client',
+        reads: ['item'],
+        component: () => null,
+      });`,
+    );
+    const ok = await loadApp(dir);
+    assert.equal((ok.app.views['private-static'] as { page?: { render?: string } }).page?.render, 'client');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('HTTP integration: public definePage with hydrate: "none", cache, and seo serves zero-JS cached HTML', async () => {
+test('HTTP integration: public definePage with render: "static", duration cache, and seo serves zero-JS cached HTML (and render: "client" skips SSR)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mistri-static-http-'));
   const dbFile = join(dir, 'editorial.db');
   const db = new DatabaseSync(dbFile);
@@ -164,8 +180,8 @@ test('HTTP integration: public definePage with hydrate: "none", cache, and seo s
       label: 'About',
       public: true,
       head: false,
-      hydrate: 'none',
-      cache: { revalidate: 120, staleWhileRevalidate: 600, tags: ['editorial'] },
+      render: 'static',
+      cache: { fresh: '2 minutes', stale: '10 minutes', tags: ['editorial'] },
       seo: {
         title: 'About Journal',
         description: 'Zero-JS server-rendered editorial page',
@@ -187,6 +203,17 @@ test('HTTP integration: public definePage with hydrate: "none", cache, and seo s
       },
     });
     export default page;`,
+  );
+  writeFileSync(
+    join(dir, 'pages', 'canvas.page.tsx'),
+    `import { definePage } from '@mistriwork/mistri/page';
+    export default definePage({
+      label: 'Canvas',
+      public: true,
+      render: 'client',
+      reads: ['article'],
+      component: () => <div>CLIENT_ONLY_CANVAS_MARKER</div>,
+    });`,
   );
 
   const loaded = await loadApp(dir);
@@ -223,7 +250,7 @@ test('HTTP integration: public definePage with hydrate: "none", cache, and seo s
     // Server-rendered database content is present in HTML.
     assert.match(html, /Journal Dispatch/);
     assert.match(html, /Zero JS Craft/);
-    assert.match(html, /data-ssr="page" data-hydrate="none"/);
+    assert.match(html, /data-ssr="page" data-render="static"/);
     assert.match(html, /<title>About Journal<\/title>/);
     assert.match(html, /<meta name="robots" content="index, follow">/);
     assert.match(html, /<meta property="og:type" content="article">/);
@@ -241,6 +268,13 @@ test('HTTP integration: public definePage with hydrate: "none", cache, and seo s
     assert.equal(res2.status, 200);
     assert.equal(res2.headers.get('x-mistri-cache'), 'HIT');
     assert.equal(res2.headers.get('etag'), res1.headers.get('etag'));
+
+    // render: 'client' skips server-side React rendering and serves the SPA shell directly.
+    const clientOnly = await fetch(`${baseUrl}/canvas`);
+    assert.equal(clientOnly.status, 200);
+    const clientHtml = await clientOnly.text();
+    assert.equal(clientHtml.includes('CLIENT_ONLY_CANVAS_MARKER'), false);
+    assert.doesNotMatch(clientHtml, /<main[^>]*data-ssr="page"/);
   } finally {
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeAllConnections();

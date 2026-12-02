@@ -1,24 +1,43 @@
 /**
- * Public HTML caching (ISR / stale-while-revalidate) and per-page SEO metadata
- * declarations, shared between `auth.public.cache`, `definePage({ public: true, cache, seo })`,
- * the App loader, and the HTTP cache layer.
+ * Public HTML caching (ISR / stale-while-revalidate), render mode (`stream` | `static` | `client`),
+ * and per-page SEO metadata declarations, shared between `auth.public.cache`,
+ * `definePage({ public, render, cache, seo })`, `defineRoute({ cache })`, the App loader,
+ * and the HTTP cache layer.
  */
+import { DURATION_WORDS, parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { allowKeys, isRecord } from '@mistriwork/engine/shared/model.js';
 
-/** Caching policy for anonymous public HTML responses (ISR + CDN headers). */
+/** Authored caching policy for public HTML/route responses using Mistri's canonical Duration grammar (`'2 minutes'`, `'10 minutes'`). */
+export type AppPublicCacheInput =
+  | string
+  | {
+      /** How long cached HTML/response stays fresh (e.g. `'30 seconds'`, `'2 minutes'`, `'1 hour'`; 1s..24h). */
+      readonly fresh: string;
+      /** Extra window stale HTML may be served while refreshing in background (e.g. `'10 minutes'`, `'1 day'`; 0..7d). */
+      readonly stale?: string;
+      /** Extra logical cache tags beside automatic app + table tags. */
+      readonly tags?: readonly string[];
+    };
+
+/** Normalized caching policy storing Mistri Duration strings (100% idempotent under re-parse & app.json round-trips). */
 export interface AppPublicCache {
-  /** Freshness window in seconds (`1..86400`), emitted as `s-maxage` and used as server cache TTL. */
-  readonly revalidate: number;
-  /** Extra seconds stale HTML may be served while refreshing in background (`0..604800`). */
-  readonly staleWhileRevalidate?: number;
+  /** Freshness window in Mistri Duration grammar (e.g. `'2 minutes'`, 1s..24h). */
+  readonly fresh: string;
+  /** Optional stale-while-revalidate window in Mistri Duration grammar (e.g. `'10 minutes'`, >0..7d). */
+  readonly stale?: string;
   /** Extra logical cache tags beside automatic app + table tags. */
   readonly tags?: readonly string[];
 }
 
-/** Hydration strategy for a public free-form page (`'full'` default, `'none'` zero-JS static SSR). */
-export type PageHydration = 'full' | 'none';
+/**
+ * Rendering strategy for a free-form page:
+ * - `'stream'` (default): SSR + progressive `<Suspense>` streaming (both public and signed-in pages)
+ * - `'static'`: zero-JS static SSR (`script-src 'none'`, public pages without commands/forms)
+ * - `'client'`: client-only SPA opt-out (skips server-side React render)
+ */
+export type PageRenderMode = 'stream' | 'static' | 'client';
 
-/** Static per-page SEO & structured data overrides on a public free-form page. */
+/** Per-page SEO & structured data overrides on a public free-form page. */
 export interface AppPageSeo {
   readonly title?: string;
   readonly description?: string;
@@ -37,27 +56,41 @@ const ROBOTS_PATTERN = /^[a-zA-Z0-9,\s:_-]{1,200}$/;
 const IMAGE_URL_PATTERN = /^(?:https?:\/\/|\/)/;
 const MAX_JSON_LD_BYTES = 32_768;
 
-/** Parse and validate a `cache: { revalidate, staleWhileRevalidate?, tags? }` block. */
+function parseCacheSeconds(value: unknown, label: string, min: number, max: number): number {
+  const ms = parseDuration(value);
+  if (ms === undefined) {
+    throw new Error(`${label} must be ${DURATION_WORDS}.`);
+  }
+  const seconds = Math.floor(ms / 1000);
+  if (!Number.isInteger(seconds) || seconds < min || seconds > max) {
+    throw new Error(`${label} must be between ${min} seconds and ${max} seconds.`);
+  }
+  return seconds;
+}
+
+/** Convert an `AppPublicCache` policy's Mistri Duration strings into whole seconds for HTTP headers & TTLs. */
+export function cacheWindowSeconds(policy: AppPublicCache): { readonly revalidate: number; readonly staleWhileRevalidate?: number } {
+  const revalidate = Math.max(1, Math.floor((parseDuration(policy.fresh) ?? 1_000) / 1_000));
+  const stale = policy.stale ? Math.floor((parseDuration(policy.stale) ?? 0) / 1_000) : 0;
+  return stale > 0 ? { revalidate, staleWhileRevalidate: stale } : { revalidate };
+}
+
+/** Parse and validate `cache: '2 minutes'` or `cache: { fresh: '2 minutes', stale?: '10 minutes', tags? }`. */
 export function parsePublicCache(raw: unknown, at: string): AppPublicCache {
+  if (typeof raw === 'string') {
+    parseCacheSeconds(raw, `${at}: "cache"`, 1, MAX_REVALIDATE_SECONDS);
+    return Object.freeze({ fresh: raw.trim() });
+  }
   if (!isRecord(raw)) {
-    throw new Error(`${at}: "cache" must be an object { revalidate, staleWhileRevalidate?, tags? }.`);
+    throw new Error(`${at}: "cache" must be a duration (like '2 minutes') or { fresh, stale?, tags? }.`);
   }
-  allowKeys(raw, ['revalidate', 'staleWhileRevalidate', 'tags'], `${at} ("cache")`);
-  const { revalidate, staleWhileRevalidate, tags } = raw;
-  if (typeof revalidate !== 'number' || !Number.isInteger(revalidate) || revalidate < 1 || revalidate > MAX_REVALIDATE_SECONDS) {
-    throw new Error(`${at}: cache.revalidate must be a whole number of seconds between 1 and ${MAX_REVALIDATE_SECONDS}.`);
-  }
-  let parsedSwr: number | undefined;
-  if (staleWhileRevalidate !== undefined) {
-    if (
-      typeof staleWhileRevalidate !== 'number' ||
-      !Number.isInteger(staleWhileRevalidate) ||
-      staleWhileRevalidate < 0 ||
-      staleWhileRevalidate > MAX_SWR_SECONDS
-    ) {
-      throw new Error(`${at}: cache.staleWhileRevalidate must be a whole number of seconds between 0 and ${MAX_SWR_SECONDS}.`);
-    }
-    if (staleWhileRevalidate > 0) parsedSwr = staleWhileRevalidate;
+  allowKeys(raw, ['fresh', 'stale', 'tags'], `${at} ("cache")`);
+  const { fresh, stale, tags } = raw;
+  parseCacheSeconds(fresh, `${at}: cache.fresh`, 1, MAX_REVALIDATE_SECONDS);
+  let parsedStale: string | undefined;
+  if (stale !== undefined) {
+    const swr = parseCacheSeconds(stale, `${at}: cache.stale`, 0, MAX_SWR_SECONDS);
+    if (swr > 0) parsedStale = String(stale).trim();
   }
   let parsedTags: string[] | undefined;
   if (tags !== undefined) {
@@ -78,8 +111,8 @@ export function parsePublicCache(raw: unknown, at: string): AppPublicCache {
     }
   }
   return Object.freeze({
-    revalidate,
-    ...(parsedSwr !== undefined ? { staleWhileRevalidate: parsedSwr } : {}),
+    fresh: String(fresh).trim(),
+    ...(parsedStale !== undefined ? { stale: parsedStale } : {}),
     ...(parsedTags?.length ? { tags: Object.freeze(parsedTags) } : {}),
   });
 }
@@ -155,10 +188,10 @@ export function parsePageSeo(raw: unknown, at: string): AppPageSeo {
   return Object.freeze(out);
 }
 
-/** Parse and validate `hydrate: 'full' | 'none'` on a public free-form page. */
-export function parsePageHydrate(raw: unknown, at: string): PageHydration {
-  if (raw !== 'full' && raw !== 'none') {
-    throw new Error(`${at}: "hydrate" must be "full" (default SPA hydration) or "none" (zero client JS static SSR).`);
+/** Parse and validate `render: 'stream' | 'static' | 'client'` on a free-form page. */
+export function parsePageRender(raw: unknown, at: string): PageRenderMode {
+  if (raw !== 'stream' && raw !== 'static' && raw !== 'client') {
+    throw new Error(`${at}: "render" must be "stream" (default SSR + Suspense), "static" (zero-JS public SSR), or "client" (SPA only).`);
   }
   return raw;
 }

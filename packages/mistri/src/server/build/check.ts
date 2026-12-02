@@ -188,7 +188,13 @@ function foundByFile(loaded: LoadedApp, appDir: string): string[] {
     .filter((entry): entry is readonly [string, string] => entry[1] !== undefined)
     .map(([file, key]) => [file, `surface "${key}"`] as const);
   const routes = (loaded.routes ?? []).map(
-    (entry) => [entry.file, `route "${entry.pattern}" (${entry.route.methods.join(', ')})`] as const,
+    (entry) =>
+      [
+        entry.file,
+        entry.route.kind === 'webhook'
+          ? `webhook "${entry.pattern}" (POST)`
+          : `route "${entry.pattern}" (${entry.route.methods.join(', ')})`,
+      ] as const,
   );
   const middleware = loaded.middleware ? [[relative(appDir, loaded.middleware.file), 'request middleware'] as const] : [];
   const catalogs = (loaded.messageFiles ?? []).map((file) => [file, `catalog "${basename(file).replace(/\.[^.]+$/, '')}"`] as const);

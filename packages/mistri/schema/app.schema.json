@@ -3572,33 +3572,28 @@
               }
             },
             "cache": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "revalidate"
-              ],
-              "description": "Preview: ISR and CDN caching policy for anonymous public HTML responses.",
-              "properties": {
-                "revalidate": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 86400
-                },
-                "staleWhileRevalidate": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 604800
-                },
-                "tags": {
-                  "type": "array",
-                  "maxItems": 16,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$"
+              "description": "Preview: ISR and CDN caching policy for anonymous public HTML responses using Mistri's Duration grammar.",
+              "oneOf": [
+                { "$ref": "#/$defs/duration" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["fresh"],
+                  "properties": {
+                    "fresh": { "$ref": "#/$defs/duration" },
+                    "stale": { "$ref": "#/$defs/duration" },
+                    "tags": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$"
+                      }
+                    }
                   }
                 }
-              }
+              ]
             }
           }
         },

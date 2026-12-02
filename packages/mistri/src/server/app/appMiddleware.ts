@@ -1,10 +1,13 @@
 /**
- * Scoped per-App request middleware (`middleware.{ts,mjs,js}` beside `app.ts`):
- * authored with `defineMiddleware({ match?, timeout?, handle })` from `@mistriwork/mistri/commands`.
+ * Scoped per-App and composable per-route request middleware:
+ * authored with `defineMiddleware({ match?, timeout?, handle })` from `@mistriwork/mistri/commands`,
+ * usable both as root `middleware.ts` (beside `app.ts`) and composed per-route via
+ * `defineRoute({ middleware: [...] })`.
  *
  * Strictly scoped to preserve Mistri's security invariants:
  *   - Always runs AFTER `door` (host, origin, rate-limit, session/identity resolution, row policy).
  *   - Never runs on `/api/*` endpoints, and can never bypass RBAC, field projection, or row policies.
+ *   - Supports static/env-computed path pattern arrays AND dynamic per-request match predicates `(ctx) => boolean`.
  *   - Bounded by a strict timeout (default 2s, max 5s).
  *   - Cannot strip or overwrite platform CSP or framing headers on pass-through responses.
  */
@@ -19,7 +22,8 @@ export interface AppMiddlewareActor {
   readonly signedIn: boolean;
 }
 
-export interface AppMiddlewareContext {
+/** Request facts available to a dynamic `match(ctx)` predicate and middleware `handle(ctx)`. */
+export interface AppMiddlewareMatchContext {
   /** In-App path without the App id prefix (e.g. `/`, `/about`, `/docs-guide`). */
   readonly path: string;
   /** Raw query string including leading `?`, or `''`. */
@@ -32,25 +36,35 @@ export interface AppMiddlewareContext {
   readonly cookies: Readonly<Record<string, string>>;
   /** Authenticated identity resolved by Mistri's door (or anonymous visitor). */
   readonly actor: AppMiddlewareActor;
-  /** Aborted when the client disconnects or the middleware timeout expires. */
-  readonly signal: AbortSignal;
+  /** Process environment variables (`process.env`), enabling env-driven dynamic matching and toggles. */
+  readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-export type AppMiddlewareDecision =
-  | void
-  | undefined
-  | { readonly action: 'next'; readonly headers?: Readonly<Record<string, string>> }
-  | {
-      readonly action: 'redirect';
-      readonly to: string;
-      readonly status?: RedirectStatus;
-      readonly headers?: Readonly<Record<string, string>>;
-    }
-  | { readonly action: 'rewrite'; readonly to: string; readonly headers?: Readonly<Record<string, string>> }
-  | { readonly action: 'respond'; readonly response: Response };
+/** Opaque short-circuit signal returned by `ctx.redirect(...)`, `ctx.rewrite(...)`, or `ctx.respond(...)`. */
+export type AppMiddlewareControl =
+  | { readonly [MIDDLEWARE_SIGNAL]: 'redirect'; readonly to: string; readonly status?: RedirectStatus }
+  | { readonly [MIDDLEWARE_SIGNAL]: 'rewrite'; readonly to: string }
+  | { readonly [MIDDLEWARE_SIGNAL]: 'respond'; readonly response: Response };
+
+export type AppMiddlewareDecision = void | undefined | Response | AppMiddlewareControl;
+
+export interface AppMiddlewareContext extends AppMiddlewareMatchContext {
+  /** Aborted when the client disconnects or the middleware timeout expires. */
+  readonly signal: AbortSignal;
+  /** Attach a safe pass-through response header (platform CSP/framing headers are protected). */
+  header(name: string, value: string): void;
+  /** Short-circuit with an HTTP redirect (defaults to `302`). */
+  redirect(to: string, status?: RedirectStatus): AppMiddlewareControl;
+  /** Short-circuit by rewriting the internal in-App path without changing the browser URL. */
+  rewrite(to: string): AppMiddlewareControl;
+  /** Short-circuit with a Web standard `Response`. */
+  respond(response: Response): AppMiddlewareControl;
+}
+
+export type AppMiddlewareMatcher = readonly string[] | ((ctx: AppMiddlewareMatchContext) => boolean);
 
 export interface AppMiddleware {
-  readonly match?: readonly string[];
+  readonly match?: AppMiddlewareMatcher;
   readonly timeout: number;
   readonly handle: (ctx: AppMiddlewareContext) => AppMiddlewareDecision | Promise<AppMiddlewareDecision>;
 }
@@ -65,6 +79,7 @@ const MIDDLEWARE_TIMEOUT_DEFAULT = 2_000;
 const MIDDLEWARE_TIMEOUT_MOST = 5_000;
 const SEGMENT = /^(?:[A-Za-z0-9._~%-]+|:[A-Za-z_][A-Za-z0-9_]*|\*)$/;
 const MIDDLEWARE_BRAND = Symbol.for('mistri.middleware');
+const MIDDLEWARE_SIGNAL = Symbol.for('mistri.middleware.signal');
 
 /** Headers that pass-through middleware may never override to protect CSP, framing, and HTTP framing integrity. */
 export const FORBIDDEN_MIDDLEWARE_HEADERS = new Set([
@@ -99,11 +114,17 @@ function checkMatchPattern(pattern: unknown): string {
   return pattern;
 }
 
+/** True when `value` was created by `defineMiddleware(...)`. */
+export function isAppMiddleware(value: unknown): value is AppMiddleware {
+  return Boolean(value && typeof value === 'object' && (value as Record<PropertyKey, unknown>)[MIDDLEWARE_BRAND] === true);
+}
+
 /**
- * Define scoped per-App request middleware (`middleware.ts` beside `app.ts`). @preview
+ * Define scoped per-App or composable per-route request middleware (`middleware.ts` or `defineRoute({ middleware })`). @preview
  */
 export function defineMiddleware(definition: {
-  readonly match?: readonly string[];
+  /** Static/env-derived path pattern list (`['/blog/*']`) OR a dynamic per-request predicate `({ path, headers, env }) => boolean`. */
+  readonly match?: AppMiddlewareMatcher;
   readonly timeout?: string | number;
   readonly handle: (ctx: AppMiddlewareContext) => AppMiddlewareDecision | Promise<AppMiddlewareDecision>;
 }): AppMiddleware {
@@ -115,12 +136,18 @@ export function defineMiddleware(definition: {
       throw new TypeError(`defineMiddleware has no "${key}". It takes match, timeout and handle.`);
     }
   }
-  let match: readonly string[] | undefined;
+  let match: AppMiddlewareMatcher | undefined;
   if (definition.match !== undefined) {
-    if (!Array.isArray(definition.match) || !definition.match.length) {
-      throw new TypeError('defineMiddleware "match" must be a non-empty array of path patterns.');
+    if (typeof definition.match === 'function') {
+      match = definition.match;
+    } else if (Array.isArray(definition.match)) {
+      if (!definition.match.length) {
+        throw new TypeError('defineMiddleware "match" array must be non-empty (or pass a predicate function).');
+      }
+      match = Object.freeze(definition.match.map(checkMatchPattern));
+    } else {
+      throw new TypeError('defineMiddleware "match" must be a non-empty array of path patterns or a predicate function.');
     }
-    match = Object.freeze(definition.match.map(checkMatchPattern));
   }
   let timeout = MIDDLEWARE_TIMEOUT_DEFAULT;
   if (definition.timeout !== undefined) {
@@ -162,17 +189,20 @@ export async function loadAppMiddleware(
 ): Promise<LoadedAppMiddleware | undefined> {
   if (!file) return undefined;
   const mod = await importer(file);
-  const candidate = mod.default as Record<PropertyKey, unknown> | undefined;
-  if (!candidate || typeof candidate !== 'object' || candidate[MIDDLEWARE_BRAND] !== true) {
+  const candidate = mod.default;
+  if (!isAppMiddleware(candidate)) {
     throw new Error(`[middleware-file] ${file} has no default export made by defineMiddleware: export default defineMiddleware({ … }).`);
   }
-  return { file, middleware: candidate as unknown as AppMiddleware };
+  return { file, middleware: candidate };
 }
 
-/** Test whether an in-App path matches the middleware's `match` patterns (all paths match when omitted). */
-export function middlewareMatches(middleware: AppMiddleware, path: string): boolean {
-  if (!middleware.match?.length) return true;
-  const segments = path.split('/').filter(Boolean);
+/** Test whether a request matches the middleware's `match` patterns or dynamic predicate (all requests match when omitted). */
+export function middlewareMatches(middleware: AppMiddleware, ctx: AppMiddlewareMatchContext): boolean {
+  if (!middleware.match) return true;
+  if (typeof middleware.match === 'function') {
+    return Boolean(middleware.match(ctx));
+  }
+  const segments = ctx.path.split('/').filter(Boolean);
   for (const pattern of middleware.match) {
     if (pattern === '/*') return true;
     if (pattern === '/') {
@@ -199,6 +229,56 @@ export function middlewareMatches(middleware: AppMiddleware, path: string): bool
     if (matched) return true;
   }
   return false;
+}
+
+/** Construct the imperative middleware context helpers (`header`, `redirect`, `rewrite`, `respond`). */
+export function createMiddlewareContext(
+  base: AppMiddlewareMatchContext,
+  signal: AbortSignal,
+  headersOut: Record<string, string>,
+): AppMiddlewareContext {
+  return {
+    ...base,
+    signal,
+    header(name: string, value: string) {
+      const lower = name.toLowerCase();
+      if (FORBIDDEN_MIDDLEWARE_HEADERS.has(lower)) return;
+      headersOut[name] = value;
+    },
+    redirect(to: string, status?: RedirectStatus): AppMiddlewareControl {
+      return { [MIDDLEWARE_SIGNAL]: 'redirect', to, ...(status ? { status } : {}) };
+    },
+    rewrite(to: string): AppMiddlewareControl {
+      return { [MIDDLEWARE_SIGNAL]: 'rewrite', to };
+    },
+    respond(response: Response): AppMiddlewareControl {
+      return { [MIDDLEWARE_SIGNAL]: 'respond', response };
+    },
+  };
+}
+
+/** Inspect a middleware's return value (Response, control signal, or void). */
+export function readMiddlewareControl(
+  decision: AppMiddlewareDecision,
+):
+  | { kind: 'redirect'; to: string; status?: RedirectStatus }
+  | { kind: 'rewrite'; to: string }
+  | { kind: 'respond'; response: Response }
+  | undefined {
+  if (decision instanceof Response) return { kind: 'respond', response: decision };
+  if (!decision || typeof decision !== 'object') return undefined;
+  const kind = (decision as Record<PropertyKey, unknown>)[MIDDLEWARE_SIGNAL];
+  if (kind === 'redirect') {
+    const d = decision as { to: string; status?: RedirectStatus };
+    return { kind: 'redirect', to: d.to, ...(d.status ? { status: d.status } : {}) };
+  }
+  if (kind === 'rewrite') {
+    return { kind: 'rewrite', to: (decision as { to: string }).to };
+  }
+  if (kind === 'respond') {
+    return { kind: 'respond', response: (decision as { response: Response }).response };
+  }
+  return undefined;
 }
 
 /** Parse a `Cookie` header into a plain key-value map. */

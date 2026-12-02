@@ -57,7 +57,7 @@ function isPublicWebhookRoute(appHosts: readonly AppHost[] | undefined, path: st
   const hit = matchAppRoute(host.app.routes, segments);
   if (!hit) return false;
   const { route } = hit.route;
-  return route.auth === 'public' && route.originCheck === false && route.methods.includes(method.toUpperCase() as AppRouteMethod);
+  return route.kind === 'webhook' && route.methods.includes(method.toUpperCase() as AppRouteMethod);
 }
 import { SURFACE_HEADER } from '../../shared/appSurfaces.js';
 import { SURFACE_TOKEN_PREFIX } from '../auth/surfaceToken.js';

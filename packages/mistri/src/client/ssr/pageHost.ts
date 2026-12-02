@@ -63,6 +63,10 @@ export interface SsrPageInput {
   layouts?: ReadonlyArray<{ id: string; code: string }>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: SsrLoopReader;
+  /** True when rendering a signed-in user's custom page (omits visitor-only site chrome and never caches). */
+  signedIn?: boolean;
+  /** Receives validated dynamic SEO metadata computed by `definePage({ seo: ({ data, params }) => ({ ... }) })`. */
+  onSeo?: (seo: import('../../shared/appPublicCache.js').AppPageSeo) => void;
   signal?: AbortSignal;
 }
 

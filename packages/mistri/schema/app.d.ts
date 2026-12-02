@@ -1427,15 +1427,17 @@ export interface AppAuth<Resource extends string = string, Role extends string =
     read: readonly Resource[];
     fields?: Partial<Record<Resource, { read: readonly string[] }>>;
     byKey?: readonly Resource[];
-    /** Optional ISR / CDN caching policy for anonymous public HTML pages (Preview). */
-    cache?: {
-      /** Freshness window in seconds (`1..86400`), emitted as `s-maxage` and used as server cache TTL. */
-      readonly revalidate: number;
-      /** Extra seconds stale HTML may be served while refreshing in background (`0..604800`). */
-      readonly staleWhileRevalidate?: number;
-      /** Extra logical cache tags beside automatic app + table tags. */
-      readonly tags?: readonly string[];
-    };
+    /** Optional ISR / CDN caching policy for anonymous public HTML pages using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
+    cache?:
+      | Duration
+      | {
+          /** How long cached HTML stays fresh (e.g. `'30 seconds'`, `'2 minutes'`, `'1 hour'`; 1s..24h). */
+          readonly fresh: Duration;
+          /** Extra window stale HTML may be served while refreshing in background (e.g. `'10 minutes'`, `'1 day'`; 0..7d). */
+          readonly stale?: Duration;
+          /** Extra logical cache tags beside automatic app + table tags. */
+          readonly tags?: readonly string[];
+        };
   };
   /** The human check every public door asks before it reads a submission — a public form's submit, a public page's
       command: the name of a verifier the commands module exports in `challenges` (`defineChallenges` from
@@ -5475,11 +5477,13 @@ export type TypedAuth<S extends SchemaShape, H extends SchemaHidden = {}> = Omit
     read: readonly TableOf<S>[];
     fields?: { [T in TableOf<S>]?: { read: readonly GovernedOf<S, H, T>[] } };
     byKey?: readonly TableOf<S>[];
-    cache?: {
-      readonly revalidate: number;
-      readonly staleWhileRevalidate?: number;
-      readonly tags?: readonly string[];
-    };
+    cache?:
+      | Duration
+      | {
+          readonly fresh: Duration;
+          readonly stale?: Duration;
+          readonly tags?: readonly string[];
+        };
   };
   me?: { [T in TableOf<S>]: { from: T; column: GovernedOf<S, H, T> } }[TableOf<S>];
 };

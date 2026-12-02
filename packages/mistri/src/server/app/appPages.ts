@@ -69,7 +69,8 @@ const PAGE_KEYS = [
   'layout',
   'cache',
   'seo',
-  'hydrate',
+  'dynamicSeo',
+  'render',
 ];
 /** The keys `defineLayout` takes, beside `component`. */
 const LAYOUT_KEYS = ['reads', 'optionalReads'];
@@ -399,7 +400,8 @@ export function placePages(
         'public',
         'cache',
         'seo',
-        'hydrate',
+        'dynamicSeo',
+        'render',
       ]),
       ...(mergedReads !== undefined ? { reads: mergedReads } : {}),
       ...(mergedOptionalReads !== undefined ? { optionalReads: mergedOptionalReads } : {}),
@@ -487,6 +489,10 @@ function standIn(module: HostModule): string {
   if (!definition || typeof definition !== 'object') throw new Error('definePage takes the page: definePage({ label, reads, component }).');
   const { component, ...fields } = definition;
   if (typeof component !== 'function') throw new Error('definePage has no "component": the function that draws the page.');
+  if (typeof fields.seo === 'function') {
+    delete fields.seo;
+    fields.dynamicSeo = true;
+  }
   return { [Symbol.for(${JSON.stringify(FIELDS)})]: fields, component };
 }`,
       `export function defineLayout(definition) {

@@ -35,6 +35,7 @@ import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ComponentStyleScope, installSurfaceSeam, UiSurfaceSeamContext } from '@mistriwork/ui';
 import type { AppLanding } from '../../shared/app.js';
+import { parsePageSeo } from '../../shared/appPublicCache.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
 import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
@@ -246,8 +247,21 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           : undefined;
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
+        /* TanStack-Start-style co-located dynamic SEO: reuse the loader's data with zero duplicate DB reads. */
+        const seoFn = (PageComponent as { definition?: { seo?: unknown } }).definition?.seo;
+        if (typeof seoFn === 'function' && !input.signedIn && input.onSeo) {
+          try {
+            const rawSeo = seoFn({ data: initialData ?? null, params: input.place });
+            if (rawSeo !== undefined && rawSeo !== null) {
+              input.onSeo(parsePageSeo(rawSeo, input.viewKey));
+            }
+          } catch {
+            /* Invalid or throwing dynamic seo() never breaks SSR HTML rendering. */
+          }
+        }
+
         const bare = input.dashboard.layout === 'bare';
-        const site = !bare ? input.app.ui.site : undefined;
+        const site = !bare && !input.signedIn ? input.app.ui.site : undefined;
         const siteFooter = site?.footer;
         const footer = siteFooter
           ? {
@@ -256,7 +270,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                 ? { links: siteFooter.links.map((link) => ({ label: link.label, href: resolveSiteLinkHref(link) })) }
                 : {}),
             }
-          : input.app.ui.footer;
+          : !input.signedIn
+            ? input.app.ui.footer
+            : undefined;
         const signInHref =
           site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
 

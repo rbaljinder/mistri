@@ -32,6 +32,8 @@ import { appAddressBook, readAppSegments } from '../shared/appAddress.js';
 import { viewOrder } from '../shared/appModel.js';
 import { componentCode, type CompiledComponents } from './app/appComponents.js';
 
+import type { AppPageSeo } from '../shared/appPublicCache.js';
+
 type PublicPageReader = (
   method: 'GET' | 'POST',
   target: string,
@@ -53,6 +55,8 @@ type PageRenderInput = {
   layouts?: ReadonlyArray<{ id: string; code: string }>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: PublicPageReader;
+  signedIn?: boolean;
+  onSeo?: (seo: AppPageSeo) => void;
   signal?: AbortSignal;
 };
 
@@ -63,10 +67,11 @@ type RenderInput =
   | { kind: 'room'; mount: string; room: PublicRoom }
   | PageRenderInput;
 
-/** A content pane the server drew, and which kind it is (`data-ssr` on the pane). */
+/** A content pane the server drew, its kind (`data-ssr` on the pane), and any dynamic SEO computed from its loader. */
 export interface DrawnPane {
   kind: RenderInput['kind'];
   html: string;
+  seo?: AppPageSeo;
 }
 
 type Renderer = (input: RenderInput) => Promise<string>;
@@ -98,8 +103,18 @@ async function draw(input: RenderInput, base: string): Promise<DrawnPane | undef
   try {
     const mod = await rendererModule(base);
     if (!mod?.renderPublic) return undefined;
-    const html = await mod.renderPublic(input);
-    return html ? { kind: input.kind, html } : undefined;
+    let dynamicSeo: AppPageSeo | undefined;
+    const renderInput: RenderInput =
+      input.kind === 'page'
+        ? {
+            ...input,
+            onSeo: (resolved) => {
+              dynamicSeo = resolved;
+            },
+          }
+        : input;
+    const html = await mod.renderPublic(renderInput);
+    return html ? { kind: input.kind, html, ...(dynamicSeo ? { seo: dynamicSeo } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -122,18 +137,19 @@ interface PublicPageContext {
   search: string;
   components?: CompiledComponents;
   read: PublicPageReader;
-  /** True only when the current request is a signed-out visitor (never SSR a signed-in user's view). */
+  /** True for anonymous visitors; false for signed-in users (SSR runs strictly against their projected App & session). */
   visitor: boolean;
   /** Aborted when the client disconnects before the HTML response finishes. */
   signal?: AbortSignal;
 }
 
-/** Resolve which public custom `definePage` (if any) a path opens, along with its initial address params. */
-function resolvePublicCustomPage(
+/** Resolve which custom `definePage` (if any) a path opens, along with its initial address params. */
+function resolveCustomPage(
   app: AppPayloadApp,
   schema: DatabaseSchema,
   path: string,
   search: string,
+  visitor: boolean,
 ):
   | {
       viewKey: string;
@@ -176,8 +192,12 @@ function resolvePublicCustomPage(
   if (!viewKey || !Object.hasOwn(app.views, viewKey)) return undefined;
   const view = app.views[viewKey] as unknown as Record<string, unknown>;
   if (!Array.isArray(view.sections)) return undefined;
-  const page = view.page as { public?: true; params?: readonly string[]; layouts?: ReadonlyArray<{ id?: string }> } | undefined;
-  if (page?.public !== true) return undefined;
+  const page = view.page as
+    | { public?: true; render?: 'stream' | 'static' | 'client'; params?: readonly string[]; layouts?: ReadonlyArray<{ id?: string }> }
+    | undefined;
+  if (!page) return undefined;
+  if (page.render === 'client') return undefined;
+  if (visitor && page.public !== true) return undefined;
   const sections = view.sections;
   const componentId = (sections[0] as { component?: { id?: string } } | undefined)?.component?.id;
   if (!componentId) return undefined;
@@ -204,7 +224,7 @@ function buildCustomPageInput(
   const schemaPayload = answers?.[readKey('GET', scoped('/api/schema'))]?.body as DatabaseSchema | undefined;
   const servedApp = appPayload?.appId === customPage.appId ? appPayload.app : undefined;
   if (!servedApp || !schemaPayload) return undefined;
-  const resolved = resolvePublicCustomPage(servedApp, schemaPayload, path, customPage.search);
+  const resolved = resolveCustomPage(servedApp, schemaPayload, path, customPage.search, customPage.visitor);
   if (!resolved) return undefined;
   const code = componentCode(customPage.components, resolved.componentId);
   if (!code) return undefined;
@@ -228,6 +248,7 @@ function buildCustomPageInput(
     ...(layouts.length ? { layouts } : {}),
     answers,
     read: customPage.read,
+    ...(!customPage.visitor ? { signedIn: true } : {}),
     ...(customPage.signal ? { signal: customPage.signal } : {}),
   };
 }
@@ -243,7 +264,7 @@ export function publicPane(
   mount: { base: string; json: string },
   /** The name the page's public branding wears (a tenant's saved name), which the client says over the App's. */
   worn?: string,
-  /** Context for rendering a public custom `definePage` on the server. */
+  /** Context for rendering a custom `definePage` on the server (public or signed-in). */
   customPage?: PublicPageContext,
 ): ((answers: Readonly<Record<string, { body: unknown }>> | undefined) => Promise<DrawnPane | undefined>) | undefined {
   const welcome = WELCOME.exec(path);
@@ -274,9 +295,8 @@ export function publicPane(
       return draw({ kind: 'form', mount: mount.json, app: named, form: found.form }, mount.base);
     };
   }
-  /* Public custom `definePage({ public: true })` takes precedence over plain PublicRoom fallback when the route
-     targets a compiled public custom page (including record-bound custom pages like `/car/1-1969-ford-mustang`). */
-  if (customPage?.visitor && customPage.components) {
+  /* Custom `definePage` SSR works for both public pages and signed-in pages (respecting `render: 'client'` opt-out). */
+  if (customPage?.components) {
     return async (answers) => {
       const input = buildCustomPageInput(path, mount, worn, customPage, answers);
       if (input) {
@@ -291,8 +311,9 @@ export function publicPane(
 }
 
 /**
- * Progressive streaming SSR renderer for uncached public custom pages: flushes the shell on `onShellReady`
- * and streams `<Suspense>` boundaries out-of-order with a per-request CSP `nonce`.
+ * Progressive streaming SSR renderer for uncached custom pages (public and signed-in):
+ * flushes the shell on `onShellReady` and streams `<Suspense>` boundaries out-of-order
+ * with a per-request CSP `nonce`.
  */
 export function publicPaneStream(
   path: string,
@@ -306,7 +327,7 @@ export function publicPaneStream(
       options: { nonce: string },
     ) => Promise<boolean>)
   | undefined {
-  if (!customPage?.visitor || !customPage.components) return undefined;
+  if (!customPage?.components) return undefined;
   if (WELCOME.test(path) || FORM.test(path)) return undefined;
   return async (answers, writer, options) => {
     if (process.env.MISTRI_SSR === '0') return false;

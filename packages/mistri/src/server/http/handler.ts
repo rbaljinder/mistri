@@ -41,6 +41,7 @@ import { pageAssetHref, uiKitHref } from '../app/appComponents.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
 import { publicHead, type ShellHead } from './publicHead.js';
 import { publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js';
+import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
 import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
 import { customRouteDispatch, runAppMiddleware } from './customRouteDispatch.js';
@@ -735,7 +736,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   const mount = { base: ctx.mount.base, json: mountJson(ctx.mount) };
   /* A public page's content pane drawn on the server (publicRender.ts); a placed form owns a fresh token and never is. */
   const worn = branding && !branding.private ? branding.value.content.name : undefined;
-  const ssrAbort = served && servedHost.app.components && audience.public && !placedFormPage ? new AbortController() : undefined;
+  const ssrAbort = served && servedHost.app.components && !placedFormPage ? new AbortController() : undefined;
   const onSsrClose = ssrAbort
     ? () => {
         if (!res.writableEnded) ssrAbort.abort();
@@ -743,7 +744,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
     : undefined;
   if (onSsrClose) res.once('close', onSsrClose);
   const customPageCtx =
-    served && servedHost.app.components && audience.public
+    served && servedHost.app.components && !placedFormPage
       ? {
           appId: served.id,
           search: ctx.url.search,
@@ -777,14 +778,21 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
   const matchedView =
     served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)
-      ? (served.views[head.viewKey] as { page?: { public?: true; hydrate?: 'full' | 'none' } })
+      ? (served.views[head.viewKey] as { page?: { public?: true; render?: 'stream' | 'static' | 'client'; dynamicSeo?: true } })
       : undefined;
   const staticHtml = Boolean(
     !staticAsset &&
     ctx.identity.id === undefined &&
     !observerMounted() &&
     matchedView?.page?.public === true &&
-    matchedView.page.hydrate === 'none',
+    matchedView.page.render === 'static',
+  );
+  const dynamicSeo = Boolean(
+    !staticAsset &&
+    ctx.identity.id === undefined &&
+    !observerMounted() &&
+    matchedView?.page?.public === true &&
+    matchedView.page.dynamicSeo === true,
   );
   const cachePlan =
     !staticAsset && served && !observerMounted()
@@ -802,10 +810,13 @@ async function serveShell(ctx: RequestContext): Promise<void> {
         })
       : undefined;
   const streamPane =
-    !placedFormPage && !staticHtml && !cachePlan && customPageCtx ? publicPaneStream(ctx.path, mount, worn, customPageCtx) : undefined;
+    !placedFormPage && !staticHtml && !dynamicSeo && !cachePlan && customPageCtx
+      ? publicPaneStream(ctx.path, mount, worn, customPageCtx)
+      : undefined;
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),
+    ...(dynamicSeo ? { dynamicSeo: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),
     ...shellHead,
     ...(branding ? { branding } : {}),
@@ -892,9 +903,10 @@ async function serveShell(ctx: RequestContext): Promise<void> {
         }),
     });
     if (result) {
+      const window = cacheWindowSeconds(cachePlan.policy);
       sendHtmlPage(req, res, result.page, {
-        revalidate: cachePlan.policy.revalidate,
-        ...(cachePlan.policy.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: cachePlan.policy.staleWhileRevalidate } : {}),
+        revalidate: window.revalidate,
+        ...(window.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: window.staleWhileRevalidate } : {}),
         tags: cachePlan.tags,
         varyLanguage: cachePlan.varyLanguage,
         status: result.status,

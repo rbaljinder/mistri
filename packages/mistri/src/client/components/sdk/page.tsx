@@ -154,7 +154,7 @@ const FIELDS = [
   'layout',
   'cache',
   'seo',
-  'hydrate',
+  'render',
 ];
 
 /** The keys `defineSurface` takes: a free-form page's, but what only something drawn by mistri has (server/app/appSurfaces.ts). */
