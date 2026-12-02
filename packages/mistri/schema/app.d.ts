@@ -1427,6 +1427,17 @@ export interface AppAuth<Resource extends string = string, Role extends string =
     read: readonly Resource[];
     fields?: Partial<Record<Resource, { read: readonly string[] }>>;
     byKey?: readonly Resource[];
+    /** Optional ISR / CDN caching policy for anonymous public HTML pages using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
+    cache?:
+      | Duration
+      | {
+          /** How long cached HTML stays fresh (e.g. `'30 seconds'`, `'2 minutes'`, `'1 hour'`; 1s..24h). */
+          readonly fresh: Duration;
+          /** Extra window stale HTML may be served while refreshing in background (e.g. `'10 minutes'`, `'1 day'`; 0..7d). */
+          readonly stale?: Duration;
+          /** Extra logical cache tags beside automatic app + table tags. */
+          readonly tags?: readonly string[];
+        };
   };
   /** The human check every public door asks before it reads a submission — a public form's submit, a public page's
       command: the name of a verifier the commands module exports in `challenges` (`defineChallenges` from
@@ -3703,11 +3714,14 @@ export interface AppUi {
   /** The App's own themes (`defineTheme(...)`): `theme.preset` names one as its look, and each is offered in the
       reader's theme picker. */
   customThemes?: readonly import('@mistriwork/engine/schema/theme.js').Theme[];
-  /** Moved addresses, old path → new path, for a page renamed or folded into another: `redirects: { '/old/:id': '/new/:id' }`.
-      The old address answers 308 to the new, its query kept. A `:name` segment matches one segment and may be said again in
-      the target; the first match in the order written wins. `mistri check --routes` refuses a target that is not an address
-      the App answers to, a redirect of a redirect (a chain or a cycle) and a source that is a live route's address. */
-  redirects?: Readonly<Record<string, string>>;
+  /** Moved addresses, old path → new path (or `{ to, status }`), supporting `:name` params, trailing `*` wildcards,
+      explicit status codes (`301 | 302 | 307 | 308`, default `308`), and vetted `https://` external URLs. */
+  redirects?: Readonly<
+    Record<string, string | { readonly to: string; readonly status?: 301 | 302 | 307 | 308 }>
+  >;
+  /** Internal path aliases (`{ '/blog/*': '/posts/*' }`): rewrites matching requests inside the App without an HTTP
+      redirect. Supports `:name` params and trailing `*` wildcards. @preview */
+  rewrites?: Readonly<Record<string, string>>;
   shell?: AppShell;
   /** Omission keeps explicit Save. Workbench always uses explicit review/apply. */
   editing?: AppEditing;
@@ -5482,6 +5496,13 @@ export type TypedAuth<S extends SchemaShape, H extends SchemaHidden = {}> = Omit
     read: readonly TableOf<S>[];
     fields?: { [T in TableOf<S>]?: { read: readonly GovernedOf<S, H, T>[] } };
     byKey?: readonly TableOf<S>[];
+    cache?:
+      | Duration
+      | {
+          readonly fresh: Duration;
+          readonly stale?: Duration;
+          readonly tags?: readonly string[];
+        };
   };
   me?: { [T in TableOf<S>]: { from: T; column: GovernedOf<S, H, T> } }[TableOf<S>];
 };

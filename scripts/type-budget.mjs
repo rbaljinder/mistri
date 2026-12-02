@@ -256,11 +256,16 @@ const require = createRequire(join(ROOT, 'package.json'));
    `CteRequest`, `CteResult`). All types are fixed declarations read once; nothing grows with the schema
    (synthetic types 172,414/184,400, instantiations 904,905/991,600; Compass holds on all three). Synthetic
    measures 488,577 symbols (+0.04% past 488,400) and Ignition 255,240 instantiations (+0.45% past 254,100);
-   those two rise to about 1.5% above, and every other ceiling holds. */
+   those two rise to about 1.5% above, and every other ceiling holds.
+   Web Platform Phases 1-4: `auth.public.cache`, `definePage` (`cache`, `seo`, `hydrate`), `defineLayout`
+   (`LayoutProps`, `LayoutDefinition`), `ui.rewrites`, object `ui.redirects` (`to`, `status`), `defineRoute`, and
+   `defineMiddleware` (plus their context/actor/decision types in `@mistriwork/mistri/commands`). All are fixed
+   declarations read once with zero per-table growth (synthetic and compass hold on all three metrics). Ignition
+   measures 206,136 symbols (+0.11% past 205,900); its symbols ceiling rises to ~1.5% above, and all others hold. */
 export const BUDGET = {
   synthetic: { types: 184_400, instantiations: 991_600, symbols: 495_900 },
   compass: { types: 33_000, instantiations: 149_000, symbols: 107_800 },
-  ignition: { types: 69_700, instantiations: 258_800, symbols: 205_900 },
+  ignition: { types: 69_700, instantiations: 258_800, symbols: 209_200 },
 };
 
 /* Seconds of an unloaded core, scaled from the process's wall time (`calibrate`): a

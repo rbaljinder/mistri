@@ -57,3 +57,51 @@ test('check refuses a target that is no address, a chain, a cycle, and a source 
   assert.match(redirectProblems({ '/leads/:id': '/sales-dashboard' }, book)[0]!, /"\/leads" is an address the App answers to/);
   assert.match(redirectProblems({ '/:page': '/leads' }, book)[0]!, /would move every address/);
 });
+
+test('enhanced ui.redirects supports status codes, trailing wildcards *, and vetted https:// targets', async () => {
+  const { externalRedirectFacts, matchedRedirect, parseRewrites, rewriteProblems, rewrittenTo } =
+    await import('../packages/mistri/src/shared/appRedirects.js');
+  const parsed = parseRedirects(
+    {
+      '/legacy/*': { to: '/leads/*', status: 301 },
+      '/docs/*': { to: 'https://docs.example.com/*', status: 302 },
+      '/status': 'https://status.example.com/health',
+    },
+    'x',
+  );
+  assert.deepEqual(matchedRedirect(parsed, ['legacy', 'a', 'b']), { to: '/leads/a/b', status: 301, external: false });
+  assert.deepEqual(matchedRedirect(parsed, ['docs', 'v2', 'guide']), {
+    to: 'https://docs.example.com/v2/guide',
+    status: 302,
+    external: true,
+  });
+  assert.deepEqual(matchedRedirect(parsed, ['status']), {
+    to: 'https://status.example.com/health',
+    status: 308,
+    external: true,
+  });
+  assert.deepEqual(externalRedirectFacts(parsed), [
+    { source: '/docs/*', origin: 'https://docs.example.com' },
+    { source: '/status', origin: 'https://status.example.com' },
+  ]);
+  assert.deepEqual(redirectProblems(parsed, book), []);
+
+  for (const bad of [
+    { '/bad': 'http://insecure.example.com' },
+    { '/bad': 'javascript:alert(1)' },
+    { '/bad': { to: '/leads', status: 200 } },
+    { '/bad/*/x': '/leads' },
+    { '/bad': '/leads/*' },
+  ]) {
+    assert.throws(() => parseRedirects(bad, 'x'), /ui\.redirects/, JSON.stringify(bad));
+  }
+
+  const rewrites = parseRewrites({ '/blog/*': '/leads/*', '/alias/:id': '/leads/:id' }, 'x');
+  assert.equal(rewrittenTo(rewrites, ['blog', '2026', 'hello']), '/leads/2026/hello');
+  assert.equal(rewrittenTo(rewrites, ['alias', '42']), '/leads/42');
+  assert.equal(rewrittenTo(rewrites, ['other']), undefined);
+  assert.deepEqual(rewriteProblems(rewrites, book), []);
+  assert.throws(() => parseRewrites({ '/ext': 'https://example.com' }, 'x'), /ui\.rewrites/);
+  assert.match(rewriteProblems({ '/leads/:id': '/sales-dashboard' }, book)[0]!, /"\/leads" is an address the App answers to/);
+  assert.match(rewriteProblems({ '/gone': '/nowhere' }, book)[0]!, /not an address the App answers to/);
+});

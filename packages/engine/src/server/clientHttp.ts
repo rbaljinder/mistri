@@ -11,8 +11,8 @@
  * here, per request, is a public page with its own head (publicHead.ts).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createHash } from 'node:crypto';
-import { brotliCompress, constants as zlib, createBrotliCompress, createGzip, gzip } from 'node:zlib';
+import { createHash, randomBytes } from 'node:crypto';
+import { brotliCompress, brotliCompressSync, constants as zlib, createBrotliCompress, createGzip, gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize, relative, sep } from 'node:path';
@@ -62,8 +62,8 @@ const MIME: Record<string, string> = {
 export function shellPolicy(html: string, { fromSource = false, socket }: { fromSource?: boolean; socket?: string } = {}): string {
   const hashes: string[] = [];
   for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    /* A data block (firstPaint.ts) is never run, so it is never allowed to be. */
-    if (/\bsrc\s*=/i.test(attributes) || /\btype\s*=\s*"application\/json"/i.test(attributes)) continue;
+    /* A data or JSON-LD block (firstPaint.ts, withHead) is never run, so it is never allowed to be. */
+    if (/\bsrc\s*=/i.test(attributes) || /\btype\s*=\s*"application\/(?:ld\+)?json"/i.test(attributes)) continue;
     hashes.push(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
   }
   return [
@@ -166,6 +166,43 @@ const pagePolicy = (policy: string, shell: ShellTitle | undefined) =>
     ? withEgress(policy, shell.egress).replace("frame-ancestors 'self'", "frame-ancestors 'none'")
     : withFrameAncestors(withEgress(policy, shell?.egress), shell?.frameAncestors);
 
+/** An extra `<meta>` tag written into `<head>` for public SEO pages. */
+interface MetaEntry {
+  readonly name?: string;
+  readonly property?: string;
+  readonly content: string;
+}
+
+/** A `<link rel="alternate" hreflang="..." href="...">` entry for localized public pages. */
+interface AlternateLink {
+  readonly hrefLang: string;
+  readonly href: string;
+}
+
+/** Options for sending a publicly cacheable SSR HTML response with CDN headers and ETag. */
+export interface PublicCacheSendOptions {
+  /** Freshness window in seconds (`s-maxage`). */
+  readonly revalidate: number;
+  /** Optional `stale-while-revalidate` window in seconds. */
+  readonly staleWhileRevalidate?: number;
+  /** CDN surrogate / cache tags (`Cache-Tag` & `Surrogate-Key`). */
+  readonly tags?: readonly string[];
+  /** Whether `Vary` includes `Accept-Language` beside `Accept-Encoding`. */
+  readonly varyLanguage?: boolean;
+  /** Diagnostic cache status header (`X-Mistri-Cache`). */
+  readonly status?: 'HIT' | 'STALE' | 'MISS' | 'BYPASS';
+}
+
+/** A rendered HTML shell page ready to cache and serve across encodings. */
+export interface RenderedHtmlPage {
+  readonly html: string;
+  readonly policy?: string;
+  readonly permissions: Readonly<Record<string, string>>;
+  readonly supportsCompression: boolean;
+  /** True when all requested first-paint data and SSR pane draws completed cleanly (safe to cache). */
+  readonly complete: boolean;
+}
+
 /**
  * What one page's shell says of itself beyond the static file: a public
  * page's title and canonical address (http/publicHead.ts), the served Apps'
@@ -175,9 +212,21 @@ const pagePolicy = (policy: string, shell: ShellTitle | undefined) =>
  * where the dev observer is when one runs (server/observe/): the page reports
  * its errors and layout shifts there and shows its badge.
  */
-interface ShellTitle {
+export interface ShellTitle {
   title?: string;
   canonical?: string;
+  /** Robots directive for public pages (`<meta name="robots" content="...">`). */
+  robots?: string;
+  /** Structured data serialized as `<script type="application/ld+json">` (escaped, skipped by CSP hashes). */
+  jsonLd?: Readonly<Record<string, unknown>> | readonly Readonly<Record<string, unknown>>[];
+  /** Alternate language links (`<link rel="alternate" hreflang="..." href="...">`). */
+  alternates?: readonly AlternateLink[];
+  /** Extra `<meta name|property="..." content="...">` entries for public SEO pages. */
+  meta?: readonly MetaEntry[];
+  /** Zero-JS static SSR mode (`render: 'static'`): strips client scripts & preloads when SSR pane renders cleanly. */
+  staticHtml?: true;
+  /** True when the SSR pane resolves dynamic `seo({ data, params })` that must populate `<head>` before streaming. */
+  dynamicSeo?: true;
   egress?: ShellEgress;
   /** Origins besides this one that may frame the page (`withFrameAncestors`). */
   frameAncestors?: readonly string[];
@@ -209,6 +258,8 @@ interface ShellTitle {
   uiKit?: { js: string; css?: string };
   /** A custom `definePage`'s compiled module and stylesheet, preloaded in `<head>` so first paint arrives styled and without a JS waterfall. */
   pageAsset?: { id: string; js: string; css?: string };
+  /** Compiled nested layout assets (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), preloaded outer-to-inner in `<head>`. */
+  layoutAssets?: ReadonlyArray<{ id: string; js: string; css?: string }>;
   /** The App declared `ui.microphone`: its pages may ask for the microphone, from this origin alone (`pagePermissions`). */
   microphone?: true;
   /** The scheme that look says (clientSurface.ts lookSchemeFor), said in the page so it is dark from its first paint. */
@@ -232,6 +283,16 @@ interface ShellTitle {
   social?: SocialHead;
   /** The content pane drawn on the server (publicRender.ts), from the page's carried answers where it needs them. */
   pane?: (answers: ShellData['answers']) => Promise<DrawnPane | undefined>;
+  /** Progressive streaming SSR pane renderer (publicRender.ts): flushes `<Suspense>` chunks with a per-request CSP nonce. */
+  streamPane?: (answers: ShellData['answers'], writer: StreamPaneWriter, options: { nonce: string }) => Promise<boolean>;
+}
+
+/** Sink passed to `ShellTitle.streamPane` for progressive `<Suspense>` chunk streaming. */
+export interface StreamPaneWriter {
+  /** Emit the opening `<main id="content" data-ssr="...">` element right before the first rendered chunk streams. */
+  open(kind: string): void;
+  /** Write one rendered HTML chunk and flush immediately through any active compressor. */
+  write(chunk: Uint8Array | string): void;
 }
 
 /**
@@ -246,10 +307,44 @@ interface HeadBranding {
   readonly private: boolean;
 }
 
-/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, and its markup. */
+/** Dynamic per-page SEO metadata computed during SSR from a page's loader data. */
+interface DrawnPaneSeo {
+  readonly title?: string;
+  readonly description?: string;
+  readonly robots?: string;
+  readonly type?: 'website' | 'article';
+  readonly image?: string;
+  readonly imageAlt?: string;
+  readonly jsonLd?: Readonly<Record<string, unknown>>;
+}
+
+/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, its markup, and optional dynamic SEO. */
 interface DrawnPane {
   kind: string;
   html: string;
+  seo?: DrawnPaneSeo;
+}
+
+/** Merge dynamic per-page SEO computed during SSR into the shell head before writing `<head>`. */
+function withDynamicSeo(shell: ShellTitle | undefined, seo: DrawnPaneSeo | undefined): ShellTitle | undefined {
+  if (!shell || !seo) return shell;
+  const social: SocialHead | undefined = shell.social
+    ? {
+        ...shell.social,
+        ...(seo.title ? { title: seo.title } : {}),
+        ...(seo.description ? { description: seo.description } : {}),
+        ...(seo.type ? { type: seo.type } : {}),
+        ...(seo.image ? { image: seo.image } : {}),
+        ...(seo.imageAlt ? { imageAlt: seo.imageAlt } : {}),
+      }
+    : undefined;
+  return {
+    ...shell,
+    ...(seo.title ? { title: seo.title } : {}),
+    ...(seo.robots ? { robots: seo.robots } : {}),
+    ...(seo.jsonLd ? { jsonLd: seo.jsonLd } : {}),
+    ...(social ? { social } : {}),
+  };
 }
 
 /** A page's data block (firstPaint.ts), written where the page's body ends, and the answers it carries by request. */
@@ -273,11 +368,19 @@ export interface SocialHead {
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+/** JSON safe inside an HTML `<script type="application/ld+json">` element (cannot close the script tag or break JS parsers). */
+const escapeJsonScript = (value: unknown): string =>
+  JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 /** Whether a page's head changes its bytes: anything but the egress, which is only its policy. */
 const writesHead = (head: ShellTitle | undefined) =>
   Boolean(
     head?.title ||
     head?.canonical ||
+    head?.robots ||
+    head?.jsonLd ||
+    head?.alternates?.length ||
+    head?.meta?.length ||
     head?.mount ||
     head?.workbench ||
     head?.observe ||
@@ -288,6 +391,9 @@ const writesHead = (head: ShellTitle | undefined) =>
     head?.looks?.length ||
     head?.social ||
     head?.pane ||
+    head?.streamPane ||
+    head?.pageAsset ||
+    head?.layoutAssets?.length ||
     head?.uiKit ||
     head?.pwa,
   );
@@ -435,20 +541,49 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
         `  <meta name="mistri-ui-kit" content="${escapeHtml(kit.js)}"${kit.css ? ` data-css="${escapeHtml(kit.css)}"` : ''}>\n  </head>`,
     );
   }
+  if (head!.layoutAssets?.length && !head!.workbench) {
+    const tags = head!.layoutAssets
+      .map((asset) => {
+        const css = asset.css
+          ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n`
+          : '';
+        return `  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}`;
+      })
+      .join('');
+    out = out.replace(/<\/head>/i, () => `${tags}  </head>`);
+  }
   if (head!.pageAsset && !head!.workbench) {
     const asset = head!.pageAsset;
     const css = asset.css ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n` : '';
     out = out.replace(/<\/head>/i, () => `  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}  </head>`);
   }
-  if (!head?.title && !head?.canonical) return out;
   /* Replaced by a function, never a replacement string: a string's `$&`,
      `` $` `` and `$'` are patterns, and a record's name is anybody's text —
      `$'` in a title would pour the rest of the page into it. */
-  const title = head.title && `<title>${escapeHtml(head.title)}</title>`;
-  const canonical = head.canonical && `  <link rel="canonical" href="${escapeHtml(head.canonical)}">\n`;
-  const social = head.social ? socialMeta(head.social) : '';
+  const title = head?.title && `<title>${escapeHtml(head.title)}</title>`;
+  const canonical = head?.canonical ? `  <link rel="canonical" href="${escapeHtml(head.canonical)}">\n` : '';
+  const robots = head?.robots ? `  <meta name="robots" content="${escapeHtml(head.robots)}">\n` : '';
+  const alternates = (head?.alternates ?? [])
+    .filter((item) => item.hrefLang && item.href)
+    .map((item) => `  <link rel="alternate" hreflang="${escapeHtml(item.hrefLang)}" href="${escapeHtml(item.href)}">\n`)
+    .join('');
+  const extraMeta = (head?.meta ?? [])
+    .filter((item) => (item.name || item.property) && item.content)
+    .map((item) =>
+      item.property
+        ? `  <meta property="${escapeHtml(item.property)}" content="${escapeHtml(item.content)}">\n`
+        : `  <meta name="${escapeHtml(item.name!)}" content="${escapeHtml(item.content)}">\n`,
+    )
+    .join('');
+  const social = head?.social ? socialMeta(head.social) : '';
+  const jsonLdList = head?.jsonLd ? (Array.isArray(head.jsonLd) ? head.jsonLd : [head.jsonLd]) : [];
+  const jsonLd = jsonLdList
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry) => `  <script type="application/ld+json">${escapeJsonScript(entry)}</script>\n`)
+    .join('');
+  const headExtras = `${canonical}${robots}${alternates}${extraMeta}${social}${jsonLd}`;
   if (title) out = out.replace(/<title>[^<]*<\/title>/i, () => title);
-  if (canonical || social) out = out.replace(/<\/head>/i, () => `${canonical || ''}${social}  </head>`);
+  if (headExtras) out = out.replace(/<\/head>/i, () => `${headExtras}  </head>`);
   return out;
 }
 
@@ -548,6 +683,14 @@ async function pageData(shell: ShellTitle | undefined, head: boolean): Promise<S
 const PERSONAL = 'private, no-store';
 const pageCache = (data: ShellData | undefined, shell?: ShellTitle) => (data || shell?.branding?.private ? PERSONAL : 'no-cache');
 
+/** Add a per-request CSP script nonce (`'nonce-...'`) for React streaming `<Suspense>` inline swap scripts without `'unsafe-inline'`. */
+function withScriptNonce(policy: string, nonce: string): string {
+  return policy
+    .split('; ')
+    .map((directive) => (directive.startsWith('script-src ') ? `${directive} 'nonce-${nonce}'` : directive))
+    .join('; ');
+}
+
 /**
  * A page that carries its data, sent as it is made: everything up to the end
  * of its body at once — the entry and its preloads start downloading — and
@@ -568,8 +711,17 @@ async function streamPage(
   /* A page whose pane the server may draw is sent up to the pane at once —
      its head, its preloads, its chrome — and the rest once the answers are
      in and the pane is drawn from them. */
-  const at = shell?.pane ? text.search(PANE) : text.search(/<\/body>/i);
+  const paneMatch = shell?.streamPane || shell?.pane ? PANE.exec(text) : null;
+  const at = paneMatch ? paneMatch.index : text.search(/<\/body>/i);
   const [before, after] = at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
+  const nonce = shell?.streamPane && paneMatch ? randomBytes(16).toString('base64') : undefined;
+  const responseHeaders: Record<string, string> = {
+    ...headers,
+    ...(nonce && headers['content-security-policy']
+      ? { 'content-security-policy': withScriptNonce(headers['content-security-policy'], nonce) }
+      : {}),
+    ...(encoding ? { 'content-encoding': encoding } : {}),
+  };
   const coder =
     encoding === 'br'
       ? createBrotliCompress({ params: { [zlib.BROTLI_PARAM_QUALITY]: 4, [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT } })
@@ -585,7 +737,7 @@ async function streamPage(
     res.once('finish', done);
     res.once('close', done);
   });
-  res.writeHead(200, { ...headers, ...(encoding ? { 'content-encoding': encoding } : {}) });
+  res.writeHead(200, responseHeaders);
   const out = coder ?? res;
   if (coder) {
     coder.pipe(res);
@@ -601,6 +753,45 @@ async function streamPage(
   }
   if (res.destroyed) {
     coder?.destroy();
+    return;
+  }
+  if (shell?.streamPane && paneMatch && nonce) {
+    let opened = false;
+    const writer: StreamPaneWriter = {
+      open(kind: string) {
+        if (opened || res.destroyed) return;
+        opened = true;
+        out.write(`<main${paneMatch[1]} data-ssr="${escapeHtml(kind)}">`);
+        coder?.flush();
+      },
+      write(chunk: Uint8Array | string) {
+        if (res.destroyed) return;
+        out.write(chunk);
+        coder?.flush();
+      },
+    };
+    try {
+      await shell.streamPane(block?.answers, writer, { nonce });
+    } catch {
+      /* If streaming failed before opening `<main>`, fall back cleanly below. */
+    }
+    if (res.destroyed) {
+      coder?.destroy();
+      return;
+    }
+    const afterPane = text.slice(paneMatch.index + paneMatch[0].length);
+    if (opened) {
+      out.end(`</main>${withData(afterPane, block)}`);
+      await finished;
+      return;
+    }
+    const fallbackPane = await drawnPane(shell, block);
+    if (res.destroyed) {
+      coder?.destroy();
+      return;
+    }
+    out.end(withData(withPane(paneMatch[0] + afterPane, fallbackPane), block));
+    await finished;
     return;
   }
   if (shell?.pane && at >= 0) {
@@ -667,20 +858,38 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
             }
             try {
               const raw = await readFile(join(files.source, 'index.html'), 'utf8');
-              const data = await pageData(shell, head);
-              const pane = head ? undefined : await drawnPane(shell, data);
               /* Hash only the static template's inline scripts before dynamic
                  head, pane or data blocks are spliced in. */
               const template = await vite.transformIndexHtml(sourceURL, raw);
               /* No built files to preload from source; an App theme's own faces are the App's, and are said as in a build. */
-              const html = withData(withPane(withHead(withLooks(template, shell, undefined), shell), pane), data);
+              const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
+              if (res.destroyed || res.writableEnded) return;
+              if (!head && !shell?.staticHtml && !shell?.dynamicSeo && shell?.streamPane && shell?.data) {
+                const baseHtml = withHead(withLooks(template, shell, undefined), shell);
+                const headers: Record<string, string> = {
+                  'content-type': MIME['.html'],
+                  'cache-control': PERSONAL,
+                  vary: 'Cookie',
+                  'x-content-type-options': 'nosniff',
+                  'content-security-policy': rawPolicy,
+                  ...pagePermissions(shell),
+                };
+                await streamPage(res, baseHtml, headers, undefined, shell.data, shell);
+                return;
+              }
+              const data = await pageData(shell, head);
+              const pane = head ? undefined : await drawnPane(shell, data);
+              const effectiveShell = withDynamicSeo(shell, pane?.seo);
+              const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
+              const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+              const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
               res.writeHead(200, {
                 'content-type': MIME['.html'],
-                'cache-control': pageCache(data, shell),
-                ...(data || shell?.branding?.private ? { vary: 'Cookie' } : {}),
+                'cache-control': pageCache(staticRendered ? undefined : data, shell),
+                ...((!staticRendered && data) || shell?.branding?.private ? { vary: 'Cookie' } : {}),
                 'x-content-type-options': 'nosniff',
-                'content-security-policy': pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell),
+                'content-security-policy': staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
                 ...pagePermissions(shell),
               });
               res.end(head ? undefined : html);
@@ -869,6 +1078,49 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
        signed-in shell went as brotli. The tag is of the bytes sent, so each
        coding has its own, as the static copies do. */
     const isPage = asset.type === MIME['.html'];
+    if (isPage && (shell?.staticHtml || shell?.dynamicSeo) && shell?.pane) {
+      const plain = asset.variants.find((v) => !v.encoding)!;
+      const data = await pageData(shell, head);
+      const pane = head ? undefined : await drawnPane(shell, data);
+      const effectiveShell = withDynamicSeo(shell, pane?.seo);
+      const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+      const template = asset.html ?? (await readFile(plain.file, 'utf8'));
+      const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
+      const text = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+      const page = Buffer.from(text, 'utf8');
+      if (res.destroyed || res.writableEnded) return;
+      const accepts = acceptable(req.headers['accept-encoding']);
+      const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
+      const body = encoding ? await compressPage(page, encoding) : page;
+      if (res.destroyed || res.writableEnded) return;
+      const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
+      const headers: Record<string, string> = {
+        'cache-control': staticRendered ? 'no-cache' : PERSONAL,
+        ...(staticRendered ? { etag: strongTag(body) } : {}),
+        'x-content-type-options': 'nosniff',
+        ...(rawPolicy
+          ? {
+              'content-security-policy': staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
+              ...pagePermissions(shell),
+            }
+          : {}),
+        ...(asset.variants.length > 1 || !staticRendered
+          ? { vary: [asset.variants.length > 1 ? 'Accept-Encoding' : '', !staticRendered ? 'Cookie' : ''].filter(Boolean).join(', ') }
+          : {}),
+      };
+      if (staticRendered && unchanged(req.headers['if-none-match'], headers.etag)) {
+        res.writeHead(304, headers).end();
+        return;
+      }
+      res.writeHead(200, {
+        ...headers,
+        'content-type': asset.type,
+        'content-length': String(body.length),
+        ...(encoding ? { 'content-encoding': encoding } : {}),
+      });
+      res.end(head ? undefined : body);
+      return;
+    }
     if (isPage && shell?.data) {
       const template = asset.html ?? (await readFile(asset.variants.find((v) => !v.encoding)!.file, 'utf8'));
       const text = withHead(withLooks(template, shell, preloads), shell);
@@ -964,3 +1216,187 @@ const fromBuild = (dir: string) => {
   if (!serve) built.set(dir, (serve = builtClient(dir)));
   return serve;
 };
+
+/* Cached inventory for renderHtmlPage in built mode, shared per dist/client directory. */
+const builtInventories = new Map<string, Promise<Inventory>>();
+async function loadInventory(dir: string): Promise<Inventory> {
+  const root = dir.endsWith(sep) ? dir : dir + sep;
+  let pending = builtInventories.get(root);
+  if (!pending) {
+    pending = inventory(root).catch((error) => {
+      builtInventories.delete(root);
+      throw error;
+    });
+    builtInventories.set(root, pending);
+  }
+  return pending;
+}
+
+/**
+ * Render one HTML shell document into memory (for public ISR/SWR caching).
+ * Works in both source mode (Vite dev middleware) and built mode (`dist/client`).
+ * `complete` is false whenever a requested first-paint data read or SSR pane fails
+ * so degraded fallback HTML is never stored in a shared cache.
+ */
+/**
+ * Convert a server-rendered public custom page shell into a zero-JS static HTML
+ * document (`render: 'static'`): removes `data-starting`, all `<link rel="modulepreload">`,
+ * all executable `<script>` elements (preserving `<script type="application/ld+json">`),
+ * and replaces `<body>` with only the server-rendered `<main id="content" data-ssr="page" data-render="static">`.
+ */
+export function stripClientRuntime(shellHtml: string, paneHtml: string): string {
+  let out = shellHtml.replace(
+    /<html\b([^>]*)>/i,
+    (_, attrs: string) => `<html${attrs.replace(/\s+data-starting(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')}>`,
+  );
+  /* Strip JS module preloads. */
+  out = out.replace(/^[ \t]*<link\b[^>]*\brel=["']modulepreload["'][^>]*>\r?\n?/gim, '');
+  /* Strip all <script> tags except non-executable JSON-LD structured data. */
+  out = out.replace(/<script\b([^>]*)>[\s\S]*?<\/script>\s*/gi, (full, attrs: string) =>
+    /\btype\s*=\s*["']application\/ld\+json["']/i.test(attrs) ? full : '',
+  );
+  /* Replace staff shell body (topbar, sidebar, startup skeleton, boot script) with clean SSR content only. */
+  const main = `<body class="app-mode site-mode">\n    <main class="content" id="content" data-ssr="page" data-render="static">${paneHtml}</main>\n  </body>`;
+  if (/<body\b[^>]*>[\s\S]*?<\/body>/i.test(out)) {
+    out = out.replace(/<body\b[^>]*>[\s\S]*?<\/body>/i, () => main);
+  }
+  return out;
+}
+
+/** Tighten a CSP policy for zero-JS static HTML (`script-src 'none'`). */
+export function staticScriptPolicy(policy: string): string {
+  return policy
+    .split('; ')
+    .map((directive) => (directive.startsWith('script-src ') ? "script-src 'none'" : directive))
+    .join('; ');
+}
+
+export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, shell?: ShellTitle): Promise<RenderedHtmlPage | undefined> {
+  const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+  let data: ShellData | undefined;
+  let complete = true;
+  if (shell?.data) {
+    try {
+      data = await shell.data();
+    } catch {
+      complete = false;
+    }
+  }
+  let pane: DrawnPane | undefined;
+  if (shell?.pane) {
+    try {
+      pane = await shell.pane(data?.answers);
+      if (!pane) complete = false;
+    } catch {
+      complete = false;
+    }
+  }
+  const effectiveShell = withDynamicSeo(shell, pane?.seo);
+  const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+  if (SOURCE_CLIENT) {
+    const base = shell?.mount?.base ?? '';
+    const vite = await devClient(files, base);
+    const sourceURL = `${base}${req.url ?? '/'}`;
+    const raw = await readFile(join(files.source, 'index.html'), 'utf8');
+    const template = await vite.transformIndexHtml(sourceURL, raw);
+    const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
+    const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+    const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), effectiveShell);
+    return {
+      html,
+      policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
+      permissions: pagePermissions(effectiveShell),
+      supportsCompression: false,
+      complete,
+    };
+  }
+  const { assets, preloads } = await loadInventory(files.built);
+  const surface = SURFACE_PAGES[shell?.workbench ? 'workbench' : surfaceFor(shell?.path ?? path)];
+  const asset = assets.get(surface) ?? assets.get('index.html');
+  if (!asset || asset.type !== MIME['.html']) return undefined;
+  const plain = asset.variants.find((v) => !v.encoding)!;
+  const template = asset.html ?? (await readFile(plain.file, 'utf8'));
+  const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
+  const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+  const rawPolicy = asset.policy ? pagePolicy(asset.policy, effectiveShell) : undefined;
+  return {
+    html,
+    ...(rawPolicy ? { policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy } : {}),
+    permissions: pagePermissions(effectiveShell),
+    supportsCompression: asset.variants.some((v) => v.encoding),
+    complete,
+  };
+}
+
+interface EncodedPage {
+  readonly body: Buffer;
+  readonly etag: string;
+}
+
+const encodedPages = new WeakMap<RenderedHtmlPage, Map<'plain' | 'br' | 'gzip', EncodedPage>>();
+
+function compressPageSync(page: Buffer, encoding: 'br' | 'gzip'): Buffer {
+  return encoding === 'br'
+    ? brotliCompressSync(page, {
+        params: {
+          [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+          [zlib.BROTLI_PARAM_QUALITY]: 4,
+        },
+      })
+    : gzipSync(page, { level: 6 });
+}
+
+function encodeCachedPage(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | undefined): EncodedPage {
+  let map = encodedPages.get(page);
+  if (!map) {
+    map = new Map();
+    encodedPages.set(page, map);
+  }
+  const key = encoding ?? 'plain';
+  let found = map.get(key);
+  if (!found) {
+    const raw = Buffer.from(page.html, 'utf8');
+    const body = encoding ? compressPageSync(raw, encoding) : raw;
+    found = { body, etag: strongTag(body) };
+    map.set(key, found);
+  }
+  return found;
+}
+
+/**
+ * Send a rendered (or cached) public HTML page with CDN-friendly Cache-Control,
+ * strong ETag + 304 support, Cache-Tag / Surrogate-Key headers, and memoized compression.
+ */
+export function sendHtmlPage(req: IncomingMessage, res: ServerResponse, page: RenderedHtmlPage, options: PublicCacheSendOptions): void {
+  if (res.destroyed || res.writableEnded) return;
+  const head = req.method === 'HEAD';
+  const accepts = acceptable(req.headers['accept-encoding']);
+  const encoding = page.supportsCompression ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
+  const { body, etag } = encodeCachedPage(page, encoding);
+  const swr =
+    options.staleWhileRevalidate && options.staleWhileRevalidate > 0 ? `, stale-while-revalidate=${options.staleWhileRevalidate}` : '';
+  const cacheControl = `public, max-age=0, s-maxage=${options.revalidate}${swr}`;
+  const varyParts = [...(page.supportsCompression ? ['Accept-Encoding'] : []), ...(options.varyLanguage ? ['Accept-Language'] : [])];
+  const tags = options.tags?.filter(Boolean) ?? [];
+  const headers: Record<string, string> = {
+    'cache-control': cacheControl,
+    etag,
+    'x-content-type-options': 'nosniff',
+    ...(varyParts.length ? { vary: varyParts.join(', ') } : {}),
+    ...(tags.length ? { 'cache-tag': tags.join(','), 'surrogate-key': tags.join(' ') } : {}),
+    ...(options.status ? { 'x-mistri-cache': options.status } : {}),
+    ...(page.policy ? { 'content-security-policy': page.policy } : {}),
+    ...page.permissions,
+  };
+  if (unchanged(req.headers['if-none-match'], etag)) {
+    res.writeHead(304, headers).end();
+    return;
+  }
+  res.writeHead(200, {
+    ...headers,
+    'content-type': MIME['.html'],
+    'content-length': String(body.length),
+    ...(encoding ? { 'content-encoding': encoding } : {}),
+  });
+  res.end(head ? undefined : body);
+}

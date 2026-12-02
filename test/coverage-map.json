@@ -862,6 +862,7 @@
     },
     { "id": "timezone", "surface": ["dsl: app: ui.timezone"], "tests": [{ "file": "test/app-timezone-projection.test.ts" }] },
     { "id": "redirects", "surface": ["dsl: app: ui.redirects"], "tests": [{ "file": "test/app-redirects.test.ts" }] },
+    { "id": "rewrites", "surface": ["dsl: app: ui.rewrites"], "tests": [{ "file": "test/custom-routes-middleware.test.ts" }] },
     {
       "id": "pwa",
       "surface": ["dsl: app: ui.pwa"],

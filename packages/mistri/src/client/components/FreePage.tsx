@@ -66,6 +66,7 @@ export function FreePage({
       ...(page.loader ? { loader: page.loader } : {}),
       ...(page.loader || page.loaders?.length ? { loaders: [...(page.loader ? [page.loader] : []), ...(page.loaders ?? [])] } : {}),
       ...(page.loaderParams ? { loaderParams: page.loaderParams } : {}),
+      ...(page.layouts?.length ? { layouts: page.layouts.map((decl) => decl.id) } : {}),
       get: (name) => place[name],
       set: (name, value, options = {}) => {
         const owned = entry ?? initial.current;

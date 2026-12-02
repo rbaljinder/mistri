@@ -3614,6 +3614,30 @@
                   }
                 }
               }
+            },
+            "cache": {
+              "description": "Preview: ISR and CDN caching policy for anonymous public HTML responses using Mistri's Duration grammar.",
+              "oneOf": [
+                { "$ref": "#/$defs/duration" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["fresh"],
+                  "properties": {
+                    "fresh": { "$ref": "#/$defs/duration" },
+                    "stale": { "$ref": "#/$defs/duration" },
+                    "tags": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$"
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         },
@@ -7990,8 +8014,32 @@
           "type": "object",
           "minProperties": 1,
           "maxProperties": 100,
+          "additionalProperties": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["to"],
+                "properties": {
+                  "to": { "type": "string", "description": "Destination in-App path pattern or vetted https:// URL." },
+                  "status": {
+                    "type": "integer",
+                    "enum": [301, 302, 307, 308],
+                    "description": "HTTP redirect status code (default 308)."
+                  }
+                }
+              }
+            ]
+          },
+          "description": "Moved addresses, old path \u2192 new path or { to, status }, supporting :name segments, trailing * wildcards, explicit status codes (301/302/307/308, default 308), and vetted https:// external URLs."
+        },
+        "rewrites": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 100,
           "additionalProperties": { "type": "string" },
-          "description": "Moved addresses, old path \u2192 new path, for a page renamed or folded into another: { '/old/:id': '/new/:id' }. The old address answers 308 to the new, its query kept. A :name segment matches one segment and may be said again in the target; the first match in the order written wins. mistri check --routes refuses a target that is not an address the App answers to, a redirect of a redirect (a chain or a cycle) and a source that is a live route's address."
+          "description": "Internal URL aliases, public path \u2192 internal App path ({ '/blog/*': '/posts/*' }), served without an HTTP redirect. Supports :name segments and trailing * wildcards."
         },
         "locale": {
           "description": "BCP 47 tag the App is said and written in: the language of its captions where it has messages/ catalogs, and every figure \u2014 numbers, money, percents, dates, times, relative days and counts (\"en-AU\"). Absent: the reader\u2019s browser decides the figures. { column, default } reads each reader's own tag from the first row of that text column they may read; a tenant's (branding allow locale) comes next, then default.",

@@ -8,6 +8,8 @@ export const say = defineMessages({
   defineSurfaceTakes: 'defineSurface takes the surface: its label and reads.',
   defineSurfaceHasNo:
     'defineSurface has no "{name}". It takes label, icon, description, favorite, roles, reads, commands, forms and loader.',
+  defineLayoutTakes: 'defineLayout takes a layout: its component and optional reads.',
+  defineLayoutHasNo: 'defineLayout has no "{name}". It takes reads, optionalReads and component.',
   commandDone: '{label} done.',
   listNotYours: 'Your account does not open this list.',
   listForMembers: 'This list is for signed-in members.',

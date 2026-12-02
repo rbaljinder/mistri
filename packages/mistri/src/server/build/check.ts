@@ -41,7 +41,7 @@ import { writtenAt, type FixedThemeProblem } from '../../shared/themeFix.js';
 import { themePlace, themeSummary, writeThemeFix } from './themeSource.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { mountClashes } from '../../shared/appAddress.js';
-import { redirectProblems } from '../../shared/appRedirects.js';
+import { redirectProblems, rewriteProblems } from '../../shared/appRedirects.js';
 import { appHome, segmentsTakenFrom, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { isTenantApp } from '../../shared/appModel.js';
 import { tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -179,12 +179,28 @@ function foundByFile(loaded: LoadedApp, appDir: string): string[] {
       const tab = /^([^/]+)\/\[id\]\/([^/]+)$/.exec(path);
       return [file, tab ? `record tab "${tab[2]}" of "${tab[1]}"` : `page "${path}"`] as const;
     });
+  const layouts = (loaded.pageFiles ?? [])
+    .map((file) => [file, /^pages\/(?:(.+)\/)?_layout\.[jt]sx$/.exec(file)] as const)
+    .filter((entry): entry is readonly [string, RegExpExecArray] => entry[1] !== null)
+    .map(([file, match]) => [file, match[1] ? `layout "${match[1]}"` : 'root layout'] as const);
   const surfaces = (loaded.pageFiles ?? [])
     .map((file) => [file, /^surfaces\/(.+)\.surface\.[jt]s$/.exec(file)?.[1]] as const)
     .filter((entry): entry is readonly [string, string] => entry[1] !== undefined)
     .map(([file, key]) => [file, `surface "${key}"`] as const);
+  const routes = (loaded.routes ?? []).map(
+    (entry) =>
+      [
+        entry.file,
+        entry.route.kind === 'webhook'
+          ? `webhook "${entry.pattern}" (POST)`
+          : `route "${entry.pattern}" (${entry.route.methods.join(', ')})`,
+      ] as const,
+  );
+  const middleware = loaded.middleware ? [[relative(appDir, loaded.middleware.file), 'request middleware'] as const] : [];
   const catalogs = (loaded.messageFiles ?? []).map((file) => [file, `catalog "${basename(file).replace(/\.[^.]+$/, '')}"`] as const);
-  const found = [...records, ...free, ...surfaces, ...catalogs].sort(([a], [b]) => a.localeCompare(b));
+  const found = [...records, ...free, ...layouts, ...surfaces, ...routes, ...middleware, ...catalogs].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
   const width = Math.max(0, ...found.map(([file]) => file.length));
   return found.map(([file, what]) => `${file.padEnd(width)}  ${what}`);
 }
@@ -1106,6 +1122,9 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     entries.push(...generated);
     /* Its free-form pages too: each is checked against the reads, commands and loaders it declares (packages/mistri/schema/page.d.ts). */
     entries.push(...(loaded?.pageFiles ?? []).map((file) => join(appDir, file)));
+    /* Its custom routes and scoped middleware (`routes/*.route.ts`, `middleware.ts`). */
+    entries.push(...(loaded?.routes ?? []).map((entry) => join(appDir, entry.file)));
+    if (loaded?.middleware) entries.push(resolve(loaded.middleware.file));
     /* Its catalogs: a translation is typed against the source catalog's keys (packages/mistri/schema/app.d.ts defineMessages). */
     entries.push(...(loaded?.messageFiles ?? []).map((file) => join(appDir, file)));
     const typed = await typecheckApp(appDir, [...((loaded?.path ?? manifest) ? [loaded?.path ?? manifest!] : []), ...entries]);
@@ -1618,17 +1637,38 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           if (!mount) steps.push({ name: 'routes', status: 'failed', detail: why, lines: [], problems: [problem('routes', 'mount', why)] });
           else {
             const moved = loaded.app.ui?.redirects;
+            const rewrites = loaded!.app.ui?.rewrites;
             const table = [
               ...checkedRoutes(loaded, schema, mount),
               /* A moved address is one the App answers to too: said with where it goes (ui.redirects). */
-              ...Object.entries(moved ?? {}).map(([source, target]) => ({
+              ...Object.entries(moved ?? {}).map(([source, entry]) => {
+                const to = typeof entry === 'string' ? entry : entry.to;
+                const status = typeof entry === 'string' ? 308 : (entry.status ?? 308);
+                return {
+                  path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
+                  what: `moved to ${to} (${status}, query kept)`,
+                };
+              }),
+              ...Object.entries(rewrites ?? {}).map(([source, target]) => ({
                 path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
-                what: `moved to ${target} (308, query kept)`,
+                what: `rewrites to ${target} (internal)`,
+              })),
+              ...(loaded!.routes ?? []).map((entry) => ({
+                path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${entry.pattern}`,
+                what: `custom route (${entry.route.methods.join(', ')}, ${
+                  entry.route.auth === 'public'
+                    ? 'public'
+                    : entry.route.auth === 'signedIn'
+                      ? 'signedIn'
+                      : `roles: ${entry.route.auth.roles.join(', ')}`
+                })`,
               })),
             ];
+            const book = appRoutes(loaded, schema);
             const clashes = [
-              ...mountClashes(appRoutes(loaded, schema), segmentsTakenFrom(mount, loaded.app.id)),
-              ...redirectProblems(moved, appRoutes(loaded, schema)),
+              ...mountClashes(book, segmentsTakenFrom(mount, loaded.app.id)),
+              ...redirectProblems(moved, book),
+              ...rewriteProblems(rewrites, book),
             ];
             const width = Math.max(...table.map((row) => row.path.length));
             routeTableSaid = table;

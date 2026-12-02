@@ -59,8 +59,14 @@ export interface SsrPageInput {
   page: NonNullable<DashboardDef['page']>;
   place: Record<string, string>;
   code: string;
+  /** Compiled nested layout components (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), outer-to-inner. */
+  layouts?: ReadonlyArray<{ id: string; code: string }>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: SsrLoopReader;
+  /** True when rendering a signed-in user's custom page (omits visitor-only site chrome and never caches). */
+  signedIn?: boolean;
+  /** Receives validated dynamic SEO metadata computed by `definePage({ seo: ({ data, params }) => ({ ... }) })`. */
+  onSeo?: (seo: import('../../shared/appPublicCache.js').AppPageSeo) => void;
   signal?: AbortSignal;
 }
 

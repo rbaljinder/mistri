@@ -365,8 +365,10 @@ export interface AppPublicGrant {
   read: string[];
   /** A narrowing of the column ceiling for signed-out visitors; reads only. */
   fields?: Record<string, AppFieldAccess>;
-  /** Of `read`, the resources a visitor reads one record at a time, by its key, and never lists: a link's page, not a directory. */
+  /** Of `read`, the resources a visitor opens one record at a time, by its key, and never lists: a link's page, not a directory. */
   byKey?: string[];
+  /** Optional ISR / CDN caching policy for anonymous public HTML pages (Preview). */
+  cache?: import('./appPublicCache.js').AppPublicCache;
 }
 
 export interface AppRoleGrant {
@@ -865,6 +867,16 @@ interface AppPageManifest {
   /** The App's form views it opens (`page.useForm`); left out when it opens none. */
   forms?: string[];
   public?: true;
+  /** Optional ISR / CDN caching policy on a public free-form page (Preview). */
+  cache?: import('./appPublicCache.js').AppPublicCache;
+  /** Optional static SEO and JSON-LD overrides on a public free-form page (Preview). */
+  seo?: import('./appPublicCache.js').AppPageSeo;
+  /** True when the page declares a dynamic `seo: ({ data, params }) => ({ ... })` function resolved from its loader during SSR (Preview). */
+  dynamicSeo?: true;
+  /** Render mode on a free-form page: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
+  render?: import('./appPublicCache.js').PageRenderMode;
+  /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner (Preview). */
+  layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word
       after the record's address (`/compass/accounts/13/map`). Such a page has no address or menu entry of its own. */
   record?: AppPageRecord;
@@ -1315,8 +1327,10 @@ export interface AppUi {
   headless?: boolean;
   /** true lets the App's pages ask for the microphone, from the App's own origin alone (a voice note, a dictated field in one of its custom components). Absent or false, every page's Permissions-Policy refuses it, as it always did; nothing else in that header changes. */
   microphone?: boolean;
-  /** Moved addresses, old path → new path (`{ '/old/:id': '/new/:id' }`): the old one answers 308 to the new, query kept (shared/appRedirects.ts). */
-  redirects?: Readonly<Record<string, string>>;
+  /** Moved addresses, old path → new path or `{ to, status }` (`{ '/old/*': '/new/*' }`): supports status codes and vetted `https://` targets (shared/appRedirects.ts). */
+  redirects?: import('./appRedirects.js').AppRedirects;
+  /** Internal path aliases (`{ '/blog/*': '/posts/*' }`): served directly without an HTTP redirect (shared/appRedirects.ts). */
+  rewrites?: import('./appRedirects.js').AppRewrites;
   /** App shell visibility and spacing; omitted settings keep the existing UI. */
   shell?: AppShell;
   /** Omission keeps explicit Save. Workbench always uses explicit review/apply. */

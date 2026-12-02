@@ -1,0 +1,526 @@
+/**
+ * Phase 1 web-platform tests:
+ *  - Public HTML caching (ISR / stale-while-revalidate) & CDN headers
+ *  - O(1) table/tag/app epoch invalidation & write-commit invalidation
+ *  - Strict anonymous cacheability gate (zero leakage for signed-in users)
+ *  - Per-page SEO metadata, robots, alternates, and CSP-safe JSON-LD
+ */
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Registry } from '../packages/engine/src/server/connections.js';
+import { sendHtmlPage, shellPolicy, withHead, type RenderedHtmlPage } from '../packages/engine/src/server/clientHttp.js';
+import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
+import { clearJournal } from '../packages/engine/src/server/journal.js';
+import type { CacheStore } from '../packages/engine/src/adapters/cache/cacheStore.js';
+import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
+import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
+import { parsePageSeo, parsePublicCache } from '../packages/mistri/src/shared/appPublicCache.js';
+import { hasSessionCookie, PublicPageCache, type PublicCachePlan } from '../packages/mistri/src/server/http/publicPageCache.js';
+import { createApp } from './support/createApp.js';
+
+setFirstPaintBudget(60_000);
+
+const BASE_HTML =
+  '<!doctype html><html><head><meta charset="utf-8"><title>mistri</title><script>console.log("boot")</script></head><body><main id="content"></main></body></html>';
+
+function makeRendered(html: string, complete = true): RenderedHtmlPage {
+  return {
+    html,
+    policy: "default-src 'self'",
+    permissions: { 'permissions-policy': 'camera=(self)' },
+    supportsCompression: true,
+    complete,
+  };
+}
+
+function makePlan(overrides: Partial<PublicCachePlan> = {}): PublicCachePlan {
+  return {
+    policy: { fresh: '1 minute', stale: '5 minutes', tags: ['featured'] },
+    tables: ['listing'],
+    tags: ['mistri:shop', 'mistri:shop:listing', 'mistri:shop:tag:featured'],
+    customTags: ['featured'],
+    varyLanguage: false,
+    ...overrides,
+  };
+}
+
+test('parsePublicCache validates Mistri durations, bounds, and tag identifiers', () => {
+  assert.deepEqual(parsePublicCache('2 minutes', 'test'), { fresh: '2 minutes' });
+  const parsed = parsePublicCache({ fresh: '1 minute', stale: '5 minutes', tags: ['catalog', 'home:hero'] }, 'test');
+  assert.deepEqual(parsed, {
+    fresh: '1 minute',
+    stale: '5 minutes',
+    tags: ['catalog', 'home:hero'],
+  });
+  assert.deepEqual(parsePublicCache(parsed, 'test'), parsed);
+  assert.deepEqual(parsePublicCache({ fresh: '10 seconds', stale: '0 seconds' }, 'test'), { fresh: '10 seconds' });
+  assert.throws(() => parsePublicCache('0 seconds', 'test'), /between 1 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: '2 days' }, 'test'), /between 1 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: 'soon' }, 'test'), /whole number/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', stale: '2 weeks' }, 'test'), /between 0 seconds/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', tags: ['Bad Tag!'] }, 'test'), /cache\.tags/);
+  assert.throws(() => parsePublicCache({ fresh: '10 seconds', tags: ['dup', 'dup'] }, 'test'), /twice/);
+});
+
+test('parsePageSeo validates metadata and JSON-LD bounds', () => {
+  const seo = parsePageSeo(
+    {
+      title: 'Oak Table',
+      description: 'Hand-finished Danish oak table',
+      robots: 'index, follow',
+      type: 'article',
+      image: '/api/file/1',
+      imageAlt: 'Oak table photo',
+      jsonLd: { '@context': 'https://schema.org', '@type': 'Product', name: 'Oak Table' },
+    },
+    'test',
+  );
+  assert.equal(seo.title, 'Oak Table');
+  assert.equal(seo.robots, 'index, follow');
+  assert.equal(seo.type, 'article');
+  assert.deepEqual(seo.jsonLd, { '@context': 'https://schema.org', '@type': 'Product', name: 'Oak Table' });
+  assert.throws(() => parsePageSeo({ robots: 'index; <script>' }, 'test'), /seo\.robots/);
+  assert.throws(() => parsePageSeo({ image: 'javascript:alert(1)' }, 'test'), /seo\.image/);
+  assert.throws(() => parsePageSeo({ type: 'video' }, 'test'), /seo\.type/);
+  assert.throws(() => parsePageSeo({ jsonLd: 'not-an-object' }, 'test'), /seo\.jsonLd/);
+});
+
+test('withHead emits robots, alternates, custom meta, and escaped JSON-LD without loosening CSP', () => {
+  const hostile = 'Evil </script><script>alert(1)</script> \u2028\u2029 & "quotes"';
+  const html = withHead(BASE_HTML, {
+    title: 'Oak Table · Foundry',
+    canonical: '/foundry/item/1',
+    robots: 'index, follow',
+    alternates: [{ hrefLang: 'en', href: 'https://foundry.example/item/1' }],
+    meta: [{ name: 'author', content: 'Foundry Curators' }],
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: hostile,
+    },
+  });
+
+  assert.match(html, /<meta name="robots" content="index, follow">/);
+  assert.match(html, /<link rel="alternate" hreflang="en" href="https:\/\/foundry\.example\/item\/1">/);
+  assert.match(html, /<meta name="author" content="Foundry Curators">/);
+  assert.match(html, /<script type="application\/ld\+json">.*<\/script>/);
+  // Hostile closing tag must be unicode-escaped, never literal </script> inside JSON-LD.
+  assert.equal(html.includes('</script><script>alert(1)'), false);
+  assert.equal(html.includes('\\u003c/script\\u003e'), true);
+
+  // CSP hash count must stay at 1 (only the boot inline script), never hashing application/ld+json.
+  const baseCsp = shellPolicy(BASE_HTML);
+  const fullCsp = shellPolicy(html);
+  assert.equal(fullCsp, baseCsp);
+});
+
+test('sendHtmlPage emits CDN cache headers, strong ETag, 304 on If-None-Match, and never Vary: Cookie', () => {
+  const page = makeRendered('<!doctype html><html><body>cached</body></html>');
+  const capture = (headers: Record<string, string>) => {
+    let status = 0;
+    let outHeaders: Record<string, string> = {};
+    let body: Buffer | undefined;
+    const req = { method: 'GET', headers } as unknown as IncomingMessage;
+    const res = {
+      destroyed: false,
+      writableEnded: false,
+      writeHead(code: number, h: Record<string, string>) {
+        status = code;
+        outHeaders = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]));
+        return res;
+      },
+      end(chunk?: Buffer) {
+        body = chunk;
+        res.writableEnded = true;
+      },
+    };
+    sendHtmlPage(req, res as unknown as ServerResponse, page, {
+      revalidate: 60,
+      staleWhileRevalidate: 300,
+      tags: ['mistri:shop', 'mistri:shop:listing'],
+      varyLanguage: false,
+      status: 'HIT',
+    });
+    return { status, headers: outHeaders, body };
+  };
+
+  const first = capture({ 'accept-encoding': 'br' });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers['cache-control'], 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+  assert.equal(first.headers['content-encoding'], 'br');
+  assert.equal(first.headers['cache-tag'], 'mistri:shop,mistri:shop:listing');
+  assert.equal(first.headers['surrogate-key'], 'mistri:shop mistri:shop:listing');
+  assert.equal(first.headers['x-mistri-cache'], 'HIT');
+  assert.equal(first.headers['vary'], 'Accept-Encoding');
+  assert.ok(first.headers['etag']?.startsWith('"'));
+  assert.ok(first.body && first.body.length > 0);
+
+  const revalidated = capture({ 'accept-encoding': 'br', 'if-none-match': first.headers['etag']! });
+  assert.equal(revalidated.status, 304);
+  assert.equal(revalidated.body, undefined);
+});
+
+test('PublicPageCache handles HIT, stampede coalescing, SWR background refresh, incomplete bypass, and table/tag invalidation', async () => {
+  let now = 1_000_000;
+  const cache = new PublicPageCache({ now: () => now, maxEntries: 16 });
+  const plan = makePlan();
+  let renders = 0;
+
+  // 1. Concurrent misses coalesce into one render.
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      cache.getOrRender({
+        key: 'shop|/item/1',
+        appId: 'shop',
+        plan,
+        render: async () => {
+          renders++;
+          await new Promise((r) => setTimeout(r, 15));
+          return makeRendered(`<html>v${renders}</html>`);
+        },
+      }),
+    ),
+  );
+  assert.equal(renders, 1);
+  assert.ok(results.every((r) => r?.status === 'MISS' && r.page.html === '<html>v1</html>'));
+
+  // 2. Subsequent read within fresh window is HIT without re-rendering.
+  now += 30_000;
+  const hit = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      renders++;
+      return makeRendered('<html>should-not-run</html>');
+    },
+  });
+  assert.equal(hit?.status, 'HIT');
+  assert.equal(hit?.page.html, '<html>v1</html>');
+  assert.equal(renders, 1);
+
+  // 3. Inside stale-while-revalidate window: returns STALE immediately and refreshes once in background.
+  now += 40_000; // 70s elapsed (> 60s revalidate, < 360s staleUntil)
+  let releaseRefresh!: () => void;
+  const refreshGate = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const stale1 = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      renders++;
+      await refreshGate;
+      return makeRendered(`<html>v${renders}</html>`);
+    },
+  });
+  assert.equal(stale1?.status, 'STALE');
+  assert.equal(stale1?.page.html, '<html>v1</html>');
+  // Second request during in-flight background refresh does not spawn a duplicate refresh.
+  const stale2 = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      renders++;
+      return makeRendered('<html>duplicate</html>');
+    },
+  });
+  assert.equal(stale2?.status, 'STALE');
+  releaseRefresh();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(renders, 2);
+
+  // Next read gets the refreshed v2 as HIT.
+  const refreshed = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>unexpected</html>'),
+  });
+  assert.equal(refreshed?.status, 'HIT');
+  assert.equal(refreshed?.page.html, '<html>v2</html>');
+
+  // 4. Table invalidation busts only entries depending on that table.
+  const sellerPlan = makePlan({
+    tables: ['seller'],
+    tags: ['mistri:shop', 'mistri:shop:seller'],
+    customTags: [],
+  });
+  await cache.getOrRender({
+    key: 'shop|/seller/1',
+    appId: 'shop',
+    plan: sellerPlan,
+    render: async () => makeRendered('<html>seller-v1</html>'),
+  });
+  cache.invalidateTables('shop', ['listing']);
+
+  const listingAfterWrite = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      renders++;
+      return makeRendered(`<html>v${renders}</html>`);
+    },
+  });
+  assert.equal(listingAfterWrite?.status, 'MISS');
+  assert.equal(listingAfterWrite?.page.html, '<html>v3</html>');
+
+  const sellerAfterListingWrite = await cache.getOrRender({
+    key: 'shop|/seller/1',
+    appId: 'shop',
+    plan: sellerPlan,
+    render: async () => makeRendered('<html>seller-should-not-rerender</html>'),
+  });
+  assert.equal(sellerAfterListingWrite?.status, 'HIT');
+  assert.equal(sellerAfterListingWrite?.page.html, '<html>seller-v1</html>');
+
+  // 5. Tag invalidation busts pages declaring that tag.
+  cache.invalidateTags('shop', ['featured']);
+  const afterTagPurge = await cache.getOrRender({
+    key: 'shop|/item/1',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>v4</html>'),
+  });
+  assert.equal(afterTagPurge?.status, 'MISS');
+  assert.equal(afterTagPurge?.page.html, '<html>v4</html>');
+
+  // 6. Incomplete renders are served as BYPASS and never cached.
+  const bypass = await cache.getOrRender({
+    key: 'shop|/broken',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>partial</html>', false),
+  });
+  assert.equal(bypass?.status, 'BYPASS');
+  const retry = await cache.getOrRender({
+    key: 'shop|/broken',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>recovered</html>', true),
+  });
+  assert.equal(retry?.status, 'MISS');
+  assert.equal(retry?.page.html, '<html>recovered</html>');
+});
+
+test('PublicPageCache shares entries across instances via Valkey L2 and propagates Pub/Sub invalidation', async () => {
+  const kv = new Map<string, string>();
+  const subs = new Map<string, Set<(msg: string) => void>>();
+  const makeValkey = (): CacheStore => ({
+    kind: 'valkey',
+    async get(k) {
+      return kv.get(k);
+    },
+    async set(k, v) {
+      kv.set(k, v);
+    },
+    async delete(k) {
+      kv.delete(k);
+    },
+    async incr() {
+      return { count: 1, ttlMs: 1000 };
+    },
+    async publish(channel, message) {
+      for (const listener of subs.get(channel) ?? []) listener(message);
+    },
+    subscribe(channel, listener) {
+      let set = subs.get(channel);
+      if (!set) subs.set(channel, (set = new Set()));
+      set.add(listener);
+      return () => set.delete(listener);
+    },
+    async close() {},
+  });
+
+  const nodeA = new PublicPageCache({ l2: makeValkey() });
+  const nodeB = new PublicPageCache({ l2: makeValkey() });
+  const plan = makePlan();
+
+  const fromA = await nodeA.getOrRender({
+    key: 'shop|/listing/1',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>from-A</html>'),
+  });
+  assert.equal(fromA?.status, 'MISS');
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Node B warms directly from Valkey L2 without re-rendering.
+  let bRendered = false;
+  const fromB = await nodeB.getOrRender({
+    key: 'shop|/listing/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      bRendered = true;
+      return makeRendered('<html>from-B</html>');
+    },
+  });
+  assert.equal(bRendered, false);
+  assert.equal(fromB?.status, 'HIT');
+  assert.equal(fromB?.page.html, '<html>from-A</html>');
+
+  // Node A invalidates `listing` -> Pub/Sub immediately invalidates Node B's L1 entry.
+  nodeA.invalidateTables('shop', ['listing']);
+  await new Promise((r) => setTimeout(r, 10));
+  const afterInvalidation = await nodeB.getOrRender({
+    key: 'shop|/listing/1',
+    appId: 'shop',
+    plan,
+    render: async () => {
+      bRendered = true;
+      return makeRendered('<html>fresh-B</html>');
+    },
+  });
+  assert.equal(bRendered, true);
+  assert.equal(afterInvalidation?.status, 'MISS');
+  assert.equal(afterInvalidation?.page.html, '<html>fresh-B</html>');
+
+  nodeA.close();
+  nodeB.close();
+});
+
+test('hasSessionCookie detects Better Auth and mistri session cookies while ignoring benign cookies', () => {
+  assert.equal(hasSessionCookie(undefined), false);
+  assert.equal(hasSessionCookie('theme=dark; locale=en'), false);
+  assert.equal(hasSessionCookie('mistri-foundry.session_token=abc.123'), true);
+  assert.equal(hasSessionCookie('theme=dark; __Secure-mistri-foundry.session_token=abc.123'), true);
+  assert.equal(hasSessionCookie('better-auth.session_token=xyz'), true);
+});
+
+test('HTTP integration: auth.public.cache serves cached public HTML, bypasses signed-in users, and invalidates on write', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mistri-pubcache-'));
+  const file = join(directory, 'shop.db');
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL);
+    INSERT INTO item (id, name, status) VALUES (1, 'Brass Lamp', 'live');
+  `);
+  db.close();
+
+  const owner = 'pubcache-shop';
+  clearJournal(owner);
+  const registry = new Registry();
+  registry.add({ id: owner, name: 'Shop', url: file, source: 'config', writable: true });
+
+  const definition = parseAppConfig(
+    {
+      id: 'shop',
+      name: 'Shop',
+      connection: owner,
+      resources: {
+        item: { access: 'write', recordLabel: '{name}' },
+      },
+      views: {
+        items: { kind: 'list', from: 'item', label: 'Items', show: ['name', 'status'] },
+      },
+      nav: ['items'],
+      home: 'items',
+      auth: {
+        providers: ['email'],
+        roles: {
+          admin: { read: true, write: true },
+        },
+        public: {
+          read: ['item'],
+          cache: { fresh: '1 minute', stale: '5 minutes', tags: ['catalog'] },
+        },
+      },
+    },
+    'shop',
+  );
+
+  let activeRole: string | null = null;
+  const pages = [] as never[];
+  const host: AppHost = {
+    app: { path: 'shop-fixture.ts', app: definition, pages, sources: {} },
+    pages,
+    auth: {
+      spec: definition.auth!,
+      store: 'not-used',
+      handler: async () => {},
+      session: async () => (activeRole ? { id: 'admin-1', who: 'admin@shop.test', role: activeRole } : null),
+      close: async () => {},
+    },
+  };
+
+  const bound = { host: '127.0.0.1', port: 0 };
+  const server = createApp({ registry, bound, apps: [host], pages });
+  server.listen(0, bound.host);
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  bound.port = port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. First anonymous GET -> MISS with public CDN headers & ETag.
+    const r1 = await fetch(`${baseUrl}/items/1`);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-mistri-cache'), 'MISS');
+    assert.equal(r1.headers.get('cache-control'), 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+    assert.match(r1.headers.get('cache-tag') ?? '', /mistri:shop/);
+    assert.match(r1.headers.get('cache-tag') ?? '', /mistri:shop:item/);
+    assert.match(r1.headers.get('cache-tag') ?? '', /mistri:shop:tag:catalog/);
+    assert.equal((r1.headers.get('vary') ?? '').includes('Cookie'), false);
+    const etag1 = r1.headers.get('etag');
+    assert.ok(etag1);
+    const html1 = await r1.text();
+    assert.match(html1, /Brass Lamp/);
+
+    // 2. Second anonymous GET -> HIT with same ETag.
+    const r2 = await fetch(`${baseUrl}/items/1`);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('x-mistri-cache'), 'HIT');
+    assert.equal(r2.headers.get('etag'), etag1);
+
+    // 3. Conditional GET with If-None-Match -> 304 Not Modified.
+    const r3 = await fetch(`${baseUrl}/items/1`, { headers: { 'if-none-match': etag1! } });
+    assert.equal(r3.status, 304);
+
+    // 4. Signed-in user bypasses public cache completely and gets private, no-store.
+    activeRole = 'admin';
+    const rSigned = await fetch(`${baseUrl}/items/1`, {
+      headers: { cookie: 'mistri-shop.session_token=signed-in-token' },
+    });
+    assert.equal(rSigned.status, 200);
+    assert.equal(rSigned.headers.get('x-mistri-cache'), null);
+    assert.equal(rSigned.headers.get('cache-control'), 'private, no-store');
+
+    // 5. Admin mutates the record -> automatically invalidates cached public HTML for `item`.
+    const updateRes = await fetch(`${baseUrl}/api/update?app=shop`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: baseUrl,
+        cookie: 'mistri-shop.session_token=signed-in-token',
+      },
+      body: JSON.stringify({ table: 'item', key: { id: 1 }, values: { name: 'Copper Lamp' } }),
+    });
+    assert.equal(updateRes.status, 200);
+
+    // 6. Next anonymous GET -> MISS and immediately reflects "Copper Lamp" (zero stale data!).
+    activeRole = null;
+    const r4 = await fetch(`${baseUrl}/items/1`);
+    assert.equal(r4.status, 200);
+    assert.equal(r4.headers.get('x-mistri-cache'), 'MISS');
+    const html4 = await r4.text();
+    assert.match(html4, /Copper Lamp/);
+    assert.notEqual(r4.headers.get('etag'), etag1);
+  } finally {
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    server.closeAllConnections();
+    await closed;
+    await registry.closeAll();
+    clearJournal(owner);
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

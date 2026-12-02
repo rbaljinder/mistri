@@ -35,6 +35,7 @@ import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ComponentStyleScope, installSurfaceSeam, UiSurfaceSeamContext } from '@mistriwork/ui';
 import type { AppLanding } from '../../shared/app.js';
+import { parsePageSeo } from '../../shared/appPublicCache.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
 import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
@@ -70,8 +71,10 @@ const stream = (
   globalThis as unknown as { process?: { getBuiltinModule?: (name: string) => { PassThrough: new () => Chunked } } }
 ).process?.getBuiltinModule?.('node:stream');
 
-/** How long a render may take before it is abandoned and the page goes without it. */
+/** How long a buffered render may take before it is abandoned and the page goes without it. */
 const MOST_MS = 2_000;
+/** How long a progressive streaming `<Suspense>` render may stay open before aborting unresolved boundaries. */
+const STREAM_MOST_MS = 10_000;
 const PREFETCH_PASSES = 2;
 
 let ssrHostModulesReady: Promise<Readonly<Record<string, unknown>>> | undefined;
@@ -186,7 +189,15 @@ function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
   return createElement(PublicRoom, { room: input.room });
 }
 
-async function renderPublicPage(input: SsrPageInput): Promise<string> {
+interface PreparedPublicPage {
+  mount: ReturnType<typeof readMountJson>;
+  format: { locale?: string; currency?: string; timezone?: string; clockZone?: string } | null;
+  controller: AbortController;
+  buildElement: () => ReactNode;
+  cleanup: () => void;
+}
+
+async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promise<PreparedPublicPage> {
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const onParentAbort = () => controller.abort();
@@ -194,6 +205,10 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
     if (input.signal.aborted) controller.abort();
     else input.signal.addEventListener('abort', onParentAbort, { once: true });
   }
+  const cleanup = () => {
+    clearTimeout(timeout);
+    if (input.signal) input.signal.removeEventListener('abort', onParentAbort);
+  };
   const mount = readMountJson(input.mount);
   const ui = input.app.ui as { locale?: string; currency?: string; timezone?: string; clockZone?: string } | undefined;
   const format = ui
@@ -210,8 +225,16 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         const hostModules = await getSsrHostModules();
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        timeout = setTimeout(() => controller.abort(), MOST_MS);
-        const PageComponent = await loadSsrPageComponent(input.code, hostModules);
+        timeout = setTimeout(() => controller.abort(), timeoutMs);
+        const [PageComponent, loadedLayouts] = await Promise.all([
+          loadSsrPageComponent(input.code, hostModules),
+          Promise.all(
+            (input.layouts ?? []).map(async (layout) => ({
+              id: layout.id,
+              Component: await loadSsrPageComponent(layout.code, hostModules),
+            })),
+          ),
+        ]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         const queryClient = new QueryClient({
           defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -224,8 +247,21 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
           : undefined;
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
+        /* TanStack-Start-style co-located dynamic SEO: reuse the loader's data with zero duplicate DB reads. */
+        const seoFn = (PageComponent as { definition?: { seo?: unknown } }).definition?.seo;
+        if (typeof seoFn === 'function' && !input.signedIn && input.onSeo) {
+          try {
+            const rawSeo = seoFn({ data: initialData ?? null, params: input.place });
+            if (rawSeo !== undefined && rawSeo !== null) {
+              input.onSeo(parsePageSeo(rawSeo, input.viewKey));
+            }
+          } catch {
+            /* Invalid or throwing dynamic seo() never breaks SSR HTML rendering. */
+          }
+        }
+
         const bare = input.dashboard.layout === 'bare';
-        const site = !bare ? input.app.ui.site : undefined;
+        const site = !bare && !input.signedIn ? input.app.ui.site : undefined;
         const siteFooter = site?.footer;
         const footer = siteFooter
           ? {
@@ -234,14 +270,16 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
                 ? { links: siteFooter.links.map((link) => ({ label: link.label, href: resolveSiteLinkHref(link) })) }
                 : {}),
             }
-          : input.app.ui.footer;
+          : !input.signedIn
+            ? input.app.ui.footer
+            : undefined;
         const signInHref =
           site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
 
         const noopRefresh = () => {};
         const pageProps = { data: initialData ?? null, props: {}, refresh: noopRefresh };
         const componentId = input.dashboard.sections[0]?.component?.id;
-        const renderedPage = componentId
+        let renderedPage: ReactNode = componentId
           ? createElement(
               'div',
               { className: 'custom-room', 'data-component': componentId },
@@ -252,6 +290,20 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
               ),
             )
           : createElement(UiSurfaceSeamContext.Provider, { value: mistriSurfaceSeam }, createElement(PageComponent, pageProps));
+
+        /* Wrap nested layouts outer-to-inner (`pages/_layout.tsx` -> `pages/<dir>/_layout.tsx` -> page). */
+        for (let i = loadedLayouts.length - 1; i >= 0; i--) {
+          const { id, Component } = loadedLayouts[i]!;
+          renderedPage = createElement(
+            'div',
+            { className: 'custom-layout', 'data-component': id },
+            createElement(
+              UiSurfaceSeamContext.Provider,
+              { value: mistriSurfaceSeam },
+              createElement(ComponentStyleScope.Provider, { value: id }, createElement(Component, { path: input.viewKey }, renderedPage)),
+            ),
+          );
+        }
 
         const buildElement = (): ReactNode =>
           createElement(
@@ -302,19 +354,95 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
           try {
             renderToStaticMarkup(buildElement());
           } catch {
-            /* Any throw during prefetch is caught; final pass determines whether SSR succeeds or falls back. */
+            /* Any throw or Suspense boundary during prefetch is caught; final render handles streaming or fallback. */
           }
           const ran = await drain();
           if (!ran) break;
         }
 
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        return await renderStream(input.mount, buildElement(), controller.signal);
+        return { mount, format, controller, buildElement, cleanup };
       }),
     );
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+async function renderPublicPage(input: SsrPageInput): Promise<string> {
+  const prepared = await preparePublicPage(input, MOST_MS);
+  try {
+    return await withMount(prepared.mount, () =>
+      withFormat(prepared.format, () => renderStream(input.mount, prepared.buildElement(), prepared.controller.signal)),
+    );
   } finally {
-    clearTimeout(timeout);
-    if (input.signal) input.signal.removeEventListener('abort', onParentAbort);
+    prepared.cleanup();
+  }
+}
+
+/**
+ * Progressive streaming SSR for public custom pages: flushes the initial shell on `onShellReady`
+ * and streams resolved `<Suspense>` boundaries out-of-order using React's per-request CSP `nonce`.
+ */
+export async function renderPublicStream(
+  input: SsrPageInput,
+  sink: { open(kind: string): void; write(chunk: Uint8Array | string): void },
+  options: { nonce: string },
+): Promise<boolean> {
+  if (!stream) return false;
+  const prepared = await preparePublicPage(input, STREAM_MOST_MS);
+  try {
+    return await withMount(prepared.mount, () =>
+      withFormat(
+        prepared.format,
+        () =>
+          new Promise<boolean>((resolve) => {
+            if (prepared.controller.signal.aborted) {
+              resolve(false);
+              return;
+            }
+            let settled = false;
+            let opened = false;
+            const finish = (ok: boolean) => {
+              if (settled) return;
+              settled = true;
+              prepared.controller.signal.removeEventListener('abort', onAbort);
+              resolve(ok);
+            };
+            const pass = new stream.PassThrough();
+            pass.on('data', (chunk) => sink.write(chunk));
+            pass.on('end', () => finish(opened));
+            pass.on('error', () => finish(opened));
+            const rendering = renderToPipeableStream(prepared.buildElement(), {
+              nonce: options.nonce,
+              onShellReady() {
+                if (prepared.controller.signal.aborted || settled) {
+                  rendering.abort();
+                  finish(false);
+                  return;
+                }
+                opened = true;
+                sink.open('page');
+                rendering.pipe(pass as never);
+              },
+              onShellError() {
+                finish(false);
+              },
+              onError() {
+                /* Boundary errors after shell flush are handled by React fallback markup. */
+              },
+            });
+            const onAbort = () => {
+              rendering.abort();
+              if (!opened) finish(false);
+            };
+            prepared.controller.signal.addEventListener('abort', onAbort, { once: true });
+          }),
+      ),
+    );
+  } finally {
+    prepared.cleanup();
   }
 }
 

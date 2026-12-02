@@ -10,9 +10,10 @@ import type { AppPageRecord, AppRoleGrant } from './appModel.js';
 import { allowKeys, isRecord, optionalText } from '@mistriwork/engine/shared/model.js';
 import { checkDeclaredResource, checkResourceSlot } from './appResourceBlocks.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
-import { parsePage } from '@mistriwork/engine/shared/appComponents.js';
+import { parseComponentDecl, parsePage, type ComponentDecl } from '@mistriwork/engine/shared/appComponents.js';
 import { parseOpenRoles } from './appViewRoles.js';
 import { isRegisteredCommand, registeredCommand } from './command.js';
+import { parsePageRender, parsePageSeo, parsePublicCache } from './appPublicCache.js';
 import type { ContentContext, DashboardView, FormView, ParsedView } from './appViews.js';
 
 /** A view's Favorites star is opt-in: true, or false, which is the same as leaving it out. */
@@ -49,6 +50,11 @@ const PAGE_VIEW_KEYS = [
   'props',
   'roles',
   'public',
+  'cache',
+  'seo',
+  'dynamicSeo',
+  'render',
+  'layouts',
   'record',
 ] as const;
 
@@ -166,6 +172,34 @@ export function parsePageView(
     throw new Error(
       `[page-layout] ${at} is bare and names "head": a bare page draws no head of the platform's (its title stays for a screen reader). Remove "head".`,
     );
+  if (v.cache !== undefined && v.public !== true) {
+    throw new Error(`[page-cache] ${at} declares "cache", which is only allowed on a public page (public: true).`);
+  }
+  if ((v.seo !== undefined || v.dynamicSeo === true) && v.public !== true) {
+    throw new Error(`[page-seo] ${at} declares "seo", which is only allowed on a public page (public: true).`);
+  }
+  const cache = v.cache === undefined ? undefined : parsePublicCache(v.cache, `[page-cache] ${at}`);
+  const seo = v.seo === undefined ? undefined : parsePageSeo(v.seo, `[page-seo] ${at}`);
+  const dynamicSeo = v.dynamicSeo === true ? true : undefined;
+  const render = v.render === undefined ? undefined : parsePageRender(v.render, `[page-render] ${at}`);
+  if (render === 'static' && v.public !== true) {
+    throw new Error(
+      `[page-render] ${at} declares render: 'static' (zero client JavaScript), which is only allowed on a public page (public: true).`,
+    );
+  }
+  if (render === 'static' && (page.commands.length || forms.length)) {
+    throw new Error(
+      `[page-render] ${at} declares render: 'static' (zero client JavaScript) and also declares commands or forms, which require client hydration.`,
+    );
+  }
+  const layouts: ComponentDecl[] | undefined =
+    v.layouts === undefined
+      ? undefined
+      : Array.isArray(v.layouts)
+        ? v.layouts.map((entry, i) => parseComponentDecl(entry, `${at}, layouts[${i}]`, 'page'))
+        : (() => {
+            throw new Error(`[page-layout] ${at}: "layouts" must be an array of layout component declarations.`);
+          })();
   return {
     kind: 'dashboard',
     key,
@@ -195,6 +229,11 @@ export function parsePageView(
         ...(page.loaders?.length ? { loaders: page.loaders } : {}),
         ...(forms.length ? { forms: forms.map((form) => form.key) } : {}),
         ...(v.public === true ? { public: true as const } : {}),
+        ...(cache ? { cache } : {}),
+        ...(seo ? { seo } : {}),
+        ...(dynamicSeo ? { dynamicSeo } : {}),
+        ...(render && render !== 'stream' ? { render } : {}),
+        ...(layouts?.length ? { layouts } : {}),
         ...(record ? { record } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),

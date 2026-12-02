@@ -119,7 +119,9 @@ import { appNotifyRules, notifyAdvisories } from '../../shared/appNotify.js';
 import { appLinkAdvisories, appLinkProblems } from '../../shared/appLinks.js';
 import { compileComponents, compileUiKit, componentHrefs, uiKitCode, type CompiledComponents } from './appComponents.js';
 import { componentMessageKeys, lintComponents, pageManifestsOf } from './componentLint.js';
-import { pageFiles, placePages, readPageFiles, uiKitModuleProblems } from './appPages.js';
+import { layoutFiles, pageFiles, placePages, readLayoutFiles, readPageFiles, uiKitModuleProblems } from './appPages.js';
+import { loadAppRoutes, routeAuthorityFacts, routeFiles, validateAppRoutes, type LoadedAppRoute } from './appRoutes.js';
+import { besideMiddleware, loadAppMiddleware, type LoadedAppMiddleware } from './appMiddleware.js';
 import { readSurfaceFiles, surfaceFiles } from './appSurfaces.js';
 import type { SurfaceFile } from '../../shared/appSurfaces.js';
 import { valueLabelFindings, valueLabelHolder } from './valueLabels.js';
@@ -310,6 +312,10 @@ export interface LoadedApp {
   /** Its logo's pictures (`ui.logo: { src, dark, mark }`), read from the App directory and served at `/{app}/_brand/`
       (appBrand.ts). */
   brand?: AppBrand;
+  /** Its custom server routes (`routes/<path>.route.ts`, appRoutes.ts), sorted by specificity. */
+  routes?: readonly LoadedAppRoute[];
+  /** Its scoped request middleware (`middleware.ts` beside `app.ts`, appMiddleware.ts). */
+  middleware?: LoadedAppMiddleware;
   /** The files its definition, pages and catalogs loaded, as the module loader resolved them (absolute paths, no
       packages): what a watcher reloads for beside the files it names. Absent where the loader did not say. */
   modules?: string[];
@@ -343,6 +349,8 @@ export const LOADED_APP_KEYS = [
   'messageFiles',
   'fonts',
   'brand',
+  'routes',
+  'middleware',
   'modules',
 ] as const satisfies readonly (keyof LoadedApp)[];
 /* A key added to LoadedApp and not above fails to compile here. */
@@ -590,9 +598,13 @@ export async function loadApp(
      into the definition as the view it is (appPages.ts), so everything after
      this judges a page as it judges any view. */
   const pageList = dir ? await pageFiles(dir) : [];
-  if (pageList.length) {
+  const layoutList = dir ? await layoutFiles(dir) : [];
+  if (pageList.length || layoutList.length) {
     try {
-      raw = placePages(raw as Record<string, unknown>, await readPageFiles(dir!, pageList), path);
+      const layouts = layoutList.length ? await readLayoutFiles(dir!, layoutList) : [];
+      if (pageList.length) {
+        raw = placePages(raw as Record<string, unknown>, await readPageFiles(dir!, pageList), path, layouts);
+      }
     } catch (err) {
       throw new Error(`${path}: ${(err as Error).message}`, { cause: err });
     }
@@ -647,7 +659,18 @@ export async function loadApp(
     const { defineCommands } = await import('../commands/businessCommands.js');
     commands = { file: '', registry: defineCommands({}) };
   }
-  const authority = await readAuthority(app, origins, dir ?? dirname(path), options.env);
+  const importServerModule = async (file: string): Promise<Record<string, unknown>> => {
+    const abs = resolve(file);
+    graph.add(abs);
+    return (await import(pathToFileURL(abs).href)) as Record<string, unknown>;
+  };
+  const routeList = dir ? await routeFiles(dir) : [];
+  const routes = routeList.length ? await loadAppRoutes(dir!, routeList, importServerModule) : [];
+  validateAppRoutes(routes, app, path);
+  const middlewareFile = besideMiddleware(home);
+  const middleware = await loadAppMiddleware(middlewareFile, importServerModule);
+  const extraAuthorityFacts = [...routeAuthorityFacts(routes), ...(middleware ? [`middleware ${basename(middleware.file)}`] : [])];
+  const authority = await readAuthority(app, origins, dir ?? dirname(path), options.env, extraAuthorityFacts);
   if (options.lock !== 'report') assertAuthorityLock(authority);
   /* The triggers it approved, pinned into each scoped command's transaction (triggerLock.ts). */
   const approved = lockedTriggers(authority.lock);
@@ -731,15 +754,17 @@ export async function loadApp(
     ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),
     ...(challenges ? { challenges } : {}),
-    ...(pageList.length || recordPages.modules.length || surfaceList.length
+    ...(pageList.length || layoutList.length || recordPages.modules.length || surfaceList.length
       ? {
           pageFiles: [
-            ...[...pageList, ...recordPages.modules].sort().map((file) => join('pages', file)),
+            ...[...pageList, ...layoutList, ...recordPages.modules].sort().map((file) => join('pages', file)),
             ...surfaceList.map((file) => join('surfaces', file)),
           ],
         }
       : {}),
     ...(catalogList.length ? { messageFiles: catalogList.map((file) => join('messages', file)) } : {}),
+    ...(routes.length ? { routes } : {}),
+    ...(middleware ? { middleware } : {}),
     ...(graph.size ? { modules: [...graph].sort() } : {}),
   };
 }

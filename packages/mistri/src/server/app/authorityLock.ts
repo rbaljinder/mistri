@@ -36,6 +36,7 @@ export async function readAuthority(
   origins: AppOrigins,
   home: string,
   env: readonly AppEnvName[] = [],
+  extraFacts: readonly string[] = [],
 ): Promise<AppAuthority> {
   const lockPath = join(home, AUTHORITY_LOCK);
   let lock: string | undefined;
@@ -45,7 +46,7 @@ export async function readAuthority(
     /* No lock is the opt-out; a lock that cannot be read is a lock nobody checked. */
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${lockPath}: ${(err as Error).message}`);
   }
-  return { report: authorityReport(app, origins, env), lockPath, ...(lock === undefined ? {} : { lock }) };
+  return { report: authorityReport(app, origins, env, extraFacts), lockPath, ...(lock === undefined ? {} : { lock }) };
 }
 
 const indent = (diff: string[]) => diff.map((line) => `    ${line}`).join('\n');

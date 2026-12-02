@@ -48,6 +48,8 @@ import { appDockerfile } from './dockerfile.js';
 import { typecheckApp } from './typecheck.js';
 import type { AppEnvName } from '../../shared/appAuthority.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
+import { besideMiddleware } from '../app/appMiddleware.js';
+import { routeFiles } from '../app/appRoutes.js';
 
 /** The exit codes, one per step that can fail. */
 export const BUILD_EXIT = { built: 0, couldNotBuild: 1, typecheck: 2, validation: 3, bundle: 4 } as const;
@@ -288,10 +290,17 @@ async function stagedBuild({
       ? resolve(request.appEntry)
       : ['app.ts', 'app.mjs', 'app.json'].map((name) => join(appDir, name)).find((file) => existsSync(file));
   const entry = { ...(request.appEntry !== undefined ? { entry: request.appEntry } : {}), ...(env?.length ? { env } : {}) };
+  const routeEntryFiles = (await routeFiles(appDir)).map((file) => join(appDir, 'routes', file));
+  const middlewareFile = besideMiddleware(appDir);
   const typecheck =
     seams.typecheck === false
       ? { status: 'skipped' as const, detail: 'not requested by the caller' }
-      : await typecheckApp(appDir, [...(manifestFile ? [manifestFile] : []), ...Object.values(entries)]);
+      : await typecheckApp(appDir, [
+          ...(manifestFile ? [manifestFile] : []),
+          ...Object.values(entries),
+          ...routeEntryFiles,
+          ...(middlewareFile ? [resolve(middlewareFile)] : []),
+        ]);
   if (typecheck.status === 'failed') throw fail(BUILD_EXIT.typecheck, `typecheck failed (${typecheck.detail}).`, typecheck.output);
   say(`typecheck: ${typecheck.status} — ${typecheck.detail}`);
 
@@ -354,8 +363,31 @@ async function stagedBuild({
         if (where)
           throw new BundleError(`the bundled App definition differs from its source at ${where}. This is a bundler bug, not your App.`);
       }
-      const server = Object.fromEntries(Object.entries(entries));
+      const server: Record<string, string> = Object.fromEntries(Object.entries(entries));
+      const builtRouteIndex: Array<{ file: string; pattern: string; segments: unknown; module: string }> = [];
+      if (loaded.routes?.length) {
+        loaded.routes.forEach((routeEntry, index) => {
+          const entryName = `route-${index}`;
+          server[entryName] = resolve(appDir, routeEntry.file);
+          builtRouteIndex.push({
+            file: routeEntry.file,
+            pattern: routeEntry.pattern,
+            segments: routeEntry.segments,
+            module: `server/${entryName}.mjs`,
+          });
+        });
+      }
+      if (loaded.middleware) {
+        server.middleware = resolve(loaded.middleware.file);
+      }
       if (Object.keys(server).length) warnings.push(...(await bundleServer(bundler, server, join(staging, 'server'))));
+      if (builtRouteIndex.length) {
+        await writeFile(join(staging, 'server', 'routes.json'), `${JSON.stringify(builtRouteIndex, null, 2)}\n`);
+        outputs.routes = 'server/routes.json';
+      }
+      if (loaded.middleware) {
+        outputs.middleware = 'server/middleware.mjs';
+      }
     } catch (error) {
       if (error instanceof BuildFailure) throw error;
       throw fail(BUILD_EXIT.bundle, `bundle failed: ${refusalHeadline(error)}`);

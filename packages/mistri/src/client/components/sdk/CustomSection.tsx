@@ -227,15 +227,43 @@ export function CustomPageSection({ page, section, index, plan, base, recordKey,
  * refusal are said here, in the words every section says them, so the
  * component is drawn once its data is here.
  */
+type LayoutComponentProps = { children: ReactNode; path: string };
+const layoutParts = new Map<string, ComponentType<LayoutComponentProps>>();
+function layoutPartFor(id: string, key: string): ComponentType<LayoutComponentProps> {
+  let part = layoutParts.get(key);
+  if (!part) {
+    part = onDemand(
+      () => loadComponent(id).then((component) => ({ component: component as ComponentType<LayoutComponentProps> })),
+      'component',
+    );
+    layoutParts.set(key, part);
+  }
+  return part;
+}
+
+function LayoutBody({ id, path, children }: { id: string; path: string; children: ReactNode }) {
+  const Layout = layoutPartFor(id, useComponentKey(id));
+  return (
+    <div className="custom-layout" data-component={id}>
+      <UiSurfaceSeamContext.Provider value={mistriSurfaceSeam}>
+        <ComponentStyleScope.Provider value={id}>
+          <Layout path={path}>{children}</Layout>
+        </ComponentStyleScope.Provider>
+      </UiSurfaceSeamContext.Provider>
+    </div>
+  );
+}
+
 export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section: Section }) {
   const host = useUiHost();
   const place = pageLoadPlace(frame, frame.loader);
   const componentId = section.component?.id;
-  // Prefetch the custom component module + CSS in parallel with the server loader instead of waiting for `loaded.data`.
+  const layoutIds = frame.layouts;
+  // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
-    if (!componentId) return;
-    void loadComponent(componentId).catch(() => {});
-  }, [componentId]);
+    if (componentId) void loadComponent(componentId).catch(() => {});
+    for (const id of layoutIds ?? []) void loadComponent(id).catch(() => {});
+  }, [componentId, layoutIds]);
   const loaded = useQuery({
     queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
     queryFn: async () => (await host.load(frame.view, place, frame.loader)) ?? null,
@@ -248,13 +276,24 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     if (loaded.data === undefined)
       return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   }
-  return (
+  let body: ReactNode = (
     <CustomBody
       id={section.component.id}
       className="custom-room"
       given={{ props: section.props ?? {}, data: loaded.data ?? null, refresh: () => void loaded.refetch() }}
     />
   );
+  if (layoutIds?.length) {
+    for (let i = layoutIds.length - 1; i >= 0; i--) {
+      const id = layoutIds[i]!;
+      body = (
+        <LayoutBody key={id} id={id} path={frame.view}>
+          {body}
+        </LayoutBody>
+      );
+    }
+  }
+  return body;
 }
 
 /** The ops-board clock, as the dashboard's own sections keep it. */

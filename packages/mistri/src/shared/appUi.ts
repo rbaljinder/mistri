@@ -29,7 +29,7 @@ import { parseFooter } from './appLanding.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { unknownKey } from '@mistriwork/engine/shared/suggest.js';
 import { zoneKnown } from './appZone.js';
-import { parseRedirects } from './appRedirects.js';
+import { parseRedirects, parseRewrites } from './appRedirects.js';
 import { parseWhen } from './appWhen.js';
 
 /** Who the header's search is offered to; false hides it from everyone. */
@@ -60,6 +60,7 @@ export const UI_KEYS = [
   'headless',
   'microphone',
   'redirects',
+  'rewrites',
 ] as const;
 export const SHELL_KEYS = [
   'menuSearch',
@@ -146,6 +147,7 @@ export function parseUi(raw: unknown, where: string): AppUi {
     throw new Error(`${where}: "ui.microphone" is not true or false.`);
   }
   const redirects = raw.redirects === undefined ? undefined : parseRedirects(raw.redirects, where);
+  const rewrites = raw.rewrites === undefined ? undefined : parseRewrites(raw.rewrites, where);
   const parsedShell = raw.shell === undefined ? undefined : parseShell(raw.shell, where);
   const editing = raw.editing === undefined ? undefined : parseEditing(raw.editing, where);
   const appSwitcher = raw.appSwitcher === undefined ? undefined : parseAppSwitcher(raw.appSwitcher, `${where}: ui.appSwitcher`);
@@ -239,6 +241,7 @@ export function parseUi(raw: unknown, where: string): AppUi {
     ...(raw.headless === undefined ? {} : { headless: raw.headless as boolean }),
     ...(raw.microphone === undefined ? {} : { microphone: raw.microphone as boolean }),
     ...(redirects === undefined ? {} : { redirects }),
+    ...(rewrites === undefined ? {} : { rewrites }),
     ...(locale?.tag === undefined ? {} : { locale: locale.tag }),
     ...(locale?.column === undefined ? {} : { localeColumn: locale.column }),
     ...(languages === undefined ? {} : { languages }),

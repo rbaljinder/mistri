@@ -638,7 +638,15 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `ui.redirects` | object | Stable | Moved addresses, old path → new path, for a page renamed or folded into another: { '/old/:id': '/new/:id' }. The old address answers 308 to the new, its query kept. A :name segment matches one segment and may be said again in the target; the first match in the order written wins. mistri check --routes refuses a target that is not an address the App answers to, a redirect of a redirect (a chain or a cycle) and a source that is a live route's address. |
+| `ui.redirects` | object | Stable | Moved addresses, old path → new path or { to, status }, supporting :name segments, trailing * wildcards, explicit status codes (301/302/307/308, default 308), and vetted https:// external URLs. |
+| `ui.redirects.*.status` | `301` · `302` · `307` · `308` | Preview | HTTP redirect status code (default 308). One of `301`, `302`, `307`, `308`. |
+| `ui.redirects.*.to` | string | Preview | Destination in-App path pattern or vetted https:// URL. Used in `examples/apps/lintel/dashboards.ts`. |
+
+## `ui.rewrites`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `ui.rewrites` | object | Preview | Internal URL aliases, public path → internal App path ({ '/blog/*': '/posts/*' }), served without an HTTP redirect. Supports :name segments and trailing * wildcards. |
 
 ## `ui.shell`
 

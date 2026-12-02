@@ -96,6 +96,9 @@ export function appComponents(app: AppDef, pages: readonly PageDef[], where: str
           places.push({ decl: section.component, at: `${where}: views "${key}"${view.page ? '' : `, section ${i + 1}`}` });
         }
       });
+      for (const layout of view.page?.layouts ?? []) {
+        places.push({ decl: layout, at: `${where}: views "${key}", layout "${layout.id}"` });
+      }
       continue;
     }
     if ('presentation' in view && view.presentation?.kind === 'custom') {
@@ -191,6 +194,7 @@ export function publicComponentIds(app: AppDef, pages: readonly PageDef[]): Set<
       for (const section of [...view.sections, ...(view.aside ?? [])]) {
         if (section.kind === 'custom' && section.component) ids.add(section.component.id);
       }
+      for (const layout of view.page.layouts ?? []) ids.add(layout.id);
     }
   }
   if (!reach) return ids;

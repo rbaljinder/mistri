@@ -142,6 +142,7 @@ export const UI_EXPORTS = [
  */
 const PAGE_ONLY = [
   'definePage',
+  'defineLayout',
   'defineSurface',
   'useAddressState',
   'CommandForm',

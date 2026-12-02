@@ -33,7 +33,9 @@ import { doorRefusal } from '@mistriwork/engine/server/http/trust.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
 import { issueTicket, ticketMessage, ticketRefusal } from '../forms/publicTicket.js';
+import { hearingWrites } from '../commands/commandWrites.js';
 import { CHALLENGE_REFUSAL, challengeAnswered } from './formRoutes.js';
+import { invalidatePublicTables } from './publicPageCache.js';
 
 /** The header a page's ticket travels in. */
 export const TICKET_HEADER = 'x-mistri-ticket';
@@ -120,18 +122,24 @@ export async function pageCommandRoutes(ctx: RequestContext): Promise<boolean> {
   const connection = appEntrypoint(signedIn, registry);
   if (!connection) return refuse(res, 403, 'forbidden', 'This page is not accepting submissions.');
   try {
-    const result = await dispatchPublicFormHttp({
-      req,
-      res,
-      registry,
-      app,
-      commands: commands.registry,
-      connection,
-      key: match.page,
-      command: { id: match.command!, version: command.version },
-      tooLarge: 'thrown',
-      captureFlags: captureHttpCommandFlags,
-      ...(commands.events ? { events: commands.events } : {}),
+    const result = await hearingWrites(async (heard) => {
+      const answer = await dispatchPublicFormHttp({
+        req,
+        res,
+        registry,
+        app,
+        commands: commands.registry,
+        connection,
+        key: match.page,
+        command: { id: match.command!, version: command.version },
+        tooLarge: 'thrown',
+        captureFlags: captureHttpCommandFlags,
+        ...(commands.events ? { events: commands.events } : {}),
+      });
+      const tables = [...new Set([...heard.values()].flat())];
+      if (tables.length) invalidatePublicTables(registry, app.id, tables);
+      else if (command.target) invalidatePublicTables(registry, app.id, [command.target]);
+      return answer;
     });
     send(res, 200, result);
   } catch (error) {
