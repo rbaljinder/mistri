@@ -27,7 +27,7 @@ function captureSafeValue(value: unknown, budget: { bytes: number }, depth: numb
   }
   if (typeof value === 'string') {
     if (/\p{Cs}/u.test(value)) return refuse();
-    budget.bytes -= value.length + 2;
+    budget.bytes -= Buffer.byteLength(value, 'utf8') + 2;
     if (budget.bytes < 0) return refuse();
     return value;
   }
@@ -49,7 +49,7 @@ function captureSafeValue(value: unknown, budget: { bytes: number }, depth: numb
     if (typeof key !== 'string' || key === '__proto__') return refuse();
     const desc = Object.getOwnPropertyDescriptor(value, key);
     if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
-    budget.bytes -= key.length + 3;
+    budget.bytes -= Buffer.byteLength(key, 'utf8') + 3;
     if (budget.bytes < 0) return refuse();
     out[key] = captureSafeValue(desc.value, budget, depth + 1);
   }

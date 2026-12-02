@@ -73,7 +73,15 @@ async function depot(
   options: { commands?: boolean; choose?: boolean; renderLinks?: (value: unknown, tenantId: string) => Promise<unknown> } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), `tw-tenant-api-${dialect}-`));
-  const cleanup: Array<() => Promise<unknown> | unknown> = [() => rmSync(directory, { recursive: true, force: true })];
+  const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+  process.env.MISTRI_API_READ_CACHE = '0';
+  const cleanup: Array<() => Promise<unknown> | unknown> = [
+    () => {
+      if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+      else process.env.MISTRI_API_READ_CACHE = priorApiCache;
+    },
+    () => rmSync(directory, { recursive: true, force: true }),
+  ];
   t.after(async () => {
     for (const step of cleanup.reverse())
       await Promise.resolve()

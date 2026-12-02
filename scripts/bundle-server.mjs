@@ -10,13 +10,36 @@
  */
 import { dirname, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { build } from 'vite';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const ENTRY = resolve(ROOT, 'packages/mistri/dist/server/cli/mistriMain.js');
-const OUT_DIR = resolve(ROOT, 'packages/mistri/dist/server/cli/bundle');
+const SERVER_DIST = resolve(ROOT, 'packages/mistri/dist/server');
+const ENTRY = resolve(SERVER_DIST, 'cli/mistriMain.js');
+const OUT_DIR = resolve(SERVER_DIST, 'cli/bundle');
 const PACKAGES_DIR = resolve(ROOT, 'packages');
+
+/**
+ * Every public server entrypoint exported by `packages/mistri/package.json`.
+ * Bundling them alongside `mistriMain` in a single multi-entry Rolldown build
+ * guarantees that user modules (e.g. `commands.ts`, `policy.ts`, `jobs.ts`,
+ * `workflows.ts`) and the bundled server share the exact same chunk instances
+ * for module-scoped `WeakSet`/`WeakMap` brands, `AsyncLocalStorage` contexts,
+ * custom `Error` classes, and registries.
+ */
+const SERVER_ENTRIES = [
+  'commands',
+  'policy',
+  'jobs',
+  'workflows',
+  'agents',
+  'handler',
+  'testing',
+  'maintenance',
+  'openfeature',
+  'integration',
+];
+const SHIM_MARKER = '// mistri-bundled-entry\n';
 
 const PACKAGE_DIST = new Map([
   ['@mistriwork/engine/', resolve(ROOT, 'packages/engine/dist') + sep],
@@ -28,6 +51,16 @@ const PACKAGE_DIST = new Map([
 
 function toPosix(p) {
   return p.split(sep).join(posix.sep);
+}
+
+for (const name of SERVER_ENTRIES) {
+  const entryPath = resolve(SERVER_DIST, `${name}.js`);
+  if (!existsSync(entryPath)) {
+    throw new Error(`bundle-server: missing ${entryPath}; run tsc before bundle-server.mjs`);
+  }
+  if (readFileSync(entryPath, 'utf8').startsWith(SHIM_MARKER)) {
+    throw new Error(`bundle-server: ${relative(ROOT, entryPath)} is already a bundled shim; run tsc before re-running bundle-server.mjs`);
+  }
 }
 
 rmSync(OUT_DIR, { recursive: true, force: true });
@@ -68,13 +101,17 @@ await build({
     noExternal: [/^@mistriwork\//],
   },
   build: {
-    ssr: ENTRY,
+    ssr: true,
     outDir: OUT_DIR,
     emptyOutDir: true,
     target: 'node24',
     minify: false,
     sourcemap: false,
     rolldownOptions: {
+      input: {
+        mistriMain: ENTRY,
+        ...Object.fromEntries(SERVER_ENTRIES.map((name) => [name, resolve(SERVER_DIST, `${name}.js`)])),
+      },
       external(id) {
         if (id.startsWith('node:')) return true;
         if (id.endsWith('/dist/ssr/render.js')) return true;
@@ -85,7 +122,7 @@ await build({
       },
       output: {
         format: 'esm',
-        entryFileNames: 'mistriMain.mjs',
+        entryFileNames: '[name].mjs',
         chunkFileNames: '[name]-[hash].mjs',
       },
     },
@@ -96,4 +133,13 @@ const outFile = resolve(OUT_DIR, 'mistriMain.mjs');
 if (!existsSync(outFile)) {
   throw new Error(`bundle-server: expected ${outFile}`);
 }
-console.log(`bundle-server: emitted ${relative(ROOT, outFile)} (${dirname(relative(ROOT, outFile))})`);
+for (const name of SERVER_ENTRIES) {
+  const bundled = resolve(OUT_DIR, `${name}.mjs`);
+  if (!existsSync(bundled)) {
+    throw new Error(`bundle-server: expected ${bundled}`);
+  }
+  writeFileSync(resolve(SERVER_DIST, `${name}.js`), `${SHIM_MARKER}export * from './cli/bundle/${name}.mjs';\n`);
+}
+console.log(
+  `bundle-server: emitted ${relative(ROOT, outFile)} + ${SERVER_ENTRIES.length} shared SDK entrypoints (${dirname(relative(ROOT, outFile))})`,
+);
