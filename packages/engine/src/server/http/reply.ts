@@ -351,7 +351,7 @@ export function sendCompressed(
     if (applied) out['content-encoding'] = applied;
     out['content-length'] = bytes.length;
     res.writeHead(status, out);
-    res.end(head ? undefined : bytes);
+    res.end(head ? undefined : applied ? bytes : body);
   };
   if (!encoding) return finish(buf);
   const options =

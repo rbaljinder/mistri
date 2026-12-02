@@ -799,7 +799,9 @@ export async function checkApps(opts: Options, registry: Registry, loadedApps: L
           (problem) => `${app.path}: ${problem}`,
         ),
         /* A public command that calls remove() is refused at runtime (PUBLIC_REMOVAL): a problem in every App. */
-        ...publicCommandRemovals(commandHosting?.registry ?? app.commands?.registry ?? {}).map((problem) => `${app.path}: ${problem}`),
+        ...publicCommandRemovals(commandHosting?.registry ?? app.commands?.registry ?? {}, app.app).map(
+          (problem) => `${app.path}: ${problem}`,
+        ),
         // Open sign-up the config gives nothing to prove an address with.
         ...appSignUpProblems(app.app, Boolean(emailConfigOf(registry))).map((problem) => `${app.path}: ${problem}`),
         // The identity providers it names are the config file's: named and none of them a tenant's.

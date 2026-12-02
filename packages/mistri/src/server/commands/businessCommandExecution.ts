@@ -1219,7 +1219,7 @@ async function executeUntraced(
               remove: (request) =>
                 accept(request, async (request) => {
                   checkCancelled();
-                  if (command.public === true)
+                  if (command.public === true && !options.draft)
                     throw new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, PUBLIC_REMOVAL);
                   addingOnly(request.table);
                   if (request.table === command.target) guardTarget(request.key);

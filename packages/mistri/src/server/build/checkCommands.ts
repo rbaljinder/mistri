@@ -6,7 +6,7 @@ import { flowCommandOf } from '../commands/flowCommandBrand.js';
 import { callerMustRead, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
 import { appCommandGrants, logicalResource, resolveAppAccess, type AppDef } from '../../shared/app.js';
-import { isRowPolicyApp } from '../../shared/appModel.js';
+import { isFormView, isRowPolicyApp } from '../../shared/appModel.js';
 import { heldFileFields } from '../../shared/commandInput.js';
 
 /**
@@ -119,14 +119,26 @@ function destructuredDbRemoves(text: string): boolean {
   return false;
 }
 
+function savedFormCommands(app: AppDef | undefined): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const view of Object.values(app?.views ?? {})) {
+    if (!isFormView(view) || !view.save) continue;
+    if (view.command?.id) ids.add(view.command.id);
+    for (const step of view.steps ?? []) if (step.command?.id) ids.add(step.command.id);
+  }
+  return ids;
+}
+
 /**
  * Each public command whose handler removes a row: a signed-out submission may insert and update declared rows,
- * never delete, so every run is refused across plain, row-policy, and tenant Apps.
+ * never delete, so every run is refused across plain, row-policy, and tenant Apps (saved-form draft steps replace
+ * their own draft's child rows inside `draftScope`, which refuses root removal).
  */
-export function publicCommandRemovals(commands: BusinessCommandRegistry): string[] {
+export function publicCommandRemovals(commands: BusinessCommandRegistry, app?: AppDef): string[] {
   const out: string[] = [];
+  const saved = savedFormCommands(app);
   for (const [id, command] of Object.entries(commands)) {
-    if (command.public !== true || typeof command.handle !== 'function') continue;
+    if (command.public !== true || saved.has(id) || typeof command.handle !== 'function') continue;
     let text: string;
     try {
       text = Function.prototype.toString.call(command.handle);
