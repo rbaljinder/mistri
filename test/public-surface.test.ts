@@ -108,12 +108,12 @@ describe('the public surface', () => {
     const input = {
       stars: field.number({ as: 'rating' }),
       note: field.text(),
-      sign: field.group({ signature: field.signature('sig_file'), plate: field.text({ as: 'scan' }) }),
+      sign: field.group({ at: field.time(), plate: field.text({ as: 'scan' }) }),
     };
     assert.deepEqual(previewFieldsUsed({ rate: { input }, none: { input: { n: field.number({ max: 5 }) } } }), [
       'field.number.as = "rating"',
-      'field.signature',
       'field.text.as = "scan"',
+      'field.time',
     ]);
     assert.deepEqual(previewFieldsUsed(undefined), []);
     const names = Object.keys((readInventory() as Inventory).sections.package).filter((name) => name.startsWith('./commands: field.'));

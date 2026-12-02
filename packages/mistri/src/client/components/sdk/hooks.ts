@@ -726,6 +726,8 @@ export type CommandUnavailable = 'signed-out' | 'not-granted' | 'unavailable';
 interface UiCommand {
   label: string;
   granted: boolean;
+  /** Whether running this command or action asks for confirmation before sending. */
+  confirm: boolean;
   /** The resource whose records it runs on, where it has one (not public: `CommandButton` names its row from it). */
   resource?: string;
   /** Whether it is available on this record now; undefined until the server has said. */
@@ -918,6 +920,7 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
   return {
     label: handle.label,
     granted: handle.granted,
+    confirm: Boolean(handle.confirm),
     resource: handle.resource,
     available,
     reason(record) {

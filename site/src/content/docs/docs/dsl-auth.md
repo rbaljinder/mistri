@@ -124,6 +124,14 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | --- | --- | --- | --- |
 | `auth.rows` | `"all"` · `"policy"` · `"tenant"` | Stable | Row scoping: every row (default), a server-defined row policy (needs named sources), or tenant enrollment (exactly one named source). One of `all`, `policy`, `tenant`. Used in `examples/apps/lintel/app.ts`. |
 
+## `auth.session`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.session` | object | Stable | Session timeout policy (idle sliding window and/or absolute lifetime from sign-in, as Mistri durations). |
+| `auth.session.absolute` | string | Stable | Hard maximum lifetime from sign-in regardless of activity (5 minutes to 365 days, at least idle). |
+| `auth.session.idle` | string | Stable | Sliding inactivity window after which an unused session expires (5 minutes to 90 days). |
+
 ## `auth.signUp`
 
 | Key | Type | Status | What it does |

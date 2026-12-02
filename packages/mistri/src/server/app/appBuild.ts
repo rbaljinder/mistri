@@ -32,6 +32,7 @@ import { overlayPresentation, presentServed, type AppPresentation } from './appP
 import { overlayAuthStore } from './deploymentAuth.js';
 import { resolveMistriFromBuild } from './buildResolution.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
+import { isTenantApp } from '../../shared/appModel.js';
 import { loadBuiltAppRoutes } from './appRoutes.js';
 import { loadAppMiddleware } from './appMiddleware.js';
 
@@ -473,7 +474,13 @@ export async function loadBuiltApp(
   const routes = manifest.outputs.routes
     ? await loadBuiltAppRoutes(dir, await readFile(join(dir, manifest.outputs.routes), 'utf8'), importBuilt)
     : undefined;
+  if (routes?.length && isTenantApp(app)) {
+    throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
+  }
   const middleware = manifest.outputs.middleware ? await loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt) : undefined;
+  if (middleware && isTenantApp(app)) {
+    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
+  }
   return {
     path,
     dir,

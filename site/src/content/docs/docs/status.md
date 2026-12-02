@@ -25,7 +25,7 @@ outside the compatibility promise; `mistri check` lists the Preview features
 an App uses, as information. At 1.0 these stay Preview: feature flags,
 audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite Console, behavior
 analytics, SCIM, the Gantt presentation, a resource's `search` (its packs ship
-after 1.0), an App's installable PWA (`ui.pwa`, [installable PWAs](/docs/pwa/)), `@mistriwork/ui`, `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, control kits (`uiKit`), `mistri deploy` with `@mistriwork/cloudflare`, `roundTrips` and `replay` in the testing entry, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`), and the diagnostic CLI commands `mistri doctor`, `mistri policy explain`, and `mistri diff`. Also Preview, because they were added late and no more than one sample App uses them: reactions on a timeline, a value's `copy`, `timezone`, `whole` and `round`, the `address` format, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`, the crumb bar's `home` and `top`, the command inputs `field.time`, `field.files`, `field.signature`, `as: 'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), and the embed router adapters. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML,
+after 1.0), an App's installable PWA (`ui.pwa`, [installable PWAs](/docs/pwa/)), `@mistriwork/ui`, `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, control kits (`uiKit`), `mistri deploy` with `@mistriwork/cloudflare`, `roundTrips` and `replay` in the testing entry, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`), and the diagnostic CLI commands `mistri doctor`, `mistri policy explain`, and `mistri diff`. Also Preview, because they were added late and no more than one sample App uses them: reactions on a timeline, a value's `copy`, `timezone`, `whole` and `round`, the `address` format, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`, the crumb bar's `home` and `top`, the command inputs `field.time`, `as: 'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), and the embed router adapters. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML,
 flows and machines, core `assistant()`, public custom sites, joined data and CTEs, `@mistriwork/mistri/react/headless`, integrations and durable workflows are
 stable.
 
@@ -93,9 +93,9 @@ stable.
 | Account administration and settings records | Stable |
 | Row policies (`auth.rows: 'policy'`), named sources | Stable |
 | Tenant Apps (`auth.rows: 'tenant'`, the platform realm, invitations, public intake, delegated administration, support access), a form's `realm` | Stable |
-| Commands: declared inputs, typed `db`, checked record, `refuse`, output shapes, `actor` | Stable |
-| Command inputs `field.time`, `field.files` and `field.signature`, `as: 'rating'`, `'scan'` and `'color'`, and `field.reference({ tree })` | Preview |
-| The command aggregates in `@mistriwork/mistri/commands`: `count`, `sum`, `avg`, `min`, `max`, `period` and the types that go with them (`Grouped`, `Measure`, …); and `Loaded` in `@mistriwork/mistri/page` and `/ui` | Preview |
+| Commands: declared inputs (including `field.files` and `field.signature`), typed `db`, checked record, `refuse`, output shapes, `actor` | Stable |
+| Command inputs `field.time`, `as: 'rating'`, `'scan'` and `'color'`, and `field.reference({ tree })` | Preview |
+| The command aggregates in `@mistriwork/mistri/commands`: `count`, `sum`, `avg`, `min`, `max`, `period` and the types that go with them (`Grouped`, `Measure`, …) | Preview |
 | Command `lookup`, `effects` and webhooks; events and jobs (`@mistriwork/mistri/jobs`, `--jobs`); the App's default `track` | Stable |
 | Durable workflows (`@mistriwork/mistri/workflows`), their `workflows` operations grant and `createWorkflowDriver` | Stable |
 | Email (`"kind": "email"`): notify `email` and `mentions`, step-up codes, links by verified email | Stable |
@@ -142,8 +142,8 @@ and `package.json` are files, not entry points.
 | --- | --- | --- |
 | `mistri` (the command, `node_modules/.bin/mistri`) | The [command line](/docs/cli/) (`flags`, `experiments`, `analytics`, `suite`, `deploy`, `doctor`, `policy`, `diff` are Preview) | Stable |
 | `@mistriwork/mistri/app` | Types for an App's `app.ts` | Stable |
-| `@mistriwork/mistri/page` | `definePage` and the free-form page API (`Loaded`, `useAssistantContext` and the control-kit names are Preview) | Stable |
-| `@mistriwork/mistri/ui` | Custom components, `useCommand`, the kit (`Loaded` and `useAssistantContext` are Preview) | Stable |
+| `@mistriwork/mistri/page` | `definePage` and the free-form page API (`useAssistantContext` and the control-kit names are Preview) | Stable |
+| `@mistriwork/mistri/ui` | Custom components, `useCommand`, the kit (`useAssistantContext` is Preview) | Stable |
 | `@mistriwork/mistri/ui/testing` | Rendering a component against a served App in a test | Stable |
 | `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, effects (the aggregates are Preview) | Stable |
 | `@mistriwork/mistri/policy` | `defineAppRowPolicy`, `defineAppTenantPolicy` and `via()` (a row scope through a relationship) | Stable |

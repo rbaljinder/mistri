@@ -8,6 +8,7 @@
  */
 import type { IncomingMessage } from 'node:http';
 import { columnCaption } from '@mistriwork/engine/shared/columnCaption.js';
+import { findTable, isFlagColumn } from '@mistriwork/engine/shared/schema.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import { signedInAs } from '../app/appStamps.js';
 import { clockNow } from '@mistriwork/engine/server/http/clock.js';
@@ -88,6 +89,24 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
         policy!.indexed(table, key);
         for (const line of written ?? []) for (const lineKey of line.written ?? []) policy!.indexed(line.table, lineKey);
       };
+      const normalizeFlags = <Row extends Record<string, unknown>>(tableName: string, row: Row): Row => {
+        if (policyContext.schema.dialect !== 'sqlite') return row;
+        const flags = (findTable(policyContext.schema, tableName)?.columns ?? []).filter((c) => isFlagColumn(c)).map((c) => c.name);
+        if (!flags.length) return row;
+        let changed = false;
+        const out: Record<string, unknown> = { ...row };
+        for (const col of flags) {
+          if (!Object.hasOwn(out, col)) continue;
+          if (out[col] === 1) {
+            out[col] = true;
+            changed = true;
+          } else if (out[col] === 0) {
+            out[col] = false;
+            changed = true;
+          }
+        }
+        return (changed ? out : row) as Row;
+      };
       if (path === '/api/update') {
         const host = ctx.appHosts?.find((candidate) => candidate.app.app.id === policy!.appId);
         const updated = await attributeAction(host && updateActionLabel(host.app.app, body.table, body.values), () =>
@@ -95,7 +114,11 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
         );
         indexed(body.table as string, body.key as Record<string, unknown>);
         onScopedRecordWritten(ctx, host, 'update', body.table as string, body.key as Record<string, unknown>, body.values);
-        sendResource(res, path, 200, updated);
+        const tableName = body.table as string;
+        sendResource(res, path, 200, {
+          ...updated,
+          applied: normalizeFlags(tableName, updated.applied),
+        });
         return true;
       }
       if (path === '/api/insert') {
@@ -103,7 +126,12 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
         const inserted = await policy!.updates.insert(policyContext, body, controller.signal, lines, moment);
         indexed(body.table as string, inserted.key, lines);
         onScopedRecordWritten(ctx, host, 'create', body.table as string, inserted.key, body.values);
-        sendResource(res, path, 200, inserted);
+        const tableName = body.table as string;
+        sendResource(res, path, 200, {
+          ...inserted,
+          applied: normalizeFlags(tableName, inserted.applied),
+          ...(inserted.row ? { row: normalizeFlags(tableName, inserted.row) } : {}),
+        });
         return true;
       }
       if (path === FILE_UPLOAD_PATH) {
@@ -152,9 +180,12 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
         /* The bytes just sent are not sent back: the reply names the row, and
            the file is read through /api/file like any other. */
         const drop = <Row extends Record<string, unknown>>(row: Row): Row =>
-          Object.fromEntries(
-            Object.entries(row).filter(([column]) => ![rule.content, rule.thumbnail, rule.object, rule.hash].includes(column)),
-          ) as Row;
+          normalizeFlags(
+            table,
+            Object.fromEntries(
+              Object.entries(row).filter(([column]) => ![rule.content, rule.thumbnail, rule.object, rule.hash].includes(column)),
+            ) as Row,
+          );
         sendResource(res, '/api/insert', 200, { key: added.key, row: drop(added.row), applied: drop(added.applied) });
         return true;
       }

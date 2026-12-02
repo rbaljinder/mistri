@@ -35,7 +35,7 @@ import { shownWrite } from '../http/fileRows.js';
 import { fileStoreTrouble, placeFile, writePlaced } from '../files/fileStorage.js';
 import { judgeLines } from '../http/formLinesWrite.js';
 import type { LineCollection } from '@mistriwork/engine/server/recordWriteOperations.js';
-import { findTable, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { findTable, isFlagColumn, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { FILE_READ_PATH, FILE_UPLOAD_PATH, HttpError, TENANT_FILE_UPLOAD_BODY } from '@mistriwork/engine/server/http/reply.js';
 import type { ResourceHttpPath } from '@mistriwork/engine/shared/resourceHttp.js';
 import { TENANT_HTTP_HEADERS as headers, type TenantContextAssertion, type TenantContextReply } from '../../shared/tenantContext.js';
@@ -1903,6 +1903,24 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         if ('error' in judged) return send(req, res, judged.status, { error: judged.error });
         lines = judged.lines;
       }
+      const normalizeWriteFlags = <Row extends Record<string, unknown>>(tableName: unknown, row: Row): Row => {
+        if (ownership.schema.dialect !== 'sqlite' || typeof tableName !== 'string') return row;
+        const flags = (findTable(ownership.schema, tableName)?.columns ?? []).filter((c) => isFlagColumn(c)).map((c) => c.name);
+        if (!flags.length) return row;
+        let changed = false;
+        const out: Record<string, unknown> = { ...row };
+        for (const col of flags) {
+          if (!Object.hasOwn(out, col)) continue;
+          if (out[col] === 1) {
+            out[col] = true;
+            changed = true;
+          } else if (out[col] === 0) {
+            out[col] = false;
+            changed = true;
+          }
+        }
+        return (changed ? out : row) as Row;
+      };
       if (path === '/api/update') {
         const values = input.values ?? (typeof input.column === 'string' ? { [input.column]: input.value ?? null } : {});
         const change = {
@@ -1922,7 +1940,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           path,
           {
             affected: result.value.result.affected,
-            applied: shownWrite(app, input.table, result.value.result.applied),
+            applied: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.applied)),
             ...(result.value.undoId === undefined ? {} : { undoId: result.value.undoId }),
           },
           result.context,
@@ -1981,8 +1999,10 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           '/api/insert',
           {
             key: result.value.result.key,
-            applied: shownWrite(app, input.table, result.value.result.applied),
-            ...(result.value.result.row === undefined ? {} : { row: shownWrite(app, input.table, result.value.result.row) }),
+            applied: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.applied)),
+            ...(result.value.result.row === undefined
+              ? {}
+              : { row: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.row)) }),
             ...(result.value.undoId === undefined ? {} : { undoId: result.value.undoId }),
           },
           result.context,

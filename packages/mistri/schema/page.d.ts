@@ -373,6 +373,8 @@ export interface PageCommand<Input extends string = string, Output = unknown> {
   label: string;
   /** Whether this reader may run it at all: signed in, granted it, and offered it. */
   granted: boolean;
+  /** Whether running this command or action asks for confirmation before sending (`confirm: true`). */
+  confirm: boolean;
   /** Whether it is available on this record now; undefined until the server has said. */
   available(record: Readonly<Record<string, unknown>>): boolean | undefined;
   reason(record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined;

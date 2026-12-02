@@ -185,6 +185,8 @@ export interface UiCommandHandle {
   label: string;
   /** Whether this reader may run it at all: signed in, granted it, and served the action or form that offers it. */
   granted: boolean;
+  /** Whether running this command or action asks for confirmation before sending. */
+  confirm?: boolean;
   /** The resource whose records it runs on, where it has one: what a button names the record it is pressed for from. */
   resource?: string;
   /** Whether it is available on this record now: the command's own `when` and grants, asked of the server. */

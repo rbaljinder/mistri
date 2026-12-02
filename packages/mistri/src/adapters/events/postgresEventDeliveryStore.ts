@@ -705,8 +705,11 @@ export async function openPostgresEventDeliveryStore(
     );
     if (changed.rowCount !== 1) return deliveryFail();
   };
-  /* A batch is its receipt row's, and this App's when the row is: the journal is shared by every App on the database. */
-  const unseen = `b.app_id = $4 AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
+  /* A batch is its receipt row's, and this App's when the row is: the journal is shared by every App on the database.
+     Receipts of commands that declare no events (event_count IS NULL and not subscribed by any route) are skipped so
+     idle scheduled jobs do not write zero-event receipt rows to every delivery destination. */
+  const subscribed = [...new Set(policy.routes.map((route) => route.commandId))];
+  const unseen = `b.app_id = $4 AND (b.event_count IS NOT NULL OR b.command_id = ANY($5::text[])) AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
 
   const store: EventDeliveryStore = {
     policy,
@@ -732,7 +735,7 @@ export async function openPostgresEventDeliveryStore(
           client,
           `SELECT b.id AS receipt_id FROM ${q(journal.receipt)} b WHERE b.xact_id >= $1::xid8 AND ${unseen}
         ORDER BY b.xact_id, b.id LIMIT $3`,
-          [cursor, destination, limits.scanBatch, policy.source.appId],
+          [cursor, destination, limits.scanBatch, policy.source.appId, subscribed],
         );
         let scanned = 0,
           scheduled = 0,
@@ -781,7 +784,7 @@ export async function openPostgresEventDeliveryStore(
             await client.query(
               `SELECT GREATEST($3::xid8, LEAST($1::xid8, COALESCE((SELECT min(b.xact_id) FROM ${q(journal.receipt)} b WHERE b.xact_id >= $3::xid8 AND ${unseen}),
                 $1::xid8)))::text AS xact`,
-              [horizon, destination, cursor, policy.source.appId],
+              [horizon, destination, cursor, policy.source.appId, subscribed],
             )
           ).rows[0].xact,
         );

@@ -13,6 +13,7 @@
  * readers, which judge an identity only after the whole policy, inactive
  * roles included, checks out: a hand-built or mutated AppDef fails closed.
  */
+import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { parsePublicCache } from './appPublicCache.js';
 import {
   AUTH_PROVIDERS,
@@ -32,6 +33,7 @@ import {
   type AppPublicGrant,
   type AppRoleGrant,
   type AppRows,
+  type AppSessionPolicy,
   type AppSignUp,
   type OperationsGrantAction,
 } from './appModel.js';
@@ -73,7 +75,7 @@ export function parseAuthGrants(
   }
   const at = `${where}: "auth"`;
   if (!isRecord(raw)) throw new Error(`${at} is not an object.`);
-  allowKeys(raw, ['providers', 'signUp', 'store', 'defaultRole', 'rows', 'roles', 'public', 'challenge', 'tenancy', 'me'], at);
+  allowKeys(raw, ['providers', 'signUp', 'store', 'defaultRole', 'session', 'rows', 'roles', 'public', 'challenge', 'tenancy', 'me'], at);
   const providers = raw.providers === undefined ? ['email'] : raw.providers;
   if (!Array.isArray(providers) || !providers.length || providers.some((p) => !isAuthProvider(p))) {
     throw new Error(
@@ -449,14 +451,53 @@ export function parseAuthGrants(
   if (raw.challenge !== undefined && (typeof raw.challenge !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(raw.challenge)))
     throw new Error(`${at}, "challenge" names a verifier of the commands module's "challenges": a word like "verifyHuman".`);
   const challenge = raw.challenge as string | undefined;
+  const session = raw.session === undefined ? undefined : parseSessionPolicy(raw.session, `${at}, "session"`);
   return {
     ...signIn,
+    ...(session ? { session } : {}),
     rows,
     roles,
     ...(open ? { public: open } : {}),
     ...(challenge ? { challenge } : {}),
     ...(tenancy ? { tenancy } : {}),
     ...(me ? { me } : {}),
+  };
+}
+
+const SESSION_MIN_MS = 5 * 60_000;
+const SESSION_IDLE_MAX_MS = 90 * 86_400_000;
+const SESSION_ABSOLUTE_MAX_MS = 365 * 86_400_000;
+
+function parseSessionPolicy(raw: unknown, where: string): AppSessionPolicy {
+  if (!isRecord(raw)) throw new Error(`${where} is not an object { idle?, absolute? }.`);
+  allowKeys(raw, ['idle', 'absolute'], where);
+  let idleSeconds: number | undefined;
+  let absoluteSeconds: number | undefined;
+  if (raw.idle !== undefined) {
+    if (typeof raw.idle !== 'string') throw new Error(`${where}.idle is a duration string such as "8 hours" or "7 days".`);
+    const ms = parseDuration(raw.idle);
+    if (ms === undefined || ms < SESSION_MIN_MS || ms > SESSION_IDLE_MAX_MS) {
+      throw new Error(`${where}.idle must be between "5 minutes" and "90 days" (got ${JSON.stringify(raw.idle)}).`);
+    }
+    idleSeconds = Math.round(ms / 1000);
+  }
+  if (raw.absolute !== undefined) {
+    if (typeof raw.absolute !== 'string') throw new Error(`${where}.absolute is a duration string such as "24 hours" or "30 days".`);
+    const ms = parseDuration(raw.absolute);
+    if (ms === undefined || ms < SESSION_MIN_MS || ms > SESSION_ABSOLUTE_MAX_MS) {
+      throw new Error(`${where}.absolute must be between "5 minutes" and "365 days" (got ${JSON.stringify(raw.absolute)}).`);
+    }
+    absoluteSeconds = Math.round(ms / 1000);
+  }
+  if (idleSeconds === undefined && absoluteSeconds === undefined) {
+    throw new Error(`${where} names at least one of "idle" or "absolute".`);
+  }
+  if (idleSeconds !== undefined && absoluteSeconds !== undefined && absoluteSeconds < idleSeconds) {
+    throw new Error(`${where}.absolute must be at least as long as ${where}.idle.`);
+  }
+  return {
+    ...(idleSeconds === undefined ? {} : { idleSeconds }),
+    ...(absoluteSeconds === undefined ? {} : { absoluteSeconds }),
   };
 }
 

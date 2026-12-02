@@ -65,8 +65,8 @@ reads nothing, and a role the App does not declare grants nothing.
 | `operations` | Operator reads: `'readiness'`, `'bundle'`, `'jobs'`, `'deliveries'`, `'workflows'`, `'stores'`, `'analytics'` | none | Stable |
 
 A person may export a table (the whole list as a CSV or JSON file) when any of
-their roles writes it or lists it in `export`, as the accountant does
-(`export: ['charge', 'payment']`). The server refuses the file, not just the
+their roles lists it in `export`, as the accountant does
+(`export: ['charge', 'payment']`); writing a table does not grant export. The server refuses the file, not just the
 menu, and a file that reaches another table through a reference
 (`incident show id, service_id.name`), a rollup or a computed column needs the
 grant for that table too. A list of a table the person may not export reads at

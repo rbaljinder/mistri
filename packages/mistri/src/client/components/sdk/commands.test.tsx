@@ -103,6 +103,18 @@ const installDesk = () =>
                   input: [{ name: 'step', type: 'text', label: 'Step', required: true }],
                 },
               },
+              {
+                id: 'voidDeal',
+                label: 'Void deal',
+                header: false,
+                confirm: true,
+                command: {
+                  id: 'voidDeal',
+                  version: 1,
+                  target: 'deal',
+                  input: [],
+                },
+              },
             ],
           },
         },
@@ -808,4 +820,32 @@ test("a public page's command says the choices served with it: a table's rows, a
   expect(enrol.choices?.('nothing')).toBeUndefined();
   // Off the page, the same command is not the page's door, and a signed-in form's choices come from its own input.
   expect(handle('raise').choices?.('title')).toBeUndefined();
+});
+
+test('useCommand().run() asks for confirmation when the command action declares confirm: true and exposes handle.confirm', async () => {
+  const { fireEvent, screen } = await import('@testing-library/react');
+  await onDesk();
+  granted = ['voidDeal', 'checkStep'];
+  const voidCmd = handle('voidDeal');
+  expect(voidCmd.confirm).toBe(true);
+  expect(handle('checkStep').confirm).toBe(false);
+
+  // Declining confirmation settles closed without calling prepare or execute.
+  calls.length = 0;
+  const cancelledRun = voidCmd.run({ id: 7 });
+  const cancelButton = await screen.findByRole('button', { name: 'Cancel' });
+  fireEvent.click(cancelButton);
+  expect(await cancelledRun).toEqual({ status: 'closed' });
+  expect(calls).toEqual([]);
+
+  // Confirming proceeds through prepare + execute.
+  answer = async () =>
+    calls.at(-1)!.path === '/api/commands/prepare'
+      ? { expectedVersion: 2 }
+      : { status: 'applied', receiptId: 'r-void', command: 'voidDeal', commandVersion: 1, resource: 'deal', key: { id: 7 }, result: {} };
+  const confirmedRun = voidCmd.run({ id: 7 });
+  const confirmButton = await screen.findByRole('button', { name: 'Void deal' });
+  fireEvent.click(confirmButton);
+  expect(await confirmedRun).toMatchObject({ status: 'applied' });
+  expect(calls.map((c) => c.path)).toEqual(['/api/commands/prepare', '/api/commands/execute']);
 });

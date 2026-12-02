@@ -4,6 +4,7 @@
  * release; docs/status.md says so beside each, and a root key carries `@preview` in packages/mistri/schema/app.d.ts. A feature
  * leaves the list when it graduates, and the inventory is regenerated in the same commit.
  */
+import { authoredAssistantKeys } from './appAssistant.js';
 import { servedViewKind } from './appDestinations.js';
 
 /** Key paths of the App DSL (the inventory's section 1) that are Preview. A path matches when any rule matches it.
@@ -107,8 +108,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './ui: useVisitor',
   './testing: roundTrips',
   './app: TimelineReactions',
-  './page: Loaded',
-  './ui: Loaded',
   /* An App's control kit (`uiKit`): the slots are @mistriwork/ui's primitives, Preview as they are. */
   './page: defineUiKit',
   './page: defineLayout',
@@ -196,8 +195,6 @@ export const PREVIEW_CODES: readonly string[] = [
  * one (`field.number.as = "rating"`). `mistri check` reads them off the loaded commands. */
 export const PREVIEW_COMMAND_FIELDS: readonly string[] = [
   'field.time',
-  'field.files',
-  'field.signature',
   'field.number.as = "rating"',
   'field.text.as = "scan"',
   'field.text.as = "color"',
@@ -266,7 +263,11 @@ export function previewKeysUsed(app: unknown): string[] {
     const implied = !tag && /^views\.[^.]+$/.test(name) ? servedViewKind(value)?.replace('public form', 'form') : undefined;
     const here = tag ? `${path}[${tag}=${value[tag]}]` : implied ? `${path}[kind=${implied}]` : path;
     if ((tag || implied) && path && hit(bare(here))) return void found.add(generalize(bare(here)));
-    for (const [key, child] of Object.entries(value)) walk(child, here ? `${here}.${key}` : key, depth + 1);
+    const authored = name === 'assistant' ? authoredAssistantKeys(value) : undefined;
+    for (const [key, child] of Object.entries(value)) {
+      if (authored && !authored.has(key)) continue;
+      walk(child, here ? `${here}.${key}` : key, depth + 1);
+    }
   };
   walk(app, '', 0);
   return [...found];

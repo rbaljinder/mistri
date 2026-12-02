@@ -1408,15 +1408,17 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               },
     );
 
-    /* The agent skill a project copied in (`mistri agent init`) stamped by an older mistri: a failure, since an agent
-       reading it writes keys and commands that have since moved, and the fix is one command. */
+    /* The agent skill a project copied in (`mistri agent init`) stamped by an older mistri: a warning so a package bump
+       never breaks `mistri check` or `mistri migrate up`, while still pointing to the one-command update. */
     const staleSkill = staleSkillWarning(appDir);
     if (staleSkill) {
       const judged = steps.findLast((step) => step.name === 'validation');
       if (judged) {
-        judged.lines = [...judged.lines, `error: ${staleSkill}`];
-        judged.problems = [...(judged.problems ?? []), problem('validation', 'skill-stale', staleSkill)];
-        judged.status = 'failed';
+        judged.lines = [...judged.lines, `warning: ${staleSkill}`];
+        judged.problems = [
+          ...(judged.problems ?? []),
+          problem('validation', 'skill-stale', staleSkill, { fix: 'mistri agent init' }, 'warning'),
+        ];
       }
     }
 

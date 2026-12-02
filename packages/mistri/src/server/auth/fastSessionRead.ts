@@ -148,6 +148,7 @@ export async function readPostgresSessionDirect(
   cookieName: string,
   secret: string,
   now: () => number = Date.now,
+  absoluteMs?: number,
 ): Promise<DirectSessionAnswer | null | undefined> {
   if (req.headers.authorization !== undefined) return undefined;
   const cookieHeader = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
@@ -183,6 +184,8 @@ export async function readPostgresSessionDirect(
 
   // Delegate expired sessions to Better Auth so it performs its standard expired-row cleanup.
   if (expiresAt.getTime() <= now()) return undefined;
+  // Enforce hard absolute session lifetime from creation regardless of sliding refresh.
+  if (absoluteMs !== undefined && sessionCreatedAt.getTime() + absoluteMs <= now()) return null;
   // Reject actively banned accounts immediately rather than returning a valid session.
   const banned = row.u_banned === true || row.u_banned === 1;
   if (banned && (!banExpires || banExpires.getTime() > now())) return null;

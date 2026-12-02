@@ -753,6 +753,8 @@ export type CommandInput<N extends string> = Readonly<Partial<Record<import('./a
 export declare function useCommand<const N extends import('./app.js').CommandName>(command: N): {
   label: string;
   granted: boolean;
+  /** Whether running this command asks for confirmation before sending (`confirm: true` on its action or machine verb). */
+  confirm: boolean;
   available(record: Readonly<Record<string, unknown>>): boolean | undefined;
   /** Why it cannot be run on this record; undefined while it can be, and until the server has said. */
   reason(record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined;

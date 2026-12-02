@@ -509,7 +509,7 @@ function mergeGrants(
       ['roles'],
       at,
       Object.fromEntries(
-        ['providers', 'signUp', 'store', 'defaultRole', 'rows', 'challenge', 'tenancy', 'me'].map((key) => [key, APP_AUTH]),
+        ['providers', 'signUp', 'store', 'defaultRole', 'session', 'rows', 'challenge', 'tenancy', 'me'].map((key) => [key, APP_AUTH]),
       ),
     );
     if (!isRecord(raw.roles) || !Object.keys(raw.roles).length)
