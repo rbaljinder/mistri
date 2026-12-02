@@ -362,7 +362,7 @@ export async function dispatchResourceReadHttp(
       limit,
       offset,
       order,
-      explain: explain(q),
+      explain: app ? '' : explain(q),
       errors: [] as [],
     });
   }
@@ -605,7 +605,7 @@ export async function dispatchResourceReadHttp(
       /* The same statement with its values written in, for the SQL pane.
          `sql` above keeps the parameterised form, which is what actually ran
          and what anything machine-readable should be reading. */
-      explain: explainBreakdown(schema, def, styleFor(schema), offset),
+      explain: app ? '' : explainBreakdown(schema, def, styleFor(schema), offset),
     });
   }
 
@@ -807,7 +807,7 @@ async function runViewForBar(
       total,
       limit,
       offset,
-      explain: explainView(schema, { ...view, limit }, styleFor(schema)),
+      explain: app ? '' : explainView(schema, { ...view, limit }, styleFor(schema)),
       errors: [],
     } satisfies ResourceHttpReply<'/api/run', 'db'>;
     return reply(200, app ? app.reply(value) : value);

@@ -6,8 +6,88 @@
  * authentication or authority: a budget spent is never permission. */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { isProxy, isUint8Array } from 'node:util/types';
 import { doorRefusal, forwardedClient, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { FixedWindowLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
+
+/** True only when `value` is a non-Proxy, deeply frozen plain-data tree whose
+ * serialized representation cannot change without replacing the reference. */
+export function isDeeplyFrozen(value: unknown, seen = new Set<object>()): boolean {
+  if (value === null || typeof value !== 'object') return true;
+  if (isProxy(value) || !Object.isFrozen(value)) return false;
+  if (seen.has(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  if (Array.isArray(value) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !Object.hasOwn(desc, 'value')) return false;
+    if (!isDeeplyFrozen(desc.value, seen)) return false;
+  }
+  return true;
+}
+
+/**
+ * Zero-allocation structural check that `raw` is still plain, proxy-free, getter-free
+ * data whose `JSON.stringify(captureTenantData(raw))` equals `JSON.stringify(captured)`.
+ * Avoids cloning, freezing, and stringifying large app/config graphs on every request.
+ */
+export function matchesCapturedTenantData(raw: unknown, captured: unknown, depth = 0): boolean {
+  if (depth > 24) return false;
+  if (captured === undefined || captured === null || typeof captured === 'boolean' || typeof captured === 'string') {
+    return raw === captured;
+  }
+  if (typeof captured === 'number') {
+    return typeof raw === 'number' && Number.isFinite(raw) && raw === captured;
+  }
+  if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
+  if (isUint8Array(captured)) {
+    if (!isUint8Array(raw) || raw.byteLength !== captured.byteLength) return false;
+    for (let i = 0; i < captured.byteLength; i++) if (raw[i] !== captured[i]) return false;
+    return true;
+  }
+  if (Array.isArray(captured)) {
+    if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return false;
+    const lenDesc = Object.getOwnPropertyDescriptor(raw, 'length');
+    if (!lenDesc || lenDesc.value !== captured.length) return false;
+    const rawKeys = Reflect.ownKeys(raw);
+    if (rawKeys.length !== captured.length + 1) return false;
+    for (let i = 0; i < captured.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(raw, i);
+      if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+      if (!matchesCapturedTenantData(desc.value, captured[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(raw)) return false;
+  const proto = Object.getPrototypeOf(raw);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const capObj = captured as Record<string, unknown>;
+  const rawKeys = Reflect.ownKeys(raw);
+  if (rawKeys.length > 65_537) return false;
+  let matchedDefined = 0;
+  for (let i = 0; i < rawKeys.length; i++) {
+    const key = rawKeys[i];
+    if (typeof key !== 'string') return false;
+    const desc = Object.getOwnPropertyDescriptor(raw, key);
+    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+    const val = desc.value;
+    if (val === undefined) {
+      if (Object.hasOwn(capObj, key) && capObj[key] !== undefined) return false;
+      continue;
+    }
+    if (!Object.hasOwn(capObj, key)) return false;
+    const capVal = capObj[key];
+    if (capVal === undefined) return false;
+    if (!matchesCapturedTenantData(val, capVal, depth + 1)) return false;
+    matchedDefined++;
+  }
+  let capDefined = 0;
+  for (const key in capObj) {
+    if (capObj[key] !== undefined) capDefined++;
+  }
+  return matchedDefined === capDefined;
+}
 
 /** Outstanding requests retained across adapter awaits, independent of arrivals. */
 export const API_PENDING_LIMIT = 256;
@@ -20,14 +100,14 @@ const loopbackAddress = (address: string | undefined) => /^(localhost|127\.0\.0\
 /** Claim `/api/apps` and its normalization aliases too, so a raw parser refuses
  * them; they must never fall through to the cookie-authenticated dispatcher. */
 export function claimsApiNamespace(raw: string): boolean {
-  let namespace = raw.startsWith('/api/apps/');
+  if (raw.startsWith('/api/apps/')) return true;
   try {
     const path = new URL(raw, 'http://localhost').pathname;
-    namespace ||= path === '/api/apps' || path.startsWith('/api/apps/');
+    return path === '/api/apps' || path.startsWith('/api/apps/');
   } catch {
     /* An unrelated malformed target belongs to the outer server. */
+    return false;
   }
-  return namespace;
 }
 
 type Spent = Readonly<{ ok: true } | { ok: false; retryAfterSeconds: number }>;

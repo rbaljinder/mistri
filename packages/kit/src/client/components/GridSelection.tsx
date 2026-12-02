@@ -74,7 +74,9 @@ export function GridSelection({
         [
           ...keyed.reduce((groups, record) => {
             const host = groupHostKey(record.row[group.column]);
-            groups.set(host, [...(groups.get(host) ?? []), record]);
+            let bucket = groups.get(host);
+            if (!bucket) groups.set(host, (bucket = []));
+            bucket.push(record);
             return groups;
           }, new Map<string, BulkRecord[]>()),
         ].map(([host, members]) => {
@@ -89,9 +91,14 @@ export function GridSelection({
                 checked={all}
                 indeterminate={some}
                 onClick={(event) => event.stopPropagation()}
-                onChange={() =>
-                  change(all ? selection.filter((id) => !ids.includes(id)) : [...selection, ...ids.filter((id) => !chosen.has(id))])
-                }
+                onChange={() => {
+                  if (all) {
+                    const idSet = new Set(ids);
+                    change(selection.filter((id) => !idSet.has(id)));
+                  } else {
+                    change([...selection, ...ids.filter((id) => !chosen.has(id))]);
+                  }
+                }}
               />
             </RowDecoration>
           );

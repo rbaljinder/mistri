@@ -161,6 +161,7 @@ export function RichTextEditor({
      a bare task to a labelled one), so the stored string never matches its first reading. Until the person
      changes something, that reading is not an edit. */
   const opened = useRef<{ html: string; edited: boolean }>({ html: '', edited: false });
+  const lastEmitted = useRef<string | undefined>(undefined);
 
   const addPictures = (editor: Editor, files: readonly File[], at?: number) => {
     const keep = latest.current.pictures;
@@ -322,12 +323,15 @@ export function RichTextEditor({
       },
     },
     onCreate: ({ editor }) => {
-      opened.current = { html: stored(editor), edited: false };
+      const initial = stored(editor);
+      opened.current = { html: initial, edited: false };
+      lastEmitted.current = initial;
     },
     onUpdate: ({ editor }) => {
       const html = stored(editor);
       if (!opened.current.edited && html === opened.current.html) return;
       opened.current.edited = true;
+      lastEmitted.current = html;
       latest.current.onChange(html);
     },
   });
@@ -339,9 +343,15 @@ export function RichTextEditor({
 
   /* A value set from outside — a form reset, a reply sent — replaces what is written; one the editor wrote is already here. */
   useEffect(() => {
-    if (!editor || value === stored(editor)) return;
+    if (!editor || value === lastEmitted.current) return;
+    if (value === stored(editor)) {
+      lastEmitted.current = value;
+      return;
+    }
     editor.commands.setContent(value || '', { emitUpdate: false });
-    opened.current = { html: stored(editor), edited: false };
+    const next = stored(editor);
+    opened.current = { html: next, edited: false };
+    lastEmitted.current = next;
   }, [editor, value]);
   useEffect(() => {
     editor?.setEditable(!disabled);

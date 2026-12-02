@@ -16,6 +16,7 @@ import {
   transactionEpoch,
   storeEpoch,
   schemaFingerprint,
+  cachedStatement,
 } from './sqliteHandles.js';
 /* The tenant sources keep their catalog and store-layout checks by these (tenantReadSource.ts, tenantStore.ts). */
 export { cachedStatement, schemaFingerprint } from './sqliteHandles.js';
@@ -295,7 +296,7 @@ export class SqliteAdapter implements Adapter {
   private schemaVersion(): number {
     if (this.closed) throw new Refusal('This adapter is closed.');
     this.assertWriteIdentity();
-    const version = this.db.prepare('PRAGMA main.schema_version').get()?.schema_version;
+    const version = cachedStatement(this.db, 'PRAGMA main.schema_version').get()?.schema_version;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0 || version > 2147483647) {
       throw new Refusal('The SQLite schema version is unavailable.');
     }
@@ -538,6 +539,7 @@ export class SqliteAdapter implements Adapter {
         ...(flags.has(c.name) && columnKind(c.type) === 'number' ? { flag: true as const } : {}),
       }));
 
+      const indexInfos = t.type === 'view' ? undefined : this.indexInfosOf(indexes);
       tables.push({
         name: t.name,
         schema: '',
@@ -547,13 +549,13 @@ export class SqliteAdapter implements Adapter {
         isView: t.type === 'view',
         /* AUTOINCREMENT is only in the statement: the catalog says nothing else about it. */
         ...(identity && !/\bAUTOINCREMENT\b/i.test(t.sql ?? '') ? { reusesKeys: true as const } : {}),
-        indexed: t.type === 'view' ? [] : this.leadingIndexColumns(columns, indexes),
+        indexed: t.type === 'view' ? [] : this.leadingIndexColumns(columns, indexInfos),
         ...(() => {
-          const unique = t.type === 'view' ? [] : this.uniqueColumns(indexes);
+          const unique = t.type === 'view' ? [] : this.uniqueColumns(indexes, indexInfos);
           return unique.length ? { unique } : {};
         })(),
         ...(() => {
-          const pairs = t.type === 'view' ? [] : this.uniquePairs(indexes);
+          const pairs = t.type === 'view' ? [] : this.uniquePairs(indexes, indexInfos);
           return pairs.length ? { uniquePairs: pairs } : {};
         })(),
       });
@@ -585,42 +587,57 @@ export class SqliteAdapter implements Adapter {
     }
   }
 
+  private indexInfosOf(indexes: SqliteIndexRow[] | undefined): Map<string, Array<{ seqno: number; name: string | null }>> | undefined {
+    if (!indexes?.length) return undefined;
+    const infos = new Map<string, Array<{ seqno: number; name: string | null }>>();
+    try {
+      for (const index of indexes) {
+        infos.set(
+          index.name,
+          this.db.prepare(`PRAGMA index_info(${ANSI_STYLE.quote(index.name)})`).all() as unknown as Array<{
+            seqno: number;
+            name: string | null;
+          }>,
+        );
+      }
+      return infos;
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * The columns a unique index makes unique alone. `PRAGMA index_list`
    * reports UNIQUE constraints as the indexes SQLite made for them, so one
    * reading covers both; a partial index proves nothing about the rows it
    * leaves out, and an expression column has no name.
    */
-  private uniqueColumns(indexes: SqliteIndexRow[] | undefined): string[] {
+  private uniqueColumns(
+    indexes: SqliteIndexRow[] | undefined,
+    infos: Map<string, Array<{ seqno: number; name: string | null }>> | undefined,
+  ): string[] {
     const unique = new Set<string>();
-    try {
-      for (const index of indexes ?? []) {
-        if (!index.unique || index.partial) continue;
-        const info = this.db.prepare(`PRAGMA index_info(${ANSI_STYLE.quote(index.name)})`).all() as unknown as Array<{
-          name: string | null;
-        }>;
-        if (info.length === 1 && info[0].name) unique.add(info[0].name);
-      }
-    } catch {
-      // As leadingIndexColumns: nothing proven is the safe answer.
+    if (!infos) return [];
+    for (const index of indexes ?? []) {
+      if (!index.unique || index.partial) continue;
+      const info = infos.get(index.name);
+      if (info && info.length === 1 && info[0].name) unique.add(info[0].name);
     }
     return [...unique];
   }
 
   /** The column pairs a unique index of exactly two named columns keeps
    * unique together, read as uniqueColumns reads one alone. */
-  private uniquePairs(indexes: SqliteIndexRow[] | undefined): Array<[string, string]> {
+  private uniquePairs(
+    indexes: SqliteIndexRow[] | undefined,
+    infos: Map<string, Array<{ seqno: number; name: string | null }>> | undefined,
+  ): Array<[string, string]> {
     const pairs: Array<[string, string]> = [];
-    try {
-      for (const index of indexes ?? []) {
-        if (!index.unique || index.partial) continue;
-        const info = this.db.prepare(`PRAGMA index_info(${ANSI_STYLE.quote(index.name)})`).all() as unknown as Array<{
-          name: string | null;
-        }>;
-        if (info.length === 2 && info[0].name && info[1].name) pairs.push([info[0].name, info[1].name]);
-      }
-    } catch {
-      return [];
+    if (!infos) return pairs;
+    for (const index of indexes ?? []) {
+      if (!index.unique || index.partial) continue;
+      const info = infos.get(index.name);
+      if (info && info.length === 2 && info[0].name && info[1].name) pairs.push([info[0].name, info[1].name]);
     }
     return pairs;
   }
@@ -637,25 +654,20 @@ export class SqliteAdapter implements Adapter {
    * rowid, so ordering by it is free — which is exactly the case a naive
    * index scan would report as unindexed and then refuse to sort by.
    */
-  private leadingIndexColumns(columns: ColumnMeta[], indexes: SqliteIndexRow[] | undefined): string[] {
+  private leadingIndexColumns(
+    columns: ColumnMeta[],
+    infos: Map<string, Array<{ seqno: number; name: string | null }>> | undefined,
+  ): string[] {
     const leading = new Set<string>();
 
     const rowidAlias = columns.find((c) => c.identity);
     if (rowidAlias) leading.add(rowidAlias.name);
 
-    try {
-      for (const index of indexes ?? []) {
-        const info = this.db.prepare(`PRAGMA index_info(${ANSI_STYLE.quote(index.name)})`).all() as unknown as Array<{
-          seqno: number;
-          name: string | null;
-        }>;
+    if (infos) {
+      for (const info of infos.values()) {
         const first = info.find((c) => c.seqno === 0)?.name;
         if (first) leading.add(first);
       }
-    } catch {
-      /* A virtual table, or one that vanished between listing and reading.
-         Reporting no indexes is the safe answer: it only ever costs a
-         default sort falling back to the key. */
     }
 
     return [...leading];
@@ -2201,11 +2213,16 @@ function valueSafe(v: unknown): unknown {
 
 /** As toJsonSafe, but a blob stays its bytes: a file download asked for them (`QueryRequest.binary`). */
 export function withBytes(row: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value instanceof Uint8Array ? value : valueSafe(value)]));
+  const out: Record<string, unknown> = {};
+  for (const k in row) {
+    const v = row[k];
+    out[k] = v instanceof Uint8Array ? v : valueSafe(v);
+  }
+  return out;
 }
 
 export function toJsonSafe(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(row)) out[k] = valueSafe(v);
+  for (const k in row) out[k] = valueSafe(row[k]);
   return out;
 }

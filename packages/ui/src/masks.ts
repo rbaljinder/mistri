@@ -2,7 +2,7 @@
    `parse` reads what was typed back to raw, so a mask never has to know where the cursor is. A page may pass its own.
    Preview: @mistriwork/ui is Preview at 1.0. */
 
-import { resolveLocale } from './internal/locale.js';
+import { cachedNumberFormat } from './internal/locale.js';
 
 export interface Mask {
   format: (raw: string) => string;
@@ -13,27 +13,29 @@ export interface Mask {
   inputMode?: 'text' | 'numeric' | 'decimal' | 'tel' | 'email';
 }
 
+const MAX_FRAC_20: Intl.NumberFormatOptions = { maximumFractionDigits: 20 };
+const FIXED_2_DECIMALS: Intl.NumberFormatOptions = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+
 export const digits = (s: string): string => s.replace(/\D/g, '');
 /** A number with thousands separators in the resolved locale, preserving >2^53 numeric string precision. */
 export const grouped = (n: number | bigint | string, locale?: string): string => {
-  const resolved = resolveLocale(locale);
   if (typeof n === 'bigint') {
-    return new Intl.NumberFormat(resolved).format(n);
+    return cachedNumberFormat(locale).format(n);
   }
   if (typeof n === 'number') {
-    return Number.isFinite(n) ? new Intl.NumberFormat(resolved, { maximumFractionDigits: 20 }).format(n) : String(n);
+    return Number.isFinite(n) ? cachedNumberFormat(locale, MAX_FRAC_20).format(n) : String(n);
   }
   const trimmed = n.trim();
   if (!trimmed) return '';
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
-    return new Intl.NumberFormat(resolved, { maximumFractionDigits: 20 }).format(trimmed as Intl.StringNumericLiteral);
+    return cachedNumberFormat(locale, MAX_FRAC_20).format(trimmed as Intl.StringNumericLiteral);
   }
   return trimmed;
 };
 
 /* The decimal character the resolved locale writes, which is what `format` draws and so what `parse` must read. */
 function separators(locale?: string): { decimal: string } {
-  const parts = new Intl.NumberFormat(resolveLocale(locale)).formatToParts(1.5);
+  const parts = cachedNumberFormat(locale).formatToParts(1.5);
   return { decimal: parts.find((part) => part.type === 'decimal')?.value ?? '.' };
 }
 
@@ -97,10 +99,7 @@ export const masks = {
         return `${prefix}${grouped(intPart, locale)}${separators(locale).decimal}`;
       }
       if (/^\d+\.\d+$/.test(unsigned)) {
-        const formatted = new Intl.NumberFormat(resolveLocale(locale), {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }).format(unsigned as Intl.StringNumericLiteral);
+        const formatted = cachedNumberFormat(locale, FIXED_2_DECIMALS).format(unsigned as Intl.StringNumericLiteral);
         return `${prefix}${formatted}`;
       }
       return `${prefix}${grouped(unsigned, locale)}`;

@@ -2,6 +2,9 @@
  * not proof of execution, authorization, count bounds or transaction ownership. */
 import { isProxy } from 'node:util/types';
 import type { createApiReadView } from './apiReadView.js';
+import { encodeValidatedRow } from './apiReadRowCodec.js';
+
+const LONE_SURROGATE = /\p{Cs}/u;
 
 const refuse = (): never => {
   throw new Error('API read result is unavailable.');
@@ -11,6 +14,19 @@ function own(raw: unknown, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(raw, key);
   if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) return refuse();
   return descriptor.value;
+}
+const NATIVE_BUFFER_BYTE_LENGTH = Buffer.byteLength;
+function safeStringBytes(value: string): number {
+  let ascii = true;
+  for (let i = 0; i < value.length; i++) {
+    if (value.charCodeAt(i) >= 0x80) {
+      ascii = false;
+      break;
+    }
+  }
+  if (ascii && Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH) return value.length;
+  if (!ascii && LONE_SURROGATE.test(value)) return refuse();
+  return Buffer.byteLength(value, 'utf8');
 }
 function captureSafeValue(value: unknown, budget: { bytes: number }, depth: number): unknown {
   if (depth > 32) return refuse();
@@ -26,8 +42,7 @@ function captureSafeValue(value: unknown, budget: { bytes: number }, depth: numb
     return Object.is(value, -0) ? 0 : value;
   }
   if (typeof value === 'string') {
-    if (/\p{Cs}/u.test(value)) return refuse();
-    budget.bytes -= Buffer.byteLength(value, 'utf8') + 2;
+    budget.bytes -= safeStringBytes(value) + 2;
     if (budget.bytes < 0) return refuse();
     return value;
   }
@@ -49,7 +64,7 @@ function captureSafeValue(value: unknown, budget: { bytes: number }, depth: numb
     if (typeof key !== 'string' || key === '__proto__') return refuse();
     const desc = Object.getOwnPropertyDescriptor(value, key);
     if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
-    budget.bytes -= Buffer.byteLength(key, 'utf8') + 3;
+    budget.bytes -= safeStringBytes(key) + 3;
     if (budget.bytes < 0) return refuse();
     out[key] = captureSafeValue(desc.value, budget, depth + 1);
   }
@@ -84,7 +99,7 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
       if (proto !== Object.prototype && proto !== null) return refuse();
       const keys = Reflect.ownKeys(row);
       if (keys.length !== fields.length) return refuse();
-      const clean: Record<string, unknown> = {};
+      const clean: Record<string, unknown> = Object.create(null);
       for (let j = 0; j < fields.length; j++) {
         const field = fields[j]!;
         const desc = Object.getOwnPropertyDescriptor(row, field);
@@ -98,7 +113,9 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
       return Object.freeze({
         stage: 'item-read-result' as const,
         authorization: 'pending' as const,
-        ...(rows.length === 0 ? { status: 'not-found' as const } : { status: 'found' as const, item: plan.response.encodeRow(rows[0]) }),
+        ...(rows.length === 0
+          ? { status: 'not-found' as const }
+          : { status: 'found' as const, item: encodeValidatedRow(plan.response, rows[0]!) }),
       });
     }
     if (plan.count ? boundedCount === undefined : boundedCount !== undefined) return refuse();
@@ -107,19 +124,19 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
       if (!Number.isSafeInteger(boundedCount) || boundedCount < 0 || boundedCount > 10001 || boundedCount < rows.length) return refuse();
       count = Object.freeze({ value: Math.min(boundedCount, 10000), exact: true, capped: boundedCount > 10000 });
     }
-    const more = rows.length > plan.limit,
-      page = rows.slice(0, plan.limit);
-    // Reuse envelope row/count validation but deliberately discard its null
-    // cursor placeholder. This intermediate result is not a wire envelope.
-    const encoded = plan.envelope.encode({ items: page, next: null, ...(count ? { count } : {}) });
-    const boundary = more ? plan.boundary.encode(page[page.length - 1]) : undefined;
+    const more = rows.length > plan.limit;
+    const pageLen = more ? plan.limit : rows.length;
+    if (count && !count.capped && count.value < pageLen) return refuse();
+    const items = Array.from<ReturnType<typeof encodeValidatedRow>>({ length: pageLen });
+    for (let i = 0; i < pageLen; i++) items[i] = encodeValidatedRow(plan.response, rows[i]!);
+    const boundary = more ? plan.boundary.encode(rows[pageLen - 1]) : undefined;
     return Object.freeze({
       stage: 'list-read-result' as const,
       authorization: 'pending' as const,
-      items: encoded.items,
+      items: Object.freeze(items),
       more,
       ...(boundary ? { boundary } : {}),
-      ...(count ? { count: encoded.count } : {}),
+      ...(count ? { count } : {}),
     });
   } catch {
     return refuse();

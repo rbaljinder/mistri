@@ -8,6 +8,8 @@ import { Registry } from '@mistriwork/engine/server/connections.js';
 import { PostgresAdapter, isPostgresVerifiedCommandSource } from '@mistriwork/engine/adapters/postgres.js';
 import type { PinnedPostgresRead, PinnedPostgresReadOwner } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
+import { markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
 import { throwIfCancelled, withCancellation } from '@mistriwork/engine/adapters/statementControl.js';
 import type { AppHost, LoadedApp } from '../app/apps.js';
 import { appProblems } from '../app/apps.js';
@@ -17,8 +19,9 @@ import { appSourceConnections, loadAppRuntimeResources } from '../app/appRuntime
 import { authorizeResources } from '../app/appAccess.js';
 import { acquirePostgresApiTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
+import { isDeeplyFrozen, matchesCapturedTenantData } from './apiHttpAdmission.js';
 import { checkApiReadCatalog } from './apiReadCatalog.js';
-import { apiReadLaneConnections, apiReadLaneOf, laneResources } from './apiSourceLanes.js';
+import { apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
 import { postgresSnapshotReads } from './postgresSnapshotReads.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -95,20 +98,27 @@ export async function createPostgresApiReadOwner(
     const single = bindings.size === 1;
     const configs = new Map([...new Set(bindings.values())].map((id) => [id, registry.configOf(id)]));
     if ([...configs.values()].some((config) => !config)) return refuse();
-    const configuration = JSON.stringify([...configs.values()].map((config) => captureTenantData(config))),
-      definition = JSON.stringify(initial.app);
+    const rawInitialApp = data(initial.loaded, 'app');
+    const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+    const configsFrozen = [...configs.values()].every((config) => isDeeplyFrozen(config));
+    const capturedConfigs = [...configs.entries()].map(([id, config]) => [id, captureTenantData(config)] as const);
     let retired = false;
     const adapterCurrent = new Map<string, () => void>();
     const verifyDeep = () => {
-      const observed = state(host);
-      if (
-        observed.loaded !== initial.loaded ||
-        observed.auth !== initial.auth ||
-        JSON.stringify(observed.app) !== definition ||
-        [...configs].some(([id, config]) => registry.configOf(id) !== config) ||
-        JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration
-      )
-        return refuse();
+      if (data(host, 'unavailable') || data(host, 'loadError')) return refuse();
+      const observedLoaded = data(host, 'app') as LoadedApp,
+        observedAuth = data(host, 'auth') as AppAuthRuntime;
+      if (observedLoaded !== initial.loaded || observedAuth !== initial.auth) return refuse();
+      const observedRawApp = data(observedLoaded, 'app');
+      if (!(rawAppFrozen && observedRawApp === rawInitialApp)) {
+        if (!matchesCapturedTenantData(observedRawApp, initial.app)) return refuse();
+      }
+      for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
+      if (!configsFrozen) {
+        for (const [id, capturedConfig] of capturedConfigs) {
+          if (!matchesCapturedTenantData(configs.get(id), capturedConfig)) return refuse();
+        }
+      }
     };
     const current = () => {
       try {
@@ -200,8 +210,15 @@ export async function createPostgresApiReadOwner(
        only connection, and it keeps what loading gives it — its references,
        dates, narrowed resources and the engine schema its source names
        (`sources.<name>.schema`), which the one-source mapping once dropped. */
-    const map = (lane: string, read: PinnedPostgresRead) =>
-      laneResources(app, connection, bindings, catalogs, lane, postgresSnapshotReads(read));
+    const laneBinders = new Map<string, ReturnType<typeof prepareLaneResources>>();
+    const map = (lane: string, read: PinnedPostgresRead) => {
+      let binder = laneBinders.get(lane);
+      if (!binder) {
+        binder = prepareLaneResources(app, connection, bindings, catalogs, lane);
+        laneBinders.set(lane, binder);
+      }
+      return binder(postgresSnapshotReads(read));
+    };
     const frozenApp = captureTenantData(app) as typeof app;
     const laneSchemas = new Map<string, DatabaseSchema>();
     const laneCatalogs = new Map<string, ReturnType<typeof checkApiReadCatalog>>();
@@ -219,7 +236,7 @@ export async function createPostgresApiReadOwner(
       const key = `${lane}\0${roles.join('\0')}`;
       let access = accessCache.get(key);
       if (!access) {
-        access = resolveAppAccess(frozenApp, schema, [...roles]);
+        access = markStableGrant(resolveAppAccess(frozenApp, schema, [...roles]));
         if (accessCache.size < 64) accessCache.set(key, access);
       }
       return access;
@@ -227,7 +244,7 @@ export async function createPostgresApiReadOwner(
     await snapshots.get(docs)!.withSnapshot(async (read) => {
       const resources = map(docs, read);
       if (appProblems(initial.loaded, resources.schema).length) return refuse();
-      const frozenSchema = captureTenantData(resources.schema) as DatabaseSchema;
+      const frozenSchema = captureScopeCatalog(resources.schema);
       const checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
         typeof checkApiReadCatalog
       >;
@@ -241,7 +258,7 @@ export async function createPostgresApiReadOwner(
       let frozenSchema = laneSchemas.get(lane);
       let checkedCatalog = laneCatalogs.get(lane);
       if (!frozenSchema || !checkedCatalog) {
-        frozenSchema = captureTenantData(schema) as DatabaseSchema;
+        frozenSchema = captureScopeCatalog(schema);
         checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
           typeof checkApiReadCatalog
         >;
@@ -401,7 +418,7 @@ export async function createPostgresApiReadOwner(
                 const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
                 const scopedReads = () =>
                   authorizeResources(
-                    resources,
+                    { ...resources, schema: laneSchema },
                     withReadAuditSink(
                       resolvedAccessOf(lane, laneSchema, observed.roles),
                       { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },

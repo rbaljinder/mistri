@@ -294,6 +294,29 @@ export async function compilePageModule(dir: string, decl: ComponentDecl): Promi
   return bundler ? (await compileOne(bundler, dir, decl, false)).code : undefined;
 }
 
+interface CompiledOutput {
+  code: string;
+  map: string;
+  css: string;
+  sources: string[];
+}
+interface CachedCompile {
+  readonly stamps: ReadonlyArray<readonly [path: string, stamp: string]>;
+  readonly output: CompiledOutput;
+}
+const COMPILE_CACHE = new Map<string, CachedCompile>();
+const COMPILE_CACHE_MAX = 256;
+
+function statStamp(absPath: string): string | undefined {
+  try {
+    const info = statSync(absPath, { bigint: true });
+    if (!info.isFile()) return undefined;
+    return `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+  } catch {
+    return undefined;
+  }
+}
+
 async function compileOne(
   bundler: Bundler,
   dir: string,
@@ -301,7 +324,7 @@ async function compileOne(
   minify: boolean,
   shared: readonly string[] = [],
   kit = false,
-): Promise<{ code: string; map: string; css: string; sources: string[] }> {
+): Promise<CompiledOutput> {
   const entry = resolve(dir, decl.module);
   const at = kit ? `the UI kit (${decl.module})` : `the component "${decl.id}" (${decl.module})`;
   let file: string;
@@ -313,6 +336,13 @@ async function compileOne(
   }
   const root = real(dir);
   if (!inside(file, root)) throw new Error(`${at} resolves outside the App directory. A component's module lives inside it.`);
+  const cacheKey = !shared.length ? `${root}\0${decl.id}\0${decl.kind}\0${file}\0${minify ? 1 : 0}\0${kit ? 1 : 0}` : undefined;
+  if (cacheKey) {
+    const hit = COMPILE_CACHE.get(cacheKey);
+    if (hit && hit.stamps.every(([abs, prev]) => statStamp(abs) === prev)) {
+      return hit.output;
+    }
+  }
   let order: string[] = [];
   let modules: string[] = [];
   const shown = (id: string | undefined) => (id && isAbsolute(id) ? relative(root, id) : (id ?? decl.module));
@@ -471,10 +501,27 @@ async function compileOne(
   );
   const code = cssNeedsEntry > imported ? `import "${surfaceEntryId(SURFACE_ENTRIES[cssNeedsEntry]!)}";\n${chunk.code}` : chunk.code;
   const own = (id: string) => isAbsolute(id) && inside(real(id), root) && !installed(id);
-  const sources = [...new Set([...modules.filter(own), ...cssFiles.filter(own), ...[...extraCss].filter(own)])]
-    .map((id) => relative(root, real(id)).split(sep).join('/'))
-    .sort();
-  return { code, map: chunk.map?.toString() ?? '', css, sources };
+  const ownFiles = [...new Set([...modules.filter(own), ...cssFiles.filter(own), ...[...extraCss].filter(own)])].map((id) => real(id));
+  const sources = ownFiles.map((id) => relative(root, id).split(sep).join('/')).sort();
+  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', css, sources };
+  if (cacheKey) {
+    const tracked = ownFiles.includes(file) ? ownFiles : [file, ...ownFiles];
+    const stamps: Array<readonly [string, string]> = [];
+    let allStamped = true;
+    for (const abs of tracked) {
+      const stamp = statStamp(abs);
+      if (!stamp) {
+        allStamped = false;
+        break;
+      }
+      stamps.push([abs, stamp]);
+    }
+    if (allStamped) {
+      if (COMPILE_CACHE.size >= COMPILE_CACHE_MAX) COMPILE_CACHE.delete(COMPILE_CACHE.keys().next().value!);
+      COMPILE_CACHE.set(cacheKey, { stamps, output: builtResult });
+    }
+  }
+  return builtResult;
 }
 
 /**
@@ -492,17 +539,31 @@ export async function compileComponents(
   if (!decls.size) return undefined;
   const bundler = await loadRolldown();
   if (!bundler) throw new Error(`The App ${ROLLDOWN_NEEDED}`);
+  const ordered = [...decls.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const compiled = Array.from<CompiledOutput>({ length: ordered.length });
+  let next = 0;
+  const concurrency = Math.min(4, ordered.length);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (next < ordered.length) {
+        const index = next++;
+        compiled[index] = await compileOne(bundler, dir, ordered[index]!, options.minify ?? false, options.shared);
+      }
+    }),
+  );
   const entries: Record<string, CompiledComponent> = {};
   const files: Record<string, string> = {};
-  for (const decl of [...decls.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-    const built = await compileOne(bundler, dir, decl, options.minify ?? false, options.shared);
+  const hostVer = hostVersion();
+  for (let i = 0; i < ordered.length; i++) {
+    const decl = ordered[i]!;
+    const built = compiled[i]!;
     /* The host version is in the name because the code is served with its host paths written, and those name it. */
     const hash = createHash('sha256')
       .update(built.code)
       .update('\0')
       .update(built.css)
       .update('\0')
-      .update(hostVersion())
+      .update(hostVer)
       .digest('hex')
       .slice(0, 12);
     const name = `${decl.id}-${hash}`;

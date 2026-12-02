@@ -15,6 +15,7 @@ const instantText =
 const naiveInstantText =
   /^([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(\.[0-9]{1,9})?(?:(Z)|([+-])([01][0-9]|2[0-3])(?::?([0-5][0-9]))?(?::?[0-5][0-9])?)?$(?![\s\S])/;
 const INSTANT_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$(?![\\s\\S])';
+const DATE_CODEC = apiDateCodec();
 const fail = (): never => {
   throw new TypeError('The API scalar cannot be represented by this codec.');
 };
@@ -27,7 +28,7 @@ export function apiIntegerRepresentation(options: { integers: 'decimal-string' |
 function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-string') {
   if (!['sqlite', 'postgres'].includes(dialect)) return fail();
   const normalized = type.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (normalized === 'date') return apiDateCodec();
+  if (normalized === 'date') return DATE_CODEC;
   const integer =
     dialect === 'postgres'
       ? /^(?:smallint|integer|bigint|int2|int4|int8|smallserial|serial|bigserial|serial2|serial4|serial8)$/
@@ -49,7 +50,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         if (value instanceof Date) return Number.isNaN(value.getTime()) ? fail() : value.toISOString();
         const parts = typeof value === 'string' ? instantText.exec(value) : null;
         if (!parts) return fail();
-        apiDateCodec().encode(parts[1]);
+        DATE_CODEC.encode(parts[1]);
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         return `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
@@ -65,7 +66,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         if (value instanceof Date) return Number.isNaN(value.getTime()) ? fail() : value.toISOString();
         const parts = typeof value === 'string' ? naiveInstantText.exec(value) : null;
         if (!parts) return fail();
-        apiDateCodec().encode(parts[1]);
+        DATE_CODEC.encode(parts[1]);
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = !zulu && !sign ? 'Z' : zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         return `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;

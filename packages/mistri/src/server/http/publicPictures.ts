@@ -49,13 +49,58 @@ export async function pictureDetails(
   const hashed = rule && (!grant || grant.readable.has(table.id)) ? rule.hash : undefined;
   const keys = primaryKey(table);
   if (!rule || !thumb || !keys.length || !rows.length) return found;
+  const cols = hashed ? (hashed === thumb ? [thumb] : [thumb, hashed]) : [thumb];
+  const recordStored = async (key: string, stored: Record<string, unknown>) => {
+    const small = stored[thumb];
+    const hash = hashed ? imageHashOfHex(stored[hashed]) : undefined;
+    const room = small instanceof Uint8Array && small.byteLength ? await placeholderOf(small) : undefined;
+    found.set(key, { ...(hash ? { hash } : {}), ...(room ? { room } : {}) });
+  };
+  if (keys.length === 1) {
+    const keyCol = keys[0];
+    const values: Array<string | number> = [];
+    const seen = new Set<string | number>();
+    for (const row of rows) {
+      const value = row[keyCol];
+      if ((typeof value === 'string' || typeof value === 'number') && !seen.has(value)) {
+        seen.add(value);
+        values.push(value);
+      }
+    }
+    if (!values.length) return found;
+    try {
+      const selectCols = cols.includes(keyCol) ? cols : [keyCol, ...cols];
+      const read = await reader.query(
+        serverRequest({
+          table: table.id,
+          columns: selectCols,
+          filter: { groups: [[{ column: keyCol, op: 'in' as const, value: values }]] },
+          limit: values.length,
+          offset: 0,
+          binary: true,
+        }),
+      );
+      await Promise.all(
+        read.rows.map(async (stored) => {
+          try {
+            await recordStored(pictureKey(table, stored), stored);
+          } catch {
+            /* A courtesy, like the rest of the page's words: the picture is drawn without it. */
+          }
+        }),
+      );
+    } catch {
+      /* A courtesy, like the rest of the page's words: the picture is drawn without it. */
+    }
+    return found;
+  }
   await Promise.all(
     rows.map(async (row) => {
       try {
         const read = await reader.query(
           serverRequest({
             table: table.id,
-            columns: [thumb, ...(hashed ? [hashed] : [])],
+            columns: cols,
             filter: { groups: [keys.map((column) => ({ column, op: '=' as const, value: row[column] as string | number }))] },
             limit: 2,
             offset: 0,
@@ -64,10 +109,7 @@ export async function pictureDetails(
         );
         const stored = read.rows.length === 1 ? read.rows[0] : undefined;
         if (!stored) return;
-        const small = stored[thumb];
-        const hash = hashed ? imageHashOfHex(stored[hashed]) : undefined;
-        const room = small instanceof Uint8Array && small.byteLength ? await placeholderOf(small) : undefined;
-        found.set(pictureKey(table, row), { ...(hash ? { hash } : {}), ...(room ? { room } : {}) });
+        await recordStored(pictureKey(table, row), stored);
       } catch {
         /* A courtesy, like the rest of the page's words: the picture is drawn without it. */
       }

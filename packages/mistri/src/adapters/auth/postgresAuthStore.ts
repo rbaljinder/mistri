@@ -698,7 +698,9 @@ const canonical = (value: readonly PostgresRelationDescription[]) => canonicalCo
 const withTokens = (layout: readonly PostgresRelationDescription[]) => [...layout, ...postgresApiTokenCatalog()].sort(byName);
 
 type LayoutVariant = Readonly<{ idp: boolean; scim: boolean; tokens: boolean; digest: string }>;
-const VARIANTS: readonly LayoutVariant[] = (() => {
+let cachedVariants: readonly LayoutVariant[] | undefined;
+function variants(): readonly LayoutVariant[] {
+  if (cachedVariants) return cachedVariants;
   const list: LayoutVariant[] = [];
   for (const idp of [false, true]) {
     for (const scim of [false, true]) {
@@ -707,11 +709,12 @@ const VARIANTS: readonly LayoutVariant[] = (() => {
       list.push({ idp, scim, tokens: true, digest: canonical(withTokens(base)) });
     }
   }
+  cachedVariants = list;
   return list;
-})();
+}
 
 function matchVariant(actual: string): LayoutVariant | undefined {
-  return VARIANTS.find((variant) => variant.digest === actual);
+  return variants().find((variant) => variant.digest === actual);
 }
 
 /**

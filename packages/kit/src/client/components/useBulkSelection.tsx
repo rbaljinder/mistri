@@ -230,7 +230,8 @@ export function useBulkSelection({
 
   const { bulk, commands, fields } = offeredBulk(table, actions, interactive, identity, connection, editable);
   const [setting, setSetting] = useState(false);
-  const selectedRecords = keyed.filter((record) => selection.includes(record.id));
+  const selectionSet = useMemo(() => new Set(selection), [selection]);
+  const selectedRecords = useMemo(() => keyed.filter((record) => selectionSet.has(record.id)), [keyed, selectionSet]);
   const availability = useCommandAvailability(
     commands.flatMap((action) =>
       selectedRecords.map((record) => ({

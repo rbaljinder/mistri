@@ -203,8 +203,9 @@ export function KanbanBoard({
     const normalized: KanbanLaneMap = {};
     const placed = new Set<string>();
     for (const col of columns) {
-      normalized[col.id] = base[col.id] ?? [];
-      for (const id of normalized[col.id]!) placed.add(id);
+      const list = base[col.id] ? [...base[col.id]!] : [];
+      normalized[col.id] = list;
+      for (const id of list) placed.add(id);
     }
     /* A card in no lane is still a card. The lane map is often worked out before the cards have loaded
        (`defaultValue` from an empty first fetch) or kept by a host that has not heard of a new card yet; drawn
@@ -217,7 +218,7 @@ export function KanbanBoard({
         if (placed.has(id)) continue;
         const created = createdIn[id];
         const lane = (created !== undefined && normalized[created] ? created : undefined) ?? laneNamedBy(card, columns) ?? first;
-        normalized[lane] = [...normalized[lane]!, id];
+        normalized[lane]!.push(id);
       }
     }
     return normalized;

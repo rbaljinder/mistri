@@ -1098,13 +1098,16 @@ const Chart = memo(function Chart({ section }: { section: Section }) {
  */
 function useMatrixFold(host: { current: HTMLDivElement | null }, shape: string): boolean {
   const [fold, setFold] = useState<{ shape: string; natural: number } | null>(null);
+  const foldRef = useRef(fold);
+  foldRef.current = fold;
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const judge = () => {
       const table = element.querySelector('table');
       if (!table) return;
-      const natural = fold?.shape === shape ? fold.natural : table.offsetWidth;
+      const cur = foldRef.current;
+      const natural = cur?.shape === shape ? cur.natural : table.offsetWidth;
       const folds = natural > element.clientWidth + 1;
       setFold((was) => (folds ? (was?.shape === shape && was.natural === natural ? was : { shape, natural }) : null));
     };
@@ -1112,7 +1115,7 @@ function useMatrixFold(host: { current: HTMLDivElement | null }, shape: string):
     const observer = new ResizeObserver(judge);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [host, shape, fold]);
+  }, [host, shape]);
   return fold?.shape === shape;
 }
 

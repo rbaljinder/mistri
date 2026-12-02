@@ -1,7 +1,7 @@
 /** Responsive SVG bar, stacked-bar, mini-bar, donut, breakdown, and funnel charts. */
 import { type CSSProperties, type ReactNode, type Ref, useCallback, useId, useMemo, useState } from 'react';
 import { cx, isEmptyStateSpec, toDataTone, toKitTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
-import { resolveLocale } from '../internal/locale.js';
+import { cachedNumberFormat } from '../internal/locale.js';
 import { useSurfaceSeam } from '../internal/surfaceSeam.js';
 import { formatChartNumber, formatExactNumeric, readChartValue, type ChartReading } from './chartFormat.js';
 import { donutArcs } from './chartPath.js';
@@ -91,10 +91,9 @@ function formatBreakdownPreset(
   seamPreset?: (value: number, preset: BreakdownPreset, locale?: string) => string,
 ): string {
   if (seamPreset) return seamPreset(value, preset, locale);
-  const tag = resolveLocale(locale);
   if (!Number.isFinite(value)) return '0';
   if (preset === 'money') {
-    return new Intl.NumberFormat(tag, {
+    return cachedNumberFormat(locale, {
       style: 'currency',
       currency,
       minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
@@ -102,9 +101,9 @@ function formatBreakdownPreset(
     }).format(value);
   }
   if (preset === 'percent') {
-    return `${new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }).format(value)}%`;
+    return `${cachedNumberFormat(locale, { maximumFractionDigits: 1 }).format(value)}%`;
   }
-  return new Intl.NumberFormat(tag, { maximumFractionDigits: 2 }).format(value);
+  return cachedNumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
 }
 
 /* A value given as a string is formatted as the same number would be: the caller's `formatValue`, then `say`, then

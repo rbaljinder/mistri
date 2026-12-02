@@ -16,6 +16,7 @@ import { apiReadCacheTtlMs } from '@mistriwork/engine/adapters/postgresReadCatal
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
 import { layoutTrust } from '../../adapters/commands/postgresRelations.js';
 import { POSTGRES_STORE_META_TABLE, STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { cachedStatement } from '@mistriwork/engine/adapters/sqlite.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -231,6 +232,7 @@ export async function acquirePostgresTokenObservation(
     }
     const tokenCache = new Map<string, CachedObservation>();
     const cachedHandles = new WeakMap<object, CachedObservation>();
+    const handleCredentials = new WeakMap<object, string>();
     const inFlight = new Map<string, Promise<Observation>>();
     const currentEpoch = () => owner.writeEpochOf?.(runtime);
     const getCached = (digest: string): CachedObservation | undefined => {
@@ -279,16 +281,16 @@ export async function acquirePostgresTokenObservation(
           )
             return refuse();
           const expected = handles.get(expectedHandle);
-          if (!expected || handedOff.has(expectedHandle) || !(expected.expiresAt > Date.now())) return refuse();
+          const now = Date.now();
+          if (!expected || handedOff.has(expectedHandle) || !(expected.expiresAt > now)) return refuse();
           // Claim before the first await; concurrent calls cannot reuse a send.
           handedOff.add(expectedHandle);
           const cached = cacheTtlMs > 0 ? cachedHandles.get(expectedHandle) : undefined;
           if (
             cached &&
             typeof credential === 'string' &&
-            credentialDigest(credential) === cached.digest &&
-            Date.now() < cached.validUntil &&
-            expected.expiresAt > Date.now() &&
+            (handleCredentials.get(expectedHandle) === credential || credentialDigest(credential) === cached.digest) &&
+            now < cached.validUntil &&
             cached.epoch === currentEpoch()
           ) {
             current();
@@ -350,6 +352,7 @@ export async function acquirePostgresTokenObservation(
               const handle = Object.freeze(Object.create(null) as object);
               handles.set(handle, hit.value);
               cachedHandles.set(handle, hit);
+              handleCredentials.set(handle, credential as string);
               return handle;
             }
           }
@@ -394,7 +397,10 @@ export async function acquirePostgresTokenObservation(
           handles.set(handle, value);
           if (digest !== undefined) {
             const stored = putCached(digest, value, epochBefore);
-            if (stored) cachedHandles.set(handle, stored);
+            if (stored) {
+              cachedHandles.set(handle, stored);
+              handleCredentials.set(handle, credential as string);
+            }
           }
           return handle;
         } catch (error) {
@@ -469,7 +475,9 @@ export function acquireSqliteTokenObservation(
         // and no token, so it can never stand in for a judgement about a
         // credential — it only answers whether the store can be read at all.
         throughApiTokenStore(() => {
-          db.prepare(`SELECT store_id FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY LIMIT 1`).get(API_TOKEN_STORE_ID);
+          cachedStatement(db, `SELECT store_id FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY LIMIT 1`).get(
+            API_TOKEN_STORE_ID,
+          );
         });
         const value = work();
         current();
@@ -484,9 +492,10 @@ export function acquireSqliteTokenObservation(
       try {
         return transaction(() => {
           assertSqliteAuthTokenLayout(db);
-          const rows = db
-            .prepare(`SELECT CAST(binding_json AS BLOB) AS binding FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`)
-            .all(API_TOKEN_STORE_ID);
+          const rows = cachedStatement(
+            db,
+            `SELECT CAST(binding_json AS BLOB) AS binding FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
+          ).all(API_TOKEN_STORE_ID);
           if (rows.length !== 1 || !(rows[0].binding instanceof Uint8Array)) return refuse();
           const parsed = parseApiTokenStoreBinding(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rows[0].binding));
           if (!parsed) return refuse();

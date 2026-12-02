@@ -249,17 +249,66 @@ const LOOK_FILE = /^assets\/([a-z]+)(?:Look|Face)-[\w-]+\.css$/;
  * is otherwise asked for only once the sheet has been parsed and a line
  * drawn in it, a round trip after the sheet; preloaded, it comes beside it.
  */
-export function lookPreloads(sheets: readonly string[], files: Iterable<string>, faces: readonly string[] = []): string {
-  if (!sheets.length) return '';
-  const wanted = new Set(sheets);
-  let links = '';
+export interface PreloadIndex {
+  lookLinks(sheets: readonly string[], faces?: readonly string[]): string;
+  localeLink(locale: string | undefined): string;
+  readonly tenantLinks: string;
+}
+
+/** Pre-index built client asset filenames once at startup so per-request head assembly is O(sheets) instead of O(files). */
+export function indexPreloadAssets(files: Iterable<string>): PreloadIndex {
+  const lookBySheet = new Map<string, string[]>();
+  const faceBySheet = new Map<string, string[]>();
+  const localeByLang = new Map<string, string>();
+  const faceMatchers = Object.entries(SHEET_FACES);
+  let tenantLinks = '';
   for (const file of files) {
-    const name = LOOK_FILE.exec(file)?.[1];
-    /* `crossorigin`, as the loader's own stylesheet link is: a preload in another mode would be fetched twice. */
-    if (name && wanted.has(name)) links += `    <link rel="preload" as="style" crossorigin href="/${file}">\n`;
-    /* A face is always fetched in CORS mode, so its preload says `crossorigin` too, or it is fetched again. */
-    if (faces.some((sheet) => sheets.includes(sheet) && SHEET_FACES[sheet]?.file.test(file)))
-      links += `    <link rel="preload" as="font" type="font/woff2" crossorigin href="/${file}">\n`;
+    const lookName = LOOK_FILE.exec(file)?.[1];
+    if (lookName) {
+      let list = lookBySheet.get(lookName);
+      if (!list) lookBySheet.set(lookName, (list = []));
+      list.push(`    <link rel="preload" as="style" crossorigin href="/${file}">\n`);
+    }
+    for (const [sheet, spec] of faceMatchers) {
+      if (spec.file.test(file)) {
+        let list = faceBySheet.get(sheet);
+        if (!list) faceBySheet.set(sheet, (list = []));
+        list.push(`    <link rel="preload" as="font" type="font/woff2" crossorigin href="/${file}">\n`);
+      }
+    }
+    const lang = WORDS_FILE.exec(file)?.[1];
+    if (lang && !localeByLang.has(lang)) {
+      localeByLang.set(lang, `    <link rel="modulepreload" crossorigin href="/${file}">\n`);
+    }
+    const tenantKind = TENANT_FILE.exec(file)?.[1];
+    if (tenantKind === 'js') tenantLinks += `    <link rel="modulepreload" crossorigin href="/${file}">\n`;
+    else if (tenantKind === 'css') tenantLinks += `    <link rel="preload" as="style" crossorigin href="/${file}">\n`;
   }
-  return links;
+  return {
+    lookLinks(sheets, faces = []) {
+      if (!sheets.length) return '';
+      const wanted = new Set(sheets);
+      let links = '';
+      for (const sheet of wanted) {
+        const styles = lookBySheet.get(sheet);
+        if (styles) links += styles.join('');
+      }
+      if (faces.length) {
+        const seenFace = new Set<string>();
+        for (const sheet of faces) {
+          if (!wanted.has(sheet) || seenFace.has(sheet)) continue;
+          seenFace.add(sheet);
+          const fonts = faceBySheet.get(sheet);
+          if (fonts) links += fonts.join('');
+        }
+      }
+      return links;
+    },
+    localeLink(locale) {
+      const language = locale?.split('-')[0]?.toLowerCase();
+      if (!language || language === 'en') return '';
+      return localeByLang.get(language) ?? '';
+    },
+    tenantLinks,
+  };
 }

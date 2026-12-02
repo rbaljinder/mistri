@@ -4,7 +4,7 @@
  * the shell's rooms slot `Page`): the App framework's, with the page's side of
  * @mistriwork/mistri/ui, so the kit's rooms name none of it.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { currentEntry, go, refine, state } from '@mistriwork/kit/client/core.js';
 import { shellBody } from '@mistriwork/kit/client/shellHost.js';
 import { syncHash } from '@mistriwork/kit/client/url.js';
@@ -41,7 +41,7 @@ export function FreePage({
   page: NonNullable<DashboardDef['page']>;
   initialEntry?: () => PageEntry;
 }) {
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const bare = dashboard.layout === 'bare';
   // Standalone fallback (tests / outside Content): when Content owns the shell, ContentBody toggles `page-bare` declaratively.
   useLayoutEffect(() => {
@@ -52,44 +52,47 @@ export function FreePage({
   }, [bare]);
   const initial = useRef<PageEntry | undefined>(undefined);
   const section = dashboard.sections[0];
-  const place = pagePlace(dashboard, entry?.rootBody);
-  const frame: UiPageFrame = {
-    view: dashboard.id,
-    label: dashboard.label,
-    reads: page.reads,
-    ...(page.optionalReads ? { optionalReads: page.optionalReads } : {}),
-    commands: page.commands,
-    ...(page.actions ? { actions: page.actions } : {}),
-    params: page.params,
-    ...(page.loader ? { loader: page.loader } : {}),
-    ...(page.loader || page.loaders?.length ? { loaders: [...(page.loader ? [page.loader] : []), ...(page.loaders ?? [])] } : {}),
-    ...(page.loaderParams ? { loaderParams: page.loaderParams } : {}),
-    get: (name) => place[name],
-    set: (name, value, options = {}) => {
-      const owned = entry ?? initial.current;
-      if (currentEntry() !== owned) return;
-      /* Read live, so two changes in one handler (a line reset, then a list) both land. */
-      const next = { ...pagePlace(dashboard, owned?.rootBody) };
-      if (next[name] === value) return;
-      if (value === undefined) delete next[name];
-      else next[name] = value;
-      const body = rootSlot(null, next) || undefined;
-      if (!owned) {
-        if (initialEntry) {
-          initial.current = { ...initialEntry(), rootBody: body };
-          go(initial.current, options.push ? 'push' : 'replace');
+  const rootBody = entry?.rootBody;
+  const frame: UiPageFrame = useMemo(() => {
+    const place = pagePlace(dashboard, rootBody);
+    return {
+      view: dashboard.id,
+      label: dashboard.label,
+      reads: page.reads,
+      ...(page.optionalReads ? { optionalReads: page.optionalReads } : {}),
+      commands: page.commands,
+      ...(page.actions ? { actions: page.actions } : {}),
+      params: page.params,
+      ...(page.loader ? { loader: page.loader } : {}),
+      ...(page.loader || page.loaders?.length ? { loaders: [...(page.loader ? [page.loader] : []), ...(page.loaders ?? [])] } : {}),
+      ...(page.loaderParams ? { loaderParams: page.loaderParams } : {}),
+      get: (name) => place[name],
+      set: (name, value, options = {}) => {
+        const owned = entry ?? initial.current;
+        if (currentEntry() !== owned) return;
+        /* Read live, so two changes in one handler (a line reset, then a list) both land. */
+        const next = { ...pagePlace(dashboard, owned?.rootBody) };
+        if (next[name] === value) return;
+        if (value === undefined) delete next[name];
+        else next[name] = value;
+        const body = rootSlot(null, next) || undefined;
+        if (!owned) {
+          if (initialEntry) {
+            initial.current = { ...initialEntry(), rootBody: body };
+            go(initial.current, options.push ? 'push' : 'replace');
+          }
+          return;
         }
-        return;
-      }
-      if (!options.push) {
-        owned.rootBody = body;
-        /* A refinement of the place the reader is on, not a step: replace. */
-        (state as unknown as { navMode: string }).navMode = 'replace';
-        syncHash();
-        setTick((n) => n + 1);
-      } else refine(() => go({ ...owned, rootBody: body }, 'push'));
-    },
-  };
+        if (!options.push) {
+          owned.rootBody = body;
+          /* A refinement of the place the reader is on, not a step: replace. */
+          (state as unknown as { navMode: string }).navMode = 'replace';
+          syncHash();
+          setTick((n) => n + 1);
+        } else refine(() => go({ ...owned, rootBody: body }, 'push'));
+      },
+    };
+  }, [dashboard, entry, initialEntry, page, rootBody, tick]);
   return (
     <>
       <DashHead dashboard={dashboard} />

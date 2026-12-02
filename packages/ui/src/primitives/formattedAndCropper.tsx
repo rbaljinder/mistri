@@ -17,7 +17,7 @@ import { useState, type CSSProperties, type ComponentProps, type ReactNode, type
 import { Icon } from '../Icon.js';
 import { CopyIconButton } from '../internal/CopyIconButton.js';
 import { cx } from '../internal/cx.js';
-import { resolveLocale } from '../internal/locale.js';
+import { cachedDateTimeFormat, cachedNumberFormat, resolveLocale } from '../internal/locale.js';
 
 type CleanElementProps<T extends keyof React.JSX.IntrinsicElements> = Omit<ComponentProps<T>, 'onChange' | 'aria-label' | 'inlist'> & {
   ariaLabel?: string;
@@ -59,11 +59,11 @@ function formatBytes(raw: unknown): string | null {
 
 function formatSafeNumeric(raw: unknown, locale: string | undefined, options?: Intl.NumberFormatOptions): string | null {
   if (typeof raw === 'bigint') {
-    return new Intl.NumberFormat(locale, options).format(raw);
+    return cachedNumberFormat(locale, options).format(raw);
   }
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return String(raw);
-    return new Intl.NumberFormat(locale, options).format(raw);
+    return cachedNumberFormat(locale, options).format(raw);
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -71,14 +71,14 @@ function formatSafeNumeric(raw: unknown, locale: string | undefined, options?: I
     // Preserve exact integer and decimal strings (including >2^53) via Intl.StringNumericLiteral
     if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
       try {
-        return new Intl.NumberFormat(locale, options).format(trimmed as Intl.StringNumericLiteral);
+        return cachedNumberFormat(locale, options).format(trimmed as Intl.StringNumericLiteral);
       } catch {
         return trimmed;
       }
     }
     const parsed = Number(trimmed);
     if (Number.isFinite(parsed)) {
-      return new Intl.NumberFormat(locale, options).format(parsed);
+      return cachedNumberFormat(locale, options).format(parsed);
     }
     return trimmed;
   }
@@ -164,7 +164,7 @@ export function FormattedValue({
          a reader west of Greenwich would be shown as the evening before; it is formatted, and copied, as the day it names. */
       const dayOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
       if (dateObj && !Number.isNaN(dateObj.getTime())) {
-        display = new Intl.DateTimeFormat(
+        display = cachedDateTimeFormat(
           locale,
           dayOnly
             ? { dateStyle: 'medium', timeZone: 'UTC' }

@@ -401,7 +401,7 @@ const comparisons = new WeakMap<DatabaseSchema, DatabaseSchema>();
    (e.g. every record page load) reuse the validation result without re-running compileView. */
 const validatedViews = new WeakMap<DatabaseSchema, Set<string>>();
 const VALIDATED_VIEWS = 512;
-const SCALAR_CMP_OPS = new Set(['=', '<>', '<', '<=', '>', '>=']);
+const SCALAR_CMP_OPS = new Set(['=', '<>', '!=', '<', '<=', '>', '>=']);
 function structuralViewKey(view: ViewDef): string | undefined {
   if (view.references !== undefined) return undefined;
   const normFilter = view.filter

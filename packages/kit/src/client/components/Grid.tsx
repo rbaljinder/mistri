@@ -515,10 +515,22 @@ export function Grid({
         });
       }
     };
-    measure();
-    const observer = new ResizeObserver((entries) => measure(entries[0]?.contentRect.width));
+    let stylesMeasured = false;
+    const measureAll = (contentWidth?: number) => {
+      measure(contentWidth);
+      stylesMeasured = true;
+    };
+    measureAll();
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (stylesMeasured && width !== undefined) {
+        setAvailableWidth(width);
+        return;
+      }
+      measureAll(width);
+    });
     observer.observe(element);
-    const themeChanged = () => measure();
+    const themeChanged = () => measureAll();
     addHostListener(window, VISUAL_THEME_EVENT, themeChanged);
     /* A face that arrives after the first measure: sized again with it, once, and only if the last measure was made
        without it (a face already here moves nothing). "Without it" is also a face not yet declared when the grid
@@ -526,22 +538,15 @@ export function Grid({
        its family, and a family the grid measured in is measured again. */
     const faces = globalThis.document?.fonts;
     let frame = 0;
-    let frame2 = 0;
     let disposed = false;
-    const remeasure = () => {
-      if (disposed) return;
-      clearTextMeasures();
-      measure();
-      setFaceEpoch((was) => was + 1);
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(frame2);
+    const scheduleRemeasure = () => {
+      if (disposed || frame) return;
       frame = requestAnimationFrame(() => {
-        frame2 = requestAnimationFrame(() => {
-          if (disposed) return;
-          clearTextMeasures();
-          measure();
-          setFaceEpoch((was) => was + 1);
-        });
+        frame = 0;
+        if (disposed) return;
+        clearTextMeasures();
+        measureAll();
+        setFaceEpoch((was) => was + 1);
       });
     };
     const arrived = (event: Event) => {
@@ -550,14 +555,13 @@ export function Grid({
       );
       const used = measuredIn.toLowerCase();
       if (!sizedInFallback && !families.some((family) => family && used.includes(family))) return;
-      remeasure();
-      void faces?.ready?.then?.(remeasure);
+      scheduleRemeasure();
+      void faces?.ready?.then?.(scheduleRemeasure);
     };
     faces?.addEventListener?.('loadingdone', arrived);
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(frame2);
       faces?.removeEventListener?.('loadingdone', arrived);
       observer.disconnect();
       removeHostListener(window, VISUAL_THEME_EVENT, themeChanged);
@@ -1054,17 +1058,34 @@ export function Grid({
   /* Whatever the column clipped gets its whole value on hover, decided at hover time, once, from its own overflow:
      the cell, or the line inside it that cuts its own text (a row's name over its detail, a lead mark's body, a
      component's text), which the cell never sees overflow. A long summary ended in "…" with no way to read it (G210). */
+  const hoverCheckedRef = useRef<{ width: number; rows: Row[]; seen: WeakSet<Element> }>({
+    width: -1,
+    rows,
+    seen: new WeakSet(),
+  });
   const onMouseOver = (e: React.MouseEvent) => {
     if (!(e.target instanceof Element)) return;
+    const cache = hoverCheckedRef.current;
+    if (cache.width !== availableWidth || cache.rows !== rows) {
+      cache.width = availableWidth;
+      cache.rows = rows;
+      cache.seen = new WeakSet();
+    }
+    if (cache.seen.has(e.target)) return;
     const td = e.target.closest('td') as HTMLTableCellElement | null;
     if (!td) return;
     for (let at: Element | null = e.target; at; at = at === td ? null : at.parentElement) {
-      if (at instanceof HTMLElement && at.title) return;
+      if (at instanceof HTMLElement && at.title) {
+        cache.seen.add(e.target);
+        return;
+      }
       if (at.scrollWidth > at.clientWidth) {
         (at as HTMLElement).title = at.textContent ?? '';
+        cache.seen.add(e.target);
         return;
       }
     }
+    cache.seen.add(e.target);
   };
 
   if (!rows.length && !(emptyText && data.columns?.length)) {

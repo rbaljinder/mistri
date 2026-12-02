@@ -391,8 +391,14 @@ function validateAudit(audit: CommandAudit): void {
   const parts = audit.changesParts;
   if (!Array.isArray(parts) || !parts.length || parts.length > AUDIT_TARGET_ENTRIES_MOST / AUDIT_PART_ENTRIES - 1) return invalid();
   for (const [at, part] of parts.entries()) {
-    json(part, 'audit changes', COMMAND_TARGET_BOUNDS.changes);
-    const entries: unknown = JSON.parse(part);
+    if (typeof part !== 'string' || Buffer.byteLength(part, 'utf8') > COMMAND_TARGET_BOUNDS.changes)
+      throw new Refusal('Invalid command journal audit changes.');
+    let entries: unknown;
+    try {
+      entries = JSON.parse(part);
+    } catch {
+      throw new Refusal('Invalid command journal audit changes.');
+    }
     // Every piece but the last is full: the entries of a target are counted by position.
     if (
       !Array.isArray(entries) ||

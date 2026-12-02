@@ -253,11 +253,16 @@ function useLaneCounts(
       const counts = new Map<string, number>();
       // A sum stays as the server wrote it: a numeric column's comes back as decimal text, which is said exactly.
       const sums = new Map<string, Array<[string | undefined, unknown]>>();
+      const hasSum = Boolean(amount && columns.includes(LANE_SUM));
+      const hasCurrency = columns.includes(LANE_CURRENCY);
       for (const row of rows) {
-        counts.set(lane(row), (counts.get(lane(row)) ?? 0) + (Number(row[count]) || 0));
-        if (!amount || !columns.includes(LANE_SUM)) continue;
-        const code = columns.includes(LANE_CURRENCY) && typeof row[LANE_CURRENCY] === 'string' ? String(row[LANE_CURRENCY]) : undefined;
-        sums.set(lane(row), [...(sums.get(lane(row)) ?? []), [code?.trim().toUpperCase() || undefined, row[LANE_SUM]]]);
+        const key = lane(row);
+        counts.set(key, (counts.get(key) ?? 0) + (Number(row[count]) || 0));
+        if (!hasSum) continue;
+        const code = hasCurrency && typeof row[LANE_CURRENCY] === 'string' ? String(row[LANE_CURRENCY]) : undefined;
+        let bucket = sums.get(key);
+        if (!bucket) sums.set(key, (bucket = []));
+        bucket.push([code?.trim().toUpperCase() || undefined, row[LANE_SUM]]);
       }
       return { counts, sums };
     },
@@ -323,6 +328,7 @@ function laneQuery(query: string, by: string, lane: string, done?: readonly stri
    `status in (new, scheduled)`, is answered from the card's own row: asking the server which of the cards on a board
    are in the state their lane already says was a read per condition each time a card moved. Anything else is asked. */
 const WORD = String.raw`'(?:[^']|'')*'|"(?:[^"]|"")*"|[A-Za-z0-9_.-]+`;
+const WORD_GLOBAL = new RegExp(WORD, 'g');
 const IS_STATE = new RegExp(String.raw`^\s*([A-Za-z_]\w*)\s*=\s*(${WORD})\s*$`);
 const IN_STATES = new RegExp(String.raw`^\s*([A-Za-z_]\w*)\s+in\s*\(\s*((?:${WORD})(?:\s*,\s*(?:${WORD}))*)\s*\)\s*$`, 'i');
 const unquoted = (word: string) =>
@@ -333,7 +339,7 @@ function statesOfWhen(when: string, by: string, vocabulary: readonly string[]): 
   const many = one ? undefined : IN_STATES.exec(when);
   const column = one?.[1] ?? many?.[1];
   if (column !== by) return undefined;
-  const words = one ? [one[2]] : [...many![2].matchAll(new RegExp(WORD, 'g'))].map((match) => match[0]);
+  const words = one ? [one[2]] : [...many![2].matchAll(WORD_GLOBAL)].map((match) => match[0]);
   const states = words.map(unquoted);
   /* Only a word of the column's own vocabulary is that state's text on every engine; anything else is asked. */
   return states.every((state) => vocabulary.includes(state)) ? new Set(states) : undefined;

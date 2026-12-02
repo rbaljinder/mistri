@@ -210,7 +210,7 @@ async function runManaged<T>(
       'unconfirmedProvenance',
     ] as const
   ).flatMap((name) => (own(name) ? [[name, journalMethod(name)] as const] : []));
-  const operations = new TransactionOperations();
+  const operations = new TransactionOperations(true);
   let accepting = true;
   let callbackFailure: { error: unknown } | undefined;
   const target = (id: unknown): TableMeta => {
@@ -268,7 +268,7 @@ async function runManaged<T>(
     assertStructuredReadFilter(input, 'column');
     if (input?.groups.some((group) => group.some((condition) => !known(table, condition.column)))) denyTenant();
   };
-  const invoke = <A, R>(input: A, work: (input: A) => Promise<R>): Promise<R> => {
+  const invoke = <A, R>(input: A, work: (input: A) => Promise<R>, read = false): Promise<R> => {
     if (!accepting) return Promise.reject(new TenantContextError());
     let captured: A;
     let invalid: { error: unknown } | undefined;
@@ -277,11 +277,12 @@ async function runManaged<T>(
     } catch (error) {
       invalid = { error };
     }
-    return operations.run(async () => {
+    const task = async () => {
       if (callbackFailure) throw callbackFailure.error;
       if (invalid) throw invalid.error;
       return work(captured!);
-    });
+    };
+    return read ? operations.read(task) : operations.run(task);
   };
   /** A row to insert as this tenant may write it: its own columns, the owner's column stamped, never given. */
   const inserting = (value: InsertRequest): InsertRequest => {
@@ -320,65 +321,81 @@ async function runManaged<T>(
   };
   const tx: WriteTransaction = Object.freeze({
     query: (request: QueryRequest) =>
-      invoke(request, async (value) => {
-        /* `binary` keeps a row's bytes as bytes: a command's revision of a table
+      invoke(
+        request,
+        async (value) => {
+          /* `binary` keeps a row's bytes as bytes: a command's revision of a table
            with no version column is the row's digest (commandRevision.ts), read
            this way. Refused, every command on such a table failed at prepare. */
-        tenantRecord(value, ['table', 'filter', 'columns', 'orderBy', 'limit', 'offset', 'binary']);
-        const table = target(value.table);
-        filter(table, value.filter);
-        if (
-          (value.binary !== undefined && value.binary !== true) ||
-          typeof value.limit !== 'number' ||
-          typeof value.offset !== 'number' ||
-          (value.columns !== undefined && (!Array.isArray(value.columns) || value.columns.some((column) => !known(table, column)))) ||
-          (value.orderBy !== undefined && !Array.isArray(value.orderBy))
-        )
-          return denyTenant();
-        for (const order of value.orderBy ?? []) {
-          tenantRecord(order, ['column', 'direction']);
-          if (!known(table, order.column) || !['asc', 'desc'].includes(order.direction)) return denyTenant();
-        }
-        const result = await query(value);
-        return { ...result, sql: { text: '', params: [] } };
-      }),
+          tenantRecord(value, ['table', 'filter', 'columns', 'orderBy', 'limit', 'offset', 'binary']);
+          const table = target(value.table);
+          filter(table, value.filter);
+          if (
+            (value.binary !== undefined && value.binary !== true) ||
+            typeof value.limit !== 'number' ||
+            typeof value.offset !== 'number' ||
+            (value.columns !== undefined && (!Array.isArray(value.columns) || value.columns.some((column) => !known(table, column)))) ||
+            (value.orderBy !== undefined && !Array.isArray(value.orderBy))
+          )
+            return denyTenant();
+          for (const order of value.orderBy ?? []) {
+            tenantRecord(order, ['column', 'direction']);
+            if (!known(table, order.column) || !['asc', 'desc'].includes(order.direction)) return denyTenant();
+          }
+          const result = await query(value);
+          return { ...result, sql: { text: '', params: [] } };
+        },
+        true,
+      ),
     count: (table: string, input?: Filter) =>
-      invoke({ table, filter: input }, (value) => {
-        filter(target(value.table), value.filter);
-        return count(value.table, value.filter);
-      }),
+      invoke(
+        { table, filter: input },
+        (value) => {
+          filter(target(value.table), value.filter);
+          return count(value.table, value.filter);
+        },
+        true,
+      ),
     /* Read as `count` reads: one table the tenant may name, and its own columns only; the scope beneath binds the rows. */
     ...(aggregate
       ? {
           aggregate: (request: AggregateRequest) =>
-            invoke(request, (value) => {
-              tenantRecord(value, ['table', 'filter', 'by', 'measures', 'orderBy', 'limit', 'dates']);
-              const table = target(value.table);
-              filter(table, value.filter);
-              if (
-                typeof value.limit !== 'number' ||
-                !Array.isArray(value.measures) ||
-                (value.by !== undefined && !Array.isArray(value.by)) ||
-                (value.dates !== undefined && !Array.isArray(value.dates)) ||
-                (value.orderBy !== undefined && !Array.isArray(value.orderBy)) ||
-                aggregateColumns(value).some((column) => !known(table, column))
-              )
-                return denyTenant();
-              return aggregate(value);
-            }),
+            invoke(
+              request,
+              (value) => {
+                tenantRecord(value, ['table', 'filter', 'by', 'measures', 'orderBy', 'limit', 'dates']);
+                const table = target(value.table);
+                filter(table, value.filter);
+                if (
+                  typeof value.limit !== 'number' ||
+                  !Array.isArray(value.measures) ||
+                  (value.by !== undefined && !Array.isArray(value.by)) ||
+                  (value.dates !== undefined && !Array.isArray(value.dates)) ||
+                  (value.orderBy !== undefined && !Array.isArray(value.orderBy)) ||
+                  aggregateColumns(value).some((column) => !known(table, column))
+                )
+                  return denyTenant();
+                return aggregate(value);
+              },
+              true,
+            ),
         }
       : {}),
     ...(cte
       ? {
           cte: (request: CteRequest) =>
-            invoke(request, (value) => {
-              tenantRecord(value, ['with', 'query']);
-              if (!Array.isArray(value.with) || !value.query || typeof value.query !== 'object') return denyTenant();
-              const tables = cteTables(value);
-              if (!tables.length) return denyTenant();
-              for (const tbl of tables) target(tbl);
-              return cte(value);
-            }),
+            invoke(
+              request,
+              (value) => {
+                tenantRecord(value, ['with', 'query']);
+                if (!Array.isArray(value.with) || !value.query || typeof value.query !== 'object') return denyTenant();
+                const tables = cteTables(value);
+                if (!tables.length) return denyTenant();
+                for (const tbl of tables) target(tbl);
+                return cte(value);
+              },
+              true,
+            ),
         }
       : {}),
     insert: (request: InsertRequest) => invoke(request, (value) => insert(inserting(value))),

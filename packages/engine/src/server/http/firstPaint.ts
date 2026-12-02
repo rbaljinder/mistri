@@ -158,29 +158,32 @@ class Carried {
 
   /**
    * The block's JSON, within the bound: whatever would pass it is left for the
-   * client to ask. Each answer is serialized once, and the block is joined from
-   * those pieces: it used to be serialized to be measured and again to be sent,
-   * which was the most expensive thing a page load did on a busy server.
+   * client to ask. Each answer is serialized and escaped once, and the kept
+   * read map is returned alongside so the server pane does not re-parse it.
    */
-  json(most: number): string | undefined {
+  pack(most: number): { json: string; reads: Record<string, { body: unknown; account?: string }> } | undefined {
     let size = 32;
-    const take = (entries: ReadonlyArray<[string, unknown]>): Map<string, string> => {
+    const keptReads: Record<string, { body: unknown; account?: string }> = {};
+    const take = <V>(entries: ReadonlyArray<[string, V]>, onKeep?: (key: string, value: V) => void): Map<string, string> => {
       const kept = new Map<string, string>();
       for (const [key, value] of entries) {
-        const name = JSON.stringify(key);
-        const body = JSON.stringify(value);
-        const cost = Buffer.byteLength(escapeData(name)) + Buffer.byteLength(escapeData(body)) + 2;
+        const name = escapeData(JSON.stringify(key));
+        const body = escapeData(JSON.stringify(value));
+        const cost = Buffer.byteLength(name) + Buffer.byteLength(body) + 2;
         if (size + cost > most) continue;
         kept.set(name, body);
         size += cost;
+        onKeep?.(key, value);
       }
       return kept;
     };
-    const reads = take(this.reads);
+    const reads = take(this.reads, (key, value) => {
+      keptReads[key] = value;
+    });
     const items = take(this.items);
     if (!reads.size && !items.size) return undefined;
     const object = (kept: Map<string, string>) => `{${[...kept].map(([name, body]) => `${name}:${body}`).join(',')}}`;
-    return `{"reads":${object(reads)},"items":${object(items)}}`;
+    return { json: `{"reads":${object(reads)},"items":${object(items)}}`, reads: keptReads };
   }
 }
 
@@ -202,6 +205,8 @@ const chunks = <T>(items: readonly T[], size: number): T[][] => {
 /** What the page's data block holds for one address. */
 interface FirstPaintPage {
   json?: string;
+  reads?: Record<string, { body: unknown; account?: string }>;
+  escaped?: true;
 }
 
 /** One request a room makes, exactly as the client sends it. */
@@ -325,7 +330,10 @@ async function answered(
   cookie: string | undefined,
 ): Promise<FirstPaintPage> {
   const ask: PaintAsk = async (method, target, body) => carried.read(method, target, body, await loop(method, target, body));
-  const done = (): FirstPaintPage => ({ json: carried.json(most) });
+  const done = (): FirstPaintPage => {
+    const packed = carried.pack(most);
+    return packed ? { json: packed.json, reads: packed.reads, escaped: true } : {};
+  };
 
   /* A page that is all its own reads is asked for before who-am-I (boot.js). */
   const alone = rooms?.alone(path);
@@ -378,8 +386,8 @@ async function answered(
  * for line ends, so no value — a row's text is anybody's — can close the
  * script element, open a comment inside it, or be read as markup.
  */
-export function firstPaintBlock(id: string, json: string): string {
-  return `<script type="application/json" id="${id}">${escapeData(json)}</script>`;
+export function firstPaintBlock(id: string, json: string, alreadyEscaped = false): string {
+  return `<script type="application/json" id="${id}">${alreadyEscaped ? json : escapeData(json)}</script>`;
 }
 
 /** Count the same escaped UTF-8 bytes that will be sent, including hostile text. */
