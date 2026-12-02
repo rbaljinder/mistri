@@ -1220,7 +1220,10 @@ async function executeUntraced(
                 accept(request, async (request) => {
                   checkCancelled();
                   if (command.public === true && !options.draft)
-                    throw new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, PUBLIC_REMOVAL);
+                    throw recordRefusalCause(
+                      new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, PUBLIC_REMOVAL),
+                      `a public submission removes no ${request.table} row: it may insert and update declared rows`,
+                    );
                   addingOnly(request.table);
                   if (request.table === command.target) guardTarget(request.key);
                   await assertWriteNotFrozen(

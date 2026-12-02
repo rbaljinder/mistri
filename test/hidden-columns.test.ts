@@ -510,7 +510,7 @@ test('GET /api/app returns 200 when a resource declares hidden columns alongside
       app: {
         auth: { roles: { staff: { read: true, write: true } } },
         resources: {
-          account: { hidden: ['password_hash'] },
+          account: { hidden: ['password_hash', 'api_secret'] },
           note: {
             access: 'write',
             machine: {
