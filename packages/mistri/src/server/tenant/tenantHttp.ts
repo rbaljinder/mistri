@@ -1026,6 +1026,10 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 const unconfigured = path === '/api/app' && !platform && !onSupport && assistantRoleAllowed;
                 served = unconfigured ? { ...rest, assistantUnavailable: 'unconfigured' as const } : rest;
               }
+              if (served?.allRoutesVisible && app.assistant && !assistantRoleAllowed) {
+                const { allRoutesVisible: _allRoutesVisible, ...rest } = served;
+                served = rest;
+              }
               /* The fields a decision answers, where this member could accept one (granted its answer command): a
                  record reserves the suggestion's place, as a single App's payload does (http/appProjection.ts). On
                  the tenant's own lease only, where the decision routes answer. */

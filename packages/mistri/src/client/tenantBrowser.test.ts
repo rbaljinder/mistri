@@ -838,7 +838,7 @@ test('a reentered reload defers tenant discovery until the reader opens the tena
   expect(props()).toMatchObject({ tenantIds: ['north', 'south'] });
 });
 
-test('a direct ?realm=platform link and a platform tab reload enter the platform realm without showing the chooser', async () => {
+test('a direct ?realm=platform link enters the platform realm without showing the chooser, while a bare reload still offers the chooser', async () => {
   const platformLease: TenantContextReply = { ...reply('@platform'), realm: 'platform' };
   mocks.discover.mockResolvedValueOnce(['north', '@platform']);
   mocks.choose.mockResolvedValueOnce(platformLease);
@@ -847,15 +847,26 @@ test('a direct ?realm=platform link and a platform tab reload enter the platform
   expect(mocks.choose).toHaveBeenCalledExactlyOnceWith('@platform');
   expect(mocks.mount).not.toHaveBeenCalled();
 
-  // Reloading the same tab remembers @platform and re-enters without drawing the chooser.
+  // Reloading with ?realm=platform still enters platform directly.
   identity.lockSessionIdentity();
   identity.establishSessionIdentity({ signedIn: true, appId: 'atlas', accountId: 'alice' });
   mocks.choose.mockClear();
   mocks.mount.mockClear();
   mocks.discover.mockResolvedValueOnce(['north', '@platform']);
   mocks.choose.mockResolvedValueOnce(platformLease);
-  const reloaded = await browser.initialTenantSelection(host, 'Atlas');
+  const reloaded = await browser.initialTenantSelection(host, 'Atlas', '@platform');
   expect(reloaded).toEqual(platformLease);
   expect(mocks.choose).toHaveBeenCalledExactlyOnceWith('@platform');
   expect(mocks.mount).not.toHaveBeenCalled();
+
+  // A bare reload without ?realm=platform leaves the chooser so audited support sessions can resume.
+  identity.lockSessionIdentity();
+  identity.establishSessionIdentity({ signedIn: true, appId: 'atlas', accountId: 'alice' });
+  mocks.choose.mockClear();
+  mocks.mount.mockClear();
+  mocks.discover.mockResolvedValueOnce(['north', '@platform']);
+  void browser.initialTenantSelection(host, 'Atlas');
+  await settle();
+  expect(mocks.choose).not.toHaveBeenCalled();
+  expect(props()).toMatchObject({ tenantIds: ['north', '@platform'], busy: false });
 });

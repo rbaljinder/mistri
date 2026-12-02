@@ -107,6 +107,8 @@ export function tenantProjection({
       platform ? 'platform' : 'tenant',
       context.zone,
       locale,
+      false,
+      source,
     );
     if (held.byKey.size >= PROJECTIONS_PER_SCHEMA) held.byKey.delete(held.byKey.keys().next().value!);
     held.byKey.set(key, value);

@@ -291,9 +291,10 @@ test("a board's rows are its lanes' first pages in one read windowed by its lane
   });
 });
 
-test('unmapped App URLs render Page not found with data-mistri-state="not-found" and role-denied tables set data-mistri-state="refused"', async () => {
+test('unknown App URLs render Page not found with data-mistri-state="not-found" when allRoutesVisible is true and refused otherwise', async () => {
   request.mockResolvedValue({ errors: [{ message: 'No table called "no-such-page".', at: 0 }] });
   setAppKeepsRoles(true);
+  installShell({ app: () => ({ id: 'demo', allRoutesVisible: true }) as never });
   const onRefused = vi.fn();
   try {
     const { container, unmount } = render(
@@ -304,11 +305,15 @@ test('unmapped App URLs render Page not found with data-mistri-state="not-found"
     expect(container.querySelector('[data-mistri-state="not-found"]')).not.toBeNull();
     unmount();
 
-    request.mockResolvedValue({ errors: [{ message: 'No table called "invoice".', at: 0 }] });
-    const denied = render(wrap(<TableRoom entry={entry} chrome={false} onRefused={onRefused} />));
+    // Without allRoutesVisible (restricted role), both unknown slugs and withheld routes render identical refusal state.
+    installShell({ app: () => ({ id: 'demo' }) as never });
+    const denied = render(
+      wrap(<TableRoom entry={{ kind: 'table', table: 'no-such-page', query: 'no-such-page' }} chrome={false} onRefused={onRefused} />),
+    );
     expect(await screen.findByText('Your account does not open this page.')).toBeInTheDocument();
     expect(denied.container.querySelector('[data-mistri-state="refused"]')).not.toBeNull();
   } finally {
+    installShell({ app: () => null });
     setAppKeepsRoles(false);
   }
 });

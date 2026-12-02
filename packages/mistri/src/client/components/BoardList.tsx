@@ -415,7 +415,9 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     lane === DONE ? (done ?? []).reduce((sum, value) => sum + (counted?.get(value) ?? 0), 0) : (counted?.get(lane) ?? 0);
   const stateMeta = byColumn?.states ?? table.columns.find((c) => c.name === spec.by)?.states;
   const finals: readonly string[] = stateMeta?.final ?? [];
-  const stateOrder = stateMeta ? [...stateMeta.open, ...stateMeta.final].filter((value) => !done?.includes(value)) : undefined;
+  const stateOrder = stateMeta?.open?.length
+    ? [...stateMeta.open, ...(stateMeta.final ?? [])].filter((value) => !done?.includes(value))
+    : undefined;
   /* A closed stage folds to a strip until the reader opens it, which this browser remembers for this board. It is known
      from the machine, not from the counts, so the first paint is the last: nothing moves when the counts land. */
   const foldKey = `mistri.board-folds:${activeApp()?.id ?? ''}:${table.id}:${spec.by}:${label ?? ''}`;

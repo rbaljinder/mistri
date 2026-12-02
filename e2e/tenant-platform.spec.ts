@@ -26,9 +26,9 @@ test.describe('the platform realm in the browser', () => {
     }
   });
 
-  /** Sign in, open the link, and choose from the chooser by its shown name. Alice's one dealer membership is
-      entered without the chooser; Bob's sole platform membership is still asked for. */
-  const enter = async (page: Page, who: 'alice' | 'bob', link: string, choice: string, current: string) => {
+  /** Sign in and open the link directly: Alice's sole dealer membership and Bob's explicit ?realm=platform link
+      both enter without showing the chooser. */
+  const enter = async (page: Page, who: 'alice' | 'bob', link: string, _choice: string, current: string) => {
     const account = app.accounts[who];
     expect(
       (
@@ -40,8 +40,6 @@ test.describe('the platform realm in the browser', () => {
     ).toBe(200);
     const response = page.waitForResponse(isSelection);
     await page.goto(`${app.origin}/${app.appId}/${link}`);
-    if (who === 'bob')
-      await page.getByRole('list', { name: 'Available dealers' }).getByRole('button', { name: choice, exact: true }).click();
     const reply = await response;
     expect(reply.status()).toBe(200);
     await expect(page.getByRole('button', { name: current, exact: true })).toBeVisible();

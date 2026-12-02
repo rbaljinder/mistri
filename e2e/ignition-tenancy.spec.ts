@@ -56,7 +56,6 @@ test.describe('Ignition tenancy', () => {
   test('the signed-in staff door opens the workspace and ordinary focus changes do not pause it', async ({ page }) => {
     await signIn(page, app, app.account('manager').email);
     await page.goto(`${app.origin}/sign-in?realm=platform`);
-    await page.getByRole('list', { name: 'Available dealers' }).getByRole('button', { name: LENDER, exact: true }).click();
     await workspaceReady(page);
     await expect(page).toHaveURL(`${app.origin}/?realm=platform`);
     await expect(page.locator('#content')).not.toContainText('Fix the query above');

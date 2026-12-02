@@ -105,7 +105,7 @@ function keptHere(owner: ReturnType<typeof captureSessionIdentity>): { tenantId:
   try {
     const value = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as { tenantId?: unknown } | null;
     const tenantId = value?.tenantId;
-    if (typeof tenantId !== 'string' || !tenantId) return undefined;
+    if (typeof tenantId !== 'string' || tenantId === PLATFORM_TENANT_ID) return undefined;
     const tabId = kept(owner, tenantId);
     return tabId ? { tenantId, tabId } : undefined;
   } catch {
@@ -259,13 +259,12 @@ export async function initialTenantSelection(
     if (shown) draw();
     /* The first look, where the page's address is known, asks the host to enter the person's one tenant in the
        same request (tenantTransport.ts `enterTenant`); an answer that enters nothing is discovery's, read as ever. */
-    const saved = keptHere(owner);
-    const entering = !answered && page !== undefined && requestedTenant !== PLATFORM_TENANT_ID && saved?.tenantId !== PLATFORM_TENANT_ID;
+    const entering = !answered && page !== undefined && requestedTenant !== PLATFORM_TENANT_ID;
     let entry: TenantEntry | undefined;
     try {
       if (entering) {
         try {
-          entry = await enterTenant(page, requestedTenant, saved);
+          entry = await enterTenant(page, requestedTenant, keptHere(owner));
         } catch {
           /* Discovery alone, as the chooser always asked it. */
         }

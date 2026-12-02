@@ -174,8 +174,10 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'addresses',
       // rc.64: the App's AI label, for every AI mark the shell draws.
       'ai',
+      'allRoutesVisible',
       'apiTokens',
       'assistant',
+      'assistantUnavailable',
       // rc.80: the App's choices this reader can make, each over a table their catalog has (ChoiceControl.tsx).
       'choose',
       'components',

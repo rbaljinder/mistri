@@ -223,6 +223,21 @@ export function browserApp(ctx: RequestContext, source: ResolvedSource) {
     const { assistant: _assistant, ...rest } = app;
     app = assistantRoleAllowed && !assistantModel() ? { ...rest, assistantUnavailable: 'unconfigured' as const } : rest;
   }
+  const allViewsVisible = Boolean(inWords && openable && Object.keys(openable.views).length === Object.keys(inWords.app.views).length);
+  const allPagesVisible = Boolean(inWords && visibleApp && visibleApp.pages.length === inWords.pages.length);
+  const allTablesVisible =
+    !source.appReader || source.appReader.schema.tables.every((table) => schema!.tables.some((shown) => shown.id === table.id));
+  if (
+    app &&
+    host &&
+    (!host.app.app.auth || identity.id) &&
+    allViewsVisible &&
+    allPagesVisible &&
+    allTablesVisible &&
+    assistantRoleAllowed
+  ) {
+    app = { ...app, allRoutesVisible: true as const };
+  }
   /* The fields a decision answers, of the tables this reader is served, where they could accept it (granted its answer
      command): a record reserves the suggestion's place. The routes answer no one else (decisionRoutes.ts). */
   const decided =

@@ -58,18 +58,16 @@ import { RowTitleContext } from './rowTitle.js';
  * tenant's public address keeps the top bar's door, which leaves that address
  * behind on purpose (app.js, showAccount).
  */
-const TABLE_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 function NotYours({ thing, tableName, onStand }: { thing: string; tableName?: string; onStand?: (title: string | null) => void }) {
   const app = state.activeConnection;
-  const servedApp = shell().app() as { assistantUnavailable?: 'unconfigured' } | null;
+  const servedApp = shell().app() as { assistantUnavailable?: 'unconfigured'; allRoutesVisible?: true } | null;
   const visitor = shell().publicVisitor();
   const unconfiguredAssistant = !visitor && tableName === 'assistant' && servedApp?.assistantUnavailable === 'unconfigured';
-  const unmapped = !visitor && !unconfiguredAssistant && Boolean(tableName && !TABLE_IDENT.test(tableName));
+  const notFound = !visitor && !unconfiguredAssistant && Boolean(servedApp?.allRoutesVisible);
   const noun = { thing };
   /* The room around it named itself from the address before the answer came ("No-such-page"), which is no name: while
      the state stands it gives the room's head its own (`onStand`), and the pane bar's trail (`mistri:room-title`). */
-  const title = unconfiguredAssistant ? say('notConfigured') : unmapped ? say('pageNotFound') : say('notAvailable');
+  const title = unconfiguredAssistant ? say('notConfigured') : notFound ? say('pageNotFound') : say('notAvailable');
   useEffect(() => {
     onStand?.(title);
     document.dispatchEvent(new CustomEvent('mistri:room-title', { detail: title }));
@@ -80,10 +78,10 @@ function NotYours({ thing, tableName, onStand }: { thing: string; tableName?: st
   }, [title]); // eslint-disable-line react-hooks/exhaustive-deps
   // An App with no roles has none to blame: the list is simply not one this address names.
   if (!visitor) {
-    const stateKind = unconfiguredAssistant ? 'unconfigured' : unmapped || !appKeepsRoles() ? 'not-found' : 'refused';
+    const stateKind = unconfiguredAssistant ? 'unconfigured' : notFound || !appKeepsRoles() ? 'not-found' : 'refused';
     const text = unconfiguredAssistant
       ? say('assistantNotConfigured')
-      : unmapped
+      : notFound
         ? say('pageNotFoundDetail')
         : say(appKeepsRoles() ? 'notAvailableToYou' : 'notAvailableHere', noun);
     return (

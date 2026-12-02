@@ -8,7 +8,15 @@ import { allowMutationExit, currentEntry, findTable, go, pageSize, state, tableV
 import type { RecordTrail } from '@mistriwork/kit/client/recordTrail.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { headingOf } from '@mistriwork/engine/shared/appNoun.js';
-import { appListQuery, newRecordNoun, splitListSpec, splitOf, type ListSpec } from '@mistriwork/kit/client/components/appListModel.js';
+import {
+  appListQuery,
+  newRecordNoun,
+  splitListSpec,
+  splitOf,
+  visibleQuestion,
+  wholeQuery,
+  type ListSpec,
+} from '@mistriwork/kit/client/components/appListModel.js';
 import type { RowEntry } from '@mistriwork/kit/client/components/Record.js';
 import { RecordKeys } from '@mistriwork/kit/client/components/recordKeys.js';
 import { AppListRoom } from '@mistriwork/kit/client/components/Rooms.js';
@@ -50,7 +58,12 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
   const listSpec = splitListSpec(spec);
   const below = state.stack[state.stack.length - 2] as { kind?: string; table?: string; view?: string; query?: string } | undefined;
   const belowList = below?.kind === 'table' && below.table === entry.table && below.view === entry.view ? below : undefined;
-  const listQuery = belowList?.query || entry.trail?.list?.query || splitListQuery(spec);
+  const preservedQuery = belowList?.query || entry.trail?.list?.query;
+  const barePreserved = (preservedQuery ?? '').trim().replace(/\s+/g, ' ');
+  const listQuery =
+    barePreserved && barePreserved !== entry.table
+      ? wholeQuery(listSpec, visibleQuestion(listSpec, preservedQuery!))
+      : splitListQuery(spec);
   const detail = splitOf(spec)?.detail;
   const tableName = (findTable(entry.table) as TableMeta | undefined)?.name ?? entry.table;
   const close = () => {
