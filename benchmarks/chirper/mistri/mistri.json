@@ -1,0 +1,14 @@
+{
+  "connections": [
+    {
+      "id": "data",
+      "name": "data",
+      "url": "postgres://bench:bench@127.0.0.1:54329/chirper",
+      "writable": false,
+      "pool": {
+        "read": 20,
+        "write": 4
+      }
+    }
+  ]
+}

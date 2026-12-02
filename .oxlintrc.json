@@ -73,6 +73,7 @@
     "e2e/.tmp",
     "desktop",
     "site",
-    ".demo"
+    ".demo",
+    "benchmarks"
   ]
 }

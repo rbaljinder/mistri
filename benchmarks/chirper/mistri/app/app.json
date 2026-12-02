@@ -1,0 +1,45 @@
+{
+  "id": "chirper",
+  "name": "Chirper",
+  "sources": {
+    "business": {
+      "connection": "data",
+      "default": true
+    }
+  },
+  "resources": {
+    "authors": {
+      "physical": "public.authors",
+      "recordLabel": "{username}"
+    },
+    "chirps": {
+      "physical": "public.chirps",
+      "recordLabel": "{text}"
+    }
+  },
+  "auth": {
+    "store": "postgres://bench:bench@127.0.0.1:54329/chirper_auth",
+    "roles": {
+      "reader": {
+        "read": true
+      }
+    }
+  },
+  "views": {
+    "chirps": {
+      "kind": "list",
+      "from": "chirps"
+    }
+  },
+  "home": "chirps",
+  "api": {
+    "version": 1,
+    "roles": ["reader"],
+    "resources": {
+      "chirps": {
+        "fields": ["id", "text", "author_id", "author_id.username", "created_at", "updated_at"],
+        "sorts": ["id"]
+      }
+    }
+  }
+}
