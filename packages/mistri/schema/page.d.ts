@@ -1235,3 +1235,28 @@ export declare function RecordSplit<const R extends ResourceName = never>(props:
 }): ReactTypes.ReactElement;
 /** The App's assistant, as its own page draws it (where the App declares one): `<Assistant />`. */
 export declare function Assistant(props: { conversation?: string; className?: string }): ReactTypes.ReactElement | null;
+
+/** What a nested layout component (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) receives. @preview */
+export interface LayoutProps {
+  /** The rendered inner layout or free-form page. */
+  children: ReactTypes.ReactNode;
+  /** The active free-form page's view key / path. */
+  path: string;
+}
+
+/** A nested layout returned by `defineLayout`. @preview */
+export interface LayoutDefinition {
+  (props: LayoutProps): ReactTypes.ReactNode;
+  readonly definition: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Define a nested layout (`pages/_layout.tsx` or `pages/<dir>/_layout.tsx`) that wraps every non-`bare`
+ * free-form page in its directory subtree outer-to-inner. Optional `reads` merge into wrapped pages' manifests
+ * so roles, `auth.public`, and `authority.lock` enforce everything the layout reads. @preview
+ */
+export declare function defineLayout(definition: {
+  readonly reads?: readonly ResourceName[];
+  readonly optionalReads?: readonly ResourceName[];
+  readonly component: (props: LayoutProps) => ReactTypes.ReactNode;
+}): LayoutDefinition;

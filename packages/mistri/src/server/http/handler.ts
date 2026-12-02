@@ -44,7 +44,7 @@ import { publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js
 import { personAddress } from './personAddress.js';
 import { redirectedTo } from '../../shared/appRedirects.js';
 import { cardRequest, SHARE_CARD_PATH, sendShareCard, shareCard, shareCardImage } from './shareCard.js';
-import { publicPane } from '../publicRender.js';
+import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { firstPaint, firstPaintBlock, loopbackRequest, type Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { APP_PAINT_ROOMS, placedPublicFormPage } from './firstPaintRooms.js';
@@ -701,9 +701,11 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   /* Its control kit (Preview), preloaded and installed before the first render; an App without one says nothing. */
   const uiKit = served ? uiKitHref(served.id, servedHost.app.components, (href) => outward(ctx.mount, href)) : undefined;
   const visitorComponentIds = served && servedHost.auth && audience.public ? publicComponentIds(served, servedHost.app.pages) : undefined;
-  const pageAsset = served
+  const pageAssets = served
     ? pageAssetFor(served, servedHost.app.components, ctx.path, (href) => outward(ctx.mount, href), visitorComponentIds)
     : undefined;
+  const pageAsset = pageAssets?.pageAsset;
+  const layoutAssets = pageAssets?.layoutAssets;
   const named = served?.name;
   const placedFormPage = placedPublicFormPage(ctx.path, ctx.policy?.publicPlacement?.isPlacedForm);
   const mount = { base: ctx.mount.base, json: mountJson(ctx.mount) };
@@ -716,34 +718,18 @@ async function serveShell(ctx: RequestContext): Promise<void> {
       }
     : undefined;
   if (onSsrClose) res.once('close', onSsrClose);
-  const rawPane = placedFormPage
-    ? undefined
-    : publicPane(
-        ctx.path,
-        head?.page?.room,
-        mount,
-        worn,
-        served && servedHost.app.components && audience.public
-          ? {
-              appId: served.id,
-              search: ctx.url.search,
-              components: servedHost.app.components,
-              read: ssrLoopback(ctx, pages),
-              visitor: audience.public,
-              ...(ssrAbort ? { signal: ssrAbort.signal } : {}),
-            }
-          : undefined,
-      );
-  const pane =
-    rawPane && onSsrClose
-      ? async (answers: Readonly<Record<string, { body: unknown }>> | undefined) => {
-          try {
-            return await rawPane(answers);
-          } finally {
-            res.off('close', onSsrClose);
-          }
+  const customPageCtx =
+    served && servedHost.app.components && audience.public
+      ? {
+          appId: served.id,
+          search: ctx.url.search,
+          components: servedHost.app.components,
+          read: ssrLoopback(ctx, pages),
+          visitor: audience.public,
+          ...(ssrAbort ? { signal: ssrAbort.signal } : {}),
         }
-      : rawPane;
+      : undefined;
+  const pane = placedFormPage ? undefined : publicPane(ctx.path, head?.page?.room, mount, worn, customPageCtx);
   const {
     page: _page,
     site: _site,
@@ -791,7 +777,9 @@ async function serveShell(ctx: RequestContext): Promise<void> {
           multiLocale,
         })
       : undefined;
-  const baseShell: Omit<ShellTitle, 'data' | 'pane'> = {
+  const streamPane =
+    !placedFormPage && !staticHtml && !cachePlan && customPageCtx ? publicPaneStream(ctx.path, mount, worn, customPageCtx) : undefined;
+  const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),
@@ -812,6 +800,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
     mount,
     path: ctx.path,
     ...(uiKit ? { uiKit } : {}),
+    ...(layoutAssets?.length ? { layoutAssets } : {}),
     ...(pageAsset ? { pageAsset } : {}),
     looks: lookSheetsFor(served?.ui, audience, branding?.value.theme),
     faces: lookFacesFor(served?.ui, audience, branding?.value.theme),
@@ -890,32 +879,39 @@ async function serveShell(ctx: RequestContext): Promise<void> {
     }
   }
 
-  return serveClient(CLIENT_FILES, req, res, {
-    ...baseShell,
-    ...(pane ? { pane } : {}),
-    // A branding head is already the request's authorized snapshot. Its API
-    // reads arrive normally, rather than loopback requests losing host intent.
-    ...(!placedFormPage && !branding && !ctx.appHosts?.some((host) => recordBrandingSpec(host.app.app))
-      ? {
-          data: async () => {
-            const page = await firstPaint({
-              path: ctx.path,
-              search: ctx.url.search,
-              loop: loopback(ctx, pages),
-              rooms: APP_PAINT_ROOMS,
-              cookie: ctx.req.headers.cookie,
-            });
-            /* The answers by request, for a pane the server draws from them: exactly what the client will read. */
-            return page.json
-              ? {
-                  block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json),
-                  ...(pane ? { answers: (JSON.parse(page.json) as { reads: Record<string, { body: unknown }> }).reads } : {}),
-                }
-              : undefined;
-          },
-        }
-      : {}),
-  });
+  try {
+    return await serveClient(CLIENT_FILES, req, res, {
+      ...baseShell,
+      ...(pane ? { pane } : {}),
+      ...(streamPane ? { streamPane } : {}),
+      // A branding head is already the request's authorized snapshot. Its API
+      // reads arrive normally, rather than loopback requests losing host intent.
+      ...(!placedFormPage && !branding && !ctx.appHosts?.some((host) => recordBrandingSpec(host.app.app))
+        ? {
+            data: async () => {
+              const page = await firstPaint({
+                path: ctx.path,
+                search: ctx.url.search,
+                loop: loopback(ctx, pages),
+                rooms: APP_PAINT_ROOMS,
+                cookie: ctx.req.headers.cookie,
+              });
+              /* The answers by request, for a pane the server draws from them: exactly what the client will read. */
+              return page.json
+                ? {
+                    block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json),
+                    ...(pane || streamPane
+                      ? { answers: (JSON.parse(page.json) as { reads: Record<string, { body: unknown }> }).reads }
+                      : {}),
+                  }
+                : undefined;
+            },
+          }
+        : {}),
+    });
+  } finally {
+    if (onSsrClose) res.off('close', onSsrClose);
+  }
 }
 
 /* Auto-incrementing generation per loaded AppDef object so hot-reloads never hit stale cached HTML. */
@@ -1168,14 +1164,19 @@ function webhookLoopback(req: IncomingMessage, serving: Serving, appHosts: AppHo
   };
 }
 
-/** Resolve the compiled JS/CSS asset for a free-form page matching this path, for `<head>` preloading. */
+/** Resolve the compiled JS/CSS assets for a free-form page and its nested layouts matching this path, for `<head>` preloading. */
 function pageAssetFor(
   served: { id: string; views: Readonly<Record<string, unknown>>; home?: readonly { view: string; when?: unknown }[] },
   components: Parameters<typeof pageAssetHref>[1],
   path: string,
   outwardFn: (inside: string) => string,
   allowedIds?: ReadonlySet<string>,
-): { id: string; js: string; css?: string } | undefined {
+):
+  | {
+      pageAsset?: { id: string; js: string; css?: string };
+      layoutAssets?: Array<{ id: string; js: string; css?: string }>;
+    }
+  | undefined {
   if (!components) return undefined;
   const segments = path.split('/').filter(Boolean).slice(1);
   let matched: unknown;
@@ -1193,14 +1194,21 @@ function pageAssetFor(
       }
     }
   }
-  if (allowedIds) {
-    const page = (matched as { page?: { public?: true } } | undefined)?.page;
-    if (page && page.public !== true) return undefined;
-  }
+  const page = (matched as { page?: { public?: true; layouts?: ReadonlyArray<{ id?: string }> } } | undefined)?.page;
+  if (allowedIds && page && page.public !== true) return undefined;
   const sections = (matched as { sections?: Array<{ component?: { id?: string } }> } | undefined)?.sections;
   const componentId = sections?.[0]?.component?.id;
   if (!componentId || (allowedIds && !allowedIds.has(componentId))) return undefined;
-  return pageAssetHref(served.id, components, componentId, outwardFn);
+  const pageAsset = pageAssetHref(served.id, components, componentId, outwardFn);
+  const layoutAssets = (page?.layouts ?? [])
+    .map((decl) =>
+      decl.id && (!allowedIds || allowedIds.has(decl.id)) ? pageAssetHref(served.id, components, decl.id, outwardFn) : undefined,
+    )
+    .filter((asset): asset is { id: string; js: string; css?: string } => asset !== undefined);
+  return {
+    ...(pageAsset ? { pageAsset } : {}),
+    ...(layoutAssets.length ? { layoutAssets } : {}),
+  };
 }
 
 /** In-process loopback reader for SSR of public custom pages, forwarding per-page headers like `x-mistri-page`. */

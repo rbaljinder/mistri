@@ -873,6 +873,8 @@ interface AppPageManifest {
   seo?: import('./appPublicCache.js').AppPageSeo;
   /** Hydration mode on a public free-form page: `'full'` (default) or `'none'` for zero-JS static SSR (Preview). */
   hydrate?: import('./appPublicCache.js').PageHydration;
+  /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner (Preview). */
+  layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word
       after the record's address (`/compass/accounts/13/map`). Such a page has no address or menu entry of its own. */
   record?: AppPageRecord;

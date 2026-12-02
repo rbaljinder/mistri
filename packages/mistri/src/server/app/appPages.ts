@@ -44,6 +44,8 @@ import { moduleLoadTimedOut, moduleLoadTimeout } from './moduleLoadTimeout.js';
 
 /** A page's file name: its path, then the suffix. */
 const PAGE_FILE = /^(.+)\.page\.(tsx|jsx)$/;
+/** A nested layout's file name: `pages/_layout.tsx` (root) or `pages/<dir>/_layout.tsx`. */
+const LAYOUT_FILE = /^(?:(.+)\/)?_layout\.(tsx|jsx)$/;
 /** A record's tab: `accounts/[id]/map.page.tsx`, the list view its records open from, then the tab's word. */
 const RECORD_TAB_FILE = /^([^/]+)\/\[id\]\/([^/]+)\.page\.(tsx|jsx)$/;
 /** The keys `definePage` takes, beside `component`. */
@@ -69,12 +71,16 @@ const PAGE_KEYS = [
   'seo',
   'hydrate',
 ];
+/** The keys `defineLayout` takes, beside `component`. */
+const LAYOUT_KEYS = ['reads', 'optionalReads'];
 const NAV_KEYS = ['group', 'position'];
 /* Spellings renamed before 1.0, refused with the word that replaced them. */
 const RENAMED = renamedMessages(PAGE_RENAMED);
 const NAV_RENAMED = renamedMessages(PAGE_NAV_RENAMED);
 /** The key `definePage` keeps its fields under, for the worker to find them on the default export. */
 const FIELDS = 'mistri.page';
+/** The key `defineLayout` keeps its fields under, for the worker to find them on the default export. */
+const LAYOUT_FIELDS = 'mistri.layout';
 /** The key `defineSurface` keeps its fields under (appSurfaces.ts). */
 const SURFACE_FIELDS = 'mistri.surface';
 /** The key `defineUiKit` keeps a kit's slots under, each as what its value is (`function`, `object`, …), for the
@@ -93,6 +99,18 @@ interface PageFile {
   record?: { view: string; tab: string };
 }
 
+/** One nested layout file (`pages/_layout.tsx` or `pages/<dir>/_layout.tsx`), read. */
+interface LayoutFile {
+  /** Folder prefix under `pages/` (`""` for root `pages/_layout.tsx`, `"blog"` for `pages/blog/_layout.tsx`). */
+  dir: string;
+  /** Compiled component ID (`layout-root`, `layout-blog`, etc.). */
+  id: string;
+  /** Where it lives, from the App directory: `./pages/_layout.tsx`. */
+  module: string;
+  reads: string[];
+  optionalReads: string[];
+}
+
 /** The page files an App directory holds, by their path under pages/ (`accounts/[id]/map.page.tsx` for a record's tab);
     none without a pages/ folder. A folder holds no page but a record's tab, which readPageFiles holds to its place. */
 export async function pageFiles(dir: string): Promise<string[]> {
@@ -104,6 +122,77 @@ export async function pageFiles(dir: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/** The nested layout files an App directory holds under `pages/` (`_layout.tsx`, `<dir>/_layout.tsx`). */
+export async function layoutFiles(dir: string): Promise<string[]> {
+  try {
+    return (await readdir(join(dir, 'pages'), { recursive: true }))
+      .map((file) => file.split(sep).join('/'))
+      .filter((file) => LAYOUT_FILE.test(file) && !file.split('/').includes('node_modules'))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The compiled component ID of a nested layout: `layout-root` at `pages/`, `layout-<dir>` under subfolders. */
+const layoutComponentId = (dir: string) => (dir === '' ? 'layout-root' : `layout-${dir.split('/').join('-')}`);
+
+function checkedLayoutFields(raw: unknown, at: string): { reads: string[]; optionalReads: string[] } {
+  if (!isRecord(raw))
+    throw new Error(`[layout-file] ${at} has no default export made by defineLayout: export default defineLayout({ … }).`);
+  for (const name of Object.keys(raw)) {
+    if (!LAYOUT_KEYS.includes(name))
+      throw new Error(`[layout-file] ${at}: defineLayout has no "${name}". It takes ${LAYOUT_KEYS.join(', ')} and component.`);
+  }
+  const list = (name: 'reads' | 'optionalReads'): string[] => {
+    const val = raw[name];
+    if (val === undefined) return [];
+    if (!Array.isArray(val) || !val.every((item) => typeof item === 'string' && item.trim().length > 0))
+      throw new Error(`[layout-file] ${at}: "${name}" must be an array of resource names.`);
+    return val;
+  };
+  return { reads: list('reads'), optionalReads: list('optionalReads') };
+}
+
+/** Every nested layout file's metadata, read under stand-ins in a worker without running its component. */
+export async function readLayoutFiles(dir: string, files: readonly string[]): Promise<LayoutFile[]> {
+  if (!files.length) return [];
+  const read: LayoutFile[] = [];
+  const byId = new Map<string, string>();
+  for (const file of files) {
+    const at = `pages/${file}`;
+    const match = LAYOUT_FILE.exec(file);
+    if (!match) continue;
+    const folder = match[1] ?? '';
+    if (folder !== '' && !folder.split('/').every((part) => VIEW_KEY.test(part))) {
+      throw new Error(`[layout-file] ${at}: layout folder segments must be lowercase letters, digits and hyphens.`);
+    }
+    const id = layoutComponentId(folder);
+    if (!COMPONENT_ID.test(id)) {
+      throw new Error(`[layout-file] ${at}: layout component id "${id}" is too long (at most 64 characters).`);
+    }
+    const other = byId.get(id);
+    if (other !== undefined) {
+      throw new Error(`[layout-file] ${other} and ${at} share the layout id "${id}". Rename one of the folders.`);
+    }
+    byId.set(id, at);
+    const module = `./pages/${file}`;
+    const decl: ComponentDecl = { id, module, kind: 'page' };
+    const code = await compilePageModule(dir, decl);
+    if (code === undefined)
+      throw new Error('has nested layouts, which are compiled with rolldown: install it beside mistri (`npm i -D rolldown`).');
+    let fields: unknown;
+    try {
+      fields = await evaluate(withStandIns(await astParser(), code), 'layout');
+    } catch (error) {
+      throw new Error(`[layout-file] ${at}: ${(error as Error).message}`);
+    }
+    const { reads, optionalReads } = checkedLayoutFields(fields, at);
+    read.push({ dir: folder, id, module, reads, optionalReads });
+  }
+  return read;
 }
 
 /**
@@ -202,13 +291,38 @@ function checkedFields(raw: unknown, key: string, at: string, tab = false): Reco
   return raw;
 }
 
+/** Match nested layouts outer-to-inner for one free-form page (skipped for record tabs and `layout: 'bare'`). */
+function layoutsForPage(page: PageFile, layoutByDir: ReadonlyMap<string, LayoutFile>): LayoutFile[] {
+  if (page.record || page.fields.layout === 'bare' || !layoutByDir.size) return [];
+  const rel = page.module.startsWith('./pages/') ? page.module.slice('./pages/'.length) : page.module;
+  const slash = rel.lastIndexOf('/');
+  const folder = slash >= 0 ? rel.slice(0, slash) : '';
+  const prefixes = [''];
+  if (folder !== '') {
+    const parts = folder.split('/');
+    for (let i = 0; i < parts.length; i++) prefixes.push(parts.slice(0, i + 1).join('/'));
+  }
+  const matched: LayoutFile[] = [];
+  for (const prefix of prefixes) {
+    const found = layoutByDir.get(prefix);
+    if (found) matched.push(found);
+  }
+  return matched;
+}
+
 /**
  * The App's raw definition with its pages in it: each a view of kind `page`
  * under its path, and in nav where it asks to be, or where the App's own nav
  * names it (the order nav declares). A path a view already has is refused.
  */
-export function placePages(raw: Record<string, unknown>, pages: readonly PageFile[], where: string): Record<string, unknown> {
+export function placePages(
+  raw: Record<string, unknown>,
+  pages: readonly PageFile[],
+  where: string,
+  layouts: readonly LayoutFile[] = [],
+): Record<string, unknown> {
   if (!pages.length) return raw;
+  const layoutByDir = new Map(layouts.map((layout) => [layout.dir, layout]));
   const views: Record<string, unknown> = { ...(isRecord(raw.views) ? raw.views : {}) };
   let nav = Array.isArray(raw.nav) ? structuredClone(raw.nav as unknown[]) : undefined;
   const named = new Set(navKeys(nav ?? []));
@@ -251,6 +365,17 @@ export function placePages(raw: Record<string, unknown>, pages: readonly PageFil
           : fields.nav === false || (fields.nav === undefined && fields.public === true)
             ? undefined
             : {};
+    const matchedLayouts = layoutsForPage(page, layoutByDir);
+    const extraReads = matchedLayouts.flatMap((layout) => layout.reads);
+    const extraOptionalReads = matchedLayouts.flatMap((layout) => layout.optionalReads);
+    const mergedReads =
+      extraReads.length > 0
+        ? [...new Set([...(Array.isArray(fields.reads) ? (fields.reads as unknown[]) : []), ...extraReads])]
+        : fields.reads;
+    const mergedOptionalReads =
+      extraOptionalReads.length > 0
+        ? [...new Set([...(Array.isArray(fields.optionalReads) ? (fields.optionalReads as unknown[]) : []), ...extraOptionalReads])]
+        : fields.optionalReads;
     views[page.key] = {
       kind: 'page',
       label: fields.label,
@@ -276,6 +401,11 @@ export function placePages(raw: Record<string, unknown>, pages: readonly PageFil
         'seo',
         'hydrate',
       ]),
+      ...(mergedReads !== undefined ? { reads: mergedReads } : {}),
+      ...(mergedOptionalReads !== undefined ? { optionalReads: mergedOptionalReads } : {}),
+      ...(matchedLayouts.length
+        ? { layouts: matchedLayouts.map((layout) => ({ id: layout.id, module: layout.module, kind: 'page' as const })) }
+        : {}),
     };
     if (!placing) continue;
     if (!nav) throw new Error(`[page-nav] ${at} asks for a place in nav, and the App has no nav. Say nav: false, or give the App a nav.`);
@@ -347,7 +477,9 @@ export default inert;`;
 
 function standIn(module: HostModule): string {
   if (module === '@mistriwork/mistri/page') {
-    const others = PAGE_EXPORTS.filter((name) => name !== 'definePage' && name !== 'defineSurface' && name !== 'defineUiKit');
+    const others = PAGE_EXPORTS.filter(
+      (name) => name !== 'definePage' && name !== 'defineLayout' && name !== 'defineSurface' && name !== 'defineUiKit',
+    );
     return [
       INERT,
       `export const ${others.map((name) => `${name} = inert`).join(', ')};`,
@@ -356,6 +488,12 @@ function standIn(module: HostModule): string {
   const { component, ...fields } = definition;
   if (typeof component !== 'function') throw new Error('definePage has no "component": the function that draws the page.');
   return { [Symbol.for(${JSON.stringify(FIELDS)})]: fields, component };
+}`,
+      `export function defineLayout(definition) {
+  if (!definition || typeof definition !== 'object') throw new Error('defineLayout takes a layout: defineLayout({ component, reads }).');
+  const { component, ...fields } = definition;
+  if (typeof component !== 'function') throw new Error('defineLayout has no "component": the function that wraps child pages.');
+  return { [Symbol.for(${JSON.stringify(LAYOUT_FIELDS)})]: fields, component };
 }`,
       `export function defineSurface(definition) {
   if (!definition || typeof definition !== 'object') throw new Error('defineSurface takes the surface: defineSurface({ label, reads }).');
@@ -429,11 +567,11 @@ export function withStandIns(parseAst: Parse, code: string): string {
   return out;
 }
 
-/** The fields `definePage` (or, for a surface, `defineSurface`) was given, read in a worker with no environment; the
+/** The fields `definePage`, `defineLayout`, `defineSurface`, or `defineUiKit` was given, read in a worker with no environment; the
     component is never called. */
-export function evaluate(code: string, kind: 'page' | 'surface' | 'UI kit' = 'page'): Promise<unknown> {
-  const symbol = kind === 'page' ? FIELDS : kind === 'surface' ? SURFACE_FIELDS : UI_KIT_SLOTS;
-  const maker = kind === 'page' ? 'definePage' : kind === 'surface' ? 'defineSurface' : 'defineUiKit';
+export function evaluate(code: string, kind: 'page' | 'layout' | 'surface' | 'UI kit' = 'page'): Promise<unknown> {
+  const symbol = kind === 'page' ? FIELDS : kind === 'layout' ? LAYOUT_FIELDS : kind === 'surface' ? SURFACE_FIELDS : UI_KIT_SLOTS;
+  const maker = kind === 'page' ? 'definePage' : kind === 'layout' ? 'defineLayout' : kind === 'surface' ? 'defineSurface' : 'defineUiKit';
   return new Promise((resolveValue, reject) => {
     const limit = moduleLoadTimeout();
     const worker = new Worker(

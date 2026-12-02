@@ -119,7 +119,7 @@ import { appNotifyRules, notifyAdvisories } from '../../shared/appNotify.js';
 import { appLinkAdvisories, appLinkProblems } from '../../shared/appLinks.js';
 import { compileComponents, compileUiKit, componentHrefs, uiKitCode, type CompiledComponents } from './appComponents.js';
 import { componentMessageKeys, lintComponents, pageManifestsOf } from './componentLint.js';
-import { pageFiles, placePages, readPageFiles, uiKitModuleProblems } from './appPages.js';
+import { layoutFiles, pageFiles, placePages, readLayoutFiles, readPageFiles, uiKitModuleProblems } from './appPages.js';
 import { readSurfaceFiles, surfaceFiles } from './appSurfaces.js';
 import type { SurfaceFile } from '../../shared/appSurfaces.js';
 import { valueLabelFindings, valueLabelHolder } from './valueLabels.js';
@@ -590,9 +590,13 @@ export async function loadApp(
      into the definition as the view it is (appPages.ts), so everything after
      this judges a page as it judges any view. */
   const pageList = dir ? await pageFiles(dir) : [];
-  if (pageList.length) {
+  const layoutList = dir ? await layoutFiles(dir) : [];
+  if (pageList.length || layoutList.length) {
     try {
-      raw = placePages(raw as Record<string, unknown>, await readPageFiles(dir!, pageList), path);
+      const layouts = layoutList.length ? await readLayoutFiles(dir!, layoutList) : [];
+      if (pageList.length) {
+        raw = placePages(raw as Record<string, unknown>, await readPageFiles(dir!, pageList), path, layouts);
+      }
     } catch (err) {
       throw new Error(`${path}: ${(err as Error).message}`, { cause: err });
     }
@@ -731,10 +735,10 @@ export async function loadApp(
     ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),
     ...(challenges ? { challenges } : {}),
-    ...(pageList.length || recordPages.modules.length || surfaceList.length
+    ...(pageList.length || layoutList.length || recordPages.modules.length || surfaceList.length
       ? {
           pageFiles: [
-            ...[...pageList, ...recordPages.modules].sort().map((file) => join('pages', file)),
+            ...[...pageList, ...layoutList, ...recordPages.modules].sort().map((file) => join('pages', file)),
             ...surfaceList.map((file) => join('surfaces', file)),
           ],
         }

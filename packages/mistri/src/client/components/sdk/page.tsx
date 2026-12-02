@@ -165,6 +165,36 @@ export interface SurfaceDefinition {
   readonly definition: Readonly<Record<string, unknown>>;
 }
 
+/** What a nested layout component (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) receives. */
+export interface LayoutProps {
+  children: ReactNode;
+  /** The active free-form page's view key / path. */
+  path: string;
+}
+
+/** A nested layout as `defineLayout` makes it: the component that wraps child pages, and its declaration. */
+export interface LayoutDefinition {
+  (props: LayoutProps): ReactNode;
+  readonly definition: Readonly<Record<string, unknown>>;
+}
+
+const LAYOUT_FIELDS = ['reads', 'optionalReads'];
+
+/**
+ * A nested layout (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`): wraps every non-bare free-form page
+ * inside its folder outer-to-inner. Optional `reads` merge into each wrapped page's manifest so roles,
+ * `auth.public`, and `authority.lock` enforce what the layout reads.
+ */
+export function defineLayout(definition: Record<string, unknown> & { component: ComponentType<LayoutProps> }): LayoutDefinition {
+  if (!definition || typeof definition !== 'object' || typeof definition.component !== 'function')
+    throw new TypeError(say('defineLayoutTakes'));
+  const { component, ...fields } = definition;
+  for (const name of Object.keys(fields)) if (!LAYOUT_FIELDS.includes(name)) throw new TypeError(say('defineLayoutHasNo', { name }));
+  const draw = component;
+  const Layout = (props: LayoutProps) => createElement(draw, props);
+  return Object.assign(Layout, { definition: Object.freeze(fields) });
+}
+
 /**
  * What a front end the App draws itself may read and run (`surfaces/<key>.surface.ts`): a free-form page's manifest
  * with nothing to draw. The server reads it from the file; this is the same check where a front end imports it.

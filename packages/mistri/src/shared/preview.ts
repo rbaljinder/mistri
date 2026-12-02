@@ -109,6 +109,9 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './ui: Loaded',
   /* An App's control kit (`uiKit`): the slots are @mistriwork/ui's primitives, Preview as they are. */
   './page: defineUiKit',
+  './page: defineLayout',
+  './page: LayoutDefinition',
+  './page: LayoutProps',
   './page: SlotName',
   './page: SlotProps',
   './page: UiKit',

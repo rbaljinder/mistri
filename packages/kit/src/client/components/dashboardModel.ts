@@ -186,6 +186,8 @@ export interface DashboardDef {
     /** The address parameters each loader says it reads, by loader; one not named here reads any of them. */
     loaderParams?: Record<string, string[]>;
     public?: true;
+    /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner. */
+    layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
     /** A record's tab (pages/<list view>/[id]/<tab>.page.tsx): drawn in that record's tab strip, never as a room. */
     record?: ServedRecordTab;
   };

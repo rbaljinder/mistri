@@ -59,6 +59,8 @@ export interface SsrPageInput {
   page: NonNullable<DashboardDef['page']>;
   place: Record<string, string>;
   code: string;
+  /** Compiled nested layout components (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), outer-to-inner. */
+  layouts?: ReadonlyArray<{ id: string; code: string }>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: SsrLoopReader;
   signal?: AbortSignal;

@@ -179,12 +179,16 @@ function foundByFile(loaded: LoadedApp, appDir: string): string[] {
       const tab = /^([^/]+)\/\[id\]\/([^/]+)$/.exec(path);
       return [file, tab ? `record tab "${tab[2]}" of "${tab[1]}"` : `page "${path}"`] as const;
     });
+  const layouts = (loaded.pageFiles ?? [])
+    .map((file) => [file, /^pages\/(?:(.+)\/)?_layout\.[jt]sx$/.exec(file)] as const)
+    .filter((entry): entry is readonly [string, RegExpExecArray] => entry[1] !== null)
+    .map(([file, match]) => [file, match[1] ? `layout "${match[1]}"` : 'root layout'] as const);
   const surfaces = (loaded.pageFiles ?? [])
     .map((file) => [file, /^surfaces\/(.+)\.surface\.[jt]s$/.exec(file)?.[1]] as const)
     .filter((entry): entry is readonly [string, string] => entry[1] !== undefined)
     .map(([file, key]) => [file, `surface "${key}"`] as const);
   const catalogs = (loaded.messageFiles ?? []).map((file) => [file, `catalog "${basename(file).replace(/\.[^.]+$/, '')}"`] as const);
-  const found = [...records, ...free, ...surfaces, ...catalogs].sort(([a], [b]) => a.localeCompare(b));
+  const found = [...records, ...free, ...layouts, ...surfaces, ...catalogs].sort(([a], [b]) => a.localeCompare(b));
   const width = Math.max(0, ...found.map(([file]) => file.length));
   return found.map(([file, what]) => `${file.padEnd(width)}  ${what}`);
 }

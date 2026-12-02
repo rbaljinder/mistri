@@ -11,7 +11,7 @@
  * here, per request, is a public page with its own head (publicHead.ts).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { brotliCompressSync, constants as zlib, createBrotliCompress, createGzip, gzipSync } from 'node:zlib';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize, relative, sep } from 'node:path';
@@ -252,6 +252,8 @@ export interface ShellTitle {
   uiKit?: { js: string; css?: string };
   /** A custom `definePage`'s compiled module and stylesheet, preloaded in `<head>` so first paint arrives styled and without a JS waterfall. */
   pageAsset?: { id: string; js: string; css?: string };
+  /** Compiled nested layout assets (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), preloaded outer-to-inner in `<head>`. */
+  layoutAssets?: ReadonlyArray<{ id: string; js: string; css?: string }>;
   /** The App declared `ui.microphone`: its pages may ask for the microphone, from this origin alone (`pagePermissions`). */
   microphone?: true;
   /** The scheme that look says (clientSurface.ts lookSchemeFor), said in the page so it is dark from its first paint. */
@@ -275,6 +277,16 @@ export interface ShellTitle {
   social?: SocialHead;
   /** The content pane drawn on the server (publicRender.ts), from the page's carried answers where it needs them. */
   pane?: (answers: ShellData['answers']) => Promise<DrawnPane | undefined>;
+  /** Progressive streaming SSR pane renderer (publicRender.ts): flushes `<Suspense>` chunks with a per-request CSP nonce. */
+  streamPane?: (answers: ShellData['answers'], writer: StreamPaneWriter, options: { nonce: string }) => Promise<boolean>;
+}
+
+/** Sink passed to `ShellTitle.streamPane` for progressive `<Suspense>` chunk streaming. */
+export interface StreamPaneWriter {
+  /** Emit the opening `<main id="content" data-ssr="...">` element right before the first rendered chunk streams. */
+  open(kind: string): void;
+  /** Write one rendered HTML chunk and flush immediately through any active compressor. */
+  write(chunk: Uint8Array | string): void;
 }
 
 /**
@@ -339,6 +351,9 @@ const writesHead = (head: ShellTitle | undefined) =>
     head?.looks?.length ||
     head?.social ||
     head?.pane ||
+    head?.streamPane ||
+    head?.pageAsset ||
+    head?.layoutAssets?.length ||
     head?.uiKit ||
     head?.pwa,
   );
@@ -474,6 +489,17 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
         `  <meta name="mistri-ui-kit" content="${escapeHtml(kit.js)}"${kit.css ? ` data-css="${escapeHtml(kit.css)}"` : ''}>\n  </head>`,
     );
   }
+  if (head!.layoutAssets?.length && !head!.workbench) {
+    const tags = head!.layoutAssets
+      .map((asset) => {
+        const css = asset.css
+          ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n`
+          : '';
+        return `  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}`;
+      })
+      .join('');
+    out = out.replace(/<\/head>/i, () => `${tags}  </head>`);
+  }
   if (head!.pageAsset && !head!.workbench) {
     const asset = head!.pageAsset;
     const css = asset.css ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n` : '';
@@ -607,6 +633,14 @@ async function pageData(shell: ShellTitle | undefined, head: boolean): Promise<S
 const PERSONAL = 'private, no-store';
 const pageCache = (data: ShellData | undefined, shell?: ShellTitle) => (data || shell?.branding?.private ? PERSONAL : 'no-cache');
 
+/** Add a per-request CSP script nonce (`'nonce-...'`) for React streaming `<Suspense>` inline swap scripts without `'unsafe-inline'`. */
+function withScriptNonce(policy: string, nonce: string): string {
+  return policy
+    .split('; ')
+    .map((directive) => (directive.startsWith('script-src ') ? `${directive} 'nonce-${nonce}'` : directive))
+    .join('; ');
+}
+
 /**
  * A page that carries its data, sent as it is made: everything up to the end
  * of its body at once — the entry and its preloads start downloading — and
@@ -627,8 +661,17 @@ async function streamPage(
   /* A page whose pane the server may draw is sent up to the pane at once —
      its head, its preloads, its chrome — and the rest once the answers are
      in and the pane is drawn from them. */
-  const at = shell?.pane ? text.search(PANE) : text.search(/<\/body>/i);
+  const paneMatch = shell?.streamPane || shell?.pane ? PANE.exec(text) : null;
+  const at = paneMatch ? paneMatch.index : text.search(/<\/body>/i);
   const [before, after] = at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
+  const nonce = shell?.streamPane && paneMatch ? randomBytes(16).toString('base64') : undefined;
+  const responseHeaders: Record<string, string> = {
+    ...headers,
+    ...(nonce && headers['content-security-policy']
+      ? { 'content-security-policy': withScriptNonce(headers['content-security-policy'], nonce) }
+      : {}),
+    ...(encoding ? { 'content-encoding': encoding } : {}),
+  };
   const coder =
     encoding === 'br'
       ? createBrotliCompress({ params: { [zlib.BROTLI_PARAM_QUALITY]: 4, [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT } })
@@ -644,7 +687,7 @@ async function streamPage(
     res.once('finish', done);
     res.once('close', done);
   });
-  res.writeHead(200, { ...headers, ...(encoding ? { 'content-encoding': encoding } : {}) });
+  res.writeHead(200, responseHeaders);
   const out = coder ?? res;
   if (coder) {
     coder.pipe(res);
@@ -660,6 +703,45 @@ async function streamPage(
   }
   if (res.destroyed) {
     coder?.destroy();
+    return;
+  }
+  if (shell?.streamPane && paneMatch && nonce) {
+    let opened = false;
+    const writer: StreamPaneWriter = {
+      open(kind: string) {
+        if (opened || res.destroyed) return;
+        opened = true;
+        out.write(`<main${paneMatch[1]} data-ssr="${escapeHtml(kind)}">`);
+        coder?.flush();
+      },
+      write(chunk: Uint8Array | string) {
+        if (res.destroyed) return;
+        out.write(chunk);
+        coder?.flush();
+      },
+    };
+    try {
+      await shell.streamPane(block?.answers, writer, { nonce });
+    } catch {
+      /* If streaming failed before opening `<main>`, fall back cleanly below. */
+    }
+    if (res.destroyed) {
+      coder?.destroy();
+      return;
+    }
+    const afterPane = text.slice(paneMatch.index + paneMatch[0].length);
+    if (opened) {
+      out.end(`</main>${withData(afterPane, block)}`);
+      await finished;
+      return;
+    }
+    const fallbackPane = await drawnPane(shell, block);
+    if (res.destroyed) {
+      coder?.destroy();
+      return;
+    }
+    out.end(withData(withPane(paneMatch[0] + afterPane, fallbackPane), block));
+    await finished;
     return;
   }
   if (shell?.pane && at >= 0) {
@@ -726,16 +808,29 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
             }
             try {
               const raw = await readFile(join(files.source, 'index.html'), 'utf8');
-              const data = await pageData(shell, head);
-              const pane = head ? undefined : await drawnPane(shell, data);
               /* Hash only the static template's inline scripts before dynamic
                  head, pane or data blocks are spliced in. */
               const template = await vite.transformIndexHtml(sourceURL, raw);
               /* No built files to preload from source; an App theme's own faces are the App's, and are said as in a build. */
-              const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
               const baseHtml = withHead(withLooks(template, shell, []), shell);
-              const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
+              if (res.destroyed || res.writableEnded) return;
+              if (!head && !shell?.staticHtml && shell?.streamPane && shell?.data) {
+                const headers: Record<string, string> = {
+                  'content-type': MIME['.html'],
+                  'cache-control': PERSONAL,
+                  vary: 'Cookie',
+                  'x-content-type-options': 'nosniff',
+                  'content-security-policy': rawPolicy,
+                  ...pagePermissions(shell),
+                };
+                await streamPage(res, baseHtml, headers, undefined, shell.data, shell);
+                return;
+              }
+              const data = await pageData(shell, head);
+              const pane = head ? undefined : await drawnPane(shell, data);
+              const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+              const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
               res.writeHead(200, {
                 'content-type': MIME['.html'],

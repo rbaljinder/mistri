@@ -401,6 +401,8 @@ export interface UiPageFrame {
   /** The address parameters each loader says it reads (`defineLoader({ params })`), by loader: it is asked them alone,
       and again only when one moves. A loader not named here says none, and is asked the page's whole place. */
   loaderParams?: Readonly<Record<string, readonly string[]>>;
+  /** Nested layout component IDs wrapping this page outer-to-inner (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`). */
+  layouts?: readonly string[];
   /**
    * The record a page is a tab of (`pages/accounts/[id]/map.page.tsx`): its resource and key, what `useRecordKey` gives.
    * A test's frame (`renderPage(page, { record })`) knows no file and so no resource: any the page reads is answered.

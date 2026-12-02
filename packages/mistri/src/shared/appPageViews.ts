@@ -10,7 +10,7 @@ import type { AppPageRecord, AppRoleGrant } from './appModel.js';
 import { allowKeys, isRecord, optionalText } from '@mistriwork/engine/shared/model.js';
 import { checkDeclaredResource, checkResourceSlot } from './appResourceBlocks.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
-import { parsePage } from '@mistriwork/engine/shared/appComponents.js';
+import { parseComponentDecl, parsePage, type ComponentDecl } from '@mistriwork/engine/shared/appComponents.js';
 import { parseOpenRoles } from './appViewRoles.js';
 import { isRegisteredCommand, registeredCommand } from './command.js';
 import { parsePageHydrate, parsePageSeo, parsePublicCache } from './appPublicCache.js';
@@ -53,6 +53,7 @@ const PAGE_VIEW_KEYS = [
   'cache',
   'seo',
   'hydrate',
+  'layouts',
   'record',
 ] as const;
 
@@ -187,6 +188,14 @@ export function parsePageView(
       `[page-hydrate] ${at} declares hydrate: 'none' (zero client JavaScript) and also declares commands or forms, which require client hydration.`,
     );
   }
+  const layouts: ComponentDecl[] | undefined =
+    v.layouts === undefined
+      ? undefined
+      : Array.isArray(v.layouts)
+        ? v.layouts.map((entry, i) => parseComponentDecl(entry, `${at}, layouts[${i}]`, 'page'))
+        : (() => {
+            throw new Error(`[page-layout] ${at}: "layouts" must be an array of layout component declarations.`);
+          })();
   return {
     kind: 'dashboard',
     key,
@@ -219,6 +228,7 @@ export function parsePageView(
         ...(cache ? { cache } : {}),
         ...(seo ? { seo } : {}),
         ...(hydrate === 'none' ? { hydrate } : {}),
+        ...(layouts?.length ? { layouts } : {}),
         ...(record ? { record } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),
