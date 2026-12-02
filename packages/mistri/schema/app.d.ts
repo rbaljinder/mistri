@@ -3712,11 +3712,14 @@ export interface AppUi {
   /** The App's own themes (`defineTheme(...)`): `theme.preset` names one as its look, and each is offered in the
       reader's theme picker. */
   customThemes?: readonly import('@mistriwork/engine/schema/theme.js').Theme[];
-  /** Moved addresses, old path → new path, for a page renamed or folded into another: `redirects: { '/old/:id': '/new/:id' }`.
-      The old address answers 308 to the new, its query kept. A `:name` segment matches one segment and may be said again in
-      the target; the first match in the order written wins. `mistri check --routes` refuses a target that is not an address
-      the App answers to, a redirect of a redirect (a chain or a cycle) and a source that is a live route's address. */
-  redirects?: Readonly<Record<string, string>>;
+  /** Moved addresses, old path → new path (or `{ to, status }`), supporting `:name` params, trailing `*` wildcards,
+      explicit status codes (`301 | 302 | 307 | 308`, default `308`), and vetted `https://` external URLs. */
+  redirects?: Readonly<
+    Record<string, string | { readonly to: string; readonly status?: 301 | 302 | 307 | 308 }>
+  >;
+  /** Internal path aliases (`{ '/blog/*': '/posts/*' }`): rewrites matching requests inside the App without an HTTP
+      redirect. Supports `:name` params and trailing `*` wildcards. @preview */
+  rewrites?: Readonly<Record<string, string>>;
   shell?: AppShell;
   /** Omission keeps explicit Save. Workbench always uses explicit review/apply. */
   editing?: AppEditing;

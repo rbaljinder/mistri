@@ -42,7 +42,8 @@ import { publicComponentIds } from '../../shared/appComponentPlaces.js';
 import { publicHead, type ShellHead } from './publicHead.js';
 import { publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js';
 import { personAddress } from './personAddress.js';
-import { redirectedTo } from '../../shared/appRedirects.js';
+import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
+import { customRouteDispatch, runAppMiddleware } from './customRouteDispatch.js';
 import { cardRequest, SHARE_CARD_PATH, sendShareCard, shareCard, shareCardImage } from './shareCard.js';
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
@@ -454,11 +455,27 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => !ctx.path.startsWith('/api/') && pwaRoute(ctx, ctx.path, (id) => ctx.appHosts?.find((host) => host.app.app.id === id)?.app.app),
   async (ctx) => {
     if (ctx.path.startsWith('/api/')) return false;
-    if (headlessScreen(ctx)) {
-      send(ctx.res, 404, { error: HEADLESS_SCREEN });
+    let activeCtx = ctx;
+    const [, rawId] = activeCtx.path.split('/');
+    const host = rawId ? (activeCtx.appHosts ?? []).find((h) => h.app.app.id === decodeSegment(rawId)) : undefined;
+    if (host?.app.middleware) {
+      const outcome = await runAppMiddleware(activeCtx, host);
+      if (outcome.kind === 'handled') return true;
+      if (outcome.kind === 'rewrite') activeCtx = { ...activeCtx, path: outcome.path };
+    }
+    const moved = movedAddress(activeCtx);
+    if (moved) {
+      activeCtx.res.writeHead(moved.status, { location: moved.location, 'cache-control': 'no-cache' }).end();
       return true;
     }
-    await serveShell(ctx);
+    const rewritten = rewrittenAddress(activeCtx);
+    if (rewritten) activeCtx = { ...activeCtx, path: rewritten };
+    if (await customRouteDispatch(activeCtx)) return true;
+    if (headlessScreen(activeCtx)) {
+      send(activeCtx.res, 404, { error: HEADLESS_SCREEN });
+      return true;
+    }
+    await serveShell(activeCtx);
     return true;
   },
   /* A read of the API, on the source its query names. */
@@ -648,13 +665,26 @@ const decodeSegment = (segment: string) => {
   }
 };
 
-/** Where the App has moved this page to (`ui.redirects`, inside the mount), with the request's query; undefined where it has not. */
-function movedAddress(ctx: RequestContext): string | undefined {
+/** Where the App has moved this page to (`ui.redirects`), with status and query; undefined where it has not. */
+function movedAddress(ctx: RequestContext): { location: string; status: number } | undefined {
   if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return undefined;
   const [, id, ...rest] = ctx.path.split('/');
   const redirects = (ctx.appHosts ?? []).find((host) => host.app.app.id === decodeSegment(id ?? ''))?.app.app.ui?.redirects;
-  const to = redirectedTo(redirects, rest.filter(Boolean));
-  return to === undefined ? undefined : `/${id}${to}${ctx.url.search}`;
+  const hit = matchedRedirect(redirects, rest.filter(Boolean));
+  if (!hit) return undefined;
+  if (hit.external) {
+    const location = ctx.url.search && !hit.to.includes('?') ? `${hit.to}${ctx.url.search}` : hit.to;
+    return { location, status: hit.status };
+  }
+  return { location: outward(ctx.mount, `/${id}${hit.to}${ctx.url.search}`), status: hit.status };
+}
+
+/** Internal rewrite destination (`ui.rewrites`) inside the App, preserving the browser URL. */
+function rewrittenAddress(ctx: RequestContext): string | undefined {
+  const [, id, ...rest] = ctx.path.split('/');
+  const rewrites = (ctx.appHosts ?? []).find((host) => host.app.app.id === decodeSegment(id ?? ''))?.app.app.ui?.rewrites;
+  const to = rewrittenTo(rewrites, rest.filter(Boolean));
+  return to === undefined ? undefined : `/${id}${to}`;
 }
 
 async function serveShell(ctx: RequestContext): Promise<void> {
@@ -662,12 +692,6 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   /* The pages as this request arrived with them: the head's source narrows them for its own reader. */
   const pages = ctx.configPages.slice();
   const branding = await requestRecordBranding(ctx, undefined, publicBrandingSurface(ctx.signedIn?.app.app, ctx.path));
-  /* An address the App has moved (`ui.redirects`) is sent on, query kept, before anything is asked of who is reading. */
-  const moved = movedAddress(ctx);
-  if (moved) {
-    res.writeHead(308, { location: outward(ctx.mount, moved), 'cache-control': 'no-cache' }).end();
-    return;
-  }
   /* A record at an address this person is not served is sent on to theirs (personAddress.ts). */
   const theirs = await personAddress(ctx);
   if (res.destroyed || res.writableEnded) return;

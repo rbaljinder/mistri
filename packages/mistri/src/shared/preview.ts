@@ -36,6 +36,8 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
   /^auth\.public\.cache(\.|\[|$)/, // public HTML ISR/SWR caching (web platform phase 1, preview)
+  /^ui\.rewrites(\.|\[|$)/, // internal URL rewrites (web platform phase 4, preview)
+  /^ui\.redirects\.[^.]+\.(to|status)( = .*)?$/, // object redirect targets with status (web platform phase 4, preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
   /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
 ];
@@ -134,6 +136,18 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './commands: MeasureWord',
   './commands: Page',
   './commands: Period',
+  /* Custom App routes (`routes/*.route.ts`) and scoped request middleware (`middleware.ts`, web platform phase 4). */
+  './commands: defineRoute',
+  './commands: AppRoute',
+  './commands: AppRouteActor',
+  './commands: AppRouteAuth',
+  './commands: AppRouteContext',
+  './commands: AppRouteMethod',
+  './commands: defineMiddleware',
+  './commands: AppMiddleware',
+  './commands: AppMiddlewareActor',
+  './commands: AppMiddlewareContext',
+  './commands: AppMiddlewareDecision',
 ];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */

@@ -41,7 +41,7 @@ import { writtenAt, type FixedThemeProblem } from '../../shared/themeFix.js';
 import { themePlace, themeSummary, writeThemeFix } from './themeSource.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { mountClashes } from '../../shared/appAddress.js';
-import { redirectProblems } from '../../shared/appRedirects.js';
+import { redirectProblems, rewriteProblems } from '../../shared/appRedirects.js';
 import { appHome, segmentsTakenFrom, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { isTenantApp } from '../../shared/appModel.js';
 import { tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -1622,17 +1622,28 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           if (!mount) steps.push({ name: 'routes', status: 'failed', detail: why, lines: [], problems: [problem('routes', 'mount', why)] });
           else {
             const moved = loaded.app.ui?.redirects;
+            const rewrites = loaded!.app.ui?.rewrites;
             const table = [
               ...checkedRoutes(loaded, schema, mount),
               /* A moved address is one the App answers to too: said with where it goes (ui.redirects). */
-              ...Object.entries(moved ?? {}).map(([source, target]) => ({
+              ...Object.entries(moved ?? {}).map(([source, entry]) => {
+                const to = typeof entry === 'string' ? entry : entry.to;
+                const status = typeof entry === 'string' ? 308 : (entry.status ?? 308);
+                return {
+                  path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
+                  what: `moved to ${to} (${status}, query kept)`,
+                };
+              }),
+              ...Object.entries(rewrites ?? {}).map(([source, target]) => ({
                 path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
-                what: `moved to ${target} (308, query kept)`,
+                what: `rewrites to ${target} (internal)`,
               })),
             ];
+            const book = appRoutes(loaded, schema);
             const clashes = [
-              ...mountClashes(appRoutes(loaded, schema), segmentsTakenFrom(mount, loaded.app.id)),
-              ...redirectProblems(moved, appRoutes(loaded, schema)),
+              ...mountClashes(book, segmentsTakenFrom(mount, loaded.app.id)),
+              ...redirectProblems(moved, book),
+              ...rewriteProblems(rewrites, book),
             ];
             const width = Math.max(...table.map((row) => row.path.length));
             routeTableSaid = table;

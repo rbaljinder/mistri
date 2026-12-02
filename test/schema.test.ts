@@ -844,7 +844,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // `resources.*.placement`: 14 entries; 6 new names): 2014/613.
     // Unreleased (Web Platform Phase 1): preview public HTML ISR caching (`auth.public.cache`: `cache`, `revalidate`,
     // `staleWhileRevalidate`, `tags`: 4 entries; 3 new names): 2018/616.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2018, names: 616 });
+    // Unreleased (Web Platform Phase 4): preview `ui.rewrites` and object `ui.redirects` (`to`, `status`)
+    // (3 entries; 1 new name `rewrites`): 2021/617.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2021, names: 617 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

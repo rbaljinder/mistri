@@ -18,6 +18,7 @@ import { grantsByRole, isPublicForm, type AppDef } from './appModel.js';
 import { THE_APP, type AppOrigins } from './appFeatures.js';
 import { apiAuthorityFacts } from './apiAuthority.js';
 import { flagCapabilityKey } from './appFlagCapabilities.js';
+import { externalRedirectFacts } from './appRedirects.js';
 
 const SEPARATOR = ' — ';
 const HEADER = [
@@ -32,7 +33,12 @@ export interface AppEnvName {
   secret?: true;
 }
 
-export function authorityReport(app: AppDef, origins?: AppOrigins, env: readonly AppEnvName[] = []): string {
+export function authorityReport(
+  app: AppDef,
+  origins?: AppOrigins,
+  env: readonly AppEnvName[] = [],
+  extraFacts: readonly string[] = [],
+): string {
   const lines: string[] = [];
   const fact = (text: string, path?: string) => {
     const who = path !== undefined && origins?.authority[path]?.length ? origins.authority[path] : [THE_APP];
@@ -198,6 +204,8 @@ export function authorityReport(app: AppDef, origins?: AppOrigins, env: readonly
   /* A way out of the page for the App's components: the policy opens exactly these origins beside its own. */
   for (const origin of app.ui.csp?.connect ?? []) fact(`egress connect ${origin}`);
   for (const origin of app.ui.csp?.images ?? []) fact(`egress images ${origin}`);
+  /* External https:// redirect destinations declared in ui.redirects: attested so no feature can silently redirect offsite. */
+  for (const { source, origin } of externalRedirectFacts(app.ui.redirects)) fact(`redirect ${source} -> ${origin}`);
   /* What the definition may read of the server's environment: the names,
      never a value. They are the operator's grant, so mistri.json is named
      as who contributes them. */
@@ -207,6 +215,7 @@ export function authorityReport(app: AppDef, origins?: AppOrigins, env: readonly
   // Authored exposure is checked before connecting to a catalog, just like
   // resource ceilings. Catalog checks may narrow it, never replace this gate.
   for (const { fact: text, path } of apiAuthorityFacts(app.api, app.views)) fact(text, path);
+  for (const text of extraFacts) lines.push(`${text}${SEPARATOR}${THE_APP}`);
   return `${HEADER.join('\n')}\n\n${lines.join('\n')}\n`;
 }
 

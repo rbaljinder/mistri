@@ -100,3 +100,9 @@ export type { TenantStoreBinding } from './tenant/tenantStoreContract.js';
 /** Committed-event metrics, declared beside the command registry. @preview */
 export { defineExperimentConversion } from './experiments/declarations.js';
 export type { ExperimentConversion } from './experiments/declarations.js';
+
+/** Custom server routes (`routes/<path>.route.ts`) and scoped per-App middleware (`middleware.ts`). @preview */
+export { defineRoute } from './app/appRoutes.js';
+export type { AppRoute, AppRouteActor, AppRouteAuth, AppRouteContext, AppRouteMethod } from './app/appRoutes.js';
+export { defineMiddleware } from './app/appMiddleware.js';
+export type { AppMiddleware, AppMiddlewareActor, AppMiddlewareContext, AppMiddlewareDecision } from './app/appMiddleware.js';

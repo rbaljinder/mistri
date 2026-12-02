@@ -1325,8 +1325,10 @@ export interface AppUi {
   headless?: boolean;
   /** true lets the App's pages ask for the microphone, from the App's own origin alone (a voice note, a dictated field in one of its custom components). Absent or false, every page's Permissions-Policy refuses it, as it always did; nothing else in that header changes. */
   microphone?: boolean;
-  /** Moved addresses, old path → new path (`{ '/old/:id': '/new/:id' }`): the old one answers 308 to the new, query kept (shared/appRedirects.ts). */
-  redirects?: Readonly<Record<string, string>>;
+  /** Moved addresses, old path → new path or `{ to, status }` (`{ '/old/*': '/new/*' }`): supports status codes and vetted `https://` targets (shared/appRedirects.ts). */
+  redirects?: import('./appRedirects.js').AppRedirects;
+  /** Internal path aliases (`{ '/blog/*': '/posts/*' }`): served directly without an HTTP redirect (shared/appRedirects.ts). */
+  rewrites?: import('./appRedirects.js').AppRewrites;
   /** App shell visibility and spacing; omitted settings keep the existing UI. */
   shell?: AppShell;
   /** Omission keeps explicit Save. Workbench always uses explicit review/apply. */
