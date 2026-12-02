@@ -7,8 +7,38 @@ const LIMITS = { bytes: 16384, parameters: 64, cursorBytes: 4096, values: 100 } 
 function fail(reason: string): never {
   throw new Error(`API list parameters: ${reason}.`);
 }
-const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
+const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const path = (value: string) => value.split('.').every((part) => /^[A-Za-z_][A-Za-z0-9_]*(?![\s\S])/.test(part) && !reservedKeys.has(part));
+
+interface ValidatedExposure {
+  readonly fields: Set<string>;
+  readonly filters: Set<string>;
+  readonly sorts: Set<string>;
+}
+const validatedExposureCache = new WeakMap<object, ValidatedExposure>();
+
+function decodeParamPart(raw: string): string {
+  try {
+    let decoded: string;
+    if (raw.includes('%') || raw.includes('+')) {
+      decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
+    } else {
+      decoded = raw;
+    }
+    for (let i = 0; i < decoded.length; i++) {
+      const code = decoded.charCodeAt(i);
+      if (code < 32 || code === 127) return fail('control character');
+      if (code >= 0xd800 && code <= 0xdfff) {
+        // Let encodeURIComponent verify valid surrogate pairs and reject lone surrogates.
+        encodeURIComponent(decoded);
+        break;
+      }
+    }
+    return decoded;
+  } catch {
+    return fail('invalid percent encoding or UTF-8');
+  }
+}
 
 /** Metadata comes from a checked exposure, never from the request. An omitted
  * tabs list means this is not a tab-selectable view; a view's tab is chosen by `segment`. Complete keys are always
@@ -29,41 +59,46 @@ export function parseApiListParams(
   },
 ) {
   if (typeof rawQuery !== 'string' || bytes(rawQuery) > LIMITS.bytes || rawQuery.includes('#')) fail('invalid or oversized raw query');
-  const decode = (raw: string): string => {
-    try {
-      const decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
-      encodeURIComponent(decoded); // Refuse literal lone surrogates as well as malformed escaped UTF-8.
-      if ([...decoded].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))
-        return fail('control character');
-      return decoded;
-    } catch {
-      return fail('invalid percent encoding or UTF-8');
+  const decode = decodeParamPart;
+  let validated = Object.isFrozen(exposure) ? validatedExposureCache.get(exposure) : undefined;
+  if (!validated) {
+    for (const values of [exposure.fields, exposure.filters, exposure.sorts, exposure.primaryKey]) {
+      if (
+        !Array.isArray(values) ||
+        values.length > 256 ||
+        new Set(values).size !== values.length ||
+        Array.from(values).some((value) => typeof value !== 'string' || !path(value))
+      )
+        fail('invalid exposure field metadata');
     }
-  };
-  for (const values of [exposure.fields, exposure.filters, exposure.sorts, exposure.primaryKey]) {
+    const fields = new Set(exposure.fields),
+      filters = new Set(exposure.filters),
+      sorts = new Set(exposure.sorts);
+    if (!fields.size || !exposure.primaryKey.length || [...filters, ...sorts, ...exposure.primaryKey].some((field) => !fields.has(field)))
+      fail('exposure must contain every filter, sort and complete key');
+    if ([...filters].some((field) => CONTROLS.has(field))) fail('filter name collides with a reserved parameter');
     if (
-      !Array.isArray(values) ||
-      values.length > 256 ||
-      new Set(values).size !== values.length ||
-      Array.from(values).some((value) => typeof value !== 'string' || !path(value))
+      exposure.tabs &&
+      (exposure.tabs.length > 256 ||
+        new Set(exposure.tabs).size !== exposure.tabs.length ||
+        Array.from(exposure.tabs).some(
+          (tab) => typeof tab !== 'string' || !/^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*(?![\s\S])/.test(tab) || reservedKeys.has(tab),
+        ))
     )
-      fail('invalid exposure field metadata');
+      fail('invalid tab metadata');
+    validated = { fields, filters, sorts };
+    if (
+      Object.isFrozen(exposure) &&
+      Object.isFrozen(exposure.fields) &&
+      Object.isFrozen(exposure.filters) &&
+      Object.isFrozen(exposure.sorts) &&
+      Object.isFrozen(exposure.primaryKey) &&
+      (!exposure.tabs || Object.isFrozen(exposure.tabs))
+    ) {
+      validatedExposureCache.set(exposure, validated);
+    }
   }
-  const fields = new Set(exposure.fields),
-    filters = new Set(exposure.filters),
-    sorts = new Set(exposure.sorts);
-  if (!fields.size || !exposure.primaryKey.length || [...filters, ...sorts, ...exposure.primaryKey].some((field) => !fields.has(field)))
-    fail('exposure must contain every filter, sort and complete key');
-  if ([...filters].some((field) => CONTROLS.has(field))) fail('filter name collides with a reserved parameter');
-  if (
-    exposure.tabs &&
-    (exposure.tabs.length > 256 ||
-      new Set(exposure.tabs).size !== exposure.tabs.length ||
-      Array.from(exposure.tabs).some(
-        (tab) => typeof tab !== 'string' || !/^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*(?![\s\S])/.test(tab) || reservedKeys.has(tab),
-      ))
-  )
-    fail('invalid tab metadata');
+  const { fields, filters, sorts } = validated;
   const query = rawQuery.startsWith('?') ? rawQuery.slice(1) : rawQuery;
   const parts = query ? query.split('&') : [];
   if (parts.length > LIMITS.parameters) fail('too many parameters');

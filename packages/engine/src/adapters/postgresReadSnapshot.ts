@@ -177,12 +177,29 @@ function sealSnapshotResult(
     if (rowDepth + 1 > maxDepth) maxDepth = rowDepth + 1;
     if (rowMaxKeys > maxKeys) maxKeys = rowMaxKeys;
     Object.freeze(out);
-    noteTrustedPlainData(out, { nodes: rowNodes, characters: rowChars, depth: rowDepth, maxKeys: rowMaxKeys });
     rows.push(out);
   }
   Object.freeze(rows);
   noteTrustedPlainData(rows, { nodes: totalNodes, characters: totalChars, depth: maxDepth, maxKeys });
+  trustedSnapshotRowColumns.set(rows, columns);
   return { columns, rows };
+}
+
+const trustedSnapshotRowColumns = new WeakMap<object, readonly string[]>();
+
+/**
+ * True only when `rows` was produced by `sealSnapshotResult` / `sealArraySnapshotResult`
+ * (every element is a frozen plain Object.prototype record with exact own enumerable
+ * data properties matching `fields`, no Proxies, no getters, finite numbers).
+ */
+export function isTrustedSnapshotRows(rows: unknown, fields: readonly string[]): boolean {
+  if (!rows || typeof rows !== 'object') return false;
+  const cols = trustedSnapshotRowColumns.get(rows);
+  if (!cols || cols.length !== fields.length) return false;
+  for (let i = 0; i < cols.length; i++) {
+    if (cols[i] !== fields[i]) return false;
+  }
+  return true;
 }
 
 /**
@@ -262,11 +279,11 @@ export function sealArraySnapshotResult(
     if (rowDepth + 1 > maxDepth) maxDepth = rowDepth + 1;
     if (rowMaxKeys > maxKeys) maxKeys = rowMaxKeys;
     Object.freeze(out);
-    noteTrustedPlainData(out, { nodes: rowNodes, characters: rowChars, depth: rowDepth, maxKeys: rowMaxKeys });
     rows.push(out);
   }
   Object.freeze(rows);
   noteTrustedPlainData(rows, { nodes: totalNodes, characters: totalChars, depth: maxDepth, maxKeys });
+  trustedSnapshotRowColumns.set(rows, columns);
   return { columns, rows };
 }
 

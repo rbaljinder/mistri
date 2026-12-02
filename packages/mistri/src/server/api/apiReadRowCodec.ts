@@ -14,24 +14,12 @@ const fail = (): never => {
   throw new TypeError('The API read row cannot be represented by this projection codec.');
 };
 
-type FieldEncoder = Readonly<{ name: string; nullable: boolean; encode: (value: unknown) => WireValue }>;
-const rowCodecFields = new WeakMap<object, readonly FieldEncoder[]>();
+type RowFieldEncoder = Readonly<{ name: string; nullable: boolean; encode: (value: unknown) => WireValue }>;
+const rowCodecFields = new WeakMap<object, readonly RowFieldEncoder[]>();
 
-/** Encodes a freshly constructed plain object whose own data properties were already validated by materializeApiReadResult. */
-export function encodeValidatedRow(
-  codec: ReturnType<typeof createApiReadRowCodec>,
-  row: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, WireValue>> {
-  const fields = rowCodecFields.get(codec);
-  if (!fields) return codec.encodeRow(row);
-  const result: Record<string, WireValue> = Object.create(null);
-  for (let i = 0; i < fields.length; i++) {
-    const field = fields[i]!;
-    if (!Object.hasOwn(row, field.name)) return fail();
-    const value: unknown = row[field.name];
-    result[field.name] = value === null ? (field.nullable ? null : fail()) : field.encode(value);
-  }
-  return Object.freeze(result);
+/** Internal accessor for materializeApiReadResult single-pass row encoding. */
+export function rowCodecFieldsOf(codec: ReturnType<typeof createApiReadRowCodec>): readonly RowFieldEncoder[] | undefined {
+  return rowCodecFields.get(codec);
 }
 
 export function createApiReadRowCodec(

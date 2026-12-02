@@ -16,6 +16,15 @@ const naiveInstantText =
   /^([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(\.[0-9]{1,9})?(?:(Z)|([+-])([01][0-9]|2[0-3])(?::?([0-5][0-9]))?(?::?[0-5][0-9])?)?$(?![\s\S])/;
 const INSTANT_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$(?![\\s\\S])';
 const DATE_CODEC = apiDateCodec();
+const VALID_DATE_CACHE = new Set<string>();
+const INSTANT_CACHE = new Map<string, string>();
+const NAIVE_INSTANT_CACHE = new Map<string, string>();
+function checkCachedDate(day: string): void {
+  if (VALID_DATE_CACHE.has(day)) return;
+  DATE_CODEC.encode(day);
+  if (VALID_DATE_CACHE.size >= 512) VALID_DATE_CACHE.clear();
+  VALID_DATE_CACHE.add(day);
+}
 const fail = (): never => {
   throw new TypeError('The API scalar cannot be represented by this codec.');
 };
@@ -48,12 +57,18 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
       schema: Object.freeze({ type: 'string', format: 'date-time', pattern: INSTANT_PATTERN }),
       encode(value: unknown): string {
         if (value instanceof Date) return Number.isNaN(value.getTime()) ? fail() : value.toISOString();
-        const parts = typeof value === 'string' ? instantText.exec(value) : null;
+        if (typeof value !== 'string') return fail();
+        const cached = INSTANT_CACHE.get(value);
+        if (cached !== undefined) return cached;
+        const parts = instantText.exec(value);
         if (!parts) return fail();
-        DATE_CODEC.encode(parts[1]);
+        checkCachedDate(parts[1]!);
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
-        return `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
+        const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
+        if (INSTANT_CACHE.size >= 512) INSTANT_CACHE.clear();
+        INSTANT_CACHE.set(value, formatted);
+        return formatted;
       },
     });
   /* A timestamp with no zone (a field report: the API refused `timestamp` outright): said as an instant, read as UTC, as
@@ -64,12 +79,18 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
       schema: Object.freeze({ type: 'string', format: 'date-time', pattern: INSTANT_PATTERN }),
       encode(value: unknown): string {
         if (value instanceof Date) return Number.isNaN(value.getTime()) ? fail() : value.toISOString();
-        const parts = typeof value === 'string' ? naiveInstantText.exec(value) : null;
+        if (typeof value !== 'string') return fail();
+        const cached = NAIVE_INSTANT_CACHE.get(value);
+        if (cached !== undefined) return cached;
+        const parts = naiveInstantText.exec(value);
         if (!parts) return fail();
-        DATE_CODEC.encode(parts[1]);
+        checkCachedDate(parts[1]!);
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = !zulu && !sign ? 'Z' : zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
-        return `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
+        const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
+        if (NAIVE_INSTANT_CACHE.size >= 512) NAIVE_INSTANT_CACHE.clear();
+        NAIVE_INSTANT_CACHE.set(value, formatted);
+        return formatted;
       },
     });
   if (integer.test(normalized))
