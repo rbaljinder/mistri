@@ -1,8 +1,8 @@
 # Theming
 
 Visual themes change presentation, not routes, data access, or authored layouts.
-The runtime has ten looks for Apps: Workshop, the default, then Lumen, Mono,
-Sage, Ledger, Atelier, Graphite, Bloom, Gallery and Parlor, and fourteen palettes that are the same fourteen in every look
+The runtime has eleven looks for Apps: Workshop, the default, then Lumen, Mono,
+Sage, Ledger, Atelier, Graphite, Bloom, Gallery, Parlor and Signal, and fourteen palettes that are the same fourteen in every look
 ([Palettes](#palettes)). Readers choose a look, a palette and
 System/Light/Dark independently in More > Preferences. With no choice, an App
 wears its preset, and Workshop in Safety orange where it names none. Any other look is the App's
@@ -30,6 +30,7 @@ this file is the contract.
 | Bloom | Soft and round: a ground in the palette's faintest tint (a cool grey under Slate, its default; lavender under Violet) with everything on it a white tile. The menu is a card standing off the window's edge (`nav: 'float'`), a dashboard's figures and a record's are wells in the page's tint (`stat: 'bento'`), a list is one tile with its rows ruled apart and a record's own short lists a tile to a row (`table: 'rows'`), a record's states are one bar cut into segments (`workflow: 'segments'`), sections are panels under a soft shadow, buttons are pills and the primary one is the hue itself, slate unless a palette says another; the chosen tab is a soft pill in the ink. |
 | Gallery | Editorial catalog and storefront: warm linen paper under lifted white tiles, book-serif display headlines, rounded controls and accent primary buttons, open tables and quiet nav, Safety orange unless a palette says another. |
 | Parlor | Warm and friendly front-of-house workspace: warm stone (`#f8f4ef`) ground, a peach wash on the menu (`#fdeee2`), deep navy ink (`#1b2444`), and confident raspberry (`#c2255c`) for what to do next (deep plum-eggplant `#171320` with soft rose `#ff8fb3` in dark mode). Gabarito sets names, titles and figures; Onest carries the rest (both shipped with the look). Generous corners (`12px` controls, `20px` panels), soft elevation, pill nav and tabs, hero record heads, quiet filters, raised action bar, and Rose at Parlor's raspberry depth by default. |
+| Signal | A Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with crisp drafting dots (`surface.ground: dots`, deep obsidian `#0b0d11` in dark mode), hairline 1px white panels with razor `0px` controls and `2px` panels, deep carbon ink (`#12151c`) and inverted-ink primary actions. Calm regular-weight (400) oversized Geist Mono (shipped with the look) sets titles, headings and KPI figures beside tracked uppercase micro-labels and recessed-slot nav over Inter tables and prose; segmented switches and workflow bar, divided metric strips, dot statuses, electric Violet default accent and high-chroma telemetry charts. |
 
 Mono stands on the shared structure: rules instead of boxes (a table unboxed
 under a 2px rule in the ink, board lanes under the same rule), a status said as
@@ -57,7 +58,7 @@ sheet, fetched where a theme picks one of them (tilesLook.css).
 Each includes light and dark colors. Selecting one never rewrites the App's
 manifest. An author picks the App's default with
 `ui: { theme: { preset: 'sage' } }`, or builds on one in a custom definition
-with `extends: 'sage'`; the same goes for `workshop`, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery` and `parlor`. A
+with `extends: 'sage'`; the same goes for `workshop`, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery`, `parlor` and `signal`. A
 built-in look's palette is chosen the same way
 (`ui: { theme: { preset: 'lumen', palette: 'teal' } }`). A reader can pick
 another under Palette in Preferences while that look is on.
@@ -71,7 +72,7 @@ A palette is a colour identity apart from the look, from one registry
 **Cobalt** (`cobalt`), **Violet** (`violet`), **Plum** (`plum`), **Rose** (`rose`),
 **Slate** (`slate`) and **Ink** (`ink`). Every built-in look offers all fourteen, in that order, and
 wears one by default: Workshop, Atelier and Gallery Safety orange (Atelier at its rust depth),
-Lumen Cobalt, Parlor Rose (at its raspberry depth), Mono and Sage Ink
+Lumen Cobalt, Signal Violet (with Cobalt at its electric telemetry blue depth), Parlor Rose (at its raspberry depth), Mono and Sage Ink
 (each look's own ink), Ledger Emerald (in the book's own deeper green),
 Graphite Teal and Bloom Slate (grey until an App picks a hue; its page, hairlines and ink turn with the palette, so Violet is a lavender room and Emerald a green one). The look keeps its grounds, neutrals, type, shape and
 recipes and decides which roles the hue reaches:
@@ -85,6 +86,7 @@ recipes and decides which roles the hue reaches:
 | Atelier | Links, the current tab's rule, the focus ring and the first chart series, and the wash under a dashboard's chosen window, which is the hue's own on the paper; the menu's current entry is shaded in the ink. The primary button stays the ink and the paper stays warm under every palette: a palette is the page's second ink, not its stock. |
 | Graphite | The same as Lumen, and the dark menu's marker in the hue's night depth by day as by night. |
 | Bloom, Gallery, Parlor | The same as Lumen, and the primary button's fill. |
+| Signal | The same as Lumen (accent, soft tint, links, focus ring, menu slot marker, and first telemetry series), while the primary button stays inverted carbon ink / chalk under every palette. |
 
 A palette's first series takes the place of the look's series nearest its
 hue, and the rest follow in the look's order wherever each neighbour stays

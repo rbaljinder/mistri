@@ -27,7 +27,8 @@
           "graphite",
           "bloom",
           "gallery",
-          "parlor"
+          "parlor",
+          "signal"
         ]
       }
     },
@@ -49,7 +50,8 @@
             "graphite",
             "bloom",
             "gallery",
-            "parlor"
+            "parlor",
+            "signal"
           ],
           "description": "A built-in look."
         },

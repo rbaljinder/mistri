@@ -193,6 +193,10 @@ test("a declared page ground is read by the sidebar shell's pane and its bar, in
   for (const pane of ['.layout > .content {', '.layout > .pane-bar {']) {
     const at = css.indexOf(`body.app-sidebar-shell ${pane}`);
     assert.ok(at >= 0, pane);
-    assert.match(css.slice(at, css.indexOf('}', at)), /background: var\(--part-ground-ground, var\(--surface\)\)/, pane);
+    const block = css.slice(at, css.indexOf('}', at));
+    assert.match(block, /background(?:-color)?: var\(--part-ground-ground, var\(--surface\)\)/, pane);
+    if (pane === '.layout > .content {') {
+      assert.match(block, /background-color: var\(--part-ground-ground, var\(--surface\)\)/, 'preserves surfacesLook.css background-image');
+    }
   }
 });

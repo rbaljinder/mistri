@@ -216,6 +216,13 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       onSignal: '#15130f',
       chart: '#4369f0',
     },
+    /* Signal's cobalt palette wears its electric telemetry blue (#3457e6 light, #7396ff dark). */
+    looks: {
+      signal: {
+        light: { accent: '#3457e6', link: '#2a49cc', soft: '#eaefff', focus: '#5c79f2', chart: '#3457e6' },
+        dark: { accent: '#7396ff', link: '#8dabff', soft: '#182347', focus: '#5272e6', chart: '#7396ff' },
+      },
+    },
   },
   {
     id: 'violet',
@@ -229,6 +236,12 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       signal: '#a98cff',
       onSignal: '#15130f',
       chart: '#9a78ec',
+    },
+    looks: {
+      signal: {
+        light: { chart: '#6534d8' },
+        dark: { chart: '#ad91ff' },
+      },
     },
   },
   {
@@ -594,6 +607,17 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         accent: tone.accent,
         primary: tone.accent,
         ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}),
+        accentSoft: tone.soft,
+        link,
+        focus: tone.focus,
+        nav: { accent: tone.navAccent ?? link },
+        chart: ledSeries(series, tone.chart),
+      };
+    case 'signal':
+      /* Quiet dot-matrix frame with inverted-ink primary actions: the palette reaches the accent, tint, links,
+         focus ring, slot marker and lead chart series while the primary button stays stark carbon ink / chalk. */
+      return {
+        accent: tone.accent,
         accentSoft: tone.soft,
         link,
         focus: tone.focus,

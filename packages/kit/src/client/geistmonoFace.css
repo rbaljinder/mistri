@@ -1,0 +1,29 @@
+/* Geist Mono, Signal's heading, figure, nav and label face and any theme's that names it first
+   (themeRecipes.ts recipeAttributes): a sheet of its own so a page that draws no line in it never asks for it.
+   A stack that begins with the face brings this sheet; the server preloads the file beside it
+   (server/clientSurface.ts, SHEET_FACES, lookPreloads). */
+/* Geist Mono is a crisp geometric monospace with open counters and clean tabular numerals, drawn for titles,
+   headings, KPI figures, labels and navigation. Its variable face, the Latin subset (23 KB, weights 400 to 700
+   in one file; SIL Open Font License 1.1, its text in fonts/GeistMono-OFL.txt and dist/client/fonts/). `swap`,
+   as Inter and Gabarito: the page is held until this sheet is in, and the fallback below is cut to Geist Mono's
+   measure, so the swap barely moves a line. */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/geist-mono-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* The face that stands in until Geist Mono arrives: Liberation Mono / Menlo / Consolas, matched to Geist Mono's
+   0.6em advance width (100.0% of Liberation Mono) and vertical metrics (1.01 ascent, 0.30 descent, no line gap). */
+@font-face {
+  font-family: 'Geist Mono Fallback';
+  src: local('Menlo'), local('Consolas'), local('Liberation Mono'), local('DejaVu Sans Mono'), local('Courier New');
+  size-adjust: 100%;
+  ascent-override: 101%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}

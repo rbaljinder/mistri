@@ -213,6 +213,30 @@ const WORN: Record<string, Record<string, string>> = {
     formStep: 'ruled',
     actionBar: 'raised',
   },
+  signal: {
+    nav: 'slot',
+    bar: 'ruled',
+    tabs: 'rule',
+    windows: 'segmented',
+    stat: 'divided',
+    section: 'card',
+    fields: 'card',
+    table: 'card',
+    status: 'dot',
+    board: 'ruled',
+    chart: 'line',
+    buttons: 'accent',
+    links: 'plain',
+    rules: 'hairline',
+    avatar: 'plain',
+    workflow: 'segments',
+    banner: 'plain',
+    steps: 'strip',
+    lanes: 'tag',
+    header: 'plain',
+    pane: 'edge',
+    filters: 'solid',
+  },
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
@@ -225,6 +249,7 @@ const SHAPE: Record<string, { elevation: string; title?: string }> = {
   bloom: { elevation: 'soft', title: '30px' },
   gallery: { elevation: 'soft', title: '34px' },
   parlor: { elevation: 'soft', title: '34px' },
+  signal: { elevation: 'hairline', title: '34px' },
 };
 
 const spec = (extra: Record<string, unknown> = {}) => ({
@@ -258,7 +283,20 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
   assert.deepEqual(parlor.parts?.['nav.group'], { case: 'none', weight: 600 });
   assert.equal(parlor.light.rulesSection, parlor.light.line);
   assert.equal(parlor.dark.rulesSection, parlor.dark.line);
-  for (const file of ['gabarito-latin.woff2', 'Gabarito-OFL.txt', 'onest-latin.woff2', 'Onest-OFL.txt'])
+  const signal = themePreset('signal')!;
+  assert.deepEqual(signal.surface?.ground, { kind: 'dots', strength: 2 });
+  assert.deepEqual(signal.parts?.ground, { ground: 'ground' });
+  assert.equal(signal.defaultPalette, 'violet');
+  assert.equal(signal.light.primary, signal.light.ink);
+  assert.equal(signal.dark.primary, signal.dark.ink);
+  for (const file of [
+    'gabarito-latin.woff2',
+    'Gabarito-OFL.txt',
+    'onest-latin.woff2',
+    'Onest-OFL.txt',
+    'geist-mono-latin.woff2',
+    'GeistMono-OFL.txt',
+  ])
     assert.ok(readFileSync(new URL(`../packages/kit/src/client/fonts/${file}`, import.meta.url)).byteLength > 0, file);
 });
 
