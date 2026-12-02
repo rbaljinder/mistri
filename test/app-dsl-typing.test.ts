@@ -1264,14 +1264,14 @@ test('defineCommand lookup sources are typed from defineSource<Rows> without cas
       sources: { main: ['person'] },
       input: {},
       async lookup({ sources }) {
-        const people = await sources.main.person.where().all();
-        const firstName: string | undefined = people[0]?.name;
+        const people = await sources.main.person.where();
+        const firstName: string | null | undefined = people[0]?.name;
         return { firstName };
       },
       output: { parse: (v: unknown) => v },
       handle: ({ record }) => {
-        const status: 'open' | 'closed' = record.status;
-        return { status };
+        const subject: string | null = record.subject;
+        return { subject };
       },
     });
   `);
@@ -1287,7 +1287,7 @@ test('defineCommand lookup sources are typed from defineSource<Rows> without cas
       sources: { main: ['person'] },
       input: {},
       async lookup({ sources }) {
-        const people = await sources.main.person.where().all();
+        const people = await sources.main.person.where();
         return { nope: people[0]?.nonexistent_column };
       },
       output: { parse: (v: unknown) => v },

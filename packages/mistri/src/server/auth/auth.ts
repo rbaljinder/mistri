@@ -142,6 +142,7 @@ import { scimEntriesFor, type ScimDirectoryConfig } from './scimConfig.js';
 import { scimProvisioning } from './scimDirectory.js';
 import { accountTokenRevoker } from './accountApiTokens.js';
 import { authFailureLog } from './authFailureLog.js';
+import { betterAuthSessionConfig, clampedSessionExpiry, isSessionAlive, resolveSessionPolicy } from './sessionPolicy.js';
 
 /** A name that is one plain line: trimmed, short, no control characters. A malformed one is not said at all. */
 function sayableName(name: unknown): name is string {
@@ -1118,21 +1119,7 @@ export async function createAppAuth(
      request, and a reload may change them without a restart. */
   const spec = captureTenantData(signInOf(loaded.app.auth));
   tenantRecord(spec, ['providers', 'signUp', 'store', 'defaultRole', 'session']);
-  let sessionIdleSeconds: number | undefined;
-  let sessionAbsoluteSeconds: number | undefined;
-  if (spec.session !== undefined) {
-    tenantRecord(spec.session, ['idleSeconds', 'absoluteSeconds']);
-    const rawIdle: unknown = spec.session.idleSeconds;
-    const rawAbsolute: unknown = spec.session.absoluteSeconds;
-    if (rawIdle !== undefined) {
-      if (typeof rawIdle !== 'number' || !Number.isFinite(rawIdle) || rawIdle <= 0) return denyTenant();
-      sessionIdleSeconds = rawIdle;
-    }
-    if (rawAbsolute !== undefined) {
-      if (typeof rawAbsolute !== 'number' || !Number.isFinite(rawAbsolute) || rawAbsolute <= 0) return denyTenant();
-      sessionAbsoluteSeconds = rawAbsolute;
-    }
-  }
+  const { idleSeconds, absoluteMs } = resolveSessionPolicy(spec.session);
   tenantIdentifier(loaded.app.id, 1024);
   tenantIdentifier(loaded.app.name, 1024);
   tenantIdentifier(loaded.path, 4096);
@@ -1413,18 +1400,12 @@ export async function createAppAuth(
           },
         }
       : {};
-    const idleSeconds = sessionIdleSeconds;
-    const absoluteMs = sessionAbsoluteSeconds !== undefined ? sessionAbsoluteSeconds * 1000 : undefined;
-    const sessionConfig =
-      idleSeconds !== undefined
-        ? { session: { expiresIn: idleSeconds, updateAge: Math.max(60, Math.min(Math.floor(idleSeconds / 4), 86_400)) } }
-        : {};
     const given = {
       appName: loaded.app.name,
       database: handle.database,
       baseURL: `${served.origin}${under}/api/auth`,
       basePath: '/api/auth',
-      ...sessionConfig,
+      ...betterAuthSessionConfig(idleSeconds),
       advanced: {
         cookiePrefix: `mistri-${loaded.app.id.replace(/[^A-Za-z0-9_-]/g, '-')}`,
         defaultCookieAttributes: { path: under || '/' },
@@ -1575,15 +1556,6 @@ export async function createAppAuth(
     const credentialDigestOf = createCredentialDigestCache();
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
-    const sessionAlive = (session: { expiresAt?: unknown; createdAt?: unknown } | undefined, now = Date.now()): boolean => {
-      if (!session) return false;
-      if (instantOf(session.expiresAt) <= now) return false;
-      if (absoluteMs !== undefined) {
-        const created = instantOf(session.createdAt);
-        if (!Number.isFinite(created) || created + absoluteMs <= now) return false;
-      }
-      return true;
-    };
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
       if (!req.headers.authorization && (!req.headers.cookie || !req.headers.cookie.includes(`${sessionCookie}=`))) return null;
       /* The store failing beneath it is that failure, not Better Auth's bare 500 over it (storeFailureBeneath): the
@@ -1597,7 +1569,7 @@ export async function createAppAuth(
         const answer = await storeFailureBeneath(() =>
           auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),
         );
-        if (answer?.session && !sessionAlive(answer.session)) return null;
+        if (answer?.session && !isSessionAlive(answer.session, absoluteMs)) return null;
         return answer;
       };
       if (!reads) return ask();
@@ -1613,7 +1585,7 @@ export async function createAppAuth(
         },
         {
           keep: (answer) => Boolean(answer?.user && answer.session),
-          usable: (answer) => sessionAlive(answer?.session),
+          usable: (answer) => isSessionAlive(answer?.session, absoluteMs),
           tags: (answer) => sessionTagsOf(answer?.session),
         },
       );
@@ -2041,10 +2013,8 @@ export async function createAppAuth(
             session.userId !== identity.id
           )
             return denyTenant();
-          const rawExpiresAt = instantOf(session.expiresAt);
           const createdAt = instantOf(session.createdAt);
-          const expiresAt =
-            absoluteMs !== undefined && Number.isSafeInteger(createdAt) ? Math.min(rawExpiresAt, createdAt + absoluteMs) : rawExpiresAt;
+          const expiresAt = clampedSessionExpiry(instantOf(session.expiresAt), createdAt, absoluteMs);
           if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return denyTenant();
           const proof = captureTenantData({ identity: identity as unknown as Identity, sessionId: session.id, expiresAt });
           // Bad age metadata disables only the private opening capability.

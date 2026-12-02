@@ -266,8 +266,14 @@ describe('the stores', () => {
     const { f, plain, left } = await receipts(true);
     await f.seed('receipt-001'); // events, finished 2026-09-08
     await plain('receipt-002', NOW - 60 * DAY);
-    await f.open().discover(); // the destination takes up both, marking each
-    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`).get()!.n), 2);
+    await f.open().discover(); // only the event-carrying receipt is taken up; non-event receipts write no zero-event row
+    assert.equal(Number(f.db.prepare(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`).get()!.n), 1);
+    // A receipt referenced by a pre-existing delivery marker still stays protected from pruning.
+    f.db
+      .prepare(
+        `INSERT INTO "${delivery.delivery}" (kind, destination_id, entry_id, receipt_id, event_count) VALUES ('receipt', ?, ?, ?, 0)`,
+      )
+      .run(f.policy.destinationId, 'receipt-002', 'receipt-002');
     await plain('receipt-003', NOW - 60 * DAY);
     await plain('receipt-004', NOW - 5 * DAY);
     assert.deepEqual(await pruneAll(sqlitePruneDb(f.db), rules, windows, { now: () => NOW, sleep: async () => {} }), [

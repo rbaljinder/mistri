@@ -627,10 +627,19 @@
     },
     {
       "id": "sign-in",
-      "surface": ["dsl: app: auth.providers", "dsl: app: auth.signUp", "dsl: app: auth.store", "dsl: app: auth.defaultRole"],
+      "surface": [
+        "dsl: app: auth.providers",
+        "dsl: app: auth.signUp",
+        "dsl: app: auth.store",
+        "dsl: app: auth.defaultRole",
+        "dsl: app: auth.session",
+        "dsl: app: auth.session.idle",
+        "dsl: app: auth.session.absolute"
+      ],
       "tests": [
         { "file": "packages/mistri/src/client/components/SignIn.test.tsx" },
         { "file": "test/auth.test.ts" },
+        { "file": "test/pre-1-0-wave-2.test.ts" },
         { "file": "e2e/auth-shell.spec.ts" }
       ],
       "browser": true

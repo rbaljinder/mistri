@@ -338,6 +338,7 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'public',
       'roles',
       'rows',
+      'session',
       'signUp',
       'store',
       'tenancy',
@@ -846,7 +847,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // Unreleased (Web Platform Phases 1-4): preview public HTML ISR caching (`auth.public.cache`: `cache`, `fresh`,
     // `stale`, `tags`: 4 entries; 3 new names) and `ui.rewrites` + object `ui.redirects` (`to`, `status`: 3 entries;
     // 1 new name `rewrites`): 2029/619.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2029, names: 619 });
+    // Unreleased: configurable session timeouts (`auth.session`: `session`, `idle`, `absolute`: 3 entries; 3 new names): 2032/622.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2032, names: 622 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {
