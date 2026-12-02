@@ -19,14 +19,14 @@ import { appSourceConnections, loadAppRuntimeResources } from '../app/appRuntime
 import { authorizeResources } from '../app/appAccess.js';
 import { acquirePostgresApiTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
-import { isDeeplyFrozen, matchesCapturedTenantData } from './apiHttpAdmission.js';
+import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
 import { checkApiReadCatalog } from './apiReadCatalog.js';
 import { apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
 import { postgresSnapshotReads } from './postgresSnapshotReads.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
 import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
-import { materializeApiReadResult } from './apiReadResult.js';
+import { serializeApiReadResult } from './apiReadResult.js';
 import { ApiReadFailure } from './apiReadFailure.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
@@ -101,7 +101,10 @@ export async function createPostgresApiReadOwner(
     const rawInitialApp = data(initial.loaded, 'app');
     const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
     const configsFrozen = [...configs.values()].every((config) => isDeeplyFrozen(config));
-    const capturedConfigs = [...configs.entries()].map(([id, config]) => [id, captureTenantData(config)] as const);
+    const matchInitialApp = rawAppFrozen ? undefined : compileCapturedTenantMatcher(initial.app);
+    const configMatchers = configsFrozen
+      ? []
+      : [...configs.entries()].map(([id, config]) => [id, compileCapturedTenantMatcher(captureTenantData(config))] as const);
     let retired = false;
     const adapterCurrent = new Map<string, () => void>();
     const verifyDeep = () => {
@@ -111,15 +114,16 @@ export async function createPostgresApiReadOwner(
       if (observedLoaded !== initial.loaded || observedAuth !== initial.auth) return refuse();
       const observedRawApp = data(observedLoaded, 'app');
       if (!(rawAppFrozen && observedRawApp === rawInitialApp)) {
-        if (!matchesCapturedTenantData(observedRawApp, initial.app)) return refuse();
+        if (!(matchInitialApp ?? compileCapturedTenantMatcher(initial.app))(observedRawApp)) return refuse();
       }
       for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
       if (!configsFrozen) {
-        for (const [id, capturedConfig] of capturedConfigs) {
-          if (!matchesCapturedTenantData(configs.get(id), capturedConfig)) return refuse();
+        for (const [id, matchConfig] of configMatchers) {
+          if (!matchConfig(configs.get(id))) return refuse();
         }
       }
     };
+    const authBinding = captureAppAuthRuntime(initial.auth);
     const current = () => {
       try {
         if (
@@ -131,7 +135,7 @@ export async function createPostgresApiReadOwner(
         )
           return refuse();
         for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
-        captureAppAuthRuntime(initial.auth).assertCurrent();
+        authBinding.assertCurrent();
         for (const check of adapterCurrent.values()) check();
         /* DDL on one lane's tables retires the whole owner once that lane's
            next read sees it: an owner is one document set, and a
@@ -482,20 +486,7 @@ export async function createPostgresApiReadOwner(
                   requestCurrent();
                   read.assertCurrent();
                 }
-                const wire = materializeApiReadResult(checked, rows, count);
-                const status = wire.stage === 'item-read-result' && wire.status === 'not-found' ? (404 as const) : (200 as const);
-                const body = JSON.stringify(
-                  wire.stage === 'item-read-result'
-                    ? wire.status === 'not-found'
-                      ? { error: { code: 'not_found', message: 'The API request could not be completed.' } }
-                      : wire.item
-                    : {
-                        items: wire.items,
-                        next: wire.more ? cursor!.sealNext(wire.boundary) : null,
-                        ...(wire.count ? { count: wire.count } : {}),
-                      },
-                );
-                return Object.freeze({ status, body });
+                return serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
               })();
               // Both row results and spec use one bounded native handoff. No
               // unguarded document/result promise escapes for a later send.

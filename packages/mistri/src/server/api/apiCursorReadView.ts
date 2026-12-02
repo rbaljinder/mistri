@@ -198,6 +198,13 @@ function cachedActualCatalog(
   return digest;
 }
 
+interface CachedSimpleBaseline {
+  readonly plan: ReturnType<typeof planApiReadRequest> | ReturnType<typeof planApiViewReadRequest>;
+  readonly baseline: ReturnType<typeof buildCheckedReadView>;
+  readonly orderKey: string;
+}
+const simpleBaselineCache = new WeakMap<object, WeakMap<object, Map<string, CachedSimpleBaseline>>>();
+
 export function createApiCursorReadView(
   app: AppDef,
   schema: DatabaseSchema,
@@ -235,23 +242,53 @@ export function createApiCursorReadView(
       : checkApiReadCatalog(capturedApp.api!, capturedApp, capturedSchema);
     const operation = catalog.operations.find((operation) => operation.id === raw.operationId);
     if (!operation || operation.kind === 'item') return refuse();
-    // Parse the ORIGINAL request first, including duplicate/encoded cursor
-    // spellings. Only a successful strict parse permits removing that member.
-    const plan =
-      operation.kind === 'view'
-        ? planApiViewReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, new Date(instant), catalog, chosen)
-        : planApiReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, catalog, new Date(instant), chosen);
-    const table = capturedSchema.tables.find((table) => table.id === operation.resource)!;
-    const dialect = apiDialectOf(capturedSchema, table.id);
-    for (const order of plan.order) {
-      const column = table.columns.find((column) => column.name === order.column)!;
-      // Text is ordered and compared by bytes on both sides (apiReadView,
-      // apiReadBoundary). Dates stay refused: their wire form is not the
-      // stored value on every engine, so the boundary could not be exact.
-      if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(column, dialect, integers).kind)) return refuse();
+    const canCacheSimple = trustedFrozen && chosen === undefined && !raw.query.includes('cursor=');
+    let simpleMap: Map<string, CachedSimpleBaseline> | undefined;
+    const simpleKey = canCacheSimple ? `${operation.id}\0${integers}\0${raw.query}` : '';
+    let cachedSimple: CachedSimpleBaseline | undefined;
+    if (canCacheSimple) {
+      let bySchema = simpleBaselineCache.get(catalog);
+      if (!bySchema) simpleBaselineCache.set(catalog, (bySchema = new WeakMap()));
+      simpleMap = bySchema.get(capturedSchema);
+      if (!simpleMap) bySchema.set(capturedSchema, (simpleMap = new Map()));
+      cachedSimple = simpleMap.get(simpleKey);
     }
-    const baselinePlan = plan.unverifiedCursor === undefined ? plan : Object.freeze({ ...plan, unverifiedCursor: undefined });
-    const baseline = buildCheckedReadView(capturedSchema, baselinePlan, policy);
+    let plan: ReturnType<typeof planApiReadRequest> | ReturnType<typeof planApiViewReadRequest>;
+    let baseline: ReturnType<typeof buildCheckedReadView>;
+    let orderKey: string;
+    if (cachedSimple) {
+      plan = cachedSimple.plan;
+      baseline = cachedSimple.baseline;
+      orderKey = cachedSimple.orderKey;
+    } else {
+      // Parse the ORIGINAL request first, including duplicate/encoded cursor
+      // spellings. Only a successful strict parse permits removing that member.
+      plan =
+        operation.kind === 'view'
+          ? planApiViewReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, new Date(instant), catalog, chosen)
+          : planApiReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, catalog, new Date(instant), chosen);
+      const table = capturedSchema.tables.find((table) => table.id === operation.resource)!;
+      const dialect = apiDialectOf(capturedSchema, table.id);
+      for (const order of plan.order) {
+        const column = table.columns.find((column) => column.name === order.column)!;
+        // Text is ordered and compared by bytes on both sides (apiReadView,
+        // apiReadBoundary). Dates stay refused: their wire form is not the
+        // stored value on every engine, so the boundary could not be exact.
+        if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(column, dialect, integers).kind)) return refuse();
+      }
+      const baselinePlan = plan.unverifiedCursor === undefined ? plan : Object.freeze({ ...plan, unverifiedCursor: undefined });
+      baseline = buildCheckedReadView(capturedSchema, baselinePlan, policy);
+      orderKey = plan.order.map((o) => `${o.column}:${o.direction}`).join('\0');
+      if (
+        simpleMap &&
+        plan.unverifiedCursor === undefined &&
+        plan.filters.length === 0 &&
+        !('standingFilter' in plan && plan.standingFilter !== undefined)
+      ) {
+        if (simpleMap.size >= 128) simpleMap.delete(simpleMap.keys().next().value!);
+        simpleMap.set(simpleKey, { plan, baseline, orderKey });
+      }
+    }
     const actualCatalog = trustedFrozen
       ? cachedActualCatalog(capturedApp, capturedSchema, catalog, operation.resource)
       : catalogFingerprint({
@@ -262,7 +299,7 @@ export function createApiCursorReadView(
           // Introspection timestamp and approximate counts are not schema identity.
           // The engine that reads this operation's table; on several connections each table names its own.
           schema: {
-            dialect,
+            dialect: apiDialectOf(capturedSchema, operation.resource),
             foreignKeys: capturedSchema.foreignKeys,
             tables: capturedSchema.tables.map((table) => ({
               id: table.id,
@@ -274,7 +311,6 @@ export function createApiCursorReadView(
             })),
           },
         });
-    const orderKey = plan.order.map((o) => `${o.column}:${o.direction}`).join('\0');
     const scopeKey = `${metadata.scopeFingerprint}\0${metadata.deploymentId}\0${metadata.catalogId}\0${metadata.ttlMs}\0${actualCatalog}`;
     const binding = {
       appId: capturedApp.id,

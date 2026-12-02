@@ -747,16 +747,21 @@ function registerAppAuthRuntime(
   /* Listed once: a tenant request asks `assertCurrent` dozens of times, and
      listing the captured descriptors anew each time was one of the largest
      allocations a request made. The runtime itself is still read every time. */
-  const descriptors = Object.entries(Object.getOwnPropertyDescriptors(runtime));
+  const frozen = Object.isFrozen(runtime);
+  const descKeys = frozen ? [] : Object.keys(runtime);
+  const descValues = frozen ? [] : descKeys.map((key) => Object.getOwnPropertyDescriptor(runtime, key)!);
   const prototype = Object.getPrototypeOf(runtime);
   const { handler, sessionInstance, close, spec, embed } = runtime;
   const proofs = new WeakSet<VerifiedSessionInstance>();
   if (!sessionInstance) return denyTenant();
   const assertCurrent = () => {
     try {
-      if (closed() || Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
-      for (const [key, captured] of descriptors) {
-        const current = Object.getOwnPropertyDescriptor(runtime, key);
+      if (closed()) return denyTenant();
+      if (frozen) return;
+      if (Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
+      for (let i = 0; i < descKeys.length; i++) {
+        const captured = descValues[i]!;
+        const current = Object.getOwnPropertyDescriptor(runtime, descKeys[i]!);
         if (
           !current ||
           !('value' in current) ||

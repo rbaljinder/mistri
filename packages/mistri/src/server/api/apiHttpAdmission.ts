@@ -28,65 +28,107 @@ export function isDeeplyFrozen(value: unknown, seen = new Set<object>()): boolea
 }
 
 /**
- * Zero-allocation structural check that `raw` is still plain, proxy-free, getter-free
- * data whose `JSON.stringify(captureTenantData(raw))` equals `JSON.stringify(captured)`.
- * Avoids cloning, freezing, and stringifying large app/config graphs on every request.
+ * Compiles a captured tenant-data tree once into a specialized matcher function.
+ * Avoids repeated `for..in` / type-dispatch / Map-lookup overhead on hot request paths
+ * and remembers deeply-frozen subtrees after their first successful verification.
  */
-export function matchesCapturedTenantData(raw: unknown, captured: unknown, depth = 0): boolean {
-  if (depth > 24) return false;
-  if (captured === undefined || captured === null || typeof captured === 'boolean' || typeof captured === 'string') {
-    return raw === captured;
-  }
-  if (typeof captured === 'number') {
-    return typeof raw === 'number' && Number.isFinite(raw) && raw === captured;
-  }
-  if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
-  if (isUint8Array(captured)) {
-    if (!isUint8Array(raw) || raw.byteLength !== captured.byteLength) return false;
-    for (let i = 0; i < captured.byteLength; i++) if (raw[i] !== captured[i]) return false;
-    return true;
-  }
-  if (Array.isArray(captured)) {
-    if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return false;
-    const lenDesc = Object.getOwnPropertyDescriptor(raw, 'length');
-    if (!lenDesc || lenDesc.value !== captured.length) return false;
-    const rawKeys = Reflect.ownKeys(raw);
-    if (rawKeys.length !== captured.length + 1) return false;
-    for (let i = 0; i < captured.length; i++) {
-      const desc = Object.getOwnPropertyDescriptor(raw, i);
-      if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
-      if (!matchesCapturedTenantData(desc.value, captured[i], depth + 1)) return false;
+export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) => boolean {
+  const verifiedFrozen = new WeakSet<object>();
+  const compile = (cap: unknown, depth: number): ((raw: unknown) => boolean) => {
+    if (depth > 24) return () => false;
+    if (cap === undefined || cap === null || typeof cap === 'boolean' || typeof cap === 'string') {
+      return (raw) => raw === cap;
     }
-    return true;
-  }
-  if (Array.isArray(raw)) return false;
-  const proto = Object.getPrototypeOf(raw);
-  if (proto !== Object.prototype && proto !== null) return false;
-  const capObj = captured as Record<string, unknown>;
-  const rawKeys = Reflect.ownKeys(raw);
-  if (rawKeys.length > 65_537) return false;
-  let matchedDefined = 0;
-  for (let i = 0; i < rawKeys.length; i++) {
-    const key = rawKeys[i];
-    if (typeof key !== 'string') return false;
-    const desc = Object.getOwnPropertyDescriptor(raw, key);
-    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
-    const val = desc.value;
-    if (val === undefined) {
-      if (Object.hasOwn(capObj, key) && capObj[key] !== undefined) return false;
-      continue;
+    if (typeof cap === 'number') {
+      return (raw) => typeof raw === 'number' && Number.isFinite(raw) && raw === cap;
     }
-    if (!Object.hasOwn(capObj, key)) return false;
-    const capVal = capObj[key];
-    if (capVal === undefined) return false;
-    if (!matchesCapturedTenantData(val, capVal, depth + 1)) return false;
-    matchedDefined++;
-  }
-  let capDefined = 0;
-  for (const key in capObj) {
-    if (capObj[key] !== undefined) capDefined++;
-  }
-  return matchedDefined === capDefined;
+    if (isUint8Array(cap)) {
+      const len = cap.byteLength;
+      return (raw) => {
+        if (typeof raw !== 'object' || raw === null || isProxy(raw) || !isUint8Array(raw) || raw.byteLength !== len) return false;
+        for (let i = 0; i < len; i++) if (raw[i] !== cap[i]) return false;
+        return true;
+      };
+    }
+    if (Array.isArray(cap)) {
+      const len = cap.length;
+      const items = cap.map((item) => compile(item, depth + 1));
+      return (raw) => {
+        if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
+        if (verifiedFrozen.has(raw)) return true;
+        if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return false;
+        const lenDesc = Object.getOwnPropertyDescriptor(raw, 'length');
+        if (!lenDesc || lenDesc.value !== len) return false;
+        if (Reflect.ownKeys(raw).length !== len + 1) return false;
+        for (let i = 0; i < len; i++) {
+          const desc = Object.getOwnPropertyDescriptor(raw, i);
+          if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+          if (!items[i]!(desc.value)) return false;
+        }
+        if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+        return true;
+      };
+    }
+    const capObj = cap as Record<string, unknown>;
+    const expectedKeys: string[] = [];
+    const expectedMatchers: Array<(raw: unknown) => boolean> = [];
+    const matchMap = new Map<string, (raw: unknown) => boolean>();
+    for (const key of Object.keys(capObj)) {
+      const val = capObj[key];
+      if (val !== undefined) {
+        const matcher = compile(val, depth + 1);
+        expectedKeys.push(key);
+        expectedMatchers.push(matcher);
+        matchMap.set(key, matcher);
+      }
+    }
+    const expectedDefined = expectedKeys.length;
+    return (raw) => {
+      if (typeof raw !== 'object' || raw === null || isProxy(raw)) return false;
+      if (verifiedFrozen.has(raw)) return true;
+      if (Array.isArray(raw)) return false;
+      const proto = Object.getPrototypeOf(raw);
+      if (proto !== Object.prototype && proto !== null) return false;
+      const rawKeys = Reflect.ownKeys(raw);
+      if (rawKeys.length === expectedDefined) {
+        let sameOrder = true;
+        for (let i = 0; i < expectedDefined; i++) {
+          if (rawKeys[i] !== expectedKeys[i]) {
+            sameOrder = false;
+            break;
+          }
+        }
+        if (sameOrder) {
+          for (let i = 0; i < expectedDefined; i++) {
+            const desc = Object.getOwnPropertyDescriptor(raw, expectedKeys[i]!);
+            if (!desc?.enumerable || !Object.hasOwn(desc, 'value') || !expectedMatchers[i]!(desc.value)) return false;
+          }
+          if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+          return true;
+        }
+      }
+      if (rawKeys.length > 65_537) return false;
+      let matched = 0;
+      for (let i = 0; i < rawKeys.length; i++) {
+        const key = rawKeys[i];
+        if (typeof key !== 'string') return false;
+        const desc = Object.getOwnPropertyDescriptor(raw, key);
+        if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return false;
+        const val = desc.value;
+        const child = matchMap.get(key);
+        if (val === undefined) {
+          if (child !== undefined) return false;
+          continue;
+        }
+        if (child === undefined || !child(val)) return false;
+        matched++;
+      }
+      if (matched !== expectedDefined) return false;
+      if (Object.isFrozen(raw) && isDeeplyFrozen(raw)) verifiedFrozen.add(raw);
+      return true;
+    };
+  };
+  return compile(captured, 0);
 }
 
 /** Outstanding requests retained across adapter awaits, independent of arrivals. */

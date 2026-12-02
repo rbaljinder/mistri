@@ -12,11 +12,38 @@ interface NumericCodec<T> {
 }
 
 const MIN_INT64 = -9223372036854775808n,
-  MAX_INT64 = 9223372036854775807n;
+  MAX_INT64 = 9223372036854775807n,
+  MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER),
+  MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const CANONICAL_INTEGER = /^(?:0|[1-9][0-9]*|-[1-9][0-9]*)$(?![\s\S])/;
 const invalidInteger = (): never => {
   throw new TypeError('Expected an exact signed 64-bit integer in the selected representation.');
 };
+
+/** Fast exact parser for canonical decimal integer strings that fit in JS safe integer range (<= 15 digits). */
+function fastSafeDecimalString(value: string): number | undefined {
+  const len = value.length;
+  if (len === 0 || len > 15) return undefined;
+  let start = 0;
+  if (value.charCodeAt(0) === 45) {
+    // '-'
+    if (len === 1) return undefined;
+    start = 1;
+  }
+  const first = value.charCodeAt(start);
+  if (first === 48) {
+    // '0': only legal as bare "0" (never "-0" or "01")
+    return len === 1 ? 0 : undefined;
+  }
+  if (first < 49 || first > 57) return undefined;
+  let acc = first - 48;
+  for (let i = start + 1; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 48 || c > 57) return undefined;
+    acc = acc * 10 + (c - 48);
+  }
+  return start === 1 ? -acc : acc;
+}
 
 /** Positive canonical decimal integers up to one fixed positive bound.
  * Prefix alternatives encode the bound itself, not just a digit-count cap. */
@@ -60,14 +87,27 @@ export function int64Codec(representation: 'number' | 'decimal-string'): Numeric
     return Object.freeze({
       schema: Object.freeze({ type: 'string' as const, pattern: INT64_PATTERN, minLength: 1, maxLength: 20 }),
       encode(value: unknown) {
+        if (typeof value === 'number') {
+          if (!Number.isSafeInteger(value)) return invalidInteger();
+          return value === 0 ? '0' : String(value);
+        }
+        if (typeof value === 'string' && value.length <= 15 && fastSafeDecimalString(value) !== undefined) return value;
         return exactInteger(value).toString();
       },
     });
   return Object.freeze({
     schema: Object.freeze({ type: 'integer' as const, minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }),
     encode(value: unknown) {
+      if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value)) return invalidInteger();
+        return value === 0 ? 0 : value;
+      }
+      if (typeof value === 'string') {
+        const fast = fastSafeDecimalString(value);
+        if (fast !== undefined) return fast;
+      }
       const integer = exactInteger(value);
-      if (integer < BigInt(Number.MIN_SAFE_INTEGER) || integer > BigInt(Number.MAX_SAFE_INTEGER)) return invalidInteger();
+      if (integer < MIN_SAFE_BIGINT || integer > MAX_SAFE_BIGINT) return invalidInteger();
       return Number(integer);
     },
   });

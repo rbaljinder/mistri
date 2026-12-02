@@ -1,7 +1,6 @@
 /** Private encrypted cursor data, never bearer authority or query admission. */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { types } from 'node:util';
-import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { createApiReadBoundaryCodec } from './apiReadBoundary.js';
 
 const PREFIX = 'twc1.',
@@ -18,11 +17,40 @@ const record = (value: unknown, keys: readonly string[]): Record<string, unknown
 };
 const time = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000 ? value : fail();
+const LONE_SURROGATE = /\p{Cs}/u;
+const CONTROL_OR_SURROGATE = /[\p{Cc}\p{Cs}]/u;
 const text = (value: unknown): string =>
-  typeof value === 'string' && !!value && value === value.trim() && !/[\p{Cc}\p{Cs}]/u.test(value) && Buffer.byteLength(value) <= 256
+  typeof value === 'string' && !!value && value === value.trim() && !CONTROL_OR_SURROGATE.test(value) && Buffer.byteLength(value) <= 256
     ? value
     : fail();
 type BoundaryArgs = Parameters<typeof createApiReadBoundaryCodec>;
+
+function ownPlain(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || types.isProxy(value)) return fail();
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return fail();
+  return value as Record<string, unknown>;
+}
+
+function ownDataValue(obj: Record<string, unknown>, key: string): unknown {
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return fail();
+  return desc.value;
+}
+
+function canonicalScalar(value: unknown): string {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return fail();
+    return JSON.stringify(Object.is(value, -0) ? 0 : value);
+  }
+  if (typeof value === 'string') {
+    if (LONE_SURROGATE.test(value)) return fail();
+    return JSON.stringify(value);
+  }
+  return fail();
+}
 
 /** Expected bindings must be freshly computed by a trusted caller. Their
  * equality proves neither host identity, current grants nor DB collation.
@@ -65,47 +93,63 @@ export function createApiReadCursorCodec(
   const boundary = createApiReadBoundaryCodec(operation, schema, order, options);
   const operationId = operation.id,
     integers = options.integers;
+  const sortedBoundaryKeys = Object.freeze([...order.map((o) => o.column)].sort());
   const binding = (raw: unknown) => {
-    const value = record(snapshot(raw, MAX_PLAIN).value, [
-      'appId',
-      'apiVersion',
-      'operationId',
-      'scopeFingerprint',
-      'queryFingerprint',
-      'orderFingerprint',
-      'integers',
-    ]);
-    if (
-      typeof value.apiVersion !== 'number' ||
-      !Number.isSafeInteger(value.apiVersion) ||
-      value.apiVersion < 1 ||
-      value.operationId !== operationId ||
-      value.integers !== integers
-    )
+    const obj = ownPlain(raw);
+    if (Reflect.ownKeys(obj).length !== 7) return fail();
+    const apiVersion = ownDataValue(obj, 'apiVersion');
+    const appId = ownDataValue(obj, 'appId');
+    const opId = ownDataValue(obj, 'operationId');
+    const scopeFingerprint = ownDataValue(obj, 'scopeFingerprint');
+    const queryFingerprint = ownDataValue(obj, 'queryFingerprint');
+    const orderFingerprint = ownDataValue(obj, 'orderFingerprint');
+    const ints = ownDataValue(obj, 'integers');
+    if (typeof apiVersion !== 'number' || !Number.isSafeInteger(apiVersion) || apiVersion < 1 || opId !== operationId || ints !== integers)
       return fail();
     return Object.freeze({
-      appId: text(value.appId),
-      apiVersion: value.apiVersion as number,
-      operationId: text(value.operationId),
-      scopeFingerprint: text(value.scopeFingerprint),
-      queryFingerprint: text(value.queryFingerprint),
-      orderFingerprint: text(value.orderFingerprint),
+      appId: text(appId),
+      apiVersion,
+      operationId: text(opId),
+      scopeFingerprint: text(scopeFingerprint),
+      queryFingerprint: text(queryFingerprint),
+      orderFingerprint: text(orderFingerprint),
       integers,
     });
   };
   const typed = (raw: unknown) => {
-    const copy = snapshot(raw, MAX_PLAIN).value;
-    const encoded = boundary.encode(copy);
-    if (
-      !copy ||
-      typeof copy !== 'object' ||
-      Array.isArray(copy) ||
-      Object.keys(copy).length !== Object.keys(encoded).length ||
-      Object.keys(encoded).some((name) => !Object.hasOwn(copy, name))
-    )
-      return fail();
-    return encoded;
+    const obj = ownPlain(raw);
+    const rawKeys = Reflect.ownKeys(obj);
+    if (rawKeys.length !== sortedBoundaryKeys.length) return fail();
+    const copy: Record<string, unknown> = Object.create(null);
+    for (let i = 0; i < sortedBoundaryKeys.length; i++) {
+      const k = sortedBoundaryKeys[i]!;
+      const v = ownDataValue(obj, k);
+      if (typeof v === 'string' && LONE_SURROGATE.test(v)) return fail();
+      if (typeof v === 'number' && !Number.isFinite(v)) return fail();
+      copy[k] = typeof v === 'number' && Object.is(v, -0) ? 0 : v;
+    }
+    return boundary.encode(copy);
   };
+  const encodeCanonicalBoundary = (encoded: Readonly<Record<string, unknown>>): string => {
+    let out = '{';
+    for (let i = 0; i < sortedBoundaryKeys.length; i++) {
+      const k = sortedBoundaryKeys[i]!;
+      if (i > 0) out += ',';
+      out += JSON.stringify(k) + ':' + canonicalScalar(encoded[k]);
+    }
+    return out + '}';
+  };
+  const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const encodeCanonicalPayload = (
+    b: ReturnType<typeof binding>,
+    bound: Readonly<Record<string, unknown>>,
+    issued: number,
+    expires: number,
+  ): string =>
+    `{"binding":{"apiVersion":${b.apiVersion},"appId":${JSON.stringify(b.appId)},"integers":${JSON.stringify(b.integers)},` +
+    `"operationId":${JSON.stringify(b.operationId)},"orderFingerprint":${JSON.stringify(b.orderFingerprint)},` +
+    `"queryFingerprint":${JSON.stringify(b.queryFingerprint)},"scopeFingerprint":${JSON.stringify(b.scopeFingerprint)}},` +
+    `"boundary":${encodeCanonicalBoundary(bound)},"expiresAt":${expires},"issuedAt":${issued}}`;
   return Object.freeze({
     stage: 'encrypted-read-cursor' as const,
     authorization: 'pending' as const,
@@ -115,10 +159,10 @@ export function createApiReadCursorCodec(
         const issued = time(issuedAt),
           expires = time(expiresAt);
         if (expires <= issued) return fail();
-        const payload = snapshot(
-          { binding: binding(rawBinding), boundary: typed(rawBoundary), issuedAt: issued, expiresAt: expires },
-          MAX_PLAIN,
-        ).json;
+        const b = binding(rawBinding);
+        const bound = typed(rawBoundary);
+        const payload = encodeCanonicalPayload(b, bound, issued, expires);
+        if (Buffer.byteLength(payload, 'utf8') > MAX_PLAIN) return fail();
         const nonce = randomBytes(12),
           cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
         cipher.setAAD(DOMAIN);
@@ -143,16 +187,27 @@ export function createApiReadCursorCodec(
         decipher.setAAD(DOMAIN);
         decipher.setAuthTag(bytes.subarray(-16));
         const plain = Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
-        const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain);
-        const captured = snapshot(JSON.parse(decoded), MAX_PLAIN);
-        if (captured.json !== decoded) return fail();
-        const payload = record(captured.value, ['binding', 'boundary', 'issuedAt', 'expiresAt']);
-        if (snapshot(binding(payload.binding), MAX_PLAIN).json !== snapshot(expected, MAX_PLAIN).json) return fail();
+        const decoded = utf8Decoder.decode(plain);
+        if (Buffer.byteLength(decoded, 'utf8') > MAX_PLAIN) return fail();
+        const parsed: unknown = JSON.parse(decoded);
+        const payload = record(parsed, ['binding', 'boundary', 'issuedAt', 'expiresAt']);
+        const actualBinding = binding(payload.binding);
+        if (
+          actualBinding.apiVersion !== expected.apiVersion ||
+          actualBinding.appId !== expected.appId ||
+          actualBinding.integers !== expected.integers ||
+          actualBinding.operationId !== expected.operationId ||
+          actualBinding.orderFingerprint !== expected.orderFingerprint ||
+          actualBinding.queryFingerprint !== expected.queryFingerprint ||
+          actualBinding.scopeFingerprint !== expected.scopeFingerprint
+        )
+          return fail();
         const issuedAt = time(payload.issuedAt),
           expiresAt = time(payload.expiresAt);
         if (expiresAt <= issuedAt || clock < issuedAt || clock >= expiresAt) return fail();
         const value = typed(payload.boundary);
-        if (snapshot(value, MAX_PLAIN).json !== snapshot(payload.boundary, MAX_PLAIN).json) return fail();
+        // Verify exact canonical form of the decrypted JSON (sorted keys, exact wire encoding, no whitespace/duplicates).
+        if (encodeCanonicalPayload(actualBinding, value, issuedAt, expiresAt) !== decoded) return fail();
         return Object.freeze({ boundary: value, issuedAt, expiresAt, authorization: 'pending' as const });
       } catch {
         return fail();
