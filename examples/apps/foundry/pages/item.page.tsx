@@ -21,7 +21,7 @@ import {
   TextField,
   useFormat,
   useHref,
-  useMessage,
+  useMessages,
   Value,
 } from '@mistriwork/mistri/page';
 
@@ -92,6 +92,8 @@ const page = definePage({
     const [buyerEmail, setBuyerEmail] = useState('');
     const fmt = useFormat();
     const href = useHref();
+    const t = useMessages('item');
+    const cmd = useMessages('command');
     const seller = item?.seller;
 
     const moreQuery = page.useRows('listing', {
@@ -103,38 +105,14 @@ const page = definePage({
     });
     const more = (moreQuery.data ?? []).filter((row) => row.id !== item?.id).slice(0, 3);
 
-    const breadcrumbAria = useMessage('item.breadcrumbAria');
-    const breadcrumbHome = useMessage('item.breadcrumbHome');
-    const breadcrumbCollection = useMessage('item.breadcrumbCollection');
-    const notFoundTitle = useMessage('item.notFoundTitle');
-    const notFoundDescription = useMessage('item.notFoundDescription');
-    const monthlyNote = useMessage('item.monthlyNote', {
-      amount: item ? fmt.money(Math.round(item.price_cents / 12), { minor: true, round: true }) : '',
-    });
-    const holdTitle = useMessage('item.holdTitle');
-    const cancelLabel = useMessage('item.cancel');
-    const buyerNameLabel = useMessage('command.buyerName');
-    const buyerNamePlaceholder = useMessage('item.buyerNamePlaceholder');
-    const buyerEmailLabel = useMessage('command.buyerEmail');
-    const buyerEmailPlaceholder = useMessage('item.buyerEmailPlaceholder');
-    const confirmHoldLabel = useMessage('item.confirmHold');
-    const holdDone = useMessage('item.holdDone');
-    const holdGuarantee = useMessage('item.holdGuarantee');
-    const reserveCta = useMessage('item.reserveCta');
-    const unavailableStatus = useMessage('item.unavailableStatus', { status: item?.status ?? '' });
-    const workshopEyebrow = useMessage('item.workshopEyebrow');
-    const curatorNotesTitle = useMessage('item.curatorNotes');
-    const provenanceTitle = useMessage('item.provenance');
-    const alsoOnFoundry = useMessage('item.alsoOnFoundry');
-
     return (
       <Stack gap="section">
-        <Row gap="tight" ariaLabel={breadcrumbAria}>
-          <a href={href.page('door')}>{breadcrumbHome}</a>
+        <Row gap="tight" ariaLabel={t('breadcrumbAria')}>
+          <a href={href.page('door')}>{t('breadcrumbHome')}</a>
           <Text as="span" size="sm" muted>
             /
           </Text>
-          <a href={href.page('browse')}>{breadcrumbCollection}</a>
+          <a href={href.page('browse')}>{t('breadcrumbCollection')}</a>
           {item ? (
             <>
               <Text as="span" size="sm" muted>
@@ -146,148 +124,150 @@ const page = definePage({
         </Row>
 
         {!item ? (
-          <EmptyState title={notFoundTitle} description={notFoundDescription} />
+          <EmptyState title={t('notFoundTitle')} description={t('notFoundDescription')} />
         ) : (
           <Stack gap="section">
-              <Beside
-                railWidth="25rem"
-                gap="section"
-                stackBelow="56rem"
-                rail={
-                  <Card>
-                    <Card.Body>
-                      <Stack gap="field">
-                        <Stack gap="tight">
-                          <Eyebrow>
-                            {item.maker} · {item.year_made}
-                          </Eyebrow>
-                          <Heading level={1} size="xl">
-                            {item.title}
-                          </Heading>
-                        </Stack>
+            <Beside
+              railWidth="25rem"
+              gap="section"
+              stackBelow="56rem"
+              rail={
+                <Card>
+                  <Card.Body>
+                    <Stack gap="field">
+                      <Stack gap="tight">
+                        <Eyebrow>
+                          {item.maker} · {item.year_made}
+                        </Eyebrow>
+                        <Heading level={1} size="xl">
+                          {item.title}
+                        </Heading>
+                      </Stack>
 
-                        <Figure
-                          size="xl"
-                          value={<Value resource="listing" column="price_cents" value={item.price_cents} row={item} />}
-                          was={
-                            item.was_price_cents ? (
-                              <Value resource="listing" column="was_price_cents" value={item.was_price_cents} row={item} />
-                            ) : undefined
-                          }
-                          note={monthlyNote}
-                        />
+                      <Figure
+                        size="xl"
+                        value={<Value resource="listing" column="price_cents" value={item.price_cents} row={item} />}
+                        was={
+                          item.was_price_cents ? (
+                            <Value resource="listing" column="was_price_cents" value={item.was_price_cents} row={item} />
+                          ) : undefined
+                        }
+                        note={t('monthlyNote', {
+                          amount: fmt.money(Math.round(item.price_cents / 12), { minor: true, round: true }),
+                        })}
+                      />
 
-                        {item.status === 'live' ? (
-                          showHold ? (
-                            <Card variant="subtle">
-                              <Card.Body>
-                                <Stack gap="field">
-                                  <Row justify="between" align="center">
-                                    <Heading level={4}>{holdTitle}</Heading>
-                                    <Button variant="ghost" size="sm" onClick={() => setShowHold(false)}>
-                                      {cancelLabel}
-                                    </Button>
-                                  </Row>
-                                  <TextField
-                                    label={buyerNameLabel}
-                                    placeholder={buyerNamePlaceholder}
-                                    value={buyerName}
-                                    onValueChange={setBuyerName}
-                                  />
-                                  <TextField
-                                    label={buyerEmailLabel}
-                                    type="email"
-                                    placeholder={buyerEmailPlaceholder}
-                                    value={buyerEmail}
-                                    onValueChange={setBuyerEmail}
-                                  />
-                                  <CommandButton
-                                    command="reserveListing"
-                                    row={item}
-                                    values={{ buyer_name: buyerName, buyer_email: buyerEmail }}
-                                    label={confirmHoldLabel}
-                                    variant="primary"
-                                    done={holdDone}
-                                  />
-                                  <Text size="sm" muted>
-                                    {holdGuarantee}
-                                  </Text>
-                                </Stack>
-                              </Card.Body>
-                            </Card>
-                          ) : (
-                            <Button variant="primary" block onClick={() => setShowHold(true)}>
-                              {reserveCta}
-                            </Button>
-                          )
-                        ) : (
-                          <Badge tone="warning">{unavailableStatus}</Badge>
-                        )}
-
-                        <DescriptionList
-                          resource="listing"
-                          row={item}
-                          fields={['condition', 'category', 'city', 'year_made']}
-                          columns={2}
-                        />
-
-                        {seller ? (
+                      {item.status === 'live' ? (
+                        showHold ? (
                           <Card variant="subtle">
                             <Card.Body>
-                              <Stack gap="tight">
-                                <Eyebrow>{workshopEyebrow}</Eyebrow>
-                                <Heading level={4}>{seller.name}</Heading>
+                              <Stack gap="field">
+                                <Row justify="between" align="center">
+                                  <Heading level={4}>{t('holdTitle')}</Heading>
+                                  <Button variant="ghost" size="sm" onClick={() => setShowHold(false)}>
+                                    {t('cancel')}
+                                  </Button>
+                                </Row>
+                                <TextField
+                                  label={cmd('buyerName')}
+                                  placeholder={t('buyerNamePlaceholder')}
+                                  value={buyerName}
+                                  onValueChange={setBuyerName}
+                                />
+                                <TextField
+                                  label={cmd('buyerEmail')}
+                                  type="email"
+                                  placeholder={t('buyerEmailPlaceholder')}
+                                  value={buyerEmail}
+                                  onValueChange={setBuyerEmail}
+                                />
+                                <CommandButton
+                                  command="reserveListing"
+                                  row={item}
+                                  values={{ buyer_name: buyerName, buyer_email: buyerEmail }}
+                                  label={t('confirmHold')}
+                                  variant="primary"
+                                  done={t('holdDone')}
+                                />
                                 <Text size="sm" muted>
-                                  {seller.specialty} · {seller.city}
+                                  {t('holdGuarantee')}
                                 </Text>
-                                <Text size="sm">{seller.bio}</Text>
                               </Stack>
                             </Card.Body>
                           </Card>
-                        ) : null}
-                      </Stack>
-                    </Card.Body>
-                  </Card>
-                }
-              >
-                <Photos from="listing_photo" whose="listing_id" record={item} sort="position asc" aspect="3/2" caption="caption" />
-              </Beside>
+                        ) : (
+                          <Button variant="primary" block onClick={() => setShowHold(true)}>
+                            {t('reserveCta')}
+                          </Button>
+                        )
+                      ) : (
+                        <Badge tone="warning">{t('unavailableStatus', { status: item.status })}</Badge>
+                      )}
 
-              <Cluster min="20rem" gap="section">
-                <Card title={curatorNotesTitle}>
-                  <Card.Body>
-                    <Text>{item.description}</Text>
-                  </Card.Body>
-                </Card>
-                <Card title={provenanceTitle}>
-                  <Card.Body>
-                    <Text>{item.provenance}</Text>
-                  </Card.Body>
-                </Card>
-              </Cluster>
-
-              {more.length > 0 ? (
-                <Stack gap="field">
-                  <Heading level={2} size="xl">
-                    {alsoOnFoundry}
-                  </Heading>
-                  <Cluster min="16rem" gap="field">
-                    {more.map((other) => (
-                      <MediaCard
-                        key={other.id}
-                        href={href.page('item', { id: String(other.id) })}
-                        media={other.cover}
-                        alt={other.title}
-                        aspect="3/2"
-                        eyebrow={`${other.maker} · ${other.city}`}
-                        title={other.title}
-                        value={<Value resource="listing" column="price_cents" value={other.price_cents} row={other} />}
+                      <DescriptionList
+                        resource="listing"
+                        row={item}
+                        fields={['condition', 'category', 'city', 'year_made']}
+                        columns={2}
                       />
-                    ))}
-                  </Cluster>
-                </Stack>
-              ) : null}
-            </Stack>
+
+                      {seller ? (
+                        <Card variant="subtle">
+                          <Card.Body>
+                            <Stack gap="tight">
+                              <Eyebrow>{t('workshopEyebrow')}</Eyebrow>
+                              <Heading level={4}>{seller.name}</Heading>
+                              <Text size="sm" muted>
+                                {seller.specialty} · {seller.city}
+                              </Text>
+                              <Text size="sm">{seller.bio}</Text>
+                            </Stack>
+                          </Card.Body>
+                        </Card>
+                      ) : null}
+                    </Stack>
+                  </Card.Body>
+                </Card>
+              }
+            >
+              <Photos from="listing_photo" whose="listing_id" record={item} sort="position asc" aspect="3/2" caption="caption" />
+            </Beside>
+
+            <Cluster min="20rem" gap="section">
+              <Card title={t('curatorNotes')}>
+                <Card.Body>
+                  <Text>{item.description}</Text>
+                </Card.Body>
+              </Card>
+              <Card title={t('provenance')}>
+                <Card.Body>
+                  <Text>{item.provenance}</Text>
+                </Card.Body>
+              </Card>
+            </Cluster>
+
+            {more.length > 0 ? (
+              <Stack gap="field">
+                <Heading level={2} size="xl">
+                  {t('alsoOnFoundry')}
+                </Heading>
+                <Cluster min="16rem" gap="field">
+                  {more.map((other) => (
+                    <MediaCard
+                      key={other.id}
+                      href={href.page('item', { id: String(other.id) })}
+                      media={other.cover}
+                      alt={other.title}
+                      aspect="3/2"
+                      eyebrow={`${other.maker} · ${other.city}`}
+                      title={other.title}
+                      value={<Value resource="listing" column="price_cents" value={other.price_cents} row={other} />}
+                    />
+                  ))}
+                </Cluster>
+              </Stack>
+            ) : null}
+          </Stack>
         )}
       </Stack>
     );

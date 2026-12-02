@@ -124,6 +124,7 @@ export const UI_EXPORTS = [
   'useVisitor',
   'useAnalytics',
   'useMessage',
+  'useMessages',
   'useDeployment',
   'useBranding',
   'useTeam',

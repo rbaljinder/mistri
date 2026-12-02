@@ -159,10 +159,27 @@ function withoutComments(source: string, css: boolean): string {
  */
 function messageKeysIn(source: string): Array<{ key: string; line: number }> {
   const text = withoutComments(source, false);
-  return [...text.matchAll(/\buseMessage\s*\(\s*(['"`])((?:(?!\1)[^\\$\n])+)\1/g)].map((match) => ({
+  const found: Array<{ key: string; line: number }> = [
+    ...text.matchAll(/\buseMessage\s*\(\s*(['"`])((?:(?!\1)[^\\$\n])+)\1/g),
+  ].map((match) => ({
     key: match[2]!,
     line: text.slice(0, match.index).split('\n').length,
   }));
+  const translators = [
+    ...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*useMessages\s*\(\s*(?:(['"`])((?:(?!\2)[^\\$\n])+)\2)?\s*\)/g),
+  ];
+  for (const decl of translators) {
+    const fnName = decl[1]!;
+    const prefix = decl[3] ? `${decl[3]}.` : '';
+    const callRe = new RegExp(`(?<![.\\w$])${fnName.replace(/\$/g, '\\$')}\\s*\\(\\s*(['"\`])((?:(?!\\1)[^\\\\$\\n])+)\\1`, 'g');
+    for (const call of text.matchAll(callRe)) {
+      found.push({
+        key: `${prefix}${call[2]!}`,
+        line: text.slice(0, call.index).split('\n').length,
+      });
+    }
+  }
+  return found;
 }
 
 /**

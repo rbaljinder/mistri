@@ -48,14 +48,29 @@ type LoadReply = Reply & { reads?: readonly string[] };
  * command asks the loader again only when the command wrote one of them. Undefined, and so asked again after every
  * command, for a loader that declares none (it hands the page what the server knows) or one that cannot be told.
  */
-function loaderReads(schema: DatabaseSchema, loader: PageLoader, logical: (local: string) => string): readonly string[] | undefined {
-  if (!loader.reads.length) return undefined;
+function loaderReads(
+  schema: DatabaseSchema,
+  loader: PageLoader,
+  logical: (local: string) => string,
+  logicalFor: (source: string, local: string) => string,
+): readonly string[] | undefined {
+  const extraEntries = Object.values(loader.sources ?? {});
+  if (!loader.reads.length && !extraEntries.length) return undefined;
   const reads = new Set<string>();
-  for (const name of loader.reads) {
-    const id = tableNamed(schema, logical(name))?.id;
+  const addLogical = (qualified: string): boolean => {
+    const id = tableNamed(schema, qualified)?.id;
     const found = id === undefined ? undefined : readTables(schema, id, null);
-    if (!found) return undefined;
+    if (!found) return false;
     for (const table of found) reads.add(table);
+    return true;
+  };
+  for (const name of loader.reads) {
+    if (!addLogical(logical(name))) return undefined;
+  }
+  for (const extra of extraEntries) {
+    for (const name of extra.reads) {
+      if (!addLogical(logicalFor(extra.source, name))) return undefined;
+    }
   }
   return [...reads].sort();
 }
@@ -165,12 +180,14 @@ export async function pageLoad(options: {
      pageLoadPlace), so one it read without saying would be a value the page never asked it again for. */
   if (loader.params) for (const param of Object.keys(params)) if (!loader.params.includes(param)) delete params[param];
   try {
+    const logicalFor = (source: string, local: string) => logicalResource(app, source, local);
     const data = await runPageLoader({
       name,
       loader,
       reader: options.reader,
       schema,
       ...(loader.source ? { logical: (local: string) => logicalResource(app, loader.source!, local) } : {}),
+      logicalFor,
       params,
       viewer: { ...(options.account === undefined ? {} : { account: options.account }), roles: [...options.roles] },
       now: clockNow(),
@@ -181,7 +198,7 @@ export async function pageLoad(options: {
     const logical = loader.source ? (local: string) => logicalResource(app, loader.source!, local) : (local: string) => local;
     let reads: readonly string[] | undefined;
     try {
-      reads = loaderReads(options.toldFrom ?? schema, loader, logical);
+      reads = loaderReads(options.toldFrom ?? schema, loader, logical, logicalFor);
     } catch {
       reads = undefined;
     }

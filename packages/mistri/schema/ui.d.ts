@@ -880,6 +880,21 @@ export declare function useMessage(
   key: import('./app.js').AppMessageKey,
   args?: Readonly<Record<string, string | number | boolean | Date | null | undefined>>,
 ): string;
+type MessagePrefix<K extends string> = string extends K ? string : K extends `${infer P}.${string}` ? P : never;
+type ScopedMessageKey<K extends string, P extends string> = string extends K ? string : K extends `${P}.${infer Rest}` ? Rest : never;
+/** Scoped translator for the App's messages (`messages/<locale>.ts`), redrawing when the reader picks another language:
+    `const t = useMessages('item')` lets you call `t('holdTitle')` or `t('monthlyNote', { amount })` inline in JSX.
+    Without a prefix, `t` accepts any full `AppMessageKey`. */
+export declare function useMessages<P extends MessagePrefix<import('./app.js').AppMessageKey>>(
+  prefix: P,
+): (
+  key: ScopedMessageKey<import('./app.js').AppMessageKey, P>,
+  args?: Readonly<Record<string, string | number | boolean | Date | null | undefined>>,
+) => string;
+export declare function useMessages(): (
+  key: import('./app.js').AppMessageKey,
+  args?: Readonly<Record<string, string | number | boolean | Date | null | undefined>>,
+) => string;
 /** How `useFormat().money` says a figure, as a column's display rule does (`format: 'money'`). */
 export interface MoneyFormat {
   /** An ISO 4217 code; the App's `ui.currency` when not given. */

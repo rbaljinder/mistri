@@ -76,6 +76,7 @@ export {
   useHref,
   useLook,
   useMessage,
+  useMessages,
   useNavigate,
   useNotice,
   useRecord,

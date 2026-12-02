@@ -1000,6 +1000,27 @@ export function useMessage(key: string, args?: Readonly<Record<string, string | 
   return host.message(key, args);
 }
 
+/**
+ * Scoped translator for the App's messages (`messages/<locale>.ts`), redrawing
+ * when the reader switches languages: `const t = useMessages('item')` lets you
+ * call `t('holdTitle')` or `t('monthlyNote', { amount })` inline inside JSX
+ * without hoisting a separate `useMessage(...)` hook for every string.
+ */
+export function useMessages(
+  prefix?: string,
+): (key: string, args?: Readonly<Record<string, string | number | boolean | Date | null | undefined>>) => string {
+  const host = useUiHost();
+  const lang = useSyncExternalStore(subscribeMessages, messageLanguage, messageLanguage);
+  const head = prefix ? `${prefix}.` : '';
+  return useCallback(
+    (key: string, args?: Readonly<Record<string, string | number | boolean | Date | null | undefined>>) => {
+      void lang;
+      return host.message(`${head}${key}`, args);
+    },
+    [host, head, lang],
+  );
+}
+
 /** How `useFormat().money` says a figure: as a column's display rule says one (`format: 'money'`). */
 interface UiMoneyFormat {
   /** An ISO 4217 code; the App's `ui.currency` when not given. */
