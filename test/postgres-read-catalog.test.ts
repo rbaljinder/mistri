@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPinnedPostgresReadOwner } from '../packages/engine/src/adapters/postgresReadCatalog.js';
+import {
+  apiReadCacheTtlMs,
+  createPinnedPostgresReadOwner,
+  DEFAULT_API_READ_CACHE_TTL_MS,
+} from '../packages/engine/src/adapters/postgresReadCatalog.js';
 import type { PostgresReadSnapshot } from '../packages/engine/src/adapters/postgres.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 
@@ -197,4 +201,15 @@ test('retirement while native execution awaits drains but cannot hand out the re
   await refused;
   await retirement;
   assert.equal(drained, true);
+});
+
+test('MISTRI_API_READ_CACHE defaults to 30s, accepts 0..300s, and rejects invalid values', () => {
+  assert.equal(DEFAULT_API_READ_CACHE_TTL_MS, 30_000);
+  assert.equal(apiReadCacheTtlMs({}), 30_000);
+  assert.equal(apiReadCacheTtlMs({ MISTRI_API_READ_CACHE: '0' }), 0);
+  assert.equal(apiReadCacheTtlMs({ MISTRI_API_READ_CACHE: ' 2.5 ' }), 2_500);
+  assert.equal(apiReadCacheTtlMs({ MISTRI_API_READ_CACHE: '300' }), 300_000);
+  for (const bad of ['-1', '301', 'thirty', '1e3']) {
+    assert.throws(() => apiReadCacheTtlMs({ MISTRI_API_READ_CACHE: bad }), /0 to 300/);
+  }
 });

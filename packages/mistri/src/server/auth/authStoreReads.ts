@@ -98,6 +98,8 @@ export interface AuthStoreReads {
   ): Promise<T>;
   /** Keep `value` for `key` as a read asked at `mark` would be: only if the store has not changed since. */
   prime(key: string, value: unknown, mark: ReadMark, tags?: AuthSessionTags): void;
+  /** Monotonic counter bumped on every local or cross-worker mutation of the auth store. */
+  writeEpoch?(): number;
   /** The pool's client is about to send `text`; what it returns is called once it is answered. */
   statement(client: object, text: string | undefined, params?: readonly unknown[]): () => void;
   /** The client's connection ended: a transaction it held open with a write in it is over. */
@@ -164,11 +166,13 @@ function listen(): void {
 }
 
 const READ = /^SELECT\b/i;
+const DML_OR_DDL = /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\b/i;
+const isReadStatement = (sql: string): boolean => READ.test(sql) || (/^WITH\b/i.test(sql) && !DML_OR_DDL.test(sql));
 const BEGINS = /^(?:BEGIN|START\s+TRANSACTION)\b/i;
 /** As postgresPooler.ts reads a transaction's end: not ROLLBACK TO a savepoint, and not the PREPARED forms. */
 const ENDS = /^(?:COMMIT|END|ABORT|ROLLBACK)\b(?!\s+(?:(?:WORK|TRANSACTION)\s+)?(?:TO|PREPARED)\b)/i;
 /** Change nothing a session read sees. */
-const NEUTRAL = /^(?:SAVEPOINT|RELEASE|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO|SET|RESET|SHOW)\b/i;
+const NEUTRAL = /^(?:SAVEPOINT|RELEASE|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO|SET|RESET|SHOW|LOCK\s+TABLE)\b/i;
 /** Pure single-table INSERT into Better Auth tables (no ON CONFLICT DO UPDATE): never alters existing positive sessions. */
 const PURE_INSERT =
   /^INSERT\s+INTO\s+(?:"?mistri"?\.)?"?(?:auth_session|auth_user|auth_account|auth_verification)"?\s*(?:\([^)]*\)\s*)?VALUES\s*\(/i;
@@ -448,6 +452,7 @@ export function createAuthStoreReads(
       return promise;
     },
     prime: (key, value, mark, tags) => put(key, value, mark, tags),
+    writeEpoch: () => shared.seq,
     statement(client, text, params) {
       const state = open.get(client);
       const statement = text === undefined ? undefined : statementHead(text).trim().replace(/;\s*$/, '');
@@ -463,9 +468,19 @@ export function createAuthStoreReads(
         flushTx(state);
         return () => flushTx(state);
       }
-      if (single && (READ.test(statement) || NEUTRAL.test(statement))) return () => {};
+      if (single && (isReadStatement(statement) || NEUTRAL.test(statement))) return () => {};
       // Several settings at once (a session's setup as its connection opens) change no row either.
-      if (statement?.split(';').every((part) => NEUTRAL.test(statementHead(part)))) return () => {};
+      if (statement !== undefined) {
+        const parts = statement
+          .split(';')
+          .map((part) => statementHead(part).trim())
+          .filter(Boolean);
+        if (parts.length > 0 && parts.every((part) => NEUTRAL.test(part))) return () => {};
+        if (parts.length > 1 && BEGINS.test(parts[0]!) && parts.slice(1).every((part) => NEUTRAL.test(part))) {
+          open.set(client, { scope: 'none', targets: new Set() });
+          return () => {};
+        }
+      }
       if (single) {
         const classified = classifyWrite(statement, params);
         if (classified.kind === 'insert') {

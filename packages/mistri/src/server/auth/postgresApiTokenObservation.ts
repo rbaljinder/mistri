@@ -19,10 +19,35 @@ import {
   observedRowScope,
   scopeOperation,
 } from '../api/apiTokenScope.js';
-import { createPostgresApiTokenStore } from './postgresApiTokenStore.js';
-import { readPostgresEligibleAccountRoles } from './nativeAccountObservation.js';
+import {
+  API_TOKEN_STORE_ID,
+  API_TOKEN_STORE_VERSION,
+  encodeApiTokenStoreBinding,
+  parseApiTokenStoreBinding,
+} from '../../adapters/auth/postgresApiTokenLayout.js';
+import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
+import { POSTGRES_STORE_META_TABLE } from '@mistriwork/engine/adapters/storeMeta.js';
+import { apiTokenSqlColumns, decodeApiTokenSqlRow } from '../api/apiTokenStorageContract.js';
+import { parsePostgresEligibleAccountRow } from './nativeAccountObservation.js';
 import { ApiTokenStoreUnavailable, throughApiTokenStoreAsync } from './apiTokenStoreFailure.js';
 import type { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
+import type { LayoutTrust } from '../../adapters/commands/postgresRelations.js';
+
+const readCatalogCache = new WeakMap<AppDef, WeakMap<DatabaseSchema, ReadonlyArray<ReturnType<typeof scopeOperation>>>>();
+function cachedReadScopeOperations(app: AppDef, schema: DatabaseSchema) {
+  let bySchema = readCatalogCache.get(app);
+  if (!bySchema) {
+    bySchema = new WeakMap();
+    readCatalogCache.set(app, bySchema);
+  }
+  let ops = bySchema.get(schema);
+  if (!ops) {
+    const catalog = apiReadTokenCatalog(app.api!, app, schema);
+    ops = Object.freeze(catalog.operations.map((operation) => Object.freeze(scopeOperation(operation))));
+    bySchema.set(schema, ops);
+  }
+  return ops;
+}
 
 const refuse = (): never => {
   throw new Error('PostgreSQL API token observation is unavailable.');
@@ -30,6 +55,57 @@ const refuse = (): never => {
 const accounts = runtimeTable('postgres', 'auth_user'),
   tokens = runtimeTable('postgres', 'auth_api_token'),
   grants = runtimeTable('postgres', 'auth_oauth_grant');
+const timeCols = new Set<string>(['created_at', 'expires_at', 'revoked_at', 'last_used_at']);
+const tokenProjection = apiTokenSqlColumns.map((name) => `${name}${timeCols.has(name) ? '::float8' : ''} AS "${name}"`).join(',');
+const DISCOVERY_SQL = `SELECT subject_kind, subject_id, digest FROM ${tokens} WHERE token_id=$1 COLLATE "C" AND app_id=$2 COLLATE "C"`;
+const LOCKED_BUNDLE_SQL = `WITH tok_lock AS (
+  SELECT ${tokenProjection}, (oauth_grant_id IS NOT NULL) AS "__has_oauth"
+  FROM ${tokens}
+  WHERE token_id=$1 COLLATE "C" AND app_id=$2 COLLATE "C"
+  FOR SHARE
+),
+parent_row AS (
+  SELECT ${tokenProjection}
+  FROM ${tokens}
+  WHERE app_id=$2 COLLATE "C" AND token_id=(SELECT scope_parent_id FROM tok_lock)
+  FOR SHARE
+),
+meta AS (
+  SELECT version, immutable, binding_json, (binding_json = $3 COLLATE "C") AS matches
+  FROM ${POSTGRES_STORE_META_TABLE}
+  WHERE store_id=$4 COLLATE "C"
+),
+acct AS (
+  SELECT id, role, banned, floor(extract(epoch FROM "banExpires") * 1000)::float8 AS "banExpires"
+  FROM ${accounts}
+  WHERE id=$5 COLLATE "C"
+)
+SELECT
+  (SELECT row_to_json(tok_lock) FROM tok_lock) AS token,
+  (SELECT row_to_json(parent_row) FROM parent_row) AS parent,
+  (SELECT row_to_json(meta) FROM meta) AS meta,
+  (SELECT row_to_json(acct) FROM acct) AS account`;
+const LOCKED_SERVICE_BUNDLE_SQL = `WITH tok_lock AS (
+  SELECT ${tokenProjection}, (oauth_grant_id IS NOT NULL) AS "__has_oauth"
+  FROM ${tokens}
+  WHERE token_id=$1 COLLATE "C" AND app_id=$2 COLLATE "C"
+  FOR SHARE
+),
+parent_row AS (
+  SELECT ${tokenProjection}
+  FROM ${tokens}
+  WHERE app_id=$2 COLLATE "C" AND token_id=(SELECT scope_parent_id FROM tok_lock)
+  FOR SHARE
+),
+meta AS (
+  SELECT version, immutable, binding_json, (binding_json = $3 COLLATE "C") AS matches
+  FROM ${POSTGRES_STORE_META_TABLE}
+  WHERE store_id=$4 COLLATE "C"
+)
+SELECT
+  (SELECT row_to_json(tok_lock) FROM tok_lock) AS token,
+  (SELECT row_to_json(parent_row) FROM parent_row) AS parent,
+  (SELECT row_to_json(meta) FROM meta) AS meta`;
 /** `commands` is the combined read + command catalog from
  * `captureApiTokenCommandContext`, exactly as the SQLite observer takes it;
  * without it the App must be a read-only API context, as before. */
@@ -41,6 +117,12 @@ export async function observePostgresAccountToken(
     schema?: DatabaseSchema;
     storeId: string;
     assertCurrent: () => void;
+    /** Shared auth-store layout trust for this observation owner. */
+    trust?: LayoutTrust;
+    /** True when the caller's transaction already attested layout (warm trust) and locked store_meta + auth_api_token IN ROW EXCLUSIVE MODE. */
+    tableLocked?: boolean;
+    /** Already-discovered subject (e.g. from the initial observe in a two-phase handoff) to skip redundant discovery while still locking and verifying against the fresh locked token row. */
+    knownSubject?: Readonly<{ kind: string; id: string }>;
     /** Where OAuth-issued tokens are honoured (api/oauthConfig.ts): the ceiling on the roles they carry. */
     oauth?: Readonly<{ roles: readonly string[] }>;
   },
@@ -62,13 +144,16 @@ export async function observePostgresAccountToken(
       isProxy(clock)
     )
       return refuse();
-    const { app, schema, storeId, assertCurrent } = input;
+    const { app, schema, storeId, assertCurrent, trust, tableLocked, knownSubject } = input;
     if (!app.api) return refuse();
     if (tenant ? commands !== undefined || app.auth?.rows !== 'tenant' : app.auth?.rows === 'tenant') return refuse();
     if (!commands && !tenant) assertAppApiContext(app);
-    const catalog = tenant ?? commands ?? apiReadTokenCatalog(app.api, app, schema!),
-      id = apiTokenSecretId(rawCredential);
-    const scopeOperations = Object.freeze(catalog.operations.map((operation) => Object.freeze(scopeOperation(operation))));
+    const id = apiTokenSecretId(rawCredential);
+    const expectedBinding = encodeApiTokenStoreBinding(app.id, storeId);
+    const scopeOperations =
+      tenant || commands
+        ? Object.freeze((tenant ?? commands)!.operations.map((operation) => Object.freeze(scopeOperation(operation))))
+        : cachedReadScopeOperations(app, schema!);
     // Only the facts narrowApiTokenScope reads are retained across awaits.
     // The complete parsed App remains the trusted catalog construction input.
     const scopedApp = {
@@ -91,14 +176,23 @@ export async function observePostgresAccountToken(
     };
     now();
     return await operations.run(async () => {
-      let live = true,
-        drained = false;
+      let live = true;
       const current = () => {
         if (!live) return refuse();
         const result: unknown = assertCurrent();
         if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
         if (result !== undefined || !live) return refuse();
       };
+      // Store-judgement queries (attest, lock table, discovery, locked bundle): failures stay opaque judgements,
+      // matching createPostgresApiTokenStore's contract (apiTokenStoreFailure.ts).
+      function rawQuery(sql: string, values?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
+      function rawQuery(sql: { text: string; values?: unknown[]; rowMode?: string }): Promise<PgResult<unknown[]>>;
+      async function rawQuery(sql: string | { text: string; values?: unknown[]; rowMode?: string }, values?: unknown[]) {
+        current();
+        const result = typeof sql === 'string' ? await client.query(sql, values) : await client.query(sql);
+        current();
+        return result;
+      }
       function query(sql: string, values?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
       function query(sql: { text: string; values?: unknown[]; rowMode?: string }): Promise<PgResult<unknown[]>>;
       async function query(sql: string | { text: string; values?: unknown[]; rowMode?: string }, values?: unknown[]) {
@@ -113,72 +207,120 @@ export async function observePostgresAccountToken(
         current();
         return result;
       }
-      const guarded: PgQuery = { query },
-        storeOperations = new TransactionOperations();
+      const rawGuarded: PgQuery = { query: rawQuery };
       try {
         current();
-        const store = createPostgresApiTokenStore(guarded, storeOperations, { appId: scopedApp.id, storeId }, current);
-        // Reading a row is not wrapped: a row that will not decode is a
-        // judgement about what is stored, not proof the store is down, and the
-        // two cannot be told apart here. The plain statements below are, and so
-        // are connecting, beginning and committing, where an unreachable or
-        // terminated store actually shows itself.
-        const initial = await store.lookup(id);
-        current();
-        /* A service token is a tenant App's alone (api.service): it has no account to lock or read, and its
-           authority is the App's declaration, read now, and the tenant's state, which the tenant runtime reads in
-           the business store. */
-        const service = tenant !== undefined && initial?.record.subject.kind === 'service';
-        if (
-          !initial ||
-          (initial.record.subject.kind !== 'account' && !service) ||
-          !matchesApiTokenSecret(scopedApp.id, id, rawCredential, initial.digest)
-        )
-          return refuse();
-        // Discovery is not the result. Lock account before token, matching
-        // maintenance revoke when audit actor and token subject are identical.
-        const subjectId = initial.record.subject.id,
-          subjectKind = initial.record.subject.kind;
+        if (!tableLocked) {
+          try {
+            if (trust) await trust.through('auth', () => assertPostgresAuthStore(rawGuarded));
+            else await assertPostgresAuthStore(rawGuarded);
+          } catch {
+            trust?.forget();
+            return refuse();
+          }
+          current();
+          await rawQuery(`LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${tokens} IN ROW EXCLUSIVE MODE`);
+        }
+        let subjectKind: string;
+        let subjectId: string;
+        let service: boolean;
+        if (knownSubject) {
+          subjectKind = knownSubject.kind;
+          subjectId = knownSubject.id;
+          service = tenant !== undefined && subjectKind === 'service';
+          if (subjectKind !== 'account' && !service) return refuse();
+        } else {
+          // Discovery is not the result. Lock account before token, matching
+          // maintenance revoke when audit actor and token subject are identical.
+          const initialRows = (await rawQuery(DISCOVERY_SQL, [id, scopedApp.id])).rows;
+          if (initialRows.length !== 1) return refuse();
+          const initial = initialRows[0];
+          if (
+            typeof initial.subject_kind !== 'string' ||
+            typeof initial.subject_id !== 'string' ||
+            !matchesApiTokenSecret(scopedApp.id, id, rawCredential, initial.digest)
+          )
+            return refuse();
+          subjectKind = initial.subject_kind;
+          subjectId = initial.subject_id;
+          service = tenant !== undefined && subjectKind === 'service';
+          if (subjectKind !== 'account' && !service) return refuse();
+        }
         if (!service) {
           const accountLock = (await query(`SELECT id FROM ${accounts} WHERE id=$1 COLLATE "C" FOR SHARE`, [subjectId])).rows;
           if (accountLock.length !== 1 || accountLock[0].id !== subjectId) return refuse();
         }
-        const tokenLock = (
-          await query(`SELECT token_id FROM ${tokens} WHERE token_id=$1 COLLATE "C" AND app_id=$2 COLLATE "C" FOR SHARE`, [
-            id,
-            scopedApp.id,
-          ])
+        // Single locked read: acquires FOR SHARE on token (and its `$scope` parent, if any) strictly after
+        // accountLock, and returns the EvalPlanQual post-lock token/parent rows, store_meta ownership check,
+        // and the already-locked account row in one round trip.
+        const bundleRows = (
+          await rawQuery(
+            service ? LOCKED_SERVICE_BUNDLE_SQL : LOCKED_BUNDLE_SQL,
+            service
+              ? [id, scopedApp.id, expectedBinding, API_TOKEN_STORE_ID]
+              : [id, scopedApp.id, expectedBinding, API_TOKEN_STORE_ID, subjectId],
+          )
         ).rows;
-        if (tokenLock.length !== 1 || tokenLock[0].token_id !== id) return refuse();
-        // A `$scope` token stands while its parent does: the parent read with it, in this transaction, so revoking
-        // the parent ends it here and costs no statement of its own.
-        const found = await store.lookupWithParent(id);
-        current();
-        const stored = found?.token,
-          parent = found?.parent;
+        if (bundleRows.length !== 1) return refuse();
+        const bundle = bundleRows[0];
+        const meta =
+          bundle.meta && typeof bundle.meta === 'object' && !Array.isArray(bundle.meta) ? (bundle.meta as Record<string, unknown>) : null;
+        const parsedMeta = meta && typeof meta.binding_json === 'string' ? parseApiTokenStoreBinding(meta.binding_json) : null;
         if (
-          !stored ||
+          !meta ||
+          meta.version !== API_TOKEN_STORE_VERSION ||
+          meta.immutable !== false ||
+          meta.matches !== true ||
+          !parsedMeta ||
+          parsedMeta.app_id !== scopedApp.id ||
+          parsedMeta.store_id !== storeId
+        )
+          return refuse();
+        const rawToken =
+          bundle.token && typeof bundle.token === 'object' && !Array.isArray(bundle.token)
+            ? ({ ...(bundle.token as Record<string, unknown>) } as Record<string, unknown>)
+            : null;
+        if (!rawToken) return refuse();
+        const hasOauth = rawToken.__has_oauth;
+        delete rawToken.__has_oauth;
+        const stored = decodeApiTokenSqlRow(rawToken);
+        if (
+          stored.record.id !== id ||
+          stored.record.appId !== scopedApp.id ||
           stored.record.subject.kind !== subjectKind ||
           stored.record.subject.id !== subjectId ||
           !matchesApiTokenSecret(scopedApp.id, id, rawCredential, stored.digest)
         )
           return refuse();
-        const account = service ? undefined : await readPostgresEligibleAccountRoles(guarded, subjectId);
+        const parent =
+          bundle.parent && typeof bundle.parent === 'object' && !Array.isArray(bundle.parent)
+            ? decodeApiTokenSqlRow(bundle.parent)
+            : undefined;
+        if (parent && (parent.record.appId !== scopedApp.id || parent.record.id !== stored.record.rowScope?.parentId)) return refuse();
+        const account = service
+          ? undefined
+          : parsePostgresEligibleAccountRow(
+              bundle.account && typeof bundle.account === 'object' && !Array.isArray(bundle.account)
+                ? (bundle.account as Record<string, unknown>)
+                : null,
+              subjectId,
+            );
         current();
         if (!service && !account) return refuse();
         /* A token the OAuth authorization server issued is honoured only where
            that server is configured, while its grant stands, and for the API
            it was issued for; the operator's ceiling narrows its roles first.
            Any other token has no row (sqliteApiTokenObservation.ts says the same). */
-        const access = (
-          await query(
-            `SELECT k.app_id, k.oauth_api_version::float8 AS version, g.revoked_at::float8 AS revoked_at, g.expires_at::float8 AS expires_at
-             FROM ${tokens} k JOIN ${grants} g ON g.grant_id = k.oauth_grant_id WHERE k.token_id = $1 COLLATE "C" FOR SHARE OF g`,
-            [id],
-          )
-        ).rows;
-        await storeOperations.finish();
-        drained = true;
+        const access =
+          hasOauth === false
+            ? []
+            : (
+                await query(
+                  `SELECT k.app_id, k.oauth_api_version::float8 AS version, g.revoked_at::float8 AS revoked_at, g.expires_at::float8 AS expires_at
+                   FROM ${tokens} k JOIN ${grants} g ON g.grant_id = k.oauth_grant_id WHERE k.token_id = $1 COLLATE "C" FOR SHARE OF g`,
+                  [id],
+                )
+              ).rows;
         current();
         const instant = now();
         current();
@@ -245,11 +387,7 @@ export async function observePostgresAccountToken(
           ...(rowScope ? { scope: rowScope } : {}),
         });
       } finally {
-        try {
-          if (!drained) await storeOperations.finish();
-        } finally {
-          live = false;
-        }
+        live = false;
       }
     });
   } catch (error) {

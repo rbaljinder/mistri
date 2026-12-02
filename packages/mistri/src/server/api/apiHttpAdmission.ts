@@ -10,7 +10,7 @@ import { doorRefusal, forwardedClient, writes, type Bound } from '@mistriwork/en
 import { FixedWindowLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
 
 /** Outstanding requests retained across adapter awaits, independent of arrivals. */
-export const API_PENDING_LIMIT = 32;
+export const API_PENDING_LIMIT = 256;
 
 /** The most unauthenticated requests one address may make a minute, whatever the token budget. */
 const API_UNAUTHENTICATED_PER_MINUTE = 60;

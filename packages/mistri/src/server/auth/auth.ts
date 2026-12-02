@@ -295,6 +295,7 @@ export interface AppAuthRuntimeBinding {
 const authRuntimes = new WeakMap<AppAuthRuntime, AppAuthRuntimeBinding>();
 const nativeTokenFiles = new WeakMap<AppAuthRuntime, DatabaseSync>();
 const nativeTokenPools = new WeakMap<AppAuthRuntime, PgPool>();
+const nativeTokenReads = new WeakMap<AppAuthRuntime, NonNullable<AuthStoreHandle['reads']>>();
 const suiteAuthSources = new WeakMap<AppAuthRuntime, AppAuthRuntime>();
 const nativeSignInAges = new WeakMap<AppAuthRuntime, ReturnType<typeof createNativeSignInAge>>();
 const nativeDisplayNames = new WeakMap<AppAuthRuntime, Readonly<{ displayName(proof: VerifiedSessionInstance): string }>>();
@@ -307,8 +308,9 @@ const oauthOf = (runtime: AppAuthRuntime) => {
   const oauth = nativeOAuth.get(runtime);
   return oauth ? { oauth } : {};
 };
+const writeEpochOf = (runtime: AppAuthRuntime) => nativeTokenReads.get(runtime)?.writeEpoch?.();
 // What the token observers (nativeTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
-const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf };
+const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf, writeEpochOf };
 const nativeFileOwner = { capture: captureAppAuthRuntime, stores: nativeTokenFiles, oauthOf };
 
 /** Native issued-proof age only; not a support grant or a structural provider port. */
@@ -2108,7 +2110,10 @@ export async function createAppAuth(
        PostgreSQL store asynchronously, on its own pool. */
     const database = handle.file;
     if (database) nativeTokenFiles.set(runtime, database);
-    else nativeTokenPools.set(runtime, handle.database as PgPool);
+    else {
+      nativeTokenPools.set(runtime, handle.database as PgPool);
+      if (handle.reads) nativeTokenReads.set(runtime, handle.reads);
+    }
     /* The authorization server, on the store the API tokens are in: that store
        must be there already (`mistri api-token provision`), since every
        token it issues is one of them. Loaded only here (oauthServer.ts). */

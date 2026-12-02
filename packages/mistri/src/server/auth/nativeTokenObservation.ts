@@ -8,12 +8,15 @@
  * token observer can only ask for what the genuine runtime holds, and a copy
  * or a proxy of a runtime still gets nothing.
  */
-import {} from 'node:path';
+import { createHash } from 'node:crypto';
 import { isAsyncFunction, isGeneratorFunction, isPromise, isProxy } from 'node:util/types';
 import { captureTenantData, recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
-import type { PgQuery, PgClient, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
+import { preparedDirectClient, type PgQuery, type PgClient, type PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
+import { apiReadCacheTtlMs } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
-import { STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { layoutTrust } from '../../adapters/commands/postgresRelations.js';
+import { POSTGRES_STORE_META_TABLE, STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import {
@@ -37,11 +40,15 @@ import type { PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AppAuthRuntime, AppAuthRuntimeBinding } from './auth.js';
 
+const MAX_API_TOKEN_CACHE = 4_096;
+const credentialDigest = (raw: string): string => createHash('sha256').update(raw).digest('base64url');
+
 /** The runtime-private lookups auth.ts lends an observer: the genuine binding, the native store, the OAuth ceiling. */
 interface NativeTokenOwner<Store> {
   readonly capture: (runtime: AppAuthRuntime) => AppAuthRuntimeBinding;
   readonly stores: WeakMap<AppAuthRuntime, Store>;
   readonly oauthOf: (runtime: AppAuthRuntime) => { oauth?: Readonly<{ roles: readonly string[] }> };
+  readonly writeEpochOf?: (runtime: AppAuthRuntime) => number | undefined;
 }
 
 /* The first read an API owner makes is the token store's own metadata; a
@@ -94,7 +101,12 @@ export async function acquirePostgresTokenObservation(
       binding.assertCurrent();
       if (retired || owner.stores.get(runtime) !== pool) return refuse();
     };
-    const transaction = <T>(work: (client: PgQuery, operations: TransactionOperations) => Promise<T>): Promise<T> => {
+    const trust = layoutTrust();
+    const authTokenTable = runtimeTable('postgres', 'auth_api_token');
+    const transaction = <T>(
+      work: (client: PgQuery, operations: TransactionOperations, tableLocked: boolean) => Promise<T>,
+      lockTables = false,
+    ): Promise<T> => {
       current();
       // Register before any pool callback can reentrantly retire the owner.
       const operation = Promise.resolve().then(async () => {
@@ -111,25 +123,32 @@ export async function acquirePostgresTokenObservation(
         try {
           current();
           client = await throughApiTokenStoreAsync(() => pool.connect());
+          const runner = await throughApiTokenStoreAsync(() => preparedDirectClient(client!));
           current();
           function query(sql: string, values?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
           function query(sql: { text: string; values?: unknown[]; rowMode?: string }): Promise<PgResult<unknown[]>>;
           async function query(sql: string | { text: string; values?: unknown[]; rowMode?: string }, values?: unknown[]) {
             current();
-            const result = typeof sql === 'string' ? await client!.query(sql, values) : await client!.query(sql);
+            const result = typeof sql === 'string' ? await runner.query(sql, values) : await runner.query(sql);
             current();
             return result;
           }
           // Even a failed BEGIN may have reached the server; cleanup must not
           // return an uncertain transaction to the native auth pool.
+          // Read-only observation transactions only take ephemeral FOR SHARE locks;
+          // disabling synchronous_commit locally avoids unnecessary WAL fsyncs on COMMIT.
+          const willLock = lockTables && Boolean(trust.warm?.('auth'));
+          const openSql = willLock
+            ? `BEGIN; SET LOCAL synchronous_commit = off; LOCK TABLE ${POSTGRES_STORE_META_TABLE}, ${authTokenTable} IN ROW EXCLUSIVE MODE`
+            : 'BEGIN; SET LOCAL synchronous_commit = off';
           begun = true;
           try {
-            await query('BEGIN');
+            await query(openSql);
           } catch {
             broken = true;
             throw new ApiTokenStoreUnavailable();
           }
-          value = await work({ query }, operations);
+          value = await work({ query }, operations, willLock);
           current();
           await operations.finish();
           drained = true;
@@ -145,6 +164,7 @@ export async function acquirePostgresTokenObservation(
         } catch (error) {
           failed = true;
           thrown = error;
+          trust.forget();
         } finally {
           try {
             if (!drained) {
@@ -187,14 +207,14 @@ export async function acquirePostgresTokenObservation(
       return operation;
     };
     const storeId = await transaction(async (client, operations) => {
-      await assertPostgresAuthStore(client);
+      await trust.through('auth', () => assertPostgresAuthStore(client));
       current();
       const bindingRow = await postgresStoreMetaRow(client, API_TOKEN_STORE_ID);
       const parsed = parseApiTokenStoreBinding(bindingRow?.bindingJson ?? null);
       if (!parsed) return refuse();
       const id = parsed.store_id;
       assertApiTokenSecretId(id);
-      await createPostgresApiTokenStore(client, operations, { appId: binding.appId, storeId: id }, current).lookup(id);
+      await createPostgresApiTokenStore(client, operations, { appId: binding.appId, storeId: id }, current, trust).lookup(id);
       current();
       return id;
     }).catch(tokenStoreNotReady);
@@ -202,6 +222,42 @@ export async function acquirePostgresTokenObservation(
     type Observation = Awaited<ReturnType<typeof observePostgresAccountToken>>;
     const handles = new WeakMap<object, Observation>();
     const handedOff = new WeakSet<object>();
+    const cacheTtlMs = commands ? 0 : apiReadCacheTtlMs();
+    interface CachedObservation {
+      readonly value: Observation;
+      readonly digest: string;
+      readonly validUntil: number;
+      readonly epoch: number | undefined;
+    }
+    const tokenCache = new Map<string, CachedObservation>();
+    const cachedHandles = new WeakMap<object, CachedObservation>();
+    const inFlight = new Map<string, Promise<Observation>>();
+    const currentEpoch = () => owner.writeEpochOf?.(runtime);
+    const getCached = (digest: string): CachedObservation | undefined => {
+      if (cacheTtlMs <= 0) return undefined;
+      const entry = tokenCache.get(digest);
+      if (!entry) return undefined;
+      const now = Date.now();
+      if (now >= entry.validUntil || !(entry.value.expiresAt > now) || entry.epoch !== currentEpoch()) {
+        tokenCache.delete(digest);
+        return undefined;
+      }
+      tokenCache.delete(digest);
+      tokenCache.set(digest, entry);
+      return entry;
+    };
+    const putCached = (digest: string, value: Observation, epochBefore: number | undefined): CachedObservation | undefined => {
+      if (cacheTtlMs <= 0) return undefined;
+      const epochAfter = currentEpoch();
+      if (epochBefore !== epochAfter) return undefined;
+      const now = Date.now();
+      const validUntil = Math.min(now + cacheTtlMs, value.expiresAt);
+      if (!(validUntil > now)) return undefined;
+      const entry: CachedObservation = Object.freeze({ value, digest, validUntil, epoch: epochAfter });
+      if (tokenCache.size >= MAX_API_TOKEN_CACHE) tokenCache.delete(tokenCache.keys().next().value!);
+      tokenCache.set(digest, entry);
+      return entry;
+    };
     return Object.freeze({
       /** Trusted composition only: send an already serialized response while
        * the native subject/token locks remain held. No client or observation
@@ -226,11 +282,37 @@ export async function acquirePostgresTokenObservation(
           if (!expected || handedOff.has(expectedHandle) || !(expected.expiresAt > Date.now())) return refuse();
           // Claim before the first await; concurrent calls cannot reuse a send.
           handedOff.add(expectedHandle);
-          await transaction(async (client, operations) => {
+          const cached = cacheTtlMs > 0 ? cachedHandles.get(expectedHandle) : undefined;
+          if (
+            cached &&
+            typeof credential === 'string' &&
+            credentialDigest(credential) === cached.digest &&
+            Date.now() < cached.validUntil &&
+            expected.expiresAt > Date.now() &&
+            cached.epoch === currentEpoch()
+          ) {
+            current();
+            entered = true;
+            const result: unknown = send();
+            if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
+            if (result !== undefined) return refuse();
+            current();
+            return Object.freeze({ stage: 'token-handoff' as const, outcome: 'complete' as const });
+          }
+          await transaction(async (client, operations, tableLocked) => {
             const observed = await observePostgresAccountToken(
               client,
               operations,
-              { app: observeInput.app, schema: observeInput.schema, storeId, assertCurrent: current, ...owner.oauthOf(runtime) },
+              {
+                app: observeInput.app,
+                schema: observeInput.schema,
+                storeId,
+                assertCurrent: current,
+                trust,
+                tableLocked,
+                knownSubject: expected.subject,
+                ...owner.oauthOf(runtime),
+              },
               credential,
               Date.now,
               commandContext?.catalog,
@@ -245,7 +327,7 @@ export async function acquirePostgresTokenObservation(
             // to avoid an unhandled rejection from an invalid trusted callback.
             if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
             if (result !== undefined) return refuse();
-          });
+          }, true);
           current();
           return Object.freeze({ stage: 'token-handoff' as const, outcome: 'complete' as const });
         } catch {
@@ -255,24 +337,65 @@ export async function acquirePostgresTokenObservation(
       },
       retire: async () => {
         retired = true;
+        tokenCache.clear();
         await Promise.allSettled([...pending]);
       },
       observe: async (credential: unknown): Promise<Readonly<object>> => {
         try {
-          const value = await transaction((client, operations) =>
-            observePostgresAccountToken(
-              client,
-              operations,
-              { app: observeInput.app, schema: observeInput.schema, storeId, assertCurrent: current, ...owner.oauthOf(runtime) },
-              credential,
-              Date.now,
-              commandContext?.catalog,
-              tenant,
-            ),
-          );
+          current();
+          const digest = cacheTtlMs > 0 && typeof credential === 'string' ? credentialDigest(credential) : undefined;
+          if (digest !== undefined) {
+            const hit = getCached(digest);
+            if (hit) {
+              const handle = Object.freeze(Object.create(null) as object);
+              handles.set(handle, hit.value);
+              cachedHandles.set(handle, hit);
+              return handle;
+            }
+          }
+          const epochBefore = digest !== undefined ? currentEpoch() : undefined;
+          const load = () =>
+            transaction(
+              (client, operations, tableLocked) =>
+                observePostgresAccountToken(
+                  client,
+                  operations,
+                  {
+                    app: observeInput.app,
+                    schema: observeInput.schema,
+                    storeId,
+                    assertCurrent: current,
+                    trust,
+                    tableLocked,
+                    ...owner.oauthOf(runtime),
+                  },
+                  credential,
+                  Date.now,
+                  commandContext?.catalog,
+                  tenant,
+                ),
+              true,
+            );
+          let value: Observation;
+          if (digest !== undefined) {
+            let flight = inFlight.get(digest);
+            if (!flight) {
+              flight = load().finally(() => {
+                if (inFlight.get(digest) === flight) inFlight.delete(digest);
+              });
+              inFlight.set(digest, flight);
+            }
+            value = await flight;
+          } else {
+            value = await load();
+          }
           current();
           const handle = Object.freeze(Object.create(null) as object);
           handles.set(handle, value);
+          if (digest !== undefined) {
+            const stored = putCached(digest, value, epochBefore);
+            if (stored) cachedHandles.set(handle, stored);
+          }
           return handle;
         } catch (error) {
           if (error instanceof ApiTokenStoreUnavailable) throw error;

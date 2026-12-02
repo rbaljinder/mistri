@@ -711,7 +711,7 @@ export async function dispatchResourceReadHttp(
         ...(result.partial ? { partial: result.partial } : {}),
         ms: result.ms,
         sql: result.sql,
-        explain: explainView(schema, { ...merged, limit }, styleFor(schema)),
+        explain: options.app ? '' : explainView(schema, { ...merged, limit }, styleFor(schema)),
         more,
         limit,
         offset,

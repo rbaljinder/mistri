@@ -27,6 +27,8 @@ export const childEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv 
   MISTRI_OPEN: '0',
   // One process, not one per core: a file that tests workers says --workers, which the variable does not outrank.
   MISTRI_WORKERS: '1',
+  // Security/revocation CLI suites verify immediate external mutations unless a test passes a cache window in `extra`.
+  MISTRI_API_READ_CACHE: '0',
   BETTER_AUTH_SECRET: SESSION_SECRET,
   ...extra,
 });

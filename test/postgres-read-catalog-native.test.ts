@@ -26,6 +26,8 @@ test(
     let owned = false,
       db: Client | undefined,
       adapter: PostgresAdapter | undefined;
+    const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+    process.env.MISTRI_API_READ_CACHE = '0';
     try {
       try {
         await control.connect();
@@ -374,6 +376,8 @@ test(
         }
       });
     } finally {
+      if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+      else process.env.MISTRI_API_READ_CACHE = priorApiCache;
       await adapter?.close();
       await db?.end().catch(() => {});
       if (owned) {

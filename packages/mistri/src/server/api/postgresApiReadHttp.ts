@@ -185,12 +185,14 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
         return Promise.resolve(true);
       }
       const cancellation = new AbortController();
-      const disconnect = () => cancellation.abort();
+      let written = false;
+      const disconnect = () => {
+        if (!written) cancellation.abort();
+      };
       req.once('aborted', disconnect);
       res.once('close', disconnect);
-      if (req.aborted || res.destroyed || res.writableEnded) disconnect();
+      if (req.aborted || res.destroyed || res.writableEnded) cancellation.abort();
       const work = Promise.resolve().then(async () => {
-        let written = false;
         let client: string | undefined;
         try {
           if (cancellation.signal.aborted) return true;

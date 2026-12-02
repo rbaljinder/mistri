@@ -28,20 +28,27 @@ export function trustStoreLayoutsFor(ms: number): number {
 export interface LayoutTrust {
   /** `attest` (the description and its comparison), unless the layout under `prefix` passed within the window. */
   through(prefix: string, attest: () => Promise<void>): Promise<void>;
+  /** True while `prefix` is still inside its current trust window. */
+  warm?(prefix: string): boolean;
   forget(): void;
 }
 
 export function layoutTrust(window: number = layoutWindow, clock: () => number = Date.now): LayoutTrust {
   const passed = new Map<string, number>();
+  const isWarm = (prefix: string) => {
+    const at = passed.get(prefix),
+      now = clock();
+    return at !== undefined && now >= at && now - at < window;
+  };
   return {
     async through(prefix, attest) {
-      const at = passed.get(prefix),
-        now = clock();
-      if (at !== undefined && now >= at && now - at < window) return;
+      if (isWarm(prefix)) return;
+      const now = clock();
       passed.delete(prefix);
       await attest();
       passed.set(prefix, now);
     },
+    warm: isWarm,
     forget: () => passed.clear(),
   };
 }
