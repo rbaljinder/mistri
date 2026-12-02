@@ -67,6 +67,7 @@ const PAGE_KEYS = [
   'layout',
   'cache',
   'seo',
+  'hydrate',
 ];
 const NAV_KEYS = ['group', 'position'];
 /* Spellings renamed before 1.0, refused with the word that replaced them. */
@@ -273,6 +274,7 @@ export function placePages(raw: Record<string, unknown>, pages: readonly PageFil
         'public',
         'cache',
         'seo',
+        'hydrate',
       ]),
     };
     if (!placing) continue;

@@ -765,6 +765,17 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   const multiLocale = served ? catalogLocales(served).length > 1 : false;
   const resolvedLocale = served ? requestLocale(served, { visitor: ctx.identity.id === undefined, req }) : undefined;
   const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
+  const matchedView =
+    served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)
+      ? (served.views[head.viewKey] as { page?: { public?: true; hydrate?: 'full' | 'none' } })
+      : undefined;
+  const staticHtml = Boolean(
+    !staticAsset &&
+    ctx.identity.id === undefined &&
+    !observerMounted() &&
+    matchedView?.page?.public === true &&
+    matchedView.page.hydrate === 'none',
+  );
   const cachePlan =
     !staticAsset && served && !observerMounted()
       ? resolvePublicCachePlan({
@@ -782,6 +793,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
       : undefined;
   const baseShell: Omit<ShellTitle, 'data' | 'pane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
+    ...(staticHtml ? { staticHtml: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),
     ...shellHead,
     ...(branding ? { branding } : {}),

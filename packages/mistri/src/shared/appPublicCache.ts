@@ -15,6 +15,9 @@ export interface AppPublicCache {
   readonly tags?: readonly string[];
 }
 
+/** Hydration strategy for a public free-form page (`'full'` default, `'none'` zero-JS static SSR). */
+export type PageHydration = 'full' | 'none';
+
 /** Static per-page SEO & structured data overrides on a public free-form page. */
 export interface AppPageSeo {
   readonly title?: string;
@@ -150,4 +153,12 @@ export function parsePageSeo(raw: unknown, at: string): AppPageSeo {
     out.jsonLd = Object.freeze(JSON.parse(serialized) as Record<string, unknown>);
   }
   return Object.freeze(out);
+}
+
+/** Parse and validate `hydrate: 'full' | 'none'` on a public free-form page. */
+export function parsePageHydrate(raw: unknown, at: string): PageHydration {
+  if (raw !== 'full' && raw !== 'none') {
+    throw new Error(`${at}: "hydrate" must be "full" (default SPA hydration) or "none" (zero client JS static SSR).`);
+  }
+  return raw;
 }

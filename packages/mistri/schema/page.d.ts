@@ -723,6 +723,8 @@ export declare function definePage<
     readonly imageAlt?: string;
     readonly jsonLd?: Readonly<Record<string, unknown>>;
   };
+  /** Hydration mode on a `public: true` page: `'full'` (default SPA hydration) or `'none'` (zero client JS static SSR; Preview). */
+  hydrate?: 'full' | 'none';
   component: (props: LoaderPageProps<L>) => ReactTypes.ReactNode;
 }): PageDefinition<R, C, ParamNames<PD>, L, A, ParamKinds<PD>, F, LS, O>;
 

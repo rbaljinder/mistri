@@ -219,6 +219,8 @@ export interface ShellTitle {
   alternates?: readonly AlternateLink[];
   /** Extra `<meta name|property="..." content="...">` entries for public SEO pages. */
   meta?: readonly MetaEntry[];
+  /** Zero-JS static SSR mode (`hydrate: 'none'`): strips client scripts & preloads when SSR pane renders cleanly. */
+  staticHtml?: true;
   egress?: ShellEgress;
   /** Origins besides this one that may frame the page (`withFrameAncestors`). */
   frameAncestors?: readonly string[];
@@ -730,14 +732,17 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
                  head, pane or data blocks are spliced in. */
               const template = await vite.transformIndexHtml(sourceURL, raw);
               /* No built files to preload from source; an App theme's own faces are the App's, and are said as in a build. */
-              const html = withData(withPane(withHead(withLooks(template, shell, []), shell), pane), data);
+              const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
+              const baseHtml = withHead(withLooks(template, shell, []), shell);
+              const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+              const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
               if (res.destroyed || res.writableEnded) return;
               res.writeHead(200, {
                 'content-type': MIME['.html'],
-                'cache-control': pageCache(data, shell),
-                ...(data || shell?.branding?.private ? { vary: 'Cookie' } : {}),
+                'cache-control': pageCache(staticRendered ? undefined : data, shell),
+                ...((!staticRendered && data) || shell?.branding?.private ? { vary: 'Cookie' } : {}),
                 'x-content-type-options': 'nosniff',
-                'content-security-policy': pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell),
+                'content-security-policy': staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
                 ...pagePermissions(shell),
               });
               res.end(head ? undefined : html);
@@ -913,6 +918,46 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
        signed-in shell went as brotli. The tag is of the bytes sent, so each
        coding has its own, as the static copies do. */
     const isPage = asset.type === MIME['.html'];
+    if (isPage && shell?.staticHtml && shell?.pane) {
+      const plain = asset.variants.find((v) => !v.encoding)!;
+      const data = await pageData(shell, head);
+      const pane = head ? undefined : await drawnPane(shell, data);
+      const staticRendered = Boolean(pane?.kind === 'page');
+      const baseHtml = withHead(withLooks(await readFile(plain.file, 'utf8'), shell, assets.keys()), shell);
+      const text = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+      const page = Buffer.from(text, 'utf8');
+      if (res.destroyed || res.writableEnded) return;
+      const accepts = acceptable(req.headers['accept-encoding']);
+      const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
+      const body = encoding ? compressPage(page, encoding) : page;
+      const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
+      const headers: Record<string, string> = {
+        'cache-control': staticRendered ? 'no-cache' : PERSONAL,
+        ...(staticRendered ? { etag: strongTag(body) } : {}),
+        'x-content-type-options': 'nosniff',
+        ...(rawPolicy
+          ? {
+              'content-security-policy': staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
+              ...pagePermissions(shell),
+            }
+          : {}),
+        ...(asset.variants.length > 1 || !staticRendered
+          ? { vary: [asset.variants.length > 1 ? 'Accept-Encoding' : '', !staticRendered ? 'Cookie' : ''].filter(Boolean).join(', ') }
+          : {}),
+      };
+      if (staticRendered && unchanged(req.headers['if-none-match'], headers.etag)) {
+        res.writeHead(304, headers).end();
+        return;
+      }
+      res.writeHead(200, {
+        ...headers,
+        'content-type': asset.type,
+        'content-length': String(body.length),
+        ...(encoding ? { 'content-encoding': encoding } : {}),
+      });
+      res.end(head ? undefined : body);
+      return;
+    }
     if (isPage && shell?.data) {
       const plain = asset.variants.find((v) => !v.encoding)!;
       const text = withHead(withLooks(await readFile(plain.file, 'utf8'), shell, assets.keys()), shell);
@@ -1029,6 +1074,39 @@ async function loadInventory(dir: string): Promise<Map<string, Asset>> {
  * `complete` is false whenever a requested first-paint data read or SSR pane fails
  * so degraded fallback HTML is never stored in a shared cache.
  */
+/**
+ * Convert a server-rendered public custom page shell into a zero-JS static HTML
+ * document (`hydrate: 'none'`): removes `data-starting`, all `<link rel="modulepreload">`,
+ * all executable `<script>` elements (preserving `<script type="application/ld+json">`),
+ * and replaces `<body>` with only the server-rendered `<main id="content" data-ssr="page" data-hydrate="none">`.
+ */
+export function stripClientRuntime(shellHtml: string, paneHtml: string): string {
+  let out = shellHtml.replace(
+    /<html\b([^>]*)>/i,
+    (_, attrs: string) => `<html${attrs.replace(/\s+data-starting(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')}>`,
+  );
+  /* Strip JS module preloads. */
+  out = out.replace(/^[ \t]*<link\b[^>]*\brel=["']modulepreload["'][^>]*>\r?\n?/gim, '');
+  /* Strip all <script> tags except non-executable JSON-LD structured data. */
+  out = out.replace(/<script\b([^>]*)>[\s\S]*?<\/script>\s*/gi, (full, attrs: string) =>
+    /\btype\s*=\s*["']application\/ld\+json["']/i.test(attrs) ? full : '',
+  );
+  /* Replace staff shell body (topbar, sidebar, startup skeleton, boot script) with clean SSR content only. */
+  const main = `<body class="app-mode site-mode">\n    <main class="content" id="content" data-ssr="page" data-hydrate="none">${paneHtml}</main>\n  </body>`;
+  if (/<body\b[^>]*>[\s\S]*?<\/body>/i.test(out)) {
+    out = out.replace(/<body\b[^>]*>[\s\S]*?<\/body>/i, () => main);
+  }
+  return out;
+}
+
+/** Tighten a CSP policy for zero-JS static HTML (`script-src 'none'`). */
+export function staticScriptPolicy(policy: string): string {
+  return policy
+    .split('; ')
+    .map((directive) => (directive.startsWith('script-src ') ? "script-src 'none'" : directive))
+    .join('; ');
+}
+
 export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, shell?: ShellTitle): Promise<RenderedHtmlPage | undefined> {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname;
   let data: ShellData | undefined;
@@ -1049,16 +1127,19 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
       complete = false;
     }
   }
+  const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
   if (SOURCE_CLIENT) {
     const base = shell?.mount?.base ?? '';
     const vite = await devClient(files, base);
     const sourceURL = `${base}${req.url ?? '/'}`;
     const raw = await readFile(join(files.source, 'index.html'), 'utf8');
     const template = await vite.transformIndexHtml(sourceURL, raw);
-    const html = withData(withPane(withHead(withLooks(template, shell, []), shell), pane), data);
+    const baseHtml = withHead(withLooks(template, shell, []), shell);
+    const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+    const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell);
     return {
       html,
-      policy: pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), shell),
+      policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
       permissions: pagePermissions(shell),
       supportsCompression: false,
       complete,
@@ -1070,10 +1151,12 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
   if (!asset || asset.type !== MIME['.html']) return undefined;
   const plain = asset.variants.find((v) => !v.encoding)!;
   const template = await readFile(plain.file, 'utf8');
-  const html = withData(withPane(withHead(withLooks(template, shell, assets.keys()), shell), pane), data);
+  const baseHtml = withHead(withLooks(template, shell, assets.keys()), shell);
+  const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+  const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
   return {
     html,
-    ...(asset.policy ? { policy: pagePolicy(asset.policy, shell) } : {}),
+    ...(rawPolicy ? { policy: staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy } : {}),
     permissions: pagePermissions(shell),
     supportsCompression: asset.variants.some((v) => v.encoding),
     complete,

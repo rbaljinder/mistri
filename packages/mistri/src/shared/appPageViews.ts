@@ -13,7 +13,7 @@ import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { parsePage } from '@mistriwork/engine/shared/appComponents.js';
 import { parseOpenRoles } from './appViewRoles.js';
 import { isRegisteredCommand, registeredCommand } from './command.js';
-import { parsePageSeo, parsePublicCache } from './appPublicCache.js';
+import { parsePageHydrate, parsePageSeo, parsePublicCache } from './appPublicCache.js';
 import type { ContentContext, DashboardView, FormView, ParsedView } from './appViews.js';
 
 /** A view's Favorites star is opt-in: true, or false, which is the same as leaving it out. */
@@ -52,6 +52,7 @@ const PAGE_VIEW_KEYS = [
   'public',
   'cache',
   'seo',
+  'hydrate',
   'record',
 ] as const;
 
@@ -175,8 +176,17 @@ export function parsePageView(
   if (v.seo !== undefined && v.public !== true) {
     throw new Error(`[page-seo] ${at} declares "seo", which is only allowed on a public page (public: true).`);
   }
+  if (v.hydrate !== undefined && v.public !== true) {
+    throw new Error(`[page-hydrate] ${at} declares "hydrate", which is only allowed on a public page (public: true).`);
+  }
   const cache = v.cache === undefined ? undefined : parsePublicCache(v.cache, `[page-cache] ${at}`);
   const seo = v.seo === undefined ? undefined : parsePageSeo(v.seo, `[page-seo] ${at}`);
+  const hydrate = v.hydrate === undefined ? undefined : parsePageHydrate(v.hydrate, `[page-hydrate] ${at}`);
+  if (hydrate === 'none' && (page.commands.length || forms.length)) {
+    throw new Error(
+      `[page-hydrate] ${at} declares hydrate: 'none' (zero client JavaScript) and also declares commands or forms, which require client hydration.`,
+    );
+  }
   return {
     kind: 'dashboard',
     key,
@@ -208,6 +218,7 @@ export function parsePageView(
         ...(v.public === true ? { public: true as const } : {}),
         ...(cache ? { cache } : {}),
         ...(seo ? { seo } : {}),
+        ...(hydrate === 'none' ? { hydrate } : {}),
         ...(record ? { record } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),
