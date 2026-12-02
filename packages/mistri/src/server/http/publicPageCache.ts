@@ -124,9 +124,21 @@ export function resolvePublicCachePlan(input: {
   return { policy, tables, tags, customTags, varyLanguage: multiLocale };
 }
 
+export interface PublicCacheInvalidationEvent {
+  readonly appId: string;
+  readonly reason: 'tables' | 'tags' | 'app';
+  /** Exact CDN `Cache-Tag` / `Surrogate-Key` values to purge (`mistri:<app>`, `mistri:<app>:<table>`, `mistri:<app>:tag:<tag>`). */
+  readonly tags: readonly string[];
+  readonly tables?: readonly string[];
+  readonly customTags?: readonly string[];
+}
+
+export type PublicCachePurgeHook = (event: PublicCacheInvalidationEvent) => void | Promise<void>;
+
 /**
  * Bounded LRU + optional Valkey L2 ISR cache with stampede coalescing,
- * background stale-while-revalidate, and O(1) version-epoch invalidation.
+ * background stale-while-revalidate, O(1) version-epoch invalidation, and
+ * optional non-blocking CDN edge purge hooks.
  */
 export class PublicPageCache {
   private readonly entries = new Map<string, CacheEntry>();
@@ -135,16 +147,18 @@ export class PublicPageCache {
   private readonly appEpochs = new Map<string, number>();
   private readonly tableEpochs = new Map<string, number>();
   private readonly tagEpochs = new Map<string, number>();
+  private readonly purgeHooks = new Set<PublicCachePurgeHook>();
   private readonly instanceId = Math.random().toString(36).slice(2, 10);
   private readonly l2: CacheStore | undefined;
   private readonly maxEntries: number;
   private readonly now: () => number;
   private unsubscribe?: () => void;
 
-  constructor(options: { maxEntries?: number; now?: () => number; l2?: CacheStore } = {}) {
+  constructor(options: { maxEntries?: number; now?: () => number; l2?: CacheStore; onInvalidate?: PublicCachePurgeHook } = {}) {
     this.maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
     this.now = options.now ?? Date.now;
     this.l2 = options.l2?.kind === 'valkey' ? options.l2 : undefined;
+    if (options.onInvalidate) this.purgeHooks.add(options.onInvalidate);
     if (this.l2?.subscribe) {
       this.unsubscribe = this.l2.subscribe(
         INVALIDATE_CHANNEL,
@@ -169,6 +183,14 @@ export class PublicPageCache {
     }
   }
 
+  /** Register a non-blocking edge purge hook fired whenever tables, tags, or an App invalidate. Returns an unsubscribe fn. */
+  addPurgeHook(hook: PublicCachePurgeHook): () => void {
+    this.purgeHooks.add(hook);
+    return () => {
+      this.purgeHooks.delete(hook);
+    };
+  }
+
   /** Number of entries currently retained in L1 memory (for diagnostics & tests). */
   get size(): number {
     return this.entries.size;
@@ -177,29 +199,62 @@ export class PublicPageCache {
   /** Bump version epochs for mutated tables so cached pages depending on them re-render immediately. */
   invalidateTables(appId: string, tables: readonly string[]): void {
     if (!tables.length) return;
-    this.bumpTables(appId, tables);
-    this.publish({ origin: this.instanceId, appId, tables });
+    const unique = [...new Set(tables)];
+    this.bumpTables(appId, unique);
+    this.publish({ origin: this.instanceId, appId, tables: unique });
+    this.notifyPurge({
+      appId,
+      reason: 'tables',
+      tables: unique,
+      tags: unique.map((table) => `mistri:${appId}:${table}`),
+    });
   }
 
   /** Bump version epochs for logical cache tags (on-demand revalidation). */
   invalidateTags(appId: string, tags: readonly string[]): void {
     if (!tags.length) return;
-    this.bumpTags(appId, tags);
-    this.publish({ origin: this.instanceId, appId, tags });
+    const unique = [...new Set(tags)];
+    this.bumpTags(appId, unique);
+    this.publish({ origin: this.instanceId, appId, tags: unique });
+    this.notifyPurge({
+      appId,
+      reason: 'tags',
+      customTags: unique,
+      tags: unique.map((tag) => `mistri:${appId}:tag:${tag}`),
+    });
   }
 
   /** Invalidate every cached public page for an App (e.g., on App hot-reload). */
   invalidateApp(appId: string): void {
     this.bumpApp(appId);
     this.publish({ origin: this.instanceId, appId, all: true });
+    this.notifyPurge({
+      appId,
+      reason: 'app',
+      tags: [`mistri:${appId}`],
+    });
   }
 
   close(): void {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.purgeHooks.clear();
     this.entries.clear();
     this.inFlight.clear();
     this.revalidating.clear();
+  }
+
+  private notifyPurge(event: PublicCacheInvalidationEvent): void {
+    if (!this.purgeHooks.size || !event.tags.length) return;
+    for (const hook of this.purgeHooks) {
+      try {
+        void Promise.resolve(hook(event)).catch(() => {
+          /* Edge purge failures must never fail database writes or page serving. */
+        });
+      } catch {
+        /* Ignore synchronous purge hook errors. */
+      }
+    }
   }
 
   /**
@@ -425,8 +480,74 @@ export function invalidatePublicTables(registry: Registry | undefined, appId: st
   caches.get(registry)?.invalidateTables(appId, tables);
 }
 
+/** Notify the registry's public HTML cache that logical custom tags of an App were invalidated. */
+export function invalidatePublicTags(registry: Registry | undefined, appId: string | undefined, tags: readonly string[]): void {
+  if (!registry || !appId || !tags.length) return;
+  caches.get(registry)?.invalidateTags(appId, tags);
+}
+
 /** Notify the registry's public HTML cache that an App reloaded. */
 export function invalidatePublicApp(registry: Registry | undefined, appId: string | undefined): void {
   if (!registry || !appId) return;
   caches.get(registry)?.invalidateApp(appId);
+}
+
+/** Attach an edge CDN purge hook to the registry's public HTML cache. Returns an unsubscribe function. */
+export function registerPublicCachePurgeHook(registry: Registry, hook: PublicCachePurgeHook): () => void {
+  return publicPageCacheFor(registry).addPurgeHook(hook);
+}
+
+const CLOUDFLARE_PURGE_TAG_BATCH = 30;
+const CLOUDFLARE_PURGE_DEFAULT_TIMEOUT_MS = 5_000;
+
+export interface CloudflarePurgeOptions {
+  readonly zoneId: string;
+  readonly apiToken: string;
+  /** Override Cloudflare API base URL (defaults to `https://api.cloudflare.com/client/v4`). */
+  readonly endpoint?: string;
+  /** Per-request timeout in ms (defaults to 5000). */
+  readonly timeoutMs?: number;
+  /** Optional fetch implementation override (useful for testing or custom agents). */
+  readonly fetch?: typeof globalThis.fetch;
+  /** Optional non-fatal error callback when Cloudflare returns non-2xx or network errors occur. */
+  readonly onError?: (error: unknown, tags: readonly string[]) => void;
+}
+
+/**
+ * Create a non-blocking Cloudflare Enterprise `Cache-Tag` purge hook for `PublicPageCache`.
+ * Automatically chunks tags into batches of 30 (Cloudflare's per-request limit) and applies
+ * a bounded timeout so CDN latency or outages never block database writes or SSR serving.
+ */
+export function createCloudflarePurgeHook(options: CloudflarePurgeOptions): PublicCachePurgeHook {
+  const zoneId = options.zoneId.trim();
+  const apiToken = options.apiToken.trim();
+  if (!zoneId) throw new TypeError('createCloudflarePurgeHook requires a non-empty zoneId.');
+  if (!apiToken) throw new TypeError('createCloudflarePurgeHook requires a non-empty apiToken.');
+  const base = (options.endpoint ?? 'https://api.cloudflare.com/client/v4').replace(/\/+$/, '');
+  const url = `${base}/zones/${encodeURIComponent(zoneId)}/purge_cache`;
+  const timeoutMs = options.timeoutMs ?? CLOUDFLARE_PURGE_DEFAULT_TIMEOUT_MS;
+  const doFetch = options.fetch ?? globalThis.fetch;
+
+  return async (event) => {
+    if (!event.tags.length) return;
+    for (let i = 0; i < event.tags.length; i += CLOUDFLARE_PURGE_TAG_BATCH) {
+      const batch = event.tags.slice(i, i + CLOUDFLARE_PURGE_TAG_BATCH);
+      try {
+        const res = await doFetch(url, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${apiToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ tags: batch }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok) {
+          options.onError?.(new Error(`Cloudflare Cache-Tag purge returned HTTP ${res.status}.`), batch);
+        }
+      } catch (error) {
+        options.onError?.(error, batch);
+      }
+    }
+  };
 }

@@ -1,0 +1,37 @@
+{
+  "id": "chirper",
+  "name": "Chirper",
+  "sources": {
+    "business": {
+      "connection": "data",
+      "default": true
+    }
+  },
+  "resources": {
+    "authors": {
+      "physical": "public.authors",
+      "recordLabel": "{username}"
+    },
+    "chirps": {
+      "physical": "public.chirps",
+      "recordLabel": "{text}"
+    }
+  },
+  "auth": {
+    "providers": ["email"],
+    "public": {
+      "read": ["authors", "chirps"],
+      "cache": {
+        "fresh": "30 seconds",
+        "stale": "5 minutes",
+        "tags": ["chirper"]
+      }
+    },
+    "roles": {
+      "viewer": {
+        "read": ["authors", "chirps"]
+      }
+    }
+  },
+  "home": "feed"
+}

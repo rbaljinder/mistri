@@ -214,6 +214,36 @@ ui: {
 }
 ```
 
+## Multi-source page loaders (`defineLoader({ sources })`)
+
+Read-only server loaders can query the primary database (`db`) alongside any number of secondary databases or `"kind": "http"` OpenAPI sources (`sources.<alias>`) in parallel, under the same per-reader grants, field projection, timeout, and automatic `mistri-reads` tracking:
+
+```ts
+export const loaders = defineLoaders({
+  orderOverview: defineLoader({
+    reads: ['order', 'order.total'],
+    sources: {
+      carrier: ['shipments'],                          // "kind": "http" OpenAPI source
+      billing: { source: billing, reads: ['invoice'] }, // second database
+    },
+    async load({ db, sources, params }) {
+      const order = await db.order.where({ id: Number(params.id) }).first();
+      const [shipment, invoices] = await Promise.all([
+        sources.carrier.shipments.where({ tracking_number: order?.tracking_number }).first(),
+        sources.billing.invoice.where({ order_id: order?.id }).limit(10),
+      ]);
+      return { order, shipment, invoices };
+    },
+  }),
+});
+```
+
+## Lean public `site` bundle & CDN edge purge hooks
+
+- **Lean `site` JS surface:** Signed-out visitors opening interactive `definePage({ public: true })` pages automatically receive `index.site.html` instead of the staff shell (`app.js`, `appnav.js`), keeping the workspace chrome, Grid, RecordPage, and CommandPalette off the public path (~43% smaller compressed JS). Navigating to a built-in room or `/sign-in` loads the full shell on demand.
+- **Scoped i18n helper (`useMessages`):** Multi-locale pages can bind `const t = useMessages('item')` once and call `t('reserveCta')` or `t('monthlyNote', { amount })` inline anywhere in JSX.
+- **Edge CDN purge hooks:** In addition to emitting `Cache-Tag` headers (`mistri:<app>`, `mistri:<app>:<table>`, `mistri:<app>:tag:<tag>`), `PublicPageCache` exposes non-blocking `onInvalidate` / `registerPublicCachePurgeHook(registry, hook)` and `createCloudflarePurgeHook({ zoneId, apiToken })` (batched to Cloudflare's 30-tag purge limit with bounded timeouts) so table writes and `invalidatePublicTags(...)` purge CDN edges immediately without blocking database commits.
+
 ## Related
 
 - [Public pages](/docs/landing-pages/): `ui.site`, `preset: 'gallery'`, share cards, and sitemaps.

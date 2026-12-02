@@ -21,7 +21,14 @@ import type { CacheStore } from '../packages/engine/src/adapters/cache/cacheStor
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { parsePageSeo, parsePublicCache } from '../packages/mistri/src/shared/appPublicCache.js';
-import { hasSessionCookie, PublicPageCache, type PublicCachePlan } from '../packages/mistri/src/server/http/publicPageCache.js';
+import {
+  createCloudflarePurgeHook,
+  hasSessionCookie,
+  PublicPageCache,
+  registerPublicCachePurgeHook,
+  type PublicCacheInvalidationEvent,
+  type PublicCachePlan,
+} from '../packages/mistri/src/server/http/publicPageCache.js';
 import { createApp } from './support/createApp.js';
 
 setFirstPaintBudget(60_000);
@@ -522,5 +529,84 @@ test('HTTP integration: auth.public.cache serves cached public HTML, bypasses si
     await registry.closeAll();
     clearJournal(owner);
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('edge purge hooks receive exact Cache-Tag lists on table, tag, and app invalidations without blocking writes', async () => {
+  const events: PublicCacheInvalidationEvent[] = [];
+  const cache = new PublicPageCache({
+    onInvalidate: (event) => {
+      events.push(event);
+    },
+  });
+  const unsubThrowing = cache.addPurgeHook(() => {
+    throw new Error('simulated CDN failure');
+  });
+
+  cache.invalidateTables('foundry', ['listing', 'listing', 'seller']);
+  cache.invalidateTags('foundry', ['featured', 'featured']);
+  cache.invalidateApp('foundry');
+
+  assert.equal(events.length, 3);
+  assert.deepEqual(events[0], {
+    appId: 'foundry',
+    reason: 'tables',
+    tables: ['listing', 'seller'],
+    tags: ['mistri:foundry:listing', 'mistri:foundry:seller'],
+  });
+  assert.deepEqual(events[1], {
+    appId: 'foundry',
+    reason: 'tags',
+    customTags: ['featured'],
+    tags: ['mistri:foundry:tag:featured'],
+  });
+  assert.deepEqual(events[2], {
+    appId: 'foundry',
+    reason: 'app',
+    tags: ['mistri:foundry'],
+  });
+
+  unsubThrowing();
+  cache.close();
+});
+
+test('createCloudflarePurgeHook chunks tags into batches of 30 and isolates HTTP errors', async () => {
+  const calls: Array<{ url: string; auth: string | null; tags: string[] }> = [];
+  const errors: Array<{ message: string; count: number }> = [];
+  let attempt = 0;
+
+  const hook = createCloudflarePurgeHook({
+    zoneId: 'zone_123',
+    apiToken: 'cf_secret_token',
+    endpoint: 'https://cf.example/client/v4/',
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      attempt += 1;
+      const headers = new Headers(init?.headers);
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { tags: string[] };
+      calls.push({ url: String(input), auth: headers.get('authorization'), tags: parsed.tags });
+      return new Response(JSON.stringify({ success: attempt === 1 }), { status: attempt === 1 ? 200 : 502 });
+    }) as typeof globalThis.fetch,
+    onError: (err, tags) => {
+      errors.push({ message: (err as Error).message, count: tags.length });
+    },
+  });
+
+  const manyTables = Array.from({ length: 35 }, (_, i) => `t${i}`);
+  const registry = new Registry();
+  const unregister = registerPublicCachePurgeHook(registry, hook);
+  try {
+    const tags = manyTables.map((t) => `mistri:shop:${t}`);
+    await hook({ appId: 'shop', reason: 'tables', tables: manyTables, tags });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.url, 'https://cf.example/client/v4/zones/zone_123/purge_cache');
+    assert.equal(calls[0]!.auth, 'Bearer cf_secret_token');
+    assert.equal(calls[0]!.tags.length, 30);
+    assert.equal(calls[1]!.tags.length, 5);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!.message, /HTTP 502/);
+    assert.equal(errors[0]!.count, 5);
+  } finally {
+    unregister();
+    await registry.closeAll();
   }
 });
