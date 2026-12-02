@@ -98,18 +98,28 @@ export async function createPostgresApiReadOwner(
       definition = JSON.stringify(initial.app);
     let retired = false;
     const adapterCurrent = new Map<string, () => void>();
+    const verifyDeep = () => {
+      const observed = state(host);
+      if (
+        observed.loaded !== initial.loaded ||
+        observed.auth !== initial.auth ||
+        JSON.stringify(observed.app) !== definition ||
+        [...configs].some(([id, config]) => registry.configOf(id) !== config) ||
+        JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration
+      )
+        return refuse();
+    };
     const current = () => {
       try {
-        const observed = state(host);
         if (
           retired ||
-          observed.loaded !== initial.loaded ||
-          observed.auth !== initial.auth ||
-          JSON.stringify(observed.app) !== definition ||
-          [...configs].some(([id, config]) => registry.configOf(id) !== config) ||
-          JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration
+          data(host, 'unavailable') ||
+          data(host, 'loadError') ||
+          data(host, 'app') !== initial.loaded ||
+          data(host, 'auth') !== initial.auth
         )
           return refuse();
+        for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
         captureAppAuthRuntime(initial.auth).assertCurrent();
         for (const check of adapterCurrent.values()) check();
         /* DDL on one lane's tables retires the whole owner once that lane's
@@ -121,6 +131,7 @@ export async function createPostgresApiReadOwner(
         return refuse();
       }
     };
+    verifyDeep();
     current();
     const open = async (lane: string) => {
       acquisitions.push(registry.lease(lane));
@@ -185,14 +196,54 @@ export async function createPostgresApiReadOwner(
        (`sources.<name>.schema`), which the one-source mapping once dropped. */
     const map = (lane: string, read: PinnedPostgresRead) =>
       laneResources(app, connection, bindings, catalogs, lane, postgresSnapshotReads(read));
+    const frozenApp = captureTenantData(app) as typeof app;
+    const laneSchemas = new Map<string, DatabaseSchema>();
+    const laneCatalogs = new Map<string, ReturnType<typeof checkApiReadCatalog>>();
+    const scopeFingerprints = new WeakMap<object, string>();
+    const accessCache = new Map<string, ReturnType<typeof resolveAppAccess>>();
+    const scopeFingerprintOf = (observed: object): string => {
+      let digest = scopeFingerprints.get(observed);
+      if (digest === undefined) {
+        digest = createHash('sha256').update(JSON.stringify(observed)).digest('hex');
+        scopeFingerprints.set(observed, digest);
+      }
+      return digest;
+    };
+    const resolvedAccessOf = (lane: string, schema: DatabaseSchema, roles: readonly string[]) => {
+      const key = `${lane}\0${roles.join('\0')}`;
+      let access = accessCache.get(key);
+      if (!access) {
+        access = resolveAppAccess(frozenApp, schema, [...roles]);
+        if (accessCache.size < 64) accessCache.set(key, access);
+      }
+      return access;
+    };
     await snapshots.get(docs)!.withSnapshot(async (read) => {
       const resources = map(docs, read);
       if (appProblems(initial.loaded, resources.schema).length) return refuse();
-      checkApiReadCatalog(app.api!, app, resources.schema);
-      capability = await acquirePostgresApiTokenObservation(initial.auth, app, resources.schema);
+      const frozenSchema = captureTenantData(resources.schema) as DatabaseSchema;
+      const checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
+        typeof checkApiReadCatalog
+      >;
+      laneSchemas.set(docs, frozenSchema);
+      laneCatalogs.set(docs, checkedCatalog);
+      capability = await acquirePostgresApiTokenObservation(initial.auth, frozenApp, frozenSchema);
       current();
       read.assertCurrent();
     });
+    const laneMeta = (lane: string, schema: DatabaseSchema) => {
+      let frozenSchema = laneSchemas.get(lane);
+      let checkedCatalog = laneCatalogs.get(lane);
+      if (!frozenSchema || !checkedCatalog) {
+        frozenSchema = captureTenantData(schema) as DatabaseSchema;
+        checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
+          typeof checkApiReadCatalog
+        >;
+        laneSchemas.set(lane, frozenSchema);
+        laneCatalogs.set(lane, checkedCatalog);
+      }
+      return { schema: frozenSchema, catalog: checkedCatalog };
+    };
     const auth = capability;
     if (!auth) return refuse();
     current();
@@ -227,6 +278,7 @@ export async function createPostgresApiReadOwner(
         };
         try {
           requestCurrent();
+          verifyDeep();
           const spec = 'spec' in input,
             tools = 'tools' in input,
             feed = 'events' in input,
@@ -340,43 +392,51 @@ export async function createPostgresApiReadOwner(
                   );
                   return Object.freeze({ status: 200 as const, body: JSON.stringify({ tools: listed.tools }) });
                 }
+                const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
                 const scopedReads = () =>
                   authorizeResources(
                     resources,
                     withReadAuditSink(
-                      resolveAppAccess(app, resources.schema, [...observed.roles]),
+                      resolvedAccessOf(lane, laneSchema, observed.roles),
                       { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
                       physicals.get(lane)!.physical,
                       lane,
                     ),
                   );
                 // What the call picked (`chosen.<name>`), read again under this token's own reach: never a stored pick.
-                const asked = 'query' in input ? chosenAskOf(app, resources.schema, input.query) : {};
+                const asked = 'query' in input ? chosenAskOf(frozenApp, laneSchema, input.query) : {};
                 const chosen = Object.keys(asked).length
-                  ? await resolveApiChosen(app, resources.schema, scopedReads().adapter, asked)
+                  ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
                   : undefined;
                 const cursor =
                   'query' in input
                     ? createApiCursorReadView(
-                        app,
-                        resources.schema,
+                        frozenApp,
+                        laneSchema,
                         { operationId, query: input.query },
                         { integers },
                         {
                           secret: cursorSecret,
                           deploymentId,
                           catalogId: lane,
-                          scopeFingerprint: createHash('sha256').update(JSON.stringify(observed)).digest('hex'),
+                          scopeFingerprint: scopeFingerprintOf(observed),
                           ttlMs: 15 * 60 * 1000,
                         },
                         new Date(),
-                        undefined,
+                        laneCatalog,
                         chosen,
                       )
                     : undefined;
                 const checked =
                   'key' in input
-                    ? createApiReadView(app, resources.schema, { operationId, query: '', key: input.key }, { integers }, new Date())
+                    ? createApiReadView(
+                        frozenApp,
+                        laneSchema,
+                        { operationId, query: '', key: input.key },
+                        { integers },
+                        new Date(),
+                        laneCatalog,
+                      )
                     : {
                         stage: 'checked-read-view' as const,
                         authorization: 'pending' as const,

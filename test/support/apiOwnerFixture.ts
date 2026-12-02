@@ -69,7 +69,11 @@ export async function apiOwnerFixture(t: TestContext, input: OwnerFixtureInput) 
   const registry = new Registry();
   const retire: (() => Promise<unknown>)[] = [];
   let close = () => {};
+  const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+  if (priorApiCache === undefined) process.env.MISTRI_API_READ_CACHE = '0';
   t.after(async () => {
+    if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+    else process.env.MISTRI_API_READ_CACHE = priorApiCache;
     for (const owner of retire.reverse()) await owner().catch(() => {});
     close();
     await registry.closeAll().catch(() => {});

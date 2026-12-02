@@ -1,7 +1,6 @@
 /** Pure result materialization. The checked-view input is trusted program data,
  * not proof of execution, authorization, count bounds or transaction ownership. */
 import { isProxy } from 'node:util/types';
-import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { createApiReadView } from './apiReadView.js';
 
 const refuse = (): never => {
@@ -13,6 +12,49 @@ function own(raw: unknown, key: string): unknown {
   if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) return refuse();
   return descriptor.value;
 }
+function captureSafeValue(value: unknown, budget: { bytes: number }, depth: number): unknown {
+  if (depth > 32) return refuse();
+  if (value === null || typeof value === 'boolean') {
+    budget.bytes -= 5;
+    if (budget.bytes < 0) return refuse();
+    return value;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return refuse();
+    budget.bytes -= 24;
+    if (budget.bytes < 0) return refuse();
+    return Object.is(value, -0) ? 0 : value;
+  }
+  if (typeof value === 'string') {
+    if (/\p{Cs}/u.test(value)) return refuse();
+    budget.bytes -= Buffer.byteLength(value, 'utf8') + 2;
+    if (budget.bytes < 0) return refuse();
+    return value;
+  }
+  if (typeof value !== 'object' || isProxy(value)) return refuse();
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(value, i);
+      if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+      out.push(captureSafeValue(desc.value, budget, depth + 1));
+    }
+    return out;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return refuse();
+  const keys = Reflect.ownKeys(value);
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (typeof key !== 'string' || key === '__proto__') return refuse();
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+    budget.bytes -= Buffer.byteLength(key, 'utf8') + 3;
+    if (budget.bytes < 0) return refuse();
+    out[key] = captureSafeValue(desc.value, budget, depth + 1);
+  }
+  return out;
+}
 
 /** boundedCount is an actual count execution explicitly capped at 10001 by the
  * caller, NOT a count inferred from ViewDef.limit. This returns no `next` field:
@@ -20,29 +62,36 @@ function own(raw: unknown, key: string): unknown {
 export function materializeApiReadResult(checked: ReturnType<typeof createApiReadView>, raw: unknown, boundedCount?: number) {
   try {
     const plan = checked.plan;
-    const data = snapshot({ columns: own(raw, 'columns'), rows: own(raw, 'rows') }, 8 * 1024 * 1024).value as {
-      columns: unknown;
-      rows: unknown;
-    };
+    const rawCols = own(raw, 'columns');
+    const rawRows = own(raw, 'rows');
     const fields = plan.stage === 'item-read-request-plan' ? plan.responseFields : plan.fetchFields;
-    if (
-      !Array.isArray(data.columns) ||
-      data.columns.length !== fields.length ||
-      data.columns.some((field, index) => field !== fields[index]) ||
-      !Array.isArray(data.rows)
-    )
+    if (!Array.isArray(rawCols) || isProxy(rawCols) || rawCols.length !== fields.length || !Array.isArray(rawRows) || isProxy(rawRows))
       return refuse();
-    const rows = data.rows;
-    if (rows.length > (plan.stage === 'item-read-request-plan' ? 2 : plan.limit + 1)) return refuse();
-    for (const row of rows) {
-      if (
-        !row ||
-        typeof row !== 'object' ||
-        Array.isArray(row) ||
-        Object.keys(row).length !== fields.length ||
-        fields.some((field) => !Object.hasOwn(row, field))
-      )
-        return refuse();
+    for (let i = 0; i < fields.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(rawCols, i);
+      if (!desc?.enumerable || !Object.hasOwn(desc, 'value') || desc.value !== fields[i]) return refuse();
+    }
+    const maxRows = plan.stage === 'item-read-request-plan' ? 2 : plan.limit + 1;
+    if (rawRows.length > maxRows) return refuse();
+    const budget = { bytes: 8 * 1024 * 1024 };
+    const rows: Record<string, unknown>[] = [];
+    for (let i = 0; i < rawRows.length; i++) {
+      const rowDesc = Object.getOwnPropertyDescriptor(rawRows, i);
+      if (!rowDesc?.enumerable || !Object.hasOwn(rowDesc, 'value')) return refuse();
+      const row = rowDesc.value;
+      if (!row || typeof row !== 'object' || Array.isArray(row) || isProxy(row)) return refuse();
+      const proto = Object.getPrototypeOf(row);
+      if (proto !== Object.prototype && proto !== null) return refuse();
+      const keys = Reflect.ownKeys(row);
+      if (keys.length !== fields.length) return refuse();
+      const clean: Record<string, unknown> = {};
+      for (let j = 0; j < fields.length; j++) {
+        const field = fields[j]!;
+        const desc = Object.getOwnPropertyDescriptor(row, field);
+        if (!desc?.enumerable || !Object.hasOwn(desc, 'value')) return refuse();
+        clean[field] = captureSafeValue(desc.value, budget, 1);
+      }
+      rows.push(clean);
     }
     if (plan.stage === 'item-read-request-plan') {
       if (boundedCount !== undefined || rows.length > 1) return refuse();

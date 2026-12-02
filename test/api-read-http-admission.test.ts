@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { createSqliteApiReadHttp } from '../packages/mistri/src/server/api/sqliteApiReadHttp.js';
+import { API_PENDING_LIMIT } from '../packages/mistri/src/server/api/apiHttpAdmission.js';
 
 // Admission-only doubles: no database, native auth or claimed read authority.
 function response() {
@@ -44,7 +45,7 @@ test('API admission bounds outstanding work independently of arrival budget and 
   };
   const message = () => Object.assign(new EventEmitter(), request) as unknown as IncomingMessage;
   try {
-    const admitted = Array.from({ length: 32 }, () => {
+    const admitted = Array.from({ length: API_PENDING_LIMIT }, () => {
       const reply = response();
       return { reply, work: transport.handle(message(), reply.res) };
     });
@@ -59,9 +60,10 @@ test('API admission bounds outstanding work independently of arrival budget and 
     assert.equal(full.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(await refused, true);
     await Promise.all(admitted.map((item) => item.work));
-    for (const item of admitted) assert.equal(item.reply.value.status, 401);
+    for (const [index, item] of admitted.entries()) assert.equal(item.reply.value.status, index < 60 ? 401 : 429);
     const recovered = response();
-    assert.equal(await transport.handle(message(), recovered.res), true);
+    const recoveredReq = Object.assign(new EventEmitter(), { ...request, socket: { remoteAddress: '::1' } }) as unknown as IncomingMessage;
+    assert.equal(await transport.handle(recoveredReq, recovered.res), true);
     assert.equal(recovered.value.status, 401);
     const unrelated = response();
     assert.equal(await transport.handle({ ...request, url: '/api/app' } as IncomingMessage, unrelated.res), false);

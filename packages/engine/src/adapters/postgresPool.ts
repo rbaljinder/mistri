@@ -70,6 +70,15 @@ export interface PgQuery {
   query(config: { text: string; values?: unknown[]; rowMode?: string; queryMode?: 'extended' }): Promise<PgResult<unknown[]>>;
 }
 
+/** Wrap a direct-mode `pg.Client` with named prepared statements when enabled (no-op behind a transaction pooler or on mocks). */
+export async function preparedDirectClient(client: PgQuery): Promise<PgQuery> {
+  if (postgresPoolDefaults().pooler !== 'transaction' && preparedStatementsEnabled() && isRealPgClient(client)) {
+    await syncPreparedClient(client);
+    return preparedClient(client);
+  }
+  return client;
+}
+
 export interface PgClient extends PgQuery {
   release(destroy?: boolean | Error): void;
   /** Native clients expose checkout-local lifecycle events. Optional only for

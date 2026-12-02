@@ -108,6 +108,7 @@ for (const args of [
   ['-c', 'config/vite.ssr.config.ts'],
 ])
   run(bin('vite'), ['build', ...args]);
+node('scripts/bundle-server.mjs');
 
 const expected = [
   'packages/ui/dist/index.js',

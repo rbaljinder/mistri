@@ -322,6 +322,33 @@ const BEGIN_SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
  * Run `run` in a snapshot on `connections`' reader. `describe` is the adapter's own introspection on the leased
  * client; `onCheckout` says it is a pinned owner's, whose introspection is the class's and not an instance's.
  */
+export async function executeReadStatement(
+  client: PgQuery,
+  statement: SqlFragment,
+  hint?: { binary?: true },
+  arrayModeClient: object = client,
+): Promise<QueryResult> {
+  const started = performance.now();
+  if (!hint?.binary && supportsArrayRowMode(arrayModeClient)) {
+    const result = await client.query({ text: statement.text, values: statement.params, rowMode: 'array' });
+    const sealed = sealArraySnapshotResult(result.fields, result.rows);
+    return {
+      columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
+      rows: sealed ? sealed.rows : arrayRowsToObjects(result.fields, result.rows).map(toJsonSafe),
+      ms: Math.round(performance.now() - started),
+      sql: { text: statement.text, params: statement.params },
+    };
+  }
+  const result = await client.query(statement.text, statement.params);
+  const sealed = hint?.binary ? undefined : sealSnapshotResult(result.fields, result.rows);
+  return {
+    columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
+    rows: sealed ? sealed.rows : result.rows.map(hint?.binary ? withBytes : toJsonSafe),
+    ms: Math.round(performance.now() - started),
+    sql: { text: statement.text, params: statement.params },
+  };
+}
+
 export async function readSnapshotOn<T>(
   connections: PgConnectionManager,
   describe: (db: PgQuery, checkout: boolean) => Promise<DatabaseSchema>,
@@ -423,25 +450,7 @@ export async function readSnapshotOn<T>(
           describe: () => describe(asked, checkout !== undefined),
           execute: async (statement: SqlFragment, hint?: { binary?: true }): Promise<QueryResult> => {
             if (ended) throw new Refusal('The read snapshot is unavailable.');
-            const started = performance.now();
-            if (!hint?.binary && supportsArrayRowMode(client)) {
-              const result = await asked.query({ text: statement.text, values: statement.params, rowMode: 'array' });
-              const sealed = sealArraySnapshotResult(result.fields, result.rows);
-              return {
-                columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
-                rows: sealed ? sealed.rows : arrayRowsToObjects(result.fields, result.rows).map(toJsonSafe),
-                ms: Math.round(performance.now() - started),
-                sql: { text: statement.text, params: statement.params },
-              };
-            }
-            const result = await asked.query(statement.text, statement.params);
-            const sealed = hint?.binary ? undefined : sealSnapshotResult(result.fields, result.rows);
-            return {
-              columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
-              rows: sealed ? sealed.rows : result.rows.map(hint?.binary ? withBytes : toJsonSafe),
-              ms: Math.round(performance.now() - started),
-              sql: { text: statement.text, params: statement.params },
-            };
+            return executeReadStatement(asked, statement, hint, client);
           },
         }),
       );

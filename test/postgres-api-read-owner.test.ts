@@ -35,6 +35,8 @@ test(
       registry = new Registry();
     let auth: Awaited<ReturnType<typeof createAppAuth>> | undefined, db: Client | undefined, accounts: Client | undefined;
     const owners: Awaited<ReturnType<typeof createPostgresApiReadOwner>>[] = [];
+    const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+    process.env.MISTRI_API_READ_CACHE = '0';
     try {
       await control.connect();
       for (const name of names) {
@@ -963,6 +965,47 @@ test(
         });
         assert.equal(sends, 1);
       });
+      await t.test('MISTRI_API_READ_CACHE serves warm token and pinned catalog reads in a single business SELECT', async (sub) => {
+        process.env.MISTRI_API_READ_CACHE = '30';
+        try {
+          const cached = await acquire();
+          const bodies: string[] = [];
+          await cached.readItem(token.token, 'item:item', '1', (res) => {
+            bodies.push(res.body);
+          });
+          const sqls: string[] = [];
+          const proto = pg.default.Pool.prototype,
+            origConnect = proto.connect;
+          sub.mock.method(proto, 'connect', async function (this: PgPool) {
+            const client = await origConnect.call(this),
+              origQuery = client.query,
+              origRelease = client.release;
+            client.query = ((input: unknown, values?: unknown[]) => {
+              const text = typeof input === 'string' ? input : ((input as { text?: string })?.text ?? '');
+              sqls.push(text);
+              return Reflect.apply(origQuery, client, [input, values]);
+            }) as PgClient['query'];
+            client.release = (destroy) => {
+              client.query = origQuery;
+              client.release = origRelease;
+              origRelease.call(client, destroy);
+            };
+            return client;
+          });
+          await cached.readItem(token.token, 'item:item', '1', (res) => {
+            bodies.push(res.body);
+          });
+          assert.equal(bodies.length, 2);
+          assert.equal(bodies[0], bodies[1]);
+          assert.equal(
+            sqls.length,
+            1,
+            `expected 1 SQL statement total across auth + business, saw ${sqls.length}: ${JSON.stringify(sqls)}`,
+          );
+        } finally {
+          process.env.MISTRI_API_READ_CACHE = '0';
+        }
+      });
       await t.test('native demotion and irreversible DDL drift refuse on a fresh owner', async () => {
         const exact = await acquire();
         let calls = 0;
@@ -994,6 +1037,8 @@ test(
         assert.equal(calls, 1);
       });
     } finally {
+      if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+      else process.env.MISTRI_API_READ_CACHE = priorApiCache;
       await Promise.allSettled(owners.map((owner) => owner.retire()));
       auth?.close();
       await registry.closeAll();

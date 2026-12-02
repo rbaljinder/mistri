@@ -59,14 +59,8 @@ export function readSqliteEligibleAccountRoles(database: Pick<DatabaseSync, 'pre
   return nativeAccountEligible(row) ? captureTenantData({ accountId, roles: nativeRoles(row.role) }) : null;
 }
 
-export async function readPostgresEligibleAccountRoles(client: PgQuery, accountId: string) {
+export function parsePostgresEligibleAccountRow(row: Record<string, unknown> | undefined | null, accountId: string) {
   exact(accountId);
-  const row = (
-    await client.query(
-      `SELECT id, role, banned, floor(extract(epoch FROM "banExpires") * 1000)::float8 AS "banExpires" FROM ${runtimeTable('postgres', 'auth_user')} WHERE id = $1`,
-      [accountId],
-    )
-  ).rows[0];
   if (!row) return null;
   if (row.id !== accountId || (row.banned !== null && typeof row.banned !== 'boolean')) return denyTenant();
   if (row.banned === true) {
@@ -76,4 +70,15 @@ export async function readPostgresEligibleAccountRoles(client: PgQuery, accountI
     if (until === null || !(until < Date.now())) return null;
   }
   return captureTenantData({ accountId, roles: nativeRoles(row.role) });
+}
+
+export async function readPostgresEligibleAccountRoles(client: PgQuery, accountId: string) {
+  exact(accountId);
+  const row = (
+    await client.query(
+      `SELECT id, role, banned, floor(extract(epoch FROM "banExpires") * 1000)::float8 AS "banExpires" FROM ${runtimeTable('postgres', 'auth_user')} WHERE id = $1`,
+      [accountId],
+    )
+  ).rows[0];
+  return parsePostgresEligibleAccountRow(row, accountId);
 }

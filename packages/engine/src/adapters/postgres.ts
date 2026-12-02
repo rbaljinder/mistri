@@ -87,7 +87,12 @@ import { readSharedCatalogSnapshot, writeSharedCatalogSnapshot } from './catalog
 import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { captureScopeCatalog, mapScopeCatalog } from '../shared/scopeCatalog.js';
-import { createPinnedPostgresReadOwner, type PinnedPostgresReadOwner, type PostgresReadDependency } from './postgresReadCatalog.js';
+import {
+  createPinnedPostgresReadOwner,
+  lockPinnedReadDependenciesSql,
+  type PinnedPostgresReadOwner,
+  type PostgresReadDependency,
+} from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
 import { isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
@@ -176,7 +181,7 @@ import { postgresPrivileges } from './rolePrivileges.js';
 import { RESERVED_SCHEMAS } from './reservedSql.js';
 import { WriteLanes, keyedLane } from './writeLanes.js';
 import { primaryReads } from './replicas.js';
-import { readSnapshotOn, type PostgresReadSnapshot } from './postgresReadSnapshot.js';
+import { executeReadStatement, readSnapshotOn, type PostgresReadSnapshot } from './postgresReadSnapshot.js';
 import { explainPostgresSql, profilePostgresTable, runPostgresSql } from './postgresSql.js';
 
 const pinnedReaders = new WeakMap<object, PgConnectionManager>();
@@ -753,17 +758,38 @@ export class PostgresAdapter implements Adapter {
    * sitting between the SELECT list and the WHERE clause are exactly what
    * makes an off-by-one here easy and invisible.
    */
+  private readonly compiledViews = new Map<string, { compiled: ReturnType<typeof compileView>; columnNames: string[] }>();
+  private readonly compiledViewCounts = new Map<string, ReturnType<typeof compileViewCount>>();
+  private compiledViewSchema: DatabaseSchema | null = null;
+
+  private ensureViewCache(schema: DatabaseSchema): void {
+    if (this.compiledViewSchema !== schema) {
+      this.compiledViews.clear();
+      this.compiledViewCounts.clear();
+      this.compiledViewSchema = schema;
+    }
+  }
+
   async runView(view: ViewDef, offset = 0): Promise<ViewResult> {
     const db = await this.conn();
     const schema = await this.schema();
-    const compiled = compileView(schema, view, POSTGRES_STYLE, offset);
+    this.ensureViewCache(schema);
+    const key = `${offset}\u0000${JSON.stringify(view)}`;
+    let entry = this.compiledViews.get(key);
+    if (!entry) {
+      const compiled = compileView(schema, view, POSTGRES_STYLE, offset);
+      entry = { compiled, columnNames: compiled.columns.map((c) => c.name) };
+      if (this.compiledViews.size >= 256) this.compiledViews.delete(this.compiledViews.keys().next().value!);
+      this.compiledViews.set(key, entry);
+    }
+    const { compiled, columnNames } = entry;
 
     const started = performance.now();
     const result = await db.query(compiled.text, compiled.params);
     const ms = Math.round(performance.now() - started);
 
     return {
-      columns: compiled.columns.map((c) => c.name),
+      columns: columnNames,
       rows: result.rows.map(toJsonSafe),
       ms,
       sql: { text: compiled.text, params: compiled.params },
@@ -796,7 +822,15 @@ export class PostgresAdapter implements Adapter {
 
   async countView(view: ViewDef, limit?: number): Promise<number> {
     const db = await this.conn();
-    const compiled = compileViewCount(await this.schema(), view, POSTGRES_STYLE, undefined, limit);
+    const schema = await this.schema();
+    this.ensureViewCache(schema);
+    const key = `${limit ?? ''}\u0000${JSON.stringify(view)}`;
+    let compiled = this.compiledViewCounts.get(key);
+    if (!compiled) {
+      compiled = compileViewCount(schema, view, POSTGRES_STYLE, undefined, limit);
+      if (this.compiledViewCounts.size >= 256) this.compiledViewCounts.delete(this.compiledViewCounts.keys().next().value!);
+      this.compiledViewCounts.set(key, compiled);
+    }
     const result = await db.query(compiled.text, compiled.params);
     return Number((result.rows[0] as { n?: string })?.n ?? 0);
   }
@@ -1647,11 +1681,26 @@ export class PostgresAdapter implements Adapter {
       }
     };
     nativeCurrent();
+    const lockPrologue = lockPinnedReadDependenciesSql(dependencies);
+    const fastRun =
+      !this.rowSecurity || this.rowSecurity.bypass
+        ? <T>(
+            run: (
+              execute: (statement: SqlFragment, hint?: { binary?: true }) => Promise<QueryResult>,
+              checkoutCurrent: () => void,
+            ) => Promise<T>,
+          ) => {
+            nativeCurrent();
+            return connections!.withObservedReadClient((client, checkoutCurrent) =>
+              run((statement, hint) => executeReadStatement(client, statement, hint), checkoutCurrent),
+            );
+          }
+        : undefined;
     return createPinnedPostgresReadOwner(
       <T>(run: (snapshot: PostgresReadSnapshot) => Promise<T>) => {
         nativeCurrent();
         // Its pinned catalog refuses a table under row security: no tenant's rows are read here.
-        return (PostgresAdapter.prototype.readSnapshot<T>).call(this, run, true, undefined, false, false, null);
+        return (PostgresAdapter.prototype.readSnapshot<T>).call(this, run, true, lockPrologue, false, false, null);
       },
       dependencies,
       () => {
@@ -1659,6 +1708,7 @@ export class PostgresAdapter implements Adapter {
         assertCurrent();
         nativeCurrent();
       },
+      fastRun,
     );
   }
 

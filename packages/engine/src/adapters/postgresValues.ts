@@ -76,12 +76,19 @@ export function withBytes(row: Record<string, unknown>): Record<string, unknown>
 }
 
 export function toJsonSafe(row: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(row)) {
-    if (typeof v === 'bigint') out[k] = v.toString();
-    else if (v instanceof Uint8Array) out[k] = `<${v.byteLength} bytes>`;
-    else if (v instanceof Date) out[k] = v.toISOString();
-    else out[k] = v;
+  let out: Record<string, unknown> | undefined;
+  for (const k in row) {
+    const v = row[k];
+    if (typeof v === 'bigint') {
+      out ??= { ...row };
+      out[k] = v.toString();
+    } else if (v instanceof Uint8Array) {
+      out ??= { ...row };
+      out[k] = `<${v.byteLength} bytes>`;
+    } else if (v instanceof Date) {
+      out ??= { ...row };
+      out[k] = v.toISOString();
+    }
   }
-  return out;
+  return out ?? row;
 }

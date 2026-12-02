@@ -106,6 +106,12 @@ test(
   'private PG command owner executes, refuses and recovers only inside actual native lifetimes',
   { skip: liveSkip('postgres', LIVE), timeout: 360000 },
   async (t) => {
+    const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+    process.env.MISTRI_API_READ_CACHE = '0';
+    t.after(() => {
+      if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+      else process.env.MISTRI_API_READ_CACHE = priorApiCache;
+    });
     const module = 'pg';
     const pg = (await import(module)) as { default: { Client: new (options: unknown) => Client } };
     const control = new pg.default.Client({ connectionString: LIVE, statement_timeout: 10000 });

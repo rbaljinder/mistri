@@ -63,6 +63,50 @@ function catalogFingerprint(value: unknown) {
   return hash.digest('hex');
 }
 
+const actualCatalogCache = new WeakMap<object, WeakMap<object, Map<string, string>>>();
+function cachedActualCatalog(
+  capturedApp: AppDef,
+  capturedSchema: DatabaseSchema,
+  catalog: ReturnType<typeof checkApiReadCatalog>,
+  resource: string,
+): string {
+  let bySchema = actualCatalogCache.get(catalog);
+  if (!bySchema) {
+    bySchema = new WeakMap();
+    actualCatalogCache.set(catalog, bySchema);
+  }
+  let byResource = bySchema.get(capturedSchema);
+  if (!byResource) {
+    byResource = new Map();
+    bySchema.set(capturedSchema, byResource);
+  }
+  let digest = byResource.get(resource);
+  if (digest === undefined) {
+    digest = catalogFingerprint({
+      appId: capturedApp.id,
+      api: capturedApp.api,
+      resources: capturedApp.resources,
+      operations: catalog.operations,
+      // Introspection timestamp and approximate counts are not schema identity.
+      // The engine that reads this operation's table; on several connections each table names its own.
+      schema: {
+        dialect: apiDialectOf(capturedSchema, resource),
+        foreignKeys: capturedSchema.foreignKeys,
+        tables: capturedSchema.tables.map((table) => ({
+          id: table.id,
+          name: table.name,
+          schema: table.schema,
+          isView: table.isView,
+          columns: table.columns,
+          ...(table.sourceDialect === undefined ? {} : { sourceDialect: table.sourceDialect }),
+        })),
+      },
+    });
+    byResource.set(resource, digest);
+  }
+  return digest;
+}
+
 export function createApiCursorReadView(
   app: AppDef,
   schema: DatabaseSchema,
@@ -76,8 +120,16 @@ export function createApiCursorReadView(
   chosen?: ApiChosen,
 ) {
   try {
-    const capturedApp = captureTenantData(app),
-      capturedSchema = captureTenantData(schema);
+    const trustedFrozen =
+      given !== undefined &&
+      !isProxy(app) &&
+      Object.isFrozen(app) &&
+      !isProxy(schema) &&
+      Object.isFrozen(schema) &&
+      !isProxy(given) &&
+      Object.isFrozen(given);
+    const capturedApp = trustedFrozen ? app : captureTenantData(app),
+      capturedSchema = trustedFrozen ? schema : captureTenantData(schema);
     const raw = snapshot(request, 32768).value as unknown as { operationId: string; query: string };
     if (
       !raw ||
@@ -114,7 +166,11 @@ export function createApiCursorReadView(
       return refuse();
     const integers = apiIntegerRepresentation(options),
       policy = { integers } as const;
-    const catalog = given ? captureTenantData(given) : checkApiReadCatalog(capturedApp.api!, capturedApp, capturedSchema);
+    const catalog = given
+      ? trustedFrozen
+        ? given
+        : captureTenantData(given)
+      : checkApiReadCatalog(capturedApp.api!, capturedApp, capturedSchema);
     const operation = catalog.operations.find((operation) => operation.id === raw.operationId);
     if (!operation || operation.kind === 'item') return refuse();
     // Parse the ORIGINAL request first, including duplicate/encoded cursor
@@ -145,26 +201,28 @@ export function createApiCursorReadView(
       catalog,
       chosen,
     );
-    const actualCatalog = catalogFingerprint({
-      appId: capturedApp.id,
-      api: capturedApp.api,
-      resources: capturedApp.resources,
-      operations: catalog.operations,
-      // Introspection timestamp and approximate counts are not schema identity.
-      // The engine that reads this operation's table; on several connections each table names its own.
-      schema: {
-        dialect: apiDialectOf(capturedSchema, operation.resource),
-        foreignKeys: capturedSchema.foreignKeys,
-        tables: capturedSchema.tables.map((table) => ({
-          id: table.id,
-          name: table.name,
-          schema: table.schema,
-          isView: table.isView,
-          columns: table.columns,
-          ...(table.sourceDialect === undefined ? {} : { sourceDialect: table.sourceDialect }),
-        })),
-      },
-    });
+    const actualCatalog = trustedFrozen
+      ? cachedActualCatalog(capturedApp, capturedSchema, catalog, operation.resource)
+      : catalogFingerprint({
+          appId: capturedApp.id,
+          api: capturedApp.api,
+          resources: capturedApp.resources,
+          operations: catalog.operations,
+          // Introspection timestamp and approximate counts are not schema identity.
+          // The engine that reads this operation's table; on several connections each table names its own.
+          schema: {
+            dialect: apiDialectOf(capturedSchema, operation.resource),
+            foreignKeys: capturedSchema.foreignKeys,
+            tables: capturedSchema.tables.map((table) => ({
+              id: table.id,
+              name: table.name,
+              schema: table.schema,
+              isView: table.isView,
+              columns: table.columns,
+              ...(table.sourceDialect === undefined ? {} : { sourceDialect: table.sourceDialect }),
+            })),
+          },
+        });
     const binding = {
       appId: capturedApp.id,
       apiVersion: capturedApp.api!.version,

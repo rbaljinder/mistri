@@ -53,6 +53,12 @@ test(
   'genuine PostgreSQL token capabilities own transactions and drain retirement without granting authority',
   { skip: liveSkip('postgres', LIVE), timeout: 120000 },
   async (t) => {
+    const priorApiCache = process.env.MISTRI_API_READ_CACHE;
+    process.env.MISTRI_API_READ_CACHE = '0';
+    t.after(() => {
+      if (priorApiCache === undefined) delete process.env.MISTRI_API_READ_CACHE;
+      else process.env.MISTRI_API_READ_CACHE = priorApiCache;
+    });
     const module = 'pg';
     const pg = (await import(module)) as { default: { Client: new (options: unknown) => Client; Pool: { prototype: PgPool } } };
     const control = new pg.default.Client({ connectionString: LIVE }),

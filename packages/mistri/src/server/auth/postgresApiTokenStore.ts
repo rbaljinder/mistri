@@ -12,6 +12,7 @@ import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js'
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { POSTGRES_STORE_META_TABLE, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
 import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
+import type { LayoutTrust } from '../../adapters/commands/postgresRelations.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { assertApiTokenAppId, assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import {
@@ -47,6 +48,7 @@ export function createPostgresApiTokenStore(
   operations: TransactionOperations,
   input: { appId: string; storeId: string },
   assertCurrent: () => void,
+  trust?: LayoutTrust,
 ) {
   try {
     const value = exact(snapshot(input, 4096).value, ['appId', 'storeId']);
@@ -79,8 +81,10 @@ export function createPostgresApiTokenStore(
     let ready: Promise<void> | undefined;
     const attest = async () => {
       try {
-        await assertPostgresAuthStore(guarded);
+        if (trust) await trust.through('auth', () => assertPostgresAuthStore(guarded));
+        else await assertPostgresAuthStore(guarded);
       } catch (error) {
+        trust?.forget();
         const message = layoutMessage(await postgresStoreMetaVersion(guarded, API_TOKEN_STORE_ID));
         if (message === undefined) throw error;
         return refuse(message);
