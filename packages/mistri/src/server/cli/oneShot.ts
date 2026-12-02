@@ -36,6 +36,7 @@ import { lookupFileWarnings } from '../commands/stagedFiles.js';
 import { aiApprovalWarnings, aiTextWarnings } from '../app/appAiChecks.js';
 import { snapshotCommandChecks } from '../app/appSnapshotChecks.js';
 import { consumesCommandWarnings, machineCommandWarnings, referenceReadWarnings } from '../app/appMachineChecks.js';
+import { publicCommandRemovals } from '../build/checkCommands.js';
 import { appIndexWarnings } from '../../shared/appIndexWarnings.js';
 import { appSignUpProblems } from '../../shared/appWarnings.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
@@ -795,6 +796,10 @@ export async function checkApps(opts: Options, registry: Registry, loadedApps: L
         ...snapshots.problems,
         /* A reference a command's write sets to a table it does not read is refused on every run (invalid_result): a problem, not advice. */
         ...referenceReadWarnings(app.app, schema, commandHosting?.registry ?? app.commands?.registry).map(
+          (problem) => `${app.path}: ${problem}`,
+        ),
+        /* A public command that calls remove() is refused at runtime (PUBLIC_REMOVAL): a problem in every App. */
+        ...publicCommandRemovals(commandHosting?.registry ?? app.commands?.registry ?? {}, app.app).map(
           (problem) => `${app.path}: ${problem}`,
         ),
         // Open sign-up the config gives nothing to prove an address with.

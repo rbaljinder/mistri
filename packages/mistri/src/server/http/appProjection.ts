@@ -109,7 +109,7 @@ export function browserApp(ctx: RequestContext, source: ResolvedSource) {
       }
     : undefined;
   const guarded = guardedProblems(host?.app.app, access);
-  const payload = appPayload(visibleApp, connectionId!, name, schema!, guarded ? undefined : host?.loadError);
+  const payload = appPayload(visibleApp, connectionId!, name, schema!, guarded ? undefined : host?.loadError, guarded);
   const { connection: _connection, ...said } = payload;
   /* Told to whoever is told the load error, and only while it is the error it was placed for.
      The stream of saves is the author's too: a reader the App's problems are
@@ -422,7 +422,7 @@ export async function appProjectionRoutes(ctx: RequestContext, source: ResolvedS
           }
         : undefined;
       const guarded = guardedProblems(host?.app.app, access);
-      let rooms = visible ? appPayload(visible, connectionId!, name, schema!, guarded ? undefined : host?.loadError).app : null;
+      let rooms = visible ? appPayload(visible, connectionId!, name, schema!, guarded ? undefined : host?.loadError, guarded).app : null;
       if (rooms && guarded) rooms = withoutBrokenViews(rooms, homeViews(host!.app.app));
       pages = withAvailablePageEmptyActions(pages, rooms ?? { views: {} });
     }

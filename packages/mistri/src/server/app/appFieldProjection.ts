@@ -327,7 +327,8 @@ export function fieldAccessibleApp(
     Object.fromEntries(
       Object.entries(labelled.resources).map(([name, resource]) => {
         const table = tableNamed(schema, name);
-        const { actions, form: declaredForm, segments: declared, ...rest } = resource;
+        const { actions, form: declaredForm, hidden: declaredHidden, segments: declared, ...rest } = resource;
+        const hidden = declaredHidden?.filter((col) => table?.columns.some((c) => c.name === col));
         const form = declaredForm && servedForm(name, declaredForm);
         /* A segment whose conditions read a column this reader is not granted is not served to them
            (appSegments.ts servedSegments), and its text, which names that column, is not sent either. */
@@ -345,6 +346,7 @@ export function fieldAccessibleApp(
           name,
           {
             ...rest,
+            ...(hidden?.length ? { hidden } : {}),
             ...(visibleActions === undefined ? {} : { actions: visibleActions }),
             ...(form ? { form } : {}),
             ...(segments && Object.keys(segments).length ? { segments } : {}),

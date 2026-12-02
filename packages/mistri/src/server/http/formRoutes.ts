@@ -104,7 +104,7 @@ export function publicFormPath(path: string): { id?: string; action?: 'steps' | 
 }
 
 /* The steps up to and including `step`, by id: the fields a check of it reads. Undefined for a step the form lacks. */
-function stepsSoFar(form: AppFormView, step: string): string[] | undefined {
+export function stepsSoFar(form: AppFormView, step: string): string[] | undefined {
   const steps = (form.steps ?? []) as ReadonlyArray<{ id: string; fields?: readonly string[] }>;
   const at = steps.findIndex((item) => item.id === step);
   if (at < 0) return undefined;

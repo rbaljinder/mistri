@@ -35,6 +35,9 @@ import { provisionSqliteCommandEventStore } from '../packages/mistri/src/adapter
 import { provisionPostgresCommandEventStore } from '../packages/mistri/src/adapters/events/postgresCommandEventStore.js';
 import { provisionPostgresRecordHistory } from '../packages/mistri/src/adapters/history/postgresRecordHistory.js';
 import { provisionSqliteRecordHistory } from '../packages/mistri/src/adapters/history/sqliteRecordHistory.js';
+import { provisionPostgresReadAudit } from '../packages/mistri/src/adapters/readAudit/postgresReadAudit.js';
+import { provisionSqliteReadAudit } from '../packages/mistri/src/adapters/readAudit/sqliteReadAudit.js';
+import { forgetReadAuditCoalescing } from '../packages/mistri/src/server/readAudit.js';
 import {
   provisionPostgresIntegrations,
   provisionSqliteIntegrations,
@@ -125,7 +128,7 @@ async function openFixture(
   t: TestContext,
   dialect: TenantDialect,
   database: string,
-  variant: { readonly eventful?: boolean; readonly related?: boolean; readonly integrated?: boolean } = {},
+  variant: { readonly eventful?: boolean; readonly related?: boolean; readonly integrated?: boolean; readonly audited?: boolean } = {},
 ): Promise<Fixture> {
   resetPublicFormLimits();
   const notes = variant.related ? NOTES : '';
@@ -172,6 +175,10 @@ async function openFixture(
   // The lead's page keeps history, which is provisioned once and never at startup.
   if (dialect === 'postgres') await provisionPostgresRecordHistory(engine.url);
   else provisionSqliteRecordHistory(engine.path);
+  if (variant.audited) {
+    if (dialect === 'postgres') await provisionPostgresReadAudit(engine.url);
+    else provisionSqliteReadAudit(engine.path);
+  }
   await engine.maintenance(binding, async (admin) => {
     for (const tenantId of ['north', 'south']) await admin.putTenant({ tenantId, status: 'active', expectedVersion: null });
     await admin.putPlatform({ status: 'active', expectedVersion: null });
@@ -193,6 +200,7 @@ async function openFixture(
           lead: {
             access: 'write',
             owner: 'tenant',
+            ...(variant.audited ? { audit: { reads: true } } : {}),
             actions: { invite: { label: 'Invite', command: 'invite' }, revoke: { label: 'Revoke', command: 'revoke' } },
             file: { content: 'data', name: 'file_name' },
             links: {
@@ -204,7 +212,7 @@ async function openFixture(
                 : {}),
             },
           },
-          ...(variant.related ? { note: { owner: 'tenant' } } : {}),
+          ...(variant.related ? { note: { owner: 'tenant', ...(variant.audited ? { audit: { reads: true } } : {}) } } : {}),
         },
         auth: {
           store: join(directory, 'auth.db'),
@@ -766,6 +774,50 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       // North's two newest notes on this lead; never south's row that names it, another lead's, or a third.
       assert.match(page.text, /<td>Visited<\/td><\/tr><tr><td>Emailed<\/td>/);
       for (const absent of ['South wrote this', 'Grace only', 'Called']) assert.doesNotMatch(page.text, new RegExp(absent));
+    });
+
+    test('opening a tenant link over audited parent and related resources records read-audit entries under route link', async (t) => {
+      const f = await openFixture(t, dialect, database, { related: true, audited: true });
+      forgetReadAuditCoalescing();
+      const north = await f.member('north');
+      const landed = await f.land(await f.mint(north, 'n-1', 'dossier'));
+      const auditTable = dialect === 'postgres' ? 'mistri.read_audit_row' : '"__mistri_read_audit_row"';
+      const rows = async () =>
+        (await f.engine.all(`SELECT route, actor, tenant, resource, record_key, row_count, ids_json FROM ${auditTable} ORDER BY id`)).map(
+          (row) => ({ ...row }),
+        );
+      // Confirming the gate compares on the server and returns no record data, so no read-audit row is written yet.
+      const confirmed = await f.call(`/${APP_ID}/l/${landed.id}/confirm`, {
+        body: { confirm: { status: 'open' } },
+        host: landed.host,
+        headers: sessionHeaders(landed),
+      });
+      assert.equal(confirmed.status, 200, confirmed.text);
+      assert.equal((await rows()).filter((row) => row.route === 'link').length, 0);
+      const cookie = String([confirmed.headers['set-cookie']].flat()[0]).split(';')[0];
+      const page = await f.call(`/${APP_ID}/l/${landed.id}`, { host: landed.host, headers: { cookie } });
+      assert.equal(page.status, 200, page.text);
+      assert.match(page.text, /<td>Visited<\/td><\/tr><tr><td>Emailed<\/td>/);
+      const linkReads = (await rows()).filter((row) => row.route === 'link');
+      assert.equal(linkReads.length, 2, JSON.stringify(linkReads));
+      assert.deepEqual(linkReads[0], {
+        route: 'link',
+        actor: `link:${landed.id}`,
+        tenant: 'north',
+        resource: 'lead',
+        record_key: 'n-1',
+        row_count: null,
+        ids_json: null,
+      });
+      assert.deepEqual(linkReads[1], {
+        route: 'link',
+        actor: `link:${landed.id}`,
+        tenant: 'north',
+        resource: 'note',
+        record_key: null,
+        row_count: 2,
+        ids_json: JSON.stringify(['c', 'b']),
+      });
     });
 
     test('a link command’s lookup calls its declared integration once, under its tenant’s key, and a replay calls nothing', async (t) => {

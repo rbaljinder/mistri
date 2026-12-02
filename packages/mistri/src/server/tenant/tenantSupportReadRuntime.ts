@@ -27,7 +27,7 @@
  */
 import { isPromise } from 'node:util/types';
 import type { Adapter, AggregateRequest, CteRequest, ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
-import { declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { declaredDates, declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import type { TenantRowsContext } from '../policy/appTenantPolicy.js';
 import { assertScopeCatalog, captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
@@ -124,6 +124,7 @@ export function bindSupportReadRuntime<Request>(options: SupportReadRuntimeOptio
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   for (const id of Object.keys(ownership.resources)) {

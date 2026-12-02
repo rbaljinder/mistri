@@ -12,8 +12,18 @@ import { BusinessCommandExecutionError } from '../commands/commandErrors.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { emailOf } from '../serviceConnections.js';
 import { requestLocale } from '../app/readerLocale.js';
+import { readAuditStoreOf } from '../readAuditStore.js';
 import { lookUpLink, servesLinks } from './linkLookup.js';
-import { LINK_PATH, linkDoor, relatedQuery, type FoundLink, type LinkBackend, type LinkStep } from './linkDoor.js';
+import {
+  LINK_PATH,
+  auditLinkRead,
+  linkDoor,
+  linkReadColumns,
+  relatedQuery,
+  type FoundLink,
+  type LinkBackend,
+  type LinkStep,
+} from './linkDoor.js';
 
 type Host = NonNullable<RequestContext['appHosts']>[number] & { app: { app: AppDef } };
 type JournalFound = FoundLink & { journal: NonNullable<Awaited<ReturnType<typeof lookUpLink>>>['journal'] };
@@ -63,20 +73,47 @@ export async function linkRoutes(ctx: RequestContext): Promise<boolean> {
       return found ? { row: found.row, tenant: '', journal: found.journal } : undefined;
     },
     open: (found, now) => found.journal((journal) => journal.openLink?.(appId, found.row.id, now) ?? Promise.resolve(undefined)),
-    async readRecord(found, key, columns) {
+    async readRecord(found, key, columns, options) {
       const loadedResources = await resources();
-      const reader = loadedResources.forConnection(loadedResources.connectionFor(found.row.resource));
-      const read = await reader.query({ table: found.row.resource, columns: [...columns], filter: keyFilter(key), limit: 2, offset: 0 });
+      const owner = loadedResources.connectionFor(found.row.resource);
+      const reader = loadedResources.forConnection(owner);
+      const query = {
+        table: found.row.resource,
+        columns: options?.audit ? linkReadColumns(app, loadedResources.schema, found.row.resource, columns) : [...columns],
+        filter: keyFilter(key),
+        limit: 2,
+        offset: 0,
+      };
+      const read = await reader.query(query);
+      if (options?.audit && read.rows.length === 1) {
+        await auditLinkRead(app, loadedResources.schema, found.row.resource, owner, query, read, {
+          app: appId,
+          tenant: '',
+          actor: `link:${found.row.id}`,
+          append: async (row, conn, delivery) =>
+            readAuditStoreOf((await registry.open(conn)).adapter, `connection "${conn}"`).appendReadAudit(row, delivery),
+        });
+      }
       return read.rows as Record<string, unknown>[];
     },
     async readRelated(found, key, child, list) {
       const loadedResources = await resources();
-      const query = relatedQuery(loadedResources.schema, found.row.resource, child, list, key);
-      if (!query) return undefined;
-      const read = await loadedResources.forConnection(loadedResources.connectionFor(child)).query(query);
+      const base = relatedQuery(loadedResources.schema, found.row.resource, child, list, key);
+      if (!base) return undefined;
+      const query = { ...base, columns: linkReadColumns(app, loadedResources.schema, child, base.columns ?? []) };
+      const owner = loadedResources.connectionFor(child);
+      const read = await loadedResources.forConnection(owner).query(query);
       /* A link revoked or spent out while the page was drawn draws no rows (tenantLinks.ts found.active, after its reads). */
       const still = await found.journal((journal) => journal.readLink?.(appId, found.row.id, Date.now()) ?? Promise.resolve(undefined));
-      return still ? (read.rows as Record<string, unknown>[]) : undefined;
+      if (!still) return undefined;
+      await auditLinkRead(app, loadedResources.schema, child, owner, query, read, {
+        app: appId,
+        tenant: '',
+        actor: `link:${found.row.id}`,
+        append: async (row, conn, delivery) =>
+          readAuditStoreOf((await registry.open(conn)).adapter, `connection "${conn}"`).appendReadAudit(row, delivery),
+      });
+      return read.rows as Record<string, unknown>[];
     },
     revoke: (found, now) =>
       found.journal((journal) => journal.revokeLinks?.(appId, found.row.resource, found.row.rowKey, undefined, now) ?? Promise.resolve(0)),

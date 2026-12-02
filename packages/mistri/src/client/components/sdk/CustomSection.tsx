@@ -18,7 +18,8 @@ import { ComponentStyleScope, UiSurfaceSeamContext } from '@mistriwork/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api, primaryKey, state } from '@mistriwork/kit/client/core.js';
-import { appNow } from '@mistriwork/kit/client/locale.js';
+import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
+import { zonedNow } from '../../../shared/appZone.js';
 import { pathEqualityFilter } from '@mistriwork/kit/client/resourceRequests.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { Problem } from '@mistriwork/kit/client/components/Notes.js';
@@ -296,7 +297,8 @@ function DashReads({
 }) {
   /* A read's query may name the window's edges (`starts_at >= window.start`): bound to the reader's window as the
      component is handed it, or all time's (dashboardAsks.ts). */
-  const edges = useMemo(() => (windowNow ? windowBounds(windowNow, appNow()) : undefined), [windowNow]);
+  const zone = formatTimezone();
+  const edges = useMemo(() => (windowNow ? windowBounds(windowNow, zonedNow(zone, appNow())) : undefined), [windowNow, zone]);
   const edged = (query: string | undefined) => boundWindowEdges(query, edges);
   const asked = useMemo(
     () =>
@@ -371,7 +373,7 @@ function DashReads({
   if (!section.component) return null;
   /* Worked out as the server worked out the reads' `over = <phrase>`, against the App's today, so the bounds a
      component says are the ones its rows were narrowed to. */
-  const bounds = windowNow ? windowBounds(windowNow, appNow()) : undefined;
+  const bounds = windowNow ? windowBounds(windowNow, zonedNow(zone, appNow())) : undefined;
   /* Loading and a failed read are said as a record page's section says them (PageSectionBox): its skeleton bar under
      the title, then the problem in place of the drawing, with a retry. */
   let body: ReactNode;

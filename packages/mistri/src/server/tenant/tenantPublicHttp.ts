@@ -43,6 +43,7 @@ import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { declaredMessages, decoyReply, parseSubmission, presentForm, publicFormParts, publicMessage } from '../commands/formHttp.js';
 import type { HumanCheck } from '../commands/challenges.js';
 import type { CompiledComponents } from '../app/appComponents.js';
+import { checkCommandStep } from '../commands/commandCheck.js';
 import {
   CHALLENGE_REFUSAL,
   challengeAnsweredBy,
@@ -51,6 +52,7 @@ import {
   publicFormPath,
   publicForms,
   rateLimited,
+  stepsSoFar,
 } from '../http/formRoutes.js';
 import { isSavedForm } from '../../shared/appSavedForms.js';
 import type { EmailTransport } from '../email/email.js';
@@ -59,7 +61,7 @@ import { secureRequest } from '../forms/savedForms.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
 import { answerLanding, LANDING_PATH } from '../http/landingRoutes.js';
 import { holdsPublicRef, sealAuthoredRefs, withoutPublicRefs } from '../links/publicLink.js';
-import { clientAddress } from '@mistriwork/engine/server/http/rateLimit.js';
+import { clientAddress, publicFormLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import { newVisitorToken, PUBLIC_STAGED_FILE_MOST, readVisitorToken, StageRefusal, visitorCookie } from '../commands/stagedFiles.js';
 import { publicFileBytesRefused } from '../commands/stagedFileHttp.js';
@@ -383,16 +385,24 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
     const reading = req.method === 'GET' || req.method === 'HEAD';
     const named = match.id === undefined ? undefined : forms.find(([key]) => key === match.id);
     const files = match.action === 'files';
-    const action = named && !files ? savedFormAction(named[1], match) : undefined;
-    // A saved form's paths are served only on a form that has them.
-    if (match.action !== undefined && !files && !action) {
+    const checking = match.action === 'check';
+    const soFar = checking && named ? stepsSoFar(named[1], match.step ?? '') : undefined;
+    const action = named && !files && !checking ? savedFormAction(named[1], match) : undefined;
+    // A saved form's paths are served only on a form that has them; a step check only on a declared step.
+    if (match.action !== undefined && !files && !action && !soFar) {
       send(res, 404, { code: 'no_such_form', error: 'No such form.' });
       return;
     }
     // Before any budget is taken, as on the ordinary host.
     if ((!reading || match.action !== undefined) && (req.method !== 'POST' || match.id === undefined)) {
       res.setHeader('allow', match.id === undefined ? 'GET, HEAD' : match.action !== undefined ? 'POST' : 'GET, HEAD, POST');
-      send(res, 405, { error: files ? 'A file is held with POST.' : 'A public form takes GET to read it and POST to submit it.' });
+      send(res, 405, {
+        error: files
+          ? 'A file is held with POST.'
+          : checking
+            ? 'A step is checked with POST.'
+            : 'A public form takes GET to read it and POST to submit it.',
+      });
       return;
     }
     // The list of forms says nothing in its URL; a form's read and a submission say at most its address and its
@@ -420,6 +430,33 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
       return;
     }
     const address = clientAddress(req, bound.trustedProxies);
+    if (checking) {
+      const decision = await publicFormLimiter('check').take(address);
+      if (!decision.ok) {
+        res.setHeader('retry-after', String(decision.retryAfterSeconds));
+        send(res, 429, {
+          code: 'rate_limited',
+          error: `Too many checks. Try again in ${decision.retryAfterSeconds} seconds.`,
+          retryAfter: decision.retryAfterSeconds,
+        });
+        return;
+      }
+      const command = options.commands?.[named![1].command.id];
+      if (!command || command.version !== named![1].command.version) {
+        send(res, 409, { code: 'command_version_mismatch', error: 'This form has changed. Reload the page.' });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await commandBody(req);
+      } catch {
+        send(res, 400, { code: 'invalid_input', error: 'The check could not be read.' });
+        return;
+      }
+      const input = body && typeof body === 'object' ? (body as { input?: unknown }).input : undefined;
+      send(res, 200, { problems: checkCommandStep(command, input, soFar!) });
+      return;
+    }
     const budgets = files ? (['file'] as const) : publicFormBudget(reading, named?.[1], action, req, match.id);
     /* In the ordinary host's order (formRoutes.ts): this client's budgets first, then — on a door that writes — the
        App's human check, and the ceiling every visitor shares only once the request has proved what it can, so a

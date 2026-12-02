@@ -318,6 +318,64 @@ function writeJson(
   else gzip(json, options, done);
 }
 
+/**
+ * Send a pre-serialized text or JSON payload with the engine's standard Brotli/gzip compression
+ * when it meets `COMPRESS_FROM`, preserving all caller headers and HEAD semantics.
+ */
+export function sendCompressed(
+  req: Pick<IncomingMessage, 'method' | 'headers'>,
+  res: ServerResponse,
+  status: number,
+  body: string | Buffer,
+  headers: OutgoingHttpHeaders,
+): void {
+  if (res.destroyed || res.writableEnded) return;
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+  const head = req.method === 'HEAD';
+  const encoding = buf.length >= COMPRESS_FROM ? acceptedEncoding({ req } as unknown as ServerResponse) : undefined;
+  const vary = buf.length >= COMPRESS_FROM;
+  const finish = (bytes: Buffer, applied?: 'br' | 'gzip') => {
+    if (res.destroyed || res.writableEnded) return;
+    const out: OutgoingHttpHeaders = { ...headers };
+    if (vary) {
+      const existingKey = Object.keys(out).find((k) => k.toLowerCase() === 'vary');
+      const existing = existingKey !== undefined ? String(out[existingKey] ?? '') : String(res.getHeader?.('vary') ?? '');
+      const names = existing
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (!names.some((part) => part.toLowerCase() === 'accept-encoding')) names.push('Accept-Encoding');
+      if (existingKey !== undefined) delete out[existingKey];
+      out.vary = names.join(', ');
+    }
+    if (applied) out['content-encoding'] = applied;
+    out['content-length'] = bytes.length;
+    res.writeHead(status, out);
+    res.end(head ? undefined : applied ? bytes : body);
+  };
+  if (!encoding) return finish(buf);
+  const options =
+    encoding === 'br'
+      ? {
+          params: {
+            [zlib.BROTLI_PARAM_QUALITY]: 4,
+            [zlib.BROTLI_PARAM_SIZE_HINT]: buf.length,
+            [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+          },
+        }
+      : { level: 6 };
+  if (buf.length < COMPRESS_INLINE_BELOW) {
+    const bytes = encoding === 'br' ? brotliCompressSync(buf, options) : gzipSync(buf, options);
+    return finish(bytes, encoding);
+  }
+  const done = (error: Error | null, bytes: Buffer) => {
+    if (error) return finish(buf);
+    finish(bytes, encoding);
+  };
+  if (encoding === 'br') brotliCompress(buf, options, done);
+  else gzip(buf, options, done);
+}
+
 /** Files obey the same settlement boundary as JSON. Even their headers wait:
  * a failed policy context must not publish file metadata or a partial body. */
 export function sendBytes(

@@ -64,7 +64,8 @@ type QName<T> = T & string;
 type QKindAt<T, P extends string, Walked extends 0[] = []> =
   P extends keyof QOwn<T> ? QOwn<T>[P]
   : P extends `${infer Hop}.${infer Rest}`
-    ? Hop extends keyof QHops<T> ? Walked['length'] extends 2 ? 'other' : QKindAt<QHops<T>[Hop], Rest, [...Walked, 0]>
+    ? Hop extends 'tenant' ? 'other'
+      : Hop extends keyof QHops<T> ? Walked['length'] extends 2 ? 'other' : QKindAt<QHops<T>[Hop], Rest, [...Walked, 0]>
       : QBad<`\`${Hop}\` is not a reference of ${QName<T>}`>
     /* The parser folds case on a column name; so does this, and only on the way to a fault. */
     : Lowercase<P> extends Lowercase<keyof QOwn<T> & string> ? 'other'

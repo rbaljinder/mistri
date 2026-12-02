@@ -17,7 +17,7 @@ import { recordHref } from '../publicAddress.js';
 import './TenantReads.css';
 import { say } from '../copy/tenancy/components/TenantReads.js';
 
-type Route = 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command';
+type Route = 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command' | 'link';
 interface Read {
   id: number;
   at: string;
@@ -54,6 +54,7 @@ const ROUTE_WORD: Record<Route, () => string> = {
   'custom-page': () => say('routeCustomPage'),
   related: () => say('routeRelated'),
   command: () => say('routeCommand'),
+  link: () => say('routeLink'),
 };
 
 /** The person a row names, as a reader would say it: the sign-in store's name, else what kind of reader it was. */
@@ -64,6 +65,7 @@ function who(read: Read): string {
   if (actor.startsWith('support:')) return say('support');
   if (actor.startsWith('api-token:')) return say('token');
   if (actor.startsWith('service:')) return say('service');
+  if (actor.startsWith('link:')) return say('link');
   return person ?? actor;
 }
 

@@ -10,6 +10,7 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { readSqliteReadCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
 import {
   isTenantApp,
+  declaredDates,
   declaredReferences,
   physicalBindings,
   platformSourceNames,
@@ -398,7 +399,12 @@ async function acquire<Request>(config: ReturnType<typeof capture<Request>>, pol
         assertSqliteTenantStore(db, binding);
         // Each feature's journal or store, on this snapshot's handle, in tenantFeatures.ts's order.
         for (const hook of TENANT_ENROLLMENT_HOOKS) hook.sqlite?.(db, attested);
-        const catalog = appResourceCatalog(physicalSchema, physicalBindings(app, source.id), declaredReferences(app, source.id));
+        const catalog = appResourceCatalog(
+          physicalSchema,
+          physicalBindings(app, source.id),
+          declaredReferences(app, source.id),
+          declaredDates(app, source.id),
+        );
         ownership = captureTenantOwnership({
           appId: app.id,
           source: binding.source,
@@ -681,7 +687,12 @@ async function acquirePostgres(
   } finally {
     await inspector.close();
   }
-  const catalog = appResourceCatalog(physicalSchema, physicalBindings(app, binding.source.id), declaredReferences(app, binding.source.id));
+  const catalog = appResourceCatalog(
+    physicalSchema,
+    physicalBindings(app, binding.source.id),
+    declaredReferences(app, binding.source.id),
+    declaredDates(app, binding.source.id),
+  );
   const profile = app.auth?.tenancy?.profile;
   const ownership = captureTenantOwnership({
     appId: app.id,

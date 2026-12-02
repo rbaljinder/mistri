@@ -15,6 +15,7 @@ import {
   type BusinessCommandBinding,
 } from '../commands/businessCommandAccess.js';
 import { createBusinessCommandAuthorizer } from '../commands/businessCommandAuthorization.js';
+import { carryErrorOwnership } from '../commands/commandErrors.js';
 import {
   BusinessCommandExecutionError,
   executeBusinessCommand,
@@ -113,12 +114,15 @@ function domain(error: unknown): BusinessCommandExecutionError | undefined {
     // What the refusal objected to travels with it: a field named here is the
     // only way an App author or an agent learns which part was rejected.
     return cause
-      ? new BusinessCommandExecutionError(
-          cause.code,
-          error.outcome === 'unknown' || cause.outcome === 'unknown' ? 'unknown' : 'not_applied',
-          cause.field,
-          cause.key,
-          cause.reason,
+      ? carryErrorOwnership(
+          cause,
+          new BusinessCommandExecutionError(
+            cause.code,
+            error.outcome === 'unknown' || cause.outcome === 'unknown' ? 'unknown' : 'not_applied',
+            cause.field,
+            cause.key,
+            cause.reason,
+          ),
         )
       : undefined;
   }
@@ -527,6 +531,20 @@ export function bindTenantCommands<Request>(input: TenantRequestRuntime<Request>
                         authorization.read,
                         authorization.write,
                       ),
+                    refusalTransaction: (run) =>
+                      scope.refusalTransaction(
+                        (raw, journal) =>
+                          runTenantCommandTransaction(ownership, scope, authorization, raw, journal, extractors.get(id)!, async (tx) => {
+                            contexts.set(tx.records, tx);
+                            try {
+                              return await run(tx.records, tx.journal!);
+                            } finally {
+                              contexts.delete(tx.records);
+                            }
+                          }),
+                        authorization.read,
+                        authorization.write,
+                      ),
                   });
                 },
               }),
@@ -625,14 +643,15 @@ export function bindTenantCommands<Request>(input: TenantRequestRuntime<Request>
       // key: they would describe something this answer is no longer about.
       const cancelled = !!context?.options.signal.aborted;
       if (!cancelled && known instanceof ProposalRefusal) throw known;
+      const rebuilt = new BusinessCommandExecutionError(
+        cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
+        unknown ? 'unknown' : 'not_applied',
+        cancelled ? undefined : known?.field,
+        cancelled ? undefined : known?.key,
+        cancelled ? undefined : known?.reason,
+      );
       throw recordRefusalCause(
-        new BusinessCommandExecutionError(
-          cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
-          unknown ? 'unknown' : 'not_applied',
-          cancelled ? undefined : known?.field,
-          cancelled ? undefined : known?.key,
-          cancelled ? undefined : known?.reason,
-        ),
+        !cancelled && known ? carryErrorOwnership(known, rebuilt) : rebuilt,
         refusalCause(known) ?? refusalCause(error) ?? error,
       );
     } finally {

@@ -35,10 +35,13 @@ import { fieldLabel } from '../../shared/command.js';
 import { linkRowKey, linkTable, relatedForeignKey, type AppLinkDef, type AppLinkRelated } from '../../shared/appLinks.js';
 import { primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { QueryRequest } from '@mistriwork/engine/adapters/adapter.js';
+import type { QueryResult } from '@mistriwork/engine/shared/reads.js';
 import type { BusinessCommandActor, BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { businessCommandHttpError, CommandBodyTooLarge, commandBody } from '../commands/businessCommandHttp.js';
 import type { CommandLinkRow } from '../../adapters/commands/commandJournalTypes.js';
 import { LINK_ID } from '../../adapters/commands/commandLinks.js';
+import { readAuditPolicyOf } from '../../shared/appModel.js';
+import { auditQueryRead, readAuditRefusal, readNotRecorded, withReadRoute, type ReadAuditSink } from '../readAudit.js';
 import { clientAddress, publicFormLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
 import { readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js';
@@ -88,11 +91,13 @@ export interface LinkBackend<F extends FoundLink = FoundLink> {
   lookUp(id: string, now: number): Promise<F | undefined>;
   /** Spends one use: the row as opened, or undefined where it does not open (revoked, expired, spent). */
   open(found: F, now: number): Promise<CommandLinkRow | undefined>;
-  /** The link's record by its key, these columns only, at most two rows (two is not one record). */
+  /** The link's record by its key, these columns only, at most two rows (two is not one record).
+   * When `options.audit` is true, the read is served to the link's holder and audited if the resource audits reads. */
   readRecord(
     found: F,
     key: Readonly<Record<string, string | number>>,
     columns: readonly string[],
+    options?: { readonly audit?: boolean },
   ): Promise<readonly Record<string, unknown>[]>;
   /** One of the link's `related` lists: the child's rows that point at the record, at most `most` of them, or
    * undefined where the database no longer holds the one foreign key the App was checked against. */
@@ -254,8 +259,11 @@ export async function linkDoor<F extends FoundLink>(door: LinkDoorRequest, backe
     const key = found ? linkRowKey(found.row.rowKey) : undefined;
     if (!found || !session || !def || !key) return await miss();
     const row = found.row;
-    const readRecord = async (columns: readonly string[]): Promise<Record<string, unknown> | undefined> => {
-      const rows = await backend.readRecord(found, key, columns);
+    const readRecord = async (
+      columns: readonly string[],
+      options?: { readonly audit?: boolean },
+    ): Promise<Record<string, unknown> | undefined> => {
+      const rows = await backend.readRecord(found, key, columns, options);
       /* The row is gone: removed outside a command (a cascade, plain SQL), since a command's delete revokes in its own
          transaction. Its links are revoked now, before its key can name another row. */
       if (rows.length === 0) await backend.revoke(found, Date.now());
@@ -305,7 +313,7 @@ export async function linkDoor<F extends FoundLink>(door: LinkDoorRequest, backe
         );
         return true;
       }
-      const record = await readRecord(def.show);
+      const record = await readRecord(def.show, { audit: true });
       if (!record) return await miss();
       const shown = def.show.map((col) => ({ label: label(col), value: shownValue(def.says, col, record[col]) }));
       /* Read after the record, so a record that is gone answers the one miss before any of its children is read. */
@@ -491,12 +499,64 @@ export async function linkDoor<F extends FoundLink>(door: LinkDoorRequest, backe
     }
     return true;
   } catch (error) {
+    if (readNotRecorded(error)) {
+      const refusal = readAuditRefusal(error);
+      if (refusal.retryAfter !== undefined) res.setHeader('retry-after', String(refusal.retryAfter));
+      reportRefusal(req, 503, refusal.body.code, refusal.body.error, error);
+      send(res, 503, refusal.body);
+      return true;
+    }
     /* A store that cannot answer opens nothing, and says so the way a missing link does. */
     reportRefusal(req, 404, 'not_found', 'link lookup failed', error);
     return await miss();
   } finally {
     backend.close();
   }
+}
+
+/**
+ * Columns a link query asks of `resource`: the requested columns plus the table's primary key when the resource
+ * audits its reads so the read-audit row names the record or its returned row ids (readAudit.ts). The link page
+ * still projects only its declared `show` columns.
+ */
+export function linkReadColumns(app: AppDef, schema: DatabaseSchema, resource: string, columns: readonly string[]): string[] {
+  if (app.resources?.[resource]?.audit?.reads === undefined) return [...columns];
+  const table = linkTable(schema, resource);
+  if (!table) return [...columns];
+  return [...new Set([...columns, ...primaryKey(table)])];
+}
+
+/**
+ * Record one capability-link read of an audited resource before its rows leave the server, under route `link` and
+ * actor `link:<id>`. No-op when `resource` does not audit its reads.
+ */
+export async function auditLinkRead(
+  app: AppDef,
+  schema: DatabaseSchema,
+  resource: string,
+  connection: string,
+  request: QueryRequest,
+  result: QueryResult,
+  sink: ReadAuditSink,
+): Promise<void> {
+  const reads = app.resources?.[resource]?.audit?.reads;
+  if (reads === undefined) return;
+  const table = linkTable(schema, resource);
+  const auditedTable = table?.id ?? request.table;
+  const policy = readAuditPolicyOf(reads);
+  await withReadRoute('link', () =>
+    auditQueryRead(
+      {
+        audited: new Map([[auditedTable, resource]]),
+        ...(policy ? { auditPolicies: new Map([[resource, policy]]) } : {}),
+        readAudit: sink,
+      },
+      schema,
+      connection,
+      { ...request, table: auditedTable },
+      result,
+    ),
+  );
 }
 
 /**

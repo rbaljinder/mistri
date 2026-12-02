@@ -22,6 +22,7 @@ export const say = defineMessages({
   support: 'Support',
   token: 'An API token',
   service: 'A service',
+  link: 'A link',
   assistant: 'The assistant, for {who}',
   older: 'Show older',
   loadingOlder: 'Loading…',
@@ -35,4 +36,5 @@ export const say = defineMessages({
   routeCustomPage: 'a custom page',
   routeRelated: "another record's page",
   routeCommand: 'a command',
+  routeLink: 'a link',
 });

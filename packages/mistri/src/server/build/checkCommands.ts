@@ -6,7 +6,7 @@ import { flowCommandOf } from '../commands/flowCommandBrand.js';
 import { callerMustRead, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
 import { appCommandGrants, logicalResource, resolveAppAccess, type AppDef } from '../../shared/app.js';
-import { isRowPolicyApp } from '../../shared/appModel.js';
+import { isFormView, isRowPolicyApp } from '../../shared/appModel.js';
 import { heldFileFields } from '../../shared/commandInput.js';
 
 /**
@@ -103,27 +103,51 @@ export function commandUnreadable(app: AppDef, commands: BusinessCommandRegistry
   return out;
 }
 
-/* `db.lead.remove(`, `db['lead'].remove(`, `tx.lead.remove(`: what a handler's text shows of a removal. A removal it
-   makes through a helper elsewhere is not seen, and the run refuses it all the same. */
-const HANDLER_REMOVES = /\b(?:db|tx)\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]\n]{1,80}\])\s*\.\s*remove\s*\(/;
+/* `db.lead.remove(`, `db['lead'].remove(`, `tx.remove(`, or destructured `const { lead } = db; lead.remove(`: what a
+   handler's text shows of a removal. A removal it makes through a helper elsewhere is not seen, and the run refuses it
+   all the same. */
+const HANDLER_REMOVES =
+  /\b(?:db\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]\n]{1,80}\])|tx(?:\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]\n]{1,80}\]))?)\s*\.\s*remove\s*\(/;
+
+function destructuredDbRemoves(text: string): boolean {
+  for (const match of text.matchAll(/(?:const|let|var)\s*\{([^}]+)\}\s*=\s*db\b/g)) {
+    for (const part of match[1].split(',')) {
+      const alias = part.split(':')[1]?.trim() ?? part.trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(alias) && new RegExp(`\\b${alias}\\s*\\.\\s*remove\\s*\\(`).test(text)) return true;
+    }
+  }
+  return false;
+}
+
+function savedFormCommands(app: AppDef | undefined): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const view of Object.values(app?.views ?? {})) {
+    if (!isFormView(view) || !view.save) continue;
+    if (view.command?.id) ids.add(view.command.id);
+    for (const step of view.steps ?? []) if (step.command?.id) ids.add(step.command.id);
+  }
+  return ids;
+}
 
 /**
- * Each public command of a tenant App whose handler removes a row: a signed-out submission is placed with one tenant
- * and may insert, and update that tenant's declared rows, never delete, so every run is refused.
+ * Each public command whose handler removes a row: a signed-out submission may insert and update declared rows,
+ * never delete, so every run is refused across plain, row-policy, and tenant Apps (saved-form draft steps replace
+ * their own draft's child rows inside `draftScope`, which refuses root removal).
  */
-export function publicCommandRemovals(commands: BusinessCommandRegistry): string[] {
+export function publicCommandRemovals(commands: BusinessCommandRegistry, app?: AppDef): string[] {
   const out: string[] = [];
+  const saved = savedFormCommands(app);
   for (const [id, command] of Object.entries(commands)) {
-    if (command.public !== true || typeof command.handle !== 'function') continue;
+    if (command.public !== true || saved.has(id) || typeof command.handle !== 'function') continue;
     let text: string;
     try {
       text = Function.prototype.toString.call(command.handle);
     } catch {
       continue;
     }
-    if (HANDLER_REMOVES.test(text))
+    if (HANDLER_REMOVES.test(text) || destructuredDbRemoves(text))
       out.push(
-        `public command "${id}" removes a row in its handler, and a signed-out submission to a tenant App may not delete, so every run is refused [public-command-remove]. ` +
+        `public command "${id}" removes a row in its handler, and a public command may not delete rows, so every run is refused [public-command-remove]. ` +
           `Mark the row (a status or a closed_at) instead of removing it, or make the removal a signed-in command.`,
       );
   }

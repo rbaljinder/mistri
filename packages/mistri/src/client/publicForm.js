@@ -150,6 +150,7 @@ export function showPublicForm(prepared, page, options = {}) {
   if (page === 'status' && !saved.save?.statusCheck) return false;
   if (page === 'claim' && !saved.save?.link?.sameDevice) return false;
   shellBody().classList.add('app-mode', 'public-form-mode');
+  $('querybar')?.remove();
   /* A tenant's saved name, where its look dresses the page, as its logo and tab icon already do. */
   const name = /** @type {any} */ (app).theme?.branding?.content?.name ?? headBrandingName() ?? app.name;
   const brand = shellQuery('.brand-name');

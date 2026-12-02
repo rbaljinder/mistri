@@ -8,7 +8,8 @@
  */
 import { dateWindow } from '@mistriwork/engine/shared/queryDates.js';
 import { fillBuckets, windowPhraseOf, type AutoUnit } from '@mistriwork/engine/shared/autoBucket.js';
-import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
+import { localeWeekStart } from '@mistriwork/engine/shared/weekStart.js';
+import { appNow, formatLocale, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { zonedNow } from '../../shared/appZone.js';
 
 type BucketFill = 'window' | 'observed' | false;
@@ -58,7 +59,8 @@ function filledRows<R extends Record<string, unknown>>(
   const now = zonedNow(formatTimezone(), appNow());
   const window = fill === 'window' && phrase ? dateWindow(phrase, now) : undefined;
   const to = window ? new Date(Math.min(window.end.getTime() - 1, now.getTime())) : undefined;
-  return fillBuckets(rows, { unit: dated.unit, key, zero, from: window?.start, to });
+  const weekStart = localeWeekStart(formatLocale());
+  return fillBuckets(rows, { unit: dated.unit, key, zero, from: window?.start, to, weekStart });
 }
 
 /** The read's rows, as the hook answers them (keyed `month(opened_on)`, `sum(net)`), with their empty periods at zero. */
@@ -82,7 +84,8 @@ export function filledAnswer<A extends Answer>(answer: A | undefined, ask: FillA
   if (!answer || !datedOf(ask)) return answer;
   const [keyName, ...measured] = answer.columns ?? [];
   if (!keyName || !measured.length) return answer;
-  const said = `${ask.fill ?? ''}|${ask.by}|${ask.query ?? ''}`;
+  const weekStart = localeWeekStart(formatLocale());
+  const said = `${ask.fill ?? ''}|${ask.by}|${ask.query ?? ''}|${weekStart}`;
   const known = held.get(answer)?.get(said);
   if (known) return known as A;
   const rows = filledRows(answer.rows ?? [], ask, keyName, measured);

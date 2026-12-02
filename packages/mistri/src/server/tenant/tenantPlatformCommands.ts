@@ -17,8 +17,10 @@
 import { isPromise, isProxy } from 'node:util/types';
 import { bindTenantFlagOwner } from './tenantFlagRuntime.js';
 import { TransactionOperations, TransactionOutcomeUnknown, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
-import { CommandTransactionFailure, type CommandJournal } from '../../adapters/commands/commandJournal.js';
-import { declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { CommandTransactionFailure, TrialRolledBack, type CommandJournal } from '../../adapters/commands/commandJournal.js';
+import { carryErrorOwnership, refusalKeep } from '../commands/commandErrors.js';
+import { HeldReadDone } from '../commands/stagedFiles.js';
+import { declaredDates, declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { assertScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { AppAccessDenied, type ResourceAccess } from '../app/appAccess.js';
@@ -81,6 +83,15 @@ interface PlatformRequestScope {
    * command that acts in one named tenant — that scope narrowed to the tenant
    * and fenced on its row. `run` is told whose principal the transaction is. */
   commandTransaction<T>(
+    run: (
+      records: WriteTransaction,
+      journal: CommandJournal,
+      principal: PlatformMembershipEvidence | PlatformTenantEvidence,
+    ) => T | Promise<T>,
+    read: readonly string[],
+    tenant?: string,
+  ): Promise<T>;
+  refusalTransaction<T>(
     run: (
       records: WriteTransaction,
       journal: CommandJournal,
@@ -189,6 +200,7 @@ export function bindPlatformRequestRuntime<Request>(options: PlatformRequestRunt
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   for (const id of Object.keys(ownership.resources)) if (catalog.toPhysical(id) !== ownership.resources[id]) denyTenant();
@@ -344,19 +356,23 @@ export function bindPlatformRequestRuntime<Request>(options: PlatformRequestRunt
             active,
           );
           let callbackFailure: { error: unknown } | undefined;
-          const commandTransaction = <R>(
+          let keepAttempted = 0;
+          const KEEP_TRANSACTIONS = 4;
+          const runCommandTransaction = <R>(
             run: (
               records: WriteTransaction,
               journal: CommandJournal,
               principal: PlatformMembershipEvidence | PlatformTenantEvidence,
             ) => R | Promise<R>,
             ceiling: readonly string[],
-            tenant?: string,
+            tenant: string | undefined,
+            refusal: boolean,
           ): Promise<R> => {
             if (!accepting) return Promise.reject(new TenantWriteFailure('not_applied'));
-            let invalid = attempted || typeof run !== 'function',
+            let invalid = (refusal ? !attempted || keepAttempted >= KEEP_TRANSACTIONS : attempted) || typeof run !== 'function',
               sourceRows = rows;
-            attempted = true;
+            if (refusal) keepAttempted++;
+            else attempted = true;
             try {
               // A tenant's id, never `@platform`: the selector refuses it.
               if (tenant !== undefined) parseTenantSelector([tenant]);
@@ -374,54 +390,78 @@ export function bindPlatformRequestRuntime<Request>(options: PlatformRequestRunt
             } catch {
               invalid = true;
             }
-            return operations.run(async () => {
-              if (invalid || callbackFailure) return denyTenant();
-              let workFailure: { error: unknown } | undefined;
-              /* The tenant's row as it stands now, active, and `@platform` at the
-                 version this membership was admitted on: the writer fences both
-                 at these versions, so a suspension after this read refuses the write. */
-              let acting: PlatformTenantEvidence | undefined;
-              const work = async (records: WriteTransaction, journal: CommandJournal) => {
-                fenced = true;
-                await session();
-                try {
-                  const result = await run(records, journal, acting ?? admitted);
+            let rolledBack: CommandTransactionFailure | undefined;
+            return operations
+              .run(async () => {
+                if (invalid || callbackFailure) return denyTenant();
+                let workFailure: { error: unknown } | undefined;
+                /* The tenant's row as it stands now, active, and `@platform` at the
+                   version this membership was admitted on: the writer fences both
+                   at these versions, so a suspension after this read refuses the write. */
+                let acting: PlatformTenantEvidence | undefined;
+                const work = async (records: WriteTransaction, journal: CommandJournal) => {
+                  fenced = true;
                   await session();
+                  try {
+                    const result = await run(records, journal, acting ?? admitted);
+                    await session();
+                    return result;
+                  } catch (error) {
+                    workFailure = { error };
+                    throw error;
+                  }
+                };
+                try {
+                  if (tenant !== undefined) {
+                    const anchors = await reader.readServiceAnchors(tenant).catch((error: unknown) => {
+                      throw tenantWriteFailed('not_applied', error);
+                    });
+                    active();
+                    // Nothing has been written: a tenant that is not there, or not active, is a refusal that applied nothing.
+                    if (anchors.tenantVersion === null || anchors.platformVersion !== admitted.platformVersion)
+                      throw new TenantWriteFailure('not_applied');
+                    acting = Object.freeze({
+                      ...admitted,
+                      realm: 'platform-tenant' as const,
+                      tenantId: tenant,
+                      tenantVersion: anchors.tenantVersion,
+                    });
+                  }
+                  const result = acting
+                    ? await writer.platformTenantCommandTransaction(acting, sourceRows, work, active)
+                    : await writer.platformCommandTransaction(admitted, sourceRows, work, active);
+                  if (!refusal) committed = true;
                   return result;
                 } catch (error) {
-                  workFailure = { error };
-                  throw error;
+                  const outcome = error instanceof TenantWriteFailure ? error.outcome : 'unknown';
+                  const failure = new CommandTransactionFailure(workFailure?.error ?? error, outcome);
+                  if (outcome === 'not_applied') {
+                    if (!refusal && workFailure?.error instanceof HeldReadDone) {
+                      attempted = false;
+                      rolledBack = failure;
+                      return undefined as R;
+                    }
+                    if (
+                      workFailure?.error instanceof TrialRolledBack ||
+                      (!refusal && refusalKeep(workFailure?.error) !== undefined) ||
+                      refusal
+                    ) {
+                      rolledBack = failure;
+                      return undefined as R;
+                    }
+                  }
+                  throw failure;
                 }
-              };
-              try {
-                if (tenant !== undefined) {
-                  const anchors = await reader.readServiceAnchors(tenant).catch((error: unknown) => {
-                    throw tenantWriteFailed('not_applied', error);
-                  });
-                  active();
-                  // Nothing has been written: a tenant that is not there, or not active, is a refusal that applied nothing.
-                  if (anchors.tenantVersion === null || anchors.platformVersion !== admitted.platformVersion)
-                    throw new TenantWriteFailure('not_applied');
-                  acting = Object.freeze({
-                    ...admitted,
-                    realm: 'platform-tenant' as const,
-                    tenantId: tenant,
-                    tenantVersion: anchors.tenantVersion,
-                  });
-                }
-                const result = acting
-                  ? await writer.platformTenantCommandTransaction(acting, sourceRows, work, active)
-                  : await writer.platformCommandTransaction(admitted, sourceRows, work, active);
-                committed = true;
+              })
+              .then((result) => {
+                if (rolledBack) throw rolledBack;
                 return result;
-              } catch (error) {
-                throw new CommandTransactionFailure(
-                  workFailure?.error ?? error,
-                  error instanceof TenantWriteFailure ? error.outcome : 'unknown',
-                );
-              }
-            });
+              });
           };
+          const commandTransaction: PlatformRequestScope['commandTransaction'] = (run, ceiling, tenant) =>
+            runCommandTransaction(run, ceiling, tenant, false);
+          const refusalTransaction: PlatformRequestScope['refusalTransaction'] = (run, ceiling, tenant) =>
+            runCommandTransaction(run, ceiling, tenant, true);
           /* One per request, as a command's: the platform scope whole, since a
              Save names no footprint, and the managed transaction beneath it
              writes the platform's own rows alone. */
@@ -496,6 +536,7 @@ export function bindPlatformRequestRuntime<Request>(options: PlatformRequestRunt
             grants,
             session,
             commandTransaction,
+            refusalTransaction,
             transaction,
             advisoryReads,
             reads: () => {
@@ -816,6 +857,28 @@ export function bindPlatformCommands<Request>(runtime: PlatformRequestRuntime<Re
                       authorization.read,
                       mode === 'execute' ? tenantNamed(registry[id], captured) : undefined,
                     ),
+                  refusalTransaction: (run) =>
+                    scope.refusalTransaction(
+                      (raw, journal, principal) =>
+                        runTenantCommandTransaction(
+                          ownership,
+                          { principal, grants: scope.grants, session: scope.session },
+                          authorization,
+                          raw,
+                          journal,
+                          extractors.get(id)!,
+                          async (tx) => {
+                            contexts.set(tx.records, tx);
+                            try {
+                              return await run(tx.records, tx.journal!);
+                            } finally {
+                              contexts.delete(tx.records);
+                            }
+                          },
+                        ),
+                      authorization.read,
+                      mode === 'execute' ? tenantNamed(registry[id], captured) : undefined,
+                    ),
                 });
               },
             });
@@ -847,14 +910,15 @@ export function bindPlatformCommands<Request>(runtime: PlatformRequestRuntime<Re
       // As the tenant realm's: the refusal keeps what it objected to, and a
       // cancellation carries neither field nor key.
       const cancelled = !!context?.options.signal.aborted;
+      const rebuilt = new BusinessCommandExecutionError(
+        cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
+        unknown ? 'unknown' : 'not_applied',
+        cancelled ? undefined : known?.field,
+        cancelled ? undefined : known?.key,
+        cancelled ? undefined : known?.reason,
+      );
       throw recordRefusalCause(
-        new BusinessCommandExecutionError(
-          cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
-          unknown ? 'unknown' : 'not_applied',
-          cancelled ? undefined : known?.field,
-          cancelled ? undefined : known?.key,
-          cancelled ? undefined : known?.reason,
-        ),
+        !cancelled && known ? carryErrorOwnership(known, rebuilt) : rebuilt,
         refusalCause(known) ?? refusalCause(error) ?? error,
       );
     } finally {

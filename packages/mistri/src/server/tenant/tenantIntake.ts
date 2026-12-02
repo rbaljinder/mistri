@@ -44,7 +44,7 @@ import { isPromise, isProxy } from 'node:util/types';
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import type { CommandJournal } from '../../adapters/commands/commandJournalTypes.js';
 import { CommandTransactionFailure } from '../../adapters/commands/commandJournal.js';
-import { declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { declaredDates, declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
 import { assertScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { AppAccessDenied, type ResourceAccess } from '../app/appAccess.js';
 import { appResourceCatalog } from '../app/appResources.js';
@@ -75,7 +75,8 @@ import { captureTenantCommandExecution, tenantCommandDomain, type TenantCommandE
 import { STAGED_FILE_ID } from '../../shared/command.js';
 import { StageRefusal, stageCommandFile } from '../commands/stagedFiles.js';
 import { runTenantCommandTransaction } from './tenantCommandTransaction.js';
-import { PUBLIC_REMOVAL } from '../commands/commandErrors.js';
+import { carryErrorOwnership, PUBLIC_REMOVAL } from '../commands/commandErrors.js';
+import { HeldReadDone } from '../commands/stagedFiles.js';
 import {
   captureTenantData,
   denyTenant,
@@ -233,6 +234,7 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   const column = raw.column as string;
@@ -546,7 +548,16 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
           commandTransaction: async (work) => {
             if (transacted) return deny();
             transacted = true;
-            return inPlace(admitted, authorization, extractor, state, async (records, journal) => work(records, journal!));
+            try {
+              return await inPlace(admitted, authorization, extractor, state, async (records, journal) => work(records, journal!));
+            } catch (error) {
+              if (
+                error instanceof HeldReadDone ||
+                (error instanceof CommandTransactionFailure && error.outcome === 'not_applied' && error.cause instanceof HeldReadDone)
+              )
+                transacted = false;
+              throw error;
+            }
           },
           /* A refusal's keep, after the submission's own transaction rolled back: fenced in the same place again,
              inserts only, as the submission's is. Never before it, and at most once with the executor's retries. */
@@ -859,14 +870,15 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
       // As the tenant realm's: the refusal keeps what it objected to, and a
       // cancellation carries neither field nor key.
       const cancelled = !!context?.options.signal.aborted;
+      const rebuilt = new BusinessCommandExecutionError(
+        cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
+        known?.outcome === 'unknown' || (error instanceof TenantWriteFailure && error.outcome === 'unknown') ? 'unknown' : 'not_applied',
+        cancelled ? undefined : known?.field,
+        cancelled ? undefined : known?.key,
+        cancelled ? undefined : known?.reason,
+      );
       throw recordRefusalCause(
-        new BusinessCommandExecutionError(
-          cancelled ? 'cancelled' : (known?.code ?? 'temporarily_unavailable'),
-          known?.outcome === 'unknown' || (error instanceof TenantWriteFailure && error.outcome === 'unknown') ? 'unknown' : 'not_applied',
-          cancelled ? undefined : known?.field,
-          cancelled ? undefined : known?.key,
-          cancelled ? undefined : known?.reason,
-        ),
+        !cancelled && known ? carryErrorOwnership(known, rebuilt) : rebuilt,
         refusalCause(known) ?? refusalCause(error) ?? error,
       );
     } finally {

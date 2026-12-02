@@ -15,6 +15,7 @@
  * resource the grant does not name all answer as the same missing page.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import type { ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import { zonedNow, type AppDef } from '../../shared/app.js';
@@ -104,16 +105,14 @@ class Refused extends Error {
 function send(req: IncomingMessage, res: ServerResponse, status: number, value: unknown): void {
   const json = JSON.stringify(value);
   if (res.destroyed || res.writableEnded) return;
-  res.writeHead(status, {
+  sendCompressed(req, res, status, json, {
     'cache-control': 'no-store',
     'content-type': 'application/json; charset=utf-8',
     'x-content-type-options': 'nosniff',
     // The address is the visitor's key to the page: never handed on as a referrer, never indexed.
     'referrer-policy': 'no-referrer',
     'x-robots-tag': 'noindex',
-    'content-length': Buffer.byteLength(json),
   });
-  res.end(req.method === 'HEAD' ? undefined : json);
 }
 const NOT_FOUND = { error: 'Not found.', code: 'not_found' };
 

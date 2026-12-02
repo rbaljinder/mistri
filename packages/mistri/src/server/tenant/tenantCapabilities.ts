@@ -1,6 +1,7 @@
 import {
   appCommandGrants,
   appDeletable,
+  declaredDates,
   declaredReferences,
   physicalBindings,
   resolveAppAccess,
@@ -90,6 +91,7 @@ export function projectTenantCapabilities(input: TenantCapabilityOptions): Tenan
         owned.physicalSchema,
         physicalBindings(app, owned.source.id),
         declaredReferences(app, owned.source.id),
+        declaredDates(app, owned.source.id),
       );
       assertScopeCatalog(owned.schema, catalog.schema);
       for (const id of Object.keys(owned.resources)) if (catalog.toPhysical(id) !== owned.resources[id]) return denyTenant();

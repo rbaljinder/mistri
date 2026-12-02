@@ -24,7 +24,7 @@
  * page left open across a deploy keeps working. A field report: a load fetched
  * all six whole, every time.
  */
-import { send } from '@mistriwork/engine/server/http/reply.js';
+import { send, sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { createHash } from 'node:crypto';
 import { hostModuleSource, hostVersion } from '../app/componentSdk.js';
@@ -83,15 +83,12 @@ function reply(
   cache: string,
   extra: Record<string, string> = {},
 ): true {
-  const head = ctx.req.method === 'HEAD';
-  ctx.res.writeHead(200, {
+  sendCompressed(ctx.req, ctx.res, 200, body, {
     'content-type': type,
     'cache-control': cache,
     'x-content-type-options': 'nosniff',
-    'content-length': Buffer.byteLength(body),
     ...extra,
   });
-  ctx.res.end(head ? undefined : body);
   return true;
 }
 

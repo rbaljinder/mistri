@@ -1035,7 +1035,8 @@ export interface AppResource<Column extends string = string, Page extends string
       again. A trigger that only validates needs no name. @preview */
   triggers?: readonly string[];
   /** Capability links by name: what a link to one record shows its holder and lets them run (`AppResourceLink`).
-      Not yet in an App scoped by tenant; in a row-policy App the link is the grant for its one record, and the policy is not asked. */
+      In a tenant App only tenant-owned rows (`owner: 'tenant'`) carry links, held to the tenant they were minted in;
+      in a row-policy App the link is the grant for its one record, and the policy is not asked. */
   links?: Readonly<Record<string, AppResourceLink<Column>>>;
   /** How long a text column's value may be and what form it takes, keyed by column:
       `text: { code: { pattern: '^[A-Z]{3}$', message: 'Three capital letters.' }, name: { min: 2 } }` — the words a

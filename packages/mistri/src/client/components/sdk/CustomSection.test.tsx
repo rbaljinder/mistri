@@ -226,3 +226,40 @@ test("a declared read's query names the window's edges, bound to the reader's wi
   await screen.findByText(/rows reads/);
   expect(asked.map((ask) => ask.text)).toContain('visit booked_at < 9999-12-31 and note != "window.start" count');
 });
+
+test("a dashboard custom section's window bounds and query edges follow the App's configured timezone", async () => {
+  const { installShell } = await import('../../../../../kit/src/client/shellMode.js');
+  // 2026-11-21T02:00:00Z is still 2026-11-20 in Pacific/Honolulu (UTC-10) and already 2026-11-21 in UTC / Asia/Tokyo.
+  const realNow = Date.now.bind(Date);
+  const shift = Date.parse('2026-11-21T02:00:00Z') - realNow();
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift);
+  onTestFinished(() => {
+    installShell({ format: () => null });
+    vi.restoreAllMocks();
+  });
+  const section = {
+    kind: 'custom',
+    title: 'Breaching now',
+    width: 'half',
+    component: { id: 'breaching' },
+    aggregates: { total: { table: 'visit', measure: 'count', query: 'booked_at < window.end', over: 'starts_at' } },
+  };
+  installShell({ format: () => ({ timezone: 'Pacific/Honolulu' }) });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CustomDashSection section={section as never} windowNow="last 7 days" picks={{}} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('main half last 7 days 2026-11-13..2026-11-21 no record')).toBeInTheDocument();
+  expect(asked.map((ask) => ask.text)).toContain('visit booked_at < 2026-11-21 and starts_at = last 7 days count');
+  cleanup();
+  asked.length = 0;
+  installShell({ format: () => ({ timezone: 'Asia/Tokyo' }) });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CustomDashSection section={section as never} windowNow="last 7 days" picks={{}} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('main half last 7 days 2026-11-14..2026-11-22 no record')).toBeInTheDocument();
+  expect(asked.map((ask) => ask.text)).toContain('visit booked_at < 2026-11-22 and starts_at = last 7 days count');
+});

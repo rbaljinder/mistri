@@ -62,10 +62,12 @@ export async function loadAppNav() {
     connection === state.activeConnection &&
     identity === sessionIdentity() &&
     identity.mode !== 'locked';
+  /** @type {string | undefined} */
+  let failure;
   try {
     /** @type {import('../shared/appPayload.js').AppPayload} */
     const res = await api('/api/app');
-    if (!isCurrent()) return;
+    if (!isCurrent()) return undefined;
     if (appRequestScope() === true && res.appId !== connection) throw new Error(say('theApplicationResponseBelongs'));
     setAppCache({
       owner: connection ?? '',
@@ -76,12 +78,15 @@ export async function loadAppNav() {
       live: res.live === true,
     });
     registerIcons(res.app?.icons);
-  } catch {
-    if (!isCurrent()) return;
+    if (appRequestScope() === true && !res.app) failure = res.loadError ?? '';
+  } catch (err) {
+    if (!isCurrent()) return undefined;
     setAppCache(null);
+    if (appRequestScope() === true) failure = err instanceof Error && err.message ? err.message : '';
   }
   await setMessageScope(...messageScope());
   replaceAppPresentation(!!activeApp());
+  return failure;
 }
 
 /**

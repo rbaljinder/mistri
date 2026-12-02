@@ -1897,6 +1897,7 @@ export function appPayload(
   connectionName: string | undefined,
   schema: DatabaseSchema,
   loadError?: string,
+  skipProblems = false,
 ): AppPayload & { connection: string } {
   const app = loaded?.app;
   const mine = app && (!app.connection || app.connection === connectionId || app.connection === connectionName);
@@ -1915,7 +1916,7 @@ export function appPayload(
      memoized to one object per principal shape — and a reload is a new one.
      The catalog is in the key by content (schemaStamp), so a refresh, or a
      principal who sees other columns, is another entry. */
-  const stamp = `${connectionId}\n${schemaStamp(schema)}`;
+  const stamp = `${connectionId}\n${skipProblems ? '1' : '0'}\n${schemaStamp(schema)}`;
   const held = payloadCache.get(app);
   const hit = held?.get(stamp);
   if (hit) {
@@ -1929,7 +1930,7 @@ export function appPayload(
   // narrowed presentation catalog. Its private binding diagnostics must not
   // disclose resource/column names through the browser's problems list.
   const { branding: _branding, ...publicUi } = app.ui;
-  const problems = appProblems({ ...loaded!, app: { ...app, ui: publicUi } }, schema);
+  const problems = skipProblems ? [] : appProblems({ ...loaded!, app: { ...app, ui: publicUi } }, schema);
   const built: AppPayloadApp = {
     ...served,
     // The write scope is the route's to say, per reader (appProjection).

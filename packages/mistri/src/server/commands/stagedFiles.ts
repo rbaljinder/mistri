@@ -424,7 +424,7 @@ function heldAt(fields: readonly AppCommandField[], input: unknown, id: string):
 }
 
 /** Thrown inside the read's transaction so the take rolls back and the file stays held for the command. */
-class HeldReadDone extends Error {}
+export class HeldReadDone extends Error {}
 
 /**
  * A lookup's `files.read(id)`: one file the command's input names by id, read from what is held for its sender and
@@ -460,7 +460,13 @@ async function readHeldFile(
     if (read) return read;
     // Said from inside the transaction, so it may arrive as the failed transaction's cause.
     const cause = error instanceof Error && !(error instanceof StagedFileRefused) ? error.cause : error;
-    if (!(error instanceof StagedFileRefused) && !(cause instanceof StagedFileRefused) && !(error instanceof HeldReadDone)) throw error;
+    if (
+      !(error instanceof StagedFileRefused) &&
+      !(cause instanceof StagedFileRefused) &&
+      !(error instanceof HeldReadDone) &&
+      !(cause instanceof HeldReadDone)
+    )
+      throw error;
   }
   throw new BusinessCommandExecutionError('invalid_input', 'not_applied', at);
 }

@@ -2450,7 +2450,7 @@
         "links": {
           "type": "object",
           "minProperties": 1,
-          "description": "Capability links by name: a way to hand one record to someone who signs in to nothing. A command on the record mints one (context.link('status')); whoever holds it sees the show columns of that one record and runs the declared commands on it, and nothing else. Not yet in an App scoped by tenant; in a row-policy App the link is the grant for its one record, and the policy is not asked.",
+          "description": "Capability links by name: a way to hand one record to someone who signs in to nothing. A command on the record mints one (context.link('status')); whoever holds it sees the show columns of that one record and runs the declared commands on it, and nothing else. In a tenant App only tenant-owned rows (owner: 'tenant') carry links, held to the tenant they were minted in; in a row-policy App the link is the grant for its one record, and the policy is not asked.",
           "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
           "additionalProperties": {
             "type": "object",

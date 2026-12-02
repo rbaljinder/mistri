@@ -51,7 +51,7 @@ CREATE TABLE mistri.read_audit_row (
     CONSTRAINT read_audit_row_record_key_check CHECK ((octet_length(record_key) <= 2048)),
     CONSTRAINT read_audit_row_resource_check CHECK ((octet_length(resource) <= 512)),
     CONSTRAINT read_audit_row_roles_json_check CHECK ((octet_length(roles_json) <= 4096)),
-    CONSTRAINT read_audit_row_route_check CHECK ((route = ANY (ARRAY['page'::text, 'api'::text, 'mcp'::text, 'assistant'::text, 'export'::text, 'picker'::text, 'custom-page'::text, 'related'::text, 'command'::text]))),
+    CONSTRAINT read_audit_row_route_check CHECK ((route = ANY (ARRAY['page'::text, 'api'::text, 'mcp'::text, 'assistant'::text, 'export'::text, 'picker'::text, 'custom-page'::text, 'related'::text, 'command'::text, 'link'::text]))),
     CONSTRAINT read_audit_row_row_count_check CHECK ((row_count >= 0)),
     CONSTRAINT read_audit_row_scope_check CHECK ((octet_length(scope) <= 400)),
     CONSTRAINT read_audit_row_tenant_check CHECK ((octet_length(tenant) <= 200)),

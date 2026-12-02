@@ -213,6 +213,7 @@ export function trendPoints<R extends { key: unknown; value: unknown }>(
   measure: string | undefined,
   window: { start: Date; end: Date } | undefined,
   now: Date,
+  weekStart?: number,
 ): Array<{ key: unknown; value: unknown }> {
   if (!/^(count|sum\s+[\w.$+]+)(\s+as\s+[\w$]+)?$/i.test((measure ?? 'count').trim())) return [...rows];
   const keyed = rows.map((row) => ({ key: String(row.key ?? ''), value: Number(row.value) || 0 }));
@@ -220,11 +221,12 @@ export function trendPoints<R extends { key: unknown; value: unknown }>(
   if (!keyed.length && !window) return [...rows];
   const filled = fillBuckets(keyed, {
     unit: read,
+    ...(weekStart !== undefined ? { weekStart } : {}),
     ...(window ? { from: window.start, to: new Date(Math.min(window.end.getTime() - 1, now.getTime())) } : {}),
   });
   const into = new Map<string, number>();
   for (const row of filled) {
-    const label = bucketKey(String(row.key), unit);
+    const label = bucketKey(String(row.key), unit, weekStart);
     into.set(label, (into.get(label) ?? 0) + (Number(row.value) || 0));
   }
   return [...into].map(([key, value]) => ({ key, value }));

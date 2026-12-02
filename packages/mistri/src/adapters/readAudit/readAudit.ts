@@ -45,7 +45,7 @@ registerPrune({
 });
 
 /** The doors a read comes through. `related` is a list of an audited resource read beside another record's page;
-    `command` is a command's handler or lookup reading, and the row names the command. */
+    `command` is a command's handler or lookup reading, and the row names the command; `link` is a capability link page. */
 export const READ_ROUTES = Object.freeze([
   'page',
   'api',
@@ -56,6 +56,7 @@ export const READ_ROUTES = Object.freeze([
   'custom-page',
   'related',
   'command',
+  'link',
 ] as const);
 export type ReadRoute = (typeof READ_ROUTES)[number];
 
@@ -97,7 +98,7 @@ export interface ReadAuditRow {
   readonly app: string;
   /** The tenant whose rows were read; '' outside a tenant App. */
   readonly tenant: string;
-  /** An account id, or `service:<principal>`, `support:<operator>`, `api-token:<id>`, `assistant:<account>`. */
+  /** An account id, or `service:<principal>`, `support:<operator>`, `api-token:<id>`, `assistant:<account>`, `link:<id>`. */
   readonly actor: string;
   /** The roles the read was granted under, as the grant held them, sorted; absent where no role grants it (a
       signed-out visitor, a service, a support operator). An API token's are the token's own, which may be fewer than

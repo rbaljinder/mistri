@@ -174,3 +174,14 @@ test('the standalone page passes the entire prepared envelope into its lazy plac
     }),
   );
 });
+
+test('showPublicForm removes any Workbench querybar from the DOM so no hidden Run form leaks to signed-out visitors', async () => {
+  document.body.innerHTML = `<header class="topbar"><button type="button" class="brand" id="home-button"><span class="brand-mark"></span><span class="brand-name">mistri</span></button>
+    <form class="querybar" id="querybar"><input type="text" /><button type="submit">Run</button></form>
+    <div class="topbar-actions"><span id="more-host"></span></div></header><main id="content"></main>`;
+  expect(document.getElementById('querybar')).not.toBeNull();
+  await act(async () => {
+    showPublicForm({ app, form });
+  });
+  expect(document.getElementById('querybar')).toBeNull();
+});

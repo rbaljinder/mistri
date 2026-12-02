@@ -841,13 +841,25 @@ test("check refuses a tenant App's public command whose handler removes a row, a
     'withdraw-indexed': command((async ({ db }: { db: Record<string, { remove(key: object): Promise<void> }> }) => {
       await db['loan'].remove({ id: 1 });
     }) as never),
+    'withdraw-tx': command((async ({ tx }: { tx: { remove(req: { table: string; key: object }): Promise<void> } }) => {
+      await tx.remove({ table: 'loan', key: { id: 1 } });
+    }) as never),
+    'withdraw-destructured': command((async ({ db }: { db: { loan: { remove(key: object): Promise<void> } } }) => {
+      const { loan } = db;
+      await loan.remove({ id: 1 });
+    }) as never),
     apply: command((async ({ db }: { db: Record<string, { insert(row: object): Promise<void> }> }) => {
       await db.loan.insert({ id: 1 });
     }) as never),
   });
   assert.deepEqual(
     publicCommandRemovals(registry).map((said) => said.slice(0, said.indexOf(' removes'))),
-    ['public command "withdraw"', 'public command "withdraw-indexed"'],
+    [
+      'public command "withdraw"',
+      'public command "withdraw-indexed"',
+      'public command "withdraw-tx"',
+      'public command "withdraw-destructured"',
+    ],
   );
   assert.match(publicCommandRemovals(registry)[0], /\[public-command-remove\]/);
 });

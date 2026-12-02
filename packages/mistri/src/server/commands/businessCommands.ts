@@ -481,13 +481,13 @@ export interface CommandDefinition<
       `refuse(code, { keep: async (db) => db.attempt.insert(…) })` has its own writes rolled back, then `keep` runs
       in a fresh transaction under the same person, and the refusal is answered once that commits: a failed sign-in
       attempt counted, a lockout set. Only these tables, only insert and update. */
-  readonly refused?: { readonly writes: readonly (Target | Write[number])[] };
+  readonly refused?: { readonly writes: readonly NoInfer<LocalName<Target> | Write[number]>[] };
   /** Tables of `read` the handler reads under the command's own authority, not the caller's:
       `elevate: { read: ['rate_card'] }`. A role granted the command need not read them; what the handler
       reads there reaches the caller only as the declared output. It may also name a table the command writes (and the
       role cannot read): the handler reads that log's earlier lines, and the role still only adds rows there.
       `mistri check --design` lists each one. */
-  readonly elevate?: { readonly read: readonly (Read[number] | Write[number])[] };
+  readonly elevate?: { readonly read: readonly NoInfer<Read[number] | Write[number]>[] };
   /** The App's sources, and the resources of each, that `lookup` reads before the transaction: `{ valuations: ['estimate'] }`. */
   readonly sources?: Readonly<Record<string, readonly string[]>>;
   /** The integrations `lookup` calls, and the actions of each: `{ fakepay: ['charge'] }`. Each call carries an

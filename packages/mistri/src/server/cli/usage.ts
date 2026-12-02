@@ -758,11 +758,11 @@ Reading the read audit — who read an audited resource's rows, and by which rou
   newest first, one JSON object a line: when, the actor, the roles it read
   under and, on a tenant App, its membership, a row-scoped token's scope
   (name:key), the tenant, the resource, the route (page, api, mcp, assistant, export, picker, custom-page,
-  related, or command with the command's id) and the one record read or the
+  related, link, or command with the command's id) and the one record read or the
   query with the count and ids it returned; never a field's value. Each flag
   narrows: --record by the record's key, read alone or among the ids a list read
   returned (a row keeps at most 500 of them), --actor an account id,
-  service:<principal>, support:<operator>, api-token:<id> or
+  service:<principal>, support:<operator>, api-token:<id>, link:<id> or
   assistant:<account>, --since and --until an ISO instant or an age, --before a
   row id to page older rows, --limit at most n rows (default 1000) or --all for
   every matching row. Read from the database, no server started; the store is made
