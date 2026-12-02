@@ -9,6 +9,7 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import {
   homeSourceOf,
   isTenantApp,
+  declaredDates,
   declaredReferences,
   physicalBindings,
   platformSourceNames,
@@ -336,7 +337,12 @@ export async function prepareTenantStartup(
     stage = GRANTS_STAGE;
     if (!skip) {
       const physical = await describe();
-      const { schema } = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source));
+      const { schema } = appResourceCatalog(
+        physical,
+        physicalBindings(app, source),
+        declaredReferences(app, source),
+        declaredDates(app, source),
+      );
       const outsideSchemas = await describeOutside(GRANTS_STAGE);
       resolveAppAccess(app, withPlatformSources(schema, outsideSchemas), []);
       if (plan?.mode === 'selective') first = { physical, outside: outsideSchemas };
@@ -375,7 +381,12 @@ export async function prepareTenantStartup(
       // A build whose declarations changed on a catalog the record vouches for reads it once: the grants read it a moment ago.
       const physical = first?.physical ?? (await describe());
       const outsideSchemas = first?.outside ?? (await describeOutside(OWNERSHIP_STAGE));
-      const catalog = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source));
+      const catalog = appResourceCatalog(
+        physical,
+        physicalBindings(app, source),
+        declaredReferences(app, source),
+        declaredDates(app, source),
+      );
       /* Every table is owned, so one the database has and the policy does not — a migration applied ahead of the code —
          stops startup. Named, it is a minute's fix; refused as evidence, it was found by dropping tables one at a time. Table names only: they are the App's own words, never where the deployment's files live. */
       const unowned = catalog.schema.tables.map((table) => table.id).filter((id) => !Object.hasOwn(policy.ownership, id));

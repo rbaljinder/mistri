@@ -120,8 +120,18 @@ import {
 import { orderDeclared } from '@mistriwork/kit/client/components/groupOrder.js';
 import { DashboardBars, orderOf } from './DashboardBars.js';
 import { filledAnswer } from './bucketFill.js';
-import { appNow, formatApprox, formatDate, formatPercent, formatRelativeDay } from '@mistriwork/kit/client/locale.js';
+import {
+  appNow,
+  formatApprox,
+  formatDate,
+  formatLocale,
+  formatPercent,
+  formatRelativeDay,
+  formatTimezone,
+} from '@mistriwork/kit/client/locale.js';
 import { dateWindow } from '@mistriwork/engine/shared/queryDates.js';
+import { localeWeekStart } from '@mistriwork/engine/shared/weekStart.js';
+import { zonedNow } from '../../shared/appZone.js';
 /* The dashboard's own blocks' sheet travels with this chunk (onDemand), not in the first stylesheet. */
 import './DashboardBlocks.css';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
@@ -458,9 +468,11 @@ export const Metric = memo(function Metric({
     const read = (rows.rows ?? [])
       .map((r) => ({ key: r[keyName], value: r[valueName] }))
       .sort((a, b) => (String(a.key) < String(b.key) ? -1 : String(a.key) > String(b.key) ? 1 : 0));
-    const now = appNow();
+    const now = zonedNow(formatTimezone(), appNow());
     const over = sparkWindow(section, now);
-    return over ? trendPoints(read, over.read, over.unit, section.measure, dateWindow(over.phrase, now), now) : read;
+    return over
+      ? trendPoints(read, over.read, over.unit, section.measure, dateWindow(over.phrase, now), now, localeWeekStart(formatLocale()))
+      : read;
   }, [spark.data, section]);
   /* Both slots stand from the first paint: a change the card will show holds its line while the two figures are
      read, and a trend its height, so neither arrives by pushing the card taller. */
@@ -961,7 +973,7 @@ function partialBuckets(
   if (!cut || cut === 'day' || !answer?.columns?.length) return undefined;
   const column = section.over ?? autoKeyOf(section.by)?.column ?? spelled?.[2];
   const phrase = windowPhraseOf(section.query, column);
-  const window = phrase ? dateWindow(phrase, new Date()) : undefined;
+  const window = phrase ? dateWindow(phrase, zonedNow(formatTimezone(), appNow())) : undefined;
   if (!window) return undefined;
   const keys = partialPeriods(
     (answer.rows ?? []).map((row) => String(row[answer.columns![0]] ?? '')),

@@ -349,11 +349,6 @@ function relatedProblems(
   const table = linkTable(schema, childName);
   if (!table) return [`${at}: the resource names no table here.`];
   const problems: string[] = [];
-  /* The list is not written to the read audit: the link's page draws it outside any command. */
-  if (child.audit?.reads)
-    problems.push(
-      `${at}: "${childName}" audits its reads (audit.reads), and a link's related list is not audited yet; show it through a command, or drop the audit.`,
-    );
   const fk = relatedForeignKey(schema, table, parent, list.by);
   if (typeof fk === 'string') problems.push(`${at}: ${table.name} ${fk}.`);
   const hidden = new Set(child.hidden ?? []);

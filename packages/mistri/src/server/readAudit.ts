@@ -307,8 +307,8 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   const now = Date.now();
   const pending = sink.held || coalesceMs <= 0 ? undefined : coalesced(key, now);
   if (pending) return pending;
-  const written = sink
-    .append(row, read.connection, delivery)
+  const written = Promise.resolve()
+    .then(() => sink.append(row, read.connection, delivery))
     .then(() => {
       emitReadAuditRow(row, read.connection);
     })

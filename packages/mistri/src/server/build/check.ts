@@ -1459,9 +1459,9 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       }
     }
 
-    /* A tenant App's public command whose handler removes a row is refused on every run (tenantIntake.ts,
-       tenantCommandTransaction.ts): said here, by command, when the handler's own text shows the removal. */
-    if (loaded?.commands?.registry && loaded.app.auth?.rows === 'tenant') {
+    /* A public command whose handler removes a row is refused on every run (businessCommandExecution.ts,
+       tenantIntake.ts, tenantCommandTransaction.ts): said here, by command, when the handler's own text shows the removal. */
+    if (loaded?.commands?.registry) {
       const removing = publicCommandRemovals(loaded.commands.registry);
       const judged = steps.findLast((step) => step.name === 'validation');
       if (judged && removing.length) {

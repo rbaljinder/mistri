@@ -6,7 +6,15 @@
  * read. What the document says is static: the catalogs, the owned columns and
  * the commands' declarations.
  */
-import { declaredReferences, homeSourceOf, physicalBindings, tenantAppShape, tenantBusinessApp, type AppDef } from '../../shared/app.js';
+import {
+  declaredDates,
+  declaredReferences,
+  homeSourceOf,
+  physicalBindings,
+  tenantAppShape,
+  tenantBusinessApp,
+  type AppDef,
+} from '../../shared/app.js';
 import type { LoadedApp } from '../app/apps.js';
 import { appResourceCatalog } from '../app/appResources.js';
 import { appSourceConnections } from '../app/appRuntimeResources.js';
@@ -42,7 +50,7 @@ export async function tenantAppOpenApi(
   const entry = appSourceConnections(registry, tenantBusinessApp(app)).get(source);
   if (!entry) throw new Error(`App "${app.name}" names an unconfigured or ambiguous connection.`);
   const { schema: physical } = await registry.open(entry);
-  const catalog = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source));
+  const catalog = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source), declaredDates(app, source));
   const owned = captureTenantOwnership({
     appId: app.id,
     source: { id: source, connection: app.sources[source].connection },

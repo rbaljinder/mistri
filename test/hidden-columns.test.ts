@@ -503,3 +503,39 @@ test('a history keeps no value of a hidden column', () => {
   const rule = historyRules(app, pages).get('account')!;
   assert.deepEqual(rule.redact instanceof Set ? [...rule.redact].sort() : rule.redact, ['name', 'password_hash']);
 });
+
+test('GET /api/app returns 200 when a resource declares hidden columns alongside a fixed machine verb on another resource', async () => {
+  await serve(
+    {
+      app: {
+        auth: { roles: { staff: { read: true, write: true } } },
+        resources: {
+          account: { hidden: ['password_hash'] },
+          note: {
+            access: 'write',
+            machine: {
+              column: 'status',
+              states: {
+                open: { on: { close: 'done' } },
+                done: { final: true },
+              },
+            },
+          },
+        },
+        views: {
+          accounts: { kind: 'list', from: 'account', label: 'Accounts' },
+          notes: { kind: 'list', from: 'note', label: 'Notes' },
+        },
+        home: 'accounts',
+        nav: ['accounts', 'notes'],
+      },
+      session: { id: 'staff-1', who: 'staff@example.test', name: 'Staff', role: 'staff' },
+    },
+    async ({ call }) => {
+      const reply = await call('/api/app?app=accounts-app');
+      assert.equal(reply.status, 200, reply.text);
+      assert.equal(reply.body.app?.id, 'accounts-app');
+      clean(reply.body, 'hidden column must not appear in /api/app');
+    },
+  );
+});

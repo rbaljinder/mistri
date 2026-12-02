@@ -1211,3 +1211,44 @@ test('nav names views and free-form pages by their ids, and refuses an id it doe
   const unknown = compile(app("'tickets', 'nowhere'"), {}, files);
   assert.notEqual(unknown.status, 0, 'an id that is no view and no page compiles');
 });
+
+test('a record page section when clause accepts tenant.<column> predicates alongside table columns', () => {
+  const source = `
+    import './mistri-schema.d.ts';
+    import { page, fields } from '@mistriwork/mistri/app';
+    export const ticketPage = page('ticket', [
+      fields(['subject', 'status'], { when: 'tenant.workflow_mode = full and status = open' }),
+    ]);
+  `;
+  const compiled = compile(source);
+  assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+});
+
+test('defineCommand refused.writes rejects tables outside target and write instead of widening target', () => {
+  const valid = compile(`
+    import { defineCommand } from '@mistriwork/mistri/commands';
+    export const ok = defineCommand({
+      source: 'main',
+      target: 'ticket',
+      write: ['reply'],
+      refused: { writes: ['ticket', 'reply'] },
+      input: {},
+      output: { parse: (v: unknown) => v },
+      handle: () => ({}),
+    });
+  `);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  const invalid = compile(`
+    import { defineCommand } from '@mistriwork/mistri/commands';
+    export const bad = defineCommand({
+      source: 'main',
+      target: 'ticket',
+      write: ['reply'],
+      refused: { writes: ['audit', 'ticket'] },
+      input: {},
+      output: { parse: (v: unknown) => v },
+      handle: () => ({}),
+    });
+  `);
+  assert.notEqual(invalid.status, 0, 'refused.writes must reject tables not in target or write');
+});

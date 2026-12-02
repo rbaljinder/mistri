@@ -256,7 +256,8 @@ function surfacePages(pages: Readonly<Record<string, readonly string[]>>): Plugi
             return [`<link rel="modulepreload" crossorigin href="/${chunk.fileName}">`, ...css];
           })
           .join('\n    ');
-        const source = html.replace(
+        const baseHtml = name === 'index.public.html' ? html.replace(/\s*<form class="querybar" id="querybar"[\s\S]*?<\/form>/, '') : html;
+        const source = baseHtml.replace(
           /(<link rel="stylesheet" crossorigin href="\/assets\/[^"]+\.css">)(?![\s\S]*<link rel="stylesheet" crossorigin href="\/assets\/)/,
           `$1\n    ${tags}`,
         );

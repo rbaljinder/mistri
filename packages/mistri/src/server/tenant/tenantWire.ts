@@ -13,7 +13,7 @@ import { type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantOptions, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { poolBusyRetryAfterSeconds } from '@mistriwork/engine/adapters/poolMetrics.js';
 import { replyJson } from './tenantReplyJson.js';
-import { readBounded } from '@mistriwork/engine/server/http/reply.js';
+import { readBounded, sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 
 export class InvalidRequest extends Error {
   constructor(readonly status = 400) {
@@ -156,18 +156,16 @@ export function send(req: IncomingMessage, res: ServerResponse, status: number, 
   // release either a partial private body or a success-looking owner assertion.
   const json = replyJson(value);
   if (res.destroyed || res.writableEnded) return;
-  res.writeHead(status, {
+  sendCompressed(req, res, status, json, {
     'cache-control': 'no-store',
     'content-type': 'application/json; charset=utf-8',
     'x-content-type-options': 'nosniff',
-    'content-length': Buffer.byteLength(json),
     /* Every 503 here is the database or the writer not answering for a
        moment (a busy pool, a writer reopening): said with when to come back,
        which is what an HTTP client and a load balancer retry on. */
     ...(status === 503 ? { 'retry-after': String(poolBusyRetryAfterSeconds(cause)) } : {}),
     ...ownership,
   });
-  res.end(req.method === 'HEAD' ? undefined : json);
 }
 export function sendResource<Path extends ResourceHttpPath>(
   req: IncomingMessage,

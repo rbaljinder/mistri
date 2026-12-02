@@ -204,7 +204,12 @@ async function rebuildSurface(me) {
     const [schema] = await Promise.all([api('/api/schema'), refreshConnections()]);
     if (sessionIdentity() !== owner) return;
     state.schema = schema;
-    await Promise.all([loadTemplates(), tools?.loadStores(), appLoaded]);
+    const [, , appFailure] = await Promise.all([loadTemplates(), tools?.loadStores(), appLoaded]);
+    if (sessionIdentity() !== owner) return;
+    if (!offeredTools && !shell().app()) {
+      chrome.unavailable(undefined, typeof appFailure === 'string' && appFailure ? appFailure : undefined);
+      return;
+    }
     if (sessionIdentity() !== owner) return;
     unmount($('content'));
     await Promise.resolve();
@@ -476,8 +481,12 @@ async function switchAndRestore(id, hash) {
        drawn with them — and before the menu is rebuilt, which reads the
        saved-pages mirror. In parallel: four independent round trips in a
        row was a whole extra beat of sidebar-blank per deep link. */
-    await Promise.all([loadTemplates(), tools?.loadStores(), chrome.loadNav()]);
+    const [, , appFailure] = await Promise.all([loadTemplates(), tools?.loadStores(), chrome.loadNav()]);
     if (!transition.isCurrent()) return;
+    if (!offeredTools && !shell().app()) {
+      chrome.unavailable(undefined, typeof appFailure === 'string' && appFailure ? appFailure : undefined);
+      return;
+    }
     // Un-awaited on purpose: a warm cache, not a gate on first paint.
     void chrome.loadFilters?.();
     // A different database has different pages.
@@ -727,8 +736,12 @@ export async function boot(me, landingAt, installed) {
      opens. */
   initMenu();
   $('db-label').textContent = `${state.schema.label} · ${state.schema.dialect}`;
-  await appLoaded;
+  const appFailure = await appLoaded;
   if (businessRetired || sessionIdentity().mode === 'locked') return;
+  if (!offeredTools && !shell().app()) {
+    chrome.unavailable(undefined, typeof appFailure === 'string' && appFailure ? appFailure : undefined);
+    return;
+  }
   /* The Workbench's tools are started before it paints. */
   startTools();
   /* The content pane is one component tree from here on, driven by the

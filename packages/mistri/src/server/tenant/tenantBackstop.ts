@@ -15,7 +15,7 @@ import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { TENANT_POLICY, TENANT_POLICY_TAIL } from '@mistriwork/engine/adapters/scoped/postgresScopeCatalog.js';
 import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { AppDef } from '../../shared/app.js';
-import { declaredReferences, homeSourceOf, physicalBindings } from '../../shared/appModel.js';
+import { declaredDates, declaredReferences, homeSourceOf, physicalBindings } from '../../shared/appModel.js';
 import { appResourceCatalog } from '../app/appResources.js';
 import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
@@ -153,7 +153,12 @@ export async function readBackstopPlan(input: {
       throw new BackstopRefusal(
         `the backstop needs PostgreSQL 15 or later (this server is ${Math.floor(version / 10000)}): a view reads its tables as its owner before security_invoker, past the policy.`,
       );
-    const catalog = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source));
+    const catalog = appResourceCatalog(
+      physical,
+      physicalBindings(app, source),
+      declaredReferences(app, source),
+      declaredDates(app, source),
+    );
     const unowned = catalog.schema.tables.map((table) => table.id).filter((id) => !Object.hasOwn(policy.ownership, id));
     const missing = Object.keys(policy.ownership).filter((id) => !catalog.schema.tables.some((table) => table.id === id));
     if (unowned.length || missing.length)

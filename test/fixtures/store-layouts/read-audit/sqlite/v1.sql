@@ -18,7 +18,7 @@ CREATE TABLE "__mistri_read_audit_row" (
   actor TEXT COLLATE BINARY NOT NULL CHECK (length(CAST(actor AS BLOB)) <= 400),
   visit TEXT COLLATE BINARY CHECK (length(CAST(visit AS BLOB)) <= 200),
   resource TEXT COLLATE BINARY NOT NULL CHECK (length(CAST(resource AS BLOB)) <= 512),
-  route TEXT NOT NULL CHECK (route IN ('page', 'api', 'mcp', 'assistant', 'export', 'picker', 'custom-page', 'related', 'command')),
+  route TEXT NOT NULL CHECK (route IN ('page', 'api', 'mcp', 'assistant', 'export', 'picker', 'custom-page', 'related', 'command', 'link')),
   record_key TEXT COLLATE BINARY CHECK (length(CAST(record_key AS BLOB)) <= 2048),
   query_json TEXT CHECK (json_valid(query_json) AND length(CAST(query_json AS BLOB)) <= 16384),
   row_count INTEGER CHECK (row_count >= 0),

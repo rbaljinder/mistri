@@ -68,3 +68,28 @@ test("a hook's rows are filled under the keys the server names them by, even whe
     { 'month(closed_on)': '2026-03', total: 0, filled: true },
   ]);
 });
+
+test('a weekly chart over a window aligns bucket keys with the App locale week start instead of zeroing server rows', async () => {
+  const { installShell } = await import('../../../../kit/src/client/shellMode.js');
+  installShell({ format: () => ({ locale: 'en-US' }) });
+  try {
+    // 2026-03-05 is Thursday; Sunday-started weeks in en-US begin on 2026-02-01, 2026-02-08, 2026-02-15, 2026-02-22, 2026-03-01.
+    const weekly = {
+      columns: ['closed_on', 'count'],
+      rows: [
+        { closed_on: '2026-02-08', count: 5 },
+        { closed_on: '2026-03-01', count: 3 },
+      ],
+    };
+    const filled = filledAnswer(weekly, { by: 'week closed_on', measure: 'count', query: 'closed_on = last 30 days', shape: 'bar' });
+    expect(filled?.rows).toEqual([
+      { closed_on: '2026-02-01', count: 0, filled: true },
+      { closed_on: '2026-02-08', count: 5 },
+      { closed_on: '2026-02-15', count: 0, filled: true },
+      { closed_on: '2026-02-22', count: 0, filled: true },
+      { closed_on: '2026-03-01', count: 3 },
+    ]);
+  } finally {
+    installShell({ format: () => null });
+  }
+});

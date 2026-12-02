@@ -1,14 +1,14 @@
 /** What `useReadAudit()` reads, apart from the route that answers it (readAuditAccess.ts), so a headless surface can name an empty log without it. */
 
-/** Where a read was made: the App's pages, its API, its MCP, the assistant, an export, a picker, a free-form page, a record's related list or a command. */
-type ReadAuditRoute = 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command';
+/** Where a read was made: the App's pages, its API, its MCP, the assistant, an export, a picker, a free-form page, a record's related list, a command or a capability link. */
+type ReadAuditRoute = 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command' | 'link';
 
 /** One line of the tenant's read audit, as /api/reads answers it (tenantReadsRoute.ts). */
 export interface ReadAuditLine {
   readonly id: number;
   /** ISO instant. */
   readonly at: string;
-  /** An account id, or `service:<principal>`, `support:<operator>`, `api-token:<id>`, `assistant:<account>`, `public`. */
+  /** An account id, or `service:<principal>`, `support:<operator>`, `api-token:<id>`, `assistant:<account>`, `link:<id>`, `public`. */
   readonly actor: string;
   /** The account's name from the sign-in store, where the actor names a person it knows. */
   readonly person?: string;

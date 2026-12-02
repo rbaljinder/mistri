@@ -16,8 +16,9 @@ import { isProxy } from 'node:util/types';
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import type { CommandJournal, CommandLinkRow } from '../../adapters/commands/commandJournalTypes.js';
 import { CommandTransactionFailure } from '../../adapters/commands/commandJournal.js';
+import { carryErrorOwnership } from '../commands/commandErrors.js';
 import { LINK_ID } from '../../adapters/commands/commandLinks.js';
-import { declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { declaredDates, declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
 import { assertScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import {
@@ -47,7 +48,7 @@ import { commandKeyText, parseCommandPrepareRequest } from '../commands/commandP
 import { readPreparedRecord, withPreparedAhead } from '../commands/commandPrepare.js';
 import type { CommandResultReference } from '../commands/scopedBusinessCommandAccess.js';
 import type { EmailTransport } from '../email/email.js';
-import { relatedQuery, type FoundLink, type LinkBackend } from '../links/linkDoor.js';
+import { auditLinkRead, linkReadColumns, relatedQuery, type FoundLink, type LinkBackend } from '../links/linkDoor.js';
 import { holdsLinkRef, linkUrl, renderLinkRefs } from '../links/linkToken.js';
 import { tenantCommandDomain } from './tenantCommands.js';
 import { runTenantCommandTransaction, type TenantCommandRecords } from './tenantCommandTransaction.js';
@@ -101,6 +102,7 @@ export function bindTenantLinks(options: TenantLinksOptions) {
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   const deployment = raw.deployment as string,
@@ -238,16 +240,14 @@ export function bindTenantLinks(options: TenantLinksOptions) {
   const answered = (error: unknown): never => {
     if (error instanceof BusinessCommandExecutionError || error instanceof AppAccessDenied) throw error;
     const known = tenantCommandDomain(error);
-    throw recordRefusalCause(
-      new BusinessCommandExecutionError(
-        known?.code ?? 'temporarily_unavailable',
-        known?.outcome === 'unknown' || (error instanceof TenantWriteFailure && error.outcome === 'unknown') ? 'unknown' : 'not_applied',
-        known?.field,
-        known?.key,
-        known?.reason,
-      ),
-      refusalCause(known) ?? refusalCause(error) ?? error,
+    const rebuilt = new BusinessCommandExecutionError(
+      known?.code ?? 'temporarily_unavailable',
+      known?.outcome === 'unknown' || (error instanceof TenantWriteFailure && error.outcome === 'unknown') ? 'unknown' : 'not_applied',
+      known?.field,
+      known?.key,
+      known?.reason,
     );
+    throw recordRefusalCause(known ? carryErrorOwnership(known, rebuilt) : rebuilt, refusalCause(known) ?? refusalCause(error) ?? error);
   };
 
   /** The revision, and the starting values a command declares, read in one transaction under the link. */
@@ -340,23 +340,45 @@ export function bindTenantLinks(options: TenantLinksOptions) {
       lookUp: (id) => held(() => admit(id, hostTenant)),
       open: (found, at) =>
         held(() => inLink(found, Object.freeze(nothing()), async (_records, journal) => journal.openLink!(app.id, found.row.id, at))),
-      async readRecord(found, key, columns) {
+      async readRecord(found, key, columns, options) {
         return held(async () => {
+          const query = {
+            table: found.row.resource,
+            columns: options?.audit ? linkReadColumns(app, catalog.schema, found.row.resource, columns) : [...columns],
+            filter: keyFilter(key),
+            limit: 2,
+            offset: 0,
+          };
           const reads = await reader.bindLinkReads(found.evidence, ownRows(found.row.resource));
-          const read = await reads.query({ table: found.row.resource, columns: [...columns], filter: keyFilter(key), limit: 2, offset: 0 });
+          const read = await reads.query(query);
           found.active();
+          if (options?.audit && read.rows.length === 1) {
+            await auditLinkRead(app, catalog.schema, found.row.resource, identity.source.connection, query, read, {
+              app: app.id,
+              tenant: found.evidence.tenantId,
+              actor: `link:${found.row.id}`,
+              append: (row, _connection, delivery) => writer.appendReadAudit(row, delivery),
+            });
+          }
           return read.rows as Record<string, unknown>[];
         });
       },
       async readRelated(found, key, child, list) {
         return held(async () => {
-          const query = relatedQuery(catalog.schema, found.row.resource, child, list, key);
-          if (!query) return undefined;
+          const base = relatedQuery(catalog.schema, found.row.resource, child, list, key);
+          if (!base) return undefined;
+          const query = { ...base, columns: linkReadColumns(app, catalog.schema, child, base.columns ?? []) };
           /* The source narrows the child to the link's tenant and to rows naming its record (tenantLinkModel.ts
              composeLinkScope); the query's own filter picks the one foreign key the list follows. */
           const reads = await reader.bindLinkReads(found.evidence, Object.freeze({ ...nothing(), [child]: true }));
           const read = await reads.query(query);
           found.active();
+          await auditLinkRead(app, catalog.schema, child, identity.source.connection, query, read, {
+            app: app.id,
+            tenant: found.evidence.tenantId,
+            actor: `link:${found.row.id}`,
+            append: (row, _connection, delivery) => writer.appendReadAudit(row, delivery),
+          });
           return read.rows as Record<string, unknown>[];
         });
       },

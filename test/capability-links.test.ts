@@ -24,6 +24,8 @@ import { shape, text } from '../packages/mistri/src/server/commands/commandShape
 import type { EmailMessage, EmailTransport } from '../packages/mistri/src/server/email/email.js';
 import { configureFormKey } from '../packages/mistri/src/server/forms/formKey.js';
 import { provisionSqliteRecordHistory } from '../packages/mistri/src/adapters/history/sqliteRecordHistory.js';
+import { provisionSqliteReadAudit } from '../packages/mistri/src/adapters/readAudit/sqliteReadAudit.js';
+import { forgetReadAuditCoalescing } from '../packages/mistri/src/server/readAudit.js';
 import {
   configureLinkBase,
   LinkRef,
@@ -184,6 +186,7 @@ async function fixture(
   options: {
     history?: boolean;
     related?: boolean;
+    audited?: boolean;
     /** Application 1 is a sent quote and 2 a draft, under a machine whose `accept` verb only the `quote` link runs. */
     quote?: boolean;
     /** Applications are frozen once withdrawn (FROZEN_RAW). */
@@ -200,6 +203,7 @@ async function fixture(
   setup.close();
   migrateSqliteCommandJournal(file);
   if (options.history) provisionSqliteRecordHistory(file);
+  if (options.audited) provisionSqliteReadAudit(file);
   const registry = new Registry();
   registry.add({ id: 'intake-db', name: 'Intake', url: file, writable: true, source: 'config' });
   const actOn = options.afterRead && new DatabaseSync(file);
@@ -298,7 +302,16 @@ async function fixture(
       },
     }),
   });
-  const app = parse(options.related ? RELATED_RAW : options.quote ? QUOTE_RAW : options.frozen ? FROZEN_RAW : RAW);
+  const baseRaw = options.related ? RELATED_RAW : options.quote ? QUOTE_RAW : options.frozen ? FROZEN_RAW : RAW;
+  const raw = options.audited
+    ? {
+        ...baseRaw,
+        resources: Object.fromEntries(
+          Object.entries(baseRaw.resources).map(([name, def]) => [name, { ...(def as Record<string, unknown>), audit: { reads: true } }]),
+        ),
+      }
+    : baseRaw;
+  const app = parse(raw);
   const clerk: Identity = { id: 'account-clerk', who: 'clerk@example.test', role: 'clerk' };
   let role = 'clerk';
   const pages: PageDef[] = options.history
@@ -1300,7 +1313,7 @@ test('a related list is read in its child’s key order when it names no sort, a
   );
 });
 
-test('a link’s related list is refused at load where its child audits its reads, in either kind of App', () => {
+test('a link’s parent and related list both accept audit.reads in either kind of App, while file server columns stay refused', () => {
   const schema = {
     dialect: 'sqlite',
     tables: [
@@ -1322,8 +1335,6 @@ test('a link’s related list is refused at load where its child audits its read
     ],
     foreignKeys: [{ from: { table: 'document', columns: ['application_id'] }, to: { table: 'application', columns: ['id'] } }],
   } as unknown as DatabaseSchema;
-  const asked =
-    /"document" audits its reads \(audit\.reads\), and a link's related list is not audited yet; show it through a command, or drop the audit\./;
   const build = (tenant: boolean, document: Record<string, unknown>, parentAudit = false) =>
     parse({
       ...RAW,
@@ -1341,9 +1352,8 @@ test('a link’s related list is refused at load where its child audits its read
   for (const tenant of [false, true]) {
     const kind = tenant ? 'a tenant App' : 'an App without tenants';
     assert.deepEqual(appLinkProblems(build(tenant, {}), schema), [], kind);
-    assert.match(appLinkProblems(build(tenant, { audit: { reads: true } }), schema).join('\n'), asked, kind);
-    // The parent record is the link's own and is not judged by this rule.
-    assert.deepEqual(appLinkProblems(build(tenant, {}, true), schema), [], `${kind}: the link's own parent may audit its reads`);
+    assert.deepEqual(appLinkProblems(build(tenant, { audit: { reads: true } }), schema), [], `${kind}: audited related child`);
+    assert.deepEqual(appLinkProblems(build(tenant, {}, true), schema), [], `${kind}: audited parent`);
   }
   // A file's server-only columns are refused as its bytes are, each in its own words.
   for (const column of ['obj', 'digest']) {
@@ -1365,6 +1375,51 @@ test('a link’s related list is refused at load where its child audits its read
     );
   }
 });
+
+test('opening a link on audited parent and related resources records read-audit rows and fails closed with 503 if audit cannot be written', () =>
+  fixture(
+    async ({ mint, land, get, post, sql }) => {
+      forgetReadAuditCoalescing();
+      const { url } = await mint('dossier', 2);
+      const { id, session } = await land(url);
+      const audited = () =>
+        sql
+          .prepare(
+            'SELECT route, actor, tenant, resource, record_key, row_count, ids_json FROM "__mistri_read_audit_row" WHERE route = \'link\' ORDER BY id',
+          )
+          .all()
+          .map((row) => ({ ...row }));
+      // Confirming the gate compares on the server without returning record values, so no read-audit row is written yet.
+      const confirmed = await post(`/l/${id}/confirm`, { confirm: { zip: '10001' } }, { 'x-mistri-link': session });
+      assert.equal(confirmed.status, 200, confirmed.text);
+      assert.equal(audited().length, 0);
+      const cookie = String(confirmed.headers.get('set-cookie')).split(';')[0];
+      const page = await get(`/l/${id}`, { cookie });
+      assert.equal(page.status, 200, page.text);
+      assert.match(page.text, /Bea/);
+      assert.match(page.text, /<td>Lease<\/td><\/tr><tr><td>Bank statement<\/td>/);
+      assert.deepEqual(audited(), [
+        { route: 'link', actor: `link:${id}`, tenant: '', resource: 'application', record_key: '2', row_count: null, ids_json: null },
+        {
+          route: 'link',
+          actor: `link:${id}`,
+          tenant: '',
+          resource: 'document',
+          record_key: null,
+          row_count: 2,
+          ids_json: JSON.stringify(['3', '2']),
+        },
+      ]);
+      // Dropping the read-audit store fails closed with 503 and leaks no record content.
+      sql.exec('DROP TABLE "__mistri_read_audit_row"');
+      forgetReadAuditCoalescing();
+      const refused = await get(`/l/${id}`, { cookie });
+      assert.equal(refused.status, 503, refused.text);
+      assert.equal(refused.body?.code, 'read_not_recorded');
+      assert.doesNotMatch(refused.text, /Bea|Lease|Bank statement/);
+    },
+    { related: true, audited: true },
+  ));
 
 test('a link that names a machine verb moves a record along it, and the machine refuses it from any other state', () =>
   fixture(

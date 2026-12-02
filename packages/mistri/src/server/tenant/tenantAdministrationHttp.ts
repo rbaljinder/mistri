@@ -1,4 +1,5 @@
 import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
+import { sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import { isProxy } from 'node:util/types';
 import {
   ADMINISTRATION_HTTP_HEADER,
@@ -113,14 +114,12 @@ function send(req: IncomingMessage, res: ServerResponse, status: number, body: u
     return;
   }
   for (const [name, value] of Object.entries(ownership)) validateHeaderValue(name, value);
-  res.writeHead(status, {
+  sendCompressed(req, res, status, json, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    'content-length': Buffer.byteLength(json),
     ...ownership,
   });
-  res.end(req.method === 'HEAD' ? undefined : json);
 }
 
 /** The authenticated host owns accepted requests (including body readers) and

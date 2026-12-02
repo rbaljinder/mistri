@@ -676,10 +676,10 @@ Prints the reads recorded for the App's resources with audit: { reads: true },
 newest first, one JSON object a line: when, the actor, the roles it read
 under and, on a tenant App, its membership, the tenant, the resource, the
 route (page, api, mcp, assistant, export, picker, custom-page,
-related, or command with the command's id) and the one record read or the
+related, link, or command with the command's id) and the one record read or the
 query with the count and ids it returned; never a field's value. Each flag
 narrows: --record by the record's key, --actor an account id,
-service:<principal>, support:<operator>, api-token:<id> or
+service:<principal>, support:<operator>, api-token:<id>, link:<id> or
 assistant:<account>, --since and --until an ISO instant or an age, --before a
 row id to page older rows, --limit at most n rows (default 1000) or --all for
 every matching row. Read from the database, no server started; the store is made

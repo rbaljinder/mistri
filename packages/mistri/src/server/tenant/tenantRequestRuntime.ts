@@ -4,7 +4,9 @@ import { inZone } from '../commands/currentZone.js';
 import { appZone, readerZone, zoneColumn } from '../../shared/appZone.js';
 import { TransactionOperations, TransactionOutcomeUnknown, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { CommandTransactionFailure, TrialRolledBack, type CommandJournal } from '../../adapters/commands/commandJournal.js';
-import { declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { refusalKeep } from '../commands/commandErrors.js';
+import { HeldReadDone } from '../commands/stagedFiles.js';
+import { declaredDates, declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { assertScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
@@ -63,6 +65,12 @@ export interface TenantRequestScope {
   /** `write` is the command's written resources: an API-scoped insert under a path is proven against its parent's rows,
    * which the command need not read itself (apiRowScope.ts) — the same footprint a single App's policy path uses. */
   commandTransaction<T>(
+    run: (records: WriteTransaction, journal: CommandJournal) => T | Promise<T>,
+    read: readonly string[],
+    write?: readonly string[],
+  ): Promise<T>;
+  /** A refusal's keep transaction, after the command's own transaction rolled back: bounded retries, never marks the command committed. */
+  refusalTransaction<T>(
     run: (records: WriteTransaction, journal: CommandJournal) => T | Promise<T>,
     read: readonly string[],
     write?: readonly string[],
@@ -168,6 +176,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   for (const id of Object.keys(ownership.resources)) if (catalog.toPhysical(id) !== ownership.resources[id]) denyTenant();
@@ -401,17 +410,21 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
             active,
           );
           let callbackFailure: { error: unknown } | undefined;
+          let keepAttempted = 0;
+          const KEEP_TRANSACTIONS = 4;
           const transaction = <R>(
             command: boolean,
             run: (records: WriteTransaction, journal?: CommandJournal) => R | Promise<R>,
             ceiling?: readonly string[],
             operation?: TenantWriteOperation,
             written?: readonly string[],
+            refusal = false,
           ): Promise<R> => {
             if (!accepting) return Promise.reject(new TenantWriteFailure('not_applied'));
-            let invalid = attempted || typeof run !== 'function',
+            let invalid = (refusal ? !attempted || keepAttempted >= KEEP_TRANSACTIONS : attempted) || typeof run !== 'function',
               sourceRows = rows;
-            attempted = true;
+            if (refusal) keepAttempted++;
+            else attempted = true;
             if (command) {
               try {
                 const read = captureTenantData(ceiling);
@@ -434,10 +447,10 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                 invalid = true;
               }
             }
-            /* A trial's rollback is its answer, not a failed write: it settles the queued operation instead of
-               rejecting it, so the request's operations are not poisoned and finish() does not rethrow it, and is
-               rethrown here, outside the queue, for the executor to catch. */
-            let trialEnded: CommandTransactionFailure | undefined;
+            /* Expected rollbacks (a trial, a lookup held-file read, a refusal with a keep callback, or a retried keep
+               transaction) settle the queued operation instead of rejecting it, so the request's operations are not
+               poisoned and finish() does not rethrow them; they are rethrown here, outside the queue, for the executor. */
+            let rolledBack: CommandTransactionFailure | undefined;
             return operations
               .run(async () => {
                 if (invalid || callbackFailure) return denyTenant();
@@ -466,7 +479,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                   const result = command
                     ? await writer.commandTransaction(admitted, sourceRows, work, active, operation, ceiling)
                     : await writer.transaction(admitted, rows, (records) => work(records), active, operation);
-                  committed = true;
+                  if (!refusal) committed = true;
                   return result;
                 } catch (error) {
                   // Actual outer source completion, not callback return, classifies
@@ -475,9 +488,20 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                   if (command) {
                     const outcome = error instanceof TenantWriteFailure ? error.outcome : 'unknown';
                     const failure = new CommandTransactionFailure(workFailure?.error ?? error, outcome);
-                    if (outcome === 'not_applied' && workFailure?.error instanceof TrialRolledBack) {
-                      trialEnded = failure;
-                      return undefined as R;
+                    if (outcome === 'not_applied') {
+                      if (!refusal && workFailure?.error instanceof HeldReadDone) {
+                        attempted = false;
+                        rolledBack = failure;
+                        return undefined as R;
+                      }
+                      if (
+                        workFailure?.error instanceof TrialRolledBack ||
+                        (!refusal && refusalKeep(workFailure?.error) !== undefined) ||
+                        refusal
+                      ) {
+                        rolledBack = failure;
+                        return undefined as R;
+                      }
                     }
                     throw failure;
                   }
@@ -485,7 +509,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                 }
               })
               .then((result) => {
-                if (trialEnded) throw trialEnded;
+                if (rolledBack) throw rolledBack;
                 return result;
               });
           };
@@ -543,6 +567,8 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
             transaction: (run, operation) => transaction(false, run, undefined, operation),
             commandTransaction: (run, read, write) =>
               transaction(true, (records, journal) => run(records, journal!), read, undefined, write),
+            refusalTransaction: (run, read, write) =>
+              transaction(true, (records, journal) => run(records, journal!), read, undefined, write, true),
             reads: () => {
               active();
               return (scoped ??= reader.bindReads(admitted, rows).then(wrapReads));

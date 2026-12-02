@@ -39,6 +39,7 @@ import type { TestControl } from '../http/testControl.js';
 import type { TenantDomainsService } from '../http/customDomains.js';
 import { signInOf, isPublicForm, type AppDef } from '../../shared/app.js';
 import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
+import { sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import { isDeepStrictEqual } from 'node:util';
 import { isPromise } from 'node:util/types';
 import { LOADED_APP_KEYS, type LoadedApp } from '../app/apps.js';
@@ -229,13 +230,11 @@ function send(req: IncomingMessage, res: ServerResponse, status: number, body: u
     res.destroy();
     return;
   }
-  res.writeHead(status, {
+  sendCompressed(req, res, status, json, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    'content-length': Buffer.byteLength(json),
   });
-  res.end(req.method === 'HEAD' ? undefined : json);
 }
 
 /* What a session pinned to a tenant's own host (auth/hostHandoff.ts) reaches there beyond a visitor's surface: the

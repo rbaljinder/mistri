@@ -660,7 +660,7 @@ export declare function useReadAudit(filters?: {
     /** The membership read through: the person's own, or the one that holds the API token. */
     membership?: string;
     resource: string;
-    route: 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command';
+    route: 'page' | 'api' | 'mcp' | 'assistant' | 'export' | 'picker' | 'custom-page' | 'related' | 'command' | 'link';
     /** The command whose handler or lookup read it, where the route is `command`. */
     command?: string;
     kind: 'opened' | 'listed';

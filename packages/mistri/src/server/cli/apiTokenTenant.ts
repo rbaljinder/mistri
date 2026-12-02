@@ -15,7 +15,15 @@ import { realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { PostgresAdapter } from '@mistriwork/engine/adapters/postgres.js';
 import { readSqliteReadCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
-import { homeSourceOf, isTenantApp, declaredReferences, physicalBindings, tenantAppShape, tenantBusinessApp } from '../../shared/app.js';
+import {
+  declaredDates,
+  declaredReferences,
+  homeSourceOf,
+  isTenantApp,
+  physicalBindings,
+  tenantAppShape,
+  tenantBusinessApp,
+} from '../../shared/app.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { type LoadedApp } from '../app/apps.js';
 import { appResourceCatalog } from '../app/appResources.js';
@@ -144,7 +152,12 @@ async function readIssuance(
     if (!physical) return refuse();
     if (lookup ? !current || current.status !== 'active' || current.tenantStatus !== 'active' || current.validUntil <= Date.now() : !active)
       return refuse();
-    const catalog = appResourceCatalog(physical, physicalBindings(app, source), declaredReferences(app, source));
+    const catalog = appResourceCatalog(
+      physical,
+      physicalBindings(app, source),
+      declaredReferences(app, source),
+      declaredDates(app, source),
+    );
     const owned = captureTenantOwnership({
       appId: app.id,
       source: binding.source,

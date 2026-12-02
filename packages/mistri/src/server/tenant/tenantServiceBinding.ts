@@ -12,7 +12,7 @@ import { isProxy } from 'node:util/types';
 import type { FlagRequestLifetime } from '../flags/requestRuntime.js';
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { CommandTransactionFailure } from '../../adapters/commands/commandJournal.js';
-import { declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
+import { declaredDates, declaredReferences, physicalBindings, tenantAppShape, type AppDef } from '../../shared/app.js';
 import { zoneColumn } from '../../shared/appZone.js';
 import { assertScopeCatalog, captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
@@ -89,6 +89,7 @@ export function bindTenantServices(options: TenantServicesOptions) {
     ownership.physicalSchema,
     physicalBindings(app, ownership.source.id),
     declaredReferences(app, ownership.source.id),
+    declaredDates(app, ownership.source.id),
   );
   assertScopeCatalog(ownership.schema, catalog.schema);
   const deploymentId = raw.deployment as string;
