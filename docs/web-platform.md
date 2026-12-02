@@ -10,7 +10,7 @@ without sacrificing mistri's load-bearing promises.
 - **Phase 1 — Public HTML Caching / ISR, CDN Headers & Per-Page SEO/JSON-LD:** Implemented & verified (`PublicPageCache`, `auth.public.cache`, `definePage({ cache, seo })`, `sendHtmlPage`, auto write invalidation, Valkey L2 + Pub/Sub).
 - **Phase 2 — Zero-JS Static SSR Mode (`hydrate: 'none'`):** Implemented & verified (`stripClientRuntime`, `staticScriptPolicy` with `script-src 'none'`, zero `<script>` / `modulepreload` output).
 - **Phase 3 — True Streaming SSR (`<Suspense>`) & Nested Layouts (`pages/_layout.tsx`):** Implemented & verified (`renderPublicStream` on `onShellReady` with per-request CSP `nonce`, `defineLayout`, `pages/**/_layout.tsx` outer-to-inner wrapping & `auth.public` read enforcement).
-- **Phase 4 — Custom App Routes (`routes/*.route.ts`), Scoped Middleware (`middleware.ts`), Enhanced Redirects & Rewrites:** Implemented & verified (`defineRoute`, `defineMiddleware`, scoped read-only `db`, Web `Response` / SSE streaming, on-demand ISR `invalidateTags()`, `ui.redirects` status/wildcards/vetted `https://`, `ui.rewrites`, `authority.lock` attestation).
+- **Phase 4 — Custom App Routes (`routes/*.route.ts`), Scoped Middleware (`middleware.ts`), Enhanced Redirects & Rewrites:** Implemented & verified (`defineRoute`, `defineMiddleware`, scoped read-only `db`, Web `Response` / SSE streaming, on-demand ISR `invalidateTags()`, public webhook opt-in via `originCheck: false` with cookie stripping, `ui.redirects` status/wildcards/vetted `https://`, `ui.rewrites`, `authority.lock` attestation, and full `mistri build` / `loadBuiltApp` / `mistri check` support).
 
 ## The invariants that do not move
 

@@ -187,8 +187,14 @@ function foundByFile(loaded: LoadedApp, appDir: string): string[] {
     .map((file) => [file, /^surfaces\/(.+)\.surface\.[jt]s$/.exec(file)?.[1]] as const)
     .filter((entry): entry is readonly [string, string] => entry[1] !== undefined)
     .map(([file, key]) => [file, `surface "${key}"`] as const);
+  const routes = (loaded.routes ?? []).map(
+    (entry) => [entry.file, `route "${entry.pattern}" (${entry.route.methods.join(', ')})`] as const,
+  );
+  const middleware = loaded.middleware ? [[relative(appDir, loaded.middleware.file), 'request middleware'] as const] : [];
   const catalogs = (loaded.messageFiles ?? []).map((file) => [file, `catalog "${basename(file).replace(/\.[^.]+$/, '')}"`] as const);
-  const found = [...records, ...free, ...layouts, ...surfaces, ...catalogs].sort(([a], [b]) => a.localeCompare(b));
+  const found = [...records, ...free, ...layouts, ...surfaces, ...routes, ...middleware, ...catalogs].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
   const width = Math.max(0, ...found.map(([file]) => file.length));
   return found.map(([file, what]) => `${file.padEnd(width)}  ${what}`);
 }
@@ -1110,6 +1116,9 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     entries.push(...generated);
     /* Its free-form pages too: each is checked against the reads, commands and loaders it declares (packages/mistri/schema/page.d.ts). */
     entries.push(...(loaded?.pageFiles ?? []).map((file) => join(appDir, file)));
+    /* Its custom routes and scoped middleware (`routes/*.route.ts`, `middleware.ts`). */
+    entries.push(...(loaded?.routes ?? []).map((entry) => join(appDir, entry.file)));
+    if (loaded?.middleware) entries.push(resolve(loaded.middleware.file));
     /* Its catalogs: a translation is typed against the source catalog's keys (packages/mistri/schema/app.d.ts defineMessages). */
     entries.push(...(loaded?.messageFiles ?? []).map((file) => join(appDir, file)));
     const typed = await typecheckApp(appDir, [...((loaded?.path ?? manifest) ? [loaded?.path ?? manifest!] : []), ...entries]);
@@ -1637,6 +1646,16 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               ...Object.entries(rewrites ?? {}).map(([source, target]) => ({
                 path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
                 what: `rewrites to ${target} (internal)`,
+              })),
+              ...(loaded!.routes ?? []).map((entry) => ({
+                path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${entry.pattern}`,
+                what: `custom route (${entry.route.methods.join(', ')}, ${
+                  entry.route.auth === 'public'
+                    ? 'public'
+                    : entry.route.auth === 'signedIn'
+                      ? 'signedIn'
+                      : `roles: ${entry.route.auth.roles.join(', ')}`
+                })`,
               })),
             ];
             const book = appRoutes(loaded, schema);

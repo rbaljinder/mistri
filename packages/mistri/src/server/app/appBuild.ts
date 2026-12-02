@@ -32,6 +32,8 @@ import { overlayPresentation, presentServed, type AppPresentation } from './appP
 import { overlayAuthStore } from './deploymentAuth.js';
 import { resolveMistriFromBuild } from './buildResolution.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
+import { loadBuiltAppRoutes } from './appRoutes.js';
+import { loadAppMiddleware } from './appMiddleware.js';
 
 /** The build manifest's file name: its presence is what makes a directory a build. */
 export const BUILD_MANIFEST = 'mistri-build.json';
@@ -67,7 +69,16 @@ export interface BuildManifest {
    * each a new optional key here and a new file under `sha256`, so a reader
    * never has to guess what a build holds.
    */
-  outputs: { manifest: string; definition?: string; types?: string; components?: string; fonts?: string; brand?: string };
+  outputs: {
+    manifest: string;
+    definition?: string;
+    types?: string;
+    components?: string;
+    fonts?: string;
+    brand?: string;
+    routes?: string;
+    middleware?: string;
+  };
   /** The input fingerprint (build/fingerprint.ts): 16 hex over what the build read, the same on any machine that builds the same tree. */
   id: string;
   /** Every file of the build except this manifest, by relative path. */
@@ -458,6 +469,11 @@ export async function loadBuiltApp(
       }),
     });
   }
+  const importBuilt = async (file: string) => (await import(pathToFileURL(resolve(file)).href)) as Record<string, unknown>;
+  const routes = manifest.outputs.routes
+    ? await loadBuiltAppRoutes(dir, await readFile(join(dir, manifest.outputs.routes), 'utf8'), importBuilt)
+    : undefined;
+  const middleware = manifest.outputs.middleware ? await loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt) : undefined;
   return {
     path,
     dir,
@@ -474,5 +490,7 @@ export async function loadBuiltApp(
     ...(await builtFonts(app, dir)),
     ...(loaders ? { loaders } : {}),
     ...(challenges ? { challenges } : {}),
+    ...(routes?.length ? { routes } : {}),
+    ...(middleware ? { middleware } : {}),
   };
 }

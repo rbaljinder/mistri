@@ -52,6 +52,8 @@ export interface AppRoute {
   readonly auth: AppRouteAuth;
   readonly reads: readonly string[];
   readonly cache?: AppPublicCache;
+  /** Set `false` on `auth: 'public'` routes to accept external server-to-server webhooks without browser `Origin`/JSON checks (attested in `authority.lock`; cookies are ignored). */
+  readonly originCheck?: false;
   readonly timeout: number;
   readonly handle: (ctx: AppRouteContext) => Response | Promise<Response>;
 }
@@ -71,7 +73,7 @@ export interface LoadedAppRoute {
 }
 
 const ROUTE_METHODS = new Set<AppRouteMethod>(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
-const ROUTE_KEYS = new Set(['methods', 'auth', 'reads', 'cache', 'timeout', 'handle']);
+const ROUTE_KEYS = new Set(['methods', 'auth', 'reads', 'cache', 'originCheck', 'timeout', 'handle']);
 const ROUTE_FILE = /^(.+)\.route\.(ts|mts|mjs|js)$/;
 const STATIC_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 const PARAM_SEGMENT = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/;
@@ -88,6 +90,7 @@ export function defineRoute(definition: {
   readonly auth: AppRouteAuth;
   readonly reads?: readonly string[];
   readonly cache?: AppPublicCache;
+  readonly originCheck?: boolean;
   readonly timeout?: string | number;
   readonly handle: (ctx: AppRouteContext) => Response | Promise<Response>;
 }): AppRoute {
@@ -96,7 +99,7 @@ export function defineRoute(definition: {
   }
   for (const key of Object.keys(definition)) {
     if (!ROUTE_KEYS.has(key)) {
-      throw new TypeError(`defineRoute has no "${key}". It takes methods, auth, reads, cache, timeout and handle.`);
+      throw new TypeError(`defineRoute has no "${key}". It takes methods, auth, reads, cache, originCheck, timeout and handle.`);
     }
   }
   if (!Array.isArray(definition.methods) || !definition.methods.length) {
@@ -136,6 +139,14 @@ export function defineRoute(definition: {
   if (cache && auth !== 'public') {
     throw new TypeError('defineRoute "cache" is only allowed when auth is \'public\'.');
   }
+  if (definition.originCheck !== undefined && typeof definition.originCheck !== 'boolean') {
+    throw new TypeError('defineRoute "originCheck" must be true or false.');
+  }
+  if (definition.originCheck === false && auth !== 'public') {
+    throw new TypeError(
+      'defineRoute "originCheck: false" is only allowed when auth is \'public\' (authenticated routes always require Origin checks).',
+    );
+  }
   let timeout = ROUTE_TIMEOUT_DEFAULT;
   if (definition.timeout !== undefined) {
     const parsed = typeof definition.timeout === 'number' ? definition.timeout : parseDuration(definition.timeout);
@@ -152,6 +163,7 @@ export function defineRoute(definition: {
     auth,
     reads: Object.freeze(reads),
     ...(cache ? { cache } : {}),
+    ...(definition.originCheck === false ? { originCheck: false as const } : {}),
     timeout,
     handle: definition.handle,
   };
@@ -340,6 +352,30 @@ export function matchAppRoute(
   return undefined;
 }
 
+/** Load bundled custom routes written by `mistri build` (`server/routes.json` + `server/route-*.mjs`). */
+export async function loadBuiltAppRoutes(
+  dir: string,
+  indexText: string,
+  importer: (file: string) => Promise<Record<string, unknown>>,
+): Promise<LoadedAppRoute[]> {
+  const entries = JSON.parse(indexText) as Array<{
+    file: string;
+    pattern: string;
+    segments: RouteSegment[];
+    module: string;
+  }>;
+  const loaded: LoadedAppRoute[] = [];
+  for (const entry of entries) {
+    const mod = await importer(join(dir, entry.module));
+    const candidate = mod.default as Record<PropertyKey, unknown> | undefined;
+    if (!candidate || typeof candidate !== 'object' || candidate[ROUTE_BRAND] !== true) {
+      throw new Error(`[route-file] ${entry.file} in build has no default export made by defineRoute.`);
+    }
+    loaded.push({ file: entry.file, pattern: entry.pattern, segments: entry.segments, route: candidate as unknown as AppRoute });
+  }
+  return loaded.sort(compareRoutes);
+}
+
 /** Authority lock facts for custom routes (`route <pattern> <methods> <auth>`). */
 export function routeAuthorityFacts(routes: readonly LoadedAppRoute[] | undefined): string[] {
   if (!routes?.length) return [];
@@ -354,6 +390,7 @@ export function routeAuthorityFacts(routes: readonly LoadedAppRoute[] | undefine
             ? 'signedIn'
             : `roles:${[...entry.route.auth.roles].sort().join(',')}`;
       const reads = entry.route.reads.length ? ` reads:${[...entry.route.reads].sort().join(',')}` : '';
-      return `route ${entry.pattern} ${methods} ${auth}${reads}`;
+      const origin = entry.route.originCheck === false ? ' originCheck:false' : '';
+      return `route ${entry.pattern} ${methods} ${auth}${reads}${origin}`;
     });
 }
