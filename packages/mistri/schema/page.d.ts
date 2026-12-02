@@ -669,6 +669,9 @@ export declare function definePage<
   const F extends string = never,
   const LS extends LoaderName = never,
   const O extends ResourceName = never,
+  const RecFrom extends R = never,
+  const RecShow extends readonly ColumnPath<RecFrom>[] = readonly [],
+  const RecInclude extends PageIncludeSpec | undefined = undefined,
 >(definition: {
   label: string | AppMessageRef;
   icon?: PageIcon;
@@ -704,6 +707,17 @@ export declare function definePage<
   /** More loaders the page runs by name (`page.useLoader('name')`), beside `loader`: each reads what the page reads, and has
       its own result, loading state and refetch. */
   loaders?: readonly LS[];
+  /** Declarative primary record binding for detail pages (VDPs): preloaded during SSR with optional parent `include` joins
+      and 1-to-many child collections, passed to dynamic `seo({ record })` and the component's `record` prop (Preview). */
+  record?: {
+    readonly from: RecFrom;
+    /** Address parameter holding the record key (defaults to `'id'`; must be declared in `params`). */
+    readonly param?: ParamNames<PD>;
+    /** Columns to project (defaults to all readable columns of `from`). */
+    readonly show?: RecShow;
+    /** Parent FK joins and bounded 1-to-many child collections fetched in the same read. */
+    readonly include?: RecInclude;
+  };
   /** Optional ISR / CDN caching policy on a `public: true` page using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
   cache?:
     | string
@@ -726,7 +740,11 @@ export declare function definePage<
         readonly imageAlt?: string;
         readonly jsonLd?: Readonly<Record<string, unknown>>;
       }
-    | ((ctx: { readonly data: LoaderPageProps<L>['data']; readonly params: Readonly<Record<string, string>> }) =>
+    | ((ctx: {
+        readonly data: LoaderPageProps<L>['data'];
+        readonly record: [RecFrom] extends [never] ? null : RowWithInclude<RecFrom, RecShow, RecInclude> | null;
+        readonly params: Readonly<Record<string, string>>;
+      }) =>
         | {
             readonly title?: string;
             readonly description?: string;
@@ -739,7 +757,10 @@ export declare function definePage<
         | undefined);
   /** Render mode: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
   render?: 'stream' | 'static' | 'client';
-  component: (props: LoaderPageProps<L>) => ReactTypes.ReactNode;
+  component: (
+    props: LoaderPageProps<L> &
+      ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }),
+  ) => ReactTypes.ReactNode;
 }): PageDefinition<R, C, ParamNames<PD>, L, A, ParamKinds<PD>, F, LS, O>;
 
 /** A surface as `defineSurface` makes it: its declaration, typed to the App, for the server to read and a front end's types to follow. */

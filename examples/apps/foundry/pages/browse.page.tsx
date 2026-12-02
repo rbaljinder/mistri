@@ -24,6 +24,16 @@ const page = definePage({
   head: false,
   reads: ['listing', 'listing_photo'],
   params: { q: 'text' },
+  cache: { fresh: '1 minute', stale: '5 minutes', tags: ['foundry:browse'] },
+  seo: {
+    title: 'Collection — Foundry Market',
+    description: 'Browse live curated vintage cameras, audio, lighting, and furniture.',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'Foundry Market Collection',
+    },
+  },
   component: BrowsePage,
 });
 export default page;

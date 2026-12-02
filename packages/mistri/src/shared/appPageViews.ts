@@ -6,8 +6,9 @@
  * kind of view and calls parsePageView for this one; the head and the star are
  * a dashboard's too, so they live here and appViews imports them back.
  */
-import type { AppPageRecord, AppRoleGrant } from './appModel.js';
+import type { AppPageRecord, AppPageRecordQuery, AppRoleGrant } from './appModel.js';
 import { allowKeys, isRecord, optionalText } from '@mistriwork/engine/shared/model.js';
+import { splitInclude, type ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { checkDeclaredResource, checkResourceSlot } from './appResourceBlocks.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { parseComponentDecl, parsePage, type ComponentDecl } from '@mistriwork/engine/shared/appComponents.js';
@@ -56,6 +57,7 @@ const PAGE_VIEW_KEYS = [
   'render',
   'layouts',
   'record',
+  'recordQuery',
 ] as const;
 
 /**
@@ -200,6 +202,7 @@ export function parsePageView(
         : (() => {
             throw new Error(`[page-layout] ${at}: "layouts" must be an array of layout component declarations.`);
           })();
+  const recordQuery = parsePageRecordQuery(v.recordQuery, page.reads, page.params, at);
   return {
     kind: 'dashboard',
     key,
@@ -235,11 +238,69 @@ export function parsePageView(
         ...(render && render !== 'stream' ? { render } : {}),
         ...(layouts?.length ? { layouts } : {}),
         ...(record ? { record } : {}),
+        ...(recordQuery ? { recordQuery } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),
       ...(favoriteFlag(v.favorite, at) ? { favorite: true as const } : {}),
       ...(roles ? { roles } : {}),
     },
+  };
+}
+
+const PAGE_RECORD_QUERY_KEYS = ['from', 'param', 'show', 'include'] as const;
+
+/**
+ * Declarative primary record binding (`definePage({ record: { from, param?, show?, include? } })`): preloaded during
+ * SSR (alongside any loader), fed into dynamic `seo({ record })`, and passed as the component's `record` prop.
+ */
+function parsePageRecordQuery(
+  raw: unknown,
+  reads: readonly string[],
+  params: readonly string[],
+  at: string,
+): AppPageRecordQuery | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    throw new Error(`[page-record] ${at}: "record" must be an object: { from, param?, show?, include? }.`);
+  }
+  allowKeys(raw, PAGE_RECORD_QUERY_KEYS, `[page-record] ${at}.record`);
+  if (typeof raw.from !== 'string' || !raw.from.trim()) {
+    throw new Error(`[page-record] ${at}: record.from must be a non-empty resource name.`);
+  }
+  const from = raw.from.trim();
+  if (!reads.includes(from)) {
+    throw new Error(`[page-record] ${at}: record.from "${from}" must also be listed in the page's "reads".`);
+  }
+  const param = raw.param === undefined ? 'id' : raw.param;
+  if (typeof param !== 'string' || !param.trim()) {
+    throw new Error(`[page-record] ${at}: record.param must be a non-empty parameter name.`);
+  }
+  if (!params.includes(param)) {
+    throw new Error(
+      `[page-record] ${at}: record.param "${param}" is not declared in the page's "params" (${params.length ? params.join(', ') : 'none'}).`,
+    );
+  }
+  let show: string[] | undefined;
+  if (raw.show !== undefined) {
+    if (!Array.isArray(raw.show) || raw.show.some((col) => typeof col !== 'string' || !col.trim())) {
+      throw new Error(`[page-record] ${at}: record.show must be a list of column names.`);
+    }
+    show = raw.show.map((col) => col.trim());
+  }
+  let include: ViewIncludeSpec | undefined;
+  if (raw.include !== undefined) {
+    if (!isRecord(raw.include)) {
+      throw new Error(`[page-record] ${at}: record.include must be an object mapping alias names to parent or child specs.`);
+    }
+    /* Validate include structure at parse time using the same splitInclude parser as /api/view/run. */
+    splitInclude(raw.include as ViewIncludeSpec);
+    include = raw.include as ViewIncludeSpec;
+  }
+  return {
+    from,
+    param,
+    ...(show ? { show } : {}),
+    ...(include ? { include } : {}),
   };
 }
 

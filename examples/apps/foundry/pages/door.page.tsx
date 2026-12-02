@@ -23,6 +23,17 @@ const page = definePage({
   public: true,
   head: false,
   reads: ['listing', 'listing_photo'],
+  cache: { fresh: '2 minutes', stale: '10 minutes', tags: ['foundry:door'] },
+  seo: {
+    title: 'Foundry Market — Curated Vintage Design & Objects',
+    description: 'Curated mid-century cameras, studio audio, lighting, and furniture vetted by our in-house curators.',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Store',
+      name: 'Foundry Market',
+      description: 'Curated vintage marketplace for mid-century cameras, audio, lighting, and furniture.',
+    },
+  },
   component: DoorPage,
 });
 export default page;
