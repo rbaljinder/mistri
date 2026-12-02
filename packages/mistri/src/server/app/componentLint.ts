@@ -159,12 +159,12 @@ function withoutComments(source: string, css: boolean): string {
  */
 function messageKeysIn(source: string): Array<{ key: string; line: number }> {
   const text = withoutComments(source, false);
-  const found: Array<{ key: string; line: number }> = [
-    ...text.matchAll(/\buseMessage\s*\(\s*(['"`])((?:(?!\1)[^\\$\n])+)\1/g),
-  ].map((match) => ({
-    key: match[2]!,
-    line: text.slice(0, match.index).split('\n').length,
-  }));
+  const found: Array<{ key: string; line: number }> = [...text.matchAll(/\buseMessage\s*\(\s*(['"`])((?:(?!\1)[^\\$\n])+)\1/g)].map(
+    (match) => ({
+      key: match[2]!,
+      line: text.slice(0, match.index).split('\n').length,
+    }),
+  );
   const translators = [
     ...text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*useMessages\s*\(\s*(?:(['"`])((?:(?!\2)[^\\$\n])+)\2)?\s*\)/g),
   ];

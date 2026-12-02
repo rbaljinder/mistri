@@ -63,14 +63,16 @@ function siteFooterOf(app) {
                 label: link.label,
                 href:
                   link.href ??
-                  (link.view ? (hrefFor({ kind: 'view', view: link.view }) ?? shownUnplaced(`/${encodeURIComponent(app.id)}/${encodeURIComponent(link.view)}`)) : '#'),
+                  (link.view
+                    ? (hrefFor({ kind: 'view', view: link.view }) ??
+                      shownUnplaced(`/${encodeURIComponent(app.id)}/${encodeURIComponent(link.view)}`))
+                    : '#'),
               })),
             }
           : {}),
       }
     : app.ui?.footer;
-  const signInHref =
-    site && (site.signIn ?? 'footer') === 'footer' ? shownUnplaced(`/${encodeURIComponent(app.id)}/sign-in`) : undefined;
+  const signInHref = site && (site.signIn ?? 'footer') === 'footer' ? shownUnplaced(`/${encodeURIComponent(app.id)}/sign-in`) : undefined;
   return { footer, signInHref };
 }
 

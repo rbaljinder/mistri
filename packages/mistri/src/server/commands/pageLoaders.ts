@@ -195,16 +195,15 @@ function parseExtraSources(raw: unknown): Readonly<Record<string, PageLoaderExtr
       readsRaw = spec;
     } else if (spec && typeof spec === 'object') {
       for (const k of Object.keys(spec)) {
-        if (!EXTRA_SOURCE_KEYS.has(k)) throw new TypeError(`A loader's sources.${alias} has unknown option "${k}". It takes source and reads.`);
+        if (!EXTRA_SOURCE_KEYS.has(k))
+          throw new TypeError(`A loader's sources.${alias} has unknown option "${k}". It takes source and reads.`);
       }
       const entry = spec as { source?: unknown; reads?: unknown };
       srcName = entry.source === undefined ? alias : sourceName(entry.source);
       if (!srcName) throw new TypeError(`A loader's sources.${alias}.source must be a defineSource() handle or source name.`);
       readsRaw = entry.reads;
     } else {
-      throw new TypeError(
-        `A loader's sources.${alias} must be a list of table names or { source, reads }: { carrier: ['shipments'] }.`,
-      );
+      throw new TypeError(`A loader's sources.${alias} must be a list of table names or { source, reads }: { carrier: ['shipments'] }.`);
     }
     const { tables, derived } = parseReadList(readsRaw, `A loader's sources.${alias}.reads`);
     if (!tables.size) {
@@ -332,8 +331,7 @@ export function defineLoaders<const L extends Record<string, Pick<PageLoader, 'r
   const out: Record<string, PageLoader> = Object.create(null);
   for (const [name, loader] of Object.entries(loaders)) {
     if (!NAME.test(name)) throw new TypeError(`The loader "${name}": a loader's name is a word of letters, digits and underscores.`);
-    if (!isMade(loader))
-      throw new TypeError(`The loader "${name}" must be made with defineLoader.`);
+    if (!isMade(loader)) throw new TypeError(`The loader "${name}" must be made with defineLoader.`);
     out[name] = loader as unknown as PageLoader;
   }
   return Object.freeze(out) as unknown as Readonly<L>;

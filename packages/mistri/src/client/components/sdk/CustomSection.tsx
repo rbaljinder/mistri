@@ -289,7 +289,15 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     placeholderData: keepPreviousData,
   });
   const boundRecord = useQuery({
-    queryKey: ['mistri-page-record', ...host.scope, frame.view, rec?.from ?? '', recordKey ?? null, rec?.show ?? null, rec?.include ?? null],
+    queryKey: [
+      'mistri-page-record',
+      ...host.scope,
+      frame.view,
+      rec?.from ?? '',
+      recordKey ?? null,
+      rec?.show ?? null,
+      rec?.include ?? null,
+    ],
     queryFn: async () => {
       if (!rec || recordKey === undefined) return null;
       return (

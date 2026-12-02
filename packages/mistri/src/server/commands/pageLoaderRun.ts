@@ -370,7 +370,9 @@ export async function runPageLoader(options: {
         base,
         columns: [...meta.columns.map((column) => column.name), ...request.names].map((path) => ({ path })),
         ...viewFilterOf(request.filter),
-        ...(request.orderBy.length ? { orderBy: request.orderBy.map((order) => ({ path: order.column, direction: order.direction })) } : {}),
+        ...(request.orderBy.length
+          ? { orderBy: request.orderBy.map((order) => ({ path: order.column, direction: order.direction })) }
+          : {}),
         limit: request.limit,
       };
       try {
@@ -416,7 +418,9 @@ export async function runPageLoader(options: {
       ...(typeof reader.countView === 'function' ? { countDerived: extraCountDerived } : {}),
       ...(options.chosen ? { chosen: options.chosen } : {}),
     });
-    extraSourcesObj[alias] = Object.freeze(Object.fromEntries(Object.entries(extraHandles).map(([name, handle]) => [name, readOnly(handle)])));
+    extraSourcesObj[alias] = Object.freeze(
+      Object.fromEntries(Object.entries(extraHandles).map(([name, handle]) => [name, readOnly(handle)])),
+    );
   }
   const sources = Object.freeze(extraSourcesObj);
   let timer: NodeJS.Timeout | undefined;

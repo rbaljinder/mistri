@@ -204,12 +204,7 @@ const page = definePage({
                         <Badge tone="warning">{t('unavailableStatus', { status: item.status })}</Badge>
                       )}
 
-                      <DescriptionList
-                        resource="listing"
-                        row={item}
-                        fields={['condition', 'category', 'city', 'year_made']}
-                        columns={2}
-                      />
+                      <DescriptionList resource="listing" row={item} fields={['condition', 'category', 'city', 'year_made']} columns={2} />
 
                       {seller ? (
                         <Card variant="subtle">
