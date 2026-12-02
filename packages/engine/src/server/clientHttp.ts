@@ -236,6 +236,8 @@ export interface ShellTitle {
   path?: string;
   /** The database browser's page (browserHandler.ts): its own surface, and the meta that starts its main (clientSurface.ts). */
   workbench?: true;
+  /** Explicit client surface override (e.g. `'site'` for lean signed-out `definePage({ public: true })` pages). */
+  surface?: 'site';
   observe?: string;
   /** Already resolved under the request's read owner, before streaming begins. */
   branding?: HeadBranding;
@@ -646,7 +648,7 @@ async function drawnPane(shell: ShellTitle | undefined, data: ShellData | undefi
 
 /** The page asking for its look's sheets, its reader's words and a tenant host's flows beside the entry (clientSurface.ts), ahead of the entry's own script. */
 function withLooks(html: string, shell: ShellTitle | undefined, preloads: PreloadIndex | undefined): string {
-  const isShell = !shell?.workbench && surfaceFor(shell?.path ?? '') === 'shell';
+  const isShell = !shell?.workbench && shell?.surface !== 'site' && surfaceFor(shell?.path ?? '') === 'shell';
   const links =
     (preloads ? preloads.lookLinks(shell?.looks ?? [], shell?.faces) : '') +
     (shell?.appFaces ?? '') +
@@ -1060,7 +1062,7 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
        page preloads its own main, not the App's chrome. */
     const asset =
       (path === '/' ? undefined : assets.get(relative(root, file).split(sep).join('/'))) ??
-      assets.get(SURFACE_PAGES[shell?.workbench ? 'workbench' : surfaceFor(shell?.path ?? path)]) ??
+      assets.get(SURFACE_PAGES[shell?.workbench ? 'workbench' : (shell?.surface ?? surfaceFor(shell?.path ?? path))]) ??
       assets.get('index.html');
     if (!asset) {
       if (!res.destroyed && !res.writableEnded) res.writeHead(404).end(head ? undefined : 'Not found');
@@ -1311,7 +1313,7 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
     };
   }
   const { assets, preloads } = await loadInventory(files.built);
-  const surface = SURFACE_PAGES[shell?.workbench ? 'workbench' : surfaceFor(shell?.path ?? path)];
+  const surface = SURFACE_PAGES[shell?.workbench ? 'workbench' : (shell?.surface ?? surfaceFor(shell?.path ?? path))];
   const asset = assets.get(surface) ?? assets.get('index.html');
   if (!asset || asset.type !== MIME['.html']) return undefined;
   const plain = asset.variants.find((v) => !v.encoding)!;

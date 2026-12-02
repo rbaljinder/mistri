@@ -48,7 +48,9 @@ test('the server and the entry read an address as the same surface', () => {
 
 test('each surface has its own page, and the shell keeps index.html', () => {
   assert.equal(SURFACE_PAGES.shell, 'index.html');
+  assert.equal(SURFACE_PAGES.site, 'index.site.html');
   assert.notEqual(SURFACE_PAGES.public, SURFACE_PAGES.shell);
+  assert.notEqual(SURFACE_PAGES.site, SURFACE_PAGES.shell);
   assert.equal(new Set(Object.values(SURFACE_PAGES)).size, Object.keys(SURFACE_PAGES).length);
 });
 
