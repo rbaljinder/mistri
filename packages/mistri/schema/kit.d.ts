@@ -37,6 +37,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
     iconOnly?: boolean;
     'data-icon-only'?: '' | undefined;
     type?: 'button' | 'submit' | 'reset';
+    /** Keep a disabled button in the tab order using `aria-disabled` + `data-disabled` rather than native `disabled`. */
+    focusableWhenDisabled?: boolean;
     ariaLabel?: string;
     /** Optional destination URL; renders as a button-styled link wired through the host router seam when provided. */
     href?: string;
@@ -48,7 +50,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
     children?: ReactNode;
     ref?: Ref<HTMLButtonElement>;
 }
-declare function DefaultButton({ variant, size, loading, loadingLabel, leadingIcon, trailingIcon, shortcut, block, iconOnly, type, disabled, ariaLabel, href, target, rel, download, className, onClick, children, ref, ...rest }: ButtonProps): import("react").JSX.Element;
+declare function DefaultButton({ variant, size, loading, loadingLabel, leadingIcon, trailingIcon, shortcut, block, iconOnly, type, disabled, focusableWhenDisabled, ariaLabel, href, target, rel, download, className, onClick, children, ref, ...rest }: ButtonProps): import("react").JSX.Element;
 /** Props for the `ButtonLink` component. */
 export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'onChange' | 'aria-label' | 'inlist'> {
     variant?: ButtonVariant;

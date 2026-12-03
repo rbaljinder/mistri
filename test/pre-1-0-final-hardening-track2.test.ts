@@ -329,11 +329,14 @@ describe('Finding #7: commandFailure scoped constraint & PG 22xxx classification
     throw new Error('Expected rethrowCommandFailure to throw');
   };
 
-  test('classifies unique, check, and required on scoped runs while suppressing reference', () => {
+  test('classifies check and required on scoped runs while masking unique and reference to prevent visibility oracles', () => {
     const uniqueErr = Object.assign(new Error('UNIQUE constraint failed: user.email'), { errcode: 2067 });
     const scopedUnique = callRethrow(uniqueErr, true);
-    assert.equal(scopedUnique.code, 'duplicate_record');
-    assert.equal(scopedUnique.field, 'email');
+    assert.equal(scopedUnique.code, 'temporarily_unavailable');
+
+    const unscopedUnique = callRethrow(uniqueErr, false);
+    assert.equal(unscopedUnique.code, 'duplicate_record');
+    assert.equal(unscopedUnique.field, 'email');
 
     const checkErr = Object.assign(new Error('CHECK constraint failed: amount >= 0'), { errcode: 275 });
     const scopedCheck = callRethrow(checkErr, true);

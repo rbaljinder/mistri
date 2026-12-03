@@ -128,7 +128,9 @@ export function rethrowCommandFailure(options: {
   if (outcome === 'not_applied' && lockTimedOut(cause))
     throw recordRefusalCause(new BusinessCommandExecutionError('row_locked', outcome), cause);
   const rawConstraint = writeFailureKind(cause);
-  const constraint = scoped && rawConstraint === 'reference' ? undefined : rawConstraint;
+  /* On scoped runs, unique and reference constraints can probe rows outside the caller's visibility scope;
+     keep those value-free while still surfacing input-only check, required, and data-exception failures. */
+  const constraint = scoped && (rawConstraint === 'reference' || rawConstraint === 'unique') ? undefined : rawConstraint;
   if (constraint) {
     /* The column the engine named, when it is one of the command's own inputs: the form marks that field, as a
        record write's does (appErrors.ts). A column the input does not carry names nothing the reader typed. */

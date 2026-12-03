@@ -79,7 +79,7 @@ import type { SavedQuery } from '@mistriwork/engine/shared/sqlsaved.js';
 import type { RequestDiagnostics } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { businessCommandHttpError, commandBody, isBusinessCommandPath } from '../commands/businessCommandHttp.js';
 import { BusinessCommandExecutionError } from '../commands/businessCommandExecution.js';
-import { clientTrusted, doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js';
+import { clientTrusted, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { HttpError, policyResponses, send, sendBusy, sendRowLocked, FILE_UPLOAD_PATH } from '@mistriwork/engine/server/http/reply.js';
 import { lockTimedOut } from '@mistriwork/engine/adapters/writeLanes.js';
 import { isPoolBusy } from '@mistriwork/engine/adapters/poolMetrics.js';
@@ -242,11 +242,6 @@ async function door(req: IncomingMessage, res: ServerResponse, url: URL, serving
   const configPages = (serving.pages ?? []).slice();
 
   if (path.startsWith('/api/assistant/webhooks/')) {
-    const refused = doorRefusal(req, bound, { writing: true, origin: 'none', json: false });
-    if (refused) {
-      send(res, 403, { error: refused.error });
-      return undefined;
-    }
     if (
       await assistantWebhookRoute({
         req,

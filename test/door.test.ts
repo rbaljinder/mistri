@@ -203,6 +203,10 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     why: 'A capability link’s confirm and command, in an App with tenants or without: POST only, from its own page.',
   },
   'packages/mistri/src/server/analytics/beaconHttp.ts': { rules: ['{ writing: true, sameSite: true }'], why: 'POST only, same page.' },
+  'packages/mistri/src/server/http/assistantRoutes.ts': {
+    rules: ["{ writing: true, origin: 'none', json: false }"],
+    why: 'Inbound assistant webhooks (Slack, Teams, Google Chat): signed external POST, Host checked, no browser Origin, raw body parsed by the webhook handler.',
+  },
 };
 
 /**
