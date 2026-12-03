@@ -40,33 +40,38 @@ export async function appPreviewImports(
   return previewImportsUsed(contents);
 }
 
+/** Minimum leaseMs whose defaultAttemptTimeoutMs(leaseMs) meets INTEGRATION_CALL_TIMEOUT_MS (leaseMs - 5_000 >= 12_000). */
+const MIN_INTEGRATION_LEASE_MS = INTEGRATION_CALL_TIMEOUT_MS + 5_000;
+
 /**
  * Advisory when a jobs module declares both integrations and jobs/workflows with a store lease so short
- * that the derived per-attempt timeout (`min(15000, floor(leaseMs / 2))`) is below the built-in 12,000 ms
+ * that the derived per-attempt timeout (`defaultAttemptTimeoutMs(leaseMs)`) is below the built-in 12,000 ms
  * integration call timeout.
  */
 export async function jobLeaseIntegrationWarnings(jobsFile: string | undefined): Promise<string[]> {
   if (!jobsFile) return [];
   try {
-    const { loadJobModule } = await import('../jobs/jobLoader.js');
+    const { defaultAttemptTimeoutMs, loadJobModule } = await import('../jobs/jobLoader.js');
     const mod = await loadJobModule(resolve(jobsFile));
     if (!mod.integrations) return [];
     if (!mod.jobs.size && !mod.workflows.size) return [];
     const warnings: string[] = [];
-    const storeLeaseMs = mod.store?.leaseMs ?? DEFAULT_JOB_LEASE_MS;
-    const storeAttemptMs = Math.min(15_000, Math.floor(storeLeaseMs / 2));
+    const maxJobLeaseMs = Math.max(0, ...[...mod.jobs.values()].map((job) => job.leaseMs ?? 0));
+    const storeLeaseMs = mod.store?.leaseMs ?? (maxJobLeaseMs > DEFAULT_JOB_LEASE_MS ? maxJobLeaseMs : DEFAULT_JOB_LEASE_MS);
+    const storeAttemptMs = defaultAttemptTimeoutMs(storeLeaseMs);
     if (storeAttemptMs < INTEGRATION_CALL_TIMEOUT_MS) {
       warnings.push(
         `jobs store leaseMs (${storeLeaseMs}ms) yields a ${storeAttemptMs}ms attempt timeout, below the built-in ${INTEGRATION_CALL_TIMEOUT_MS}ms integration call budget [job-lease-below-integration-budget]: ` +
-          `a job invoking an integration can time out before the integration call completes. Raise store.leaseMs to at least ${INTEGRATION_CALL_TIMEOUT_MS * 2}ms.`,
+          `a job invoking an integration can time out before the integration call completes. Raise store.leaseMs to at least ${MIN_INTEGRATION_LEASE_MS}ms.`,
       );
     }
     for (const [name, job] of mod.jobs) {
-      const effectiveTimeout = job.timeoutMs ?? (job.leaseMs !== undefined ? Math.min(15_000, Math.floor(job.leaseMs / 2)) : undefined);
+      const effectiveTimeout =
+        job.timeoutMs ?? (job.leaseMs !== undefined ? Math.min(storeAttemptMs, defaultAttemptTimeoutMs(job.leaseMs)) : undefined);
       if (effectiveTimeout !== undefined && effectiveTimeout < INTEGRATION_CALL_TIMEOUT_MS) {
         warnings.push(
           `job "${name}" timeout (${effectiveTimeout}ms) is below the built-in ${INTEGRATION_CALL_TIMEOUT_MS}ms integration call budget [job-lease-below-integration-budget]: ` +
-            `raise its timeoutMs (or leaseMs to at least ${INTEGRATION_CALL_TIMEOUT_MS * 2}ms) so integration calls are not cut short.`,
+            `raise its timeoutMs (or leaseMs to at least ${MIN_INTEGRATION_LEASE_MS}ms) so integration calls are not cut short.`,
         );
       }
     }

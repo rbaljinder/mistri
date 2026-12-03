@@ -19,7 +19,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentTy
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { api, primaryKey, state } from '@mistriwork/kit/client/core.js';
-import { setTabTitle, shellQuery } from '@mistriwork/kit/client/shellHost.js';
+import { setTabTitle, shellQuery, shellRoot } from '@mistriwork/kit/client/shellHost.js';
+import { pageBridge } from '@mistriwork/kit/client/uiBridge.js';
 import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { zonedNow } from '../../../shared/appZone.js';
 import { pathEqualityFilter } from '@mistriwork/kit/client/resourceRequests.js';
@@ -265,26 +266,40 @@ function LayoutBody({ id, path, children }: { id: string; path: string; children
 
 export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section: Section }) {
   const host = useUiHost();
-  const place = pageLoadPlace(frame, frame.loader);
+  const fullPlace = pageLoadPlace(frame);
+  const loaderPlace = pageLoadPlace(frame, frame.loader);
   const componentId = section.component?.id;
   const layoutIds = frame.layouts;
   const rec = frame.recordQuery;
   const rawRecordParam = rec ? frame.get(rec.param) : undefined;
-  const recordKey = useMemo(() => {
+  const appResources = (pageBridge.activeApp() as { resources?: Record<string, { address?: string }> } | null)?.resources;
+  const recordLookup = useMemo((): { natural?: string; value: string | number } | undefined => {
     if (!rec || rawRecordParam === undefined || rawRecordParam === '') return undefined;
     const activeSchema = host.schema ?? state.schema;
     const table = activeSchema ? tableNamed(activeSchema, rec.from) : undefined;
     const pkCol = table ? primaryKey(table)[0] : undefined;
-    const colMeta = pkCol ? table?.columns.find((c) => c.name === pkCol) : undefined;
-    const numericPk = colMeta ? /int|num|dec|real|float|double/i.test(colMeta.type) : false;
-    if (numericPk) {
-      const head = rawRecordParam.split('-')[0] ?? '';
-      const n = Number(head);
-      if (Number.isInteger(n) && n > 0) return n;
-      return undefined;
+    const declaredAddress = table ? appResources?.[table.id]?.address : undefined;
+    const naturalCol =
+      declaredAddress && declaredAddress !== pkCol && table?.columns.some((c) => c.name === declaredAddress) ? declaredAddress : undefined;
+    const colMeta = (naturalCol ?? pkCol) ? table?.columns.find((c) => c.name === (naturalCol ?? pkCol)) : undefined;
+    const numericCol = colMeta ? /int|num|dec|real|float|double/i.test(colMeta.type) : false;
+    if (naturalCol) {
+      if (numericCol) {
+        if (!/^\d+$/.test(rawRecordParam)) return undefined;
+        const n = Number(rawRecordParam);
+        return { natural: naturalCol, value: Number.isSafeInteger(n) ? n : rawRecordParam };
+      }
+      return { natural: naturalCol, value: rawRecordParam };
     }
-    return rawRecordParam;
-  }, [host.schema, rec, rawRecordParam]);
+    if (numericCol) {
+      const match = /^(\d+)(?:-|$)/.exec(rawRecordParam);
+      if (!match) return undefined;
+      const digits = match[1]!;
+      const n = Number(digits);
+      return { value: Number.isSafeInteger(n) ? n : digits };
+    }
+    return { value: rawRecordParam };
+  }, [host.schema, appResources, rec, rawRecordParam]);
   type RuntimeRowsEntry = {
     from: string;
     where?:
@@ -331,7 +346,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     const entries = rawEntries.map(([name, spec]) => {
       const rt = isMap ? runtimeMap?.[name] : runtimeSingle;
       if (typeof rt?.where === 'function') {
-        const out = rt.where({ params: place });
+        const out = rt.where({ params: fullPlace });
         if (out === false) return { name, spec, skipped: true, where: undefined as Readonly<Record<string, unknown>> | undefined };
         return { name, spec, skipped: false, where: out };
       }
@@ -343,10 +358,10 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       };
     });
     return { isMap, waiting: false, entries, allSkipped: entries.every((e) => e.skipped) };
-  }, [rowsSpec, pageDef, place]);
+  }, [rowsSpec, pageDef, fullPlace]);
   const loaded = useQuery({
-    queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
-    queryFn: async () => (await host.load(frame.view, place, frame.loader)) ?? null,
+    queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', loaderPlace),
+    queryFn: async () => (await host.load(frame.view, loaderPlace, frame.loader)) ?? null,
     enabled: frame.loader !== undefined,
     placeholderData: keepPreviousData,
   });
@@ -356,20 +371,32 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       ...host.scope,
       frame.view,
       rec?.from ?? '',
-      recordKey ?? null,
+      recordLookup?.natural ?? null,
+      recordLookup?.value ?? null,
       rec?.show ?? null,
       rec?.include ?? null,
     ],
     queryFn: async () => {
-      if (!rec || recordKey === undefined) return null;
+      if (!rec || !recordLookup) return null;
+      if (recordLookup.natural) {
+        const reply = await host.rows(rec.from, {
+          keys: true,
+          page: frame.view,
+          where: { [recordLookup.natural]: recordLookup.value },
+          limit: 1,
+          ...(rec.show ? { show: rec.show } : {}),
+          ...(rec.include ? { include: rec.include } : {}),
+        });
+        return reply.rows[0] ?? null;
+      }
       return (
-        (await host.record(rec.from, recordKey, rec.show, {
+        (await host.record(rec.from, recordLookup.value, rec.show, {
           page: frame.view,
           ...(rec.include ? { include: rec.include } : {}),
         })) ?? null
       );
     },
-    enabled: rec !== undefined && recordKey !== undefined,
+    enabled: rec !== undefined && recordLookup !== undefined,
     placeholderData: keepPreviousData,
   });
   const boundRows = useQuery({
@@ -421,12 +448,35 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   );
   const rowsPending = rowsPlan !== null && (rowsPlan.waiting || (!rowsPlan.allSkipped && boundRows.data === undefined));
   const resolvedRows = rowsPlan ? (rowsPlan.allSkipped ? emptyRows : (boundRows.data ?? emptyRows)) : undefined;
+  const seoOwned = useRef<{ title: boolean; prevDescription?: string | null; createdMeta?: HTMLMetaElement }>({ title: false });
+  useEffect(
+    () => () => {
+      const owned = seoOwned.current;
+      if (owned.title) {
+        shellRoot().removeAttribute('data-seo-title');
+        owned.title = false;
+      }
+      if (owned.createdMeta) {
+        owned.createdMeta.remove();
+        owned.createdMeta = undefined;
+        owned.prevDescription = undefined;
+      } else if (owned.prevDescription !== undefined) {
+        const meta = shellQuery<HTMLMetaElement>('meta[name="description"]');
+        if (meta) {
+          if (owned.prevDescription === null) meta.removeAttribute('content');
+          else meta.setAttribute('content', owned.prevDescription);
+        }
+        owned.prevDescription = undefined;
+      }
+    },
+    [componentId],
+  );
   /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record/rows settle. */
   useEffect(() => {
     if (
       !pageSeo ||
       (frame.loader !== undefined && loaded.data === undefined) ||
-      (rec && recordKey !== undefined && boundRecord.data === undefined) ||
+      (rec && recordLookup !== undefined && boundRecord.data === undefined) ||
       rowsPending
     )
       return;
@@ -436,9 +486,9 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
         typeof pageSeo === 'function'
           ? (pageSeo as (ctx: { data: unknown; record?: unknown; rows?: unknown; params: Record<string, string> }) => unknown)({
               data: loaded.data ?? null,
-              ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+              ...(rec ? { record: recordLookup !== undefined ? (boundRecord.data ?? null) : null } : {}),
               ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
-              params: place,
+              params: fullPlace,
             })
           : pageSeo;
       if (value && typeof value === 'object') resolved = value as { title?: unknown; description?: unknown };
@@ -449,15 +499,47 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     if (typeof resolved.title === 'string' && resolved.title.trim()) {
       const site = host.branding().name || host.deployment().name || '';
       const rawTitle = resolved.title.trim();
+      shellRoot().setAttribute('data-seo-title', '');
+      seoOwned.current.title = true;
       setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
+    } else if (seoOwned.current.title) {
+      shellRoot().removeAttribute('data-seo-title');
+      seoOwned.current.title = false;
     }
-    if (typeof resolved.description === 'string') shellQuery('meta[name="description"]')?.setAttribute('content', resolved.description);
-  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, rowsSpec, rowsPending, resolvedRows, emptyRows, place, host]);
+    if (typeof resolved.description === 'string') {
+      let meta = shellQuery<HTMLMetaElement>('meta[name="description"]');
+      if (!meta && typeof document !== 'undefined' && document.head) {
+        meta = document.createElement('meta');
+        meta.name = 'description';
+        document.head.appendChild(meta);
+        seoOwned.current.createdMeta = meta;
+      }
+      if (meta) {
+        if (seoOwned.current.prevDescription === undefined) {
+          seoOwned.current.prevDescription = seoOwned.current.createdMeta === meta ? null : meta.getAttribute('content');
+        }
+        meta.setAttribute('content', resolved.description);
+      }
+    }
+  }, [
+    pageSeo,
+    frame.loader,
+    loaded.data,
+    rec,
+    recordLookup,
+    boundRecord.data,
+    rowsSpec,
+    rowsPending,
+    resolvedRows,
+    emptyRows,
+    fullPlace,
+    host,
+  ]);
   if (!section.component) return null;
   const failedQuery =
     frame.loader !== undefined && loaded.isError
       ? loaded
-      : rec !== undefined && recordKey !== undefined && boundRecord.isError
+      : rec !== undefined && recordLookup !== undefined && boundRecord.isError
         ? boundRecord
         : rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isError
           ? boundRows
@@ -465,13 +547,13 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
   if (
     (frame.loader !== undefined && loaded.data === undefined) ||
-    (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined) ||
+    (rec !== undefined && recordLookup !== undefined && boundRecord.data === undefined) ||
     rowsPending
   )
     return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
-    if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();
+    if (rec !== undefined && recordLookup !== undefined) void boundRecord.refetch();
     if (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped) void boundRows.refetch();
   };
   let body: ReactNode = (
@@ -481,8 +563,8 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       given={{
         props: section.props ?? {},
         data: loaded.data ?? null,
-        params: place,
-        ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+        params: fullPlace,
+        ...(rec ? { record: recordLookup !== undefined ? (boundRecord.data ?? null) : null } : {}),
         ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
         refresh,
       }}

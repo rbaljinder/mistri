@@ -3,8 +3,7 @@ title: Sign in with your identity provider
 description: Sign people in through an OpenID Connect or SAML 2.0 provider (Entra ID, Okta, ADFS, Keycloak) and give them roles from its claims.
 ---
 
-Sign people in through an OpenID Connect or SAML 2.0 provider (Entra ID,
-Okta, ADFS, Keycloak) and give them roles from its claims.
+Sign people in through an OpenID Connect or SAML 2.0 provider (Entra ID, Okta, ADFS, Keycloak) and give them roles from its claims.
 
 ```ts
 auth: {
@@ -38,14 +37,15 @@ The App names the provider and `mistri.json` says where it is. Register `<public
 | Entry key | What it does | Default |
 | --- | --- | --- |
 | `issuer`, `clientId`, `clientSecret` | The provider; the secret is only ever a `${VARIABLE}`, and a literal one is refused | required |
-| `scopes` | What is asked for | `email profile` |
+| `scopes` | What is asked for beside `openid` (include API scopes and `offline_access` when forwarding tokens) | `email profile` |
 | `discovery` | A metadata URL other than `<issuer>/.well-known/openid-configuration` | derived |
 | `verifiedEmails` | The provider asserts only verified addresses | `false` |
 | `mfa` | The `acr` values that mean more than one factor | none |
 | `insecure` | Allows an `http` issuer on a trusted network | `false` |
 | `backchannelLogout` | The provider may end the sessions it opened (below) | `false` |
+| `forwardTokens` | Seal user OIDC access/refresh tokens on the server for delegated downstream calls (below) | `false` |
 
-Every sign-in is a code flow with PKCE, state and nonce. The server checks the ID token's signature, issuer, audience, `azp`, age (a minute of skew) and nonce. A person is the issuer's subject, never an email, and only the ID token is kept.
+Every sign-in is a code flow with PKCE, state and nonce. The server checks the ID token's signature, issuer, audience, `azp`, age (a minute of skew) and nonce. A person is the issuer's subject, never an email, and only the ID token is kept unless `forwardTokens` is enabled.
 
 - **Roles.** `claims: { <claim or dotted.path>: [values] }` gives a role at each sign-in, and counts only in a session that provider opened: a password session of the same account keeps only the roles set by hand. A sign-in that leaves no declared role is refused.
 - **Whose claims.** A rule is read only from its provider's sign-ins. With one identity provider, a rule without `provider` is that one's. With more than one, say which: `claims: { provider: oidc('workforce'), groups: ['admins'] }`, or a list where the same role comes from several, `provider: [oidc('workforce'), saml('corp')]`. A rule that does not say is refused.
@@ -55,10 +55,9 @@ Every sign-in is a code flow with PKCE, state and nonce. The server checks the I
 - **A tenant's own.** `oidc.tenants()` offers **Sign in with your work email**; an entry with `"tenant": "north", "domains": ["north-motors.com"]` is that tenant's, set by whoever runs the platform. It gives no membership.
 - **SAML 2.0.** `saml('corp')` and a `"kind": "saml"` entry sign in the same way: [SAML 2.0 sign-in](/docs/saml/). A directory that adds and removes people is [SCIM provisioning](/docs/scim/).
 - **Back-channel logout.** With `"backchannelLogout": true`, register `<public URL>/api/auth/backchannel-logout/<name>` at the provider (startup prints it). A signed logout token ends the sessions that provider's session opened, by `sid` or by subject; API tokens are the account's and stay.
+- **Delegated tokens (`forwardTokens`).** Opt-in on `"kind": "oidc"` providers (Entra ID, Azure AD B2C, Keycloak, Okta) alongside `"scopes"`: seals access and refresh tokens at rest with AES-256-GCM under `MISTRI_SECRETS_KEY` (required in production), rotates expiring tokens automatically via `refresh_token` (60 s skew), and keeps them server-only (never returned by `/api/auth/*` or to browsers). Consume them via `"forwardUserBearer"` on `"kind": "http"` sources ([services](/docs/services/#http-apis-kind-http)), `userToken` in [`defineIntegration`](/docs/integrations/) actions, or `userToken(provider?)` in [`defineRoute`](/docs/web-platform/#custom-http-routes-routesroutets). Not applicable to `"kind": "saml"` (SAML carries no OAuth2 bearer tokens).
 
-Recipes: **Entra ID** issuer `https://login.microsoftonline.com/<tenant id>/v2.0`, add the `email` optional claim, and use `verifiedEmails` only for a single-tenant app. **Entra External ID** `https://<tenant id>.ciamlogin.com/<tenant id>/v2.0`.
-**Azure AD B2C** `https://<name>.b2clogin.com/tfp/<tenant id>/<policy>/v2.0/` with `discovery` set to `https://<name>.b2clogin.com/<name>.onmicrosoft.com/<policy>/v2.0/.well-known/openid-configuration`.
-**Okta** `https://<org>.okta.com/oauth2/default`, a `groups` claim, `"mfa": ["urn:okta:loa:2fa:any"]`. **Keycloak** `https://<host>/realms/<realm>`, **Add to ID token** in the roles mapper, then `claims: { 'realm_access.roles': [...] }`.
+Recipes: **Entra ID** issuer `https://login.microsoftonline.com/<tenant id>/v2.0`, add the `email` optional claim, and use `verifiedEmails` only for a single-tenant app. **Entra External ID** `https://<tenant id>.ciamlogin.com/<tenant id>/v2.0`. **Azure AD B2C** `https://<name>.b2clogin.com/tfp/<tenant id>/<policy>/v2.0/` with `discovery` set to `https://<name>.b2clogin.com/<name>.onmicrosoft.com/<policy>/v2.0/.well-known/openid-configuration`. **Okta** `https://<org>.okta.com/oauth2/default`, a `groups` claim, `"mfa": ["urn:okta:loa:2fa:any"]`. **Keycloak** `https://<host>/realms/<realm>`, **Add to ID token** in the roles mapper, then `claims: { 'realm_access.roles': [...] }`.
 
 ## Common mistakes
 

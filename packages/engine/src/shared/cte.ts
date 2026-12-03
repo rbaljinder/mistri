@@ -10,7 +10,10 @@
  * (`auth.rows: 'policy'`), and field-level catalog pruning are enforced inside every CTE
  * automatically with zero raw SQL injection surface.
  */
-import { buildWhere, type DateUnit, type SqlStyle } from './filter.js';
+import { buildWhere, type AnyRows, type DateUnit, type Filter, type SqlStyle, type WithinPlan, type WithinRows } from './filter.js';
+import { childRows, plannedWithin, withinRows } from './anyRows.js';
+import { computedReads } from './computed.js';
+import { asksComputed, checkedComputed, withComputedWhere } from './computedWhere.js';
 import { clampLimit, clampOffset } from './reads.js';
 import { RequestFault } from './refusal.js';
 import { findTable, type DatabaseSchema, type TableMeta } from './schema.js';
@@ -29,7 +32,7 @@ import {
 export type { CteGroupKey, CteJoin, CteQuerySpec, CteRequest, CteResult, CteSelect, CteStep };
 
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/i;
-const DATE_UNITS: readonly DateUnit[] = ['year', 'quarter', 'month', 'week', 'day'];
+const DATE_UNITS: readonly DateUnit[] = ['year', 'quarter', 'month', 'week', 'day', 'hour', 'weekday'];
 const AGG_FNS = new Set(['count', 'sum', 'avg', 'min', 'max']);
 export const CTE_MAX_STEPS = 8;
 const CTE_MAX_JOINS = 8;
@@ -57,7 +60,7 @@ function checkIdent(name: unknown, what: string): string {
 function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
   if (!DATE_UNITS.includes(unit)) throw new RequestFault(`Unknown date period "${String(unit)}".`);
   if (style.dialect === 'postgres') {
-    if (unit === 'weekday') return `EXTRACT(DOW FROM (${expr})::timestamp)::integer`;
+    if (unit === 'weekday') return `EXTRACT(ISODOW FROM (${expr})::timestamp)::integer`;
     const fmt: Record<Exclude<DateUnit, 'weekday'>, string> = {
       hour: 'YYYY-MM-DD HH24',
       year: 'YYYY',
@@ -75,7 +78,7 @@ function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
   if (unit === 'week') {
     return `strftime('%Y', ${expr}, 'weekday 0', '-3 days') || '-W' || printf('%02d', (CAST(strftime('%j', ${expr}, 'weekday 0', '-3 days') AS INTEGER) - 1) / 7 + 1)`;
   }
-  if (unit === 'weekday') return `CAST(strftime('%w', ${expr}) AS INTEGER)`;
+  if (unit === 'weekday') return `((CAST(strftime('%w', ${expr}) AS INTEGER) + 6) % 7) + 1`;
   return `strftime('%Y', ${expr}) || '-Q' || ((CAST(strftime('%m', ${expr}) AS INTEGER) + 2) / 3)`;
 }
 
@@ -83,10 +86,20 @@ function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
 export function cteTables(request: CteRequest): string[] {
   const defined = new Set<string>();
   const tables: string[] = [];
+  const add = (table: string) => {
+    if (!defined.has(table) && !tables.includes(table)) tables.push(table);
+  };
   const visit = (spec: CteQuerySpec) => {
-    if (!defined.has(spec.from) && !tables.includes(spec.from)) tables.push(spec.from);
-    for (const join of spec.joins ?? []) {
-      if (!defined.has(join.target) && !tables.includes(join.target)) tables.push(join.target);
+    add(spec.from);
+    for (const join of spec.joins ?? []) add(join.target);
+    for (const group of spec.filter?.groups ?? []) {
+      for (const cond of group) {
+        if (cond.within?.table) add(cond.within.table);
+        if (cond.any?.via) {
+          const dot = cond.any.via.lastIndexOf('.');
+          if (dot > 0) add(cond.any.via.slice(0, dot));
+        }
+      }
     }
   };
   for (const step of request.with) {
@@ -104,6 +117,31 @@ export function cteTables(request: CteRequest): string[] {
  */
 export function remapCteTables(request: CteRequest, mapTable: (table: string) => string): CteRequest {
   const defined = new Set<string>();
+  const remapFilter = (filter: Filter | undefined): Filter | undefined => {
+    if (!filter?.groups.some((group) => group.some((cond) => cond.within !== undefined || cond.any !== undefined))) return filter;
+    return {
+      ...filter,
+      groups: filter.groups.map((group) =>
+        group.map((cond) => {
+          if (cond.within !== undefined && !defined.has(cond.within.table)) {
+            const mapped = mapTable(cond.within.table);
+            if (mapped !== cond.within.table) return { ...cond, within: { ...cond.within, table: mapped } };
+          }
+          if (cond.any !== undefined && typeof cond.any.via === 'string') {
+            const dot = cond.any.via.lastIndexOf('.');
+            if (dot > 0) {
+              const child = cond.any.via.slice(0, dot);
+              if (!defined.has(child)) {
+                const mapped = mapTable(child);
+                if (mapped !== child) return { ...cond, any: { ...cond.any, via: `${mapped}${cond.any.via.slice(dot)}` } };
+              }
+            }
+          }
+          return cond;
+        }),
+      ),
+    };
+  };
   const mapSpec = <S extends CteQuerySpec>(spec: S): S => {
     const fromMapped = defined.has(spec.from) ? spec.from : mapTable(spec.from);
     const alias = spec.alias ?? (!defined.has(spec.from) && fromMapped !== spec.from ? spec.from : undefined);
@@ -112,11 +150,13 @@ export function remapCteTables(request: CteRequest, mapTable: (table: string) =>
       const targetMapped = mapTable(join.target);
       return targetMapped === join.target ? join : { ...join, target: targetMapped, alias: join.alias ?? join.target };
     });
+    const filter = remapFilter(spec.filter);
     return {
       ...spec,
       from: fromMapped,
       ...(alias ? { alias } : {}),
       ...(joins ? { joins } : {}),
+      ...(filter !== undefined ? { filter } : {}),
     };
   };
   const steps = request.with.map((step) => {
@@ -208,9 +248,62 @@ export function cteReadReferences(
     } else if (!defined.has(spec.from)) {
       touch(tableIdOf(spec.from)).all = true;
     }
+    const baseTable = !defined.has(spec.from) && schema ? findTable(schema, spec.from) : undefined;
+    const computedMap = spec.filter?.computed && typeof spec.filter.computed === 'object' ? spec.filter.computed : undefined;
+    if (computedMap && !defined.has(spec.from)) {
+      const baseId = tableIdOf(spec.from);
+      if (baseTable) {
+        for (const def of checkedComputed(spec.filter!, baseTable).values()) {
+          for (const col of def.reads) touch(baseId).cols.add(col);
+        }
+      } else {
+        for (const def of Object.values(computedMap)) {
+          if (def && typeof def === 'object' && 'expr' in def) {
+            for (const col of computedReads((def as { expr: import('./computed.js').ComputedNode }).expr)) touch(baseId).cols.add(col);
+          }
+        }
+      }
+    }
     for (const group of spec.filter?.groups ?? []) {
       for (const cond of group) {
-        recordRef(cond.column);
+        if (cond.any !== undefined) {
+          const dot = typeof cond.any.via === 'string' ? cond.any.via.lastIndexOf('.') : -1;
+          if (dot > 0) {
+            const childName = cond.any.via.slice(0, dot);
+            const fkCols = cond.any.via.slice(dot + 1).split('+');
+            const childId = tableIdOf(childName);
+            const childEntry = touch(childId);
+            for (const fkCol of fkCols) if (fkCol) childEntry.cols.add(fkCol);
+            for (const innerGroup of cond.any.filter?.groups ?? []) {
+              for (const innerCond of innerGroup) {
+                if (innerCond.column) childEntry.cols.add(innerCond.column);
+              }
+            }
+            if (schema && baseTable) {
+              const edge = schema.foreignKeys.find(
+                (fk) => fk.from.table === childId && fk.to.table === baseTable.id && fk.from.columns.join('+') === fkCols.join('+'),
+              );
+              if (edge) for (const toCol of edge.to.columns) touch(baseTable.id).cols.add(toCol);
+            }
+          }
+          continue;
+        }
+        if (cond.within !== undefined) {
+          recordRef(cond.column);
+          const otherId = tableIdOf(cond.within.table);
+          const otherEntry = touch(otherId);
+          const otherTable = schema ? findTable(schema, cond.within.table) : undefined;
+          if (otherTable) {
+            for (const pk of otherTable.columns.filter((c) => c.primaryKey)) otherEntry.cols.add(pk.name);
+          }
+          for (const innerGroup of cond.within.filter?.groups ?? []) {
+            for (const innerCond of innerGroup) {
+              if (innerCond.column) otherEntry.cols.add(innerCond.column);
+            }
+          }
+          continue;
+        }
+        if (!(computedMap && Object.hasOwn(computedMap, cond.column))) recordRef(cond.column);
         recordRef(cond.other);
       }
     }
@@ -247,13 +340,36 @@ export function compileCte(
   const q = style.quote;
   const relations = new ScopedRelations(schema, style, scope, policy);
   const cteSchemas = new Map<string, ReadonlySet<string>>();
+  const plannedAny = new Map<AnyRows, string>();
+  const plannedWithinMap = new Map<WithinRows, WithinPlan>();
 
-  /* Pre-plan all base table relations so `relations.finish()` captures every scoped CTE before parameter numbering. */
+  /* Pre-plan all base table relations and nested `any`/`within` subqueries so `relations.finish()` captures every
+     scoped CTE and its parameters before parameter numbering in the main steps. */
   const preplanSource = (target: string, knownCtes: ReadonlySet<string>) => {
     if (knownCtes.has(target)) return;
     const table = findTable(schema, target);
     if (!table) throw new RequestFault(`Unknown table or CTE "${target}".`);
     relations.table(table.id);
+  };
+  const preplanFilter = (spec: CteQuerySpec, knownCtes: ReadonlySet<string>) => {
+    if (!spec.filter?.groups.length) return;
+    const baseTable = knownCtes.has(spec.from) ? undefined : findTable(schema, spec.from);
+    const baseAlias = baseTable ? checkIdent(spec.alias ?? baseTable.name, 'From alias') : undefined;
+    for (const group of spec.filter.groups) {
+      for (const cond of group) {
+        if (cond.within !== undefined && !plannedWithinMap.has(cond.within)) {
+          const { table: other, key, type } = withinRows(schema, cond.within);
+          const source = cond.within.filter?.groups.length ? relations.filtered(other.id, cond.within.filter) : relations.table(other.id);
+          plannedWithinMap.set(cond.within, plannedWithin(style, source, key, type));
+        }
+        if (cond.any !== undefined && !plannedAny.has(cond.any) && baseTable && baseAlias) {
+          const { child, join } = childRows(schema, baseTable.id, cond.any, style);
+          const source = cond.any.filter?.groups.length ? relations.filtered(child.id, cond.any.filter) : relations.table(child.id);
+          const alias = style.quote('_tw_any');
+          plannedAny.set(cond.any, `EXISTS (SELECT 1 FROM ${source} ${alias} WHERE ${join(alias, q(baseAlias))})`);
+        }
+      }
+    }
   };
   const preKnown = new Set<string>();
   for (const step of request.with) {
@@ -261,10 +377,12 @@ export function compileCte(
     if (preKnown.has(name)) throw new RequestFault(`Duplicate CTE name "${name}".`);
     preplanSource(step.from, preKnown);
     for (const j of step.joins ?? []) preplanSource(j.target, preKnown);
+    preplanFilter(step, preKnown);
     preKnown.add(name);
   }
   preplanSource(request.query.from, preKnown);
   for (const j of request.query.joins ?? []) preplanSource(j.target, preKnown);
+  preplanFilter(request.query, preKnown);
 
   const prefix = relations.finish();
   const params: unknown[] = [...prefix.params];
@@ -347,9 +465,50 @@ export function compileCte(
     }
 
     const fromClause = `FROM ${baseSource.sqlRelation} AS ${baseSource.sqlAlias}${joinClauses.length ? ` ${joinClauses.join(' ')}` : ''}`;
-    const whereBuilt = spec.filter
-      ? buildWhere(spec.filter, style, params.length + 1, (col) => resolveCol(col).expr)
-      : { text: '', params: [] };
+    let whereBuilt: { text: string; params: unknown[] } = { text: '', params: [] };
+    if (spec.filter) {
+      const colResolver = (col: string) => resolveCol(col).expr;
+      const typeOf = (col: string) => {
+        const dot = col.indexOf('.');
+        if (dot > 0) {
+          const src = sources.get(col.slice(0, dot));
+          return src?.tableMeta?.columns.find((c) => c.name === col.slice(dot + 1))?.type;
+        }
+        return baseSource.tableMeta?.columns.find((c) => c.name === col)?.type;
+      };
+      const own =
+        asksComputed(spec.filter) && baseSource.tableMeta
+          ? withComputedWhere(spec.filter, baseSource.tableMeta, style, colResolver, typeOf)
+          : undefined;
+      const existsHook = plannedAny.size
+        ? (rows: AnyRows) =>
+            plannedAny.get(rows) ??
+            ((): never => {
+              throw new RequestFault('This read cannot ask about the rows that point at it.');
+            })()
+        : undefined;
+      const withinHook = plannedWithinMap.size
+        ? (rows: WithinRows) =>
+            plannedWithinMap.get(rows) ??
+            ((): never => {
+              throw new RequestFault("This read cannot compare a column with another table's rows.");
+            })()
+        : undefined;
+      whereBuilt = buildWhere(
+        own?.filter ?? spec.filter,
+        style,
+        params.length + 1,
+        own?.column ?? colResolver,
+        own?.column ?? colResolver,
+        undefined,
+        existsHook,
+        false,
+        own?.types ?? typeOf,
+        false,
+        undefined,
+        withinHook,
+      );
+    }
     params.push(...whereBuilt.params);
 
     const outputCols: string[] = [];

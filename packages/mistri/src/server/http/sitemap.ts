@@ -92,8 +92,8 @@ export async function seoRoutes(ctx: Ctx): Promise<boolean> {
     );
   }
   if (!app || !origin) return sendText(ctx, 404, 'text/plain', 'Nothing here is public.\n');
-  // The public answer is the same for whoever asks, so it is kept by what makes it differ: the App, the host and the part.
-  const xml = await kept(ctx.signedIn!.app.app, `${origin}${ctx.mount}${ctx.url.search}`, () =>
+  // The public answer is the same for whoever asks, so it is kept by what makes it differ: the App, the host, the mount and the part.
+  const xml = await kept(ctx.signedIn!.app.app, `${origin}\0${ctx.mount.base}\0${appHome(ctx.mount, app.id)}\0${ctx.url.search}`, () =>
     asPublic(ctx, (visitor) => sitemap(visitor, origin)).catch(() => undefined),
   );
   if (xml === undefined) return sendText(ctx, 503, 'text/plain', 'The sitemap could not be read just now.\n');

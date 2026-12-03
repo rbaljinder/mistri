@@ -1204,3 +1204,61 @@ test('rich confirm copy and finality default body render on confirmable commands
   await user.click(await screen.findByRole('button', { name: 'Discard' }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+test('invalid submit focuses first focusable descendant of a choice group and onChange prunes resolved cross-field errors and problem', async () => {
+  const { CommandForm } = await import('./CommandForm.js');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
+  api.mockImplementation(async (path: string) => (path.endsWith('/prepare') ? { expectedVersion: 2 } : success));
+
+  const choiceAndRuleAction: AppCommandAction = {
+    ...action,
+    label: 'Schedule window',
+    command: {
+      ...action.command,
+      input: [
+        {
+          name: 'kind',
+          label: 'Kind',
+          type: 'choice',
+          required: true,
+          options: [
+            { value: 'standard', label: 'Standard' },
+            { value: 'rush', label: 'Rush' },
+          ],
+        },
+        { name: 'min_qty', label: 'Min qty', type: 'number', required: true },
+        { name: 'max_qty', label: 'Max qty', type: 'number', required: true },
+      ],
+      rules: [{ must: 'max_qty >= min_qty', message: 'Max must be at least min.' }],
+    },
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <CommandForm
+        action={choiceAndRuleAction}
+        owner={owner}
+        label="Order #1"
+        initial={{ min_qty: 10, max_qty: 5 }}
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  const dialog = await screen.findByRole('dialog');
+  const submit = within(dialog).getByRole('button', { name: 'Schedule window' });
+  await vi.waitFor(() => expect(submit).toBeEnabled(), { timeout: 5000 });
+
+  // Submit with missing radio choice `kind` + failing cross-field rule `max_qty >= min_qty`.
+  await user.click(submit);
+  expect(within(dialog).getByText('Max must be at least min.')).toBeInTheDocument();
+  await vi.waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+  expect((document.activeElement as HTMLInputElement).type).toBe('radio');
+
+  // Changing `min_qty` to 2 resolves the cross-field error on sibling `max_qty` immediately.
+  const minInput = within(dialog).getByLabelText('Min qty (required)');
+  await user.clear(minInput);
+  await user.type(minInput, '2');
+  expect(within(dialog).queryByText('Max must be at least min.')).toBeNull();
+});

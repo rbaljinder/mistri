@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dialectOf, openMigrationDb, quoteIdent, splitPostgres, sqlitePath, type Dialect, type MigrationDb } from './database.js';
-import { readMigrations, type MigrationDirectory, type MigrationFile } from './files.js';
+import { compareVersions, readMigrations, type MigrationDirectory, type MigrationFile } from './files.js';
 import {
   BASELINE_DESCRIPTION,
   historyDdl,
@@ -447,7 +447,7 @@ export function migrateRepair(target: MigrateTarget, options: { dryRun?: boolean
     }
     const files = status.directory.files;
     for (const [version, row] of history.versioned) {
-      const file = files.find((each) => each.version === version);
+      const file = files.find((each) => each.version !== undefined && compareVersions(each.version, version) === 0);
       if (file) {
         if (file.checksum !== row.checksum || file.description !== row.description) {
           actions.push(`${file.script}: history now says checksum ${file.checksum}, "${file.description}"`);

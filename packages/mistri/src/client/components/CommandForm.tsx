@@ -486,6 +486,7 @@ export function CommandForm({
   const hasFieldProblems = Boolean(beside && Object.keys(beside).length > 0);
   const formValid =
     ready &&
+    !prepared.isFetching &&
     !hasFieldProblems &&
     !problem &&
     !operation &&
@@ -565,7 +566,13 @@ export function CommandForm({
           const undrawnProblem = Object.entries(found).find(([path]) => !drawnNames.has(path.split(/[.[]/)[0] ?? ''))?.[1] ?? '';
           setProblem(undrawnProblem);
           const formEl = event.currentTarget;
-          requestAnimationFrame(() => formEl.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+          requestAnimationFrame(() => {
+            const invalid = formEl.querySelector<HTMLElement>('[aria-invalid="true"]');
+            if (!invalid) return;
+            const focusable =
+              'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
+            (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
+          });
           return;
         }
         try {
@@ -606,9 +613,19 @@ export function CommandForm({
             for (const field of action.command.input)
               if (JSON.stringify(next[field.name]) !== JSON.stringify(values[field.name])) touched.current.add(field.name);
             if (touched.current.size > 0 && !dirty) setDirty(true);
-            if (beside && path !== undefined && Object.hasOwn(beside, path)) {
-              const remaining = { ...beside };
-              delete remaining[path];
+            if (problem) setProblem('');
+            if (beside) {
+              const before = commandProblems(fields, values, record?.questions, judging);
+              const after = commandProblems(fields, next, record?.questions, judging);
+              const remaining: Record<string, string> = {};
+              for (const [key, msg] of Object.entries(beside)) {
+                if (key === path) continue;
+                if (Object.hasOwn(before, key)) {
+                  if (Object.hasOwn(after, key)) remaining[key] = after[key]!;
+                } else {
+                  remaining[key] = msg;
+                }
+              }
               setBeside(Object.keys(remaining).length ? remaining : undefined);
             }
             setValues(next);

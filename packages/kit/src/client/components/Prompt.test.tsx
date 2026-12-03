@@ -118,3 +118,34 @@ test('a datetime range takes the calendar on both ends', () => {
   expect(onDone).not.toHaveBeenCalled();
   expect(screen.getByRole('textbox', { name: 'To' })).toHaveFocus();
 });
+
+test('date and datetime prompts submit immediately when displaying non-ISO locale text', async () => {
+  const user = userEvent.setup();
+  const dateDone = vi.fn();
+  render(<PromptDialog title="Due" label="Date" type="date" value="2026-09-13" onDone={dateDone} />);
+  expect(screen.getByRole('textbox', { name: 'Date' })).toHaveValue('09/13/2026');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(dateDone).toHaveBeenCalledExactlyOnceWith('2026-09-13');
+  cleanup();
+
+  const dtDone = vi.fn();
+  render(<PromptDialog title="When" label="Local time" type="datetime-local" value="2026-09-13T09:30" onDone={dtDone} />);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(dtDone).toHaveBeenCalledExactlyOnceWith('2026-09-13T09:30');
+});
+
+test('prompt.js serializes concurrent opens and forwards cancelLabel in confirmFor', async () => {
+  const { confirmFor, promptFor } = await import('../prompt.js');
+  const first = confirmFor({ title: 'First', body: 'Drop draft?', confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
+  const second = promptFor({ title: 'Second', label: 'Note', value: 'ok' });
+
+  const keepBtn = await screen.findByRole('button', { name: 'Keep editing' });
+  expect(screen.queryByRole('heading', { name: 'Second' })).toBeNull();
+  fireEvent.click(keepBtn);
+  expect(await first).toBe(false);
+
+  const saveBtn = await screen.findByRole('button', { name: 'Save' });
+  expect(screen.getByRole('heading', { name: 'Second' })).toBeInTheDocument();
+  fireEvent.click(saveBtn);
+  expect(await second).toBe('ok');
+});

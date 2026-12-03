@@ -58,15 +58,39 @@ function isScopeRoute(url: unknown): boolean {
   }
 }
 
+/** Upper bound for receiving a small `POST /$scope` request body before aborting a stalled socket. */
+const API_SCOPE_BODY_TIMEOUT_MS = 10_000;
+
 /** A `$scope` body, exactly as long as it said it was. */
-function readBody(req: IncomingMessage, length: number): Promise<string> {
+function readBody(
+  req: IncomingMessage,
+  length: number,
+  signal: AbortSignal,
+  retireSignal?: AbortSignal,
+  timeoutMs = API_SCOPE_BODY_TIMEOUT_MS,
+): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted || retireSignal?.aborted || req.aborted || ((req.destroyed || req.closed) && !req.complete)) {
+      reject(new Error('The request was aborted before the body completed.'));
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
-    const done = (error?: Error) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
       req.removeListener('data', data);
       req.removeListener('end', end);
-      req.removeListener('error', done);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAbort);
+      req.removeListener('close', onClose);
+      signal.removeEventListener('abort', onCancel);
+      retireSignal?.removeEventListener('abort', onCancel);
+    };
+    const done = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (error) reject(error);
       else if (size !== length) reject(new Error('The body is not the length it declared.'));
       else resolve(Buffer.concat(chunks).toString('utf8'));
@@ -77,9 +101,21 @@ function readBody(req: IncomingMessage, length: number): Promise<string> {
       chunks.push(chunk);
     };
     const end = () => done();
+    const onError = (error: Error) => done(error);
+    const onAbort = () => done(new Error('The request was aborted.'));
+    const onClose = () => {
+      if (!req.complete) done(new Error('The request closed before its body completed.'));
+    };
+    const onCancel = () => done(new Error('The request was cancelled.'));
+    const timer = setTimeout(() => done(new Error('Timed out reading the request body.')), timeoutMs);
+    timer.unref?.();
     req.on('data', data);
     req.once('end', end);
-    req.once('error', done);
+    req.once('error', onError);
+    req.once('aborted', onAbort);
+    req.once('close', onClose);
+    signal.addEventListener('abort', onCancel, { once: true });
+    retireSignal?.addEventListener('abort', onCancel, { once: true });
   });
 }
 
@@ -132,6 +168,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
     throw new Error('API transport configuration is unavailable.');
   const publicSpec = app.api.publicSpec ? options.publicSpec : undefined;
   const pending = new Set<Promise<boolean>>();
+  const retiring = new AbortController();
   let retired = false,
     owner: Promise<Owner> | undefined,
     settledOwner: Owner | undefined;
@@ -200,9 +237,13 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
       const disconnect = () => {
         if (!written) cancellation.abort();
       };
+      const reqClose = () => {
+        if (!req.complete) disconnect();
+      };
       req.once('aborted', disconnect);
+      req.once('close', reqClose);
       res.once('close', disconnect);
-      if (req.aborted || res.destroyed || res.writableEnded) cancellation.abort();
+      if (req.aborted || ((req.destroyed || req.closed) && !req.complete) || res.destroyed || res.writableEnded) cancellation.abort();
       const work = Promise.resolve().then(async () => {
         let client: string | undefined;
         try {
@@ -348,8 +389,13 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           let body: unknown;
           if (scoping) {
             try {
-              body = JSON.parse(await readBody(req, Number(req.headers['content-length'])));
+              body = JSON.parse(await readBody(req, Number(req.headers['content-length']), cancellation.signal, retiring.signal));
             } catch {
+              if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
+              if (retired) {
+                respond(res, 503, 'temporarily_unavailable');
+                return true;
+              }
               res.setHeader('connection', 'close');
               respond(res, 400, 'invalid_request');
               return true;
@@ -423,6 +469,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           return true;
         } finally {
           req.removeListener('aborted', disconnect);
+          req.removeListener('close', reqClose);
           res.removeListener('close', disconnect);
         }
       });
@@ -435,6 +482,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
     },
     retire: async () => {
       retired = true;
+      retiring.abort();
       if (owner)
         await owner.then(
           (active) => active.retire(),

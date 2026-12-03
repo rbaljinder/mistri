@@ -157,10 +157,16 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           // platform realm's receipts share the store and source but never carry
           // events (its commands declare none): they are not facts to deliver,
           // and reading one as a tenant's would halt the destination.
-          const routeConditions = policy.routes.map(
-            (route) => `(r.command_id=? AND r.command_version=? AND ${route.scope === 'app' ? "r.tenant_id=''" : "r.tenant_id<>''"})`,
+          const routeConditions = policy.routes.map((route) =>
+            route.scope === 'app'
+              ? "(r.command_id=? AND r.command_version=? AND r.tenant_id='')"
+              : route.scope === 'tenant'
+                ? '(r.command_id=? AND r.command_version=? AND r.tenant_id=?)'
+                : "(r.command_id=? AND r.command_version=? AND r.tenant_id<>'')",
           );
-          const routeParams = policy.routes.flatMap((route) => [route.commandId, route.commandVersion]);
+          const routeParams = policy.routes.flatMap((route) =>
+            route.scope === 'tenant' ? [route.commandId, route.commandVersion, route.tenantId] : [route.commandId, route.commandVersion],
+          );
           const commandClause = routeConditions.length
             ? `(${routeConditions.join(' OR ')}) AND (r.event_count IS NULL OR r.event_count > 0)`
             : '0=1';

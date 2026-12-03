@@ -33,6 +33,7 @@ import {
   type EgressPolicy,
 } from '@mistriwork/engine/adapters/http/egress.js';
 import type { FederatedProviderConfig, IdentityProviderConfig } from './identityConfig.js';
+import type { DelegatedTokenBundle } from './delegatedTokens.js';
 
 /** The slice of jose this reads: a key set (local over egress, or remote fallback), and verification against it. */
 export interface Jose {
@@ -61,6 +62,8 @@ export interface SignInEvidence {
   sessionIndex?: string;
   /** Set when this sign-in made the account (user.create.before). */
   created?: true;
+  /** Opt-in delegated OIDC user token bundle captured during code exchange when `forwardTokens: true`. */
+  delegatedToken?: DelegatedTokenBundle;
 }
 
 /** Signing algorithms an ID token may use: asymmetric only, so the client secret can never sign one. */
@@ -328,10 +331,91 @@ export function oidcProvider(config: IdentityProviderConfig, options: ProviderOp
     return payload;
   };
 
+  const requestedScopes = (): string[] =>
+    config.forwardTokens === true
+      ? [...new Set(['openid', 'profile', 'email', ...(config.scopes ?? [])])]
+      : ['openid', ...(config.scopes ?? ['email', 'profile']).filter((scope) => scope !== 'openid')];
+
+  const parseExpiresAt = (raw: unknown): number | undefined => {
+    const secs =
+      typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+        ? raw
+        : typeof raw === 'string' && /^\d+$/.test(raw.trim())
+          ? Number(raw.trim())
+          : undefined;
+    return secs !== undefined && secs > 0 ? Date.now() + Math.floor(secs * 1000) : undefined;
+  };
+
+  /* Transient handoff of delegated tokens from validateAuthorizationCode -> getUserInfo
+     without ever handing plaintext access/refresh tokens to Better Auth's account table. */
+  const pendingByContext = new WeakMap<object, DelegatedTokenBundle>();
+  const pendingByIdToken = new Map<string, DelegatedTokenBundle>();
+
+  const stashDelegatedToken = (idToken: string, bundle: DelegatedTokenBundle): void => {
+    const context = options.current();
+    if (context) pendingByContext.set(context, bundle);
+    if (pendingByIdToken.size >= 256) {
+      const oldest = pendingByIdToken.keys().next().value;
+      if (oldest !== undefined) pendingByIdToken.delete(oldest);
+    }
+    pendingByIdToken.set(idToken, bundle);
+  };
+
+  const takeDelegatedToken = (idToken: string, context: object | undefined): DelegatedTokenBundle | undefined => {
+    const fromCtx = context ? pendingByContext.get(context) : undefined;
+    if (context) pendingByContext.delete(context);
+    const fromTok = pendingByIdToken.get(idToken);
+    pendingByIdToken.delete(idToken);
+    return fromCtx ?? fromTok;
+  };
+
+  /** Exchange a stored OAuth2 refresh_token at the provider's discovered token_endpoint. */
+  const refreshAccessToken = async (refreshToken: string): Promise<Omit<DelegatedTokenBundle, 'providerId'> | null> => {
+    if (config.forwardTokens !== true || !refreshToken) return null;
+    const found = await discover();
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+    const headers: Record<string, string> = { accept: 'application/json' };
+    const key = secret();
+    if (key && found.basic)
+      headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(clientId())}:${encodeURIComponent(key)}`).toString('base64')}`;
+    else {
+      body.set('client_id', clientId());
+      if (key) body.set('client_secret', key);
+    }
+    const reply = await egressRequest(
+      new URL(found.token),
+      {
+        method: 'POST',
+        headers,
+        text: { type: 'application/x-www-form-urlencoded', body: body.toString() },
+      },
+      egressPolicy(),
+    );
+    const answer =
+      reply.json && typeof reply.json === 'object' && !Array.isArray(reply.json) ? (reply.json as Record<string, unknown>) : null;
+    if (reply.status < 200 || reply.status > 299 || typeof answer?.access_token !== 'string' || !answer.access_token) {
+      return null;
+    }
+    const accessTokenExpiresAt = parseExpiresAt(answer.expires_in);
+    const scopes =
+      typeof answer.scope === 'string' && answer.scope.trim() ? answer.scope.trim().split(/\s+/).filter(Boolean) : requestedScopes();
+    return {
+      accessToken: answer.access_token,
+      ...(typeof answer.refresh_token === 'string' && answer.refresh_token ? { refreshToken: answer.refresh_token } : {}),
+      ...(accessTokenExpiresAt !== undefined ? { accessTokenExpiresAt } : {}),
+      scopes,
+    };
+  };
+
   return {
     id: config.name,
     /* Back-channel logout's verifier (backchannelLogout.ts): beside the provider, so it shares its discovery and keys. */
     verifyLogoutToken,
+    /* Delegated bearer token refresher (delegatedTokens.ts), reusing discovery, egress policy, and client auth. */
+    refreshAccessToken,
     name: config.label ?? config.name,
     /* The callback's `iss` must be this one (RFC 9207), and an account is
        keyed by this provider and the subject (Better Auth 1.7.3 keys by
@@ -358,7 +442,7 @@ export function oidcProvider(config: IdentityProviderConfig, options: ProviderOp
       const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data.codeVerifier))).toString(
         'base64url',
       );
-      const scopes = ['openid', ...(config.scopes ?? ['email', 'profile']).filter((scope) => scope !== 'openid')];
+      const scopes = requestedScopes();
       for (const [key, value] of Object.entries({
         response_type: 'code',
         client_id: clientId(),
@@ -415,11 +499,25 @@ export function oidcProvider(config: IdentityProviderConfig, options: ProviderOp
           `${said}: its token endpoint answered ${reply.status}${typeof answer?.error === 'string' ? ` (${answer.error})` : ''} and no ID token.`,
         );
       }
-      // Only the ID token: nothing calls the provider afterwards, so no access or refresh token is kept.
+      if (config.forwardTokens === true && typeof answer.access_token === 'string' && answer.access_token) {
+        const accessTokenExpiresAt = parseExpiresAt(answer.expires_in);
+        const scopes =
+          typeof answer.scope === 'string' && answer.scope.trim() ? answer.scope.trim().split(/\s+/).filter(Boolean) : requestedScopes();
+        stashDelegatedToken(answer.id_token, {
+          providerId: config.name,
+          accessToken: answer.access_token,
+          ...(typeof answer.refresh_token === 'string' && answer.refresh_token ? { refreshToken: answer.refresh_token } : {}),
+          ...(accessTokenExpiresAt !== undefined ? { accessTokenExpiresAt } : {}),
+          scopes,
+        });
+      }
+      // Only the ID token reaches Better Auth: delegated tokens (when opted in) are sealed separately under MISTRI_SECRETS_KEY.
       return { idToken: answer.id_token, tokenType: typeof answer.token_type === 'string' ? answer.token_type : 'Bearer' };
     },
     async getUserInfo(tokens: { idToken?: string; expectedIdTokenNonce?: string }) {
       if (!tokens.idToken || !tokens.expectedIdTokenNonce) return null;
+      const context = options.current();
+      const delegatedToken = config.forwardTokens === true ? takeDelegatedToken(tokens.idToken, context) : undefined;
       let claims: Record<string, unknown>;
       try {
         claims = await verify(tokens.idToken, tokens.expectedIdTokenNonce);
@@ -436,7 +534,6 @@ export function oidcProvider(config: IdentityProviderConfig, options: ProviderOp
             : undefined;
       const email = address && address.includes('@') && address.length <= 320 ? address.trim().toLowerCase() : undefined;
       const emailVerified = Boolean(email) && (claims.email_verified === true || config.verifiedEmails === true);
-      const context = options.current();
       if (context)
         options.evidence.set(context, {
           provider: config,
@@ -447,6 +544,7 @@ export function oidcProvider(config: IdentityProviderConfig, options: ProviderOp
           issuer: issuer(),
           subject: claims.sub as string,
           ...(typeof claims.sid === 'string' && claims.sid && claims.sid.length <= 255 ? { sid: claims.sid } : {}),
+          ...(delegatedToken ? { delegatedToken } : {}),
         });
       return {
         user: { id: claims.sub as string, email, emailVerified, name: sayable(claims.name) ?? email?.split('@')[0] ?? '' },

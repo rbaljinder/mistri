@@ -54,6 +54,25 @@ Without `--config`, mistri reads `mistri.json` in the working directory, then `~
 
 Beside `connections`, the file may list `apps` (a directory, or `{ "dir", "env" }` naming the environment variables that App may read), `mount`, `basePath` ([where an App is served](/docs/build-and-deploy/#where-an-app-is-served)) and `analytics` ([behavior analytics](/docs/analytics/)). The file is read once, at start; a change waits for a [restart](/docs/reload-and-restart/).
 
+## HTTP APIs (`"kind": "http"`)
+
+A read-only OpenAPI source bound into an App alongside databases (`sources` in `app.ts`):
+
+```json
+{ "name": "upstream", "kind": "http", "url": "https://api.upstream.example/v1/",
+  "description": "upstream.http.json", "forwardUserBearer": "workforce" }
+```
+
+| Key | Does | Default |
+| --- | --- | --- |
+| `name`, `url`, `description` | Connection name, `https://` base URL, and description file (drafted by `--from-openapi`) or inline description | required |
+| `auth` | Shared service credential: `{ "bearer": "${TOKEN}" }` or `{ "header": "x-api-key", "value": "${KEY}" }` | none |
+| `forwardUserBearer` | Forward the signed-in caller's delegated OIDC bearer token: `"<oidc-provider>"` or `true` (active forwardable provider) | off |
+| `cache` | `{ "ttl": 60 }` — cache 2xx GET responses for 1 to 86,400 seconds (bypassed when `forwardUserBearer` is set) | off |
+| `insecure`, `allowLinkLocal` | Allow plain `http://` on a trusted network, or link-local addresses | `false` |
+
+With `forwardUserBearer`, the target `"kind": "oidc"` provider must set `"forwardTokens": true` ([identity providers](/docs/identity-providers/)). Every outbound request carries `Authorization: Bearer <token>` (auto-refreshed on the server), automatically bypasses the shared response cache and cursor walks so responses never leak across users, and refuses anonymous or tokenless requests with `401`.
+
 ## The cache (`"kind": "cache"`)
 
 A Valkey server (or Redis) every instance of a deployment shares. It holds cached answers for an HTTP connection with `"cache": { "ttl": 60 }`, and the rate-limit windows of public forms, sign-in lockouts and the sign-in routes' request budget, so instances behind a load balancer spend one budget. When configured alongside a 32+ byte sealing key (`MISTRI_CACHE_KEY`, falling back to `BETTER_AUTH_SECRET`), it also serves as an AES-256-GCM sealed L2 cache and Pub/Sub bus across pods — sharing attested PostgreSQL catalog snapshots, feature-flag snapshots, auth sessions, tenant admissions and tab contexts, tenant branding/hosts, and `live.wake` / `jobs.wake` notifications without polling lag behind PgBouncer (`pooler: "transaction"`). Business records are never cached.

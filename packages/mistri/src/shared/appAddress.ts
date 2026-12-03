@@ -573,17 +573,20 @@ export function patternSegments(
   book: AddressBook,
   pattern: PatternRoute,
   params: Readonly<Record<string, string | number | undefined>>,
-  options?: { readonly slug?: string; readonly recordKey?: Readonly<Record<string, unknown>> },
+  options?: { readonly slug?: string; readonly recordKey?: Readonly<Record<string, unknown>>; readonly natural?: unknown },
 ): { readonly segments: string[]; readonly consumed: Set<string> } | undefined {
   const consumed = new Set<string>();
   const out: string[] = [];
   const { recordTable: recTable, recordParam = 'id' } = pattern.target;
   const recRoute = recTable ? book.records.get(recTable) : undefined;
+  const naturalCol = recRoute?.column;
   const pk0 = recTable ? primaryKeyOf(book.tables.get(recTable))[0] : undefined;
   const recKey = options?.recordKey;
+  const naturalVal = options?.natural ?? (naturalCol && recKey && Object.hasOwn(recKey, naturalCol) ? recKey[naturalCol] : undefined);
+  const recVal = (naturalCol && naturalVal != null ? naturalVal : undefined) ?? (pk0 && recKey ? recKey[pk0] : undefined);
   const formatId = (val: unknown) => {
     const s = String(val);
-    return single(s, pk0) + (recRoute?.slug && options?.slug && /^\d+$/.test(s) ? `-${options.slug}` : '');
+    return single(s, naturalCol ?? pk0) + (!naturalCol && recRoute?.slug && options?.slug && /^\d+$/.test(s) ? `-${options.slug}` : '');
   };
   for (const seg of pattern.segments) {
     if (!isParamSeg(seg)) {
@@ -592,9 +595,9 @@ export function patternSegments(
     }
     const name = seg.slice(1);
     const val =
+      (recTable && name === recordParam && recVal != null ? recVal : undefined) ??
       params[name] ??
-      (recKey && Object.hasOwn(recKey, name) ? recKey[name] : undefined) ??
-      (name === recordParam && pk0 && recKey ? recKey[pk0] : undefined);
+      (recKey && Object.hasOwn(recKey, name) ? recKey[name] : undefined);
     if (val == null || String(val) === '') return undefined;
     consumed.add(name);
     if (seg[0] === ':') {
@@ -606,7 +609,7 @@ export function patternSegments(
     }
   }
   if (recTable && !pattern.catchAll && !pattern.params.includes(recordParam)) {
-    const rawRec = params[recordParam] ?? (pk0 && recKey ? recKey[pk0] : undefined);
+    const rawRec = recVal ?? params[recordParam];
     if (rawRec != null && String(rawRec) !== '') {
       consumed.add(recordParam);
       out.push(formatId(rawRec));

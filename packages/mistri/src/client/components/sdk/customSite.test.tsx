@@ -614,4 +614,88 @@ describe('public custom page SSR (renderPublic kind: "page")', () => {
     expect(calls).toBe(1);
     expect(html).toContain('Brass Lamp|Zelda|Portland|/lamp-1.jpg');
   });
+
+  test('SSR recordQuery supports natural-keyed tables, zero IDs, strict numeric prefixes, and unsafe Int64 strings', async () => {
+    const { renderPublic } = await import('../../ssr/render.js');
+    const { mountJson } = await import('@mistriwork/engine/shared/mount.js');
+
+    const code = `import{jsx}from"/_mistri/sdk/v1/react-jsx-runtime.js";export default function Detail({record}){return jsx("div",{children:record?String(record.title):"none"});}`;
+    const schema = {
+      tables: [
+        {
+          id: 'article',
+          name: 'article',
+          columns: [
+            { name: 'id', type: 'bigint', primaryKey: true, nullable: false },
+            { name: 'slug', type: 'text', primaryKey: false, nullable: false },
+            { name: 'title', type: 'text', primaryKey: false, nullable: false },
+          ],
+        },
+        {
+          id: 'item',
+          name: 'item',
+          columns: [
+            { name: 'id', type: 'bigint', primaryKey: true, nullable: false },
+            { name: 'title', type: 'text', primaryKey: false, nullable: false },
+          ],
+        },
+      ],
+      foreignKeys: [],
+    };
+    const run = async (from: string, paramVal: string) => {
+      const seenWhere: Array<unknown> = [];
+      const html = await renderPublic({
+        kind: 'page',
+        mount: mountJson({ base: '', apps: { foundry: '' } }),
+        app: {
+          id: 'foundry',
+          name: 'Foundry',
+          home: 'detail',
+          nav: [],
+          resources: { article: { address: 'slug' }, item: {} },
+          views: {
+            detail: {
+              label: 'Detail',
+              sections: [{ kind: 'custom', component: { id: 'page-detail', kind: 'page' } }],
+              page: { public: true, reads: [from], commands: [], params: ['id'], recordQuery: { from, param: 'id' } },
+            },
+          },
+          ui: {},
+        } as never,
+        schema: schema as never,
+        viewKey: 'detail',
+        dashboard: { id: 'detail', label: 'Detail', sections: [] } as never,
+        page: { public: true, reads: [from], commands: [], params: ['id'], recordQuery: { from, param: 'id' } } as never,
+        place: { id: paramVal },
+        code,
+        read: async (_method, _path, body) => {
+          const where = (body as { where?: unknown }).where;
+          seenWhere.push(where);
+          return {
+            status: 200,
+            body: {
+              view: { columns: [{ path: 'id' }, { path: 'title' }] },
+              columns: ['id', 'title'],
+              rows: [{ id: 1, title: `FOUND:${JSON.stringify(where)}` }],
+            },
+          };
+        },
+      });
+      return { html, seenWhere };
+    };
+
+    const nat = await run('article', 'hello-world');
+    expect(nat.seenWhere).toEqual([{ slug: 'hello-world' }]);
+    expect(nat.html).toContain('FOUND');
+
+    const zero = await run('item', '0-first');
+    expect(zero.seenWhere).toEqual([{ id: 0 }]);
+
+    const big = await run('item', '9007199254740993-big');
+    expect(big.seenWhere).toEqual([{ id: '9007199254740993' }]);
+
+    const bad = await run('item', '1e3-bogus');
+    expect(bad.seenWhere).toEqual([]);
+    expect(bad.html).toContain('none');
+  });
 });

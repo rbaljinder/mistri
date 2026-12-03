@@ -172,6 +172,8 @@ export function identityHooks(options: {
   adapter?: () => Promise<Pick<LedgerAdapter, 'findOne'>>;
   /** Session hard absolute lifetime ceiling, if configured (`auth.session.absoluteSeconds`). */
   absoluteMs?: number;
+  /** Persist encrypted delegated OIDC user tokens when the provider enables `forwardTokens: true`. */
+  saveDelegatedToken?: (accountId: string, token: NonNullable<SignInEvidence['delegatedToken']>) => Promise<void>;
 }) {
   const { signUp, roles, mapping, providers, evidence, APIError } = options;
   let sweptStepUp = 0;
@@ -378,6 +380,16 @@ export function identityHooks(options: {
                 updatedAt: new Date(nowMs),
               },
             });
+            if (
+              found.delegatedToken &&
+              found.provider.kind === 'oidc' &&
+              found.provider.forwardTokens === true &&
+              options.saveDelegatedToken &&
+              typeof session.userId === 'string' &&
+              session.userId
+            ) {
+              await options.saveDelegatedToken(session.userId, found.delegatedToken);
+            }
           } catch (error) {
             await ctx.context.internalAdapter.deleteSession(String(session.token ?? '')).catch(() => undefined);
             console.error(`mistri: a sign-in through "${found.provider.name}" was ended: its provider session could not be recorded.`);

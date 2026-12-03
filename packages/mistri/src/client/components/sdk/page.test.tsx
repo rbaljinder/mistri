@@ -189,6 +189,52 @@ describe('a command on one row', () => {
     // Not granted the command, the reader sees only the action's button.
     expect(screen.queryByRole('button', { name: /^Check in/ })).toBeNull();
   });
+
+  test('guards rapid synchronous double-clicks and stays focusable while unavailable or pending', async () => {
+    const available = (key: Readonly<Record<string, unknown>>) => key.id !== 4;
+    let release!: (value: { status: 'applied' }) => void;
+    const runs = vi.fn(() => new Promise<{ status: 'applied' }>((resolve) => (release = resolve)));
+    const host = fixtureHost(BOOKINGS, { viewer: SIGNED_IN, commands: { checkIn: { label: 'Check in', available } } }, []);
+    const baseCommand = host.command.bind(host);
+    const wrappedCheckIn = { ...baseCommand('checkIn'), run: runs };
+    host.command = (name) => (name === 'checkIn' ? wrappedCheckIn : baseCommand(name));
+    const frame: UiPageFrame = {
+      view: 'desk',
+      label: 'Desk',
+      reads: ['booking'],
+      commands: ['checkIn'],
+      params: [],
+      get: () => undefined,
+      set: () => {},
+    };
+    const view = render(
+      <SectionFrame host={host} id="desk" width={960}>
+        <UiPageContext.Provider value={frame}>
+          <Scope from="booking">
+            <CommandButton command="checkIn" row={{ id: 4, guest_name: 'Kai Moss' }} />
+            <CommandButton command="checkIn" row={{ id: 1, guest_name: 'Morgan Lee' }} />
+          </Scope>
+        </UiPageContext.Provider>
+      </SectionFrame>,
+    );
+    const buttons = view.container.querySelectorAll('button');
+    const unavailableBtn = buttons[0] as HTMLButtonElement;
+    const activeBtn = buttons[1] as HTMLButtonElement;
+    await vi.waitFor(() => expect(unavailableBtn).toHaveAttribute('data-disabled', ''));
+    expect(unavailableBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(unavailableBtn).not.toBeDisabled();
+
+    activeBtn.focus();
+    // Two synchronous clicks in the same tick before React commits loading state must invoke run only once.
+    fireEvent.click(activeBtn);
+    fireEvent.click(activeBtn);
+    expect(runs).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(activeBtn).toHaveAttribute('aria-busy', 'true'));
+    expect(activeBtn).not.toBeDisabled();
+    expect(activeBtn).toHaveFocus();
+    release({ status: 'applied' });
+    await vi.waitFor(() => expect(activeBtn).not.toHaveAttribute('aria-busy'));
+  });
 });
 
 describe('asking whether a command may be run', () => {

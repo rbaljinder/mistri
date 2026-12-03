@@ -159,6 +159,18 @@ export async function invokeExternalTool(
 }
 
 /**
+ * Canonicalize an HMAC-SHA256 webhook signature header (`sha256=<hex>` or `<hex>`)
+ * to a 64-character lowercase hex string, or `undefined` when malformed.
+ */
+export function canonicalizeWebhookSignature(headerValue: string | undefined): string | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  const hex = trimmed.toLowerCase().startsWith('sha256=') ? trimmed.slice(7).trim() : trimmed;
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return undefined;
+  return hex.toLowerCase();
+}
+
+/**
  * Verify an HMAC-SHA256 webhook signature (`sha256=<hex>` or `<hex>`) in constant time.
  * When `timestampHeader` is present, validates freshness within `maxSkewMs` (default 5 minutes)
  * and verifies HMAC over `${timestamp}.${rawBody}`.
@@ -169,11 +181,10 @@ export function verifyWebhookSignature(
   headerValue: string | undefined,
   options?: { timestampHeader?: string; nowMs?: number; maxSkewMs?: number },
 ): boolean {
-  if (!secret || !headerValue) return false;
-  const trimmed = headerValue.trim();
-  const hex = trimmed.toLowerCase().startsWith('sha256=') ? trimmed.slice(7).trim() : trimmed;
-  if (!/^[0-9a-f]{64}$/i.test(hex)) return false;
-  const given = Buffer.from(hex, 'hex');
+  if (!secret) return false;
+  const canonical = canonicalizeWebhookSignature(headerValue);
+  if (!canonical) return false;
+  const given = Buffer.from(canonical, 'hex');
   let signedPayload = rawBody;
   if (options?.timestampHeader !== undefined) {
     const rawTs = options.timestampHeader.trim();
@@ -194,13 +205,8 @@ export function verifyWebhookSignature(
  * Returns `true` when the delivery is fresh and records it; returns `false` on replay within TTL.
  */
 export function recordWebhookDelivery(webhookKey: string, rawBody: Buffer, sigHeader: string, nowMs = Date.now()): boolean {
-  const digest = createHash('sha256')
-    .update(webhookKey)
-    .update('\0')
-    .update(sigHeader.trim().toLowerCase())
-    .update('\0')
-    .update(rawBody)
-    .digest('hex');
+  const canonicalSig = canonicalizeWebhookSignature(sigHeader) ?? sigHeader.trim().toLowerCase();
+  const digest = createHash('sha256').update(webhookKey).update('\0').update(canonicalSig).update('\0').update(rawBody).digest('hex');
   const existing = webhookReplayCache.get(digest);
   if (existing !== undefined && existing > nowMs) return false;
   if (webhookReplayCache.size >= WEBHOOK_REPLAY_MAX_ENTRIES) {

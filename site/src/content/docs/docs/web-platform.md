@@ -170,6 +170,7 @@ export default defineRoute({
 Handler context highlights:
 
 - **Authority enforced:** `auth: 'public' | 'signedIn' | { roles: [...] }`, read-only `db` restricted to declared `reads`, transactional writes exclusively through declared `commands` via `await run('commandName', input)` (audited and auto-invalidating ISR), plus `invalidateTags([...])`.
+- **Delegated OIDC tokens (`userToken`):** Alongside `actor`, `params`, `query`, `db`, and `run`, call `await userToken()` (or `await userToken('<provider>')`) to resolve the signed-in caller's delegated OIDC bearer token when an OIDC provider enables `"forwardTokens": true` (returns `undefined` when anonymous or unavailable; see [Identity providers](/docs/identity-providers/)).
 - **Ergonomic responses:** Return a plain object/array (auto-serialized as JSON), use `json`, `text`, `html`, `xml`, `sse`, `redirect`, or `notFound`, or return a standard Web `Response`.
 - **Composable middleware:** Pass `middleware: [rateOrHeaderMiddleware]` to run reusable `defineMiddleware` units before `handle`.
 

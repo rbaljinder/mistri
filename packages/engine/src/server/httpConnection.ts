@@ -19,7 +19,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { DEFAULT_POLICY } from '../adapters/http/egress.js';
-import { HttpAdapter, type HttpAuth } from '../adapters/http/httpAdapter.js';
+import { HttpAdapter, parseForwardUserBearer, type HttpAuth } from '../adapters/http/httpAdapter.js';
 import { readDescription, type HttpDescription } from '../adapters/http/httpDescription.js';
 import type { CacheStore } from '../adapters/cache/cacheStore.js';
 import type { SecretSource } from '../shared/connection.js';
@@ -35,6 +35,8 @@ export interface HttpConnectionConfig {
   /** A description file, resolved against the config file's directory. */
   descriptionPath?: string;
   auth?: HttpAuthConfig;
+  /** Opt-in delegated per-user OIDC bearer token forwarding: provider id or `true` for the signed-in user's forwardable OIDC provider. */
+  forwardUserBearer?: string | true;
   /** Plain `http:` to the API. */
   insecure?: boolean;
   /** Link-local addresses, where cloud metadata answers. */
@@ -49,7 +51,7 @@ const listed = (words: readonly string[]): string => {
   return quoted.length < 2 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
 };
 
-const HTTP_ONLY = ['description', 'auth', 'insecure', 'allowLinkLocal', 'cache'] as const;
+const HTTP_ONLY = ['description', 'auth', 'forwardUserBearer', 'insecure', 'allowLinkLocal', 'cache'] as const;
 /* RFC 9110's token, minus the headers the request itself owns. */
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const OWNED_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'connection', 'transfer-encoding', 'cookie']);
@@ -103,12 +105,14 @@ export function httpConnectionOf(
       throw new Error(`${where} has "${flag}": ${JSON.stringify(entry[flag])}. It must be true or false, without quotes.`);
     }
   }
+  const forwardUserBearer = parseForwardUserBearer(entry.forwardUserBearer, where);
   // A base URL that is still a reference is checked when it opens, once the environment has said what it is.
   if (!String(entry.url).includes('${')) baseUrl(String(entry.url), entry.insecure === true, where);
   return {
     description,
     ...(typeof description === 'string' ? { descriptionPath: resolve(dirname(path), description) } : {}),
     ...(entry.auth !== undefined ? { auth: authOf(entry.auth, where) } : {}),
+    ...(forwardUserBearer !== undefined ? { forwardUserBearer } : {}),
     ...(entry.insecure === true ? { insecure: true } : {}),
     ...(entry.allowLinkLocal === true ? { allowLinkLocal: true } : {}),
     ...(entry.cache !== undefined ? { cache: cacheOf(entry.cache, where) } : {}),
@@ -207,5 +211,17 @@ export async function openHttp(
   }
   const policy = { ...DEFAULT_POLICY, insecure: http.insecure === true, allowLinkLocal: http.allowLinkLocal === true };
   const cache = http.cache && options.cache && options.secrets ? { store: options.cache, ttlMs: http.cache.ttl * 1000 } : undefined;
-  return { adapter: new HttpAdapter({ base, description, label: name, auth, policy, ...(cache ? { cache } : {}) }), secret, warning };
+  return {
+    adapter: new HttpAdapter({
+      base,
+      description,
+      label: name,
+      auth,
+      policy,
+      ...(http.forwardUserBearer !== undefined ? { forwardUserBearer: http.forwardUserBearer } : {}),
+      ...(cache ? { cache } : {}),
+    }),
+    secret,
+    warning,
+  };
 }

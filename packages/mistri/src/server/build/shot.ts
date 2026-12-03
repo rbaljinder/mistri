@@ -729,11 +729,16 @@ export function retryAfterMs(header: string | undefined): number {
 }
 
 /** The App served on a free port, its config directory a temporary one: never the reader's auth store or layouts. */
-async function serve(args: string[], env: Record<string, string>): Promise<{ origin: string; child: ChildProcess }> {
+async function serve(
+  args: string[],
+  env: Record<string, string>,
+  onSpawn?: (child: ChildProcess) => void,
+): Promise<{ origin: string; child: ChildProcess }> {
   const child = spawn(process.execPath, [...selfInvocation(), ...args, '--port', String(await freePort()), '--host', '127.0.0.1'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, ...env },
   });
+  onSpawn?.(child);
   let said = '';
   /* MISTRI_SHOT_START_SECONDS: how long a busy machine is given (a test sets it small). A slow start is told the
      variable by name, so a longer wait is one rerun away rather than a read of this file. */
@@ -1518,12 +1523,18 @@ class ShotRun {
   readonly xdg = mkdtempSync(join(tmpdir(), 'mistri-shot-'));
   readonly registry = new Registry();
   private cleaning?: Promise<void>;
+  private pendingBrowser?: Promise<Browser>;
   constructor(private readonly warn: (line: string) => void) {}
 
   /** Everything the run started or wrote, undone once, whether it ends, fails or is interrupted. */
   cleanup(): Promise<void> {
     return (this.cleaning ??= (async () => {
       await this.browser?.close().catch(() => {});
+      const inFlight = this.pendingBrowser;
+      if (inFlight) {
+        const late = await inFlight.catch(() => undefined);
+        if (late && late !== this.browser) await late.close().catch(() => {});
+      }
       const child = this.child;
       if (child && child.exitCode === null) {
         const exited = new Promise((done) => child.once('exit', done));
@@ -1755,6 +1766,7 @@ class ShotRun {
       for (const unshot of skipped) if (unshot.what.startsWith('/')) unshot.what = outward(mount, unshot.what);
       for (const line of rewritten) warn(line);
 
+      if (this.cleaning) throw new Refusal('shot run was interrupted before the App server started.');
       const started = await serve(
         [...effectiveRest, ...(config.configPath && !opts.config ? ['--config', config.configPath] : []), '--app', appDir],
         {
@@ -1765,10 +1777,15 @@ class ShotRun {
           ...(auth ? { BETTER_AUTH_SECRET: randomBytes(32).toString('base64url') } : {}),
           ...(admin ? { MISTRI_AUTH_ADMIN_EMAIL: admin.email, MISTRI_AUTH_ADMIN_PASSWORD: admin.password } : {}),
         },
+        (child) => {
+          this.child = child;
+          if (this.cleaning && child.exitCode === null) child.kill('SIGKILL');
+        },
       );
       this.child = started.child;
-      const start = () =>
-        launch(chromium, join(this.xdg, 'tmp'), options.browser).catch((error) => {
+      const start = async () => {
+        if (this.cleaning) throw new Refusal('shot run was interrupted before the browser started.');
+        const launching = launch(chromium, join(this.xdg, 'tmp'), options.browser).catch((error) => {
           if (error instanceof Refusal) throw error;
           const said = (error as Error).message.split('\n')[0];
           /* Playwright is there and its browser is not: the one line that installs it, not the package again. */
@@ -1778,11 +1795,24 @@ class ShotRun {
               : `no browser to shoot with: it did not start (${said}) and no Chrome, Edge or Chromium was found. Name one with --browser <path> (or CHROME_PATH), or install Playwright's: ${found.install}`,
           );
         });
-      const browser = (this.browser = await start());
+        this.pendingBrowser = launching;
+        try {
+          const launched = await launching;
+          if (this.cleaning) {
+            await launched.close().catch(() => {});
+            throw new Refusal('shot run was interrupted before the browser finished starting.');
+          }
+          this.browser = launched;
+          return launched;
+        } finally {
+          if (this.pendingBrowser === launching) this.pendingBrowser = undefined;
+        }
+      };
+      const browser = await start();
       /* The old one is closed before the new starts: two at once is the memory this is here to spare. */
       const restartBrowser = async () => {
         await this.browser?.close().catch(() => {});
-        return (this.browser = await start());
+        return start();
       };
       /* Each role a person signs in as, by an account the bootstrapped administrator makes, and signed out first.
          Match each role to a seeded row of its people/contact table (via devPeople) so row-policy Apps grade
@@ -1951,7 +1981,7 @@ export async function runShot(
         const id = looks[0]?.theme ?? worn(loaded);
         const base = [...THEME_PRESETS, ...(loaded.app.ui.customThemes ?? [])].find((theme) => theme.id === id)!;
         const folder = modeFolder('recipes');
-        const parts = mkdtempSync(join(tmpdir(), 'mistri-recipes-'));
+        const parts = mkdtempSync(join(run.xdg, 'recipes-'));
         mkdirSync(folder, { recursive: true });
         try {
           const [shot] = shots;
@@ -2007,7 +2037,7 @@ export async function runShot(
         const ownTheme = (loaded.app.ui.customThemes ?? []).find((theme) => theme.id === worn(loaded));
         const label = looks[0]?.label ?? ownTheme?.label ?? THEME_PRESETS.find((theme) => theme.id === worn(loaded))?.label ?? worn(loaded);
         const folder = modeFolder('compare');
-        const parts = mkdtempSync(join(tmpdir(), 'mistri-compare-'));
+        const parts = mkdtempSync(join(run.xdg, 'compare-'));
         mkdirSync(folder, { recursive: true });
         try {
           for (const shot of shots)

@@ -7,7 +7,7 @@ import { isWriteConflict } from '@mistriwork/engine/adapters/adapter.js';
 import { isSnapshotConflict } from '@mistriwork/engine/adapters/snapshotRead.js';
 import { referencedBeneath, ScopeRefusal } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
 import { lockTimedOut } from '@mistriwork/engine/adapters/writeLanes.js';
-import { constraintColumns, writeFailureKind } from '@mistriwork/engine/server/constraints.js';
+import { constraintColumns, dataException, writeFailureKind } from '@mistriwork/engine/server/constraints.js';
 import { recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
 import type { AppMessageRef } from '@mistriwork/engine/shared/appMessages.js';
 import { authorFault, isFrozenRefusal, isRequestFault } from '@mistriwork/engine/shared/refusal.js';
@@ -127,7 +127,8 @@ export function rethrowCommandFailure(options: {
   // A lock wait that ran out (--lock-timeout) rolled back: said as what it is, for a retry.
   if (outcome === 'not_applied' && lockTimedOut(cause))
     throw recordRefusalCause(new BusinessCommandExecutionError('row_locked', outcome), cause);
-  const constraint = scoped ? undefined : writeFailureKind(cause);
+  const rawConstraint = writeFailureKind(cause);
+  const constraint = scoped && rawConstraint === 'reference' ? undefined : rawConstraint;
   if (constraint) {
     /* The column the engine named, when it is one of the command's own inputs: the form marks that field, as a
        record write's does (appErrors.ts). A column the input does not carry names nothing the reader typed. */
@@ -142,6 +143,9 @@ export function rethrowCommandFailure(options: {
       ),
       cause,
     );
+  }
+  if (dataException(cause)) {
+    throw recordRefusalCause(new BusinessCommandExecutionError('invalid_input', outcome), cause);
   }
   /* The one refusal that says nothing about what went wrong, so it is the
      one that most needs the trusted record: the driver error is kept on the

@@ -342,3 +342,34 @@ test('platform and support leases suppress /api/live until a member tenant lease
   expect(opened).toHaveLength(1);
   expect(new URL(opened[0].url, 'http://x').searchParams.get('tenant')).toBe('north');
 });
+
+test('reconnects on bfcache pageshow restore and removes pageshow listener on stopLiveSync', async () => {
+  answerWithStream();
+  start();
+  await settle();
+  expect(opened).toHaveLength(1);
+
+  window.dispatchEvent(new Event('pagehide'));
+  expect(opened[0].signal?.aborted).toBe(true);
+
+  // Non-persisted pageshow does not reconnect.
+  const nonPersisted = new Event('pageshow');
+  Object.defineProperty(nonPersisted, 'persisted', { value: false });
+  window.dispatchEvent(nonPersisted);
+  await settle();
+  expect(opened).toHaveLength(1);
+
+  // Persisted bfcache restore reconnects.
+  answerWithStream();
+  const persisted = new Event('pageshow');
+  Object.defineProperty(persisted, 'persisted', { value: true });
+  window.dispatchEvent(persisted);
+  await settle();
+  expect(opened).toHaveLength(2);
+
+  // After explicit stopLiveSync, persisted pageshow does not reconnect.
+  stopLiveSync();
+  window.dispatchEvent(persisted);
+  await settle();
+  expect(opened).toHaveLength(2);
+});

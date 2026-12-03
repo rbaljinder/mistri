@@ -136,9 +136,33 @@ function claimDevFolder(folder: string, port: number | undefined): { owner: numb
   return { owner, record: (at) => write(at) };
 }
 
+/** Flags accepted in both `--flag value` and `--flag=value` forms by `mistri dev`. */
+const EQUAL_FLAGS = ['--app', '--port', '-p', '--config', '--db', '-d'] as const;
+
+function normalizeFlagEquals(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  let stop = false;
+  for (const arg of argv) {
+    if (arg === '--') stop = true;
+    const match = !stop ? EQUAL_FLAGS.find((flag) => arg.startsWith(`${flag}=`)) : undefined;
+    if (match) out.push(match, arg.slice(match.length + 1));
+    else out.push(arg);
+  }
+  return out;
+}
+
 /** Whether the person named where the data is: then it is theirs to say, and dev mode does not look for a config. */
 const namesData = (args: string[]) =>
-  args.some((arg) => arg === '--db' || arg === '-d' || arg === '--config' || arg === '--no-config') ||
+  args.some(
+    (arg) =>
+      arg === '--db' ||
+      arg.startsWith('--db=') ||
+      arg === '-d' ||
+      arg.startsWith('-d=') ||
+      arg === '--config' ||
+      arg.startsWith('--config=') ||
+      arg === '--no-config',
+  ) ||
   (args.length > 0 && !args[0].startsWith('-'));
 
 export interface DevSession {
@@ -155,7 +179,7 @@ export function prepareDev(argv: string[], env: NodeJS.ProcessEnv = process.env)
       'dev makes throwaway accounts and a session secret kept on this machine, and NODE_ENV is production. ' +
         'Serve a deployment with mistri --app <dir>, BETTER_AUTH_SECRET and its own accounts.',
     );
-  const args = [...argv];
+  const args = normalizeFlagEquals(argv);
   let dir = '.';
   const named = args.indexOf('--app');
   if (named >= 0) {
@@ -177,7 +201,8 @@ export function prepareDev(argv: string[], env: NodeJS.ProcessEnv = process.env)
   }
 
   const portAt = args.indexOf('--port') >= 0 ? args.indexOf('--port') : args.indexOf('-p');
-  const port = portAt >= 0 ? Number(args[portAt + 1]) : undefined;
+  const rawPort = portAt >= 0 ? args[portAt + 1] : undefined;
+  const port = rawPort !== undefined && rawPort !== '' ? Number(rawPort) : undefined;
   if (port !== undefined && FETCH_BAD_PORTS.has(port))
     throw new DevRefusal(
       `--port ${port} is a port browsers and fetch refuse to open (the fetch standard's bad ports), so neither the dev ` +
@@ -186,7 +211,7 @@ export function prepareDev(argv: string[], env: NodeJS.ProcessEnv = process.env)
 
   const folder = join(app, '.mistri');
   // Claimed before the dev record is touched: a session that is refused leaves the one that holds the folder alone.
-  const claimed = claimDevFolder(folder, portAt >= 0 && /^\d+$/.test(args[portAt + 1] ?? '') ? Number(args[portAt + 1]) : undefined);
+  const claimed = claimDevFolder(folder, rawPort !== undefined && /^\d+$/.test(rawPort) ? Number(rawPort) : undefined);
   const { file, dev } = devFile(folder);
   env.BETTER_AUTH_SECRET = dev.secret;
   env.MISTRI_AUTH_ADMIN_EMAIL = ADMIN;

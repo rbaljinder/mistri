@@ -113,7 +113,7 @@ Declare an external HTTP API as a read-only connection in `mistri.json`, bind it
       "kind": "http",
       "url": "https://api.carrier.example/v1/",
       "description": "carrier.http.json",
-      "headers": { "Authorization": "Bearer ${CARRIER_API_TOKEN}" }
+      "auth": { "bearer": "${CARRIER_API_TOKEN}" }
     }
   ]
 }
@@ -159,6 +159,41 @@ chargeOrder: defineCommand({
 ```
 
 - **Asynchronous outbound calls & webhooks:** emit an event from your command and process it in `jobs.ts` with `defineJob` (with per-job `leaseMs` / `timeoutMs`, automatic backoff retries, idempotency keys, and dead-letter inspection). See [Integrations](/docs/integrations/) and [Events, jobs and workflows](/docs/events-and-jobs/).
+
+### Outbound credentials: service credentials vs. delegated per-user OIDC tokens
+
+Pick the credential model that matches how the upstream API authorizes callers:
+
+- **Service credentials** (shared API keys or service tokens): configure `"auth": { "bearer": "${TOKEN}" }` or `{ "header": "x-api-key", "value": "${KEY}" }` on a `"kind": "http"` connection, or store per-tenant integration `secrets` in `defineIntegration`. Service credentials work everywhere — interactive commands, background jobs, workflows, and webhooks.
+- **Delegated per-user OIDC bearer token forwarding** (Microsoft Entra ID, Azure AD B2C, Keycloak, Okta, or any standard OIDC provider): when the upstream API requires the signed-in user's own bearer token:
+  1. Enable `"forwardTokens": true` and list the required `"scopes"` (include `"offline_access"` if your provider requires it to issue a `refresh_token`) on your `"kind": "oidc"` provider in `mistri.json`. Production requires `MISTRI_SECRETS_KEY` (32+ bytes); tokens are sealed at rest with AES-256-GCM on the server, never exposed to browsers or `/api/auth/*`, and refreshed automatically via `refresh_token` rotation within a 60-second expiry window ([Identity providers](/docs/identity-providers/)).
+  2. Consume the delegated token in whichever server surface calls the upstream API:
+     - **`"kind": "http"` OpenAPI sources:** set `"forwardUserBearer": "<provider-id>"` (or `true` for the signed-in user's forwardable OIDC provider) on the connection. Mistri attaches `Authorization: Bearer <token>`, bypasses shared response caches and cursor walks so responses never leak across users, and refuses anonymous or tokenless reads with `401` ([Connections and services](/docs/services/#http-apis-kind-http)).
+     - **`defineIntegration` actions:** call `await userToken?.()` (or `await userToken?.('<provider-id>')`) inside `actions.<name>.run(client, input, { idempotencyKey, signal, userToken })`. `userToken` is provided for interactive signed-in commands and is `undefined` in background jobs, workflows, and webhooks ([Integrations](/docs/integrations/)).
+     - **`defineRoute` handlers:** call `await userToken()` (or `await userToken('<provider-id>')`) from the route handler context; it returns `undefined` when anonymous or unavailable ([SSR, ISR, routes and middleware](/docs/web-platform/#custom-http-routes-routesroutets)).
+
+```json title="mistri.json"
+{
+  "connections": [
+    {
+      "name": "workforce",
+      "kind": "oidc",
+      "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+      "clientId": "<application-id>",
+      "clientSecret": "${WORKFORCE_CLIENT_SECRET}",
+      "scopes": ["offline_access", "api://<upstream-api-id>/records.read"],
+      "forwardTokens": true
+    },
+    {
+      "name": "upstream",
+      "kind": "http",
+      "url": "https://api.upstream.example/v1/",
+      "description": "upstream.http.json",
+      "forwardUserBearer": "workforce"
+    }
+  ]
+}
+```
 
 ### C. Expose custom HTTP endpoints and receive inbound webhooks (`routes/**/*.route.ts`)
 

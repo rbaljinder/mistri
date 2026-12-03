@@ -1084,7 +1084,7 @@ const isConstant = (value: unknown): value is WriteConstant =>
   Object.keys(value).length === 1 &&
   ['now', 'today', 'me'].includes((value as { auto?: unknown }).auto as string);
 
-/* Each constant replaced by what it means now, in its column's format; the rest as given. */
+/* Each constant replaced by what it means now, in its column's format; undefined keys omitted; the rest as given. */
 async function withConstants(
   table: CommandTable,
   values: Record<string, unknown>,
@@ -1092,6 +1092,11 @@ async function withConstants(
 ): Promise<Record<string, unknown>> {
   let out: Record<string, unknown> | undefined;
   for (const [column, value] of Object.entries(values)) {
+    if (value === undefined) {
+      out ??= { ...values };
+      delete out[column];
+      continue;
+    }
     if (!isConstant(value)) continue;
     const meta = table.meta.columns.find((candidate) => candidate.name === column);
     if (!meta) throw new Error(`${table.name}: "${column}" is not one of its columns.`);
@@ -1749,13 +1754,13 @@ function tableHandle(
   };
   if (!writable) return Object.freeze(read);
   const writer = tx as WriteTransaction;
-  /* The changes as written: constants worked out, each column one of the table's. */
+  /* The changes as written: constants worked out, undefined keys omitted, each column one of the table's. */
   const changed = async (changes: unknown): Promise<Record<string, Value>> => {
-    const values = { ...(await withConstants(table, changes as Record<string, unknown>, options)) } as Record<string, Value>;
-    for (const column of Object.keys(values)) {
+    const raw = changes as Record<string, unknown>;
+    for (const column of Object.keys(raw)) {
       if (!Object.hasOwn(table.kinds, column)) throw new Error(`${name}: "${column}" is not one of its columns.`);
     }
-    return values;
+    return { ...(await withConstants(table, raw, options)) } as Record<string, Value>;
   };
   /* One row's guarded update: its revision bumped, and guarded by exactly the changed columns, each at the value
      this row was read with — but a JSON column, which no engine compares and which is written whole (appAccess.ts). */

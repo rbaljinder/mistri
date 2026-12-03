@@ -181,6 +181,8 @@ export async function readPreparedRecord(
     tenant?: Readonly<Record<string, TenantValue>>;
     /** The tables it writes that the actor may only add to (businessCommandAuthorization.ts insertOnly). */
     insertOnly?: ReadonlyMap<string, string>;
+    /** The App's `ui.currency`, forwarded to `readCommandInput` for minor-unit money fields without their own currency. */
+    currency?: string;
   },
 ): Promise<PreparedCommand> {
   const { command, key, catalog } = options;
@@ -309,6 +311,7 @@ export async function readPreparedRecord(
     options.actor,
     { reader: tx, catalog, target: command.target, record, visible },
     options.tenant,
+    options.currency,
   );
   if (!initial) return { expectedVersion, ...choices, ...asked, ...(Object.keys(started).length ? { initial: started } : {}) };
   const value = await initial(
@@ -335,7 +338,7 @@ export async function readPreparedRecord(
   const given: Record<string, unknown> = { ...started, ...(value ?? {}) };
   // A field this record is not asked starts as nothing, whatever `initial` says of it.
   for (const name of withheld) delete given[name];
-  return { expectedVersion, initial: servedInitial(command, options.commandId, given), ...choices, ...asked };
+  return { expectedVersion, initial: servedInitial(command, options.commandId, given, options.currency), ...choices, ...asked };
 }
 
 /* Whether each column a path names past the target's own is one the actor reads: the next hop's reference and
@@ -344,6 +347,63 @@ function pathReadable(actor: BusinessCommandActor, catalog: CommandCatalog, targ
   const segments = path.split('.');
   const { crossed } = recordPathEnd(catalog, target, path);
   return crossed.every((table, index) => mayReadColumn(actor, table, segments[index + 1]));
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && [null, Object.prototype].includes(Object.getPrototypeOf(value));
+
+const isSensitiveField = (field: AppCommandField): boolean => field.type === 'text' && Boolean(field.sensitive);
+
+/* Recursively drop `undefined` object keys and array entries so canonicalCommandJson never fails on optional gaps. */
+function stripUndefined(value: unknown, depth = 0): unknown {
+  if (depth > 32) return value;
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (item !== undefined) out.push(stripUndefined(item, depth + 1));
+    }
+    return out;
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry !== undefined) out[key] = stripUndefined(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/* Second-pass sibling `below`/`above` check across kept siblings: drops only the violating field rather than returning
+   an invalid pair or discarding an entire group. */
+function recheckSiblingBounds(
+  fields: readonly AppCommandField[],
+  kept: Record<string, unknown>,
+  onDrop?: (name: string, reason: string) => void,
+): void {
+  for (const field of fields) {
+    if (
+      (field.type !== 'number' &&
+        field.type !== 'money' &&
+        field.type !== 'date' &&
+        field.type !== 'month' &&
+        field.type !== 'time' &&
+        field.type !== 'datetime') ||
+      !Object.hasOwn(kept, field.name)
+    )
+      continue;
+    const compared = (name: string) => (field.type === 'money' ? Number(kept[name]) : (kept[name] as number | string));
+    const mine = compared(field.name);
+    if (field.below !== undefined && Object.hasOwn(kept, field.below) && !(mine < compared(field.below))) {
+      delete kept[field.name];
+      onDrop?.(field.name, `must be below "${field.below}"`);
+      continue;
+    }
+    if (field.above !== undefined && Object.hasOwn(kept, field.above) && !(mine > compared(field.above))) {
+      delete kept[field.name];
+      onDrop?.(field.name, `must be above "${field.above}"`);
+    }
+  }
 }
 
 /* Each starting value on its own: one the field would refuse (a column grown past its max) is left for the
@@ -363,9 +423,12 @@ async function startingValues(
       }
     | undefined,
   tenant: Readonly<Record<string, TenantValue>> | undefined,
+  currency?: string,
 ): Promise<Record<string, unknown>> {
   const started: Record<string, unknown> = {};
+  const readOptions = { partial: true as const, wire: true as const, ...(currency ? { currency } : {}) };
   for (const field of starts) {
+    if (isSensitiveField(field)) continue;
     const start = field.default as { record?: string; tenant?: string };
     let value: unknown;
     if (start.tenant !== undefined) value = tenant?.[start.tenant];
@@ -379,39 +442,145 @@ async function startingValues(
     try {
       // Alone, so a bound beside a sibling (`below`) is not judged against a sibling that is not there.
       const { below: _below, above: _above, ...alone } = field as typeof field & { below?: string; above?: string };
-      Object.assign(started, readCommandInput([alone as typeof field], { [field.name]: value }, { partial: true, wire: true }));
+      Object.assign(started, readCommandInput([alone as typeof field], { [field.name]: value }, readOptions));
     } catch {
       /* left empty */
     }
   }
+  recheckSiblingBounds(starts, started);
   return started;
+}
+
+function validateInitialFields(
+  fields: readonly AppCommandField[],
+  commandId: string,
+  given: Record<string, unknown>,
+  currency: string | undefined,
+  prefix: string,
+): Record<string, unknown> {
+  const fieldsByName = new Map(fields.map((field) => [field.name, field]));
+  const kept: Record<string, unknown> = {};
+  const readOptions = { partial: true as const, wire: true as const, ...(currency ? { currency } : {}) };
+  const pathOf = (name: string) => (prefix ? `${prefix}.${name}` : name);
+  const warnInvalid = (path: string, reason: string) => {
+    console.warn(`[mistri] initial() for command "${commandId}" returned invalid value for field "${path}" (${reason}); dropping it.`);
+  };
+  for (const [name, raw] of Object.entries(given)) {
+    if (raw === undefined) continue;
+    const path = pathOf(name);
+    const field = fieldsByName.get(name);
+    if (!field) {
+      console.warn(`[mistri] initial() for command "${commandId}" returned undeclared field "${path}"; dropping it.`);
+      continue;
+    }
+    if (isSensitiveField(field)) {
+      console.warn(`[mistri] initial() for command "${commandId}" returned sensitive field "${path}"; dropping it.`);
+      continue;
+    }
+    if ((field.type === 'group' || field.type === 'lines') && raw === null) continue;
+    if (field.type === 'group' && !field.repeat) {
+      if (!isPlainObject(raw)) {
+        warnInvalid(path, 'expected object');
+        continue;
+      }
+      const hadEntries = Object.values(raw).some((entry) => entry !== undefined);
+      const sub = validateInitialFields(field.fields, commandId, raw, currency, path);
+      if (!hadEntries || Object.keys(sub).length > 0) kept[name] = sub;
+      continue;
+    }
+    if (field.type === 'group' && field.repeat) {
+      if (!Array.isArray(raw)) {
+        warnInvalid(path, 'expected array');
+        continue;
+      }
+      const present = raw.filter((row) => row !== undefined);
+      if (present.length > field.repeat.max) {
+        warnInvalid(path, `at most ${field.repeat.max} rows`);
+        continue;
+      }
+      const rows: Record<string, unknown>[] = [];
+      for (let i = 0; i < present.length; i++) {
+        const row = present[i];
+        const rowPath = `${path}[${i}]`;
+        if (!isPlainObject(row)) {
+          warnInvalid(rowPath, 'expected object');
+          continue;
+        }
+        const hadEntries = Object.values(row).some((entry) => entry !== undefined);
+        const sub = validateInitialFields(field.fields, commandId, row, currency, rowPath);
+        if (!hadEntries || Object.keys(sub).length > 0) rows.push(sub);
+      }
+      kept[name] = rows;
+      continue;
+    }
+    if (field.type === 'lines') {
+      if (!Array.isArray(raw)) {
+        warnInvalid(path, 'expected array');
+        continue;
+      }
+      const present = raw.filter((row) => row !== undefined);
+      if (present.length > field.max) {
+        warnInvalid(path, `at most ${field.max} rows`);
+        continue;
+      }
+      const rows: Record<string, unknown>[] = [];
+      for (let i = 0; i < present.length; i++) {
+        const row = present[i];
+        const rowPath = `${path}[${i}]`;
+        if (!isPlainObject(row)) {
+          warnInvalid(rowPath, 'expected object');
+          continue;
+        }
+        const hadEntries = Object.values(row).some((entry) => entry !== undefined);
+        const rowKept: Record<string, unknown> = {};
+        for (const [col, cellRaw] of Object.entries(row)) {
+          if (cellRaw === undefined) continue;
+          const cellPath = `${rowPath}.${col}`;
+          if (!field.show.includes(col)) {
+            console.warn(`[mistri] initial() for command "${commandId}" returned undeclared field "${cellPath}"; dropping it.`);
+            continue;
+          }
+          try {
+            const detached = JSON.parse(canonicalCommandJson({ [name]: [{ [col]: stripUndefined(cellRaw) }] })) as unknown;
+            const validated = readCommandInput([field], detached, readOptions);
+            const first = (validated[name] as Record<string, unknown>[] | undefined)?.[0];
+            if (first && Object.hasOwn(first, col)) rowKept[col] = first[col];
+          } catch (error) {
+            const reason = error instanceof Error && error.message ? error.message : 'value failed field validation';
+            warnInvalid(cellPath, reason);
+          }
+        }
+        if (!hadEntries || Object.keys(rowKept).length > 0) rows.push(rowKept);
+      }
+      kept[name] = rows;
+      continue;
+    }
+    try {
+      const detached = JSON.parse(canonicalCommandJson({ [name]: stripUndefined(raw) })) as unknown;
+      const { below: _below, above: _above, ...alone } = field as typeof field & { below?: string; above?: string };
+      const validated = readCommandInput([alone as typeof field], detached, readOptions);
+      Object.assign(kept, validated);
+    } catch (error) {
+      const reason = error instanceof Error && error.message ? error.message : 'value failed field validation';
+      warnInvalid(path, reason);
+    }
+  }
+  recheckSiblingBounds(fields, kept, (fieldName, reason) => warnInvalid(pathOf(fieldName), reason));
+  return kept;
 }
 
 /* Each field from initial() validated on its own: invalid or undeclared fields are dropped with a warning so the form
    still opens with valid prefills rather than failing 500 invalid_result. */
-function servedInitial(command: AnyBusinessCommand, commandId: string, given: Record<string, unknown>): Record<string, unknown> {
+function servedInitial(
+  command: AnyBusinessCommand,
+  commandId: string,
+  given: Record<string, unknown>,
+  currency?: string,
+): Record<string, unknown> {
   if (!given || typeof given !== 'object' || Array.isArray(given)) {
     throw new BusinessCommandExecutionError('invalid_result');
   }
-  const fieldsByName = new Map(command.fields.map((field) => [field.name, field]));
-  const kept: Record<string, unknown> = {};
-  for (const [name, raw] of Object.entries(given)) {
-    if (raw === undefined) continue;
-    const field = fieldsByName.get(name);
-    if (!field) {
-      console.warn(`[mistri] initial() for command "${commandId}" returned undeclared field "${name}"; dropping it.`);
-      continue;
-    }
-    try {
-      const detached = JSON.parse(canonicalCommandJson({ [name]: raw })) as unknown;
-      const { below: _below, above: _above, ...alone } = field as typeof field & { below?: string; above?: string };
-      const validated = readCommandInput([alone as typeof field], detached, { partial: true, wire: true });
-      Object.assign(kept, validated);
-    } catch (error) {
-      const reason = error instanceof Error && error.message ? error.message : 'value failed field validation';
-      console.warn(`[mistri] initial() for command "${commandId}" returned invalid value for field "${name}" (${reason}); dropping it.`);
-    }
-  }
+  const kept = validateInitialFields(command.fields, commandId, given, currency, '');
   try {
     return JSON.parse(canonicalCommandJson(kept));
   } catch {
@@ -439,6 +608,7 @@ async function readPreparedStart(
     requestId?: string;
     tenant?: Readonly<Record<string, TenantValue>>;
     insertOnly?: ReadonlyMap<string, string>;
+    currency?: string;
   },
 ): Promise<PreparedCommand> {
   const { command, catalog, signal, now, flags } = options;
@@ -446,7 +616,7 @@ async function readPreparedStart(
   if (Object.keys(options.key).length) throw new BusinessCommandExecutionError('invalid_input', 'not_applied', 'key');
   if (!preparesInitial(command)) return { expectedVersion: 0 };
   if (!commandFlagEnabled(command, flags)) throw new BusinessCommandExecutionError('forbidden');
-  const started = await startingValues(preparedStarts(command), options.actor, undefined, options.tenant);
+  const started = await startingValues(preparedStarts(command), options.actor, undefined, options.tenant, options.currency);
   const initial = registeredInitial(command);
   const tx = Object.freeze<Pick<WriteTransaction, 'query' | 'count' | 'aggregate' | 'cte'>>({
     query: (request) => records.query(request),
@@ -496,5 +666,5 @@ async function readPreparedStart(
   }
   const given: Record<string, unknown> = { ...started, ...(value ?? {}) };
   for (const name of withheld) delete given[name];
-  return { expectedVersion: 0, initial: servedInitial(command, options.commandId, given), ...asked };
+  return { expectedVersion: 0, initial: servedInitial(command, options.commandId, given, options.currency), ...asked };
 }

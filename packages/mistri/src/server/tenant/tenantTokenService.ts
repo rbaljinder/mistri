@@ -108,6 +108,8 @@ export function createTenantTokenService(
     administration?: AdministrationPolicy;
     /** Whether `@platform` is active now: a service token acts only while it is, so none is issued without it. */
     platformActive?: () => Promise<boolean>;
+    /** Called immediately after a token revocation commits so auth/API read caches can be invalidated. */
+    onTokenRevoked?: () => void;
   }>,
 ) {
   const app = input.loaded.app;
@@ -373,6 +375,7 @@ export function createTenantTokenService(
       } catch {
         return refusal(503, 'tokens_unavailable', 'The token could not be revoked; ask again.');
       }
+      input.onTokenRevoked?.();
     },
   });
 }

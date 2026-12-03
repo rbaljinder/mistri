@@ -92,6 +92,8 @@ export interface ExecutionOptions {
   makerActor?: string;
   /** What the maker read to write what it wrote, kept on its provenance marks. Server-set, never input. */
   evidence?: readonly ProposalEvidence[];
+  /** Optional delegated OIDC user bearer resolver for signed-in command lookups (omitted for jobs/webhooks/anonymous runs). */
+  userToken?: (provider?: string) => Promise<string | undefined>;
 }
 
 interface CommandAnalyticsEvent {

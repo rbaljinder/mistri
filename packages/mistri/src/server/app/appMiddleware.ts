@@ -12,6 +12,7 @@
  *   - Cannot strip or overwrite platform CSP or framing headers on pass-through responses.
  */
 import { statSync } from 'node:fs';
+import { validateHeaderName, validateHeaderValue } from 'node:http';
 import { join } from 'node:path';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import type { RedirectStatus } from '../../shared/appRedirects.js';
@@ -236,6 +237,18 @@ export function middlewareMatches(middleware: AppMiddleware, ctx: AppMiddlewareM
   return false;
 }
 
+/** Validate an HTTP header name and value against Node's RFC 9110 checks (rejecting CR/LF, NUL, and invalid token chars). */
+export function isValidHttpHeader(name: unknown, value: unknown): boolean {
+  if (typeof name !== 'string' || typeof value !== 'string' || !name) return false;
+  try {
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Construct the imperative middleware context helpers (`header`, `redirect`, `rewrite`, `respond`). */
 export function createMiddlewareContext(
   base: AppMiddlewareMatchContext,
@@ -246,8 +259,14 @@ export function createMiddlewareContext(
     ...base,
     signal,
     header(name: string, value: string) {
+      if (typeof name !== 'string' || typeof value !== 'string') {
+        throw new TypeError('Middleware header name and value must be strings.');
+      }
       const lower = name.toLowerCase();
       if (FORBIDDEN_MIDDLEWARE_HEADERS.has(lower)) return;
+      if (!isValidHttpHeader(name, value)) {
+        throw new TypeError('Invalid HTTP header name or value.');
+      }
       headersOut[lower] = value;
     },
     redirect(to: string, status?: RedirectStatus): AppMiddlewareControl {

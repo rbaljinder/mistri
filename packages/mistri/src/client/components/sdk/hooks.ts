@@ -881,11 +881,13 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
   const [round, setRound] = useState(0);
   /* The handle whose answers are wanted: one for another reader or command asks everything again. */
   const current = useRef(handle);
+  const inFlight = useRef(new Set<string>());
   const mounted = useRef(true);
   const generation = useRef(0);
   useEffect(() => {
     if (current.current === handle) return;
     current.current = handle;
+    inFlight.current.clear();
     generation.current += 1;
     asked.current.clear();
     setAnswers(new Map());
@@ -930,13 +932,12 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     asked.current.clear();
     setRound((n) => n + 1);
   };
-  const track = (text: string, work: Promise<UiCommandOutcome>) => {
-    setRunning((before) => {
-      const next = new Map(before);
-      next.set(text, (next.get(text) ?? 0) + 1);
-      return next;
-    });
-    return work.finally(() => {
+  const track = (text: string, start: () => Promise<UiCommandOutcome>) => {
+    if (inFlight.current.has(text)) return Promise.resolve({ status: 'closed' as const });
+    const by = handle;
+    inFlight.current.add(text);
+    const dec = () => {
+      if (current.current === by) inFlight.current.delete(text);
       if (!mounted.current) return;
       setRunning((before) => {
         const next = new Map(before);
@@ -945,8 +946,23 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
         else next.delete(text);
         return next;
       });
+    };
+    setRunning((before) => {
+      const next = new Map(before);
+      next.set(text, (next.get(text) ?? 0) + 1);
+      return next;
+    });
+    let work: Promise<UiCommandOutcome>;
+    try {
+      work = start();
+    } catch (error) {
+      dec();
+      throw error;
+    }
+    return work.finally(() => {
+      dec();
       /* What a command changed may change what is available: asked again after it settles. */
-      again();
+      if (mounted.current) again();
     });
   };
   void round;
@@ -974,9 +990,12 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
       if (!handle.granted) return 'not-granted';
       return available(record) === false ? 'unavailable' : undefined;
     },
-    isPending: (record) => (running.get(keyText(record)) ?? 0) > 0,
-    run: (record, input, options) => track(keyText(record), handle.run(record, input, options)),
-    open: (record, input, options) => track(keyText(record), handle.open(record, input, options)),
+    isPending: (record) => {
+      const text = keyText(record);
+      return inFlight.current.has(text) || (running.get(text) ?? 0) > 0;
+    },
+    run: (record, input, options) => track(keyText(record), () => handle.run(record, input, options)),
+    open: (record, input, options) => track(keyText(record), () => handle.open(record, input, options)),
     prepare: async (record = {}, input) => {
       if (!handle.prepare) return { status: 'refused', message: say('reviewNotOffered', { label: handle.label }) };
       const prepared = await handle.prepare(record, input);

@@ -63,7 +63,7 @@ export function PromptDialog({
   };
   const dialog = useRef<ModalHandle>(null);
   const submit = () => {
-    const trimmed = input.current?.value.trim() ?? '';
+    const trimmed = (dateOnly || dateTime ? date : (input.current?.value ?? '')).trim();
     if (!trimmed || (dateOnly && !isPickerDate(trimmed)) || (dateTime && !isPickerDateTime(trimmed))) {
       input.current?.focus();
       return;

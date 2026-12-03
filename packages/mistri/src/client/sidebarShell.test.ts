@@ -123,3 +123,21 @@ test('the sidebar holds the bar unless the App says the bar, or folds its sideba
   // Folded whole, the sidebar would take the mark, the search and the account with it: that App keeps the bar.
   expect(headerInSidebar({ rail: false })).toBe(false);
 });
+
+test('collapsed rail group fold reads the group label instead of its aria-hidden initial glyph', () => {
+  page();
+  const list = document.getElementById('table-list')!;
+  list.innerHTML = `
+    <li class="nav-group">
+      <span role="heading">
+        <button class="nav-group-fold nav-group-rail">
+          <span class="nav-initial" aria-hidden="true">L</span>
+          <span class="nav-label">Leasing</span>
+        </button>
+      </span>
+    </li>
+    <li data-nested><button aria-current="true"><span class="nav-label">Rent roll</span></button></li>`;
+  dockBar(true);
+  const trail = document.querySelector('#pane-bar > .pane-trail')!;
+  expect([...trail.children].map((part) => part.textContent)).toEqual(['Leasing', '/', 'Rent roll']);
+});

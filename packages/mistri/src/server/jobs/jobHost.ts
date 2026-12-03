@@ -435,6 +435,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     appId: deployment.appId,
     app: options.app,
     attemptTimeoutMs: deployment.attemptTimeoutMs,
+    leaseMs: deployment.store.leaseMs,
     now,
   });
   const admit = options.admit;
@@ -486,7 +487,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     authorize: builtInGrants(
       builtIn,
       deployment.appId,
-      () => now() + deployment.attemptTimeoutMs,
+      () => now() + deployment.store.leaseMs,
       admit
         ? async (request) => {
             const grant = await granted(request);
@@ -787,6 +788,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
             now,
             attemptTimeoutMs: deployment.attemptTimeoutMs,
             tenancy,
+            ...(options.tenants ? { tenants: options.tenants } : {}),
           },
           at,
         );

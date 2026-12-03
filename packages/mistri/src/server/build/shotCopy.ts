@@ -84,6 +84,11 @@ function rewriteConfigObject(
     for (const key of ['dir', 'path', 'entry', 'commands', 'jobs', 'policy', 'migrations']) {
       if (typeof appObj[key] === 'string') appObj[key] = resolveRelativeField(appObj[key], configDir);
     }
+    if (appObj.migrations && typeof appObj.migrations === 'object' && !Array.isArray(appObj.migrations)) {
+      const mig = { ...(appObj.migrations as Record<string, unknown>) };
+      if (typeof mig.dir === 'string') mig.dir = resolveRelativeField(mig.dir, configDir);
+      appObj.migrations = mig;
+    }
     out.app = appObj;
   }
 
@@ -97,7 +102,13 @@ function rewriteConfigObject(
         changed = true;
       }
     }
-    if (typeof copy.migrations === 'string') copy.migrations = resolveRelativeField(copy.migrations, configDir);
+    if (typeof copy.migrations === 'string') {
+      copy.migrations = resolveRelativeField(copy.migrations, configDir);
+    } else if (copy.migrations && typeof copy.migrations === 'object' && !Array.isArray(copy.migrations)) {
+      const mig = { ...(copy.migrations as Record<string, unknown>) };
+      if (typeof mig.dir === 'string') mig.dir = resolveRelativeField(mig.dir, configDir);
+      copy.migrations = mig;
+    }
     return copy;
   };
 

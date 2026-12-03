@@ -177,14 +177,15 @@ export function createJobRunner(options: {
     });
     const onHalt = () => interrupt('shutdown');
     interrupts.add(onHalt);
-    const effectiveTimeoutMs =
-      definition.timeoutMs ??
-      (definition.leaseMs !== undefined
+    const effectiveLease = definition.leaseMs ?? store.policy.leaseMs;
+    const derivedTimeoutMs =
+      definition.leaseMs !== undefined
         ? Math.min(
             timeoutMs,
-            definition.leaseMs > 10_000 ? Math.max(1_000, definition.leaseMs - 5_000) : Math.max(1, Math.floor(definition.leaseMs * 0.8)),
+            effectiveLease > 10_000 ? Math.max(1_000, effectiveLease - 5_000) : Math.max(1, Math.floor(effectiveLease * 0.8)),
           )
-        : timeoutMs);
+        : timeoutMs;
+    const effectiveTimeoutMs = Math.max(1, Math.min(definition.timeoutMs ?? derivedTimeoutMs, effectiveLease - 1));
     const timer = setTimeout(() => interrupt('timeout'), effectiveTimeoutMs);
     const context: JobContext = Object.freeze({
       jobId: id,
@@ -220,13 +221,13 @@ export function createJobRunner(options: {
       if (result.kind === 'interrupted') {
         const code = result.code;
         controller.abort();
-        // Wait for a cooperative handler to let go, but not past the lease:
+        // Wait for a cooperative handler to let go, but not past the effective lease:
         // after that the store's expiry owns the job, not this runner.
         let grace: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
           run,
           new Promise<void>((resolve) => {
-            grace = setTimeout(resolve, Math.max(0, claimedAt + store.policy.leaseMs - now() - 1));
+            grace = setTimeout(resolve, Math.max(0, claimedAt + effectiveLease - now() - 1));
           }),
         ]);
         clearTimeout(grace);

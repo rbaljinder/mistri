@@ -100,6 +100,8 @@ export interface AuthStoreReads {
   prime(key: string, value: unknown, mark: ReadMark, tags?: AuthSessionTags): void;
   /** Monotonic counter bumped on every local or cross-worker mutation of the auth store. */
   writeEpoch?(): number;
+  /** Invalidate all cached reads for this store (L1, L2 rev marker, auth.evict, session.evict, and writeEpoch). */
+  invalidate?(): void;
   /** The pool's client is about to send `text`; what it returns is called once it is answered. */
   statement(client: object, text: string | undefined, params?: readonly unknown[]): () => void;
   /** The client's connection ended: a transaction it held open with a write in it is over. */
@@ -453,6 +455,7 @@ export function createAuthStoreReads(
     },
     prime: (key, value, mark, tags) => put(key, value, mark, tags),
     writeEpoch: () => shared.seq,
+    invalidate: changed,
     statement(client, text, params) {
       const state = open.get(client);
       const statement = text === undefined ? undefined : statementHead(text).trim().replace(/;\s*$/, '');
@@ -509,6 +512,22 @@ export function createAuthStoreReads(
       if (state && state.scope !== 'none') flushTx(state);
     },
   };
+}
+
+/**
+ * Invalidate all auth/API-token read caches for `store` (used after maintenance
+ * transactions that bypass the runtime auth pool, such as API token revocation).
+ */
+export function invalidateAuthStoreReads(store: string, clock: () => number = Date.now, l2Override?: SharedCacheHandle): void {
+  const digest = storeKey(store);
+  const shared = epochs.get(store) ?? byDigest.get(digest);
+  if (shared) bumpGlobal(shared);
+  const cache = l2Override ?? activeSharedCache();
+  if (cache) {
+    void cache.setMarker(`auth:r:${digest}:*`, String(clock()), DEFAULT_AUTH_READ_TTL_MS + 5_000);
+    void cache.publish('auth.evict', { store: digest });
+  }
+  if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
 }
 
 /** Per-request cache for the SHA-256 digest of presented auth headers (`cookie`, `authorization`). */

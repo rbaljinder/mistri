@@ -459,3 +459,31 @@ test('an App without workspaces draws the whole menu and offers no switcher', ()
   expect(workspaceSwitcher(app as never)).toBeNull();
   expect(labels(sidebarItems(''))).toEqual(['All', 'Tickets', 'People']);
 });
+
+test('a collapsed group holding an Assistant room reveals while the Assistant room is active', () => {
+  app = {
+    name: 'Assistant Group',
+    resources: {},
+    views: {
+      ask: { assistant: true, label: 'Ask' },
+      invoices: { table: 'invoice', label: 'Invoices' },
+    },
+    nav: [
+      {
+        group: 'tools',
+        label: 'Tools',
+        folded: true,
+        children: [{ view: 'ask', label: 'Ask' }],
+      },
+      { view: 'invoices', label: 'Invoices' },
+    ],
+  };
+  const folded = sidebarItems('').find((item) => item.kind === 'group' && item.groupId === 'tools');
+  expect(folded).toMatchObject({ expanded: false, reveal: false });
+
+  walkTo({ kind: 'page', pageId: 'app:assistant' });
+  const activeItems = sidebarItems('');
+  const revealed = activeItems.find((item) => item.kind === 'group' && item.groupId === 'tools');
+  expect(revealed).toMatchObject({ expanded: true, reveal: true });
+  expect(activeItems.some((item) => item.kind === 'form' && item.page === 'app:assistant')).toBe(true);
+});

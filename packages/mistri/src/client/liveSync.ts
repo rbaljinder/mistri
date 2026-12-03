@@ -119,6 +119,7 @@ export function startLiveSync(next: LiveOptions): void {
   stopWatching = watchEngagement();
   addHostListener(document, 'visibilitychange', onVisibility);
   addHostListener(window, 'pagehide', onPageHide);
+  addHostListener(window, 'pageshow', onPageShow);
   unsubscribe = [subscribeSessionIdentity(onIdentity), subscribeTenantLease(onLease)];
   void follow(current);
 }
@@ -141,6 +142,7 @@ export function stopLiveSync(): void {
   batch = undefined;
   removeHostListener(document, 'visibilitychange', onVisibility);
   removeHostListener(window, 'pagehide', onPageHide);
+  removeHostListener(window, 'pageshow', onPageShow);
   for (const stop of unsubscribe) stop();
   unsubscribe = [];
   stopWatching?.();
@@ -183,6 +185,12 @@ function onPageHide(): void {
   current.controller?.abort('stop' satisfies Cause);
   current.wake?.();
   current.wakeVisibility?.();
+}
+
+function onPageShow(event: PageTransitionEvent): void {
+  if (!event.persisted || !options || locked()) return;
+  if (session && !session.stopped) return;
+  startLiveSync(options);
 }
 
 /* Another account or tenant is another stream; the page starts it again when it has an App to show. */
