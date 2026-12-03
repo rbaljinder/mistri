@@ -116,7 +116,7 @@ const page = definePage({
               <Text as="span" size="sm" muted>
                 /
               </Text>
-              <a href={href.page('browse', { q: `category = "${item.category}"` })}>{item.category}</a>
+              <a href={href.page('category', { slug: item.category.toLowerCase() })}>{item.category}</a>
             </>
           ) : null}
         </Row>

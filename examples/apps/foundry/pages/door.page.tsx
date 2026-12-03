@@ -91,7 +91,7 @@ function DoorPage(): ReactNode {
           </Row>
           <Row gap="tight" ariaLabel={t('browseByCategory')}>
             {CATEGORIES.map((cat) => (
-              <ButtonLink key={cat} href={href.page('browse', { q: `category = "${cat}"` })} variant="secondary" size="sm">
+              <ButtonLink key={cat} href={href.page('category', { slug: cat.toLowerCase() })} variant="secondary" size="sm">
                 {cat}
               </ButtonLink>
             ))}

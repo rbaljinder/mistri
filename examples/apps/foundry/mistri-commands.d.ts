@@ -18,12 +18,13 @@ export type Commands = {
 /** Each free-form page's loader, by the page's path (null: it names none): what `PageProps<'<path>'>` types its `data` from. */
 export type PageLoaders = {
   browse: null;
+  category: null;
   door: null;
   item: null;
 };
 
 /** Each free-form page by its path (pages/<path>.page.tsx): what the App's `home` may name beside its views. */
-export type PagePaths = "browse" | "door" | "item";
+export type PagePaths = "browse" | "category" | "door" | "item";
 
 /** Each form view by its key, with the command it runs: what `page.useForm(view).open(input)` is typed by. */
 export type FormCommands = {

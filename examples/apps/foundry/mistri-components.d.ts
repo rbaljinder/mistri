@@ -7,6 +7,9 @@ import type { Rows } from './mistri-schema.d.ts';
 /** The props of the page "page-browse". */
 export type PageBrowseProps = PageProps;
 
+/** The props of the page "page-category". */
+export type PageCategoryProps = PageProps;
+
 /** The props of the page "page-door". */
 export type PageDoorProps = PageProps;
 
