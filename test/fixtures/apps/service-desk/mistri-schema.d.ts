@@ -37,29 +37,29 @@ export type Tables = {
 /** Each table's row as a command handler reads it, every column with its
     value's type: what `defineSource<Rows>` in @mistriwork/mistri/commands types. */
 export type Rows = {
-  asset: { id: number; name: string; asset_tag: string; kind: string; service_id: number; location_id: number; assigned_to: number | null; vendor_id: number; status: string; purchased_on: string };
-  asset_relation: { id: number; name: string; asset_id: number; depends_on: number; kind: string };
+  asset: { id: number; name: string; asset_tag: string; kind: "server" | "laptop" | "network" | "application"; service_id: number; location_id: number; assigned_to: number | null; vendor_id: number; status: "in_service" | "maintenance" | "retired"; purchased_on: string };
+  asset_relation: { id: number; name: string; asset_id: number; depends_on: number; kind: "depends_on" | "hosted_on" | "connects_to" };
   catalog_category: { id: number; name: string; description: string };
   catalog_item: { id: number; name: string; category_id: number; service_id: number; description: string; price: number; fulfillment_days: number; approval_required: boolean; active: boolean };
-  change_approval: { id: number; name: string; change_id: number; reviewer_id: number; decision: string; rationale: string | null };
+  change_approval: { id: number; name: string; change_id: number; reviewer_id: number; decision: "pending" | "approved" | "rejected"; rationale: string | null };
   change_note: { id: number; name: string; body: string; change_id: number; author_id: number; created_at: string };
-  change_request: { id: number; name: string; reference: string; service_id: number; owner_id: number; team_id: number; kind: string; risk: string; status: string; starts_at: string | null; ends_at: string | null; reason: string; implementation_plan: string | null; rollback_plan: string | null; validation_plan: string | null; problem_id: number | null };
-  change_task: { id: number; name: string; change_id: number; owner_id: number; status: string; due_at: string | null; instructions: string | null };
+  change_request: { id: number; name: string; reference: string; service_id: number; owner_id: number; team_id: number; kind: "standard" | "normal" | "emergency"; risk: "low" | "medium" | "high"; status: "draft" | "assess" | "authorize" | "scheduled" | "implement" | "review" | "closed" | "canceled"; starts_at: string | null; ends_at: string | null; reason: string; implementation_plan: string | null; rollback_plan: string | null; validation_plan: string | null; problem_id: number | null };
+  change_task: { id: number; name: string; change_id: number; owner_id: number; status: "open" | "in_progress" | "done" | "blocked"; due_at: string | null; instructions: string | null };
   department: { id: number; name: string; cost_center: string };
-  fulfillment_task: { id: number; name: string; request_item_id: number; team_id: number; assignee_id: number | null; status: string; due_on: string | null; instructions: string | null };
-  incident: { id: number; name: string; reference: string; description: string; status: string; priority: string; caller_id: number; service_id: number; asset_id: number | null; team_id: number; assignee_id: number | null; problem_id: number | null; sla_id: number; opened_at: string; due_at: string | null; resolution: string | null };
+  fulfillment_task: { id: number; name: string; request_item_id: number; team_id: number; assignee_id: number | null; status: "open" | "in_progress" | "blocked" | "done"; due_on: string | null; instructions: string | null };
+  incident: { id: number; name: string; reference: string; description: string; status: "new" | "triage" | "in_progress" | "pending" | "resolved" | "closed"; priority: "critical" | "high" | "normal" | "low"; caller_id: number; service_id: number; asset_id: number | null; team_id: number; assignee_id: number | null; problem_id: number | null; sla_id: number; opened_at: string; due_at: string | null; resolution: string | null };
   incident_note: { id: number; name: string; body: string; incident_id: number; author_id: number; created_at: string };
-  knowledge_article: { id: number; name: string; service_id: number; author_id: number; status: string; summary: string; body: string; reviewed_on: string | null };
+  knowledge_article: { id: number; name: string; service_id: number; author_id: number; status: "draft" | "published" | "retired"; summary: string; body: string; reviewed_on: string | null };
   location: { id: number; name: string; city: string; timezone: string };
   order_line: { id: number; name: string; order_id: number; request_item_id: number; quantity: number; unit_price: number; received_quantity: number };
   person: { id: number; name: string; email: string; department_id: number; location_id: number; role: string };
-  problem: { id: number; name: string; service_id: number; owner_id: number; status: string; root_cause: string | null; workaround: string | null };
-  purchase_order: { id: number; name: string; reference: string; vendor_id: number; buyer_id: number; status: string; ordered_on: string | null; expected_on: string | null; shipping_location_id: number };
-  request_approval: { id: number; name: string; request_id: number; reviewer_id: number; decision: string; rationale: string | null };
-  request_item: { id: number; name: string; request_id: number; catalog_item_id: number; quantity: number; status: string; specifications: string | null };
-  service: { id: number; name: string; description: string; owner_id: number; team_id: number; criticality: string; status: string; vendor_id: number | null };
-  service_request: { id: number; name: string; reference: string; requested_for: number; department_id: number; status: string; justification: string; opened_at: string; needed_on: string | null };
-  sla_policy: { id: number; name: string; priority: string; response_minutes: number; resolution_minutes: number; calendar: string };
+  problem: { id: number; name: string; service_id: number; owner_id: number; status: "investigating" | "known_error" | "resolved"; root_cause: string | null; workaround: string | null };
+  purchase_order: { id: number; name: string; reference: string; vendor_id: number; buyer_id: number; status: "draft" | "issued" | "part_received" | "received" | "canceled"; ordered_on: string | null; expected_on: string | null; shipping_location_id: number };
+  request_approval: { id: number; name: string; request_id: number; reviewer_id: number; decision: "pending" | "approved" | "rejected"; rationale: string | null };
+  request_item: { id: number; name: string; request_id: number; catalog_item_id: number; quantity: number; status: "requested" | "approved" | "ordered" | "delivered" | "canceled"; specifications: string | null };
+  service: { id: number; name: string; description: string; owner_id: number; team_id: number; criticality: "critical" | "high" | "normal"; status: "operational" | "degraded" | "maintenance"; vendor_id: number | null };
+  service_request: { id: number; name: string; reference: string; requested_for: number; department_id: number; status: "submitted" | "awaiting_approval" | "approved" | "fulfilling" | "completed" | "canceled"; justification: string; opened_at: string; needed_on: string | null };
+  sla_policy: { id: number; name: string; priority: "critical" | "high" | "normal" | "low"; response_minutes: number; resolution_minutes: number; calendar: string };
   support_team: { id: number; name: string; lead_id: number; coverage: string };
   team_member: { id: number; name: string; team_id: number; person_id: number };
   vendor: { id: number; name: string; contact_email: string; support_tier: string };
