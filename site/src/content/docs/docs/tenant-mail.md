@@ -99,10 +99,11 @@ x-mistri-signature: v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
 | --- | --- |
 | 204 | taken, or the same Message-ID again |
 | 202 | dropped and logged: Auto-Submitted other than `no`, Precedence `bulk`/`list`/`junk`, a bounce, mail from this server's own addresses, or more than 30 messages from one sender to one tenant in an hour |
-| 401 | no valid signature, or a timestamp more than five minutes off |
+| 401 | missing, malformed or invalid signature, or a stale timestamp more than five minutes off (rejected before reading the body when headers fail pre-check) |
 | 404 | no active tenant's address |
 | 409 | the same signed delivery again |
-| 413 | larger than `maxBytes` (default 10 MiB), or an attachment past its file resource's limit |
+| 413 | declared `Content-Length` past the wire cap (rejected before buffering), body larger than `maxBytes` (default 10 MiB), or an attachment past its file resource's limit |
+| 503 | more than 4 concurrent inbound mail body reads in flight (`Retry-After: 5`) |
 
 Dropped and unrouted messages are kept in the platform's mail log
 (`__mistri_mail_log`, or `mistri.mail_log` on PostgreSQL, 90 days), never shown to the App.

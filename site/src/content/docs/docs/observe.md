@@ -84,6 +84,26 @@ Failed jobs and webhook deliveries wait for an operator. Outside a suite's Conso
 
 A redrive puts the work back in line and records the operator. A worker that halts stays halted until the process restarts.
 
+## Streaming read-audit events
+
+Resources with `audit: { reads: true }` write durable read-audit rows first. To mirror committed rows into a SIEM or log pipeline, register a post-commit listener with `registerReadAuditStreamSink` and `createBatchedNdjsonAuditSink` from `@mistriwork/mistri/maintenance`:
+
+```ts
+import { createBatchedNdjsonAuditSink, registerReadAuditStreamSink } from '@mistriwork/mistri/maintenance';
+
+const sink = createBatchedNdjsonAuditSink({
+  deliver: async (ndjson, count) => { /* POST to your collector or SIEM */ },
+  maxBatchSize: 100,    // default 100
+  flushIntervalMs: 1000, // default 1000 (<= 0 disables timer)
+  maxQueueSize: 4096,   // default 4096; excess rows are dropped to bound memory
+  onError: (error, droppedCount) => { /* observe delivery errors or drops */ },
+});
+const unsubscribe = registerReadAuditStreamSink(sink.listener);
+// On shutdown: unsubscribe(); await sink.close();
+```
+
+Listeners run only after the durable read-audit append commits and are error-isolated and non-blocking, so a slow or unreachable SIEM never delays requests or weakens the fail-closed audit record. `sink.stats()` reports `{ queued, delivered, dropped, errors }` and `sink.flush()` drains pending batches on demand.
+
 ## Common mistakes
 
 - The observer address answers 404 → the server started without `--dev`; `npx @mistriwork/mistri observe` prints the address when it is on.

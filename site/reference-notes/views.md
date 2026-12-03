@@ -41,6 +41,8 @@ rows are a grid.
 | `split: { detail?, limit? }` | The list beside the picked record, addressed `/inbox/2`. |
 | `calendar(date, primary, { end?, lines?, badge? })` | A month grid; with `end`, a bar across the days. |
 | `cards(primary, { value?, badge?, icon?, description?, lines?, facts?, image?, media? })` | A grid of cards; a page's related list takes the same. |
+| `tree(parent, primary, { lines? })` | A collapsible hierarchy over a self-referencing `parent` column (up to 2,000 rows). |
+| `gantt(start, end, primary, { by?, progress? })` | Bars along time from `start` to `end`, grouped in rows by `by` with optional `progress` (up to 500 rows; Preview). |
 | `customList(component, { show })` | Rows drawn by a custom component. |
 
 ## Dashboard sections
@@ -51,9 +53,14 @@ rows are a grid.
 | `chart(title, table, by, { shape?, measure? })` | `line` (default), `bar`, `donut`, `stacked`. |
 | `breakdown(title, table, by, { measure?, limit? })` | Groups as bars, a vocabulary's in its order. |
 | `matrix(title, table, 'stage, month close_date', opts)` | Two keys as rows and columns. |
+| `funnel(title, table, stages, { to?, empty? })` | Ordered conversion stages counted in one statement, with drop-off between required stages. |
 | `rows(title, table, { show, sort?, limit? })` | Matching rows. |
 | `board(title, table, by, { lanes?, primary?, lines? })` | Lanes, full width. |
+| `banner(title, text, { eyebrow?, icon?, action?, image? })` | A wide introductory banner across the dashboard. |
 | `note(text, opts)`, `firstRun(title, steps)`, `activity(title, resources)` | Guidance, a welcome until the tables have rows, recent changes. |
+| `find(title, resources, { placeholder?, icon? })` | One search box over one to six resources, grouped by resource. |
+| `commandButton(command, { title?, description?, label?, icon? })` | A button that runs a no-target, no-required-input command for granted roles. |
+| `custom(title, component, { rows?, figures?, props? })` | A custom React section with declared row and aggregate reads. |
 | `embed(view, { tab?, limit?, interactive?, empty? })` | A list view inside the dashboard; `empty` as a `rows` section's, else its tab's or the list's. |
 
 Every table section also takes `query`, `over` (the date column the window

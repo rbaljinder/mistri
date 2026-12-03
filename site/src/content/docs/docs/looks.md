@@ -161,7 +161,7 @@ The type roles each look says (`type.roles`, [Theme recipes](/docs/theme-recipes
 
 ## Common mistakes
 
-- A misspelled `preset` is a type error → use one of the five ids, or register a `defineTheme` result in `ui.customThemes` and name its id.
+- A misspelled `preset` is a type error → use one of the eleven ids, or register a `defineTheme` result in `ui.customThemes` and name its id.
 - A contrast failure in `mistri check` → change the color it names (`accent`, `lineControl`, `chart[2]`) until text reaches 4.5:1 and a control's edge 3:1.
 - A font that never shows → `type.font` names installed faces only; mistri fetches none, so list a fallback stack.
 - Grounds and inks set through `accent` → `accent` is one color; for grounds, register a look with `defineTheme`.

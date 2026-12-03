@@ -63,7 +63,8 @@ test('every module folder is listed in modules/index.ts', async () => {
 });
 ```
 
-The folders the platform finds by itself stay as they are: `pages/`,
+The folders and files the platform finds by itself stay as they are: `pages/`
+(including `pages/_layout.tsx`), `routes/` (`*.route.ts`), `middleware.ts`,
 `surfaces/` and `messages/`.
 
 ## 1. A resource: the table, said once
@@ -230,7 +231,7 @@ Lintel wears a look of its own, Lumen with one recipe changed; an App that names
   ui: { theme: { preset: 'sage' } },
 ```
 
-[Looks](/docs/looks/) shows all ten, and the fourteen palettes each offers.
+[Looks](/docs/looks/) shows all eleven, and the fourteen palettes each offers.
 
 ## Common first refusals
 
@@ -267,7 +268,7 @@ says what each file teaches and how its tests run.
 
 ## Related
 
-- [Sample Apps](/docs/examples/): Tick, Lintel and Ladle, what each shows and how to run it.
+- [Sample Apps](/docs/examples/): Tick, Lintel, Ladle and Foundry, what each shows and how to run it.
 - [Choose a building block](/docs/choose/): which view, section or command a need calls for, with sample lines.
 - [Build with a coding agent](/docs/build-with-an-agent/): build your own with an agent, a brief and a gate.
 - [DSL reference](/docs/app-dsl/): every key, generated from the schema.

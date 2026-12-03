@@ -49,7 +49,7 @@ See it in the sample (`examples/apps/lintel/landing.ts:6`) (abridged: the full p
 | `features`, `steps`, `faq`, `text`, `contact` | Points, numbered steps, questions, prose, links; up to twelve sections in all | Stable |
 | `callToAction(title, description?, actions)` | A closing prompt with one to three actions | Stable |
 | `embed(view, { limit, sort })`, `search(view, filters)` | Records of a cards list; a search over a list's filters (both need `auth.public`); a filter the list `suggest`s suggests here too | Stable |
-| `auth.public` | `{ read: [...], fields }`: resources a signed-out visitor reads, read-only | Stable |
+| `auth.public` | `{ read: [...], fields, byKey?, cache? }`: resources a signed-out visitor reads, read-only; `byKey` opens single-record lookups by key without listing all rows, and `cache` configures public HTML caching (ISR) | Stable |
 | a resource's `slug: true` | A public record's address carries its name; any other spelling answers 301 | Stable |
 
 Everything on a landing is plain text, never HTML or Markdown, with length limits checked at load; a link is `https://`, `mailto:` or `tel:`. The footer is the App's `ui.footer`. Every key: [views reference](/docs/dsl-views/#viewskindlandinghero), [auth reference](/docs/dsl-auth/#authpublic).
@@ -73,7 +73,7 @@ When an editorial site, curated catalog, booking portal, or storefront needs cus
 - **Separate site shell (`ui.site`)**: declare `links`, `search` (`{ view, param?, placeholder? }`), `cta`, `signIn: 'header' | 'footer' | false`, and optional `footer` (`{ text?, links? }`). Signed-out visitors wear the site header and a centered `1220px` editorial page container, while signed-in staff keep the desk `nav`.
 - **Editorial base look (`preset: 'gallery'`)**: warm linen ground, crisp lifted white tiles, book-serif display titles and figures, rounded controls, and accent-filled primary calls to action — light and dark.
 - **Cover photos & custom detail routing**: declare `photos: { from, whose, sort?, aspect? }` on a resource so `useRows`, `useRecord`, cards, and embeds hydrate `row.cover` automatically; set `open: { page: 'item', param: 'id' }` on cards, landing embeds, and `related` lists so clicks, canonical URLs, Open Graph tags, and `/sitemap.xml` all open your custom detail page while staff keep the built-in record page.
-- **First-paint SSR for public custom pages**: signed-out `definePage({ public: true })` routes plan first-paint reads (`useLoader`, `useRows` with hydrated `row.cover`, `useRecord`, `useBreakdown`), preload the page module and styles, and stream pre-rendered HTML with `<SiteHeader>` and `<AppFooter>` visible immediately on frame 0.
+- **First-paint SSR, ISR caching, and zero-JS static pages**: signed-out `definePage({ public: true })` routes stream pre-rendered HTML with `<SiteHeader>` and `<AppFooter>` visible on frame 0, serve a lean public `site` bundle that keeps the staff shell off the public path, and support declarative `definePage({ record })` / `definePage({ path, rows })` preloading with co-located `seo`, `cache` (ISR), and `render: 'static'` (zero client JS). See [SSR, ISR, routes and middleware](/docs/web-platform/).
 - **Zero-CSS primitive composition**: build front doors, faceted browse pages, and detail screens from `MediaCard`, `Eyebrow`, `Figure`, `Heading` (`level={1}` / `size="display"`), `ButtonLink`, `Beside`, `Cluster`, `Stack`, `Row`, `Card`, `DescriptionList`, `Photos` (`aspect`), `ListFilters`, `Value` (`row`), and `CommandButton` from `@mistriwork/mistri/page`.
 
 ## Common mistakes

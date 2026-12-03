@@ -21,7 +21,7 @@ See it in the sample (`examples/apps/tick/app.ts:42`).
 
 - A button for each action whose `when` holds: an open task offers **Complete**, a finished one **Reopen**.
 - One click writes the `set` columns through the ordinary update, so the history and notifications see an ordinary edit.
-- With `confirm: true` the button asks first; with `reason: '<column>'` it asks why and writes the note with the change.
+- With `confirm: true` (or `confirm: { title?, body?, yes? }`) the button asks first; with `reason: '<column>'` it asks why and writes the note with the change.
 
 ## When to use it, and when not
 
@@ -37,12 +37,12 @@ See it in the sample (`examples/apps/tick/app.ts:42`).
 | --- | --- | --- | --- |
 | `set` | The columns written, with constants or stamps | required | Stable |
 | `when` | A query-language condition on the record; the button shows where it holds | always | Stable |
-| `confirm` | Ask before writing | `false` | Stable |
+| `confirm` | Ask before writing: `true` or `{ title?, body?, yes? }` (max 120 / 400 / 60 characters) | `false` | Stable |
 | `submitLabel` | The words on the dialog's submit (a form, a confirmation, a reason), when the label reads right on the record but not as an instruction: a noun there, a verb phrase here | the label | Stable |
 | `reason` | A column for a required note, written with the change; not with `bulk` | none | Stable |
 | `bulk` | Offer it on a queue's selection, written record by record | `false` | Stable |
 | `header` | `false` keeps it out of the record's action bar and menu; still granted, and run from a queue, a board or `useCommand` | `true` | Stable |
-| `command` | Run a [command](/docs/commands/) instead; it takes no `set` or `reason`. One that asks nothing runs on one click, or asks first with `confirm: true`; one with inputs asks them in its form | none | Stable |
+| `command` | Run a [command](/docs/commands/) instead; it takes no `set` or `reason`. One that asks nothing runs on one click, or asks first with `confirm: true` or `{ title?, body?, yes? }`; one with inputs asks them in its form | none | Stable |
 | `given` | A command action's inputs its page supplies, `given: ['step']` with `useCommand('checkStep').open(record, { step })`: its form does not draw them and sends what the page gave. A required one with no default needs `header: false` and no `bulk` (`[action-given]`) | none | Stable |
 | `asks` | The command inputs this action's form asks, when it does not ask every one: `asks: ['transcript']`. The rest are not drawn: a page sends them through the command (`useCommand('startNote').run(record, { transcript, template })`), or they take their default, or wait on their `when`. One the command requires with no default and no `when` is refused (`[command-asks]`) | every input | Stable |
 
@@ -126,8 +126,12 @@ from every door: Save, a list's cell, an import, the [App API](/docs/app-api/),
 MCP, a fixed verb and a command. A verb is a fixed move (`to`, with `label`, `set`,
 `reason`, `when`, `confirm`, `bulk`) or a command by name, which takes `to`,
 `label`, `when`, `bulk` and `confirm`: a command that asks nothing runs on one
-click, or asks first with `confirm: true`
-(`readyForPickup: { on: { handOver: { to: 'collected', confirm: true } } }`). A verb's
+click, or asks first with `confirm: true` or `{ title?, body?, yes? }` (max
+120 / 400 / 60 characters;
+`readyForPickup: { on: { handOver: { to: 'collected', confirm: true } } }`). A
+machine verb whose destinations are all `final: true` states automatically marks
+the action `final: true` and shows `"This change is final and cannot be undone."`
+when `confirm: true` has no custom `body`. A verb's
 destination binds the command's own record: its handler may move any other row
 of the table along any edge of the graph in the same transaction, so accepting
 one proposal declines the rest with

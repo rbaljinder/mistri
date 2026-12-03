@@ -29,7 +29,7 @@ npx @mistriwork/mistri migrate up --app .                     # apply, regenerat
   Changed: 1 migration.
   ```
 
-- `migrate status` lists applied, pending and drift, and whether the App's types are older than the database; with `--app .` it prints the same plan and changes nothing (`--json` prints it as data, and `validate --app .` exits 2 while a phase is pending).
+- `migrate status` lists applied, pending and drift, and whether the App's types are older than the database, and warns (as `plan()` does) when pending versioned migrations skip an integer version (for example `V1` to `V3`, skipping `V2`); with `--app .` it prints the same plan and changes nothing (`--json` prints it as data, and `validate --app .` exits 2 while a phase is pending).
 
 ## When to use it, and when not
 
@@ -43,7 +43,7 @@ npx @mistriwork/mistri migrate up --app .                     # apply, regenerat
 | --- | --- |
 | `new <name>` | The next `V` file (`--repeatable`: an `R__` one; `--number 0042`: that version, refused when a file already has it). |
 | `up` | Applies what is pending (`--dry-run` prints the SQL). |
-| `status` | Applied, pending, drift and stale types. |
+| `status` | Applied, pending, drift, version-gap warnings (`plan()`) and stale types. |
 | `validate` | Exit 2 unless nothing is changed, missing, failed or pending and there is no drift. |
 | `baseline` | Records an existing database as version 0; nothing in it changes. |
 | `repair` | Removes failed entries, accepts changed files, marks missing ones deleted. |

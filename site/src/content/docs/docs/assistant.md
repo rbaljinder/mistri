@@ -72,7 +72,7 @@ made, and the person asks the assistant for it instead, where it becomes a propo
 | `provider`, `model`, `fallbackModels` | Model provider (`'anthropic'`, `'openai'`, `'gemini'`, `'openai-compatible'`), model id, and ordered fallback chain (bare model names or `'provider:model'`) | `claude-sonnet-5-5` | Stable |
 | `effort`, `effortPicker` | Default reasoning effort (`'low'`, `'medium'`, `'high'`) and optional per-turn effort selector in the composer | provider default | Stable |
 | `reasoning` | How model thinking traces surface in the conversation: `'collapsed'`, `'expanded'`, or `'hidden'` | `'collapsed'` | Stable |
-| `agents` | Named specialist subagents (with per-agent `instructions`, `tools`, `blocks`, `provider`, `model`, `fallbackModels`, `skills`, `roles`, and `delegate`) | none | Stable |
+| `agents` | Named specialist subagents (with per-agent `instructions`, `tools`, `blocks`, `provider`, `model`, `fallbackModels`, `skills`, `roles`, and `subagents`) | none | Stable |
 | `memory` | Persistent scoped notes (`scopes: ['person', 'app']`, `sharedRoles`, `maxItems`) managed via `remember` / `forget` and the Memory drawer | off | Stable |
 | `knowledge` | Authority-scoped resource search sources (`resource`, `fields`, `where`, `roles`) returning inline numbered `[1]` citations | none | Stable |
 | `backgroundRuns` | Durable async runs (`maxConcurrent`, `maxSteps`, `presets`, cron `schedules`, record-change `triggers`) monitored in the Run Monitor with resumable SSE | off | Stable |
@@ -110,7 +110,6 @@ To attach lightweight, read-only page state (such as active filters or a selecte
 
 ```tsx
 useAssistantContext({
-  id: 'pipeline-filter',
   label: 'Q3 Enterprise · 4 deals',
   summary: 'Filtered to stage=proposal, segment=enterprise',
 });
@@ -137,9 +136,9 @@ The assistant is told the day, the time and the zone with each question (the App
 When the model provider refuses a call, the person reads a plain sentence and the server's log names the status and the provider's error type; a spent credit balance is said there as such.
 
 It reads and proposes only what the signed-in person may: their roles, fields and verbs. A proposed new record fills only the fields its New form shows. The server needs
-`ANTHROPIC_API_KEY` in its environment, never in the App, and the database needs its store
+a model provider credential in its environment, never in the App — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), or an OpenAI-compatible endpoint via `MISTRI_ASSISTANT_BASE_URL` / `OPENAI_BASE_URL` with `MISTRI_ASSISTANT_API_KEY` (or `OPENAI_API_KEY`), plus `MISTRI_ASSISTANT_PROVIDER` to pick a default provider when more than one key is set — and the database needs its store
 (its conversations, turns and token counts, in the database beside the App's records; a tenant App's, beside its tenant source). Serving never creates or alters it. `mistri migrate stores up --app <dir>` makes it, `mistri migrate stores status` lists it, and a script can call `provisionStores(<the database>, { app: { definition } })` from `@mistriwork/mistri/maintenance` instead (`only: ['assistant']` names it alone and is refused for an App with no `assistant`).
-What it reads to answer (rows, fields, the open record) is sent to the model provider (Anthropic) with each turn;
+What it reads to answer (rows, fields, the open record) is sent to the configured model provider with each turn;
 offer it (`roles`) only to people whose reads may leave your server. A conversation answers one question at a time,
 and a person has at most two answers under way at once.
 
@@ -149,7 +148,7 @@ for that customer in **Account → Manage tenants**. Under a row policy it reads
 
 ## Common mistakes
 
-- No button in the bar → set `ANTHROPIC_API_KEY` for the server. In a tenant App, the platform owner also turns it
+- No button in the bar → set a model provider credential for the server (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY`, or `MISTRI_ASSISTANT_BASE_URL` / `OPENAI_BASE_URL` + `MISTRI_ASSISTANT_API_KEY`, with `MISTRI_ASSISTANT_PROVIDER` if needed). In a tenant App, the platform owner also turns it
   on for that customer in Manage tenants.
 - The server refuses to start, naming the assistant store → run `mistri migrate stores up --app <dir>` once, then start again.
 - A verb it should never propose → name it in `exclude`; a role that may not run it is never offered it anyway.

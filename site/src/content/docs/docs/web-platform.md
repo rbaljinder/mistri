@@ -34,9 +34,9 @@ export default definePage({
 
 What the server handles automatically:
 
-- **Strict anonymity gate:** Only anonymous `GET`/`HEAD` responses with no session cookie or auth-proxy header ever read from or write to `PublicPageCache`. Signed-in visitors always receive `Cache-Control: private, no-store` and never touch the shared cache.
+- **Strict anonymity gate:** Only anonymous `GET`/`HEAD` responses with no session cookie or auth-proxy header ever read from or write to the public HTML cache. Signed-in visitors always receive `Cache-Control: private, no-store` and never touch the shared cache.
 - **CDN & revalidation headers:** Emits `Cache-Control: public, max-age=0, s-maxage=<fresh>, stale-while-revalidate=<stale>`, strong `ETag` with `304 Not Modified`, `Cache-Tag` / `Surrogate-Key`, and `X-Mistri-Cache: HIT | STALE | MISS`.
-- **Automatic write invalidation:** Any committed record edit, command run, webhook command, or CSV import bumps the version epoch for the mutated tables (and broadcasts via Valkey Pub/Sub when a shared `CacheStore` is configured), plus optional CDN purge hooks via `PublicPageCache` (`onInvalidate`).
+- **Automatic write invalidation:** Any committed record edit, command run, webhook command, or CSV import bumps the version epoch for the mutated tables (and broadcasts via Valkey Pub/Sub when a shared cache service is configured), and custom routes or webhooks can invalidate custom tags explicitly with `invalidateTags([...])`.
 
 ## Render modes and streaming SSR
 
@@ -131,7 +131,7 @@ Need multiple collections on one page? Pass a named map to `rows` (`rows: { list
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 
-Place `_layout.tsx` in `pages/` (or any subdirectory) exporting `defineLayout({ reads?, commands?, component })`. Layouts compose outer-to-inner around every page beneath them during both SSR and client SPA navigation, and are checked against `auth.public` when wrapping public pages:
+Place `_layout.tsx` in `pages/` (or any subdirectory) exporting `defineLayout({ reads?, optionalReads?, component })`. Layouts compose outer-to-inner around every non-`bare` free-form page beneath them during both SSR and client SPA navigation (receiving `{ children, path }`), and their `reads` are checked against `auth.public` when wrapping public pages:
 
 ```tsx title="examples/apps/foundry/pages/_layout.tsx"
 import type { ReactNode } from 'react';
@@ -201,7 +201,9 @@ export default defineWebhook({
 });
 ```
 
-Every `defineWebhook` strips session cookies automatically, verifies raw body bytes with timing-safe HMAC-SHA256/512 (or a custom async verifier returning `boolean`), rejects invalid signatures with `401`, and is attested in `authority.lock`.
+Every `defineWebhook` strips session cookies automatically, verifies raw body bytes with timing-safe HMAC-SHA256/512 (or a custom async verifier returning `boolean`), rejects invalid signatures with `401`, and is attested in `authority.lock`. Calling `run(commandName, ...)` in a webhook handler requires either a `service: true` role in `auth.roles` granted that command — specifying `role: '<serviceRole>'` in `defineWebhook` when multiple service roles exist — or a `public: true` command; otherwise the call is refused with `403`.
+
+Custom routes (`routes/*.route.ts` using `defineRoute` or `defineWebhook`) and `middleware.ts` are not served on tenant Apps or row-policy Apps.
 
 ## Scoped, env-aware middleware (`middleware.ts`)
 
@@ -261,15 +263,16 @@ export const loaders = defineLoaders({
 });
 ```
 
-## Lean public `site` bundle & CDN edge purge hooks
+## Lean public `site` bundle & cache tags
 
 - **Lean `site` JS surface:** Signed-out visitors opening interactive `definePage({ public: true })` pages automatically receive `index.site.html` instead of the staff shell (`app.js`, `appnav.js`), keeping the workspace chrome, Grid, RecordPage, and CommandPalette off the public path (~43% smaller compressed JS). Navigating to a built-in room or `/sign-in` loads the full shell on demand.
 - **Scoped i18n helper (`useMessages`):** Multi-locale pages can bind `const t = useMessages('item')` once and call `t('reserveCta')` or `t('monthlyNote', { amount })` inline anywhere in JSX.
-- **Edge CDN purge hooks:** In addition to emitting `Cache-Tag` headers (`mistri:<app>`, `mistri:<app>:<table>`, `mistri:<app>:tag:<tag>`), `PublicPageCache` exposes non-blocking `onInvalidate` / `registerPublicCachePurgeHook(registry, hook)` and `createCloudflarePurgeHook({ zoneId, apiToken })` (batched to Cloudflare's 30-tag purge limit with bounded timeouts) so table writes and `invalidatePublicTags(...)` purge CDN edges immediately without blocking database commits.
+- **Cache tags & programmatic invalidation:** Cached responses configured with `auth.public.cache` or `definePage({ cache })` emit `Cache-Control`, `ETag`, `Cache-Tag`, and `Surrogate-Key` headers (`mistri:<app>`, `mistri:<app>:<table>`, `mistri:<app>:tag:<tag>`) for downstream CDNs. Committed table writes invalidate matching entries automatically, and custom `defineRoute` or `defineWebhook` handlers can invalidate custom tags explicitly through `invalidateTags([...])` on the handler context.
 
 ## Related
 
+- [Build an App](/docs/build-an-app/): recommended architecture, folder layout, external HTTP sources, and platform patterns.
 - [Public pages](/docs/landing-pages/): `ui.site`, `preset: 'gallery'`, share cards, and sitemaps.
 - [Sample Apps](/docs/examples/#foundry): run Foundry Market locally.
 - [Commands](/docs/commands/): writing transactional commands and page loaders.
-- [mistri check](/docs/check-codes/): validation codes (`layout-file`, `middleware-file`, `route-file`, `route-auth`, `route-reads`).
+- [mistri check](/docs/check-codes/): validation codes (`layout-file`, `middleware-file`, `route-file`, `route-auth`, `route-reads`, `route-commands`, `route-clash`).

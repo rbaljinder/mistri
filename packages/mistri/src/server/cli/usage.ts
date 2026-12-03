@@ -37,7 +37,9 @@ over your own database.
   mistri theme show <look|.>      a theme's every color, recipe, type and shape after
                                   extends, inherited values marked (see below)
   mistri schema --brief [<db>]    the schema as one line per table, for an agent's context
-  mistri explain <check-code>     what a check code means, with a fix example
+  mistri explain <check-code|runtime-code>
+                                  what a check code or runtime refusal code (e.g.
+                                  invalid_result, ineligible_state) means, with a fix example
   mistri messages extract [--app <dir>] [--locale <tag>]
                                   an App's words for a translator: a catalog's missing
                                   keys appended as comments, or its literal captions
@@ -64,7 +66,7 @@ over your own database.
                                   compare two exported App API documents; no server
   mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                                   a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server
-  mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+  mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
                                   print an explicit expose(...) api declaration derived from an App and its schema; no server
   mistri api-token --help         local token-store maintenance; no server
   mistri mail-dns [<config.json>]
@@ -323,7 +325,7 @@ Checking an App while authoring it — the one command of the loop:
                   [<db> | --db <target> | --config <path>]
                   [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                   [--routes [--mount <app>=<path>] [--base-path <path>]]
-                  [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings]
+                  [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings] [--max-warnings <n>]
                   [--no-index-check] [--no-query-check]
                   [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                   [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -345,7 +347,8 @@ Checking an App while authoring it — the one command of the loop:
   components: each compiled, its sources failed on markup or code from text
   and the server's environment, warned on what a look cannot dress. Every
   step runs; the errors print first, and warnings are advisory (unless
-  --fail-on-design-warning is set) and print as one line a kind unless --warnings
+  --fail-on-design-warning is set, or --max-warnings <n> fails with exit 4
+  when warnings exceed <n>) and print as one line a kind unless --warnings
   lists them in full. On PostgreSQL an indexes step names each foreign key, default
   sort, fixed filter, ownership column and search the App reads by that no index
   leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it.
@@ -405,8 +408,8 @@ Checking an App while authoring it — the one command of the loop:
   problem, "code file:line message — fix: …", and one "preview-feature
   (info)" line naming the Preview features the App uses; repeated warnings
   are a line a code and resource with a count (--warnings lists each).
-  Exit codes: 1 could not check, 2 schema types, 3 typecheck, 4 validation,
-  5 components, 6 a pending migration failed on the copy, 7 --deploy refused,
+  Exit codes: 1 could not check, 2 schema types, 3 typecheck, 4 validation
+  (or --max-warnings exceeded), 5 components, 6 a pending migration failed on the copy, 7 --deploy refused,
   8 a store the App uses is not in its database (store-pending, with the
   migrate up --app that makes it; validation still runs). What each step
   checks and the common fixes: mistri docs check-codes.
@@ -419,7 +422,7 @@ Looking at an App — its pages as PNG files, for the agent that built it:
                  [--compare <look>] [--recipes <part>] [--dark | --light] [--phone | --desk | --both]
                  [--click <name>] [--type <field> <text>] [--press <key>] [--wait-for <text>] [--matrix]
                  [--width <px>] [--full] [--scale <1-3>] [--as <role|email> [--tenant <id>] [--store <dir>]]
-                 [--out <dir>] [--text] [--browser <path>]
+                 [--out <dir>] [--text] [--live] [--browser <path>]
 
   Serves the App on a free port with a temporary config directory (none of
   yours is read or written), opens each route in Chromium once it has settled
@@ -429,7 +432,8 @@ Looking at an App — its pages as PNG files, for the agent that built it:
   (the resource's view, else the first plain list in menu order); a note says which.
   A public form's page, /{app}/form/{view}, is opened signed out, as a visitor sees it.
       --theme <id|all>  with shot or grade: a built-in look (workshop, lumen,
-                      mono, sage, ledger, atelier, graphite, bloom, gallery) or one of the App's own themes instead of the
+                      mono, sage, ledger, atelier, graphite, bloom, gallery,
+                      parlor, signal) or one of the App's own themes instead of the
                       one it wears; with shot, all shoots every built-in
                       look, then the App's. The menu stands where that
                       theme suggests (shell.placement) unless the App's
@@ -459,8 +463,9 @@ Looking at an App — its pages as PNG files, for the agent that built it:
                       settled (requests done, nothing busy) before the first
                       and after each, and a name that matches nothing in 15
                       seconds is refused with the step and the address
-                      (a click that runs a command writes to the App's own
-                      database, not a copy: shoot a database you may change)
+                      (local SQLite databases are copied to a throwaway copy by
+                      default; pass --live to run against the live database
+                      file, and shoot only a PostgreSQL database you may change)
       --matrix        every built-in look and the App's own, light and dark, at a
                       desk and on a phone, for the routes: <page>-<look>-
                       <light|dark>-<desk|phone>.png and an index.html laying
@@ -503,6 +508,8 @@ Looking at an App — its pages as PNG files, for the agent that built it:
       --text          with shot: print what each page shows (title, headings,
                       table columns and row count, actions, empty states, page
                       errors) as compact text instead of writing PNG files
+      --live          with shot: run directly against the live local SQLite
+                      database file instead of a throwaway copy
       --browser <path>  a Chromium or Chrome to shoot with (default: the CHROME
                       variable, else Playwright's own, the machine's Chrome,
                       any Chromium another Playwright version installed, then
@@ -581,7 +588,7 @@ A theme as it is worn — every color, recipe, type and shape after extends:
   mistri theme show <look|theme-id|.> [--app <dir>] [--diff <look|theme-id>] [--json]
 
   A built-in look (workshop, lumen, mono, sage, ledger, atelier, graphite,
-  bloom, gallery), or a theme of the App in --app (else
+  bloom, gallery, parlor, signal), or a theme of the App in --app (else
   the current directory); . is the one the App wears. Every color in light
   and dark and each palette's changes, every recipe, the type and the shape,
   each value it inherits marked with where from: the look it extends, its
@@ -804,7 +811,9 @@ A tenant App's first boot — after mistri migrate stores up --policy:
   180, at most 366). An address with no account gets one in the App's auth
   store, its password read from MISTRI_ACCOUNT_PASSWORD, never the command
   line: --store when given, else the store the App names, else mistri dev's
-  once dev has started the App there, else a plain start's; grant says which.
+  once dev has started the App there (unless an explicit HOME override or
+  NODE_ENV=production skips <app>/.mistri/ and writes to the plain-start store
+  under HOME), else a plain start's; grant says which.
   Several at once: repeat --account and --tenant (each account in each tenant), or
   --from names a CSV with the header account,tenant,role (an empty tenant is the
   platform realm; several roles are written a|b). Every row is checked first, so a
@@ -950,13 +959,13 @@ Writing a client from an exported App API document:
 
 Scaffolding an App API declaration from an existing App:
 
-  mistri api init --app <dir> [--config <file>] [--commands <file>]
+  mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>]
                   [--role <role>...] [--no-writes] [--public-spec] [--explorer]
 
   Inspects the App, its database schema, role grants and commands module and
   prints a ready-to-paste TypeScript api block using explicit expose(...)
-  declarations. Skipped resources, views or commands are noted on stderr.
-  Starts no server.
+  declarations. Pass --policy <file> for tenant Apps (required). Skipped
+  resources, views or commands are noted on stderr. Starts no server.
 
 Comparing exported App API documents:
 
@@ -1171,7 +1180,8 @@ over your own database.
   mistri grade [--app <dir>]      an App's pages measured against the rubric
   mistri test init [--app <dir>]  a starter suite: a journey per role, a permissions matrix
   mistri docs [topic]             the App reference, offline
-  mistri explain <check-code>     what a check code means, with a fix example
+  mistri explain <check-code|runtime-code>
+                                  what a check code or runtime refusal code means, with a fix
   and: new, deploy, suite, virtual, flags, experiments, analytics, theme, schema, messages,
        flows, jobs, audit, decide, tenant, agent, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
        doctor, policy, diff

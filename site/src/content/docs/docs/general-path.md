@@ -31,7 +31,11 @@ entry points.
 
 - A public, branded site the App's look should not draw.
 - A screen no declared view can shape: draw it as a free-form page.
-- A route that is not a command: a JSON feed, a webhook another service calls.
+- An existing Node server you want to embed the App in, or custom routes beside
+  a tenant or row-policy App (for standalone Apps without tenancy or a row
+  policy, built-in `defineRoute` under `routes/*.route.ts`, `defineWebhook`, and
+  `defineMiddleware` handle JSON/XML feeds, webhooks, and headers directly
+  inside the App — see [SSR, ISR, routes and middleware](/docs/web-platform/)).
 
 Otherwise an App alone is less to keep: lists, record pages and forms are
 drawn for you.

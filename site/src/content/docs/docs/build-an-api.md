@@ -19,6 +19,7 @@ Other programs then read and change its records with scoped tokens, under the sa
 ```ts
 api: {
   version: 1, roles: ['client'],
+  integers: 'decimal-string', requestsPerMinute: 60,
   resources: { task: expose(['id', 'title', 'done'], { sorts: ['id'], create: true, update: true }) },
   commands: ['complete'],
   events: ['task.completed'],
@@ -57,7 +58,9 @@ A token sees an event only when it holds `event:<name>` and its roles can read t
 
 ## Contracts
 
-`GET …/$openapi` and `GET …/$asyncapi` return the documents this token may use. `--export openapi` and `--export asyncapi` print the whole contract without a server. Add `--jobs` to include the signed inbound endpoints in the AsyncAPI document. It also lists the webhooks your commands post to.
+`GET …/$openapi`, `GET …/$openapi.yaml` and `GET …/$asyncapi` return the documents this token may use. `--export openapi`, `--export openapi-yaml` and `--export asyncapi` print the whole contract without a server. Add `--jobs` to include the signed inbound endpoints in the AsyncAPI document. It also lists the webhooks your commands post to.
+
+Set `explorer: true` in `api` to serve the self-hosted OpenAPI Explorer at `GET …/$docs`. To derive an API declaration from an existing App's tables, grants and commands instead of listing every `expose(...)` call by hand, set `api.auto` or scaffold an explicit block with `mistri api init --app .`.
 
 ## Related
 

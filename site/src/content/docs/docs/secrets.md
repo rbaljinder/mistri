@@ -43,22 +43,13 @@ vehicle: { ...resources.vehicle, hidden: ['cost'] },
 | `display: { x: { masked: true } }` | Hides nothing | Draws a placeholder; the value still reaches the browser |
 | `show`, a page's fields, `nav` | Hides nothing | Only decides what is drawn |
 
-`audit: { redact: ['ssn'] }` does not hide a column either: it keeps the
-value out of the write trails (a keyed hash instead) and out of `history()`.
+`audit: { redact: ['ssn'] }` does not hide a column either: it keeps the value out of the write trails (a keyed hash instead) and out of `history()`.
 
-### Credentials and the App's environment
+### Credentials, sealing keys and the App's environment
 
-Connection URLs, service tokens and an identity provider's `clientSecret`
-live in `mistri.json` as `${VARIABLE}` references read from the server's
-environment; an unset one is an error, and none reaches an App or a browser.
-`app.ts` runs in a worker with no environment, because whatever it builds
-from a value is sent to every browser. `mistri.json` passes the names it
-lists: `{ "apps": [{ "dir": "apps/ops", "env": ["REGION", { "name": "MAP_KEY", "secret": true }] }] }`.
-A name that reads like a credential (`PASS`, `SECRET`, `TOKEN`, `KEY`,
-`DATABASE_URL`, `PG…`) is refused unless written with `"secret": true`, and
-each name is a line of `authority.lock`. Server-only modules (`--commands`,
-`--jobs`, `--policy`) run with the server's environment and never reach the
-browser.
+Connection URLs, service tokens and an identity provider's `clientSecret` live in `mistri.json` as `${VARIABLE}` references read from the server's environment; an unset one is an error, and none reaches an App or a browser. `app.ts` runs in a worker with no environment, because whatever it builds from a value is sent to every browser. `mistri.json` passes the names it lists: `{ "apps": [{ "dir": "apps/ops", "env": ["REGION", { "name": "MAP_KEY", "secret": true }] }] }`. A name that reads like a credential (`PASS`, `SECRET`, `TOKEN`, `KEY`, `DATABASE_URL`, `PG…`) is refused unless written with `"secret": true`, and each name is a line of `authority.lock`. Server-only modules (`--commands`, `--jobs`, `--policy`) run with the server's environment and never reach the browser.
+
+Server-side sealing keys (32+ random bytes each, separate from `BETTER_AUTH_SECRET`) also stay in the process environment only: `MISTRI_SECRETS_KEY` seals stored integration credentials and ephemeral `{words.…}` notification content (AES-256-GCM); `MISTRI_FORM_KEY` signs public door tickets, capability link tokens and keyed public form input hashes; `MISTRI_AUDIT_KEY` HMAC-chains a tenant App's support audit store ([the audit key](/docs/build-and-deploy/#the-audit-key)); and `MISTRI_CACHE_KEY` seals sensitive shared L2 cache entries (AES-256-GCM; falls back to `BETTER_AUTH_SECRET`).
 
 ## Common mistakes
 

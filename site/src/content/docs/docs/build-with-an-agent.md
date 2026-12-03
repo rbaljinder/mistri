@@ -184,7 +184,7 @@ on its parent. Its README names the nearest first-shot recipe, and why.
    a record, a filled box or an opened menu first, and `--matrix` shoots every
    look, light and dark, at a desk and on a phone, with an index page. Install the browser once
    with `npm install --save-dev playwright && npx playwright install --only-shell chromium`, before the first shot.
-   A shot serves the App with its jobs off, so looking never changes the database; `--full` writes a page taller than one
+   A shot serves the App with its jobs off and runs against a throwaway copy of local SQLite databases by default (cleaning it up on exit, so even `--click` leaves the live SQLite file untouched; pass `--live` to run against the live file); `--full` writes a page taller than one
    picture holds in pieces (`name-2.png`); a public form is shot by its view or its `/form/` address.
 5. **Compare and fix** against the guide's worked example, then go round again.
 6. **Grade it**: `npx @mistriwork/mistri grade --config ../mistri.json` measures
@@ -192,7 +192,7 @@ on its parent. Its README names the nearest first-shot recipe, and why.
 
 To spend fewer tokens, ask for the short forms: `npx @mistriwork/mistri schema --brief`
 (one line per table), `npx @mistriwork/mistri check --app . --brief` (one line per
-problem with its fix), `npx @mistriwork/mistri explain <code>` (one screen on a code)
+problem with its fix), `npx @mistriwork/mistri explain <code>` (one screen on a check code or runtime refusal code)
 and `npx @mistriwork/mistri shot --app . <route> --text` (what the page shows as text:
 title, headings, table columns and row count, actions, empty states, errors).
 Keep the screenshot for questions of layout.
@@ -204,7 +204,7 @@ Keep the screenshot for questions of layout.
 | --- | --- | --- |
 | Schema types | Regenerates `mistri-schema.d.ts` when the database or the App's rollups or segments changed | 2 |
 | Typecheck | The App's `tsconfig.json`; errors as `file:line`, the mismatch and a hint | 3 |
-| Validation | The App against the database; preview lines and warnings never fail | 4 |
+| Validation | The App against the database; preview lines never fail, and warnings do not fail unless `--max-warnings <n>` is exceeded or `--fail-on-design-warning` is passed | 4 |
 | Components | Only with [custom components](/docs/custom-components/): compile and source checks | 5 |
 
 `--routes` prints every address the App serves. A running server reloads the

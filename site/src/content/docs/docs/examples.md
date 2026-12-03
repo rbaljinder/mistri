@@ -40,11 +40,11 @@ PostgreSQL too, and each README holds the full recipe.
 | An App's own tests in layers, with a clock and a browser | [Lintel](#lintel): `tests/` |
 | PostgreSQL seeds | [Lintel](#lintel) |
 | A free-form page beside declared lists, the handler in a server of your own, the App in a React app of your own | [Ladle](#ladle): `pages/`, `host/` |
-| Dedicated public site shell (`ui.site`), `preset: 'gallery'`, zero-CSS custom pages (`MediaCard`, `Photos`, `ListFilters`), `resources.*.photos` (`row.cover`), `open: { page }`, and atomic `db.<table>.claim()` | [Foundry](#foundry): `app.ts`, `commands.ts`, `pages/` |
+| Dedicated public site shell (`ui.site`), `preset: 'gallery'`, zero-CSS custom pages (`definePage({ path, record, rows, seo, cache })`, `_layout.tsx`, `MediaCard`, `Photos`, `ListFilters`), `resources.*.photos` (`row.cover`), `open: { page }`, atomic `db.<table>.claim()`, `routes/feed.xml.route.ts`, `middleware.ts`, and `ui.redirects`/`ui.rewrites` | [Foundry](#foundry): `app.ts`, `commands.ts`, `pages/`, `routes/`, `middleware.ts` |
 
 The repository catalog (`examples/apps/README.md`)
 names the file that shows each capability. What none of them shows (a CRM
-pipeline, a theme of your own, tenancy, a forum, a warehouse) is a pattern in
+pipeline, tenancy, a forum, a warehouse) is a pattern in
 the [agent skill's recipes](/docs/build-with-an-agent/) or the guides under
 [Choose a building block](/docs/choose/), not a sample.
 
@@ -52,7 +52,7 @@ the [agent skill's recipes](/docs/build-with-an-agent/) or the guides under
 
 Each seed takes a new database path, writes the database and a writable
 connection file beside it (`<path>.json`), and refuses to overwrite either.
-Lintel and Ladle sign people in, so they also need, once per shell:
+Lintel, Ladle and Foundry sign people in, so they also need, once per shell:
 
 ```sh
 export BETTER_AUTH_SECRET="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
@@ -94,7 +94,8 @@ conversation with the office. Signed out, a visitor browses the homes to let
 and asks for a viewing. Rent is posted by a job on the first of the month, a
 late-fee workflow follows it, parts used on a repair come off the
 storeroom's shelf, a finished repair emails the resident, and the payment
-processor's signed callback settles a charge once. It wears Lumen.
+processor's signed callback settles a charge once. It wears its own custom
+`lintel` theme (extending Lumen), alongside three other custom themes.
 
 ```sh
 export LINTEL_MAIL_SECRET=$(openssl rand -base64 24) PAYMENT_CALLBACK_SECRET=$(openssl rand -hex 16)
@@ -167,25 +168,31 @@ source-checkout recipe.
 
 A curated vintage marketplace (cameras, mid-century furniture, analog hi-fi, and
 lighting) with a public editorial storefront and a signed-in curator desk in one
-App. It wears `preset: 'gallery'` and composes all three public custom pages
-(`pages/door.page.tsx`, `pages/browse.page.tsx`, `pages/item.page.tsx`) from
-Mistri primitives (`MediaCard`, `ButtonLink`, `Eyebrow`, `Figure`, `Heading`,
-`Beside`, `Cluster`, `Card`, `DescriptionList`, `TextField`, `Photos`,
-`ListFilters`, `Value`, `CommandButton`) with zero lines of custom CSS and zero
-`mistri check --warnings` findings.
+App. It wears `preset: 'gallery'` and composes all four public custom pages
+(`pages/door.page.tsx`, `pages/browse.page.tsx`, `pages/category.page.tsx` at
+`/category/:slug`, and `pages/item.page.tsx` with declarative `record` binding
+and co-located `seo` JSON-LD) inside `pages/_layout.tsx` from Mistri primitives
+(`MediaCard`, `ButtonLink`, `Eyebrow`, `Figure`, `Heading`, `Beside`, `Cluster`,
+`Card`, `DescriptionList`, `TextField`, `Photos`, `ListFilters`, `Value`,
+`CommandButton`) with zero lines of custom CSS and zero `mistri check --warnings`
+findings. It also demonstrates `auth.public.cache` ISR caching, a custom RSS
+route (`routes/feed.xml.route.ts`), env-aware middleware (`middleware.ts`),
+`ui.redirects`, and `ui.rewrites`.
 
 ```sh
 export MISTRI_FORM_KEY="foundry-local-form-key"
 cp -r node_modules/@mistriwork/mistri/examples/apps/foundry ./foundry
-node node_modules/@mistriwork/mistri/examples/databases/foundry/seed.mjs ./foundry.db
+FOUNDRY_APP=./foundry node node_modules/@mistriwork/mistri/examples/databases/foundry/seed.mjs ./foundry.db
 npx @mistriwork/mistri --config ./foundry.db.json --app foundry --port 4791
 ```
 
-Open `/` for the server-rendered editorial door, `/browse` for faceted filtering
-with live counts, `/item?id=1` for the 3:2 photo gallery and atomic 48-hour hold
-(`db.listing.claim()`), `/catalog` for built-in cards routing into `/item` via
-`open: { page: 'item', param: 'id' }`, and `/sign-in` for the curator desk. The
-README (`examples/apps/foundry/README.md`) has the source-checkout recipe.
+Open `/` for the server-rendered editorial door, `/browse` (or `/collection`)
+for faceted filtering with live counts, `/category/cameras` for dynamic category
+pages, `/item/1-leica-m3-double-stroke` for the 3:2 photo gallery and atomic
+48-hour hold (`db.listing.claim()`), `/feed.xml` for the RSS feed, `/catalog`
+for built-in cards routing into `/item` via `open: { page: 'item', param: 'id' }`,
+and `/sign-in` for the curator desk. The README (`examples/apps/foundry/README.md`)
+has the source-checkout recipe.
 
 ## Related
 

@@ -463,7 +463,7 @@ mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
                               or database. Exit 1: no --out, or a file that is
                               not an App API document.
 
-mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
+mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]
                               inspect an App and its database schema and print
                               a ready-to-paste TypeScript api declaration using
                               expose(...); no server.
@@ -488,7 +488,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [<db> | --db <target> | --config <path>]
                 [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                 [--routes [--mount <app>=<path>] [--base-path <path>]]
-                [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings]
+                [--design] [--fix] [--defaults] [--fail-on-design-warning] [--max-warnings <n>] [--warnings]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -500,7 +500,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                               (a props type for each custom component, from its
                               declaration), typecheck it (file:line, the
                               mismatch, a hint) and validate it. Every
-                              step runs; the errors print first, and warnings are advisory (unless --fail-on-design-warning is set) and print as one line a kind unless --warnings lists them in full. On PostgreSQL an indexes step names each read the App declares that no index leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it. A queries step has the database EXPLAIN each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups, and the App's own list tabs, dashboard figures in each window, and segments), one a statement and never run (a READ ONLY transaction on PostgreSQL); a read it refuses is a query-invalid error naming the page:section, list, dashboard or segment, and --no-query-check skips it. --routes also
+                              step runs; the errors print first, and warnings are advisory (unless --fail-on-design-warning or --max-warnings is exceeded) and print as one line a kind unless --warnings lists them in full. On PostgreSQL an indexes step names each read the App declares that no index leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it. A queries step has the database EXPLAIN each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups, and the App's own list tabs, dashboard figures in each window, and segments), one a statement and never run (a READ ONLY transaction on PostgreSQL); a read it refuses is a query-invalid error naming the page:section, list, dashboard or segment, and --no-query-check skips it. --routes also
                               prints every address the App answers to, as the
                               --mount and --base-path given would serve it, and
                               fails on a route another App's place would hide;
@@ -801,14 +801,17 @@ mistri shot [--app <dir>] [<route>…] [<db> | --db <target> | --config <path>]
                 [--compare <look>] [--recipes <part>] [--dark | --light] [--phone | --desk | --both]
                 [--click <name>] [--type <field> <text>] [--press <key>] [--wait-for <text>] [--matrix]
                 [--width <px>] [--full] [--scale <1-3>] [--as <role|email> [--tenant <id>] [--store <dir>]]
-                [--out <dir>] [--text]
+                [--live] [--out <dir>] [--text]
                               serve the App on a free port with a temporary
-                              config directory and write a PNG of each route
-                              (with none, every view and page it declares);
-                              prints each file's path. Needs Playwright's
-                              Chromium. Exit 1 could not shoot, 2 a page threw
+                              config directory (and a throwaway copy of local
+                              SQLite files unless --live) and write a PNG of
+                              each route (with none, every view and page it
+                              declares); prints each file's path. Needs
+                              Playwright's Chromium. Exit 1 could not shoot,
+                              2 a page threw
       --theme <id|all>        with shot or grade: a built-in look (workshop,
-                              lumen, mono, sage, ledger) or one of the App's own themes instead of
+                              lumen, mono, sage, ledger, atelier, graphite,
+                              bloom, gallery, parlor, signal) or one of the App's own themes instead of
                               the one it wears; with shot, all: every look,
                               then the App's. The menu stands where that
                               theme suggests (shell.placement) unless the

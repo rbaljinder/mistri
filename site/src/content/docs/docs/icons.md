@@ -29,6 +29,7 @@ Every `icon` and `ui.logo` is one of these Phosphor names ([phosphoricons.com](h
 - **Travel**: `airplane`, `bicycle`, `bus`, `train`, `boat`
 - **Things, tools and records**: `hammer`, `toolbox`, `plug`, `lightbulb`, `cube`, `camera`, `image`, `trophy`, `gift`, `coffee`, `fork-knife`, `shopping-bag`, `basket`, `barcode`, `qr-code`, `scales`, `gavel`, `certificate`, `identification-card`, `fingerprint`, `eye`, `link`, `paperclip`, `scissors`, `palette`, `code`, `terminal`, `users-three`, `user-plus`
 - **Direction and dismissal**: `caret-left`, `caret-right`, `caret-up`, `caret-down`, `arrow-left`, `arrow-right`, `x`, `plus`, `dots-three`
+- **Controls, editors, and composite views**: `arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-down-right`, `arrow-clockwise`, `arrow-counter-clockwise`, `arrows-down-up`, `arrows-in-line-vertical`, `arrows-out-line-vertical`, `caret-up-down`, `check`, `minus`, `equals`, `trash`, `upload-simple`, `eye-slash`, `eyedropper`, `flip-horizontal`, `funnel-simple`, `columns`, `squares-four`, `sidebar-simple`, `push-pin`, `prohibit`, `question`, `sparkle`, `smiley`, `compass`, `diamond`, `at`, `hash`, `keyboard`, `git-commit`, `git-diff`, `file-code`, `file-csv`, `file-pdf`, `file-sql`, `arrows-out-simple`, `brackets-curly`, `dots-six-vertical`, `download-simple`, `lock-simple-open`, `magnifying-glass-plus`, `skip-forward`, `stop`, `calendar-blank`, `copy`
 
 ## Using one
 

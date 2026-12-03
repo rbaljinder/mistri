@@ -216,6 +216,7 @@ dashboard. [An App from your database](/docs/quickstart-app/) walks it.
 
 ## Related
 
+- [Build an App](/docs/build-an-app/): recommended architecture, folder layout, external HTTP endpoints, SSR/ISR, and the verify-and-ship loop.
 - [Build with a coding agent](/docs/build-with-an-agent/): hand the next steps to an agent, with a brief and a gate.
 - [Tick in fifteen minutes](/docs/tick-tutorial/): a tab, a presentation, an action and a look, added to a running App.
 - [The DSL in one App](/docs/dsl-tour/): every piece of an App, read off one sample.

@@ -10,7 +10,7 @@ Count views, commands, forms and your own events, and read funnels over them, in
 ```ts
 analytics: {
   collect: ['views', 'commands', 'forms'],              // omitted means none
-  events: { compareOpened: { fields: ['vehicleId'] } },  // a custom event a component emits
+  events: { 'compare-opened': { fields: ['vehicleId'] } },  // a custom event a component emits
   funnels: {
     apply: { unit: 'visitor', conversionWindow: '72 hours', steps: [
       { view: 'vehicles' }, { form: 'apply', step: 'contact' }, { form: 'apply' },
@@ -50,7 +50,7 @@ Nothing is collected unless the App says so, and nothing leaves your database un
 | `funnels.<id>.conversionWindow` | How long after step 1 the rest may happen, `'72 hours'` | required |
 | `funnels.<id>.steps` | Two to ten: `{ view }`, `{ command }`, `{ form, step? }` or `{ event }` | required |
 
-A component emits a custom event with `useAnalytics().emit('compareOpened', { vehicleId })` from `@mistriwork/mistri/ui`. An `event` step may also name a business event a command emits (`defineEvent`); only its name, version, time, actor and id are copied. A request with `Sec-GPC: 1` drops the visitor.
+A component emits a custom event with `useAnalytics().emit('compare-opened', { vehicleId })` from `@mistriwork/mistri/ui`. An `event` step may also name a business event a command emits (`defineEvent`); only its name, version, time, actor and id are copied. A request with `Sec-GPC: 1` drops the visitor.
 
 The store is configuration, beside the connections in mistri.json or in `suite.json`, and must be its own database:
 

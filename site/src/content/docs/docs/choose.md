@@ -94,6 +94,9 @@ Figures first, then how they move and divide, then what waits ([Design a dashboa
 | The menu has more than six entries | `navGroup` in the order the day runs, each with an icon | — | `examples/apps/lintel/navigation.ts:15` |
 | Roles start in different places | `home` as a list of rules | — | `examples/apps/lintel/app.ts:168` |
 | A front page for signed-out visitors | a [`landing(...)`](/docs/landing-pages/) with a `hero`, embedded lists and a call to action | an App without sign-in | `examples/apps/lintel/landing.ts:6` |
+| A custom public page with a dynamic path, preloaded data and SEO | `definePage({ path, record, rows, seo })`: [SSR, ISR, routes and middleware](/docs/web-platform/) | a built-in list or record page is enough | `examples/apps/foundry/pages/category.page.tsx:29` |
+| Fast, cached public HTML that invalidates on write | `auth.public.cache` or `definePage({ cache })`: [SSR, ISR, routes and middleware](/docs/web-platform/) | signed-in or per-user responses | `examples/apps/foundry/app.ts:18` |
+| Per-request headers, redirects or rewrites | `defineMiddleware` in `middleware.ts`: [SSR, ISR, routes and middleware](/docs/web-platform/) | static path moves (`ui.redirects`, `ui.rewrites`) | `examples/apps/foundry/middleware.ts:7` |
 
 ## Later or elsewhere
 
@@ -103,6 +106,9 @@ Figures first, then how they move and divide, then what waits ([Design a dashboa
 | A process waits days for something and resumes | a [workflow](/docs/events-and-jobs/) | one job would do |
 | Someone is told by email | a `notify` rule with `email: true`, or a command effect: [Email](/docs/email/) | the notice in the App's bell is enough |
 | Another system is told, or tells you | webhooks and inbound endpoints: [Events and jobs](/docs/events-and-jobs/) | a person reads it in the App |
+| A custom JSON, XML, RSS, CSV or SSE endpoint inside the App | `defineRoute` in `routes/*.route.ts`: [SSR, ISR, routes and middleware](/docs/web-platform/) | a tenant or row-policy App (mount `@mistriwork/mistri/handler` instead) |
+| A signed inbound server-to-server webhook (`POST`) | `defineWebhook` in `routes/*.route.ts`: [SSR, ISR, routes and middleware](/docs/web-platform/) | an outbound call after a command commits (command webhook effect) |
+| Other programs or agents call your App's reads and commands over HTTP or MCP | the [App API](/docs/app-api/) (`api.auto`, `api.explorer`, `mistri api init`) | a person works in the browser |
 
 ## Who sees what
 
