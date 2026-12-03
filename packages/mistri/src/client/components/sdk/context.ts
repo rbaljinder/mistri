@@ -274,8 +274,8 @@ export type UiAddress =
   | { kind: 'signIn' }
   | { kind: 'home' }
   | { kind: 'view'; view: string; params?: Readonly<Record<string, string>> }
-  | { kind: 'record'; view: string; key: Readonly<Record<string, unknown>>; tab?: string }
-  | { kind: 'page'; path: string; params?: Readonly<Record<string, string>> };
+  | { kind: 'record'; view: string; key: Readonly<Record<string, unknown>>; tab?: string; slug?: string }
+  | { kind: 'page'; path: string; params?: Readonly<Record<string, string>>; slug?: string };
 
 export interface UiHost {
   readonly flags: AppFlagsSource;

@@ -102,7 +102,7 @@ function CollectionGrid({
             {rows.map((row) => (
               <MediaCard
                 key={row.id}
-                href={href.page('item', { id: String(row.id) })}
+                href={href.record('item', row)}
                 media={row.cover}
                 alt={row.title}
                 aspect="3/2"

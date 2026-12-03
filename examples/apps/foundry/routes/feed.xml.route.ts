@@ -7,6 +7,13 @@ function escapeXml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 /**
  * Public RSS 2.0 catalog feed served at `/feed.xml`.
  * Read-only, schema-typed against `listing`, and cached with Mistri Duration grammar.
@@ -22,10 +29,12 @@ export default defineRoute({
     const items = listings
       .map((item) => {
         const price = `$${Math.round(item.price_cents / 100).toLocaleString('en-US')}`;
+        const slug = slugify(item.title);
+        const link = slug ? `/item/${item.id}-${slug}` : `/item/${item.id}`;
         return [
           '    <item>',
           `      <title>${escapeXml(`${item.title} — ${item.maker} (${price})`)}</title>`,
-          `      <link>/item?id=${item.id}</link>`,
+          `      <link>${link}</link>`,
           `      <guid isPermaLink="false">foundry-listing-${item.id}</guid>`,
           `      <category>${escapeXml(item.category)}</category>`,
           `      <description>${escapeXml(item.description)}</description>`,

@@ -596,8 +596,8 @@ export function useHref(): {
   signIn(options?: { then?: string }): string;
   home(): string;
   view(view: string, params?: Readonly<Record<string, string>>): string;
-  record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string }): string;
-  page(path: string, params?: Readonly<Record<string, string>>): string;
+  record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string;
+  page(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 } {
   const host = useUiHost();
   return useMemo(() => {
@@ -615,8 +615,17 @@ export function useHref(): {
       home: () => said({ kind: 'home' }, say('addressHome')),
       view: (view, params) => said({ kind: 'view', view, ...(params ? { params } : {}) }, say('addressView', { view })),
       record: (view, key, options) =>
-        said({ kind: 'record', view, key, ...(options?.tab ? { tab: options.tab } : {}) }, say('addressRecord', { view })),
-      page: (path, params) => said({ kind: 'page', path, ...(params ? { params } : {}) }, say('addressPage', { path })),
+        said(
+          { kind: 'record', view, key, ...(options?.tab ? { tab: options.tab } : {}), ...(options?.slug ? { slug: options.slug } : {}) },
+          say('addressRecord', { view }),
+        ),
+      page: (path, params, options) => {
+        const normalized = params ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) : undefined;
+        return said(
+          { kind: 'page', path, ...(normalized ? { params: normalized } : {}), ...(options?.slug ? { slug: options.slug } : {}) },
+          say('addressPage', { path }),
+        );
+      },
     };
   }, [host]);
 }

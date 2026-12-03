@@ -88,6 +88,8 @@ import {
   appAddressBook,
   readAppSegments,
   recordSegments,
+  resolveAppHref,
+  rowSlugText,
   viewAddress,
   type AddressBook,
   type RouteTarget,
@@ -648,21 +650,21 @@ export function hrefFor(to: UiAddress): string | undefined {
     app = activeApp();
   if (!app) return undefined;
   const root = `/${encodeURIComponent(app.id)}`;
-  const withParams = (path: string, params: Readonly<Record<string, string>> | undefined) => {
-    const query = params ? new URLSearchParams(params).toString() : '';
-    return shownUnplaced(query ? `${path}?${query}` : path);
-  };
   if (to.kind === 'signIn') return shownUnplaced(`${root}/sign-in`);
   if (to.kind === 'home') return shownUnplaced(root);
   if (!book) return undefined;
-  if (to.kind === 'view' || to.kind === 'page') {
-    const segment = book.views.get(to.kind === 'view' ? to.view : to.path);
-    return segment ? withParams(`${root}/${encodeURIComponent(segment)}`, to.params) : undefined;
-  }
-  const target = book.routes.get(book.views.get(to.view) ?? '');
-  if (target?.kind !== 'list') return undefined;
-  const segments = recordSegments(book, target.table, { key: to.key, ...(to.tab ? { tab: to.tab } : {}) });
-  return segments && shownUnplaced(`${root}/${segments.join('/')}`);
+  const inside = resolveAppHref(book, app.id, to, {
+    slugForRow: (table, row) => {
+      const resource = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
+      const pkCols =
+        book.tables
+          .get(table)
+          ?.columns.filter((c) => c.primaryKey)
+          .map((c) => c.name) ?? [];
+      return rowSlugText(row, typeof resource?.recordLabel === 'string' ? resource.recordLabel : undefined, pkCols);
+    },
+  });
+  return inside ? shownUnplaced(inside) : undefined;
 }
 
 /**

@@ -91,8 +91,8 @@ interface ViewLike {
   open?: import('@mistriwork/engine/shared/servedApp.js').OpenTarget;
   sections?: unknown;
   command?: unknown;
-  /** A free-form page's manifest: one with a `record` is a record's tab, said under it. */
-  page?: { record?: unknown };
+  /** A free-form page's manifest: `record` marks a record tab; `recordQuery` marks a `definePage({ record })` detail page. */
+  page?: { record?: unknown; recordQuery?: { from: string; param?: string } };
 }
 
 export interface AddressBookInput {
@@ -347,6 +347,23 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
      is the App's, so a link to it is one address for everyone and the room says when there is nothing for them. */
   claim(REVIEW_ROOM, { kind: 'review' }, 'the review queue', false);
 
+  /* Free-form pages declaring `definePage({ record: { from, param? } })` receive clean record path segments
+     (`/{app}/{page}/{id}` or `/{app}/{page}/{id}-{slug}` when the resource enables `slug: true`). */
+  const recordPagesByTable = new Map<string, { segment: string; target: Extract<RouteTarget, { kind: 'dashboard' }> }>();
+  for (const key of input.order) {
+    const v = input.views[key];
+    const recQuery = v?.page?.recordQuery;
+    if (!recQuery?.from) continue;
+    const seg = book.views.get(key);
+    const target = seg ? book.routes.get(seg) : undefined;
+    if (!seg || target?.kind !== 'dashboard' || !target.freeForm) continue;
+    const matchedTable = input.tables.find((t) => t.id === recQuery.from || t.name === recQuery.from);
+    if (!matchedTable) continue;
+    target.recordTable = matchedTable.id;
+    target.recordParam = recQuery.param || primaryKeyOf(matchedTable)[0] || 'id';
+    if (!recordPagesByTable.has(matchedTable.id)) recordPagesByTable.set(matchedTable.id, { segment: seg, target });
+  }
+
   for (const table of input.tables) {
     const resource = Object.hasOwn(input.resources, table.id) ? input.resources[table.id] : undefined;
     const lists = input.order.filter((key) => book.views.has(key) && isList(input.views[key]) && input.views[key].table === table.id);
@@ -379,6 +396,8 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
         route = { segment: book.views.get(view)!, table: table.id, target: { kind: 'list', view, table: table.id } };
       }
     }
+    const recPage = recordPagesByTable.get(table.id);
+    if (!route && recPage) route = { segment: recPage.segment, table: table.id, target: recPage.target };
     const page = book.defaultPage.get(table.id);
     if (!route && page && book.pages.has(page))
       route = { segment: book.pages.get(page)!, table: table.id, target: { kind: 'page', page, table: table.id } };
@@ -446,6 +465,104 @@ function namedKey(key: Readonly<Record<string, unknown>>, columns: readonly stri
 /** The text a record's name becomes after its id: "2021 Toyota Corolla" → "2021-toyota-corolla". */
 export function addressSlug(label: string | undefined): string {
   return label ? slugOf(label, '') : '';
+}
+
+/**
+ * Extract a human-readable slug source from a row object using `recordLabel` (e.g. `"{title}"`)
+ * or common non-PK label columns (`title`, `name`, `label`), never falling back to a bare primary key.
+ */
+export function rowSlugText(
+  row: Readonly<Record<string, unknown>>,
+  recordLabel: string | undefined,
+  pkColumns: readonly string[],
+): string | undefined {
+  if (recordLabel) {
+    let missing = false;
+    const formatted = recordLabel.replace(/\{([^}]+)\}/g, (_, name: string) => {
+      const value = row[name.trim()];
+      if (value === undefined || value === null || String(value).trim() === '') {
+        missing = true;
+        return '';
+      }
+      return String(value);
+    });
+    if (!missing && formatted.trim()) return formatted.trim();
+  }
+  const pks = new Set(pkColumns);
+  for (const col of ['title', 'name', 'label']) {
+    if (pks.has(col)) continue;
+    const value = row[col];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+type AppHrefTarget =
+  | { kind: 'signIn' }
+  | { kind: 'home' }
+  | { kind: 'view'; view: string; params?: Readonly<Record<string, string>>; slug?: string }
+  | { kind: 'record'; view: string; key: Readonly<Record<string, unknown>>; tab?: string; slug?: string }
+  | { kind: 'page'; path: string; params?: Readonly<Record<string, string>>; slug?: string };
+
+/**
+ * Resolve one canonical inside-App path (`/{app}/...`) for `useHref` across client SPA and SSR.
+ * Record-backed free-form pages (`definePage({ record })` or `open: { page }`) fold their record param into
+ * a clean path segment (`/item/1` or `/item/1-leica-m3-double-stroke` when `slug: true` and a slug/row is given).
+ */
+export function resolveAppHref(
+  book: AddressBook,
+  appId: string,
+  to: AppHrefTarget,
+  options?: { readonly slugForRow?: (table: string, row: Readonly<Record<string, unknown>>) => string | undefined },
+): string | undefined {
+  const root = `/${encodeURIComponent(appId)}`;
+  const withParams = (path: string, params: Readonly<Record<string, string>> | undefined) => {
+    const query = params ? new URLSearchParams(params).toString() : '';
+    return query ? `${path}?${query}` : path;
+  };
+  if (to.kind === 'signIn') return `${root}/sign-in`;
+  if (to.kind === 'home') return root;
+  if (to.kind === 'view' || to.kind === 'page') {
+    const segment = book.views.get(to.kind === 'view' ? to.view : to.path);
+    if (!segment) return undefined;
+    const target = book.routes.get(segment);
+    if (target?.kind === 'dashboard' && target.recordTable && to.params) {
+      const paramName = target.recordParam ?? 'id';
+      const rawId = Object.hasOwn(to.params, paramName) ? to.params[paramName] : undefined;
+      if (rawId !== undefined && rawId !== '') {
+        const pkCol = primaryKeyOf(book.tables.get(target.recordTable))[0] ?? paramName;
+        const slugWord = to.slug ? addressSlug(to.slug) : undefined;
+        const segments = recordSegments(book, target.recordTable, {
+          key: { [pkCol]: rawId },
+          via: segment,
+          ...(slugWord ? { slug: slugWord } : {}),
+        });
+        if (segments) {
+          const rest: Record<string, string> = {};
+          for (const [k, v] of Object.entries(to.params)) {
+            if (k !== paramName) rest[k] = v;
+          }
+          return withParams(`${root}/${segments.join('/')}`, Object.keys(rest).length ? rest : undefined);
+        }
+      }
+    }
+    return withParams(`${root}/${encodeURIComponent(segment)}`, to.params);
+  }
+  const segment = book.views.get(to.view);
+  const target = segment ? book.routes.get(segment) : undefined;
+  const table =
+    target?.kind === 'list' ? target.table : target?.kind === 'dashboard' && target.recordTable ? target.recordTable : undefined;
+  if (!table || !segment) return undefined;
+  const slugText = to.slug ?? options?.slugForRow?.(table, to.key);
+  const slugWord = slugText ? addressSlug(slugText) : undefined;
+  const via = target?.kind === 'dashboard' ? segment : undefined;
+  const segments = recordSegments(book, table, {
+    key: to.key,
+    ...(via ? { via } : {}),
+    ...(to.tab ? { tab: to.tab } : {}),
+    ...(slugWord ? { slug: slugWord } : {}),
+  });
+  return segments ? `${root}/${segments.join('/')}` : undefined;
 }
 
 interface RecordAddress {

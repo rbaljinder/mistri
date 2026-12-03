@@ -62,7 +62,7 @@ function DoorPage(): ReactNode {
         rail={
           lead ? (
             <MediaCard
-              href={href.page('item', { id: String(lead.id) })}
+              href={href.record('item', lead)}
               media={lead.cover}
               alt={lead.title}
               aspect="3/2"
@@ -116,7 +116,7 @@ function DoorPage(): ReactNode {
           {rows.map((row) => (
             <MediaCard
               key={row.id}
-              href={href.page('item', { id: String(row.id) })}
+              href={href.record('item', row)}
               media={row.cover}
               alt={row.title}
               aspect="3/2"

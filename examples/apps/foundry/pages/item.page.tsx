@@ -250,7 +250,7 @@ const page = definePage({
                   {more.map((other) => (
                     <MediaCard
                       key={other.id}
-                      href={href.page('item', { id: String(other.id) })}
+                      href={href.record('item', other)}
                       media={other.cover}
                       alt={other.title}
                       aspect="3/2"

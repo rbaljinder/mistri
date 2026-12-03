@@ -31,7 +31,7 @@ import type { DisplayRule } from '@mistriwork/kit/client/components/valueModel.j
 import type { DashboardDef } from '@mistriwork/kit/client/components/dashboardModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
 import { viewOrder } from '../../shared/appModel.js';
-import { appAddressBook, recordSegments, viewAddress } from '../../shared/appAddress.js';
+import { appAddressBook, resolveAppHref, rowSlugText, viewAddress } from '../../shared/appAddress.js';
 import { HOST_MODULES, SDK_PATH, uiBreakdownText, uiRowsQuery, uiViewRunBody } from '../../shared/uiSdk.js';
 import type { UiAddress, UiHost, UiPageFrame, UiRow } from '../components/sdk/context.js';
 import { noTeamAccess } from '../teamTypes.js';
@@ -323,21 +323,18 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
   };
 
   const href = (to: UiAddress): string | undefined => {
-    const root = `/${encodeURIComponent(app.id)}`;
-    const withParams = (path: string, params: Readonly<Record<string, string>> | undefined) => {
-      const q = params ? new URLSearchParams(params).toString() : '';
-      return outward(mount, q ? `${path}?${q}` : path);
-    };
-    if (to.kind === 'signIn') return outward(mount, `${root}/sign-in`);
-    if (to.kind === 'home') return outward(mount, root);
-    if (to.kind === 'view' || to.kind === 'page') {
-      const segment = book.views.get(to.kind === 'view' ? to.view : to.path);
-      return segment ? withParams(`${root}/${encodeURIComponent(segment)}`, to.params) : undefined;
-    }
-    const target = book.routes.get(book.views.get(to.view) ?? '');
-    if (target?.kind !== 'list') return undefined;
-    const segments = recordSegments(book, target.table, { key: to.key, ...(to.tab ? { tab: to.tab } : {}) });
-    return segments ? outward(mount, `${root}/${segments.join('/')}`) : undefined;
+    const inside = resolveAppHref(book, app.id, to, {
+      slugForRow: (table, row) => {
+        const resource = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
+        const pkCols =
+          book.tables
+            .get(table)
+            ?.columns.filter((c) => c.primaryKey)
+            .map((c) => c.name) ?? [];
+        return rowSlugText(row, typeof resource?.recordLabel === 'string' ? resource.recordLabel : undefined, pkCols);
+      },
+    });
+    return inside ? outward(mount, inside) : undefined;
   };
 
   const theme = app.ui.theme as

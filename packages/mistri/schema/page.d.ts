@@ -814,10 +814,14 @@ export declare function useHref(): {
   home(): string;
   /** A list or dashboard by its view key: `view('leads', { tab: 'working', search: 'stone' })` is `/leads?tab=working&search=stone`. */
   view(view: ViewKeyName, params?: Readonly<Record<string, string>>): string;
-  /** A record by its key under the view that shows its table: `record('leads', { id: 127 })` is `/leads/127`; `{ tab: 'map' }` adds the tab's word. */
-  record<V extends ViewKeyName>(view: V, key: Readonly<Record<string, unknown>>, options?: { tab?: RecordTabName<V> }): string;
-  /** A free-form page by its path, with the parameters it keeps in its address. */
-  page(path: PagePathName, params?: Readonly<Record<string, string>>): string;
+  /** A record by its key or row under a list view or `definePage({ record })` page: `record('item', row)` is `/item/1-leica-m3` when `slug: true`, or `/leads/127`; `{ tab: 'map' }` adds a tab word. */
+  record<V extends ViewKeyName | PagePathName>(
+    view: V,
+    key: Readonly<Record<string, unknown>>,
+    options?: { tab?: RecordTabName<V>; slug?: string },
+  ): string;
+  /** A free-form page by its path, with its address parameters (a `definePage({ record })` page folds its record param into a clean path segment). */
+  page(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 };
 
 /** Rows of one of the page's reads, typed by what `show` names; `page.useRows` is this hook held to the page's `reads`. */

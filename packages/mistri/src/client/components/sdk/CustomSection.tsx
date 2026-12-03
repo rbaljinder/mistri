@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentTy
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { api, primaryKey, state } from '@mistriwork/kit/client/core.js';
+import { setTabTitle, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { zonedNow } from '../../../shared/appZone.js';
 import { pathEqualityFilter } from '@mistriwork/kit/client/resourceRequests.js';
@@ -277,10 +278,24 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     }
     return rawRecordParam;
   }, [host.schema, rec, rawRecordParam]);
+  const [pageSeo, setPageSeo] = useState<unknown>(undefined);
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
-    if (componentId) void loadComponent(componentId).catch(() => {});
+    let cancelled = false;
+    setPageSeo(undefined);
+    if (componentId) {
+      void loadComponent(componentId)
+        .then((mod) => {
+          if (cancelled) return;
+          const defSeo = (mod as unknown as { definition?: { seo?: unknown } }).definition?.seo;
+          setPageSeo(() => defSeo);
+        })
+        .catch(() => {});
+    }
     for (const id of layoutIds ?? []) void loadComponent(id).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [componentId, layoutIds]);
   const loaded = useQuery({
     queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
@@ -310,6 +325,35 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     enabled: rec !== undefined && recordKey !== undefined,
     placeholderData: keepPreviousData,
   });
+  /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record settle. */
+  useEffect(() => {
+    if (pageSeo === undefined || pageSeo === null) return;
+    if (frame.loader !== undefined && loaded.data === undefined) return;
+    if (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined) return;
+    let resolved: unknown;
+    try {
+      resolved =
+        typeof pageSeo === 'function'
+          ? (pageSeo as (ctx: { data: unknown; record?: unknown; params: Record<string, string> }) => unknown)({
+              data: loaded.data ?? null,
+              ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+              params: place,
+            })
+          : pageSeo;
+    } catch {
+      return;
+    }
+    if (!resolved || typeof resolved !== 'object') return;
+    const seoObj = resolved as { title?: unknown; description?: unknown };
+    if (typeof seoObj.title === 'string' && seoObj.title.trim()) {
+      const site = host.branding().name || host.deployment().name || '';
+      const rawTitle = seoObj.title.trim();
+      setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
+    }
+    if (typeof seoObj.description === 'string') {
+      shellQuery('meta[name="description"]')?.setAttribute('content', seoObj.description);
+    }
+  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, place, host]);
   if (!section.component) return null;
   if (frame.loader !== undefined) {
     if (loaded.isError) return <Problem text={loaded.error.message} retry={() => void loaded.refetch()} />;

@@ -104,7 +104,9 @@ export default definePage({
 });
 ```
 
-When a page instead uses a server `loader`, `seo({ data, params })` receives the loader's typed `data` with zero duplicate database queries. JSON-LD is emitted in an escaped `<script type="application/ld+json">` tag without loosening CSP (`script-src` never adds `'unsafe-inline'`).
+When a page instead uses a server `loader`, `seo({ data, params })` receives the loader's typed `data` with zero duplicate database queries. JSON-LD is emitted in an escaped `<script type="application/ld+json">` tag without loosening CSP (`script-src` never adds `'unsafe-inline'`), and client-side SPA navigations keep `document.title` and `<meta name="description">` in sync with `seo(...)` automatically.
+
+**Clean record paths & slugs:** Any `definePage({ record: { from } })` automatically gets clean path routing (`/<page>/<id>`, or `/<page>/<id>-<slug>` when the resource sets `slug: true` and `recordLabel` in `app.ts`). Link directly with `href.record('item', row)` (or `href.page('item', { id: row.id }, { slug: row.title })`); bare `/<page>/<id>` visits permanently 301-redirect to the canonical slugged URL, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`.
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 
