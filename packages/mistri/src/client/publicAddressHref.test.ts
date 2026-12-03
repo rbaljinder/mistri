@@ -36,6 +36,38 @@ const rooms: Record<string, unknown> = {
     sections: [],
     page: { params: ['id'], recordQuery: { from: 'listing', param: 'id' } },
   },
+  featured: {
+    id: 'featured',
+    kind: 'dashboard',
+    label: 'Featured',
+    path: 'collections/featured',
+    sections: [],
+    page: { params: ['sort'] },
+  },
+  category: {
+    id: 'category',
+    kind: 'dashboard',
+    label: 'Category',
+    path: 'category/:slug',
+    sections: [],
+    page: { params: ['slug', 'sort'] },
+  },
+  piece: {
+    id: 'piece',
+    kind: 'dashboard',
+    label: 'Piece',
+    path: 'pieces/:category/:id',
+    sections: [],
+    page: { params: ['category', 'id', 'tab'], recordQuery: { from: 'listing', param: 'id' } },
+  },
+  docs: {
+    id: 'docs',
+    kind: 'dashboard',
+    label: 'Docs',
+    path: 'docs/*slug',
+    sections: [],
+    page: { params: ['slug'] },
+  },
   'accounts-pipeline': { id: 'accounts-pipeline', kind: 'dashboard', label: 'Pipeline', sections: [], page: pipeline },
 };
 /* One App object, so the address book is built once for it. */
@@ -50,6 +82,15 @@ const app = {
     accounts: { table: 'account', label: 'Accounts' },
     forecast: { label: 'Forecast', sections: [], page: { params: [] } },
     item: { label: 'Item', sections: [], page: { params: ['id'], recordQuery: { from: 'listing', param: 'id' } } },
+    featured: { label: 'Featured', path: 'collections/featured', sections: [], page: { params: ['sort'] } },
+    category: { label: 'Category', path: 'category/:slug', sections: [], page: { params: ['slug', 'sort'] } },
+    piece: {
+      label: 'Piece',
+      path: 'pieces/:category/:id',
+      sections: [],
+      page: { params: ['category', 'id', 'tab'], recordQuery: { from: 'listing', param: 'id' } },
+    },
+    docs: { label: 'Docs', path: 'docs/*slug', sections: [], page: { params: ['slug'] } },
     'accounts-pipeline': { label: 'Pipeline', sections: [], page: pipeline },
   },
 };
@@ -73,7 +114,9 @@ vi.mock('../../../kit/src/client/core.js', () => ({
   state: { schema: { tables: [account, listing], foreignKeys: [] } },
 }));
 
-const { appStackFrom, hrefFor } = await import('./publicAddress.js');
+const { appAddress, appStackFrom, hrefFor } = await import('./publicAddress.js');
+const { appAddressBook, readAppSegments, routeTable } = await import('../shared/appAddress.js');
+const { parsePagePath } = await import('../shared/appPageViews.js');
 
 test('a sign-in, a view, a page and a record are each the address the walk reads back', () => {
   expect(hrefFor({ kind: 'signIn' })).toBe('/compass/sign-in');
@@ -102,6 +145,104 @@ test('a definePage({ record }) page folds its param into a clean slugged path an
     table: 'listing',
     key: { id: '7' },
   });
+});
+
+test('definePage({ path }) static multi-segment, :param, record pattern, and *rest catch-all round-trip cleanly', () => {
+  // Multi-segment static path
+  const featuredHref = hrefFor({ kind: 'page', path: 'featured', params: { sort: 'newest' } })!;
+  expect(featuredHref).toBe('/compass/collections/featured?sort=newest');
+  const featuredStack = appStackFrom(featuredHref)!;
+  expect(featuredStack.stack.at(-1)).toMatchObject({ kind: 'page', pageId: 'dash-featured', rootBody: ';sort=newest' });
+  expect(appAddress('compass', featuredStack.stack)).toBe('/compass/collections/featured?sort=newest');
+
+  // Dynamic :param segment + extra query param
+  const catHref = hrefFor({ kind: 'page', path: 'category', params: { slug: 'cameras', sort: 'price' } })!;
+  expect(catHref).toBe('/compass/category/cameras?sort=price');
+  expect(hrefFor({ kind: 'page', path: 'category' })).toBeUndefined();
+  const catStack = appStackFrom(catHref)!;
+  expect(catStack.stack.at(-1)).toMatchObject({ kind: 'page', pageId: 'dash-category' });
+  expect(appAddress('compass', catStack.stack)).toBe('/compass/category/cameras?sort=price');
+
+  // Dynamic :param + record + slug
+  const pieceHref = hrefFor({
+    kind: 'record',
+    view: 'piece',
+    key: { id: 7, category: 'cameras', title: 'Leica M3 Double Stroke' },
+  })!;
+  expect(pieceHref).toBe('/compass/pieces/cameras/7-leica-m3-double-stroke');
+  const pieceWithQuery = hrefFor({
+    kind: 'page',
+    path: 'piece',
+    params: { category: 'cameras', id: '7', tab: 'specs' },
+    slug: 'Leica M3 Double Stroke',
+  })!;
+  expect(pieceWithQuery).toBe('/compass/pieces/cameras/7-leica-m3-double-stroke?tab=specs');
+  const pieceStack = appStackFrom(pieceWithQuery)!;
+  expect(pieceStack.slugged).toBe(true);
+  expect(pieceStack.stack.at(-1)).toMatchObject({
+    kind: 'page',
+    pageId: 'dash-piece',
+    table: 'listing',
+    key: { id: '7' },
+  });
+  expect(appAddress('compass', pieceStack.stack)).toBe('/compass/pieces/cameras/7?tab=specs');
+
+  // Catch-all *slug segment
+  const docsHref = hrefFor({ kind: 'page', path: 'docs', params: { slug: 'guides/getting-started' } })!;
+  expect(docsHref).toBe('/compass/docs/guides/getting-started');
+  const docsStack = appStackFrom(docsHref)!;
+  expect(docsStack.stack.at(-1)).toMatchObject({ kind: 'page', pageId: 'dash-docs', rootBody: ';slug=guides/getting-started' });
+  expect(appAddress('compass', docsStack.stack)).toBe('/compass/docs/guides/getting-started');
+});
+
+test('parsePagePath validates route patterns and appAddressBook orders specificity and detects collisions', () => {
+  expect(parsePagePath('/pieces', 'test')).toEqual({
+    normalized: 'pieces',
+    segments: [{ kind: 'literal', value: 'pieces' }],
+    params: [],
+    isPattern: false,
+  });
+  expect(parsePagePath('/pieces/:category/:id/', 'test')?.normalized).toBe('pieces/:category/:id');
+  expect(parsePagePath('/docs/*slug', 'test')?.params).toEqual(['slug']);
+
+  expect(() => parsePagePath('/', 'test')).toThrow(/cannot be empty or "\/"/);
+  expect(() => parsePagePath('/docs/*slug/more', 'test')).toThrow(/final segment/);
+  expect(() => parsePagePath('/api/secret', 'test')).toThrow(/reserved/);
+  expect(() => parsePagePath('/a/:id/:id', 'test')).toThrow(/repeats parameter/);
+  expect(() => parsePagePath('/a/:period', 'test')).toThrow(/period/);
+  expect(() => parsePagePath('/a//b', 'test')).toThrow(/empty segment/);
+
+  const book = appAddressBook({
+    views: {
+      browse: { sections: [], page: { params: [] } },
+      browseFeatured: { path: 'browse/featured', sections: [], page: { params: [] } },
+      browseCat: { path: 'browse/:slug', sections: [], page: { params: ['slug'] } },
+      browseDup: { path: 'browse/:other', sections: [], page: { params: ['other'] } },
+      catchTop: { path: ':slug', sections: [], page: { params: ['slug'] } },
+    },
+    order: ['browse', 'browseCat', 'browseFeatured', 'browseDup', 'catchTop'],
+    resources: {},
+    pages: [],
+    tables: [listing],
+  });
+  expect(book.problems.some((p) => p.includes('collides'))).toBe(true);
+  expect(readAppSegments(book, ['browse'])).toMatchObject({ kind: 'route', target: { view: 'browse' } });
+  expect(readAppSegments(book, ['browse', 'featured'])).toMatchObject({ kind: 'route', target: { view: 'browseFeatured' } });
+  expect(readAppSegments(book, ['browse', 'cameras'])).toMatchObject({
+    kind: 'route',
+    target: { view: 'browseCat' },
+    params: { slug: 'cameras' },
+  });
+  // Top-level `:slug` must never hijack reserved server segments
+  expect(readAppSegments(book, ['sign-in'])).toBeUndefined();
+  expect(readAppSegments(book, ['about-us'])).toMatchObject({
+    kind: 'route',
+    target: { view: 'catchTop' },
+    params: { slug: 'about-us' },
+  });
+  const routes = routeTable(book, '/');
+  expect(routes.some((r) => r.path === '/browse/featured')).toBe(true);
+  expect(routes.some((r) => r.path === '/browse/:slug')).toBe(true);
 });
 
 test('a view the App has no room for, a record tab as a page, and a key too short for a record have no address', () => {

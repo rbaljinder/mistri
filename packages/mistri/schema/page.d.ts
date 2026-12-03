@@ -580,9 +580,20 @@ export interface PageDefinition<
   Steps<const N extends C>(props: StepsProps<N, ParamsOfKind<P, K, 'text' | readonly string[]>>): ReactTypes.ReactElement | null;
 }
 
-/* The params of a kind: the names whose declared kind is (a subtype of) `Kind`. A page declared with a list of names has
-   text params. */
-type ParamsOfKind<P extends string, K, Kind> = { [N in P]: N extends keyof K ? ([K[N]] extends [Kind] ? N : never) : never }[P];
+/* The params of a kind: the names whose declared kind is (a subtype of) `Kind`. A page declared with a list of names or
+   extracted path params has text params unless explicitly narrowed. */
+type ParamsOfKind<P extends string, K, Kind> = {
+  [N in P]: N extends keyof K ? ([K[N]] extends [Kind] ? N : never) : ['text'] extends [Kind] ? N : never;
+}[P];
+type PathSegmentParam<S extends string> = S extends `:${infer Name}` ? Name : S extends `*${infer Name}` ? Name : never;
+type PathParamNames<P extends string> = [P] extends [never]
+  ? never
+  : P extends `${infer Head}/${infer Tail}`
+    ? PathSegmentParam<Head> | PathParamNames<Tail>
+    : PathSegmentParam<P>;
+type MergedParamKinds<PD, RecFrom, RecParam extends string> = [RecFrom] extends [never]
+  ? ParamKinds<PD>
+  : ParamKinds<PD> & { readonly [N in Exclude<RecParam, ParamNames<PD>>]: 'id' };
 type SortOf<T extends string> = ColumnPath<T> | `${ColumnPath<T>} asc` | `${ColumnPath<T>} desc`;
 /* A read's order. The column paths are offered where it is written, but any text is taken: an order may name several
    keys (`'status, due_on desc'`) or a path past the first hop, which `SortOf` does not spell, so the type guides and
@@ -656,7 +667,8 @@ export interface RowsOptions<T extends string, S extends readonly string[] = rea
 
 /**
  * A free-form page: `export default definePage({ label, reads, component })` in `pages/<path>.page.tsx`. The path is the
- * file's name and the page's address (`/{app}/<path>`); `label` is what the menu and the heading call it (text, or `msg('…')` said in the reader's language, as a view's), `icon` its mark
+ * file's name (or an explicit `path` pattern with `:param` / `*rest` segments) and the page's address (`/{app}/<path>`);
+ * `label` is what the menu and the heading call it (text, or `msg('…')` said in the reader's language, as a view's), `icon` its mark
  * in the menu, as a view's; `nav` places it in the App's menu (`false` keeps it out; `position` is its place among its
  * neighbors, from 0), `roles`
  * narrows who is offered it, `public: true` opens it to signed-out visitors within `auth.public`; `head` is the form its
@@ -675,8 +687,14 @@ export declare function definePage<
   const RecParam extends string = 'id',
   const RecShow extends readonly ColumnPath<RecFrom>[] = readonly [],
   const RecInclude extends PageIncludeSpec | undefined = undefined,
+  const RoutePath extends string = never,
 >(definition: {
   label: string | AppMessageRef;
+  /** Optional route path overriding the file name: supports static single/multi-segment paths (`'/pieces'`,
+      `'/collections/featured'`), dynamic `:param` segments (`'/category/:slug'`, `'/pieces/:category/:id'`),
+      and a trailing catch-all `*rest` segment (`'/docs/*slug'`). All `:param` and `*rest` names are automatically
+      registered in `params` and typed on `page.useParam(...)`. */
+  path?: RoutePath;
   icon?: PageIcon;
   description?: string | AppMessageRef;
   /** `group` is the nav group the page stands in, or several (a page can stand in more than one workspace). */
@@ -704,7 +722,8 @@ export declare function definePage<
   /** The form views it opens with `page.useForm` (a view whose `command` makes it a form); the checker counts each as reachable. */
   forms?: readonly F[];
   /** The address parameters it keeps its place in: names (each read as text), or each name with its kind,
-      `{ class: 'id', day: 'date', view: ['list', 'board'] }`. */
+      `{ class: 'id', day: 'date', view: ['list', 'board'] }`. Dynamic `:param` / `*rest` segments in `path` and
+      `record.param` are registered automatically. */
   params?: PD & LowercaseNames<PD>;
   /** The loader whose result is the page's `data`. */
   loader?: L;
@@ -766,7 +785,17 @@ export declare function definePage<
     props: LoaderPageProps<L> &
       ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }),
   ) => ReactTypes.ReactNode;
-}): PageDefinition<R | RecFrom, C, ParamNames<PD> | ([RecFrom] extends [never] ? never : RecParam), L, A, ParamKinds<PD>, F, LS, O>;
+}): PageDefinition<
+  R | RecFrom,
+  C,
+  ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam),
+  L,
+  A,
+  MergedParamKinds<PD, RecFrom, RecParam>,
+  F,
+  LS,
+  O
+>;
 
 /** A surface as `defineSurface` makes it: its declaration, typed to the App, for the server to read and a front end's types to follow. */
 export interface SurfaceDefinition<R extends string, C extends string = never, L extends string = never, F extends string = never> {

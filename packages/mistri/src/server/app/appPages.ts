@@ -51,6 +51,7 @@ const RECORD_TAB_FILE = /^([^/]+)\/\[id\]\/([^/]+)\.page\.(tsx|jsx)$/;
 /** The keys `definePage` takes, beside `component`. */
 const PAGE_KEYS = [
   'label',
+  'path',
   'icon',
   'nav',
   'roles',
@@ -285,6 +286,10 @@ function checkedFields(raw: unknown, key: string, at: string, tab = false): Reco
   /* A tab is drawn on its record's page: it has no menu entry, and its place is its file's. */
   if (tab && raw.nav !== undefined)
     throw new Error(`[page-nav] ${at} is a record's tab and has "nav": a tab is reached from its record's page, so it takes none.`);
+  if (tab && raw.path !== undefined)
+    throw new Error(
+      `[page-path] ${at} is a record's tab and has "path": a tab is drawn on its record's page, at its record's address, so it takes none.`,
+    );
   if (!VIEW_KEY.test(key) || !COMPONENT_ID.test(pageComponentId(key)) || RESERVED_PATHS.includes(key)) {
     throw new Error(
       `[page-path] ${at}: "${key}" is not a page's path — lowercase letters, digits and hyphens, at most 43 characters, and not one the server answers itself (${RESERVED_PATHS.join(', ')}).`,
@@ -413,6 +418,7 @@ export function placePages(
       component: { id: pageComponentId(page.key), module: page.module, kind: 'page' },
       ...(page.record ? { record: page.record } : {}),
       ...pick(fields, [
+        'path',
         'icon',
         'description',
         'favorite',

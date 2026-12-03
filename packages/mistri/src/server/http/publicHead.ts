@@ -16,7 +16,7 @@
  * record, a read that fails — is the plain shell, which the client resolves
  * as ever. It never refuses a page: a head is a courtesy, not a gate.
  */
-import { addressSlug, readAppSegments, recordSegments } from '../../shared/appAddress.js';
+import { addressSlug, patternSegments, readAppSegments, recordSegments } from '../../shared/appAddress.js';
 import { isPublicForm, isRowPolicyApp, type AppDef, type AppFormView } from '../../shared/app.js';
 import { publicHome } from '../../shared/appHome.js';
 import { findTable, labelPath, primaryKey } from '@mistriwork/engine/shared/schema.js';
@@ -371,13 +371,17 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
         : target.kind === 'page' && book.defaultPage.get(table.id) !== target.page
           ? book.pages.get(target.page)
           : undefined;
-  const said = recordSegments(book, table.id, {
-    key: Object.fromEntries(key.map((column) => [column, row[column]])),
-    natural: route?.column ? row[route.column] : undefined,
-    slug: addressSlug(name),
-    tab: parsed.tab,
-    via: reached && reached !== route?.segment ? reached : undefined,
-  });
+  const pattern = target.kind === 'dashboard' ? book.viewPatterns.get(target.view) : undefined;
+  const rowKey = Object.fromEntries(key.map((column) => [column, row[column]]));
+  const said = pattern
+    ? patternSegments(book, pattern, parsed.params ?? {}, { slug: addressSlug(name), recordKey: rowKey })?.segments
+    : recordSegments(book, table.id, {
+        key: rowKey,
+        natural: route?.column ? row[route.column] : undefined,
+        slug: addressSlug(name),
+        tab: parsed.tab,
+        via: reached && reached !== route?.segment ? reached : undefined,
+      });
   if (!said) return undefined;
   const canonical = `/${encodeURIComponent(ctx.signedIn!.app.app.id)}/${said.join('/')}`;
   if (canonical !== ctx.path) return { redirect: canonical + ctx.url.search };

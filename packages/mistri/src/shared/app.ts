@@ -1523,6 +1523,7 @@ function resolveDashboard(
   }
   return {
     label: entry.label,
+    ...(entry.path ? { path: entry.path } : {}),
     // Plain heading copy is authored with the dashboard and needs the same
     // resolved payload as its label; this object deliberately rebuilds fields.
     ...(entry.heading ? { heading: entry.heading } : {}),

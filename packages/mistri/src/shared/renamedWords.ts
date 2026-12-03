@@ -24,10 +24,7 @@ export function renamedMessages(rows: readonly RenamedWord[]): Record<string, st
 }
 
 /* The page file: `definePage({ … })` and its `nav`. */
-export const PAGE_RENAMED: readonly RenamedWord[] = [
-  { from: 'title', to: 'label', now: '"label", as a view says it' },
-  { from: 'path', now: "the file's name: pages/pick-walk.page.tsx is the page at /pick-walk, so leave it out" },
-];
+export const PAGE_RENAMED: readonly RenamedWord[] = [{ from: 'title', to: 'label', now: '"label", as a view says it' }];
 export const PAGE_NAV_RENAMED: readonly RenamedWord[] = [
   { from: 'icon', now: 'the page\'s own "icon", beside its "label"' },
   { from: 'order', to: 'position', now: 'nav.position' },

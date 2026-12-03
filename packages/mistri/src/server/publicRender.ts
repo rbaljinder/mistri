@@ -170,12 +170,14 @@ function resolveCustomPage(
     const parsed = readAppSegments(book, segments);
     if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') {
       viewKey = parsed.target.view;
+      if (parsed.params) routePlace = { ...parsed.params };
     } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard' && !parsed.natural) {
       viewKey = parsed.target.view;
+      routePlace = parsed.params ? { ...parsed.params } : {};
       const pkVal = Object.values(parsed.key)[0];
       if (pkVal !== undefined && pkVal !== null) {
         const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
-        routePlace = { [param]: String(pkVal) };
+        routePlace[param] = String(pkVal);
       }
     }
   }
@@ -195,7 +197,7 @@ function resolveCustomPage(
   const said = new URLSearchParams(search);
   const place: Record<string, string> = {};
   for (const name of page.params ?? []) {
-    const value = said.get(name) ?? routePlace?.[name] ?? null;
+    const value = routePlace?.[name] ?? said.get(name) ?? null;
     if (value !== null && !value.includes(';')) place[name] = value;
   }
   return { viewKey, dashboard: { id: viewKey, ...view }, page: page as Record<string, unknown>, componentId, layoutIds, place };

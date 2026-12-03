@@ -65,11 +65,9 @@ For detail pages (product pages, vehicle detail pages, profiles), declare `recor
 ```tsx title="examples/apps/foundry/pages/item.page.tsx"
 export default definePage({
   public: true,
-  reads: ['listing', 'listing_photo', 'seller'],
-  params: { id: 'id' },
+  reads: ['listing_photo', 'seller'], // 'listing' and params.id are inferred from `record`
   record: {
     from: 'listing',
-    param: 'id',
     show: ['id', 'title', 'maker', 'category', 'year_made', 'price_cents', 'status', 'description'],
     include: {
       seller: { via: 'seller_id', show: ['id', 'name', 'city', 'specialty', 'bio'] },
@@ -106,7 +104,26 @@ export default definePage({
 
 When a page instead uses a server `loader`, `seo({ data, params })` receives the loader's typed `data` with zero duplicate database queries. JSON-LD is emitted in an escaped `<script type="application/ld+json">` tag without loosening CSP (`script-src` never adds `'unsafe-inline'`), and client-side SPA navigations keep `document.title` and `<meta name="description">` in sync with `seo(...)` automatically.
 
-**Clean record paths & slugs:** Any `definePage({ record: { from } })` automatically gets clean path routing (`/<page>/<id>`, or `/<page>/<id>-<slug>` when the resource sets `slug: true` and `recordLabel` in `app.ts`). Link directly with `href.record('item', row)` (or `href.page('item', { id: row.id }, { slug: row.title })`); bare `/<page>/<id>` visits permanently 301-redirect to the canonical slugged URL, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`.
+**Clean record paths, slugs & dynamic `path` routes:** Any `definePage({ record: { from } })` automatically gets clean path routing (`/<page>/<id>`, or `/<page>/<id>-<slug>` when the resource sets `slug: true` and `recordLabel` in `app.ts`), and infers `from` in `reads` and `param` (default `'id'`) in `params`. To declare a custom URL pattern directly on the page — including multi-segment paths, dynamic `:param` segments, or a trailing `*rest` catch-all — pass `path` to `definePage`:
+
+```tsx
+const page = definePage({
+  label: 'Category',
+  path: '/category/:slug', // or '/pieces/:category/:id' (with `record`) or '/docs/*slug'
+  public: true,
+  reads: ['listing'],
+  seo({ params }) {
+    return { title: `${params.slug} — Foundry Market` };
+  },
+  component() {
+    const [slug] = page.useParam('slug'); // automatically typed & registered from `path`
+    const rows = page.useRows('listing', { where: { category: slug } });
+    // ...
+  },
+});
+```
+
+Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`.
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 

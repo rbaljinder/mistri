@@ -327,12 +327,15 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   });
   /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record settle. */
   useEffect(() => {
-    if (pageSeo === undefined || pageSeo === null) return;
-    if (frame.loader !== undefined && loaded.data === undefined) return;
-    if (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined) return;
-    let resolved: unknown;
+    if (
+      !pageSeo ||
+      (frame.loader !== undefined && loaded.data === undefined) ||
+      (rec && recordKey !== undefined && boundRecord.data === undefined)
+    )
+      return;
+    let resolved: { title?: unknown; description?: unknown } | undefined;
     try {
-      resolved =
+      const value =
         typeof pageSeo === 'function'
           ? (pageSeo as (ctx: { data: unknown; record?: unknown; params: Record<string, string> }) => unknown)({
               data: loaded.data ?? null,
@@ -340,31 +343,31 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
               params: place,
             })
           : pageSeo;
+      if (value && typeof value === 'object') resolved = value as { title?: unknown; description?: unknown };
     } catch {
       return;
     }
-    if (!resolved || typeof resolved !== 'object') return;
-    const seoObj = resolved as { title?: unknown; description?: unknown };
-    if (typeof seoObj.title === 'string' && seoObj.title.trim()) {
+    if (!resolved) return;
+    if (typeof resolved.title === 'string' && resolved.title.trim()) {
       const site = host.branding().name || host.deployment().name || '';
-      const rawTitle = seoObj.title.trim();
+      const rawTitle = resolved.title.trim();
       setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
     }
-    if (typeof seoObj.description === 'string') {
-      shellQuery('meta[name="description"]')?.setAttribute('content', seoObj.description);
-    }
+    if (typeof resolved.description === 'string') shellQuery('meta[name="description"]')?.setAttribute('content', resolved.description);
   }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, place, host]);
   if (!section.component) return null;
-  if (frame.loader !== undefined) {
-    if (loaded.isError) return <Problem text={loaded.error.message} retry={() => void loaded.refetch()} />;
-    if (loaded.data === undefined)
-      return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
-  }
-  if (rec !== undefined && recordKey !== undefined) {
-    if (boundRecord.isError) return <Problem text={boundRecord.error.message} retry={() => void boundRecord.refetch()} />;
-    if (boundRecord.data === undefined)
-      return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
-  }
+  const failedQuery =
+    frame.loader !== undefined && loaded.isError
+      ? loaded
+      : rec !== undefined && recordKey !== undefined && boundRecord.isError
+        ? boundRecord
+        : undefined;
+  if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
+  if (
+    (frame.loader !== undefined && loaded.data === undefined) ||
+    (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined)
+  )
+    return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
     if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();

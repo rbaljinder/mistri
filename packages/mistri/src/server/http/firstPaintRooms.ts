@@ -148,13 +148,16 @@ export function pageLoads(input: RoomInput, named: readonly string[] = [], optio
   if (!segments.length) key = payload.home !== undefined && !listView(payload, payload.home) ? payload.home : undefined;
   else {
     const parsed = readRoom(input, segments);
-    if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') key = parsed.target.view;
-    else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard' && !parsed.natural) {
+    if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') {
       key = parsed.target.view;
+      if (parsed.params) routePlace = { ...parsed.params };
+    } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard' && !parsed.natural) {
+      key = parsed.target.view;
+      routePlace = parsed.params ? { ...parsed.params } : {};
       const pkVal = Object.values(parsed.key)[0];
       if (pkVal !== undefined && pkVal !== null) {
         const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
-        routePlace = { [param]: String(pkVal) };
+        routePlace[param] = String(pkVal);
       }
     }
   }
@@ -164,7 +167,7 @@ export function pageLoads(input: RoomInput, named: readonly string[] = [], optio
   const said = new URLSearchParams(input.search);
   const place: Record<string, string> = {};
   for (const name of page.params ?? []) {
-    const value = said.get(name) ?? routePlace?.[name] ?? null;
+    const value = routePlace?.[name] ?? said.get(name) ?? null;
     if (value === null) continue;
     if (value.includes(';')) return [];
     place[name] = value;

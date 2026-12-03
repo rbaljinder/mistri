@@ -142,14 +142,9 @@ export default definePage({ label: String(typeof process === 'object' && process
     );
   });
 
-  test("page-path: definePage takes no path, a file name the server answers itself is refused, and a view's is too", async (t) => {
-    // The file's name is the path; saying one is refused with the way to leave it out, whether or not it agrees.
-    for (const said of ['b', 'a']) {
-      await assert.rejects(
-        readFiles(t, { 'a.page.tsx': pageSource(`path: '${said}', label: 'A', reads: ['desk']`) }),
-        /\[page-file\] pages\/a\.page\.tsx: definePage has "path", which is now the file's name: pages\/pick-walk\.page\.tsx is the page at \/pick-walk, so leave it out/,
-      );
-    }
+  test("page-path: definePage accepts explicit static/dynamic paths, a file name the server answers itself is refused, and a view's is too", async (t) => {
+    const read = await readFiles(t, { 'a.page.tsx': pageSource("path: '/items/:slug', label: 'A', reads: ['desk']") });
+    assert.equal(read[0]?.fields.path, '/items/:slug');
     await assert.rejects(
       readFiles(t, { 'api.page.tsx': pageSource("label: 'A', reads: ['desk']") }),
       /\[page-path\].*"api" is not a page's path/,

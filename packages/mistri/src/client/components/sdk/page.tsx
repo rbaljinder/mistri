@@ -137,6 +137,7 @@ export interface PageProps<D = unknown, Rec = unknown> {
 
 const FIELDS = [
   'label',
+  'path',
   'icon',
   'nav',
   'roles',
@@ -238,7 +239,14 @@ export function definePage<D = unknown>(
   const { component, ...fields } = definition;
   for (const name of Object.keys(fields)) if (!FIELDS.includes(name)) throw new TypeError(say('definePageHasNo', { name }));
   const draw = component;
-  const kinds = paramKinds(fields.params);
+  const baseKinds = paramKinds(fields.params);
+  const recordField = fields.record && typeof fields.record === 'object' ? (fields.record as { param?: unknown }) : undefined;
+  const recordParam = recordField
+    ? typeof recordField.param === 'string' && recordField.param.trim()
+      ? recordField.param.trim()
+      : 'id'
+    : undefined;
+  const kinds = recordParam && !Object.hasOwn(baseKinds, recordParam) ? { ...baseKinds, [recordParam]: 'id' as const } : baseKinds;
   // The kinds ride the page's context, so a control bound to a param reads its words without the page naming them twice.
   const Page = (props: PageProps<D>) => createElement(UiParamKindsContext.Provider, { value: kinds }, createElement(draw, props));
   function useParam(name: string) {
