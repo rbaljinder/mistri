@@ -674,6 +674,10 @@ export interface RowsOptions<T extends string, S extends readonly string[] = rea
  * narrows who is offered it, `public: true` opens it to signed-out visitors within `auth.public`; `head` is the form its
  * head takes (`'compact'`, or `false` where the component draws its own); `layout: 'bare'` takes the shell's bars away.
  */
+type PageParamsProp<PathP extends string, AllP extends string> = [AllP] extends [never]
+  ? Readonly<Record<string, string | undefined>>
+  : Readonly<Record<PathP, string> & Partial<Record<Exclude<AllP, PathP>, string>>>;
+
 export declare function definePage<
   const R extends ResourceName = never,
   const C extends CommandName = never,
@@ -688,12 +692,15 @@ export declare function definePage<
   const RecShow extends readonly ColumnPath<RecFrom>[] = readonly [],
   const RecInclude extends PageIncludeSpec | undefined = undefined,
   const RoutePath extends string = never,
+  const RowsFrom extends ResourceName = never,
+  const RowsShow extends readonly ColumnPath<RowsFrom>[] = readonly [],
+  const RowsInclude extends PageIncludeSpec | undefined = undefined,
 >(definition: {
   label: string | AppMessageRef;
   /** Optional route path overriding the file name: supports static single/multi-segment paths (`'/pieces'`,
       `'/collections/featured'`), dynamic `:param` segments (`'/category/:slug'`, `'/pieces/:category/:id'`),
       and a trailing catch-all `*rest` segment (`'/docs/*slug'`). All `:param` and `*rest` names are automatically
-      registered in `params` and typed on `page.useParam(...)`. */
+      registered in `params`, typed on `page.useParam(...)`, and passed in `component({ params })` / `seo({ params })`. */
   path?: RoutePath;
   icon?: PageIcon;
   description?: string | AppMessageRef;
@@ -710,7 +717,7 @@ export declare function definePage<
       stays for a screen reader, the tab and the palette, and the skip link and focus are the shell's. With `public: true` it is a
       public landing page, and `auth.public` bounds what it reads and runs as for any public page. A bare page draws no head, so it takes no `head`. */
   layout?: 'bare';
-  /** Resources the page reads (`record.from` is included automatically when `record` is declared). */
+  /** Resources the page reads (`record.from` and `rows.from` are included automatically when declared). */
   reads?: readonly R[];
   /** Resources it reads only where its reader may, each with `{ optional: true }` on the hook (`page.useRows('visit_note', { optional: true })`):
       a role the page is offered to need not be granted one, and for a reader without the grant that read says `refused`
@@ -742,6 +749,26 @@ export declare function definePage<
     /** Parent FK joins and bounded 1-to-many child collections fetched in the same read. */
     readonly include?: RecInclude;
   };
+  /** Declarative collection binding for category / listing pages: preloaded during SSR (alongside any loader), passed to
+      dynamic `seo({ rows, params })` and the component's `rows` prop (Preview). Automatically includes `from` in `reads`. */
+  rows?: {
+    readonly from: RowsFrom;
+    /** Static filter object, or a function receiving typed `{ params }` returning a `Where` filter, `undefined` (unfiltered),
+        or `false` to skip the query and supply `rows: []`. */
+    readonly where?:
+      | Where<RowsFrom>
+      | ((ctx: {
+          readonly params: PageParamsProp<
+            PathParamNames<RoutePath>,
+            ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+          >;
+        }) => Where<RowsFrom> | false | undefined);
+    readonly query?: string;
+    readonly show?: RowsShow;
+    readonly include?: RowsInclude;
+    readonly sort?: SortInput<RowsFrom>;
+    readonly limit?: number;
+  };
   /** Optional ISR / CDN caching policy on a `public: true` page using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
   cache?:
     | string
@@ -767,7 +794,11 @@ export declare function definePage<
     | ((ctx: {
         readonly data: LoaderPageProps<L>['data'];
         readonly record: [RecFrom] extends [never] ? null : RowWithInclude<RecFrom, RecShow, RecInclude> | null;
-        readonly params: Readonly<Record<string, string>>;
+        readonly rows: [RowsFrom] extends [never] ? readonly never[] : readonly RowWithInclude<RowsFrom, RowsShow, RowsInclude>[];
+        readonly params: PageParamsProp<
+          PathParamNames<RoutePath>,
+          ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+        >;
       }) =>
         | {
             readonly title?: string;
@@ -782,11 +813,16 @@ export declare function definePage<
   /** Render mode: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
   render?: 'stream' | 'static' | 'client';
   component: (
-    props: LoaderPageProps<L> &
-      ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }),
+    props: LoaderPageProps<L> & {
+      readonly params: PageParamsProp<
+        PathParamNames<RoutePath>,
+        ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+      >;
+    } & ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }) &
+      ([RowsFrom] extends [never] ? {} : { readonly rows: readonly RowWithInclude<RowsFrom, RowsShow, RowsInclude>[] }),
   ) => ReactTypes.ReactNode;
 }): PageDefinition<
-  R | RecFrom,
+  R | RecFrom | RowsFrom,
   C,
   ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam),
   L,

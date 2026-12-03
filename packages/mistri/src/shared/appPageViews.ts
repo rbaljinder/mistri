@@ -6,7 +6,7 @@
  * kind of view and calls parsePageView for this one; the head and the star are
  * a dashboard's too, so they live here and appViews imports them back.
  */
-import type { AppPageRecord, AppPageRecordQuery, AppRoleGrant } from './appModel.js';
+import type { AppPageRecord, AppPageRecordQuery, AppPageRowsQuery, AppRoleGrant } from './appModel.js';
 import { allowKeys, isRecord, optionalText } from '@mistriwork/engine/shared/model.js';
 import { splitInclude, type ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { checkDeclaredResource, checkResourceSlot } from './appResourceBlocks.js';
@@ -60,6 +60,7 @@ const PAGE_VIEW_KEYS = [
   'layouts',
   'record',
   'recordQuery',
+  'rowsQuery',
 ] as const;
 
 /**
@@ -106,24 +107,22 @@ export function parsePageView(
   if (typeof v.label !== 'string' || !v.label.trim()) throw new Error(`[page-file] ${at} is a free-form page and has no "title".`);
   const parsedPath = parsePagePath(v.path, `[page-path] ${at}`);
   const recordQuery = parsePageRecordQuery(v.recordQuery, at);
+  const rowsQuery = parsePageRowsQuery(v.rowsQuery, at);
+  const autoReads: string[] = [];
+  if (recordQuery) autoReads.push(recordQuery.from);
+  if (rowsQuery && !autoReads.includes(rowsQuery.from)) autoReads.push(rowsQuery.from);
   const autoParams: Array<readonly [string, 'id' | 'text']> = [];
   if (recordQuery) autoParams.push([recordQuery.param, 'id']);
   if (parsedPath?.params.length) {
     for (const name of parsedPath.params) autoParams.push([name, 'text']);
   }
   const augmented: Record<string, unknown> =
-    recordQuery || autoParams.length
+    autoReads.length || autoParams.length
       ? {
           ...v,
-          ...(recordQuery
+          ...(autoReads.length
             ? {
-                reads: Array.isArray(v.reads)
-                  ? v.reads.includes(recordQuery.from)
-                    ? v.reads
-                    : [...v.reads, recordQuery.from]
-                  : v.reads === undefined
-                    ? [recordQuery.from]
-                    : v.reads,
+                reads: Array.isArray(v.reads) ? [...new Set([...v.reads, ...autoReads])] : v.reads === undefined ? autoReads : v.reads,
               }
             : {}),
           ...(autoParams.length ? { params: mergePageParams(v.params, autoParams) } : {}),
@@ -266,6 +265,7 @@ export function parsePageView(
         ...(layouts?.length ? { layouts } : {}),
         ...(record ? { record } : {}),
         ...(recordQuery ? { recordQuery } : {}),
+        ...(rowsQuery ? { rowsQuery } : {}),
       },
       ...(v.icon === undefined ? {} : { icon: parseIcon(v.icon, at) }),
       ...(favoriteFlag(v.favorite, at) ? { favorite: true as const } : {}),
@@ -444,6 +444,73 @@ function parsePageRecordQuery(raw: unknown, at: string): AppPageRecordQuery | un
   };
 }
 
+/**
+ * Validate `definePage({ rows: { from, where?, query?, show?, include?, sort?, limit? } })`: a declarative
+ * collection binding preloaded during SSR (alongside any loader), fed into dynamic `seo({ rows, params })`,
+ * and passed as the component's `rows` prop.
+ */
+function parsePageRowsQuery(raw: unknown, at: string): AppPageRowsQuery | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    throw new Error(`[page-rows] ${at}: "rows" must be an object { from, where?, query?, show?, include?, sort?, limit? }.`);
+  }
+  allowKeys(raw, ['from', 'where', 'dynamicWhere', 'query', 'show', 'include', 'sort', 'limit'], `[page-rows] ${at}, rows`);
+  if (typeof raw.from !== 'string' || !raw.from.trim()) {
+    throw new Error(`[page-rows] ${at}: rows.from must name the resource whose rows this page reads.`);
+  }
+  const from = raw.from.trim();
+  let where: Readonly<Record<string, unknown>> | undefined;
+  if (raw.where !== undefined) {
+    if (!isRecord(raw.where)) {
+      throw new Error(`[page-rows] ${at}: rows.where must be a filter object or a function ({ params }) => Where | false | undefined.`);
+    }
+    where = raw.where;
+  }
+  const dynamicWhere = raw.dynamicWhere === true ? (true as const) : undefined;
+  let query: string | undefined;
+  if (raw.query !== undefined) {
+    if (typeof raw.query !== 'string') throw new Error(`[page-rows] ${at}: rows.query must be a query string.`);
+    if (raw.query.trim()) query = raw.query.trim();
+  }
+  let show: string[] | undefined;
+  if (raw.show !== undefined) {
+    if (!Array.isArray(raw.show) || raw.show.some((col) => typeof col !== 'string' || !col.trim())) {
+      throw new Error(`[page-rows] ${at}: rows.show must be a list of column names.`);
+    }
+    show = raw.show.map((col) => col.trim());
+  }
+  let include: ViewIncludeSpec | undefined;
+  if (raw.include !== undefined) {
+    if (!isRecord(raw.include)) {
+      throw new Error(`[page-rows] ${at}: rows.include must be an object mapping alias names to parent or child specs.`);
+    }
+    splitInclude(raw.include as ViewIncludeSpec);
+    include = raw.include as ViewIncludeSpec;
+  }
+  let sort: string | undefined;
+  if (raw.sort !== undefined) {
+    if (typeof raw.sort !== 'string' || !raw.sort.trim()) throw new Error(`[page-rows] ${at}: rows.sort must be a non-empty sort string.`);
+    sort = raw.sort.trim();
+  }
+  let limit: number | undefined;
+  if (raw.limit !== undefined) {
+    if (typeof raw.limit !== 'number' || !Number.isInteger(raw.limit) || raw.limit < 1 || raw.limit > 500) {
+      throw new Error(`[page-rows] ${at}: rows.limit must be an integer between 1 and 500.`);
+    }
+    limit = raw.limit;
+  }
+  return {
+    from,
+    ...(where ? { where } : {}),
+    ...(dynamicWhere ? { dynamicWhere } : {}),
+    ...(query ? { query } : {}),
+    ...(show ? { show } : {}),
+    ...(include ? { include } : {}),
+    ...(sort ? { sort } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
 /* The tab words a record's page says itself after a record's address: a page tab named one would never be reached. */
 const RECORD_WORDS = new Set(['new', 'edit']);
 const TAB_WORD = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -473,7 +540,7 @@ function pageRecord(
     throw new Error(
       `[page-file] ${at}: "${record.tab}" is not a record's tab word — lowercase letters, digits and hyphens, and not ${[...RECORD_WORDS].join(' or ')}.`,
     );
-  for (const name of ['path', 'params', 'loader', 'loaders', 'public', 'favorite', 'head', 'layout'] as const)
+  for (const name of ['path', 'params', 'loader', 'loaders', 'public', 'favorite', 'head', 'layout', 'rowsQuery'] as const)
     if (v[name] !== undefined)
       throw new Error(
         `[page-file] ${at} is a record's tab and has "${name}": a tab is drawn on its record's page, at its record's address, so it takes none.`,

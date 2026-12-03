@@ -7,7 +7,6 @@ import {
   EmptyState,
   Eyebrow,
   Heading,
-  Loaded,
   MediaCard,
   Row,
   Stack,
@@ -27,97 +26,95 @@ const CATEGORIES = [
 
 const CATEGORY_BY_SLUG = new Map<string, (typeof CATEGORIES)[number]>(CATEGORIES.map((c) => [c.slug, c]));
 
-const page = definePage({
+export default definePage({
   path: '/category/:slug',
   label: msg('category.label'),
   description: msg('category.description'),
   public: true,
   head: false,
-  reads: ['listing', 'listing_photo'],
+  reads: ['listing_photo'],
+  rows: {
+    from: 'listing',
+    where: ({ params }) => {
+      const entry = CATEGORY_BY_SLUG.get(params.slug.toLowerCase());
+      return entry ? { status: 'live', category: entry.name } : false;
+    },
+    show: ['id', 'title', 'maker', 'category', 'year_made', 'condition', 'city', 'price_cents', 'was_price_cents'],
+    sort: 'id asc',
+    limit: 24,
+  },
   cache: { fresh: '2 minutes', stale: '10 minutes', tags: ['foundry:category'] },
-  seo({ params }) {
-    const entry = params.slug ? CATEGORY_BY_SLUG.get(params.slug.toLowerCase()) : undefined;
+  seo({ params, rows }) {
+    const entry = CATEGORY_BY_SLUG.get(params.slug.toLowerCase());
     if (!entry) return { title: 'Category not found — Foundry Market', robots: 'noindex' };
     return {
       title: `${entry.name} — Foundry Market`,
-      description: `Curated vintage ${entry.name.toLowerCase()} authenticated by independent Foundry Market workshops.`,
+      description: `Browse ${rows.length} curated vintage ${entry.name.toLowerCase()} authenticated by independent Foundry Market workshops.`,
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'CollectionPage',
         name: `${entry.name} — Foundry Market`,
+        numberOfItems: rows.length,
       },
     };
   },
-  component: CategoryPage,
-});
-export default page;
+  component: ({ params, rows }): ReactNode => {
+    const entry = CATEGORY_BY_SLUG.get(params.slug.toLowerCase());
+    const fmt = useFormat();
+    const href = useHref();
+    const t = useMessages('category');
 
-function CategoryPage(): ReactNode {
-  const [slug] = page.useParam('slug');
-  const entry = slug ? CATEGORY_BY_SLUG.get(slug.toLowerCase()) : undefined;
-  const fmt = useFormat();
-  const href = useHref();
-  const t = useMessages('category');
-
-  const result = page.useRows('listing', {
-    where: entry ? { status: 'live', category: entry.name } : undefined,
-    show: ['id', 'title', 'maker', 'category', 'year_made', 'condition', 'city', 'price_cents', 'was_price_cents'],
-    sort: 'id asc',
-    limit: 24,
-    enabled: Boolean(entry),
-  });
-  const rows = result.data ?? [];
-
-  return (
-    <Stack gap="section">
-      <Row gap="tight" ariaLabel={t('breadcrumbAria')}>
-        <a href={href.page('door')}>{t('breadcrumbHome')}</a>
-        <Text as="span" size="sm" muted>
-          /
-        </Text>
-        <a href={href.page('browse')}>{t('breadcrumbCollection')}</a>
-        {entry ? (
-          <>
-            <Text as="span" size="sm" muted>
-              /
-            </Text>
-            <Text as="span" size="sm">
-              {entry.name}
-            </Text>
-          </>
-        ) : null}
-      </Row>
-
-      {!entry ? (
-        <EmptyState title={t('notFoundTitle')} description={t('notFoundDescription')} />
-      ) : (
-        <Stack gap="field">
-          <Stack gap="tight">
-            <Eyebrow>{t('eyebrow')}</Eyebrow>
-            <Heading level={1} size="2xl">
-              {entry.name}
-            </Heading>
-          </Stack>
-
-          <Row gap="tight" ariaLabel={t('switchCategory')}>
-            {CATEGORIES.map((cat) => (
-              <ButtonLink
-                key={cat.slug}
-                href={href.page('category', { slug: cat.slug })}
-                variant={cat.slug === entry.slug ? 'primary' : 'secondary'}
-                size="sm"
-              >
-                {cat.name}
-              </ButtonLink>
-            ))}
-          </Row>
-
-          <Text size="sm" muted>
-            {t('showingCount', { count: rows.length, category: entry.name.toLowerCase() })}
+    return (
+      <Stack gap="section">
+        <Row gap="tight" ariaLabel={t('breadcrumbAria')}>
+          <a href={href.page('door')}>{t('breadcrumbHome')}</a>
+          <Text as="span" size="sm" muted>
+            /
           </Text>
+          <a href={href.page('browse')}>{t('breadcrumbCollection')}</a>
+          {entry ? (
+            <>
+              <Text as="span" size="sm" muted>
+                /
+              </Text>
+              <Text as="span" size="sm">
+                {entry.name}
+              </Text>
+            </>
+          ) : null}
+        </Row>
 
-          <Loaded query={result} empty={<EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />}>
-            {() => (
+        {!entry ? (
+          <EmptyState title={t('notFoundTitle')} description={t('notFoundDescription')} />
+        ) : (
+          <Stack gap="field">
+            <Stack gap="tight">
+              <Eyebrow>{t('eyebrow')}</Eyebrow>
+              <Heading level={1} size="2xl">
+                {entry.name}
+              </Heading>
+            </Stack>
+
+            <Row gap="tight" ariaLabel={t('switchCategory')}>
+              {CATEGORIES.map((cat) => (
+                <ButtonLink
+                  key={cat.slug}
+                  href={href.page('category', { slug: cat.slug })}
+                  variant={cat.slug === entry.slug ? 'primary' : 'secondary'}
+                  size="sm"
+                >
+                  {cat.name}
+                </ButtonLink>
+              ))}
+            </Row>
+
+            <Text size="sm" muted>
+              {t('showingCount', { count: rows.length, category: entry.name.toLowerCase() })}
+            </Text>
+
+            {!rows.length ? (
+              <EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
+            ) : (
               <Cluster min="18rem" gap="field">
                 {rows.map((row) => (
                   <MediaCard
@@ -137,9 +134,9 @@ function CategoryPage(): ReactNode {
                 ))}
               </Cluster>
             )}
-          </Loaded>
-        </Stack>
-      )}
-    </Stack>
-  );
-}
+          </Stack>
+        )}
+      </Stack>
+    );
+  },
+});

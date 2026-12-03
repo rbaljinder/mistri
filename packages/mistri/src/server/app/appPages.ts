@@ -73,6 +73,7 @@ const PAGE_KEYS = [
   'dynamicSeo',
   'render',
   'recordQuery',
+  'rowsQuery',
 ];
 /** The keys `defineLayout` takes, beside `component`. */
 const LAYOUT_KEYS = ['reads', 'optionalReads'];
@@ -407,9 +408,9 @@ export function placePages(
       extraOptionalReads.length > 0
         ? [...new Set([...(Array.isArray(fields.optionalReads) ? (fields.optionalReads as unknown[]) : []), ...extraOptionalReads])]
         : fields.optionalReads;
-    if (page.record && fields.recordQuery !== undefined) {
+    if (page.record && (fields.recordQuery !== undefined || fields.rowsQuery !== undefined)) {
       throw new Error(
-        `[page-file] ${at} is a record's tab (pages/<view>/[id]/<tab>.page.tsx) and cannot also declare definePage({ record }).`,
+        `[page-file] ${at} is a record's tab (pages/<view>/[id]/<tab>.page.tsx) and cannot also declare definePage({ record }) or definePage({ rows }).`,
       );
     }
     views[page.key] = {
@@ -439,6 +440,7 @@ export function placePages(
         'dynamicSeo',
         'render',
         'recordQuery',
+        'rowsQuery',
       ]),
       ...(mergedReads !== undefined ? { reads: mergedReads } : {}),
       ...(mergedOptionalReads !== undefined ? { optionalReads: mergedOptionalReads } : {}),
@@ -533,6 +535,15 @@ function standIn(module: HostModule): string {
   if (fields.record !== undefined) {
     fields.recordQuery = fields.record;
     delete fields.record;
+  }
+  if (fields.rows !== undefined) {
+    if (fields.rows && typeof fields.rows === 'object' && !Array.isArray(fields.rows) && typeof fields.rows.where === 'function') {
+      const { where: _where, ...rest } = fields.rows;
+      fields.rowsQuery = { ...rest, dynamicWhere: true };
+    } else {
+      fields.rowsQuery = fields.rows;
+    }
+    delete fields.rows;
   }
   return { [Symbol.for(${JSON.stringify(FIELDS)})]: fields, component };
 }`,

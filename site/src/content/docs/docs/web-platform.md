@@ -107,23 +107,27 @@ When a page instead uses a server `loader`, `seo({ data, params })` receives the
 **Clean record paths, slugs & dynamic `path` routes:** Any `definePage({ record: { from } })` automatically gets clean path routing (`/<page>/<id>`, or `/<page>/<id>-<slug>` when the resource sets `slug: true` and `recordLabel` in `app.ts`), and infers `from` in `reads` and `param` (default `'id'`) in `params`. To declare a custom URL pattern directly on the page — including multi-segment paths, dynamic `:param` segments, or a trailing `*rest` catch-all — pass `path` to `definePage`:
 
 ```tsx
-const page = definePage({
+export default definePage({
   label: 'Category',
   path: '/category/:slug', // or '/pieces/:category/:id' (with `record`) or '/docs/*slug'
   public: true,
-  reads: ['listing'],
-  seo({ params }) {
-    return { title: `${params.slug} — Foundry Market` };
+  rows: {
+    from: 'listing', // automatically added to `reads`
+    where: ({ params }) => ({ status: 'live', category: params.slug }), // return `false` to skip querying
+    show: ['id', 'title', 'price_cents'],
+    sort: 'id asc',
   },
-  component() {
-    const [slug] = page.useParam('slug'); // automatically typed & registered from `path`
-    const rows = page.useRows('listing', { where: { category: slug } });
-    // ...
+  seo({ params, rows }) {
+    return { title: `${params.slug} (${rows.length}) — Foundry Market` };
+  },
+  component({ params, rows }) {
+    // `params.slug` is typed as `string` from `path`; `rows` is preloaded during SSR and SPA navigation
+    return <h1>{params.slug}: {rows.length} pieces</h1>;
   },
 });
 ```
 
-Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`.
+Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`. Pages needing interactive client-side filtering can still omit `rows` and call `page.useRows(...)` / `page.useParam(...)` directly.
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 

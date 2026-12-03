@@ -110,6 +110,7 @@ describe('Foundry Market Web Platform end-to-end', () => {
       assert.match(catHtml, /data-foundry-layout="storefront"/);
       assert.match(catHtml, /<title>Cameras — Foundry Market<\/title>/);
       assert.match(catHtml, /"@type":"CollectionPage"/);
+      assert.match(catHtml, /"numberOfItems":[1-9]\d*/);
       assert.match(catHtml, new RegExp(`href="${canonicalItemPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
 
       const catRes2 = await fetch(`${baseUrl}/category/cameras`);

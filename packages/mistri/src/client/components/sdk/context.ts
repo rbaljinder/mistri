@@ -412,6 +412,17 @@ export interface UiPageFrame {
     readonly show?: readonly string[];
     readonly include?: ViewIncludeSpec;
   };
+  /** Declarative collection binding (`definePage({ rows })`). */
+  rowsQuery?: {
+    readonly from: string;
+    readonly where?: Readonly<Record<string, unknown>>;
+    readonly dynamicWhere?: true;
+    readonly query?: string;
+    readonly show?: readonly string[];
+    readonly include?: ViewIncludeSpec;
+    readonly sort?: string;
+    readonly limit?: number;
+  };
   /**
    * The record a page is a tab of (`pages/accounts/[id]/map.page.tsx`): its resource and key, what `useRecordKey` gives.
    * A test's frame (`renderPage(page, { record })`) knows no file and so no resource: any the page reads is answered.

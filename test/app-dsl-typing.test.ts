@@ -693,19 +693,39 @@ test("a page's label and description take msg(), as a view's caption does", () =
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });
 
-test('definePage accepts explicit path patterns and infers :param and *rest names in useParam', () => {
+test('definePage accepts explicit path patterns and infers :param, *rest, and declarative rows', () => {
   const compiled = compile(`
     import type {} from './mistri-schema.js';
     import { definePage } from '@mistriwork/mistri/page';
     export const byCategory = definePage({
       path: '/category/:slug',
       label: 'Category',
-      reads: ['ticket'],
-      component: () => {
-        const [slug] = byCategory.useParam('slug');
+      public: true,
+      rows: {
+        from: 'ticket',
+        where: ({ params }) => {
+          const slug: string = params.slug;
+          // @ts-expect-error undeclared param is not on params
+          const nope = params.other;
+          void nope;
+          return slug ? { subject: slug } : false;
+        },
+        show: ['subject'],
+      },
+      seo: ({ params, rows }) => {
+        const slug: string = params.slug;
+        const first: string | null | undefined = rows[0]?.subject;
+        return { title: slug + (first ?? '') };
+      },
+      component: ({ params, rows }) => {
+        const [hookSlug] = byCategory.useParam('slug');
+        const slug: string = params.slug;
+        const first: string | null | undefined = rows[0]?.subject;
         // @ts-expect-error undeclared param is not on useParam
         byCategory.useParam('other');
-        void slug;
+        // @ts-expect-error undeclared param is not on params
+        const bad = params.other;
+        void hookSlug; void slug; void first; void bad;
         return null;
       },
     });
@@ -714,12 +734,14 @@ test('definePage accepts explicit path patterns and infers :param and *rest name
       label: 'Docs',
       reads: ['ticket'],
       params: { section: ['intro', 'api'] },
-      component: () => {
+      component: ({ params }) => {
         const [rest] = docs.useParam('slug');
         const [section] = docs.useParam('section');
+        const pathRest: string = params.slug;
+        const querySection: string | undefined = params.section;
         // @ts-expect-error undeclared param is not on useParam
         docs.useParam('missing');
-        void rest; void section;
+        void rest; void section; void pathRest; void querySection;
         return null;
       },
     });

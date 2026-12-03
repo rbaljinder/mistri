@@ -55,7 +55,14 @@ type SectionComponentProps =
       /** That window's bounds, as its reads compared against them: `start` in it, `end` the first moment after. */
       window?: { start: string; end: string };
     }
-  | { props: Record<string, unknown>; data: unknown; record?: UiRow | null; refresh: () => void };
+  | {
+      props: Record<string, unknown>;
+      data: unknown;
+      params: Readonly<Record<string, string | undefined>>;
+      record?: UiRow | null;
+      rows?: readonly UiRow[];
+      refresh: () => void;
+    };
 
 /* One loader per build of a component (componentKey.ts), kept for the page's
    life: a part that has arrived draws at once on its next mount, one that
@@ -278,17 +285,31 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     }
     return rawRecordParam;
   }, [host.schema, rec, rawRecordParam]);
-  const [pageSeo, setPageSeo] = useState<unknown>(undefined);
+  const [pageDef, setPageDef] = useState<{
+    seo?: unknown;
+    rows?: {
+      from: string;
+      where?:
+        | Readonly<Record<string, unknown>>
+        | ((ctx: { params: Readonly<Record<string, string>> }) => Readonly<Record<string, unknown>> | false | undefined);
+      query?: string;
+      show?: readonly string[];
+      include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+      sort?: string;
+      limit?: number;
+    };
+  }>();
+  const pageSeo = pageDef?.seo;
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
     let cancelled = false;
-    setPageSeo(undefined);
+    setPageDef(undefined);
     if (componentId) {
       void loadComponent(componentId)
         .then((mod) => {
           if (cancelled) return;
-          const defSeo = (mod as unknown as { definition?: { seo?: unknown } }).definition?.seo;
-          setPageSeo(() => defSeo);
+          const def = (mod as unknown as { definition?: typeof pageDef }).definition;
+          setPageDef(def ?? {});
         })
         .catch(() => {});
     }
@@ -297,6 +318,22 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       cancelled = true;
     };
   }, [componentId, layoutIds]);
+  const rowsSpec = frame.rowsQuery;
+  const rowsResolution = useMemo(() => {
+    if (!rowsSpec) return { waiting: false, skipped: false, where: undefined as Readonly<Record<string, unknown>> | undefined };
+    const runtimeRows = pageDef?.rows;
+    if (rowsSpec.dynamicWhere && !runtimeRows) return { waiting: true, skipped: false, where: undefined };
+    if (typeof runtimeRows?.where === 'function') {
+      const resolved = runtimeRows.where({ params: place });
+      if (resolved === false) return { waiting: false, skipped: true, where: undefined };
+      return { waiting: false, skipped: false, where: resolved };
+    }
+    return {
+      waiting: false,
+      skipped: false,
+      where: (runtimeRows?.where as Readonly<Record<string, unknown>> | undefined) ?? rowsSpec.where,
+    };
+  }, [rowsSpec, pageDef, place]);
   const loaded = useQuery({
     queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
     queryFn: async () => (await host.load(frame.view, place, frame.loader)) ?? null,
@@ -325,21 +362,55 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     enabled: rec !== undefined && recordKey !== undefined,
     placeholderData: keepPreviousData,
   });
-  /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record settle. */
+  const boundRows = useQuery({
+    queryKey: [
+      'mistri-page-rows',
+      ...host.scope,
+      frame.view,
+      rowsSpec?.from ?? '',
+      rowsResolution.where ?? null,
+      rowsSpec?.query ?? null,
+      rowsSpec?.show ?? null,
+      rowsSpec?.include ?? null,
+      rowsSpec?.sort ?? null,
+      rowsSpec?.limit ?? null,
+    ],
+    queryFn: async () => {
+      if (!rowsSpec) return [];
+      const reply = await host.rows(rowsSpec.from, {
+        keys: true,
+        page: frame.view,
+        ...(rowsResolution.where ? { where: rowsResolution.where } : {}),
+        ...(rowsSpec.query ? { query: rowsSpec.query } : {}),
+        ...(rowsSpec.show ? { show: rowsSpec.show } : {}),
+        ...(rowsSpec.include ? { include: rowsSpec.include } : {}),
+        ...(rowsSpec.sort ? { sort: rowsSpec.sort } : {}),
+        ...(rowsSpec.limit !== undefined ? { limit: rowsSpec.limit } : {}),
+      });
+      return reply.rows;
+    },
+    enabled: rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped,
+    placeholderData: keepPreviousData,
+  });
+  const rowsPending = rowsSpec !== undefined && (rowsResolution.waiting || (!rowsResolution.skipped && boundRows.data === undefined));
+  const resolvedRows = rowsSpec ? (rowsResolution.skipped ? [] : (boundRows.data ?? [])) : undefined;
+  /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record/rows settle. */
   useEffect(() => {
     if (
       !pageSeo ||
       (frame.loader !== undefined && loaded.data === undefined) ||
-      (rec && recordKey !== undefined && boundRecord.data === undefined)
+      (rec && recordKey !== undefined && boundRecord.data === undefined) ||
+      rowsPending
     )
       return;
     let resolved: { title?: unknown; description?: unknown } | undefined;
     try {
       const value =
         typeof pageSeo === 'function'
-          ? (pageSeo as (ctx: { data: unknown; record?: unknown; params: Record<string, string> }) => unknown)({
+          ? (pageSeo as (ctx: { data: unknown; record?: unknown; rows?: unknown; params: Record<string, string> }) => unknown)({
               data: loaded.data ?? null,
               ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+              ...(rowsSpec ? { rows: resolvedRows ?? [] } : {}),
               params: place,
             })
           : pageSeo;
@@ -354,23 +425,27 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
     }
     if (typeof resolved.description === 'string') shellQuery('meta[name="description"]')?.setAttribute('content', resolved.description);
-  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, place, host]);
+  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, rowsSpec, rowsPending, resolvedRows, place, host]);
   if (!section.component) return null;
   const failedQuery =
     frame.loader !== undefined && loaded.isError
       ? loaded
       : rec !== undefined && recordKey !== undefined && boundRecord.isError
         ? boundRecord
-        : undefined;
+        : rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped && boundRows.isError
+          ? boundRows
+          : undefined;
   if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
   if (
     (frame.loader !== undefined && loaded.data === undefined) ||
-    (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined)
+    (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined) ||
+    rowsPending
   )
     return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
     if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();
+    if (rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped) void boundRows.refetch();
   };
   let body: ReactNode = (
     <CustomBody
@@ -379,7 +454,9 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       given={{
         props: section.props ?? {},
         data: loaded.data ?? null,
+        params: place,
         ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+        ...(rowsSpec ? { rows: resolvedRows ?? [] } : {}),
         refresh,
       }}
     />
