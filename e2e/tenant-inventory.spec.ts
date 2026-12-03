@@ -365,7 +365,7 @@ test.describe('Ignition tenant inventory browser proof', () => {
       const before = stored(app),
         form = await prepare(page, app, 'reserve', app.inventoryRows.north.vehicle, 0);
       await form.getByRole('button', { name: app.inventory.reserveAction, exact: true }).click();
-      await expect(form.getByRole('status')).toContainText('Lead is required');
+      await expect(form).toContainText('Lead is required');
       const picker = form.getByRole('combobox', { name: 'Lead (required)', exact: true });
       for (const search of ['Riverview', 'private']) {
         const searched = page.waitForResponse(

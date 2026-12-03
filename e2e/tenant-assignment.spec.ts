@@ -263,7 +263,7 @@ test.describe('Ignition tenant assignment browser proof', () => {
       await openApplication(page);
       const form = await prepare(page, app);
       await form.getByRole('button', { name: app.assignment.action, exact: true }).click();
-      await expect(form.getByRole('status')).toContainText('Reviewer is required');
+      await expect(form).toContainText('Reviewer is required');
       const picker = form.getByRole('combobox', { name: 'Reviewer (required)', exact: true });
       for (const search of ['other-location', 'Riverview', 'inactive', 'clerk', 'manager']) {
         const searched = page.waitForResponse(

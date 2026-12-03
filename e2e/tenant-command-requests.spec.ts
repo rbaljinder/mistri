@@ -21,7 +21,7 @@ function requests(page: Page, reads?: string[], bodies?: string[]) {
   const asked: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
-    if (!path.includes('/api/') || path.includes('/api/tenant/context/')) return;
+    if (!path.includes('/api/') || path.endsWith('/api/live') || path.includes('/api/tenant/context/')) return;
     const at = path.replace(/^.*\/api\//, '/api/');
     asked.push(at);
     /* Reads asked in one moment travel as one request (tenantTransport.ts `batched`): each is still a read asked. */

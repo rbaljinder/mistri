@@ -55,8 +55,14 @@ test('nested sidebar preferences survive reload and reveal filtering, rail and a
   await page.locator('#table-filter').fill('');
   await expect(leads).toHaveCount(0);
   await page.locator('.sidebar-collapse').click();
+  await expect(leads).toHaveCount(0);
+  const railToggle = page.locator('#table-list .nav-group-fold.nav-group-rail', { hasText: 'Records' });
+  await expect(railToggle).toBeVisible();
+  await expect(railToggle).toHaveAttribute('aria-expanded', 'false');
+  await railToggle.click();
   await expect(leads).toBeVisible();
-  await expect(page.locator('#table-list .nav-group-fold')).toHaveCount(0);
+  await railToggle.click();
+  await expect(leads).toHaveCount(0);
   await page.locator('.sidebar-collapse').click();
   await expect(leads).toHaveCount(0);
   await page.goto(`${CRM}/leads`);

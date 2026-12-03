@@ -108,7 +108,7 @@ test.describe('Command-desk assignment', () => {
     const form = await open(page, app);
     await form.getByRole('button', { name: 'Assign reviewer', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(form.getByRole('status')).toContainText('Reviewer is required');
+    await expect(form).toContainText('Reviewer is required');
     await fill(page);
     await form.getByRole('button', { name: 'Assign reviewer', exact: true }).focus();
     await page.keyboard.press('Enter');

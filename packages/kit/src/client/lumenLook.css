@@ -140,6 +140,12 @@
        side menu the page's ink read as nothing. */
     color: var(--nav-muted);
   }
+  :root[data-look-nav='pill'] body.app-nav-rail.sidebar-hidden #table-list {
+    padding-inline: var(--space-2h);
+  }
+  :root[data-look-nav='pill'] body.app-nav-rail.sidebar-hidden #table-list li.nav-group {
+    padding: 0;
+  }
   :root[data-look-avatar='round'] .sidebar-identity-mark {
     border-radius: 50%;
     /* The menu's accent on a 12% tint of itself, so the mark keeps its contrast on any menu ground; the round
