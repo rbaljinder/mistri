@@ -412,7 +412,7 @@ export default defineWebhook({
   views: { articles: { kind: 'list', from: 'article', label: 'Articles', show: ['title'] } },
   nav: ['articles'],
   auth: { roles: { admin: { read: true, write: true } } },
-  api: { version: 1, roles: ['admin'], auto: true },
+  api: { version: 1, integers: 'number', requestsPerMinute: 60, roles: ['admin'], auto: true },
 };
 `,
       );

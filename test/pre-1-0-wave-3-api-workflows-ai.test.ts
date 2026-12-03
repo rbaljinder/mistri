@@ -132,6 +132,8 @@ test('Area 1: api.auto.exclude accepts hyphenated view/command ids and sorts det
       home: 'open-orders',
       api: {
         version: 1,
+        integers: 'number',
+        requestsPerMinute: 60,
         roles: ['api'],
         auto: { resources: true, views: true, exclude: ['open-orders', 'archive-order', 'order.bulk-cancel'] },
       },
@@ -216,6 +218,8 @@ test('Area 1: apiCommandHttp refuses GET-with-body before $docs, includes HEAD i
       home: 'orders',
       api: {
         version: 1,
+        integers: 'number',
+        requestsPerMinute: 60,
         roles: ['api'],
         explorer: true,
         publicSpec: false,
@@ -638,7 +642,7 @@ test('Area 3: createAppMcpHttp clears failed session factory cache so next reque
       auth: { roles: { api: { read: true } } },
       views: { orders: { kind: 'list', from: 'order' } },
       home: 'orders',
-      api: { version: 1, roles: ['api'], resources: { order: { fields: ['id'] } } },
+      api: { version: 1, integers: 'number', requestsPerMinute: 60, roles: ['api'], resources: { order: { fields: ['id'] } } },
     },
     'wave3 mcp http',
   );
