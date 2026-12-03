@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.0.0-rc.99 scope, stable and preview features, current limitations and planned work.
+description: The 1.0.0 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,8 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.0.0-rc.99**, a release candidate. Since rc.2, the first release under the mistri name,
-the App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.0.0**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -184,14 +183,11 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.0.0-rc.99" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.0.0" }
 }
 ```
 
-The range names the release candidate on purpose: npm matches a prerelease
-only against a range that names one, so `^1.0.0` would call every release
-candidate an unmet peer. `^1.0.0-rc.35` takes this candidate, the later ones
-and every 1.x release.
+The `^1.0.0` range accepts every 1.x release of `@mistriwork/mistri`.
 
 ```ts title="src/index.ts"
 import { defineIntegration, int, shape, text } from '@mistriwork/mistri/integration';
@@ -247,16 +243,15 @@ default, held by the adapter; writes are opt-in per connection with
 
 ## Roadmap
 
-Release candidates are shipping, and the compatibility
-promise takes effect at 1.0.0. None of what remains has a date.
+mistri 1.0.0 has shipped, and the 1.x [compatibility promise](/docs/compatibility/) is in effect. None of the post-1.0 work below has a date.
 
 A field deployment has run on Cloudflare Containers against PlanetScale
 PostgreSQL, with a load test (one `standard-1` instance held 25 heavy users
-steady for an hour). What remains before 1.0:
+steady for an hour). Next up in the 1.x line:
 
 1. **Deploy proof on Google Cloud Run and AWS ECS.** Both are designed, not
    proven.
-2. **1.0.0 itself.**
+2. **Search packs** (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, and Typesense) and promoting Preview features as they gather field mileage.
 
 ### Not planned
 
