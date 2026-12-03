@@ -1066,7 +1066,7 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
   } else if (agents) {
     defaultAgent = Object.keys(agents)[0];
   }
-  return {
+  const parsed: AppAssistant = {
     ...(a.instructions === undefined ? {} : { instructions: (a.instructions as string).trim() }),
     ...(roleInstructions ? { roleInstructions } : {}),
     starters,
@@ -1097,6 +1097,15 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
     ...(skills ? { skills } : {}),
     ...(webhooks ? { webhooks } : {}),
   };
+  authoredAssistantKeyMap.set(parsed, new Set(Object.keys(a).filter((key) => a[key] !== undefined)));
+  return parsed;
+}
+
+const authoredAssistantKeyMap = new WeakMap<object, ReadonlySet<string>>();
+
+/** The keys an App's `assistant` declaration actually wrote, before defaults filled in `reasoning`, `presentations`, etc. */
+export function authoredAssistantKeys(assistant: object): ReadonlySet<string> | undefined {
+  return authoredAssistantKeyMap.get(assistant);
 }
 
 const AUTO_APPROVE_ID = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;

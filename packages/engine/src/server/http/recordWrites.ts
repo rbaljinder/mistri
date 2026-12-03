@@ -20,7 +20,7 @@ import { deletionDependents, recordedDelete, recordedInsert, recordedUpdate, typ
 import { AppAccessDenied } from '../columnGrants.js';
 import { deleteImpact } from '../impact.js';
 import { explainWriteFailure, writeFailureOutcome, writeRefusalStatus } from '../constraints.js';
-import { findTable } from '../../shared/schema.js';
+import { findTable, isFlagColumn } from '../../shared/schema.js';
 import { isFrozenRefusal } from '../../shared/refusal.js';
 import { FILE_UPLOAD_PATH, bytesLabelled, send, sendBusy, sendResource, sendRowLocked } from './reply.js';
 import type { PostContext } from './context.js';
@@ -125,9 +125,29 @@ export async function recordWriteRoutes(post: PostContext, hooks: RecordHooks): 
     internal && record && typeof record === 'object' && !Array.isArray(record)
       ? Object.fromEntries(Object.entries(record).filter(([column]) => !internal.has(column)))
       : record;
+  const flagColumns =
+    rules && schema.dialect === 'sqlite'
+      ? new Set((findTable(schema, String(body.table ?? ''))?.columns ?? []).filter((c) => isFlagColumn(c)).map((c) => c.name))
+      : undefined;
+  const normalizeFlags = (record: unknown): unknown => {
+    if (!flagColumns?.size || !record || typeof record !== 'object' || Array.isArray(record)) return record;
+    let changed = false;
+    const out: Record<string, unknown> = { ...(record as Record<string, unknown>) };
+    for (const column of flagColumns) {
+      if (!Object.hasOwn(out, column)) continue;
+      if (out[column] === 1) {
+        out[column] = true;
+        changed = true;
+      } else if (out[column] === 0) {
+        out[column] = false;
+        changed = true;
+      }
+    }
+    return changed ? out : record;
+  };
   const sendData = (value: Record<string, unknown>) => {
     const reply: Record<string, unknown> = { ...value };
-    for (const field of ['applied', 'row', 'before']) if (field in reply) reply[field] = bytesLabelled(shown(reply[field]));
+    for (const field of ['applied', 'row', 'before']) if (field in reply) reply[field] = bytesLabelled(normalizeFlags(shown(reply[field])));
     send(res, 200, rules ? rules.reply(reply, 'write') : reply);
   };
   const failureOf = async (err: unknown, completed: boolean, values: Values) =>

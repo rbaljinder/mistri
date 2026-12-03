@@ -21,7 +21,7 @@ import { readdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { RESERVED_PATHS } from '../../shared/appAddress.js';
-import type { AppDef } from '../../shared/appModel.js';
+import { isTenantApp, type AppDef } from '../../shared/appModel.js';
 import { parsePublicCache, type AppPublicCache, type AppPublicCacheInput } from '../../shared/appPublicCache.js';
 import type { RedirectStatus } from '../../shared/appRedirects.js';
 import type { CommandTables, SourceTables } from '../commands/commandDb.js';
@@ -464,6 +464,9 @@ export async function loadAppRoutes(
 /** Validate loaded routes against the App's views, resources, roles, and `auth.public` grants. */
 export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef, where: string): void {
   if (!routes.length) return;
+  if (isTenantApp(app)) {
+    throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
+  }
   const viewKeys = new Set(Object.keys(app.views));
   const resources = new Set(Object.keys(app.resources ?? {}));
   const publicReads = new Set(app.auth?.public?.read ?? []);

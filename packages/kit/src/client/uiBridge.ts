@@ -25,6 +25,7 @@ type CommandOutcome =
 interface CommandHandle {
   label: string;
   granted: boolean;
+  confirm?: boolean;
   available(key: Readonly<Record<string, unknown>>): Promise<boolean>;
   run(
     key: Readonly<Record<string, unknown>>,

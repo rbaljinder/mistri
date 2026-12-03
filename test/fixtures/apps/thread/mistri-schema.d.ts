@@ -22,11 +22,11 @@ export type Rows = {
   attachment: { id: number; issue_id: number; file_name: string; content_type: string | null; byte_size: number | null; data: unknown; added_at: string };
   comment: { id: number; name: string; body: string; issue_id: number; author_id: number; created_at: string };
   cycle: { id: number; name: string; starts_on: string; ends_on: string; goal: string | null };
-  issue: { id: number; name: string; description: string | null; status: string; priority: string; assignee_id: number | null; project_id: number | null; cycle_id: number | null; cancel_note: string | null; rank: number | null; created_at: string };
+  issue: { id: number; name: string; description: string | null; status: "backlog" | "ready" | "in_progress" | "in_review" | "done" | "canceled"; priority: "urgent" | "high" | "normal" | "low"; assignee_id: number | null; project_id: number | null; cycle_id: number | null; cancel_note: string | null; rank: number | null; created_at: string };
   issue_label: { id: number; issue_id: number; label_id: number };
-  label: { id: number; name: string; tone: string };
+  label: { id: number; name: string; tone: "good" | "warn" | "bad" | "info" | "neutral" };
   member: { id: number; name: string; team: string; role: string };
-  project: { id: number; name: string; status: string; lead_id: number | null; target_on: string | null; summary: string | null; health: number | null };
+  project: { id: number; name: string; status: "planned" | "active" | "complete"; lead_id: number | null; target_on: string | null; summary: string | null; health: number | null };
 };
 
 /** Each table's primary-key columns: what names one of its records. A table without one is absent. */

@@ -1614,12 +1614,12 @@ describe('tenant delivery routes and service provenance', () => {
     await until(host, clock, async () => (await jobs(lab)).length === 2 && (await jobs(lab)).every((row) => row.state === 'succeeded'));
     await advance(lab, enrollment, 'south', 's1', 'advance-discovery-0002');
     await until(host, clock, async () => (await jobs(lab)).length === 4 && (await jobs(lab)).every((row) => row.state === 'succeeded'));
-    const tenantReceipts = await count(lab, journal.receipt, "realm = 'tenant'");
+    const tenantEventReceipts = await count(lab, journal.receipt, "realm = 'tenant' AND event_count IS NOT NULL");
     assert.equal(await count(lab, journal.receipt, "realm = 'platform'"), 2);
     assert.equal(
       await count(lab, deliveryTables.delivery, "kind = 'receipt'"),
-      2 * tenantReceipts,
-      'every tenant receipt, per destination, and no other',
+      2 * tenantEventReceipts,
+      'every event-carrying tenant receipt, per destination, and no other',
     );
     assert.equal(
       Number(

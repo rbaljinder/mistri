@@ -142,6 +142,7 @@ import { scimEntriesFor, type ScimDirectoryConfig } from './scimConfig.js';
 import { scimProvisioning } from './scimDirectory.js';
 import { accountTokenRevoker } from './accountApiTokens.js';
 import { authFailureLog } from './authFailureLog.js';
+import { betterAuthSessionConfig, clampedSessionExpiry, isSessionAlive, resolveSessionPolicy } from './sessionPolicy.js';
 
 /** A name that is one plain line: trimmed, short, no control characters. A malformed one is not said at all. */
 function sayableName(name: unknown): name is string {
@@ -1117,7 +1118,8 @@ export async function createAppAuth(
   /* The sign-in settings only: the role grants are the App's, re-read per
      request, and a reload may change them without a restart. */
   const spec = captureTenantData(signInOf(loaded.app.auth));
-  tenantRecord(spec, ['providers', 'signUp', 'store', 'defaultRole']);
+  tenantRecord(spec, ['providers', 'signUp', 'store', 'defaultRole', 'session']);
+  const { idleSeconds, absoluteMs } = resolveSessionPolicy(spec.session);
   tenantIdentifier(loaded.app.id, 1024);
   tenantIdentifier(loaded.app.name, 1024);
   tenantIdentifier(loaded.path, 4096);
@@ -1403,6 +1405,7 @@ export async function createAppAuth(
       database: handle.database,
       baseURL: `${served.origin}${under}/api/auth`,
       basePath: '/api/auth',
+      ...betterAuthSessionConfig(idleSeconds),
       advanced: {
         cookiePrefix: `mistri-${loaded.app.id.replace(/[^A-Za-z0-9_-]/g, '-')}`,
         defaultCookieAttributes: { path: under || '/' },
@@ -1559,13 +1562,15 @@ export async function createAppAuth(
          tenant path answers it as the store not answering, never as the session refused. */
       const ask = async () => {
         if (fixed && postgresPool) {
-          const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret);
+          const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret, Date.now, absoluteMs);
           if (direct !== undefined) return direct;
         }
         const headers = fromNodeHeaders(req.headers);
-        return storeFailureBeneath(() =>
+        const answer = await storeFailureBeneath(() =>
           auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),
         );
+        if (answer?.session && !isSessionAlive(answer.session, absoluteMs)) return null;
+        return answer;
       };
       if (!reads) return ask();
       const presented = credentialDigestOf(req);
@@ -1580,7 +1585,7 @@ export async function createAppAuth(
         },
         {
           keep: (answer) => Boolean(answer?.user && answer.session),
-          usable: (answer) => instantOf(answer?.session?.expiresAt) > Date.now(),
+          usable: (answer) => isSessionAlive(answer?.session, absoluteMs),
           tags: (answer) => sessionTagsOf(answer?.session),
         },
       );
@@ -2008,10 +2013,10 @@ export async function createAppAuth(
             session.userId !== identity.id
           )
             return denyTenant();
-          const expiresAt = instantOf(session.expiresAt);
+          const createdAt = instantOf(session.createdAt);
+          const expiresAt = clampedSessionExpiry(instantOf(session.expiresAt), createdAt, absoluteMs);
           if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return denyTenant();
           const proof = captureTenantData({ identity: identity as unknown as Identity, sessionId: session.id, expiresAt });
-          const createdAt = instantOf(session.createdAt);
           // Bad age metadata disables only the private opening capability.
           if (Number.isSafeInteger(createdAt) && createdAt >= 0 && createdAt <= Date.now() && createdAt < expiresAt) {
             signInInstants.set(proof, createdAt);

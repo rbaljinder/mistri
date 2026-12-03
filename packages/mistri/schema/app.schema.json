@@ -3565,6 +3565,21 @@
           ],
           "description": "Row scoping: every row (default), a server-defined row policy (needs named sources), or tenant enrollment (exactly one named source)."
         },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Session timeout policy (idle sliding window and/or absolute lifetime from sign-in, as Mistri durations).",
+          "properties": {
+            "idle": {
+              "type": "string",
+              "description": "Sliding inactivity window after which an unused session expires (5 minutes to 90 days)."
+            },
+            "absolute": {
+              "type": "string",
+              "description": "Hard maximum lifetime from sign-in regardless of activity (5 minutes to 365 days, at least idle)."
+            }
+          }
+        },
         "challenge": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",

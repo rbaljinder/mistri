@@ -32,7 +32,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 function sameSignIn(spec: unknown, auth: unknown): boolean {
   if (!samePlainObject(spec) || !samePlainObject(auth)) return false;
-  for (const key of ['signUp', 'store', 'defaultRole'] as const) {
+  for (const key of ['signUp', 'store', 'defaultRole', 'session'] as const) {
     const a = plainDataProp(spec, key);
     const b = plainDataProp(auth, key);
     if (!a.ok || !b.ok || !sameValue(a.value, b.value)) return false;

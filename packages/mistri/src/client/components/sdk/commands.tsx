@@ -419,6 +419,11 @@ async function runCommand(
       return openForm(action, key, input, options);
     }
   }
+  if (parsedInput === undefined && action.confirm && !options.review) {
+    const titleLabel = options.label || action.label;
+    if (!(await confirmFor({ title: `${titleLabel}?`, body: say('confirmBody', { label: titleLabel }), confirmLabel: titleLabel })))
+      return { status: 'closed' };
+  }
   const owner = ownerFor(action, key);
   const before = commandOperations.get(owner);
   if (before?.phase === 'pending' || before?.phase === 'unknown') return notKnown(action, owner, before, fields, undefined, options);
@@ -742,6 +747,7 @@ export function commandHandle(ref: UiCommandRef, page?: string): UiCommandHandle
   return {
     label: action?.label ?? ref,
     granted,
+    confirm: Boolean(action?.confirm),
     resource: action ? resourceOffering(action) : undefined,
     available: async (record) => {
       if (!granted) return false;
@@ -872,6 +878,7 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
   return {
     label,
     granted,
+    confirm: Boolean(found?.action.confirm),
     resource: found?.table,
     available: async (record) => {
       if (!granted) return false;

@@ -331,6 +331,14 @@ export interface AppSignIn {
   store?: string;
   /** The role a new account gets. Default: user. */
   defaultRole: string;
+  /** Session timeout policy (`auth.session`): sliding idle window and/or hard absolute lifetime in seconds. */
+  session?: AppSessionPolicy;
+}
+
+/** Parsed `auth.session` timeouts, in seconds. */
+export interface AppSessionPolicy {
+  readonly idleSeconds?: number;
+  readonly absoluteSeconds?: number;
 }
 
 /**
@@ -450,6 +458,7 @@ export function signInOf(auth: AppSignIn | undefined): AppSignIn | undefined {
     signUp: auth.signUp,
     ...(auth.store === undefined ? {} : { store: auth.store }),
     defaultRole: auth.defaultRole,
+    ...(auth.session === undefined ? {} : { session: auth.session }),
   };
 }
 

@@ -1439,6 +1439,14 @@ export interface AppAuth<Resource extends string = string, Role extends string =
           readonly tags?: readonly string[];
         };
   };
+  /** Session timeout policy (`idle` sliding window and `absolute` lifetime from sign-in, in Mistri duration grammar
+      such as `'8 hours'` or `'7 days'`). Absent, sessions keep Better Auth's 7-day sliding window. */
+  session?: {
+    /** Sliding inactivity window after which an unused session expires (`'5 minutes'` to `'90 days'`). */
+    idle?: string;
+    /** Hard maximum lifetime from sign-in regardless of activity (`'5 minutes'` to `'365 days'`, at least `idle`). */
+    absolute?: string;
+  };
   /** The human check every public door asks before it reads a submission — a public form's submit, a public page's
       command: the name of a verifier the commands module exports in `challenges` (`defineChallenges` from
       @mistriwork/mistri/commands; a provider such as Turnstile comes from its pack). A missing or refused token is a 403. */
@@ -4658,7 +4666,7 @@ type FeatureLocalRefs<F> = {
   resources?: { [T in Keys<ResourcesOf<F>>]?: ResourceGuard<T, ResourcesOf<F>[T]> };
   nav?: FragmentRefs<F>;
   name?: never; connection?: never; sources?: never; ui?: never; features?: never;
-  auth?: { providers?: never; signUp?: never; store?: never; defaultRole?: never; rows?: never; tenancy?: never };
+  auth?: { providers?: never; signUp?: never; store?: never; defaultRole?: never; session?: never; rows?: never; tenancy?: never };
 };
 /** A feature, typed like an App: an identity that carries the types; the value passes through. */
 /* Handed back as inferred — readonly, not through `Authored` — because the App lists it and `satisfies App` judges

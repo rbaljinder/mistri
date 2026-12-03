@@ -669,6 +669,9 @@ export async function loadApp(
   validateAppRoutes(routes, app, path);
   const middlewareFile = besideMiddleware(home);
   const middleware = await loadAppMiddleware(middlewareFile, importServerModule);
+  if (middleware && isTenantApp(app)) {
+    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
+  }
   const extraAuthorityFacts = [...routeAuthorityFacts(routes), ...(middleware ? [`middleware ${basename(middleware.file)}`] : [])];
   const authority = await readAuthority(app, origins, dir ?? dirname(path), options.env, extraAuthorityFacts);
   if (options.lock !== 'report') assertAuthorityLock(authority);

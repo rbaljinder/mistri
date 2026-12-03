@@ -38,6 +38,7 @@ import {
 import { captureCommandEffects, EFFECT_EVENT_PREFIX, type CapturedEffects, type CommandEffect } from './commandEffects.js';
 import {
   sourceName,
+  type CommandSource,
   type CommandTables,
   type CteRunner,
   type LocalName,
@@ -46,7 +47,7 @@ import {
   type SourceTables,
   type UntypedRow,
 } from './commandDb.js';
-import type { LookupSources } from './commandLookup.js';
+import type { LookupSources, LookupTable } from './commandLookup.js';
 import type { IntegrationCalls, IntegrationCallsOf, IntegrationUses, IntegrationUsesGuard } from '../integrations/integrationModule.js';
 import type { SavedDraftContext } from '../forms/savedForms.js';
 import type { WhenGuard } from '../../../schema/query.js';
@@ -390,10 +391,36 @@ type CommandHandlerContext<
   readonly lookup: Lookup;
 } & RecordPart<RowOf<Src, Target>, Names<Many, Pub>>;
 
+type LookupRowOf<Src, SourceName extends string, TableName extends string> =
+  Src extends CommandSource<infer R>
+    ? unknown extends R
+      ? UntypedRow
+      : `${SourceName}.${TableName}` extends keyof R
+        ? R[`${SourceName}.${TableName}`]
+        : TableName extends keyof R
+          ? R[TableName]
+          : UntypedRow
+    : UntypedRow;
+
+type LookupSourcesOf<Src, Declared extends Readonly<Record<string, readonly string[]>>> = string extends keyof Declared
+  ? LookupSources
+  : {
+      readonly [S in keyof Declared & string]: Declared[S] extends readonly (infer T extends string)[]
+        ? { readonly [Table in T]: LookupTable<LookupRowOf<Src, S, Table>> }
+        : Readonly<Record<string, LookupTable<UntypedRow>>>;
+    };
+
 /** A definition's `lookup` context: the declared sources, and the target as it stood before the transaction. */
-type CommandLookupContext<Src, Target extends string, Many, Pub = undefined, Uses = object> = CommandContextBase & {
+type CommandLookupContext<
+  Src,
+  Target extends string,
+  Many,
+  Pub = undefined,
+  Uses = object,
+  DeclaredSources extends Readonly<Record<string, readonly string[]>> = Readonly<Record<string, readonly string[]>>,
+> = CommandContextBase & {
   readonly locale: BusinessCommandContext['locale'];
-  readonly sources: LookupSources;
+  readonly sources: LookupSourcesOf<Src, DeclaredSources>;
   /** `files.read(id)`: a file the input names by its held id, read and left held for the handler. */
   readonly files: LookupFiles;
   /** `integrations.<name>.<action>(input)`: one recorded, idempotent call, typed by the package's action. */
@@ -458,6 +485,7 @@ export interface CommandDefinition<
   Init extends CommandInitialOf<I> = CommandInitialOf<I>,
   Pub extends true | undefined = undefined,
   Uses extends IntegrationUses = {},
+  DeclaredSources extends Readonly<Record<string, readonly string[]>> = Readonly<Record<string, readonly string[]>>,
 > {
   /** A `defineSource` handle, or the source's name (untyped). */
   readonly source: Src;
@@ -489,7 +517,7 @@ export interface CommandDefinition<
       `mistri check --design` lists each one. */
   readonly elevate?: { readonly read: readonly NoInfer<Read[number] | Write[number]>[] };
   /** The App's sources, and the resources of each, that `lookup` reads before the transaction: `{ valuations: ['estimate'] }`. */
-  readonly sources?: Readonly<Record<string, readonly string[]>>;
+  readonly sources?: DeclaredSources;
   /** The integrations `lookup` calls, and the actions of each: `{ fakepay: ['charge'] }`. Each call carries an
       idempotency key and is recorded; a replay of the request is answered from the record, never by the provider. */
   readonly integrations?: Uses;
@@ -526,7 +554,7 @@ export interface CommandDefinition<
    * returns (JSON, at most 64 KiB) reaches `handle` as `lookup`. A failure
    * refuses a first attempt, temporarily_unavailable; a replay still answers.
    */
-  lookup?(context: CommandLookupContext<Src, Target, Many, Pub, Uses>, input: Input): Lookup | Promise<Lookup>;
+  lookup?(context: CommandLookupContext<Src, Target, Many, Pub, Uses, DeclaredSources>, input: Input): Lookup | Promise<Lookup>;
   /** The result's shape: the handler's return type, checked before commit and before a replay.
       Omitted, the handler returns nothing and the receipt keeps an empty body. */
   readonly output?: Shape<Output>;
@@ -1136,8 +1164,9 @@ export function defineCommand<
   const When extends string = string,
   const Pub extends true | undefined = undefined,
   const Uses extends IntegrationUses = {},
+  const DeclaredSources extends Readonly<Record<string, readonly string[]>> = Readonly<Record<string, readonly string[]>>,
 >(
-  definition: CommandDefinition<I, Output, Input, Src, Target, Read, Write, Many, Lookup, Init, Pub, Uses> &
+  definition: CommandDefinition<I, Output, Input, Src, Target, Read, Write, Many, Lookup, Init, Pub, Uses, DeclaredSources> &
     InitialSaysValues<Init> &
     /* A registered integration's actions are named as its package declares them (integrationModule.ts). */
     NoInfer<IntegrationUsesGuard<Uses>> &

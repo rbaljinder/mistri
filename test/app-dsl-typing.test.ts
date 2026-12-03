@@ -1252,3 +1252,47 @@ test('defineCommand refused.writes rejects tables outside target and write inste
   `);
   assert.notEqual(invalid.status, 0, 'refused.writes must reject tables not in target or write');
 });
+
+test('defineCommand lookup sources are typed from defineSource<Rows> without casts', () => {
+  const valid = compile(`
+    import type { Rows } from './mistri-schema.d.ts';
+    import { defineCommand, defineSource } from '@mistriwork/mistri/commands';
+    const main = defineSource<Rows>('main');
+    export const ok = defineCommand({
+      source: main,
+      target: 'ticket',
+      sources: { main: ['person'] },
+      input: {},
+      async lookup({ sources }) {
+        const people = await sources.main.person.where();
+        const firstName: string | null | undefined = people[0]?.name;
+        return { firstName };
+      },
+      output: { parse: (v: unknown) => v },
+      handle: ({ record }) => {
+        const subject: string | null = record.subject;
+        return { subject };
+      },
+    });
+  `);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+
+  const badLookupField = compile(`
+    import type { Rows } from './mistri-schema.d.ts';
+    import { defineCommand, defineSource } from '@mistriwork/mistri/commands';
+    const main = defineSource<Rows>('main');
+    export const bad = defineCommand({
+      source: main,
+      target: 'ticket',
+      sources: { main: ['person'] },
+      input: {},
+      async lookup({ sources }) {
+        const people = await sources.main.person.where();
+        return { nope: people[0]?.nonexistent_column };
+      },
+      output: { parse: (v: unknown) => v },
+      handle: () => ({}),
+    });
+  `);
+  assert.notEqual(badLookupField.status, 0, 'typed lookup sources must reject unknown columns');
+});

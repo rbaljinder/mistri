@@ -68,7 +68,11 @@ describe('Phase 4: Custom Routes, Webhooks, Composable/Dynamic Middleware, Redir
   views: { articles: { kind: 'list', from: 'article', label: 'Articles', show: ['slug', 'title'] } },
   nav: ['articles'],
   auth: {
-    roles: { admin: { read: true, write: false, commands: ['renameArticle'] }, member: { read: ['article'] } },
+    roles: {
+      admin: { read: true, write: false, commands: ['renameArticle'] },
+      member: { read: ['article'] },
+      webhook: { service: true, read: ['article'], commands: ['renameArticle'] },
+    },
     public: { read: ['article'] },
   },
   ui: {

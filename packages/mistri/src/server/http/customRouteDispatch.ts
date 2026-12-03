@@ -24,6 +24,7 @@ import { send } from '@mistriwork/engine/server/http/reply.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { outward } from '@mistriwork/engine/shared/mount.js';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
+import { isTenantApp } from '../../shared/appModel.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { publicActorId } from '../../shared/publicActor.js';
@@ -466,7 +467,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   if (!rawId || !rawRest.length) return false;
   const appId = decodeSegment(rawId);
   const host = (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
-  if (!host?.app.routes?.length) return false;
+  if (!host?.app.routes?.length || isTenantApp(host.app.app)) return false;
   const segments = rawRest.filter(Boolean).map(decodeSegment);
   const matched = matchAppRoute(host.app.routes, segments);
   if (!matched) return false;
@@ -577,11 +578,19 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
         const roleEntries = Object.entries(host.app.app.auth?.roles ?? {});
         const serviceRoles = roleEntries.filter(([, grant]) => grant.service === true).map(([name]) => name);
         if (serviceRoles.length) {
-          cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: serviceRoles, kind: 'service' };
+          const slug =
+            matched.route.pattern
+              .replace(/[^a-z0-9_-]+/gi, '-')
+              .replace(/^-+|-+$/g, '')
+              .toLowerCase()
+              .slice(0, 54) || 'route';
+          cmdActor = { id: `service:webhook-${slug}`, appId, roles: serviceRoles, kind: 'service' };
         } else if (commandDef.public) {
           cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
         } else {
-          cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: roleEntries.map(([name]) => name) };
+          throw Object.assign(new Error(`Webhook command "${commandName}" requires a service role (service: true) or a public command.`), {
+            status: 403,
+          });
         }
       } else if (ctx.identity.id !== undefined) {
         cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
@@ -712,7 +721,9 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
  */
 export async function runAppMiddleware(
   ctx: RequestContext,
-  host?: { readonly app: { readonly middleware?: { readonly middleware: AppMiddleware } } },
+  host?: {
+    readonly app: { readonly app?: Parameters<typeof isTenantApp>[0]; readonly middleware?: { readonly middleware: AppMiddleware } };
+  },
 ): Promise<{ kind: 'handled' } | { kind: 'rewrite'; path: string } | { kind: 'continue' }> {
   if (ctx.path.startsWith('/api/')) return { kind: 'continue' };
   const [, rawId, ...rawRest] = ctx.path.split('/');
@@ -720,7 +731,7 @@ export async function runAppMiddleware(
   const appId = decodeSegment(rawId);
   const resolvedHost = host ?? (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
   const middleware = resolvedHost?.app.middleware?.middleware;
-  if (!middleware) return { kind: 'continue' };
+  if (!middleware || (resolvedHost?.app.app && isTenantApp(resolvedHost.app.app))) return { kind: 'continue' };
 
   const inAppPath = rawRest.length ? `/${rawRest.filter(Boolean).map(decodeSegment).join('/')}` : '/';
   const outcome = await runMiddlewareChain(ctx, rawId, inAppPath, [middleware]);

@@ -59,9 +59,11 @@ function valueType(column: ColumnMeta, dialect: Dialect): string {
               (dialect === 'http' && /bigint/.test(type))
             ? 'number | string'
             : 'number'
-        : kind === 'date' || kind === 'text'
-          ? 'string'
-          : 'unknown';
+        : kind === 'text' && column.allowed?.length
+          ? column.allowed.map((item) => JSON.stringify(item)).join(' | ')
+          : kind === 'date' || kind === 'text'
+            ? 'string'
+            : 'unknown';
   return column.nullable && value !== 'unknown' ? `${value} | null` : value;
 }
 
