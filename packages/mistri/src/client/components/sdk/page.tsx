@@ -319,18 +319,21 @@ export function CommandForm({
   const key = record ?? {};
   if (!handle.granted) return null;
   const loading = handle.isPending(key);
+  const unavailable = handle.available(key) === false;
   return (
     <Button
       variant={variant}
       className={className}
       loading={loading}
-      disabled={loading || handle.available(key) === false}
-      onClick={() =>
+      disabled={unavailable}
+      focusableWhenDisabled={unavailable}
+      onClick={() => {
+        if (handle.isPending(key) || unavailable) return;
         void handle
           .open(key)
           .then((outcome) => onDone?.(outcome))
-          .catch(() => undefined)
-      }
+          .catch(() => undefined);
+      }}
     >
       {label ?? handle.label}
     </Button>
@@ -390,13 +393,13 @@ function RowButton({
         size={size}
         className={className}
         loading={loading}
-        disabled={loading}
-        aria-disabled={unavailableNow || undefined}
+        disabled={unavailableNow}
+        focusableWhenDisabled={unavailableNow}
         aria-describedby={why ? reasonId : undefined}
         title={why}
         ariaLabel={title ? `${said} ${title}` : said}
         onClick={(event) => {
-          if (loading || unavailableNow) {
+          if (loading || handle.isPending(row) || unavailableNow) {
             event.preventDefault();
             return;
           }

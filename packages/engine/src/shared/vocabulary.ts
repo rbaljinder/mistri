@@ -19,7 +19,15 @@
 
 /** A quoted or bare identifier, as any dialect might write the column. */
 function sameColumn(written: string, column: string): boolean {
-  const bare = written.trim().replace(/^["`[]|["`\]]$/g, '');
+  const trimmed = written.trim();
+  const bare =
+    trimmed.startsWith('"') && trimmed.endsWith('"')
+      ? trimmed.slice(1, -1).replace(/""/g, '"')
+      : trimmed.startsWith('`') && trimmed.endsWith('`')
+        ? trimmed.slice(1, -1).replace(/``/g, '`')
+        : trimmed.startsWith('[') && trimmed.endsWith(']')
+          ? trimmed.slice(1, -1).replace(/\]\]/g, ']')
+          : trimmed;
   return bare.toLowerCase() === column.toLowerCase();
 }
 
@@ -28,7 +36,7 @@ function literals(list: string): string[] | undefined {
   const values: string[] = [];
   const pattern = /'((?:[^']|'')*)'(?:::[A-Za-z_" ]+(?:\[\])?)?\s*(,|$)/gy;
   pattern.lastIndex = 0;
-  let rest = list.trim();
+  const rest = list.trim();
   let at = 0;
   while (at < rest.length) {
     pattern.lastIndex = at;
@@ -36,10 +44,15 @@ function literals(list: string): string[] | undefined {
     if (!m) return undefined;
     values.push(m[1].replace(/''/g, "'"));
     at = pattern.lastIndex;
-    while (rest[at] === ' ') at += 1;
+    while (at < rest.length && /\s/.test(rest[at]!)) at += 1;
+    if (m[2] === ',' && at >= rest.length) return undefined;
   }
   return values.length ? values : undefined;
 }
+
+/** PostgreSQL cast target type after `::` (multi-word SQL types, optional schema, modifiers, array brackets). */
+const PG_CAST_TYPE =
+  /\s*(?:double\s+precision|character\s+varying|bit\s+varying|(?:time|timestamp)(?:\s*\(\s*\d+\s*\))?\s+with(?:out)?\s+time\s+zone|(?:(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*))(?:\s*\(\s*\d+(?:\s*,\s*\d+)*\s*\))?(?:\s*\[\s*\])*/iy;
 
 /**
  * Remove `::type` casts, which Postgres sprays through every stored
@@ -63,16 +76,24 @@ function stripCasts(text: string): string {
       continue;
     }
     if (ch === ':' && text[i + 1] === ':') {
-      i += 2;
-      while (i < text.length && /[A-Za-z0-9_ "]/.test(text[i])) i += 1;
-      if (text[i] === '[' && text[i + 1] === ']') i += 1;
-      else i -= 1;
-      continue;
+      PG_CAST_TYPE.lastIndex = i + 2;
+      const match = PG_CAST_TYPE.exec(text);
+      if (match) {
+        i = PG_CAST_TYPE.lastIndex - 1;
+        continue;
+      }
     }
     out += ch;
   }
   return out;
 }
+
+/** Bare or quoted SQL column identifier (including double-quoted, backtick, or bracketed names with spaces). */
+const COL_TOKEN = '(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\\[(?:[^\\]]|\\]\\])*\\]|[^\\s()=]+)';
+const ANY_RE = new RegExp(`^[(\\s]*(${COL_TOKEN})[)\\s]*=\\s*ANY\\s*[(\\s]*ARRAY\\s*\\[(.*)\\][\\s)]*$`, 'is');
+const IN_RE = new RegExp(`^[(\\s]*(${COL_TOKEN})[)\\s]*\\bIN\\s*\\((.*)\\)\\s*$`, 'is');
+const SINGLE_COL_FIRST_RE = new RegExp(`^\\(*\\s*(${COL_TOKEN})\\s*\\)*\\s*=\\s*\\(*\\s*('(?:[^']|'')*')\\s*\\)*$`, 's');
+const SINGLE_LIT_FIRST_RE = new RegExp(`^\\(*\\s*('(?:[^']|'')*')\\s*\\)*\\s*=\\s*\\(*\\s*(${COL_TOKEN})\\s*\\)*$`, 's');
 
 /**
  * The vocabulary a single CHECK expression pins for one column.
@@ -83,20 +104,21 @@ function stripCasts(text: string): string {
  *   `((status)::text = 'a'::text)`                             — what Postgres stores for single-value IN
  */
 export function checkVocabulary(expression: string, column: string): string[] | undefined {
-  const text = stripCasts(expression).trim();
+  const text = unwrap(stripCasts(expression));
 
   /* Postgres rewrites `IN` to `= ANY (ARRAY[...])` before storing it, so the
      constraint you wrote is never the constraint you read back. */
-  const any = /^[(\s]*([^\s()]+)[)\s]*=\s*ANY\s*[(\s]*ARRAY\s*\[(.*)\][\s)]*$/is.exec(text);
+  const any = ANY_RE.exec(text);
   if (any && sameColumn(any[1], column)) return literals(any[2]);
 
-  const list = /^[(\s]*([^\s()]+)\s+IN\s*\((.*)\)[\s)]*$/is.exec(text);
+  const list = IN_RE.exec(text);
   if (list && sameColumn(list[1], column)) return literals(list[2]);
 
-  /* Postgres collapses a one-element `IN ('only')` into `(col = 'only'::text)`. */
-  const unwrapped = unwrap(text);
-  const single = /^\(*\s*([^\s()=]+)\s*\)*\s*=\s*\(*\s*('(?:[^']|'')*')\s*\)*$/s.exec(unwrapped);
+  /* Postgres collapses a one-element `IN ('only')` into `(col = 'only'::text)` (or `'only' = col`). */
+  const single = SINGLE_COL_FIRST_RE.exec(text);
   if (single && sameColumn(single[1], column)) return literals(single[2]);
+  const reversed = SINGLE_LIT_FIRST_RE.exec(text);
+  if (reversed && sameColumn(reversed[2], column)) return literals(reversed[1]);
 
   return undefined;
 }

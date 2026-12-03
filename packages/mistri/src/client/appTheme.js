@@ -292,15 +292,25 @@ let headConsumed = false;
    the OS preference flips or the reader stamps a choice. Attached once, and
    it remembers which mode it was last applied for. */
 let themeWatched = false;
+/** @type {HTMLElement | null} */
+let themeRoot = null;
+/** @type {MutationObserver | null} */
+let themeObserver = null;
 let themedOn = false;
 /** @type {Parameters<typeof applyAppTheme>[1]} */
 let themedApp = null;
+const reapplyTheme = () => applyAppTheme(themedOn, themedOn ? (themedApp ?? source()) : source());
 function watchTheme(on) {
   themedOn = on;
-  if (themeWatched) return;
-  themeWatched = true;
-  const again = () => applyAppTheme(themedOn, themedOn ? (themedApp ?? source()) : source());
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
-  addHostListener(window, VISUAL_THEME_EVENT, again);
-  new MutationObserver(again).observe(shellRoot(), { attributes: true, attributeFilter: ['data-theme'] });
+  if (!themeWatched) {
+    themeWatched = true;
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', reapplyTheme);
+    addHostListener(window, VISUAL_THEME_EVENT, reapplyTheme);
+  }
+  const root = shellRoot();
+  if (!root || themeRoot === root) return;
+  themeObserver?.disconnect();
+  themeRoot = root;
+  themeObserver = new MutationObserver(reapplyTheme);
+  themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 }

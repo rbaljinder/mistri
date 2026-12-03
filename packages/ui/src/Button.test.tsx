@@ -103,3 +103,20 @@ test('a toggle says it is pressed; a disabled button is disabled', () => {
   expect(screen.getByRole('button', { name: 'Show archived' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
 });
+
+test('focusableWhenDisabled soft-disables with data-disabled and aria-disabled while keeping focus', () => {
+  const pressed = vi.fn();
+  render(
+    <Button disabled focusableWhenDisabled onClick={pressed}>
+      Publish
+    </Button>,
+  );
+  const button = screen.getByRole('button', { name: 'Publish' });
+  expect(button).not.toBeDisabled();
+  expect(button).toHaveAttribute('data-disabled', '');
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  button.focus();
+  expect(button).toHaveFocus();
+  fireEvent.click(button);
+  expect(pressed).not.toHaveBeenCalled();
+});

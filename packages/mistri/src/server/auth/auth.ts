@@ -29,16 +29,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
 import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/app.js';
 import { isAuthProvider } from '../../shared/appAuthGrants.js';
-import {
-  backchannelLogoutUrl,
-  identityProblems,
-  samlServiceProvider,
-  type FederatedProviderConfig,
-  type IdentityProviderConfig,
-  type SamlProviderConfig,
-} from './identityConfig.js';
-import { oidcProvider, type Jose, type SignInEvidence } from './identityProviders.js';
-import { identityHooks, namedProviders, roleClaimsOf, sessionRoles, signUpShut, type FederatedSignIn } from './identityRoles.js';
+import type { FederatedProviderConfig } from './identityConfig.js';
+import type { Jose } from './identityProviders.js';
+import type { FederatedSignIn } from './identityRoles.js';
+import { buildAuthFederation } from './authFederation.js';
+import type { UserAccessTokenOptions } from './delegatedTokens.js';
 import type { LogoutContext } from './backchannelLogout.js';
 import { surfaceFor } from '../../shared/appSurfaces.js';
 import { sessionRoles as readerRoles } from '../../shared/appViewRoles.js';
@@ -253,6 +248,10 @@ export interface AppAuthRuntime {
     sessionCookie: string;
     bearer: (req: IncomingMessage) => Promise<string | undefined>;
   }>;
+  /** Invalidate cached auth/API-token store reads (L1, L2 rev marker, auth.evict, session.evict, writeEpoch). */
+  invalidateAuthReads?: () => void;
+  /** Server-only: load, decrypt, and (if expiring within 60s) refresh a user's delegated OIDC access token. */
+  userAccessToken?: (accountId: string, options?: UserAccessTokenOptions) => Promise<string | undefined>;
 }
 
 /** Private built-in provenance, not a structural alternative auth provider.
@@ -635,6 +634,8 @@ export function createSuiteAppAuth(
         req.url = arrived;
       }
     },
+    ...(source.invalidateAuthReads ? { invalidateAuthReads: () => source.invalidateAuthReads!() } : {}),
+    ...(source.userAccessToken ? { userAccessToken: (accountId, opts) => source.userAccessToken!(accountId, opts) } : {}),
   };
   const eligible = (id: string) => readGrant(id, 'account').roles.length > 0;
   const eligibleCurrent = async (id: string) =>
@@ -1240,94 +1241,21 @@ export async function createAppAuth(
      `saml.tenants()` are every entry of that kind a tenant owns. A process
      that signs no one in needs none of them. */
   const federation = sessions
-    ? await (async () => {
-        const configs = captureTenantData([...(opts.identity ?? [])]);
-        const problems = identityProblems(loaded.app, configs);
-        if (problems.length) throw new Error(`${at}: ${problems[0]}`);
-        const named = namedProviders(spec.providers).map((name) => configs.find((config) => config.name === name)!);
-        const tenants = configs.filter(
-          (config) => config.tenant !== undefined && spec.providers.includes(config.kind === 'saml' ? TENANT_SAML : TENANT_OIDC),
-        );
-        const used = new Map([...named, ...tenants].map((config) => [config.name, config]));
-        if (!used.size) return undefined;
-        const evidence = new WeakMap<object, SignInEvidence>();
-        let auditStore: ReturnType<typeof createAccountAuditStore> | undefined;
-        let authAdapter: (() => Promise<LedgerAdapter>) | undefined;
-        const mapping = roleClaimsOf(loaded.app.auth?.roles);
-        const { hooks, stepUp } = identityHooks({
-          signUp: spec.signUp,
-          roles: new Set(Object.keys(loaded.app.auth?.roles ?? {})),
-          mapping,
-          providers: used,
-          evidence,
-          APIError,
-          appName: loaded.app.name,
-          audit: () => auditStore ?? denyTenant(),
-          adapter: () => (authAdapter ? authAdapter() : Promise.reject(new Error('Auth store adapter is not bound.'))),
-          ...(absoluteMs !== undefined ? { absoluteMs } : {}),
-          ...(federatedSignIn ? { federated: federatedSignIn } : {}),
-        });
-        const current = () => transactions.tryGetCurrentAuthEndpointContext() ?? undefined;
-        const built = [...used.values()]
-          .filter((config): config is IdentityProviderConfig => config.kind === 'oidc')
-          .map((config) =>
-            oidcProvider(config, {
-              jose,
-              where: at,
-              evidence,
-              environment,
-              current,
-              signUp: (token) => !signUpShut(spec.signUp, token),
-            }),
-          );
-        const samls = [...used.values()].filter((config): config is SamlProviderConfig => config.kind === 'saml');
-        /* Loaded only here: no other process pays for the SAML stack (samlSignIn.ts). */
-        const saml = samls.length
-          ? await (
-              await import('./samlSignIn.js')
-            ).samlSignInPlugin({ configs: samls, baseURL: opts.baseURL, evidence, current, APIError, where: at, load })
-          : undefined;
-        /* What each provider's administrator registers: printed once, at startup. */
-        for (const config of used.values()) {
-          if (config.kind === 'saml') {
-            const sp = samlServiceProvider(opts.baseURL, config.name);
-            console.log(`mistri: SAML provider "${config.name}" for "${loaded.app.name}": entity ID ${sp.entityId}, ACS ${sp.acs}`);
-          } else if (config.backchannelLogout) {
-            console.log(
-              `mistri: identity provider "${config.name}" for "${loaded.app.name}": back-channel logout ${backchannelLogoutUrl(opts.baseURL, config.name)}`,
-            );
-          }
-        }
-        return {
-          hooks,
-          stepUp,
-          tenants,
-          saml,
-          /* The providers that may end sessions here (backchannelLogout.ts), by name. */
-          logout: new Map(
-            built
-              .filter((provider) => (used.get(provider.id) as IdentityProviderConfig).backchannelLogout)
-              .map((provider) => [provider.id, provider]),
-          ),
-          /* What a session's roles are (identityRoles.ts sessionRoles): the ones the claims gave only through the provider's own session. */
-          rolesFor: (role: string | null | undefined, opener: string | undefined) =>
-            sessionRoles(role, mapping, opener, (name) => {
-              const provider = used.get(name);
-              return provider !== undefined && provider.tenant === undefined;
-            }),
-          bindAudit: (store: ReturnType<typeof createAccountAuditStore>) => {
-            auditStore = store;
-          },
-          bindAdapter: (getAdapter: () => Promise<LedgerAdapter>) => {
-            authAdapter = getAdapter;
-          },
-          plugin: {
-            id: 'mistri-identity',
-            init: (ctx: { socialProviders: unknown[] }) => ({ context: { socialProviders: [...built, ...ctx.socialProviders] } }),
-          },
-          labels: Object.fromEntries(named.map((config) => [`${config.kind}:${config.name}`, config.label ?? config.name])),
-        };
-      })()
+    ? await buildAuthFederation({
+        app: loaded.app,
+        spec,
+        ...(opts.identity ? { identity: opts.identity } : {}),
+        baseURL: opts.baseURL,
+        at,
+        environment,
+        development: opts.development === true,
+        jose,
+        APIError,
+        current: () => transactions.tryGetCurrentAuthEndpointContext() ?? undefined,
+        load,
+        ...(absoluteMs !== undefined ? { absoluteMs } : {}),
+        ...(federatedSignIn ? { federatedSignIn } : {}),
+      })
     : undefined;
   const passwordReset = sessions && passwordResetDelivery(spec, environment, at, Boolean(mail)) !== undefined;
   if (passwordReset && !mail && opts.development !== true) warnOnce(`reset-without-mail ${loaded.app.id}`, RESET_WITHOUT_MAIL_WARNING);
@@ -2064,6 +1992,11 @@ export async function createAppAuth(
           // As `observeSession`: the store not answering is unavailable, never a denial of the session.
           return denyTenantFor(error);
         }
+      },
+      ...(reads ? { invalidateAuthReads: () => reads.invalidate?.() } : {}),
+      userAccessToken: async (accountId: string, options?: UserAccessTokenOptions) => {
+        if (closed || !sessions || !federation?.delegatedStore) return undefined;
+        return federation.delegatedStore.userAccessToken(accountId, options);
       },
       // Nothing is signed in here, and nothing may become so.
       ...(sessions

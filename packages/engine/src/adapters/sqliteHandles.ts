@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { Refusal, Serial } from './adapter.js';
+import { ANSI_STYLE } from '../shared/filter.js';
 import { isRuntimeTable } from '../shared/runtimeTables.js';
 import { reservedRefusal } from './reservedSql.js';
 
@@ -36,6 +37,12 @@ interface FileWriteContext {
   parent?: FileWriteContext;
 }
 const fileWriteContext = new AsyncLocalStorage<FileWriteContext>();
+export function inFileWrite(identity: string | symbol): boolean {
+  for (let context = fileWriteContext.getStore(); context; context = context.parent) {
+    if (context.active && context.identity === identity) return true;
+  }
+  return false;
+}
 export function assertIndependentWrite(): void {
   for (let context = fileWriteContext.getStore(); context; context = context.parent) {
     if (context.active) {
@@ -124,11 +131,12 @@ export function transactionEpoch(
   journal?: { table: string; version: number; storeId?: string },
 ): { epoch?: string; journal: boolean } {
   try {
+    const journalTable = journal ? ANSI_STYLE.quote(journal.table) : undefined;
     const sql = `SELECT ${SCHEMA_EPOCH}, (SELECT foreign_keys FROM pragma_foreign_keys) AS fk${
       journal
         ? journal.storeId
-          ? `, (SELECT count(*) FROM main."${journal.table}" WHERE store_id = ? AND version = ${Number(journal.version)}) AS journal`
-          : `, (SELECT count(*) FROM main."${journal.table}" WHERE singleton = 1 AND version = ${Number(journal.version)}) AS journal`
+          ? `, (SELECT count(*) FROM main.${journalTable} WHERE store_id = ? AND version = ${Number(journal.version)}) AS journal`
+          : `, (SELECT count(*) FROM main.${journalTable} WHERE singleton = 1 AND version = ${Number(journal.version)}) AS journal`
         : ''
     }`;
     const stmt = cachedStatement(db, sql);
@@ -172,16 +180,17 @@ export function cachedStatement(db: DatabaseSync, sql: string): StatementSync {
 /** The schema and whether a store's meta row says its version, in one statement; undefined when the store is not there. */
 export function storeEpoch(db: DatabaseSync, meta: { table: string; version: number; storeId?: string }): string | undefined {
   try {
+    const metaTable = ANSI_STYLE.quote(meta.table);
     const row = meta.storeId
       ? cachedStatement(
           db,
           `SELECT ${SCHEMA_EPOCH},
-        (SELECT count(*) FROM main."${meta.table}" WHERE store_id = ? AND version = ?) AS meta`,
+        (SELECT count(*) FROM main.${metaTable} WHERE store_id = ? AND version = ?) AS meta`,
         ).get(meta.storeId, meta.version)
       : cachedStatement(
           db,
           `SELECT ${SCHEMA_EPOCH},
-        (SELECT count(*) FROM main."${meta.table}" WHERE singleton = 1 AND version = ?) AS meta`,
+        (SELECT count(*) FROM main.${metaTable} WHERE singleton = 1 AND version = ?) AS meta`,
         ).get(meta.version);
     return row && row.meta === 1 && typeof row.main === 'number' && typeof row.temp === 'string' ? `${row.main}\n${row.temp}` : undefined;
   } catch {

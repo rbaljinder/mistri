@@ -16,7 +16,7 @@ export interface PostgresReadDependency {
 export interface PinnedPostgresRead {
   readonly schema: DatabaseSchema;
   assertCurrent(): void;
-  execute(statement: SqlFragment, hint?: { binary?: true }): Promise<QueryResult>;
+  execute(statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }): Promise<QueryResult>;
 }
 export interface PinnedPostgresReadOwner {
   readonly schema: DatabaseSchema;
@@ -115,6 +115,20 @@ function captureSqlFragment(statement: unknown): SqlFragment {
     }
   }
   return snapshot(statement, 1048576).value as unknown as SqlFragment;
+}
+
+function captureExecuteHint(hint?: {
+  binary?: true;
+  numericColumns?: readonly string[];
+}): { binary?: true; numericColumns?: readonly string[] } | undefined {
+  if (!hint) return undefined;
+  const binary = hint.binary === true ? (true as const) : undefined;
+  const numericColumns =
+    Array.isArray(hint.numericColumns) && hint.numericColumns.length
+      ? Object.freeze(hint.numericColumns.filter((col): col is string => typeof col === 'string'))
+      : undefined;
+  if (!binary && !numericColumns?.length) return undefined;
+  return { ...(binary ? { binary } : {}), ...(numericColumns?.length ? { numericColumns } : {}) };
 }
 
 function dependencies(raw: readonly PostgresReadDependency[]): readonly PostgresReadDependency[] {
@@ -429,17 +443,18 @@ export async function createPinnedPostgresReadOwner(
                   Object.freeze({
                     schema: baseline.schema,
                     assertCurrent: held,
-                    execute: (statement: SqlFragment, hint?: { binary?: true }) => {
+                    execute: (statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }) => {
                       if (executed >= 1) {
                         multiStatement = true;
                         return Promise.reject(MULTI_STATEMENT_FALLBACK);
                       }
                       executed += 1;
                       const captured = captureSqlFragment(statement);
+                      const capturedHint = captureExecuteHint(hint);
                       return operations.run(async () => {
                         held();
                         try {
-                          const res = await exec(captured, hint?.binary ? { binary: true } : undefined);
+                          const res = await exec(captured, capturedHint);
                           held();
                           return res;
                         } catch (error) {
@@ -521,11 +536,12 @@ export async function createPinnedPostgresReadOwner(
               Object.freeze({
                 schema: baseline.schema,
                 assertCurrent: held,
-                execute: (statement: SqlFragment, hint?: { binary?: true }) => {
+                execute: (statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }) => {
                   const captured = captureSqlFragment(statement);
+                  const capturedHint = captureExecuteHint(hint);
                   return operations.run(async () => {
                     held();
-                    const result = await lease.execute(captured, hint?.binary ? { binary: true } : undefined);
+                    const result = await lease.execute(captured, capturedHint);
                     held();
                     return result;
                   });

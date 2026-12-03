@@ -35,6 +35,7 @@ import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import {
   createMiddlewareContext,
   FORBIDDEN_MIDDLEWARE_HEADERS,
+  isValidHttpHeader,
   middlewareMatches,
   parseRequestCookies,
   readMiddlewareControl,
@@ -204,9 +205,14 @@ function flatHeaders(req: IncomingMessage): Record<string, string> {
 function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, string>> | undefined): void {
   if (!headers) return;
   for (const [key, value] of Object.entries(headers)) {
+    if (!isValidHttpHeader(key, value)) continue;
     const lower = key.toLowerCase();
     if (FORBIDDEN_MIDDLEWARE_HEADERS.has(lower)) continue;
-    res.setHeader(key, value);
+    try {
+      res.setHeader(key, value);
+    } catch {
+      /* Ignore headers rejected by Node HTTP header validation. */
+    }
   }
 }
 
@@ -390,6 +396,7 @@ async function writeWebResponse(
   const headers: Record<string, string | string[]> = {};
   if (extraHeaders) {
     for (const [k, v] of Object.entries(extraHeaders)) {
+      if (!isValidHttpHeader(k, v)) continue;
       if (!FORBIDDEN_MIDDLEWARE_HEADERS.has(k.toLowerCase())) headers[k.toLowerCase()] = v;
     }
   }
@@ -416,6 +423,10 @@ async function writeWebResponse(
   }
   res.writeHead(status, headers);
   const reader = webRes.body.getReader();
+  const onClose = () => {
+    void reader.cancel().catch(() => {});
+  };
+  res.once('close', onClose);
   try {
     while (true) {
       if (res.destroyed || res.writableEnded) {
@@ -443,6 +454,8 @@ async function writeWebResponse(
   } catch {
     await reader.cancel().catch(() => {});
     if (!res.destroyed && !res.writableEnded) res.end();
+  } finally {
+    res.off('close', onClose);
   }
 }
 
@@ -589,7 +602,6 @@ async function runMiddlewareChain(
       actor,
       env: process.env,
     };
-    if (!middlewareMatches(middleware, matchCtx)) continue;
 
     const controller = new AbortController();
     const onClose = () => controller.abort();
@@ -597,6 +609,7 @@ async function runMiddlewareChain(
     const timer = setTimeout(() => controller.abort(), middleware.timeout);
     timer.unref();
     try {
+      if (!middlewareMatches(middleware, matchCtx)) continue;
       if (controller.signal.aborted) {
         throw Object.assign(new Error('Middleware timed out.'), { status: 504 });
       }
@@ -770,6 +783,12 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     const db = await openRouteDb(ctx, host, appId, route, () => open && !controller.signal.aborted, dbReleases);
     const helpers = createResponseHelpers(ctx.mount, rawId);
 
+    const authRuntime = host.auth ?? ctx.signedIn?.auth;
+    const userToken = async (provider?: string): Promise<string | undefined> => {
+      if (ctx.identity.id === undefined || !authRuntime?.userAccessToken) return undefined;
+      return authRuntime.userAccessToken(String(ctx.identity.id), provider !== undefined ? { provider } : undefined);
+    };
+
     const run = async (
       commandName: string,
       input?: Record<string, unknown>,
@@ -843,7 +862,10 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
           idempotencyKey: options?.idempotencyKey ?? randomUUID(),
         };
         const out = await hearingWrites(async (heard) => {
-          const answer = await executeBusinessCommand(binding, cmdActor, envelope, { signal: controller.signal });
+          const answer = await executeBusinessCommand(binding, cmdActor, envelope, {
+            signal: controller.signal,
+            ...(route.kind === 'route' && ctx.identity.id !== undefined ? { userToken } : {}),
+          });
           const tables = [...new Set([...heard.values()].flat())];
           if (tables.length) invalidatePublicTables(ctx.registry, appId, tables);
           else if (answer.status === 'applied') invalidatePublicApp(ctx.registry, appId);
@@ -887,6 +909,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
             actor,
             run,
             invalidateTags,
+            userToken,
             signal: controller.signal,
           };
 
@@ -903,13 +926,16 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     ]);
 
     const webRes = coerceRouteResponse(result, helpers);
-    /* Apply declarative public route cache headers only on anonymous, cookie-free GET/HEAD 200 responses. */
+    /* Apply declarative public route cache headers only on anonymous, cookie-free, auth-header-free GET/HEAD 200 responses. */
     const cacheableMethod = method === 'GET' || method === 'HEAD';
     const hasSetCookie =
       webRes.headers.has('set-cookie') ||
       (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
         (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
     const hasCookieSession = hasSessionCookie(ctx.req.headers.cookie) || Boolean(ctx.req.headers.cookie?.includes('session_token='));
+    const hasAuthHeader =
+      Boolean(ctx.req.headers.authorization) ||
+      Boolean(ctx.bound?.identityHeader && ctx.req.headers[ctx.bound.identityHeader.toLowerCase()]);
     if (
       route.cache &&
       route.auth === 'public' &&
@@ -917,6 +943,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       cacheableMethod &&
       !hasSetCookie &&
       !hasCookieSession &&
+      !hasAuthHeader &&
       webRes.status === 200 &&
       !webRes.headers.has('cache-control')
     ) {

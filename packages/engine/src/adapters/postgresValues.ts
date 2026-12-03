@@ -98,13 +98,23 @@ const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 const PG_INTEGER_TEXT = /^-?\d+$/;
 const PG_DECIMAL_TEXT = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
+function significantDigits(decimalText: string): string {
+  const mantissa = decimalText.split(/[eE]/, 1)[0]!.replace(/^-/, '');
+  const dot = mantissa.indexOf('.');
+  const intPart = dot >= 0 ? mantissa.slice(0, dot) : mantissa;
+  const fracPart = dot >= 0 ? mantissa.slice(dot + 1).replace(/0+$/, '') : '';
+  return (intPart + fracPart).replace(/^0+/, '');
+}
+
 /**
  * Coerce a PostgreSQL bigint or numeric value for a view numeric rollup or
  * computed number column into a finite JavaScript number, preserving null and
- * leaving integers outside the safe IEEE-754 range as text rather than rounding.
+ * leaving integers outside the safe IEEE-754 range or decimals over 15
+ * significant digits as text rather than rounding.
  */
 export function coercePgNumericValue(value: unknown): unknown {
-  if (value === null || value === undefined || typeof value === 'number') return value;
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'number') return Object.is(value, -0) ? 0 : value;
   if (typeof value === 'bigint') {
     return value >= MIN_SAFE_BIGINT && value <= MAX_SAFE_BIGINT ? Number(value) : value.toString();
   }
@@ -113,11 +123,21 @@ export function coercePgNumericValue(value: unknown): unknown {
   if (!trimmed) return value;
   if (PG_INTEGER_TEXT.test(trimmed)) {
     const whole = BigInt(trimmed);
-    return whole >= MIN_SAFE_BIGINT && whole <= MAX_SAFE_BIGINT ? Number(trimmed) : value;
+    if (whole >= MIN_SAFE_BIGINT && whole <= MAX_SAFE_BIGINT) {
+      const parsed = Number(trimmed);
+      return parsed === 0 ? 0 : parsed;
+    }
+    return value;
   }
   if (PG_DECIMAL_TEXT.test(trimmed)) {
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : value;
+    const sig = significantDigits(trimmed);
+    if (sig.length <= 15) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && (parsed !== 0 || sig.length === 0)) {
+        return parsed === 0 ? 0 : parsed;
+      }
+    }
+    return value;
   }
   return value;
 }

@@ -64,7 +64,11 @@ function sayTrail(sidebar) {
   const top = own && !own.hasAttribute('data-nested');
   for (let row = top ? null : own?.previousElementSibling; row; row = row.previousElementSibling) {
     if (!row.classList.contains('nav-group')) continue;
-    group = (row.querySelector('.nav-group-fold > span') ?? row.querySelector('[role="heading"]'))?.textContent?.trim() ?? '';
+    group =
+      (
+        row.querySelector('.nav-group-fold > .nav-label, .nav-group-fold > span:not([aria-hidden="true"])') ??
+        row.querySelector('[role="heading"]')
+      )?.textContent?.trim() ?? '';
     break;
   }
   /* A group named as its room is ("Orders / Orders") says one place twice: the room alone. */

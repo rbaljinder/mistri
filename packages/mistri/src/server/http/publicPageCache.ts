@@ -14,10 +14,12 @@ import type { IncomingMessage } from 'node:http';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
+import { localeCookieName } from '@mistriwork/engine/shared/appLocale.js';
 import { isTenantApp, type AppDef } from '../../shared/app.js';
 import { cacheWindowSeconds, type AppPublicCache } from '../../shared/appPublicCache.js';
 
 const DEFAULT_MAX_ENTRIES = 512;
+const DEFAULT_MAX_TAG_EPOCHS = 8_192;
 const MAX_KEY_LENGTH = 1_024;
 const L2_KEY_PREFIX = 'mistri:pubhtml:v1:';
 const L2_EPOCH_PREFIX = 'mistri:pubepoch:v1:';
@@ -29,6 +31,18 @@ const SESSION_COOKIE = /(?:^|;\s*)(?:__Secure-|__Host-)?(?:mistri-[^=;\s]+|bette
 
 export function hasSessionCookie(cookieHeader: string | undefined): boolean {
   return Boolean(cookieHeader && SESSION_COOKIE.test(cookieHeader));
+}
+
+/** Whether the request carries the per-App locale override cookie (`mistri-locale-<app>`). */
+export function hasLocaleCookie(cookieHeader: string | undefined, appId: string): boolean {
+  if (!cookieHeader) return false;
+  const target = localeCookieName(appId);
+  for (const pair of cookieHeader.split(';')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    if (pair.slice(0, eq).trim() === target) return true;
+  }
+  return false;
 }
 
 export interface PublicCachePlan {
@@ -113,6 +127,7 @@ export function resolvePublicCachePlan(input: {
   if (!served || !served.auth?.public || isTenantApp(served)) return undefined;
   if (identityId !== undefined) return undefined;
   if (hasSessionCookie(req.headers.cookie)) return undefined;
+  if (multiLocale && hasLocaleCookie(req.headers.cookie, served.id)) return undefined;
   if (req.headers.authorization) return undefined;
   if (authProxyHeader && req.headers[authProxyHeader.toLowerCase()]) return undefined;
   if (privateBranding || placedFormPage || framed || consenting) return undefined;
@@ -174,12 +189,16 @@ export class PublicPageCache {
   private readonly instanceId = Math.random().toString(36).slice(2, 10);
   private readonly l2: CacheStore | undefined;
   private readonly maxEntries: number;
+  private readonly maxTagEpochs: number;
   private readonly now: () => number;
   private l2EpochSeq = 0;
   private unsubscribe?: () => void;
 
-  constructor(options: { maxEntries?: number; now?: () => number; l2?: CacheStore; onInvalidate?: PublicCachePurgeHook } = {}) {
+  constructor(
+    options: { maxEntries?: number; maxTagEpochs?: number; now?: () => number; l2?: CacheStore; onInvalidate?: PublicCachePurgeHook } = {},
+  ) {
     this.maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+    this.maxTagEpochs = Math.max(1, options.maxTagEpochs ?? DEFAULT_MAX_TAG_EPOCHS);
     this.now = options.now ?? Date.now;
     this.l2 = options.l2?.kind === 'valkey' ? options.l2 : undefined;
     if (options.onInvalidate) this.purgeHooks.add(options.onInvalidate);
@@ -218,6 +237,11 @@ export class PublicPageCache {
   /** Number of entries currently retained in L1 memory (for diagnostics & tests). */
   get size(): number {
     return this.entries.size;
+  }
+
+  /** Number of tag epoch entries currently retained in memory (for diagnostics & tests). */
+  get tagEpochSize(): number {
+    return this.tagEpochs.size;
   }
 
   /** Bump version epochs for mutated tables so cached pages depending on them re-render immediately. */
@@ -269,6 +293,9 @@ export class PublicPageCache {
     this.entries.clear();
     this.inFlight.clear();
     this.revalidating.clear();
+    this.appEpochs.clear();
+    this.tableEpochs.clear();
+    this.tagEpochs.clear();
     this.pendingL2Epochs.clear();
   }
 
@@ -468,7 +495,18 @@ export class PublicPageCache {
   private bumpTags(appId: string, tags: readonly string[]): void {
     for (const tag of tags) {
       const k = `${appId}\0${tag}`;
-      this.tagEpochs.set(k, (this.tagEpochs.get(k) ?? 0) + 1);
+      const next = (this.tagEpochs.get(k) ?? 0) + 1;
+      /* Refresh LRU order so active tags stay hot. */
+      this.tagEpochs.delete(k);
+      this.tagEpochs.set(k, next);
+      while (this.tagEpochs.size > this.maxTagEpochs) {
+        const oldest = this.tagEpochs.keys().next().value;
+        if (oldest === undefined) break;
+        this.tagEpochs.delete(oldest);
+        const sep = oldest.indexOf('\0');
+        const evictedAppId = sep >= 0 ? oldest.slice(0, sep) : oldest;
+        if (evictedAppId) this.bumpApp(evictedAppId);
+      }
     }
   }
 

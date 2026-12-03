@@ -28,10 +28,12 @@ export function createJobAuthorizer(
     /** The App as it is loaded now; a hot reload is seen by the next attempt. */
     app: () => AppDef;
     attemptTimeoutMs: number;
+    /** Store lease duration, when known, so grants retain lease headroom without exceeding the job's effective lease. */
+    leaseMs?: number;
     now: () => number;
   }>,
 ): JobAuthorizer {
-  const { module, appId, attemptTimeoutMs } = options;
+  const { module, appId, attemptTimeoutMs, leaseMs } = options;
   return (request) => {
     const workflow = isWorkflowJob(request.job) ? module.workflows.get(request.job.slice(WORKFLOW_JOB_PREFIX.length)) : undefined;
     if (workflow) {
@@ -47,7 +49,8 @@ export function createJobAuthorizer(
         serviceRoleRefusal(app, roles)
       )
         return null;
-      return { audience: 'mistri.jobs', job: request.job, version: request.version, appId, expiresAt: options.now() + attemptTimeoutMs };
+      const ttl = leaseMs !== undefined ? Math.max(attemptTimeoutMs, leaseMs) : attemptTimeoutMs;
+      return { audience: 'mistri.jobs', job: request.job, version: request.version, appId, expiresAt: options.now() + ttl };
     }
     const job = module.jobs.get(request.job);
     if (!job || job.version !== request.version || request.provenance.appId !== appId) return null;
@@ -55,8 +58,10 @@ export function createJobAuthorizer(
     const roles = module.principals.get(job.runAs);
     if (!app || app.id !== appId || !roles || serviceRoleRefusal(app, roles) || !appCommandGrants(app, roles).has(job.command.id))
       return null;
-    // Within the attempt's own deadline, which the runner keeps below the lease.
-    const timeout = job.timeoutMs ?? attemptTimeoutMs;
-    return { audience: 'mistri.jobs', job: job.id, version: job.version, appId, expiresAt: options.now() + timeout };
+    // Align grant expiry with the job's effective lease so a handler finishing near its attempt timeout retains headroom,
+    // without ever outliving a shorter per-job lease.
+    const effectiveLease = job.leaseMs ?? leaseMs;
+    const ttl = effectiveLease ?? job.timeoutMs ?? attemptTimeoutMs;
+    return { audience: 'mistri.jobs', job: job.id, version: job.version, appId, expiresAt: options.now() + ttl };
   };
 }

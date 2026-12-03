@@ -744,6 +744,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           catalog: tenantApiScopeCatalog(enrollment),
           now: Date.now,
           platformActive: async () => (await anchors.readServiceAnchors(null)).platformVersion !== null,
+          onTokenRevoked: () => (raw.auth as AppAuthRuntime).invalidateAuthReads?.(),
           ...(administrationOptions?.policy ? { administration: administrationOptions.policy } : {}),
         });
       } catch {

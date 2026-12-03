@@ -24,6 +24,7 @@ import {
 import { readPostgresEligibleAccountRoles } from './nativeAccountObservation.js';
 import { createPostgresApiTokenStore } from './postgresApiTokenStore.js';
 import { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
+import { invalidateAuthStoreReads } from './authStoreReads.js';
 
 const refuse = (): never => {
   throw new Error('PostgreSQL API token maintenance is unavailable.');
@@ -406,7 +407,7 @@ export async function revokePostgresApiToken(url: string, rawOptions: RevokeOpti
       tokenId = options.tokenId,
       actorId = options.actorId;
     now();
-    return await transaction(url, binding, [actorId], async (client, store) => {
+    const result = await transaction(url, binding, [actorId], async (client, store) => {
       if (!(await readPostgresEligibleAccountRoles(client, actorId))) return refuse();
       await store.revoke({ tokenId, appId: binding.appId, expectedVersion: options.expectedVersion, revokedAt: now(), revokedBy: actorId });
       const revoked = await store.lookup(tokenId);
@@ -418,6 +419,8 @@ export async function revokePostgresApiToken(url: string, rawOptions: RevokeOpti
         },
       };
     });
+    invalidateAuthStoreReads(url);
+    return result;
   } catch {
     return refuse();
   }

@@ -271,12 +271,12 @@ export function plan(files: readonly MigrationFile[], history: History): Plan {
   /* Warn when sequential integer migration versions skip numbers (e.g. V6 -> V8 skipping V7): once V8 is applied,
      adding V7 later is rejected as out-of-order unless renamed past V8. Only simple integer versions (< 100000) are
      checked so date/timestamp versions (e.g. V20260401) never trigger false-positive gap warnings. */
-  const sequentialInt = (version: string | undefined): number | undefined => {
+  const sequentialInt = (version: string | undefined, allowZero = false): number | undefined => {
     if (version === undefined || !/^\d+$/.test(version)) return undefined;
     const n = Number(version);
-    return Number.isSafeInteger(n) && n > 0 && n < 100_000 ? n : undefined;
+    return Number.isSafeInteger(n) && (allowZero ? n >= 0 : n > 0) && n < 100_000 ? n : undefined;
   };
-  let prevInt = sequentialInt(highestApplied ?? baseline);
+  let prevInt = sequentialInt(highestApplied ?? baseline, true);
   const pendingVersioned = pending
     .filter((file) => file.kind === 'versioned' && file.version !== undefined)
     .sort((a, b) => compareVersions(a.version!, b.version!));

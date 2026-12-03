@@ -1614,16 +1614,14 @@
    a reach the rail's width rather than a wider mark — and the menu's toggle takes a 44px reach round its square.
    `::before` on a room, since a highlighted one's `::after` is its Enter hint. */
   @media (pointer: coarse) {
-    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) :is(#table-list button:not(.nav-group-fold), #table-list a.app-nav-target) {
+    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) #table-list :is(button:not(.nav-group-fold), button.nav-group-rail, a.app-nav-target) {
       position: relative;
       min-height: 44px;
     }
-    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) :is(#table-list button:not(.nav-group-fold), #table-list a.app-nav-target)::before {
+    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) #table-list :is(button:not(.nav-group-fold), button.nav-group-rail, a.app-nav-target)::before {
       content: '';
       position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 50%;
+      inset: 0 auto 0 50%;
       width: max(100%, 44px);
       transform: translateX(-50%);
     }

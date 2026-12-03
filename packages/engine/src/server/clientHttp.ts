@@ -227,6 +227,8 @@ export interface ShellTitle {
   staticHtml?: true;
   /** True when the SSR pane resolves dynamic `seo({ data, params })` that must populate `<head>` before streaming. */
   dynamicSeo?: true;
+  /** Disables public/browser caching (`Cache-Control: private, no-store`), e.g. for missing record routes. */
+  noStore?: true;
   egress?: ShellEgress;
   /** Origins besides this one that may frame the page (`withFrameAncestors`). */
   frameAncestors?: readonly string[];
@@ -714,7 +716,8 @@ async function pageData(shell: ShellTitle | undefined, head: boolean): Promise<S
  * all: who-am-I, the first of them, never is either.
  */
 const PERSONAL = 'private, no-store';
-const pageCache = (data: ShellData | undefined, shell?: ShellTitle) => (data || shell?.branding?.private ? PERSONAL : 'no-cache');
+const pageCache = (data: ShellData | undefined, shell?: ShellTitle) =>
+  data || shell?.branding?.private || shell?.noStore ? PERSONAL : 'no-cache';
 
 /** Add a per-request CSP script nonce (`'nonce-...'`) for React streaming `<Suspense>` inline swap scripts without `'unsafe-inline'`. */
 function withScriptNonce(policy: string, nonce: string): string {
@@ -910,17 +913,20 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
                 await streamPage(res, baseHtml, headers, undefined, shell.data, shell);
                 return;
               }
-              const data = await pageData(shell, head);
-              const pane = head ? undefined : await drawnPane(shell, data);
+              const needsRender = Boolean((shell?.staticHtml || shell?.dynamicSeo) && shell?.pane);
+              const data = await pageData(shell, head && !needsRender);
+              const pane = head && !needsRender ? undefined : await drawnPane(shell, data);
               const effectiveShell = withDynamicSeo(shell, pane?.seo);
               const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
               const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
               const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
+              const cacheable = staticRendered && !shell?.noStore;
               res.writeHead(200, {
                 'content-type': MIME['.html'],
+                'content-length': String(Buffer.byteLength(html, 'utf8')),
                 'cache-control': pageCache(staticRendered ? undefined : data, shell),
-                ...((!staticRendered && data) || shell?.branding?.private ? { vary: 'Cookie' } : {}),
+                ...((!cacheable && (data || shell?.noStore)) || shell?.branding?.private ? { vary: 'Cookie' } : {}),
                 'x-content-type-options': 'nosniff',
                 'content-security-policy': staticRendered ? staticScriptPolicy(rawPolicy) : rawPolicy,
                 ...pagePermissions(shell),
@@ -1113,8 +1119,8 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
     const isPage = asset.type === MIME['.html'];
     if (isPage && (shell?.staticHtml || shell?.dynamicSeo) && shell?.pane) {
       const plain = asset.variants.find((v) => !v.encoding)!;
-      const data = await pageData(shell, head);
-      const pane = head ? undefined : await drawnPane(shell, data);
+      const data = await pageData(shell, false);
+      const pane = await drawnPane(shell, data);
       const effectiveShell = withDynamicSeo(shell, pane?.seo);
       const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
       const template = asset.html ?? (await readFile(plain.file, 'utf8'));
@@ -1127,9 +1133,10 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       const body = encoding ? await compressPage(page, encoding) : page;
       if (res.destroyed || res.writableEnded) return;
       const rawPolicy = asset.policy ? pagePolicy(asset.policy, shell) : undefined;
+      const cacheable = staticRendered && !shell?.noStore;
       const headers: Record<string, string> = {
-        'cache-control': staticRendered ? 'no-cache' : PERSONAL,
-        ...(staticRendered ? { etag: strongTag(body) } : {}),
+        'cache-control': cacheable ? 'no-cache' : PERSONAL,
+        ...(cacheable ? { etag: strongTag(body) } : {}),
         'x-content-type-options': 'nosniff',
         ...(rawPolicy
           ? {
@@ -1137,11 +1144,11 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
               ...pagePermissions(shell),
             }
           : {}),
-        ...(asset.variants.length > 1 || !staticRendered
-          ? { vary: [asset.variants.length > 1 ? 'Accept-Encoding' : '', !staticRendered ? 'Cookie' : ''].filter(Boolean).join(', ') }
+        ...(asset.variants.length > 1 || !cacheable
+          ? { vary: [asset.variants.length > 1 ? 'Accept-Encoding' : '', !cacheable ? 'Cookie' : ''].filter(Boolean).join(', ') }
           : {}),
       };
-      if (staticRendered && unchanged(req.headers['if-none-match'], headers.etag)) {
+      if (cacheable && unchanged(req.headers['if-none-match'], headers.etag)) {
         res.writeHead(304, headers).end();
         return;
       }
@@ -1189,7 +1196,7 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       const encoding = asset.variants.some((v) => v.encoding) ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
       const body = encoding ? await compressPage(page, encoding) : page;
       if (res.destroyed || res.writableEnded) return;
-      const privately = shell?.branding?.private;
+      const privately = Boolean(shell?.branding?.private || shell?.noStore);
       const headers: Record<string, string> = {
         'cache-control': privately ? PERSONAL : 'no-cache',
         ...(!privately ? { etag: strongTag(body) } : {}),

@@ -305,3 +305,21 @@ test('format: relative preserves sub-24h hours/minutes and overdue status for ti
     vi.useRealTimers();
   }
 });
+
+test('allToday and daySaid do not throw during SSR without document and trim before checking midnight', async () => {
+  const { datesAmong, formatColumnValue } = await import('./valueModel.js');
+  const originalDocument = globalThis.document;
+  vi.stubGlobal('document', undefined);
+  try {
+    expect(() => datesAmong({ format: 'datetime' }, ['2026-06-15T12:00:00Z'])).not.toThrow();
+    const formatted = formatColumnValue(
+      { name: 'created_at', type: 'TIMESTAMP', nullable: false, primaryKey: false },
+      null,
+      '2026-06-15 00:00:00  ',
+    );
+    expect(formatted).toContain('2026');
+    expect(formatted).not.toContain('00:00');
+  } finally {
+    vi.stubGlobal('document', originalDocument);
+  }
+});

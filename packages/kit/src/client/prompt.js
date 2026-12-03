@@ -16,24 +16,41 @@ import { say } from './copy/shell/prompt.js';
 import { portalRoot } from './shellHost.js';
 
 const loadPrompt = () => import('./components/Prompt.js');
+let queue = Promise.resolve();
+
+function openPrompt(name, props) {
+  const run = async () => {
+    const mod = await loadPrompt();
+    return ask(mod[name], props);
+  };
+  const next = queue.then(run, run);
+  queue = next.catch(() => {});
+  return next;
+}
 
 /** Mount a dialog component on the body and resolve with its one answer. */
 export function ask(Dialog, props) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const host = document.createElement('div');
     host.className = 'host-contents';
     portalRoot().append(host);
-    mount(
-      host,
-      createElement(Dialog, {
-        ...props,
-        onDone: (result) => {
-          resolve(result);
-          unmount(host);
-          host.remove();
-        },
-      }),
-    );
+    try {
+      mount(
+        host,
+        createElement(Dialog, {
+          ...props,
+          onDone: (result) => {
+            resolve(result);
+            unmount(host);
+            host.remove();
+          },
+        }),
+      );
+    } catch (error) {
+      unmount(host);
+      host.remove();
+      reject(error);
+    }
   });
 }
 
@@ -45,7 +62,7 @@ export function ask(Dialog, props) {
  * @param {Omit<import('./components/Prompt.js').PromptProps, 'onDone'>} options
  * @returns {Promise<string | null>}
  */
-export async function promptFor({
+export function promptFor({
   title,
   label,
   value = '',
@@ -55,9 +72,8 @@ export async function promptFor({
   type = 'text',
   multiline = false,
 }) {
-  const { PromptDialog } = await loadPrompt();
   return /** @type {Promise<string | null>} */ (
-    ask(PromptDialog, { title, label, value, hint, confirmLabel, placeholder, type, multiline })
+    openPrompt('PromptDialog', { title, label, value, hint, confirmLabel, placeholder, type, multiline })
   );
 }
 
@@ -69,15 +85,13 @@ export async function promptFor({
  * @param {Omit<import('./components/Prompt.js').RangeProps, 'onDone'>} options
  * @returns {Promise<{from: string, to: string}|null>}
  */
-export async function promptForRange({ title, fromLabel, toLabel, hint, type = 'text', placeholder }) {
-  const { RangeDialog } = await loadPrompt();
-  return ask(RangeDialog, { title, fromLabel, toLabel, hint, type, placeholder });
+export function promptForRange({ title, fromLabel, toLabel, hint, type = 'text', placeholder }) {
+  return openPrompt('RangeDialog', { title, fromLabel, toLabel, hint, type, placeholder });
 }
 
 /** A yes-or-no with the consequence spelled out. Resolves true only on the confirming button.
  * @param {Omit<import('./components/Prompt.js').ConfirmProps, 'onDone'>} options
  */
-export async function confirmFor({ title, body, confirmLabel = 'OK' }) {
-  const { ConfirmDialog } = await loadPrompt();
-  return ask(ConfirmDialog, { title, body, confirmLabel });
+export function confirmFor({ title, body, confirmLabel = 'OK', cancelLabel }) {
+  return openPrompt('ConfirmDialog', { title, body, confirmLabel, cancelLabel });
 }

@@ -63,6 +63,8 @@ export interface IdentityProviderConfig {
   insecure?: true;
   /** The provider may end its sessions here by OpenID Connect Back-Channel Logout (backchannelLogout.ts). */
   backchannelLogout?: true;
+  /** Opt-in: persist encrypted user OIDC access/refresh tokens for delegated downstream calls (default: false). */
+  forwardTokens?: boolean;
 }
 
 /** A SAML 2.0 identity provider (kind "saml"), signed in through at its `ssoUrl` (samlSignIn.ts). */
@@ -105,6 +107,7 @@ const OIDC_KEYS = [
   'domains',
   'insecure',
   'backchannelLogout',
+  'forwardTokens',
 ] as const;
 const SAML_KEYS = [
   'name',
@@ -215,6 +218,9 @@ export function oidcConnectionOf(entry: Record<string, unknown>, where: string):
   }
   const scopes = entry.scopes === undefined ? undefined : words(entry.scopes, 'scopes', where);
   if (scopes?.some((scope) => /\s/.test(scope))) throw new Error(`${where} has a scope with a space in it; list each scope on its own.`);
+  if (entry.forwardTokens !== undefined && typeof entry.forwardTokens !== 'boolean') {
+    throw new Error(`${where} has "forwardTokens": it must be true or false.`);
+  }
   const { label, verifiedEmails, mfa, tenant, domains } = tail as SamlProviderConfig;
   return {
     kind: 'oidc',
@@ -231,6 +237,7 @@ export function oidcConnectionOf(entry: Record<string, unknown>, where: string):
     ...(domains ? { domains } : {}),
     ...(insecure ? { insecure: true as const } : {}),
     ...(entry.backchannelLogout === true ? { backchannelLogout: true as const } : {}),
+    ...(entry.forwardTokens === true ? { forwardTokens: true as const } : {}),
   };
 }
 

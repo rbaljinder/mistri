@@ -257,21 +257,37 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         ).definition;
         const recQuery = input.page.recordQuery;
         const rowsQuery = input.page.rowsQuery;
-        const resolveRecordKey = (): string | number | undefined => {
+        const resolveRecordLookup = (): { natural?: string; value: string | number } | undefined => {
           if (!recQuery) return undefined;
           const raw = input.place[recQuery.param];
           if (raw === undefined || raw === '') return undefined;
           const table = input.schema.tables.find((t) => t.id === recQuery.from || t.name === recQuery.from);
-          const pkCol = table?.columns.find((c) => c.primaryKey);
-          const numericPk = pkCol ? /int|num|dec|real|float|double/i.test(pkCol.type) : false;
-          if (numericPk) {
-            const head = raw.split('-')[0] ?? '';
-            const n = Number(head);
-            return Number.isInteger(n) && n > 0 ? n : undefined;
+          const pkCol = table?.columns.find((c) => c.primaryKey)?.name;
+          const declaredAddress = table ? input.app.resources[table.id]?.address : undefined;
+          const naturalCol =
+            declaredAddress && declaredAddress !== pkCol && table?.columns.some((c) => c.name === declaredAddress)
+              ? declaredAddress
+              : undefined;
+          const colMeta = (naturalCol ?? pkCol) ? table?.columns.find((c) => c.name === (naturalCol ?? pkCol)) : undefined;
+          const numericCol = colMeta ? /int|num|dec|real|float|double/i.test(colMeta.type) : false;
+          if (naturalCol) {
+            if (numericCol) {
+              if (!/^\d+$/.test(raw)) return undefined;
+              const n = Number(raw);
+              return { natural: naturalCol, value: Number.isSafeInteger(n) ? n : raw };
+            }
+            return { natural: naturalCol, value: raw };
           }
-          return raw;
+          if (numericCol) {
+            const match = /^(\d+)(?:-|$)/.exec(raw);
+            if (!match) return undefined;
+            const digits = match[1]!;
+            const n = Number(digits);
+            return { value: Number.isSafeInteger(n) ? n : digits };
+          }
+          return { value: raw };
         };
-        const recordKey = resolveRecordKey();
+        const recordLookup = resolveRecordLookup();
         const fetchRowsEntry = async (
           spec: {
             readonly from: string;
@@ -321,13 +337,25 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         };
         const [initialData, initialRecord, initialRows] = await Promise.all([
           input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
-          recQuery && recordKey !== undefined
-            ? host
-                .record(recQuery.from, recordKey, recQuery.show, {
-                  page: input.viewKey,
-                  ...(recQuery.include ? { include: recQuery.include } : {}),
-                })
-                .catch(() => null)
+          recQuery && recordLookup !== undefined
+            ? recordLookup.natural
+              ? host
+                  .rows(recQuery.from, {
+                    keys: true,
+                    page: input.viewKey,
+                    where: { [recordLookup.natural]: recordLookup.value },
+                    limit: 1,
+                    ...(recQuery.show ? { show: recQuery.show } : {}),
+                    ...(recQuery.include ? { include: recQuery.include } : {}),
+                  })
+                  .then((reply) => reply.rows[0] ?? null)
+                  .catch(() => null)
+              : host
+                  .record(recQuery.from, recordLookup.value, recQuery.show, {
+                    page: input.viewKey,
+                    ...(recQuery.include ? { include: recQuery.include } : {}),
+                  })
+                  .catch(() => null)
             : Promise.resolve(null),
           loadInitialRows(),
         ]);

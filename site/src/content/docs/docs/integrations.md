@@ -82,6 +82,37 @@ The signature must cover the event time, and `at` must be read from what it
 covers, never from a header of its own: core refuses a delivery more than five
 minutes from now and takes the same event id and time once.
 
+### Service credentials vs. delegated user tokens (`userToken`)
+
+Most integrations authenticate with tenant or service-level `secrets` passed to
+`client({ secrets })`, which works in interactive commands, background jobs,
+workflows, and webhooks alike.
+
+When an upstream API instead requires the signed-in user's own OIDC bearer
+token (from a `"kind": "oidc"` provider with `"forwardTokens": true`; see
+[Identity providers](/docs/identity-providers/)), `actions.<name>.run` receives
+an optional `userToken?: (provider?: string) => Promise<string | undefined>`
+resolver in its third argument alongside `idempotencyKey` and `signal`:
+
+```ts
+actions: {
+  approveUpstream: {
+    input: shape({ ticketId: text() }),
+    output: shape({ status: text() }),
+    async run(client, input, { idempotencyKey, signal, userToken }) {
+      const bearer = await userToken?.('workforce'); // or `await userToken?.()` for the active provider
+      if (!bearer) refuse('Sign in with your identity provider to run this action.');
+      return client.approve(input.ticketId, { bearer, idempotencyKey, signal });
+    },
+  },
+},
+```
+
+`userToken` is provided only when an interactive signed-in user runs the
+command (including commands invoked from a signed-in `defineRoute` handler). It
+is `undefined` for background jobs, workflows, service principals, and
+webhooks — keep unattended work on service-level `secrets`.
+
 ## Add to a package's integration
 
 A second package, or the App itself, may add actions and webhook events to an

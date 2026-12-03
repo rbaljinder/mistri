@@ -79,12 +79,34 @@ vi.mock('./componentLoader.js', async () => {
       },
     },
   );
+  const NarrowLoaderPage = Object.assign(
+    function NarrowLoaderPage(props: { data: unknown; params: Record<string, string | undefined>; rows: Array<{ title: string }> }) {
+      return <p>{`params:${JSON.stringify(props.params)} rows:${props.rows.length} data:${JSON.stringify(props.data)}`}</p>;
+    },
+    {
+      definition: {
+        rows: {
+          from: 'listing',
+          where: ({ params }: { params: Record<string, string> }) => ({ category: params.filter ?? 'none' }),
+        },
+        seo: ({ params }: { params: Record<string, string> }) => ({
+          title: `Tab ${params.tab ?? ''} / ${params.filter ?? ''}`,
+          description: `Filtered by ${params.filter ?? 'none'}`,
+        }),
+      },
+    },
+  );
+  function RecordProbe(props: { record?: Record<string, unknown> | null }) {
+    return <p>{`rec:${props.record ? JSON.stringify(props.record) : 'none'}`}</p>;
+  }
   const parts: Record<string, unknown> = {
     breaching: Breaching,
     summary: Summary,
     refreshing: Refreshing,
     categoryRows: CategoryRows,
     showroomMap: ShowroomMap,
+    narrowLoaderPage: NarrowLoaderPage,
+    recordProbe: RecordProbe,
   };
   return { loadComponent: (id: string) => Promise.resolve(parts[id] ?? Authoring) };
 });
@@ -401,4 +423,129 @@ test('a free-form page with a named rows map preloads entries in parallel, skips
   expect(rowsFn).toHaveBeenCalledTimes(1);
   expect(rowsFn).toHaveBeenCalledWith('seller', expect.objectContaining({ where: { verified: true } }));
   expect(document.title).toBe('empty (0/1) · Foundry');
+});
+
+test('loader-narrowed params apply only to host.load while rows.where, seo(), and CustomBody receive full params, and SEO title/description clean up on unmount', async () => {
+  document.querySelector('meta[name="description"]')?.remove();
+  const loadFn = vi.fn(async () => ({ ok: true }));
+  const rowsFn = vi.fn(async () => ({ rows: [{ id: 1, title: 'Lens' }], more: false }));
+  const branding = () => ({ name: 'Foundry' });
+  const deployment = () => ({ name: 'Foundry' });
+  const paramsMap: Record<string, string> = { tab: 'featured', filter: 'optics' };
+  const rendered = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UiHostContext.Provider value={{ scope: ['probe'], load: loadFn, rows: rowsFn, branding, deployment } as never}>
+        <CustomPageBody
+          frame={
+            {
+              view: 'catalog',
+              label: 'Catalog',
+              reads: ['listing'],
+              commands: [],
+              loader: 'summary',
+              loaderParams: { summary: ['tab'] },
+              params: ['tab', 'filter'],
+              rowsQuery: { from: 'listing', dynamicWhere: true },
+              get: (name: string) => paramsMap[name],
+              set: vi.fn(),
+            } as never
+          }
+          section={{ kind: 'custom', component: { id: 'narrowLoaderPage' } } as never}
+        />
+      </UiHostContext.Provider>
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('params:{"tab":"featured","filter":"optics"} rows:1 data:{"ok":true}')).toBeInTheDocument();
+  // Loader received only its declared `tab` param.
+  expect(loadFn).toHaveBeenCalledWith('catalog', { tab: 'featured' }, 'summary');
+  // Declarative rows.where received full params including `filter`.
+  expect(rowsFn).toHaveBeenCalledWith('listing', expect.objectContaining({ where: { category: 'optics' } }));
+  // SEO set data-seo-title ownership and created meta[name="description"].
+  expect(document.documentElement.hasAttribute('data-seo-title')).toBe(true);
+  expect(document.title).toBe('Tab featured / optics · Foundry');
+  expect(document.querySelector('meta[name="description"]')?.getAttribute('content')).toBe('Filtered by optics');
+
+  // Unmount clears SEO ownership and removes the created meta description.
+  rendered.unmount();
+  expect(document.documentElement.hasAttribute('data-seo-title')).toBe(false);
+  expect(document.querySelector('meta[name="description"]')).toBeNull();
+});
+
+test('recordQuery supports natural-keyed tables, zero IDs, strict numeric slug prefixes, and unsafe Int64 preservation', async () => {
+  const { installShell } = await import('../../../../../kit/src/client/shellMode.js');
+  onTestFinished(() => installShell({ app: () => null }));
+  const schema = {
+    tables: [
+      {
+        id: 'article',
+        name: 'article',
+        columns: [
+          { name: 'id', type: 'BIGINT', primaryKey: true },
+          { name: 'slug', type: 'TEXT', primaryKey: false },
+          { name: 'title', type: 'TEXT', primaryKey: false },
+        ],
+      },
+      {
+        id: 'item',
+        name: 'item',
+        columns: [
+          { name: 'id', type: 'BIGINT', primaryKey: true },
+          { name: 'title', type: 'TEXT', primaryKey: false },
+        ],
+      },
+    ],
+    foreignKeys: [],
+  };
+  installShell({ app: () => ({ resources: { article: { address: 'slug' }, item: {} } }) as never });
+  const recordFn = vi.fn(async (_from: string, key: unknown) => ({ id: key, title: `Item ${key}` }));
+  const rowsFn = vi.fn(async () => ({ rows: [{ id: 7, slug: 'hello-world', title: 'Hello' }], more: false }));
+  const drawRecord = (from: string, paramVal: string) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UiHostContext.Provider value={{ scope: ['probe', from, paramVal], schema, record: recordFn, rows: rowsFn } as never}>
+          <CustomPageBody
+            frame={
+              {
+                view: 'detail',
+                label: 'Detail',
+                reads: [from],
+                commands: [],
+                params: ['id'],
+                recordQuery: { from, param: 'id' },
+                get: (name: string) => (name === 'id' ? paramVal : undefined),
+                set: vi.fn(),
+              } as never
+            }
+            section={{ kind: 'custom', component: { id: 'recordProbe' } } as never}
+          />
+        </UiHostContext.Provider>
+      </QueryClientProvider>,
+    );
+
+  // Natural-keyed table queries by `address` column via host.rows.
+  drawRecord('article', 'hello-world');
+  expect(await screen.findByText('rec:{"id":7,"slug":"hello-world","title":"Hello"}')).toBeInTheDocument();
+  expect(rowsFn).toHaveBeenCalledWith('article', expect.objectContaining({ where: { slug: 'hello-world' }, limit: 1 }));
+  expect(recordFn).not.toHaveBeenCalled();
+  cleanup();
+
+  // Numeric PK allows 0 with slug prefix.
+  drawRecord('item', '0-zero-item');
+  expect(await screen.findByText('rec:{"id":0,"title":"Item 0"}')).toBeInTheDocument();
+  expect(recordFn).toHaveBeenCalledWith('item', 0, undefined, { page: 'detail' });
+  cleanup();
+  recordFn.mockClear();
+
+  // Unsafe Int64 (> Number.MAX_SAFE_INTEGER) is preserved as exact string.
+  drawRecord('item', '9007199254740993-big');
+  expect(await screen.findByText('rec:{"id":"9007199254740993","title":"Item 9007199254740993"}')).toBeInTheDocument();
+  expect(recordFn).toHaveBeenCalledWith('item', '9007199254740993', undefined, { page: 'detail' });
+  cleanup();
+  recordFn.mockClear();
+
+  // Non-numeric / scientific notation slug prefix is rejected strictly.
+  drawRecord('item', '1e3-bogus');
+  expect(await screen.findByText('rec:none')).toBeInTheDocument();
+  expect(recordFn).not.toHaveBeenCalled();
 });

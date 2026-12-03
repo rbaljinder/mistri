@@ -131,9 +131,10 @@ const apart = new WeakMap<DisplayRule, DisplayRule>();
 const timed = new WeakMap<DisplayRule, DisplayRule>();
 const TODAY_ONLY: DisplayRule = { format: 'time' };
 const MOMENT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/;
+const inAppMode = () => typeof document !== 'undefined' && Boolean(shellBody()?.classList.contains('app-mode'));
 /** Whether every value there is a moment (a day with a time that is not midnight) of today, and there is one. */
 function allToday(values: readonly unknown[]): boolean {
-  if (!shellBody().classList.contains('app-mode')) return false;
+  if (!inAppMode()) return false;
   let some = false;
   for (const value of values) {
     if (value === null || value === undefined || value === '') continue;
@@ -236,7 +237,7 @@ export function ruleSays(rule: DisplayRule | null | undefined, value: unknown): 
 export function groupLabel(rule: DisplayRule | null | undefined, value: unknown, allowed?: readonly string[]): string {
   if (value == null) return rule?.empty ?? '—';
   const text = String(value);
-  const vocabulary = allowed?.includes(text) && typeof document !== 'undefined' && shellBody()?.classList.contains('app-mode');
+  const vocabulary = allowed?.includes(text) && inAppMode();
   return wordFor(rule, text) ?? (rule?.tone || vocabulary ? vocabularyWord(text) : text);
 }
 
@@ -596,11 +597,11 @@ function daySaid(text: string, type = ''): { text: string; title: string | undef
     const shown = formatDate(trimmed);
     return { text: shown, title: shown === trimmed ? undefined : trimmed };
   }
-  const midnight = /[ T]00:00(:00(\.0+)?)?$/.test(text);
-  const near = shellBody().classList.contains('app-mode') ? sayNearDay(text, !midnight) : null;
+  const midnight = /[ T]00:00(:00(\.0+)?)?$/.test(trimmed);
+  const near = inAppMode() ? sayNearDay(trimmed, !midnight) : null;
   if (near) return { text: near.text, title: near.title };
-  const shown = midnight ? formatDate(text) : formatDateTime(text);
-  return { text: shown, title: shown === text ? undefined : text };
+  const shown = midnight ? formatDate(trimmed) : formatDateTime(trimmed);
+  return { text: shown, title: shown === trimmed ? undefined : trimmed };
 }
 
 const HEX = /^#[0-9a-f]{6}$|^#[0-9a-f]{3}$/i;

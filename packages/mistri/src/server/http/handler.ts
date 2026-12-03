@@ -241,18 +241,20 @@ async function door(req: IncomingMessage, res: ServerResponse, url: URL, serving
   const appHosts = serving.apps?.map((host) => ({ ...host, app: { ...host.app } }));
   const configPages = (serving.pages ?? []).slice();
 
-  if (
-    path.startsWith('/api/assistant/webhooks/') &&
-    (await assistantWebhookRoute({
-      req,
-      res,
-      path,
-      registry,
-      appHosts,
-      bgLoop: () => webhookLoopback(req, serving, appHosts, configPages),
-    }))
-  ) {
-    return undefined;
+  if (path.startsWith('/api/assistant/webhooks/')) {
+    if (
+      await assistantWebhookRoute({
+        req,
+        res,
+        path,
+        registry,
+        appHosts,
+        bound,
+        bgLoop: () => webhookLoopback(req, serving, appHosts, configPages),
+      })
+    ) {
+      return undefined;
+    }
   }
 
   const gated = await gate({ req, res, path, bound, appHosts, commandRequest, commandRefusal, mount });
@@ -731,7 +733,15 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const uiKit = served ? uiKitHref(served.id, servedHost.app.components, (href) => outward(ctx.mount, href)) : undefined;
   const visitorComponentIds = served && servedHost.auth && audience.public ? publicComponentIds(served, servedHost.app.pages) : undefined;
   const pageAssets = served
-    ? pageAssetFor(served, servedHost.app.components, ctx.path, (href) => outward(ctx.mount, href), homePrincipal, visitorComponentIds)
+    ? pageAssetFor(
+        served,
+        servedHost.app.components,
+        ctx.path,
+        (href) => outward(ctx.mount, href),
+        homePrincipal,
+        visitorComponentIds,
+        head?.viewKey,
+      )
     : undefined;
   const pageAsset = pageAssets?.pageAsset;
   const layoutAssets = pageAssets?.layoutAssets;
@@ -764,6 +774,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     site: _site,
     headline: _headline,
     viewKey: _viewKey,
+    notFound: _notFound,
     seoType: _seoType,
     seoImage: _seoImage,
     ...shellHead
@@ -799,7 +810,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     matchedView.page.dynamicSeo === true,
   );
   const cachePlan =
-    !staticAsset && served && !observerMounted()
+    !staticAsset && served && !observerMounted() && !head?.notFound
       ? resolvePublicCachePlan({
           req,
           served,
@@ -830,6 +841,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     ...(staticHtml ? { staticHtml: true as const } : {}),
     ...(siteSurface ? { surface: 'site' as const } : {}),
     ...(dynamicSeo ? { dynamicSeo: true as const } : {}),
+    ...(head?.notFound ? { noStore: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),
     ...shellHead,
     ...(branding ? { branding } : {}),
@@ -1252,6 +1264,33 @@ function webhookLoopback(req: IncomingMessage, serving: Serving, appHosts: AppHo
   };
 }
 
+/** Match decoded inside-App path segments against a free-form page's `path` pattern (`:param`, `*rest`, static, or record suffix). */
+function matchPagePattern(pattern: string, segments: readonly string[], hasRecord: boolean): boolean {
+  const clean = pattern.replace(/^\/+|\/+$/g, '');
+  if (!clean) return false;
+  const pat = clean.split('/').filter(Boolean);
+  if (!pat.length) return false;
+  const catchAll = pat[pat.length - 1]!.startsWith('*');
+  const hasParam = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*'));
+  if (catchAll) {
+    if (segments.length < pat.length) return false;
+  } else if (hasRecord && !hasParam) {
+    if (segments.length !== pat.length && segments.length !== pat.length + 1) return false;
+  } else if (segments.length !== pat.length) {
+    return false;
+  }
+  for (let i = 0; i < pat.length; i++) {
+    const expected = pat[i]!;
+    if (expected.startsWith('*')) return segments.slice(i).every(Boolean);
+    if (expected.startsWith(':')) {
+      if (!segments[i]) return false;
+      continue;
+    }
+    if (segments[i] !== expected) return false;
+  }
+  return true;
+}
+
 /** Resolve the compiled JS/CSS assets for a free-form page and its nested layouts matching this path, for `<head>` preloading. */
 function pageAssetFor(
   served: Pick<AppDef, 'id' | 'views' | 'home'>,
@@ -1260,6 +1299,7 @@ function pageAssetFor(
   outwardFn: (inside: string) => string,
   principal: HomePrincipal,
   allowedIds?: ReadonlySet<string>,
+  viewKey?: string,
 ):
   | {
       pageAsset?: { id: string; js: string; css?: string };
@@ -1267,19 +1307,35 @@ function pageAssetFor(
     }
   | undefined {
   if (!components) return undefined;
-  const segments = path.split('/').filter(Boolean).slice(1);
   let matched: unknown;
-  if (!segments.length) {
-    const homeKey = served.home?.length ? resolveHome(served, principal) : undefined;
-    if (homeKey && Object.hasOwn(served.views, homeKey)) matched = served.views[homeKey];
-  } else {
-    const first = decodeSegment(segments[0] ?? '');
-    for (const [key, view] of Object.entries(served.views)) {
-      const v = view as { path?: string; page?: unknown };
-      if (!v?.page) continue;
-      if ((v.path ?? key) === first) {
-        matched = v;
-        break;
+  if (viewKey && Object.hasOwn(served.views, viewKey)) {
+    const candidate = served.views[viewKey] as { page?: unknown } | undefined;
+    if (candidate?.page) matched = candidate;
+  }
+  if (!matched) {
+    const segments = path.split('/').filter(Boolean).slice(1).map(decodeSegment);
+    if (!segments.length) {
+      const homeKey = served.home?.length ? resolveHome(served, principal) : undefined;
+      if (homeKey && Object.hasOwn(served.views, homeKey)) matched = served.views[homeKey];
+    } else {
+      let bestScore = -1;
+      for (const [key, view] of Object.entries(served.views)) {
+        const v = view as { path?: string; page?: { recordQuery?: unknown } };
+        if (!v?.page) continue;
+        const rawPattern = v.path ?? key;
+        if (!matchPagePattern(rawPattern, segments, Boolean(v.page.recordQuery))) continue;
+        const pat = rawPattern
+          .replace(/^\/+|\/+$/g, '')
+          .split('/')
+          .filter(Boolean);
+        const catchAll = pat[pat.length - 1]?.startsWith('*') ? 1 : 0;
+        const hasParams = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*')) ? 1 : 0;
+        const literals = pat.filter((seg) => !seg.startsWith(':') && !seg.startsWith('*')).length;
+        const score = (1 - catchAll) * 10_000 + (1 - hasParams) * 1_000 + literals * 10 + pat.length;
+        if (score > bestScore) {
+          bestScore = score;
+          matched = v;
+        }
       }
     }
   }

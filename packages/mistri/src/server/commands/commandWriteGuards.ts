@@ -109,31 +109,110 @@ export function fileInsert(
   return said;
 }
 
+const REFUSAL_SAID = Symbol.for('mistri.refusalSaid');
+const REFUSAL_CAUSE = Symbol.for('mistri.refusalCause');
+const REFUSAL_MESSAGE = Symbol.for('mistri.refusalMessage');
+
 /* A handler that throws with a revealed value in its words would put it on the operator's stderr and in an author's
-   answer (refusalReport): the error leaves this call with the value cut from its message, its stack and its reasons. */
+   answer (refusalReport) or caller refusal (reason, refusalSaid): the error leaves this call with the value cut from
+   its message, stack, reason, refusalSaid, message args and cause chain, including string throws and string causes. */
 export async function withoutRevealed<T>(revealed: Record<string, string>, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    const values = Object.values(revealed).filter((value) => value.length >= 4);
-    if (values.length && error instanceof Error) {
-      const cut = (text: string) => values.reduce((said, value) => said.split(value).join('[sensitive]'), text);
-      error.message = cut(error.message);
-      if (error.stack) error.stack = cut(error.stack);
-      scrubReasons(error, cut);
-    }
-    throw error;
+    const values = [...new Set(Object.values(revealed).filter((value) => value.length >= 4))].sort((a, b) => b.length - a.length);
+    if (!values.length) throw error;
+    const cut = (text: string) => values.reduce((said, value) => said.split(value).join('[sensitive]'), text);
+    throw scrubRevealed(error, cut, new Set(), 0);
   }
 }
 
-function scrubReasons(error: Error, cut: (text: string) => string): void {
-  const seen = new Set<unknown>([error]);
-  for (let because = refusalCause(error) ?? error.cause, depth = 0; because instanceof Error && !seen.has(because) && depth < 8; depth++) {
-    seen.add(because);
-    because.message = cut(because.message);
-    if (because.stack) because.stack = cut(because.stack);
-    because = refusalCause(because) ?? because.cause;
+function scrubRevealed(value: unknown, cut: (text: string) => string, seen: Set<unknown>, depth: number): unknown {
+  if (typeof value === 'string') return cut(value);
+  if (!value || typeof value !== 'object' || seen.has(value) || depth >= 8) return value;
+  seen.add(value);
+  const overrides = new Map<PropertyKey, unknown>();
+  const apply = (key: PropertyKey, next: unknown) => {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if ((desc && !desc.writable && !desc.configurable) || (!Object.isExtensible(value) && !desc)) {
+      overrides.set(key, next);
+      return;
+    }
+    try {
+      if (desc && !desc.writable && desc.configurable) {
+        Object.defineProperty(value, key, { ...desc, value: next });
+      } else {
+        (value as Record<PropertyKey, unknown>)[key] = next;
+      }
+    } catch {
+      overrides.set(key, next);
+    }
+  };
+  const record = value as Record<PropertyKey, unknown>;
+  if (value instanceof Error) {
+    const nextMessage = cut(value.message);
+    if (nextMessage !== value.message) apply('message', nextMessage);
+    if (typeof value.stack === 'string') {
+      const nextStack = cut(value.stack);
+      if (nextStack !== value.stack) apply('stack', nextStack);
+    }
   }
+  if (typeof record.reason === 'string') {
+    const nextReason = cut(record.reason);
+    if (nextReason !== record.reason) apply('reason', nextReason);
+  }
+  if (REFUSAL_SAID in record && typeof record[REFUSAL_SAID] === 'string') {
+    const nextSaid = cut(record[REFUSAL_SAID]);
+    if (nextSaid !== record[REFUSAL_SAID]) apply(REFUSAL_SAID, nextSaid);
+  }
+  if (REFUSAL_MESSAGE in record && record[REFUSAL_MESSAGE] && typeof record[REFUSAL_MESSAGE] === 'object') {
+    const ref = record[REFUSAL_MESSAGE] as { message?: unknown; args?: Record<string, unknown> };
+    if (ref.args && typeof ref.args === 'object') {
+      let changed = false;
+      const nextArgs: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(ref.args)) {
+        if (typeof v === 'string') {
+          const scrubbed = cut(v);
+          if (scrubbed !== v) changed = true;
+          nextArgs[k] = scrubbed;
+        } else {
+          nextArgs[k] = v;
+        }
+      }
+      if (changed) apply(REFUSAL_MESSAGE, Object.freeze({ ...ref, args: nextArgs }));
+    }
+  }
+  const recordedCause = refusalCause(value);
+  if (recordedCause !== undefined) {
+    const scrubbedCause = scrubRevealed(recordedCause, cut, seen, depth + 1);
+    if (scrubbedCause !== recordedCause) apply(REFUSAL_CAUSE, scrubbedCause);
+  }
+  if ('cause' in record && record.cause !== undefined && record.cause !== recordedCause) {
+    const scrubbedCause = scrubRevealed(record.cause, cut, seen, depth + 1);
+    if (scrubbedCause !== record.cause) apply('cause', scrubbedCause);
+  }
+  if (!overrides.size) return value;
+  const clone = Object.create(Object.getPrototypeOf(value)) as Record<PropertyKey, unknown>;
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc) continue;
+    if (overrides.has(key)) {
+      Object.defineProperty(clone, key, {
+        value: overrides.get(key),
+        enumerable: desc.enumerable,
+        writable: desc.writable,
+        configurable: desc.configurable,
+      });
+    } else {
+      Object.defineProperty(clone, key, desc);
+    }
+  }
+  for (const [key, next] of overrides) {
+    if (!Object.hasOwn(clone, key)) {
+      Object.defineProperty(clone, key, { value: next, enumerable: false, writable: false, configurable: true });
+    }
+  }
+  return clone;
 }
 
 /* A batch update's before images, read in one statement: every row it names, by its key. */

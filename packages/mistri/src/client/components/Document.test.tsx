@@ -514,3 +514,35 @@ test('dotted address paths group city, region and postal by prefix and print inc
   expect(running).toContain('Invoice 1042');
   expect(running).toContain('@page :first');
 });
+
+test('multi-address facts group by underscore stem and running head normalizes control chars', async () => {
+  ordered = {
+    ...orderRow(),
+    id: '1042\n\r\t\x00</style>',
+    billing_street: '100 Main St',
+    billing_city: 'Austin',
+    billing_zip: '78701',
+    shipping_street: '200 Oak Ave',
+    shipping_city: 'Portland',
+    shipping_state: 'OR',
+    shipping_zip: '97201',
+  };
+  const factsSection = {
+    kind: 'fields',
+    title: 'Addresses',
+    presentation: 'facts',
+    paths: ['billing_street', 'billing_city', 'billing_zip', 'shipping_street', 'shipping_city', 'shipping_state', 'shipping_zip'],
+  };
+  composed = async () => ({
+    page: { ...invoicePage, sections: [factsSection] },
+    plans: [],
+  });
+  const { container } = draw();
+  await screen.findByRole('heading', { level: 1 });
+  const lines = [...container.querySelectorAll('.doc-facts-lines > span')].map((n) => n.textContent);
+  // billing_city has no billing_state and must NOT steal shipping_state.
+  expect(lines).toEqual(['100 Main St', 'Austin 78701', '200 Oak Ave', 'Portland, OR 97201']);
+  const running = container.querySelector('style[data-doc-running-head]')?.textContent ?? '';
+  expect(running).not.toMatch(/\\n|\\r|\\t|\\u0000/);
+  expect(running).toContain('\\3c /style>');
+});

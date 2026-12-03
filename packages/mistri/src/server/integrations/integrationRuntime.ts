@@ -206,6 +206,8 @@ export function integrationCalls(
     declared: Readonly<Record<string, readonly string[]>> | undefined;
     /** True when a durable outer layer (workflow or job) already owns retries: run 1 attempt here to avoid R^d amplification. */
     outerRetries?: boolean;
+    /** Optional delegated OIDC user bearer resolver for signed-in command lookups (omitted for jobs/webhooks/anonymous runs). */
+    userToken?: (provider?: string) => Promise<string | undefined>;
   }>,
 ): IntegrationCalls {
   const ordinals = new Map<string, number>();
@@ -267,8 +269,13 @@ async function call(
     if (context.signal.aborted) throw new BusinessCommandExecutionError('cancelled');
     const deadline = AbortSignal.any([context.signal, AbortSignal.timeout(CALL_LIMITS.timeoutMs)]);
     try {
+      const callOptions = Object.freeze({
+        idempotencyKey: key,
+        signal: deadline,
+        ...(context.userToken ? { userToken: context.userToken } : {}),
+      });
       const answered = await Promise.race([
-        Promise.resolve(declared.run(client, parsed, Object.freeze({ idempotencyKey: key, signal: deadline }))),
+        Promise.resolve(declared.run(client, parsed, callOptions)),
         new Promise<never>((_, reject) =>
           deadline.addEventListener('abort', () => reject(new Error('The call ran out of time.')), { once: true }),
         ),

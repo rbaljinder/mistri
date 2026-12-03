@@ -50,6 +50,7 @@ import {
 } from '../assistant/assistantAutomations.js';
 import { runAppEvalSuite, summarizeTrace, summarizeUsageByModel } from '../assistant/assistantObservability.js';
 import {
+  canonicalizeWebhookSignature,
   discoverMcpServerTools,
   invokeExternalTool,
   recordWebhookDelivery,
@@ -80,7 +81,7 @@ import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
-import { forwardedClient, type Bound } from '@mistriwork/engine/server/http/trust.js';
+import { doorRefusal, forwardedClient, type Bound } from '@mistriwork/engine/server/http/trust.js';
 
 export const ASSISTANT_PATHS: ReadonlySet<string> = new Set([
   '/api/assistant',
@@ -1381,6 +1382,13 @@ export async function assistantWebhookRoute(input: {
   if (!match) return false;
   const { req, res } = input;
   res.setHeader('cache-control', 'no-store');
+  if (input.bound) {
+    const refused = doorRefusal(req, input.bound, { writing: true, origin: 'none', json: false });
+    if (refused) {
+      send(res, 403, { error: refused.error });
+      return true;
+    }
+  }
   if (req.method !== 'POST') {
     send(res, 405, { error: 'Method not allowed.' });
     return true;
@@ -1445,11 +1453,15 @@ export async function assistantWebhookRoute(input: {
   const sigHeader = Array.isArray(headerRaw) ? headerRaw[0] : headerRaw;
   const tsRaw = req.headers['x-mistri-timestamp'] ?? req.headers['x-webhook-timestamp'];
   const tsHeader = Array.isArray(tsRaw) ? tsRaw[0] : tsRaw;
-  if (!verifyWebhookSignature(rawBody, secret, sigHeader, tsHeader !== undefined ? { timestampHeader: tsHeader, nowMs } : undefined)) {
+  const canonicalSig = canonicalizeWebhookSignature(sigHeader);
+  if (
+    !canonicalSig ||
+    !verifyWebhookSignature(rawBody, secret, canonicalSig, tsHeader !== undefined ? { timestampHeader: tsHeader, nowMs } : undefined)
+  ) {
     send(res, 401, { error: 'Invalid webhook signature.' });
     return true;
   }
-  if (!recordWebhookDelivery(`${appId}\0${webhookId}`, rawBody, sigHeader ?? '', nowMs)) {
+  if (!recordWebhookDelivery(`${appId}\0${webhookId}`, rawBody, canonicalSig, nowMs)) {
     send(res, 409, { error: 'Duplicate webhook delivery rejected.' });
     return true;
   }

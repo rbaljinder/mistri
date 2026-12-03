@@ -23,6 +23,7 @@ import { CHOICE_HEADER, readChosen, type Chosen } from '../app/appChoices.js';
 import { storedForPerson } from '../app/appPreferences.js';
 import { resolveSource } from './source.js';
 import { invalidatePublicApp, invalidatePublicTables } from './publicPageCache.js';
+import { withCommandUserToken } from '../auth/delegatedTokens.js';
 import type { AppDef } from '../../shared/appModel.js';
 
 /** Who runs a command on an App with no row policy: the verified session's account, roles and words. */
@@ -52,6 +53,9 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
       commandRefusal('unauthenticated');
       return true;
     }
+    const userToken = signedIn.auth.userAccessToken
+      ? (provider?: string) => signedIn.auth!.userAccessToken!(identity.id!, provider !== undefined ? { provider } : undefined)
+      : undefined;
     /* A step's check has its own budget, 60 a minute from one client, apart from what it may run. */
     if (path === COMMAND_ROUTES.check) {
       const decision = await publicFormLimiter('check').take(clientAddress(req, ctx.bound.trustedProxies));
@@ -100,20 +104,22 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
           )
         : undefined;
       const scoped = policyContext.commands;
-      const result = await hearingWrites(async (heard) => {
-        const answer = await dispatchScopedBusinessCommandHttp({
-          req,
-          res,
-          path,
-          commands: scoped,
-          label: (body) => commandActionLabel(signedIn.app.app, body),
-          ...given,
-          ...(locale ? { locale } : {}),
-          ...(chosen ? { chosen } : {}),
-        });
-        sayWrites(ctx.registry, res, signedIn.app.app, path, heard, answer);
-        return answer;
-      });
+      const result = await withCommandUserToken(userToken, () =>
+        hearingWrites(async (heard) => {
+          const answer = await dispatchScopedBusinessCommandHttp({
+            req,
+            res,
+            path,
+            commands: scoped,
+            label: (body) => commandActionLabel(signedIn.app.app, body),
+            ...given,
+            ...(locale ? { locale } : {}),
+            ...(chosen ? { chosen } : {}),
+          });
+          sayWrites(ctx.registry, res, signedIn.app.app, path, heard, answer);
+          return answer;
+        }),
+      );
       send(res, 200, path === COMMAND_ROUTES.execute ? await policyLinkUrls(ctx, result) : result);
       return true;
     }
@@ -130,25 +136,27 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
       await stageFileHttp(ctx, connection, actor);
       return true;
     }
-    const result = await hearingWrites(async (heard) => {
-      const answer = await dispatchBusinessCommandHttp({
-        req,
-        res,
-        path,
-        registry,
-        connection,
-        captureFlags: captureHttpCommandFlags,
-        app: signedIn.app.app,
-        commands: commands.registry,
-        ...(commands.events ? { events: commands.events } : {}),
-        label: (body) => commandActionLabel(signedIn.app.app, body),
-        ...given,
-        actor,
-        ...(await browserChosen(ctx, signedIn.app.app, path)),
-      });
-      sayWrites(registry, res, signedIn.app.app, path, heard, answer);
-      return answer;
-    });
+    const result = await withCommandUserToken(userToken, () =>
+      hearingWrites(async (heard) => {
+        const answer = await dispatchBusinessCommandHttp({
+          req,
+          res,
+          path,
+          registry,
+          connection,
+          captureFlags: captureHttpCommandFlags,
+          app: signedIn.app.app,
+          commands: commands.registry,
+          ...(commands.events ? { events: commands.events } : {}),
+          label: (body) => commandActionLabel(signedIn.app.app, body),
+          ...given,
+          actor,
+          ...(await browserChosen(ctx, signedIn.app.app, path)),
+        });
+        sayWrites(registry, res, signedIn.app.app, path, heard, answer);
+        return answer;
+      }),
+    );
     send(res, 200, result);
     return true;
   }

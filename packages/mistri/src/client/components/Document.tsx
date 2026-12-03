@@ -201,7 +201,7 @@ function Sheet({
     return <p className="doc-broken">{(record.error as Error | null)?.message ?? reply?.errors?.[0]?.message}</p>;
   if (!row || (conditions.length && !matched.data)) return null;
   const drawn = shown.filter(({ section }) => !section.when || matched.data!.has(section.when));
-  const runningTitle = number ? `${paper.label} ${number}` : paper.label;
+  const runningTitle = (number ? `${paper.label} ${number}` : paper.label).replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim();
   const cssRunning = JSON.stringify(runningTitle).replace(/</g, '\\3c ');
   return (
     <>
@@ -345,6 +345,10 @@ const prefixOf = (path: string) => {
   const dot = path.lastIndexOf('.');
   return dot < 0 ? '' : path.slice(0, dot);
 };
+const addressGroup = (path: string, pattern: RegExp): string | undefined => {
+  const seg = lastSegment(path);
+  return pattern.test(seg) ? `${prefixOf(path)}\u0000${seg.replace(pattern, '').toLowerCase()}` : undefined;
+};
 
 /** The record's own fields, as paper says the presentation the section asks. */
 function PaperFields({ section, base, row, labels }: { section: Fields; base: TableMeta; row: Row; labels: Map<string, string> }) {
@@ -371,14 +375,14 @@ function PaperFields({ section, base, row, labels }: { section: Fields; base: Ta
   const shown = paths.filter(filled);
   switch (section.presentation) {
     case 'facts': {
-      /* An address block: each value a line of its own; city, region and postal sharing a dot-prefix sit on one line. */
+      /* An address block: each value a line of its own; city, region and postal sharing a dot-prefix and underscore-stem sit on one line. */
       const companions = new Map<string, { region?: string; postal?: string }>();
       const joined = new Set<string>();
       for (const path of shown) {
-        if (!CITY.test(lastSegment(path))) continue;
-        const prefix = prefixOf(path);
-        const region = shown.find((part) => !joined.has(part) && prefixOf(part) === prefix && REGION.test(lastSegment(part)));
-        const postal = shown.find((part) => !joined.has(part) && prefixOf(part) === prefix && POSTAL.test(lastSegment(part)));
+        const group = addressGroup(path, CITY);
+        if (group === undefined) continue;
+        const region = shown.find((part) => !joined.has(part) && addressGroup(part, REGION) === group);
+        const postal = shown.find((part) => !joined.has(part) && addressGroup(part, POSTAL) === group);
         if (region) joined.add(region);
         if (postal) joined.add(postal);
         companions.set(path, { region, postal });

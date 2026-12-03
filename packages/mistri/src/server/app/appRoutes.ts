@@ -97,6 +97,8 @@ export interface AppRouteContext<Src = string, R extends string = string> extend
   ) => Promise<unknown>;
   /** Purge cached public HTML pages matching any of the given ISR tags (`definePage({ cache: { tags } })`). */
   readonly invalidateTags: (tags: readonly string[]) => Promise<void>;
+  /** Resolve the signed-in caller's delegated OIDC bearer token (or `undefined` when anonymous or unavailable). */
+  readonly userToken: (provider?: string) => Promise<string | undefined>;
   /** Aborted when the client disconnects or the route's timeout expires. */
   readonly signal: AbortSignal;
 }

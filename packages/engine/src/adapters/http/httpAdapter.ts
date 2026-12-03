@@ -10,6 +10,7 @@
  * writes arrive with their own slice — and every request leaves through
  * egress.ts, which is where the network is trusted or not.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { Refusal } from '../../shared/refusal.js';
 import type { DatabaseSchema } from '../../shared/schema.js';
@@ -32,6 +33,46 @@ import type { HttpColumn, HttpFilter, HttpResource } from './openapi.js';
 import { HttpSourceError, send, type EgressPolicy, type EgressReply } from './egress.js';
 import type { CacheStore } from '../cache/cacheStore.js';
 
+/** Resolves the signed-in caller's delegated OIDC bearer token for an outbound HTTP source read. */
+export type HttpUserBearerResolver = (provider?: string) => Promise<string | undefined>;
+
+/** Per-request delegated bearer context for `HttpAdapter` reads. */
+export interface HttpUserBearerScope {
+  readonly getToken: HttpUserBearerResolver;
+  /** Optional lookup of `forwardUserBearer` by connection label when configured outside `HttpConnection`. */
+  readonly forwardForLabel?: (label: string) => string | true | undefined;
+}
+
+const userBearerStore = new AsyncLocalStorage<HttpUserBearerScope>();
+
+/** Run `fn` with a per-request delegated OIDC bearer resolver bound for `HttpAdapter` reads. */
+export function withHttpUserBearer<T>(scope: HttpUserBearerScope | HttpUserBearerResolver, fn: () => T): T {
+  const normalized: HttpUserBearerScope = typeof scope === 'function' ? { getToken: scope } : scope;
+  return userBearerStore.run(normalized, fn);
+}
+
+/** Thrown when an HTTP source requires `forwardUserBearer` and the caller is anonymous or has no delegated bearer token. */
+export class HttpBearerAuthError extends Error {
+  readonly status = 401 as const;
+  readonly code = 'unauthorized' as const;
+  constructor(message = 'Authentication with a delegated provider token is required to access this HTTP source.') {
+    super(message);
+    this.name = 'HttpBearerAuthError';
+  }
+}
+
+const OIDC_PROVIDER_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+
+/** Parse and validate an HTTP connection's optional `forwardUserBearer` setting (`true` or an OIDC provider name). */
+export function parseForwardUserBearer(value: unknown, where: string): string | true | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return true;
+  if (typeof value === 'string' && OIDC_PROVIDER_NAME.test(value)) return value;
+  throw new Error(
+    `${where} has "forwardUserBearer": ${JSON.stringify(value)}. Set it to true or an OIDC provider name (lowercase letters, digits, and hyphens).`,
+  );
+}
+
 /** A resolved credential, attached as one header. It lives only here and in egress, never in a result or an error. */
 export interface HttpAuth {
   header: string;
@@ -44,6 +85,8 @@ interface HttpConnection {
   description: HttpDescription;
   label: string;
   auth?: HttpAuth;
+  /** Opt-in: forward the signed-in caller's delegated OIDC bearer token (provider id or `true` for active provider). */
+  forwardUserBearer?: string | true;
   policy: EgressPolicy;
   /**
    * Opt-in, per connection (`"cache": { "ttl": 60 }`): reads are answered
@@ -571,8 +614,9 @@ export class HttpAdapter implements Adapter {
           throw new Refusal(`${resource.name} is paged in whole pages of ${limit}; row ${offset + 1} does not start one.`);
         if (paging.limit) query.set(paging.limit, String(limit));
         const target = offset / limit;
+        const perUser = this.activeForwardMode() !== undefined;
         const walkKey = `${resource.name}?${query}`;
-        const walk = this.walks.get(walkKey) ?? [''];
+        const walk = perUser ? [''] : (this.walks.get(walkKey) ?? ['']);
         let index = Math.min(target, walk.length - 1);
         for (let requests = 0; index < target; requests++) {
           if (requests >= MAX_REQUESTS_PER_READ) {
@@ -584,7 +628,7 @@ export class HttpAdapter implements Adapter {
           if (typeof next !== 'string' || !next) return { rows: [], sent: query };
           walk[++index] = next;
         }
-        this.remember(walkKey, walk);
+        if (!perUser) this.remember(walkKey, walk);
         const sent = this.withCursor(query, paging.param, walk[target]);
         return { rows: this.rows(resource, await this.get(resource.list, sent)).slice(0, limit), sent };
       }
@@ -622,12 +666,19 @@ export class HttpAdapter implements Adapter {
     return out;
   }
 
+  /** Effective `forwardUserBearer` mode for the current request, or `undefined` when static/unauthenticated. */
+  private activeForwardMode(): string | true | undefined {
+    return this.connection.forwardUserBearer ?? userBearerStore.getStore()?.forwardForLabel?.(this.connection.label);
+  }
+
   /** One GET under the base URL. `missing` turns a 404 into "no row" — a record read's answer, never a list's. */
   /* A read the connection opted into caching is answered from the cache while
      its copy is fresh. Only a 2xx is kept, under the URL's path and query
      alone: the credential is the connection's, and so is the cache's prefix.
-     A copy that no longer parses is no copy. */
+     A copy that no longer parses is no copy. Per-user delegated bearer reads
+     ALWAYS bypass the shared response cache so responses never bleed across users. */
   private async cachedRequest(path: string, query: URLSearchParams): Promise<EgressReply> {
+    if (this.activeForwardMode() !== undefined) return this.request(path, query);
     const cache = this.connection.cache;
     if (!cache) return this.request(path, query);
     const url = new URL(path.slice(1), this.connection.base);
@@ -662,7 +713,18 @@ export class HttpAdapter implements Adapter {
     const url = new URL(path.slice(1), this.connection.base);
     url.search = query.toString();
     const headers: Record<string, string> = { accept: 'application/json' };
-    if (this.connection.auth) headers[this.connection.auth.header] = this.connection.auth.value;
+    const forward = this.activeForwardMode();
+    if (forward !== undefined) {
+      const provider = typeof forward === 'string' ? forward : undefined;
+      const scope = userBearerStore.getStore();
+      const token = scope ? await scope.getToken(provider) : undefined;
+      if (typeof token !== 'string' || !token.trim()) {
+        throw new HttpBearerAuthError();
+      }
+      headers.authorization = `Bearer ${token}`;
+    } else if (this.connection.auth) {
+      headers[this.connection.auth.header] = this.connection.auth.value;
+    }
     return send(url, headers, this.connection.policy);
   }
 

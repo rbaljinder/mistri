@@ -39,6 +39,8 @@ export interface ShellHead {
   title?: string;
   canonical?: string;
   redirect?: string;
+  /** True when a record-bound public route found no matching record (omits canonical and prevents shared caching). */
+  notFound?: true;
   /** Matched view key for this public route (used by public cache planning and custom page SEO). */
   viewKey?: string;
   /** Robots meta directive (`<meta name="robots" content="...">`). */
@@ -229,22 +231,39 @@ type PublicViewMeta = {
   };
 };
 
-function customPageHead(viewKey: string, view: PublicViewMeta, site: string, canonical: string): ShellHead | undefined {
+function customPageHead(
+  viewKey: string,
+  view: PublicViewMeta,
+  site: string,
+  canonical?: string,
+  options?: { readonly notFound?: true },
+): ShellHead | undefined {
   if (!view.label) return undefined;
   const seo = view.page?.seo;
   const title = seo?.title ? (seo.title.includes(site) ? seo.title : `${seo.title} · ${site}`) : `${view.label} · ${site}`;
   const description = seo?.description ?? view.description;
+  const robots = seo?.robots ?? (options?.notFound ? 'noindex' : undefined);
   return {
     title,
     site,
-    canonical,
+    ...(canonical ? { canonical } : {}),
+    ...(options?.notFound ? { notFound: true as const } : {}),
     viewKey,
-    ...(seo?.robots ? { robots: seo.robots } : {}),
+    ...(robots ? { robots } : {}),
     ...(seo?.type ? { seoType: seo.type } : {}),
     ...(seo?.image ? { seoImage: { src: seo.image, ...(seo.imageAlt ? { alt: seo.imageAlt } : {}) } } : {}),
     ...(seo?.jsonLd ? { jsonLd: seo.jsonLd } : {}),
     ...(description ? { page: { description } } : {}),
   };
+}
+
+/** Parse a numeric key or slug prefix strictly with `/^\d+/`, allowing `0` and preserving unsafe Int64 values as strings. */
+function parseNumericKey(raw: string, allowSlug: boolean): number | string | undefined {
+  const match = allowSlug ? /^(\d+)(?:-.*)?$/s.exec(raw) : /^(\d+)$/.exec(raw);
+  if (!match) return undefined;
+  const digits = match[1]!;
+  const num = Number(digits);
+  return Number.isSafeInteger(num) && String(num) === digits ? num : digits;
 }
 
 async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | undefined> {
@@ -325,7 +344,29 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
   const resource = Object.hasOwn(app.resources, table.id) ? app.resources[table.id] : undefined;
   const label = labelPath(schema, table, resource?.recordLabel);
   const route = book.records.get(table.id);
-  const columns = [...new Set([...key, ...(label ? [label] : []), ...(route?.column ? [route.column] : [])])];
+  const naturalCol =
+    route?.column ?? (resource?.address && table.columns.some((column) => column.name === resource.address) ? resource.address : undefined);
+  const columns = [...new Set([...key, ...(label ? [label] : []), ...(naturalCol ? [naturalCol] : [])])];
+  const target = parsed.target;
+  const viewKey = target.kind === 'dashboard' || target.kind === 'list' ? target.view : undefined;
+  const pageView = viewKey ? (app.views[viewKey] as PublicViewMeta | undefined) : undefined;
+  const filterClauses: Array<{ path: string; op: '='; value: string | number }> = [];
+  for (const [colName, rawVal] of Object.entries(parsed.key)) {
+    const col = table.columns.find((candidate) => candidate.name === colName);
+    const isNatural = Boolean(parsed.natural || (naturalCol && colName === naturalCol));
+    if (!isNatural && col && /int|num|dec|real|float|double/i.test(col.type)) {
+      const parsedNum = parseNumericKey(rawVal, Boolean(route?.slug));
+      if (parsedNum === undefined) {
+        if (target.kind === 'dashboard' && pageView?.page?.public) {
+          return customPageHead(target.view, pageView, site, undefined, { notFound: true });
+        }
+        return { notFound: true };
+      }
+      filterClauses.push({ path: colName, op: '=', value: parsedNum });
+    } else {
+      filterClauses.push({ path: colName, op: '=', value: rawVal });
+    }
+  }
   const reply = await dispatchResourceReadHttp(
     '/api/view/run',
     {
@@ -334,7 +375,7 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
         name: table.name,
         base: table.id,
         columns: columns.map((path) => ({ path })),
-        filter: { groups: [Object.entries(parsed.key).map(([path, value]) => ({ path, op: '=', value }))] },
+        filter: { groups: [filterClauses] },
         limit: 2,
       },
       count: 'none',
@@ -344,15 +385,12 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
     { app: APP_READS, now: clockNow },
   );
   const rows = (reply?.status === 200 ? (reply.body as { rows?: Record<string, unknown>[] }).rows : undefined) ?? [];
-  const target = parsed.target;
-  const viewKey = target.kind === 'dashboard' || target.kind === 'list' ? target.view : undefined;
-  const pageView = viewKey ? (app.views[viewKey] as PublicViewMeta | undefined) : undefined;
   // None is "not found", which the client says; two would be no key at all.
   if (rows.length !== 1) {
     if (target.kind === 'dashboard' && pageView?.page?.public) {
-      return customPageHead(target.view, pageView, site, ctx.path);
+      return customPageHead(target.view, pageView, site, undefined, { notFound: true });
     }
-    return undefined;
+    return { notFound: true };
   }
   const row = rows[0];
   const name = label && row[label] !== null && row[label] !== undefined && String(row[label]) !== '' ? String(row[label]) : undefined;
@@ -373,11 +411,17 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
           : undefined;
   const pattern = target.kind === 'dashboard' ? book.viewPatterns.get(target.view) : undefined;
   const rowKey = Object.fromEntries(key.map((column) => [column, row[column]]));
+  const natural = naturalCol ? row[naturalCol] : undefined;
+  const patternOptions: { slug: string; recordKey: Record<string, unknown>; natural?: unknown } = {
+    slug: addressSlug(name),
+    recordKey: rowKey,
+    ...(natural !== undefined ? { natural } : {}),
+  };
   const said = pattern
-    ? patternSegments(book, pattern, parsed.params ?? {}, { slug: addressSlug(name), recordKey: rowKey })?.segments
+    ? patternSegments(book, pattern, parsed.params ?? {}, patternOptions)?.segments
     : recordSegments(book, table.id, {
         key: rowKey,
-        natural: route?.column ? row[route.column] : undefined,
+        natural,
         slug: addressSlug(name),
         tab: parsed.tab,
         via: reached && reached !== route?.segment ? reached : undefined,

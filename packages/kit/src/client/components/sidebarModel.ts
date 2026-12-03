@@ -350,7 +350,11 @@ function visibleGroups(items: SidebarItem[], filtering: boolean): SidebarItem[] 
     let active = false;
     for (let next = index + 1; next < items.length && (items[next].depth ?? 0) > depth; next++) {
       const child = items[next];
-      if (child === currentTable || (child.kind === 'dash' && child.view === dash) || (child.kind === 'form' && child.view === form)) {
+      if (
+        child === currentTable ||
+        (child.kind === 'dash' && child.view === dash) ||
+        (child.kind === 'form' && (child.page ?? child.view) === form)
+      ) {
         active = true;
         break;
       }

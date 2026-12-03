@@ -138,10 +138,10 @@ export function createApiCommandHttp<
     });
     res.end(body);
   };
-  const sendSpec = (res: ServerResponse, body: string, yaml: boolean) => {
+  const renderSpec = (body: string, yaml: boolean): { body: string; headers: Readonly<Record<string, string>> } => {
     const vary = { vary: 'accept, authorization' };
-    if (yaml) send(res, 200, renderOpenApiYaml(JSON.parse(body)), { 'content-type': 'application/yaml; charset=utf-8', ...vary });
-    else send(res, 200, body, vary);
+    if (yaml) return { body: renderOpenApiYaml(JSON.parse(body)), headers: { 'content-type': 'application/yaml; charset=utf-8', ...vary } };
+    return { body, headers: vary };
   };
   const refuseEarly = (res: ServerResponse, code: Parameters<typeof apiTransportProblem>[0]) => {
     const problem = apiTransportProblem(code);
@@ -184,6 +184,7 @@ export function createApiCommandHttp<
       req.once('aborted', disconnect);
       res.once('close', disconnect);
       if (req.aborted || res.destroyed || res.writableEnded) cancellation.abort();
+      const readOnly = isDocs(req.url ?? '') || isSpec(req.url ?? '');
       const work = Promise.resolve().then(async () => {
         let client: string | undefined;
         try {
@@ -283,8 +284,9 @@ export function createApiCommandHttp<
               const body = await publicSpec.read();
               if (cancellation.signal.aborted) return true;
               currentHost();
+              const rendered = renderSpec(body, published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
               written = true;
-              sendSpec(res, body, published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
+              send(res, 200, rendered.body, rendered.headers);
               return true;
             }
           }
@@ -370,11 +372,13 @@ export function createApiCommandHttp<
             // asynchronous gap after its final authorization.
             currentHost();
             if (answer.status === 401) admission.charge(admitted.client);
-            written = true;
             if (spec && answer.status === 200) {
-              sendSpec(res, answer.body, specYaml);
+              const rendered = renderSpec(answer.body, specYaml);
+              written = true;
+              send(res, 200, rendered.body, rendered.headers);
               return;
             }
+            written = true;
             send(
               res,
               answer.status,
@@ -382,8 +386,12 @@ export function createApiCommandHttp<
               answer.status === 401 ? { ...answer.headers, 'www-authenticate': bearerChallenge(auth, 'rest', true) } : answer.headers,
             );
           });
-          // An owner that could not hand its answer over cannot deny the outcome.
-          if (!written && !cancellation.signal.aborted) unknown(res);
+          // An owner that could not hand its answer over cannot deny a command's outcome;
+          // read-only spec/docs endpoints never mutate and never claim an unknown outcome.
+          if (!written && !cancellation.signal.aborted) {
+            if (readOnly) refuseEarly(res, 'temporarily_unavailable');
+            else unknown(res);
+          }
           return true;
         } catch (error) {
           if (written || cancellation.signal.aborted) return true;
@@ -394,7 +402,8 @@ export function createApiCommandHttp<
             refuseEarly(res, 'unauthenticated');
             return true;
           }
-          unknown(res);
+          if (readOnly) refuseEarly(res, 'temporarily_unavailable');
+          else unknown(res);
           return true;
         } finally {
           req.removeListener('aborted', disconnect);

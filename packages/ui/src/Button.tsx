@@ -47,6 +47,8 @@ export interface ButtonProps extends Omit<
   iconOnly?: boolean;
   'data-icon-only'?: '' | undefined;
   type?: 'button' | 'submit' | 'reset';
+  /** Keep a disabled button in the tab order using `aria-disabled` + `data-disabled` rather than native `disabled`. */
+  focusableWhenDisabled?: boolean;
   ariaLabel?: string;
   /** Optional destination URL; renders as a button-styled link wired through the host router seam when provided. */
   href?: string;
@@ -125,6 +127,7 @@ function DefaultButton({
   iconOnly = false,
   type = 'button',
   disabled,
+  focusableWhenDisabled,
   ariaLabel,
   href,
   target,
@@ -209,6 +212,7 @@ function DefaultButton({
       ref={ref}
       type={type}
       disabled={disabled}
+      focusableWhenDisabled={focusableWhenDisabled}
       className={className}
       aria-label={resolvedAriaLabel}
       data-variant={VARIANT[variant]}

@@ -45,9 +45,77 @@ import { pagesForRoles, sessionRoles } from '../../shared/appViewRoles.js';
 import { appZone } from '../../shared/appZone.js';
 import { zoneColumn } from '../../shared/appUi.js';
 import { localeColumn } from '@mistriwork/engine/shared/appLocale.js';
+import {
+  HttpBearerAuthError,
+  parseForwardUserBearer,
+  withHttpUserBearer,
+  type HttpUserBearerResolver,
+} from '@mistriwork/engine/adapters/http/httpAdapter.js';
 import { withoutReadAudit, type ReadAuditSink } from '../readAudit.js';
 import { readAuditStoreOf } from '../readAuditStore.js';
 import { markStableCatalog } from '../live/liveReads.js';
+
+function forwardConfigByLabel(registry: RequestContext['registry'], owners: readonly string[]): Map<string, string | true> {
+  const byLabel = new Map<string, string | true>();
+  for (const owner of owners) {
+    const cfg = registry.configOf(owner) as
+      | { name?: string; forwardUserBearer?: unknown; http?: { forwardUserBearer?: unknown } }
+      | undefined;
+    if (!cfg?.name) continue;
+    const raw = cfg.http?.forwardUserBearer ?? cfg.forwardUserBearer;
+    if (raw === undefined || raw === false) continue;
+    const parsed = parseForwardUserBearer(raw, `connection "${cfg.name}"`);
+    if (parsed !== undefined) byLabel.set(cfg.name, parsed);
+  }
+  return byLabel;
+}
+
+function wrapDelegatedHttpAdapter(
+  adapter: Adapter,
+  forwardByLabel: ReadonlyMap<string, string | true>,
+  getToken: HttpUserBearerResolver,
+): Adapter {
+  if (!forwardByLabel.size) return adapter;
+  const scope = { getToken, forwardForLabel: (label: string) => forwardByLabel.get(label) };
+  const runScoped = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await withHttpUserBearer(scope, fn);
+    } catch (error) {
+      if (error instanceof HttpBearerAuthError) throw new HttpError(401, error.message);
+      throw error;
+    }
+  };
+  const wrapped = Object.create(adapter) as Adapter & {
+    operation?: (table: string, kind: 'list' | 'item', params: Record<string, string>) => Promise<unknown>;
+  };
+  wrapped.query = (request) => runScoped(() => adapter.query(request));
+  wrapped.count = (table, filter) => runScoped(() => adapter.count(table, filter));
+  if (adapter.aggregate) wrapped.aggregate = (request) => runScoped(() => adapter.aggregate!(request));
+  if (adapter.runView) wrapped.runView = (view, offset) => runScoped(() => adapter.runView!(view, offset));
+  if (adapter.countView) wrapped.countView = (view) => runScoped(() => adapter.countView!(view));
+  if (adapter.runBreakdown) wrapped.runBreakdown = (breakdown) => runScoped(() => adapter.runBreakdown!(breakdown));
+  if (adapter.countBreakdown) wrapped.countBreakdown = (breakdown) => runScoped(() => adapter.countBreakdown!(breakdown));
+  if (adapter.scopeReads) {
+    wrapped.scopeReads = async (input) => {
+      const scoped = await runScoped(() => adapter.scopeReads!(input));
+      return Object.freeze({
+        ...scoped,
+        query: (...args: Parameters<typeof scoped.query>) => runScoped(() => scoped.query(...args)),
+        count: (...args: Parameters<typeof scoped.count>) => runScoped(() => scoped.count(...args)),
+        runView: (...args: Parameters<typeof scoped.runView>) => runScoped(() => scoped.runView(...args)),
+        countView: (...args: Parameters<typeof scoped.countView>) => runScoped(() => scoped.countView(...args)),
+        runBreakdown: (...args: Parameters<typeof scoped.runBreakdown>) => runScoped(() => scoped.runBreakdown(...args)),
+        countBreakdown: (...args: Parameters<typeof scoped.countBreakdown>) => runScoped(() => scoped.countBreakdown(...args)),
+      });
+    };
+  }
+  const op = (adapter as { operation?: (table: string, kind: 'list' | 'item', params: Record<string, string>) => Promise<unknown> })
+    .operation;
+  if (typeof op === 'function') {
+    wrapped.operation = (table, kind, params) => runScoped(() => op.call(adapter, table, kind, params));
+  }
+  return wrapped;
+}
 
 /* A plain App's read audit sink: one row on the database that holds the read rows (stores/appStores.ts). */
 function plainReadAudit(
@@ -247,7 +315,17 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     ctx.configPages = ctx.configPages.map((page) => (own.has(page) ? (byId.get(page.id) ?? page) : page));
   };
   /* A request no App curates reads the connection it names (connectionSource.ts). */
-  if (!appConfigured) return resolveConnectionSource(ctx, id);
+  if (!appConfigured) {
+    const resolved = await resolveConnectionSource(ctx, id);
+    const forwardByLabel = forwardConfigByLabel(registry, [resolved.connectionId]);
+    if (!forwardByLabel.size) return resolved;
+    const authRuntime = ctx.signedIn?.auth;
+    const getToken: HttpUserBearerResolver = async (provider) => {
+      if (typeof identity.id !== 'string' || !identity.id.trim() || !authRuntime?.userAccessToken) return undefined;
+      return authRuntime.userAccessToken(identity.id, provider !== undefined ? { provider } : undefined);
+    };
+    return { ...resolved, adapter: wrapDelegatedHttpAdapter(resolved.adapter, forwardByLabel, getToken) };
+  }
   if (url.searchParams.has('conn')) throw new HttpError(400, 'Application requests identify an app, not a connection.');
   /* Named but unknown is a 404, not a fallback, as a connection is. */
   selectedHost = id ? appHosts!.find((host) => host.app.app.id === id) : appHosts!.length === 1 ? appHosts![0] : undefined;
@@ -428,6 +506,23 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     }
   }
   connectionId = target;
+  const appForwardByLabel = forwardConfigByLabel(registry, resources?.connections ?? [connectionId]);
+  if (appForwardByLabel.size) {
+    const authRuntime = selectedHost.auth ?? ctx.signedIn?.auth;
+    const getToken: HttpUserBearerResolver = async (provider) => {
+      if (typeof identity.id !== 'string' || !identity.id.trim() || !authRuntime?.userAccessToken) return undefined;
+      return authRuntime.userAccessToken(identity.id, provider !== undefined ? { provider } : undefined);
+    };
+    adapter = wrapDelegatedHttpAdapter(adapter, appForwardByLabel, getToken);
+    if (resources) {
+      const baseResources = resources;
+      resources = {
+        ...baseResources,
+        adapter,
+        forConnection: (conn: string) => wrapDelegatedHttpAdapter(baseResources.forConnection(conn), appForwardByLabel, getToken),
+      };
+    }
+  }
 
   /* Every answer says which database gave it.
 

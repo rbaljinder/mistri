@@ -600,10 +600,14 @@ function renderChoices() {
  * browser keep their own title; a sign-in, a landing and a public form set
  * theirs and are left alone.
  */
-let roomTitleWatched = false;
+/** @type {HTMLElement | null} */
+let roomTitleTarget = null;
+/** @type {MutationObserver | null} */
+let roomTitleObserver = null;
 function syncRoomTitle() {
   const app = activeApp();
   if (!app || !inAppMode() || shellBody().matches('.signed-out, .landing-mode, .public-form-mode')) return;
+  if (shellRoot().hasAttribute('data-seo-title')) return;
   /* A record whose name is edited in place heads its page with the editor, a level-one heading named by the record
      (PageHead.tsx), not an h1: read by its name, never by the Edit button's text inside it. */
   const heading = shellQuery('#content :is(h1, [role="heading"][aria-level="1"])');
@@ -613,17 +617,19 @@ function syncRoomTitle() {
 function watchRoomTitle() {
   syncRoomTitle();
   const content = $('content');
-  if (roomTitleWatched || !content) return;
-  roomTitleWatched = true;
+  if (!content || roomTitleTarget === content) return;
+  roomTitleObserver?.disconnect();
+  roomTitleTarget = content;
   let queued = false;
-  new MutationObserver(() => {
+  roomTitleObserver = new MutationObserver(() => {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
       syncRoomTitle();
     });
-  }).observe(content, { childList: true, subtree: true, characterData: true });
+  });
+  roomTitleObserver.observe(content, { childList: true, subtree: true, characterData: true });
 }
 
 /**

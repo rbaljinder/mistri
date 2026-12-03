@@ -98,6 +98,12 @@
     font: 600 var(--text-xs) var(--sans);
     letter-spacing: var(--track-caps);
   }
+  :root[data-look-nav='float'] body.app-nav-rail.sidebar-hidden #table-list {
+    padding-inline: var(--space-2h);
+  }
+  :root[data-look-nav='float'] body.app-nav-rail.sidebar-hidden #table-list li.nav-group {
+    padding: 0;
+  }
   /* The menu drawn in the bar has no card to be: its items are the pills. */
   :root[data-look-nav='float'] .app-mode .topbar :is(.tn-item, .tn-group-button) {
     border-radius: var(--control-radius, var(--radius));

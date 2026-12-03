@@ -706,10 +706,30 @@ export async function openPostgresEventDeliveryStore(
     if (changed.rowCount !== 1) return deliveryFail();
   };
   /* A batch is its receipt row's, and this App's when the row is: the journal is shared by every App on the database.
-     Receipts outside subscribed routes or with zero emitted events (event_count = 0) are skipped so idle scheduled jobs
-     do not write zero-event receipt rows to every delivery destination. */
-  const routeKeys = policy.routes.map((route) => `${route.scope === 'app' ? '0' : '1'}:${route.commandId}@${route.commandVersion}`);
-  const unseen = `b.app_id = $4 AND ((CASE WHEN b.tenant_id = '' THEN '0' ELSE '1' END) || ':' || b.command_id || '@' || b.command_version) = ANY($5::text[]) AND (b.event_count IS NULL OR b.event_count > 0) AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
+     Receipts outside the tenant realm, outside this source, outside subscribed routes (including other tenants on a
+     single-tenant route), or with zero emitted events (event_count = 0) are skipped so they neither halt nor starve discovery. */
+  const routeParams: (string | number)[] = [];
+  const nextParam = (value: string | number) => {
+    routeParams.push(value);
+    return `$${routeParams.length + 6}`;
+  };
+  const routeConditions = policy.routes.map((route) => {
+    const cmd = nextParam(route.commandId);
+    const ver = nextParam(route.commandVersion);
+    if (route.scope === 'app') return `(b.command_id = ${cmd} AND b.command_version = ${ver} AND b.tenant_id = '')`;
+    if (route.scope === 'tenant') {
+      const tid = nextParam(route.tenantId);
+      return `(b.command_id = ${cmd} AND b.command_version = ${ver} AND b.tenant_id = ${tid})`;
+    }
+    return `(b.command_id = ${cmd} AND b.command_version = ${ver} AND b.tenant_id <> '')`;
+  });
+  const routeClause = routeConditions.length ? `(${routeConditions.join(' OR ')})` : 'FALSE';
+  const unseen =
+    `b.app_id = $4 AND b.realm = 'tenant'` +
+    ` AND ((b.store_id = $5 AND b.source_id = $6) OR (b.store_id = '' AND b.source_id = '' AND b.tenant_id = ''))` +
+    ` AND ${routeClause}` +
+    ` AND (b.event_count IS NULL OR b.event_count > 0)` +
+    ` AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
 
   const store: EventDeliveryStore = {
     policy,
@@ -735,7 +755,7 @@ export async function openPostgresEventDeliveryStore(
           client,
           `SELECT b.id AS receipt_id FROM ${q(journal.receipt)} b WHERE b.xact_id >= $1::xid8 AND ${unseen}
         ORDER BY b.xact_id, b.id LIMIT $3`,
-          [cursor, destination, limits.scanBatch, policy.source.appId, routeKeys],
+          [cursor, destination, limits.scanBatch, policy.source.appId, policy.source.storeId, policy.source.sourceId, ...routeParams],
         );
         let scanned = 0,
           scheduled = 0,
@@ -785,7 +805,7 @@ export async function openPostgresEventDeliveryStore(
             await client.query(
               `SELECT GREATEST($3::xid8, LEAST($1::xid8, COALESCE((SELECT min(b.xact_id) FROM ${q(journal.receipt)} b WHERE b.xact_id >= $3::xid8 AND ${unseen}),
                 $1::xid8)))::text AS xact`,
-              [horizon, destination, cursor, policy.source.appId, routeKeys],
+              [horizon, destination, cursor, policy.source.appId, policy.source.storeId, policy.source.sourceId, ...routeParams],
             )
           ).rows[0].xact,
         );

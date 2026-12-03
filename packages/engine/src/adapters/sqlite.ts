@@ -11,6 +11,7 @@ import { statSync } from 'node:fs';
 import {
   waitForLocks,
   assertIndependentWrite,
+  inFileWrite,
   writeToFile,
   prepareGuarded,
   transactionEpoch,
@@ -2097,9 +2098,14 @@ export class SqliteAdapter implements Adapter {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    this.db.close();
-    this.writeDb?.close();
+    if (!inFileWrite(this.writeIdentity)) await this.writes.run(async () => {}).catch(() => {});
+    const write = this.writeDb;
     this.writeDb = null;
+    try {
+      this.db.close();
+    } finally {
+      write?.close();
+    }
   }
 
   /**

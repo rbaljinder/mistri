@@ -125,6 +125,7 @@ export { BusinessCommandExecutionError, isBusinessCommandExecutionError, refuse 
 export { effectiveTrack, type CommandDoor, type CommandHandlerDoor } from './commandTrack.js';
 import { effectiveTrack, handlerDoorOf, type CommandTrack } from './commandTrack.js';
 import { integrationCalls } from '../integrations/integrationRuntime.js';
+import { currentCommandUserToken } from '../auth/delegatedTokens.js';
 import { tellWrites } from './commandWrites.js';
 
 export type { RefusalCode } from './commandErrors.js';
@@ -636,6 +637,10 @@ async function executeUntraced(
                   signal,
                   declared: command.integrations,
                   outerRetries: options.door === 'workflow' || options.door === 'job',
+                  userToken:
+                    !publicActor && !actor.kind && options.door !== 'workflow' && options.door !== 'job'
+                      ? (options.userToken ?? currentCommandUserToken())
+                      : undefined,
                 }),
                 // The tenant it runs in, read before the transaction: a command naming no record has no row to say it.
                 ...(receiptOwner ? { tenant: receiptOwner.tenantId } : {}),

@@ -52,7 +52,11 @@ export interface IntegrationEvent {
 export interface IntegrationActionDefinition<Client, In, Out> {
   readonly input: Shape<In>;
   readonly output: Shape<Out>;
-  run(client: Client, input: In, call: Readonly<{ idempotencyKey: string; signal: AbortSignal }>): Out | Promise<Out>;
+  run(
+    client: Client,
+    input: In,
+    call: Readonly<{ idempotencyKey: string; signal: AbortSignal; userToken?: (provider?: string) => Promise<string | undefined> }>,
+  ): Out | Promise<Out>;
 }
 
 /** An event the provider sends, by the name the App maps: its type on the wire, and the payload a command receives as input. */
@@ -95,7 +99,11 @@ export interface IntegrationChannelDefinition<Client> {
 type AnyAction<Client> = Readonly<{
   input: Shape<unknown>;
   output: Shape<unknown>;
-  run(client: Client, input: never, call: Readonly<{ idempotencyKey: string; signal: AbortSignal }>): unknown;
+  run(
+    client: Client,
+    input: never,
+    call: Readonly<{ idempotencyKey: string; signal: AbortSignal; userToken?: (provider?: string) => Promise<string | undefined> }>,
+  ): unknown;
 }>;
 
 /** What a connection check answers: it works, or why not, in words a person can act on. */
@@ -217,7 +225,11 @@ export type IntegrationCallsOf<Uses> = {
 interface CapturedAction {
   readonly input: Shape<unknown>;
   readonly output: Shape<unknown>;
-  run(client: unknown, input: unknown, call: Readonly<{ idempotencyKey: string; signal: AbortSignal }>): unknown;
+  run(
+    client: unknown,
+    input: unknown,
+    call: Readonly<{ idempotencyKey: string; signal: AbortSignal; userToken?: (provider?: string) => Promise<string | undefined> }>,
+  ): unknown;
 }
 
 /** The integration as core holds it once captured. */
