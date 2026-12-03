@@ -159,6 +159,8 @@ async function fixture(t: TestContext, pagination = false, flags = false) {
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         views: ['people'],
         resources: {
           person: {
@@ -312,6 +314,8 @@ async function cliFixture(t: TestContext, integers: 'decimal-string' | 'number',
     api: {
       version: 1,
       roles: ['reader'],
+      integers,
+      requestsPerMinute: 100,
       views: ['people'],
       resources: {
         person: { fields: ['id', 'name'], filters: ['id'], sorts: ['id', 'name'] },
@@ -355,11 +359,6 @@ async function cliFixture(t: TestContext, integers: 'decimal-string' | 'number',
       '127.0.0.1',
       '--port',
       String(port),
-      '--api-reads',
-      '--api-integers',
-      integers,
-      '--api-requests-per-minute',
-      '100',
     ],
     {
       cwd: process.cwd(),

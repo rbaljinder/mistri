@@ -113,6 +113,8 @@ export async function runApiInit(argv: string[]): Promise<number> {
     const seedApi: AppApiDef = {
       version: loaded.app.api?.version ?? 1,
       roles: selectedRoles,
+      integers: loaded.app.api?.integers ?? 'decimal-string',
+      requestsPerMinute: loaded.app.api?.requestsPerMinute ?? 120,
       publicSpec: publicSpec || loaded.app.api?.publicSpec === true,
       ...(explorer || loaded.app.api?.explorer ? { explorer: true as const } : {}),
       ...(loaded.app.api?.network ? { network: true as const } : {}),

@@ -57,6 +57,12 @@ The App-shaped HTTP API an App can opt into. Every key here is stable ([status](
 | --- | --- | --- | --- |
 | `api.explorer` | boolean | Stable | Serve the self-hosted OpenAPI Explorer page at …/$docs. |
 
+## `api.integers`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.integers` | `"decimal-string"` · `"number"` | Stable | Wire representation for 64-bit integers in API, OpenAPI, AsyncAPI, and MCP payloads: 'decimal-string' or 'number'. One of `decimal-string`, `number`. |
+
 ## `api.network`
 
 | Key | Type | Status | What it does |
@@ -68,6 +74,12 @@ The App-shaped HTTP API an App can opt into. Every key here is stable ([status](
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `api.publicSpec` | boolean | Stable | Serve the OpenAPI document at …/$openapi without a token: every operation the API declares, without its roles or standing queries. Absent or false, the document is a token's own, narrowed to what it may do. |
+
+## `api.requestsPerMinute`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.requestsPerMinute` | integer | Stable | Per-token arrival budget (requests per minute, 1 to 1000000), counted in this process. |
 
 ## `api.resources`
 

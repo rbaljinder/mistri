@@ -21,7 +21,13 @@ const definition = () => ({
   auth: { roles: { reader: { read: true } } },
   views: { items: { kind: 'list', from: 'item' } },
   home: 'items',
-  api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } },
+  api: {
+    version: 1,
+    roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+  },
 });
 function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-api-loader-'));

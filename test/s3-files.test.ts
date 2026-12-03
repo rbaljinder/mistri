@@ -685,7 +685,13 @@ test("the App API and its MCP tools refuse to expose or write a file's object or
         auth: { roles: { reader: { read: true, write: true } } },
         views: { attachments: { kind: 'list', from: 'attachment' } },
         home: 'attachments',
-        api: { version: 1, roles: ['reader'], resources: { attachment: { fields, ...(write ? { update: true } : {}) } } },
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { attachment: { fields, ...(write ? { update: true } : {}) } },
+        },
       },
       'api',
     );

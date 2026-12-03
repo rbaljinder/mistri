@@ -34,7 +34,7 @@ function depot(t: { after(fn: () => void): void }, api: Record<string, unknown>,
   const base = ['--config', written.config, '--app', written.appDir, '--policy', written.policy, '--commands', written.commands!];
   return {
     check: () => mistri(['check', ...base], directory, env),
-    exported: () => mistri([...base, '--export', 'openapi', '--api-integers', 'decimal-string'], directory, env),
+    exported: () => mistri([...base, '--export', 'openapi'], directory, env),
   };
 }
 
@@ -42,6 +42,8 @@ test("a tenant App's sort by a timestamp column is a check problem [api-sort-typ
   const f = depot(t, {
     version: 1,
     roles: ['member'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: { item: { fields: ['id', 'name', 'created_at'], sorts: ['created_at'] } },
   });
   const exported = f.exported();
@@ -59,6 +61,8 @@ test('one run says a refusal of the reads and a refusal of the commands, not the
     {
       version: 1,
       roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id', 'name', 'created_at'], sorts: ['created_at'] } },
       commands: ['touch'],
     },
@@ -71,7 +75,13 @@ test('one run says a refusal of the reads and a refusal of the commands, not the
 });
 
 test("a tenant App's API with nothing wrong adds no problem to its check", (t) => {
-  const f = depot(t, { version: 1, roles: ['member'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } });
+  const f = depot(t, {
+    version: 1,
+    roles: ['member'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+  });
   assert.equal(f.exported().code, 0);
   const checked = f.check();
   // The stores are not made in this fixture: that is the check's only finding (exit 8), and no API refusal beside it.

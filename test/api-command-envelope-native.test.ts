@@ -64,6 +64,8 @@ for (const many of [false, true])
           {
             version: 1,
             roles: ['editor'],
+            integers: 'decimal-string',
+            requestsPerMinute: 600,
             commands: [{ id: 'edit', version: 1, target: 'item', ...(many ? { targets: 'many' } : {}), input: {} }],
           },
           ['editor'],

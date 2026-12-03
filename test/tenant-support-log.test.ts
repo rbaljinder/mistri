@@ -237,6 +237,8 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
           (raw as Record<string, unknown>).api = {
             version: 1,
             roles: ['dealer_admin', 'dealer_staff'],
+            integers: 'decimal-string',
+            requestsPerMinute: 600,
             resources: { lead: { fields: ['id', 'name'], sorts: ['id'] } },
           };
         },

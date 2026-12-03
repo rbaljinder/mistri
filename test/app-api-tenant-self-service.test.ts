@@ -124,6 +124,8 @@ test(
         api: {
           version: 1,
           roles: ['member', 'lead'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
           resources: { item: { fields: ['id', 'version', 'name'], sorts: ['id'] } },
           commands: ['touch'],
           service: { roles: ['sync'], label: 'Ledger sync' },

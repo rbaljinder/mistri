@@ -115,9 +115,16 @@ test('loader returns targeted references and refuses a reference resolved from a
 test('an API-only targeted command has a validated prepare reference', () => {
   const f = fixture();
   f.app.resources!.item.actions = [];
-  f.app.api = parseTestApi({ version: 1, roles: ['operator'], commands: [{ id: 'change', version: 1, target: 'item', input: {} }] }, [
-    'operator',
-  ]);
+  f.app.api = parseTestApi(
+    {
+      version: 1,
+      roles: ['operator'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      commands: [{ id: 'change', version: 1, target: 'item', input: {} }],
+    },
+    ['operator'],
+  );
   assert.equal(validateBusinessCommandReferences(f.app, f.registry, { schema: f.schema }).get('change')?.target, 'item');
   assert.ok(f.app.api);
   f.app.api.commands![0].command.version = 2;
@@ -157,7 +164,10 @@ test("a command creates by its registration (targets: 'none'), never by a form o
     }),
   );
   delete f.app.views.create;
-  f.app.api = parseTestApi({ version: 1, roles: ['operator'], commands: [f.untargeted] }, ['operator']);
+  f.app.api = parseTestApi(
+    { version: 1, roles: ['operator'], integers: 'decimal-string', requestsPerMinute: 600, commands: [f.untargeted] },
+    ['operator'],
+  );
   authorizer = createBusinessCommandAuthorizer(f.options);
   assert.equal(authorizer.creates('create'), true);
   assert.deepEqual(authorizer.authorize('create', actor).keyColumns, []);

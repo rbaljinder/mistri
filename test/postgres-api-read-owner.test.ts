@@ -84,6 +84,8 @@ test(
           api: {
             version: 1,
             roles: ['reader', 'base_limited', 'field_limited'],
+            integers: 'decimal-string',
+            requestsPerMinute: 600,
             resources: {
               item: { fields: ['id', 'name', 'team_id.name'], sorts: ['id'], filters: ['name'] },
               pair: { fields: ['a', 'b', 'value'], sorts: ['a', 'b'], filters: ['a'] },

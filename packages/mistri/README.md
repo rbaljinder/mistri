@@ -436,31 +436,14 @@ mistri diff <previous-app> <current-app>
                               enabling no API routes;
                               asyncapi its AsyncAPI 3 document (feed events,
                               webhooks, and inbound endpoints with --jobs)
-      --api-integers <kind>   required with --export openapi, openapi-yaml or asyncapi,
-                              --api-reads or
-                              --app-mcp: decimal-string or number; no default
-                              integer wire representation
-      --api-reads             serve one authenticated App's API and its MCP
-                              (…/$mcp): its reads, and with --commands the
-                              targeted commands it exposes; requires integer
-                              choice, rate budget and native readiness;
-                              SQLite or PostgreSQL; on loopback, or beyond it
-                              only for an App whose api declares network: true;
-                              a tenant App under its --policy, each token
-                              bound to one membership; a row-policy App under
-                              its --policy, each token reading its own
-                              account's rows; a "kind": "oauth" entry lets a
-                              signed-in person give an agent a token
-      --api-requests-per-minute <count>
-                              explicit --api-reads rate budget per token,
-                              1–1000000, counted in this process
       --app-mcp               speak one authenticated App's API as MCP tools on
                               stdio, instead of serving HTTP: its
                               reads, and with --commands the targeted commands
                               it exposes. The token comes from
                               MISTRI_API_TOKEN, never the command line;
-                              requires --api-integers; SQLite or PostgreSQL;
-                              a tenant or row-policy App under its --policy
+                              reads integers from the App's api block; SQLite or
+                              PostgreSQL; a tenant or row-policy App under its
+                              --policy
   -h, --help                  print the short help and stop; --help all, this
   -v, --version               print the version and stop
 

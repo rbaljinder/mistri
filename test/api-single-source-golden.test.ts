@@ -48,7 +48,14 @@ const readsApp = (store: string) => ({
   views,
   home: 'invoices',
   auth: { store, roles: { reader: { read: true }, narrow: { read: ['customer'] } } },
-  api: { version: 1, roles: ['reader', 'narrow'], resources: exposure, views: ['invoices'] },
+  api: {
+    version: 1,
+    roles: ['reader', 'narrow'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: exposure,
+    views: ['invoices'],
+  },
 });
 
 /** The same data with a command, a generic write and an event, named by one source. */
@@ -66,6 +73,8 @@ const commandsApp = (store: string) => ({
   api: {
     version: 1,
     roles: ['clerk', 'reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: { ...exposure, customer: { ...exposure.customer, update: true } },
     views: ['invoices'],
     commands: [{ id: 'settle', version: 1, target: 'invoice', input: {} }],

@@ -103,7 +103,7 @@ stable.
 | HTTP sources (`--openapi`, `--from-openapi`, `"kind": "http"`) | Stable |
 | [Sign-in from a host app](/docs/embed-sign-in/) (`"kind": "embed"`, `/api/auth/embed/exchange`) | Stable |
 | [Read replicas](/docs/performance/#read-replicas) (a connection's `"replicas"`), sealed L2 Valkey cache with Pub/Sub invalidation, and fair pool admission | Stable |
-| The App API and App MCP (`api`, `--api-reads`, `--app-mcp`, `mistri api-token`, `mistri new --api`, the OpenAPI and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
+| The App API and App MCP (`api`, `--app-mcp`, `mistri api-token`, `mistri new --api`, the OpenAPI and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
 | `mistri build` | Stable |
 | `mistri doctor`, `mistri policy explain`, `mistri diff` | Preview |
 | [App testing](/docs/testing-apps/) (`@mistriwork/mistri/testing`, `@mistriwork/mistri/ui/testing`) and [service virtualization](/docs/service-virtualization/) (`mistri virtual`) | Stable |

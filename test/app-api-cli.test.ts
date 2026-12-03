@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -280,11 +280,7 @@ test(
     await s.started;
     const bearer = { authorization: `Bearer ${f.token.token}` };
     assert.equal((await fetch(`${s.base}/item/1`, { headers: bearer })).status, 200);
-    const mcp = startAppMcp(
-      t,
-      ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-      mcpEnv(f.token.token),
-    );
+    const mcp = startAppMcp(t, ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(f.token.token));
     const tools = (await mcp.request('tools/list')).result.tools as { name: string }[];
     const get = tools.find((tool) => tool.name.startsWith('get_'))!.name;
     assert.equal((await mcp.request('tools/call', { name: get, arguments: { id: '1' } })).result.isError, false);
@@ -336,7 +332,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const f = await ledger(t);
-    const args = ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
+    const args = ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
     // A store locked before the process starts never opens, so startup stops
     // there — earlier than the token check. What matters either way: it exits
     // non-zero, it never echoes the token, and it does not blame the token for
@@ -491,19 +487,7 @@ test(
   async (t) => {
     const f = await ledger(t);
     renameSync(f.commands, `${f.commands}.held`);
-    const result = await runCli([
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--port',
-      '0',
-      '--api-reads',
-      '--api-integers',
-      'decimal-string',
-      '--api-requests-per-minute',
-      '100',
-    ]);
+    const result = await runCli(['--config', f.config, '--app', f.appDir, '--port', '0']);
     assert.equal(result.code, 1);
     assert.match(result.err, /no commands module is loaded/);
     assert.doesNotMatch(result.err, /Listening/);
@@ -514,11 +498,7 @@ test(
 test('--app-mcp answers the App API as MCP tools on stdio: reads, a command, its replay and recovery', { timeout: 180000 }, async (t) => {
   const f = await ledger(t);
   // No BETTER_AUTH_SECRET: App MCP serves no sign-in, so it needs none.
-  const mcp = startAppMcp(
-    t,
-    ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-    mcpEnv(f.token.token),
-  );
+  const mcp = startAppMcp(t, ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(f.token.token));
   const init = await mcp.request('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
@@ -582,12 +562,12 @@ test(
   { timeout: 120000 },
   async (t) => {
     const f = await ledger(t);
+    const appPath = join(f.appDir, 'app.json');
+    const manifest = JSON.parse(readFileSync(appPath, 'utf8'));
+    manifest.api.integers = 'number';
+    writeFileSync(appPath, JSON.stringify(manifest));
     const token = f.issue(['item:item', 'list:item']).token;
-    const mcp = startAppMcp(
-      t,
-      ['--app-mcp', '--api-integers', 'number', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-      mcpEnv(token),
-    );
+    const mcp = startAppMcp(t, ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(token));
     const names = ((await mcp.request('tools/list')).result.tools as { name: string }[]).map((tool) => tool.name);
     assert.ok(names.length === 2 && names.every((name) => /^(get|list)_/.test(name)), JSON.stringify(names));
     const read = await mcp.request('tools/call', { name: names.find((name) => name.startsWith('get_')), arguments: { id: 1 } });
@@ -602,7 +582,7 @@ test(
   { timeout: 180000 },
   async (t) => {
     const f = await ledger(t);
-    const args = ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
+    const args = ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
     const revoked = f.issue();
     f.revoke(revoked.tokenId);
     const expired = f.issue(undefined, Date.now() + 1500);
@@ -625,14 +605,12 @@ test(
   { timeout: 180000 },
   async (t) => {
     const f = await ledger(t);
-    const base = ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir];
+    const base = ['--app-mcp', '--config', f.config, '--app', f.appDir];
     const token = childEnv({ MISTRI_API_TOKEN: f.token.token });
     const cases: Array<[string[], NodeJS.ProcessEnv, RegExp]> = [
       [[...base, '--commands', f.commands], childEnv(), /MISTRI_API_TOKEN/],
       [[...base, '--commands', f.commands], childEnv({ MISTRI_API_TOKEN: '' }), /MISTRI_API_TOKEN/],
       [[...base, '--commands', f.commands], childEnv({ MISTRI_API_TOKEN: ` ${f.token.token}` }), /MISTRI_API_TOKEN/],
-      [['--app-mcp', '--config', f.config, '--app', f.appDir], token, /--api-integers/],
-      [[...base, '--api-reads', '--api-requests-per-minute', '10'], token, /cannot be combined/],
       // --mcp is the database browser's: mistri names that command, a usage error.
       [[...base, '--mcp'], token, /--mcp is the database browser's, a command of its own: npx tablewalk/],
       [[...base, '--port', '4999'], token, /cannot be combined/],
@@ -672,11 +650,7 @@ test('a command written through --api-reads and through --app-mcp tells whom its
   s.child.kill('SIGTERM');
   assert.equal(await s.closed, 0);
   assert.deepEqual(f.notices(), [{ recipient: 'owner@example.test', title: 'One changed' }]);
-  const mcp = startAppMcp(
-    t,
-    ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-    mcpEnv(f.token.token),
-  );
+  const mcp = startAppMcp(t, ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(f.token.token));
   await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
   mcp.notify('notifications/initialized');
   const tools = (await mcp.request('tools/list')).result.tools as { name: string }[];

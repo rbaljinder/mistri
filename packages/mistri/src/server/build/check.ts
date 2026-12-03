@@ -235,7 +235,6 @@ const MODES: Array<[keyof Options, string]> = [
   ['demo', '--demo'],
   ['fromOpenapi', '--from-openapi'],
   ['openapi', '--openapi'],
-  ['apiReads', '--api-reads'],
   ['help', '--help'],
   ['version', '--version'],
 ];

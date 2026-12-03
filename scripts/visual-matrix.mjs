@@ -214,6 +214,7 @@ export async function startApp(dir, app) {
     MISTRI_AUTH_ADMIN_PASSWORD: randomBytes(18).toString('base64url'),
     ...app.env,
   };
+  if (app.provision) await app.provision(db, env);
   const server = spawn(
     process.execPath,
     ['--import', 'tsx', 'packages/mistri/src/server/index.ts', ...app.serve(db), '--port', String(port)],
@@ -431,6 +432,29 @@ export const APPS = [
   {
     id: 'depot',
     seed: (db) => run(process.execPath, ['--import', 'tsx', 'test/fixtures/databases/depot/seed.mjs', db], { DEPOT_TODAY: TODAY }),
+    provision: (db, env) =>
+      run(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          '-e',
+          `(async () => {
+const { randomUUID } = await import('node:crypto');
+const { loadApp } = await import('./packages/mistri/src/server/app/apps.ts');
+const { createAppAuth } = await import('./packages/mistri/src/server/auth/auth.ts');
+const { captureAuthStoreExclusion } = await import('./packages/mistri/src/server/auth/sqliteStoreIdentity.ts');
+const { provisionSqliteApiTokenStore } = await import('./packages/mistri/src/server/auth/provisionSqliteApiTokenStore.ts');
+const loaded = await loadApp('test/fixtures/apps/depot', { commands: 'test/fixtures/apps/depot/commands.ts' });
+const auth = await createAppAuth(loaded, { baseURL: 'http://127.0.0.1:1', trustedOrigins: ['http://127.0.0.1:1'] });
+const store = auth.store;
+auth.close();
+provisionSqliteApiTokenStore(store, { appId: loaded.app.id, storeId: randomUUID(), exclusions: [captureAuthStoreExclusion(process.argv[1])] });
+})().catch((e) => { console.error(e); process.exit(1); });`,
+          db,
+        ],
+        env,
+      ),
     serve: (db) => ['--config', `${db}.json`, '--app', 'test/fixtures/apps/depot', '--commands', 'test/fixtures/apps/depot/commands.ts'],
     signedOut: [['sign-in', '/']],
     pages: [

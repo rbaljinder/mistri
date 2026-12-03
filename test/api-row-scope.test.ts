@@ -49,7 +49,18 @@ const checks = (scope: unknown) => () => checkApiScopes({ resources, scopes: { p
 
 test('api.scopes parses names, a key resource and a column or one-hop path per resource', () => {
   const parse = (scopes: unknown) =>
-    parseAppApi({ version: 1, roles: ['reader'], resources: { patient: { fields: ['id'] } }, scopes }, ['reader'], 'fixture.api');
+    parseAppApi(
+      {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { patient: { fields: ['id'] } },
+        scopes,
+      },
+      ['reader'],
+      'fixture.api',
+    );
   assert.deepEqual(parse({ patient: { key: 'patient', rows: { patient: 'id', clinic: true } } })?.scopes, {
     patient: { key: 'patient', rows: { patient: 'id', clinic: true } },
   });

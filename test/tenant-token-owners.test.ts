@@ -36,7 +36,13 @@ async function fixture(t: TestContext) {
       resources: { item: { physical: 'physical_item', owner: 'tenant' } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['member', 'lead'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } },
+      api: {
+        version: 1,
+        roles: ['member', 'lead'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+      },
     }),
   );
   const loaded = await loadApp(appDir);

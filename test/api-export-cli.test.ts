@@ -27,7 +27,13 @@ const definition = () => ({
   auth: { roles: { reader: { read: true } } },
   views: { people: { kind: 'list', from: 'person' } },
   home: 'people',
-  api: { version: 1, roles: ['reader'], resources: { person: { fields: ['id', 'name'], sorts: ['id'] } } },
+  api: {
+    version: 1,
+    roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { person: { fields: ['id', 'name'], sorts: ['id'] } },
+  },
 });
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-api-export-'));
@@ -76,6 +82,8 @@ function commandFixture(declared: boolean) {
   const api = {
     version: 1,
     roles: ['operator'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: { item: { fields: ['id', 'revision'], sorts: ['id'] } },
     commands: [{ id: 'change', version: 1, target: 'item', input: {} }],
   };
@@ -129,32 +137,12 @@ function cli(directory: string, args: string[]) {
   });
 }
 
-test('integer export option is explicit, single-use and rejected outside OpenAPI before startup', async (t) => {
-  assert.equal(parseArgs(['--api-integers', 'number']).apiIntegers, 'number');
-  assert.match(parseArgs(['--api-integers', 'number', '--api-integers', 'decimal-string']).unknown!, /only once/);
+test('removed --api-integers flag is rejected and --export openapi cannot combine with other modes', async (t) => {
+  assert.ok(parseArgs(['--api-integers', 'number']).unknown);
   const f = fixture();
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  for (const args of [
-    ['--export', 'openapi'],
-    ['--export', 'openapi', '--api-integers', 'rounded'],
-    ['--api-integers', 'number'],
-  ]) {
-    const result = await cli(f.directory, ['--config', join(f.directory, 'missing-config.json'), ...args]);
-    assert.equal(result.code, 1);
-    assert.equal(result.out, '');
-    assert.match(result.err, /--api-integers/);
-    assert.doesNotMatch(result.err, /ENOENT|Could not open|Listening/);
-  }
   for (const mode of [['--from-openapi', 'https://example.invalid/must-not-fetch'], [VALIDATE], ['--demo'], ['--reindex']]) {
-    const result = await cli(f.directory, [
-      '--config',
-      join(f.directory, 'missing-config.json'),
-      '--export',
-      'openapi',
-      '--api-integers',
-      'number',
-      ...mode,
-    ]);
+    const result = await cli(f.directory, ['--config', join(f.directory, 'missing-config.json'), '--export', 'openapi', ...mode]);
     assert.equal(result.code, 1);
     assert.equal(result.out, '');
     assert.match(result.err, /cannot be combined/);
@@ -165,8 +153,11 @@ test('integer export option is explicit, single-use and rejected outside OpenAPI
 test('local export emits only checked JSON, preserves database and round-trips its read surface', async (t) => {
   const f = fixture();
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  for (const integers of ['decimal-string', 'number']) {
-    const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', integers]);
+  for (const integers of ['decimal-string', 'number'] as const) {
+    const app = definition();
+    app.api.integers = integers;
+    writeFileSync(join(f.app, 'app.json'), JSON.stringify(app));
+    const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi']);
     assert.equal(result.code, 0, result.err);
     const document = JSON.parse(result.out);
     assert.equal(document.openapi, '3.1.0');
@@ -198,7 +189,7 @@ test('export rejects stale authority before unavailable data and never executes 
   const old = definition();
   old.api.resources.person.fields = ['id'];
   writeFileSync(join(f.app, 'authority.lock'), authorityReport(parseTestApp(old, 'fixture')));
-  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string'];
+  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi'];
   const stale = await cli(f.directory, args);
   assert.equal(stale.code, 1);
   assert.equal(stale.out, '');
@@ -214,7 +205,7 @@ test('export rejects stale authority before unavailable data and never executes 
 test('a read-only App exports its read surface without executing unrelated registered commands', async (t) => {
   const f = fixture();
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string'];
+  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi'];
   const readOnly = await cli(f.directory, [...args, '--commands', f.commands]);
   assert.equal(readOnly.code, 0, readOnly.err);
   assert.deepEqual(Object.keys(JSON.parse(readOnly.out).paths), ['/person', '/person/{id}']);
@@ -225,7 +216,7 @@ test('a read-only App exports its read surface without executing unrelated regis
 test('an openapi export ignores the jobs a start would run, and still writes its document', async (t) => {
   const f = fixture();
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string', '--commands', f.commands];
+  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi', '--commands', f.commands];
   const jobs = await cli(f.directory, [...args, '--jobs', join(f.directory, 'jobs.ts')]);
   assert.equal(jobs.code, 0, jobs.err);
   assert.deepEqual(Object.keys(JSON.parse(jobs.out).paths), ['/person', '/person/{id}']);
@@ -234,7 +225,7 @@ test('an openapi export ignores the jobs a start would run, and still writes its
 test('an App file declaring API commands exports them with --commands, and refuses without it before importing anything', async (t) => {
   const c = commandFixture(true);
   t.after(() => rmSync(c.directory, { recursive: true, force: true }));
-  const args = ['--config', c.config, '--app', c.app, '--export', 'openapi', '--api-integers', 'decimal-string'];
+  const args = ['--config', c.config, '--app', c.app, '--export', 'openapi'];
   const missing = await cli(c.directory, args);
   assert.equal(missing.code, 1);
   assert.equal(missing.out, '');
@@ -262,8 +253,8 @@ test('once commands are exposed, the export needs --commands and describes them 
   const registry = new ConnectionRegistry();
   registry.add({ id: 'data', name: 'Data', url: c.file, writable: true, source: 'config' });
   t.after(() => registry.closeAll());
-  await assert.rejects(appOpenApi(registry, [app], 'decimal-string'), /commands module|no commands module is loaded/);
-  const document = JSON.parse(await appOpenApi(registry, [app], 'decimal-string', c.commands));
+  await assert.rejects(appOpenApi(registry, [app]), /commands module|no commands module is loaded/);
+  const document = JSON.parse(await appOpenApi(registry, [app], c.commands));
   assert.equal(document['x-mistri-document'], 'app-api');
   assert.deepEqual(Object.keys(document.paths).sort(), [
     '/commands/change/v1/receipts/{idempotencyKey}',
@@ -280,7 +271,7 @@ test('single named-source export selects its binding instead of the unrelated ac
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
   const { connection: _connection, ...app } = definition();
   writeFileSync(join(f.app, 'app.json'), JSON.stringify({ ...app, sources: { main: { connection: 'Data' } } }));
-  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string']);
+  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi']);
   assert.equal(result.code, 0, result.err);
   assert.deepEqual(Object.keys(JSON.parse(result.out).paths), ['/person', '/person/{id}']);
   assert.doesNotMatch(result.err, /Could not open|Listening/);
@@ -299,7 +290,7 @@ test('renderer refusal after acquisition emits no partial spec and exits', async
       api: { ...app.api, resources: { commands: app.api.resources.person } },
     }),
   );
-  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string']);
+  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi']);
   assert.equal(result.code, 1);
   assert.equal(result.out, '');
   assert.match(result.err, /reserved route namespace/);
@@ -315,7 +306,7 @@ test('composite-key export publishes one object key parameter, serialized simple
   } finally {
     db.close();
   }
-  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string']);
+  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi']);
   assert.equal(result.code, 0, result.err);
   const document = JSON.parse(result.out);
   const item = Object.entries(document.paths as Record<string, { get?: { parameters?: Array<Record<string, unknown>> } }>).find(([path]) =>
@@ -343,8 +334,8 @@ test('metadata-only helper rejects missing/multiple Apps and unsupported context
       },
     },
   ) as Registry;
-  await assert.rejects(appOpenApi(registry, [], 'number'), /exactly one/);
-  await assert.rejects(appOpenApi(registry, [loaded, loaded], 'number'), /exactly one/);
+  await assert.rejects(appOpenApi(registry, []), /exactly one/);
+  await assert.rejects(appOpenApi(registry, [loaded, loaded]), /exactly one/);
   const multi = {
     ...loaded,
     app: {
@@ -357,7 +348,7 @@ test('metadata-only helper rejects missing/multiple Apps and unsupported context
       api: { ...loaded.app.api!, resources: { person: { fields: ['id', 'team_id.name'], filters: [], sorts: [] } } },
     },
   };
-  await assert.rejects(appOpenApi(registry, [multi], 'number'), /api-multi-source/);
+  await assert.rejects(appOpenApi(registry, [multi]), /api-multi-source/);
   assert.equal(touched, false);
 });
 
@@ -387,7 +378,7 @@ test('export refuses an ambiguous connection name or ID before acquiring either 
         },
       },
     ) as Registry;
-    await assert.rejects(appOpenApi(registry, [loaded], 'decimal-string'), /unconfigured or ambiguous connection/);
+    await assert.rejects(appOpenApi(registry, [loaded]), /unconfigured or ambiguous connection/);
     assert.equal(acquired, false);
   }
 });
@@ -402,7 +393,7 @@ test('local comparison reports missing version increases without opening a serve
     assert.match(refused.err, /platform|support/i);
     return;
   }
-  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi', '--api-integers', 'decimal-string'];
+  const args = ['--config', f.config, '--app', f.app, '--export', 'openapi'];
   const previous = join(f.directory, 'previous.json'),
     current = join(f.directory, 'current.json');
   const baseline = await cli(f.directory, args);
@@ -449,7 +440,7 @@ test('a tenant App exports its OpenAPI document with --policy, read for the owne
   db.exec(DEPOT_TABLE('physical_item'));
   db.close();
   const written = writeDepotApp(directory, { business, authStore: join(directory, 'auth.db'), physical: 'physical_item' });
-  const base = ['--config', written.config, '--app', written.appDir, '--export', 'openapi', '--api-integers', 'decimal-string'];
+  const base = ['--config', written.config, '--app', written.appDir, '--export', 'openapi'];
   const bare = await cli(directory, base);
   assert.notEqual(bare.code, 0);
   assert.match(bare.err, /--policy/);

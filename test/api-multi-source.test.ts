@@ -47,6 +47,8 @@ const twoBooks = (store: string) => ({
   api: {
     version: 1,
     roles: ['clerk', 'reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: {
       customer: { fields: ['id', 'name'], sorts: ['id', 'name'] },
       invoice: { fields: ['id', 'customer_id', 'customer_id.name', 'total', 'status'], filters: ['status'], sorts: ['id'] },
@@ -345,6 +347,8 @@ const scopedApp = (lanes: boolean) => (store: string) => ({
   api: {
     version: 1,
     roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: {
       audit_event: { fields: ['id', 'kind', 'note'], sorts: ['id'] },
       orderEvents: { fields: ['id', 'kind', 'note'], sorts: ['id'] },

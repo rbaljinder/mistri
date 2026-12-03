@@ -67,6 +67,8 @@ async function desk(t: TestContext, options: Options = {}) {
       api: {
         version: 1,
         roles: ['agent'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: {
           site: { fields: ['id', 'name'], sorts: ['id'] },
           visit: { fields: ['id', 'version', 'site_id', 'owner', 'tag'], sorts: ['id'] },

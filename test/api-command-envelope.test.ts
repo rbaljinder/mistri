@@ -45,7 +45,13 @@ function fixture(many = false) {
     'fixture',
   );
   app.api = parseTestApi(
-    { version: 1, roles: ['editor'], commands: [{ id: 'edit', version: 1, target: 'item', input, ...(many ? { targets: 'many' } : {}) }] },
+    {
+      version: 1,
+      roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      commands: [{ id: 'edit', version: 1, target: 'item', input, ...(many ? { targets: 'many' } : {}) }],
+    },
     ['editor'],
   )!;
   const registry = defineCommands({

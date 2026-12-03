@@ -19,7 +19,13 @@ const app = () =>
       auth: { roles: { reader: { read: true } } },
       home: 'people',
       views: { people: { kind: 'list', from: 'person', show: ['secret'] } },
-      api: { version: 1, roles: ['reader'], resources: { person: { fields: ['id', 'name'], filters: ['name'], sorts: ['id'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { person: { fields: ['id', 'name'], filters: ['name'], sorts: ['id'] } },
+      },
     },
     'spec',
   );

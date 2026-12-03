@@ -114,6 +114,8 @@ export default defineApp({
   api: {
     version: 1,
     roles: ['client', 'admin'],
+    integers: 'decimal-string',
+    requestsPerMinute: 120,
     description: ${JSON.stringify(`${name}'s tasks.`)},
     resources: {
       // Read, created and edited through the API; each write is a command with a receipt.
@@ -257,8 +259,7 @@ export default defineCommands({ complete });
     '## Serve it, and call it',
     '',
     '```sh',
-    'npx @mistriwork/mistri --app . --config mistri.json --commands commands.ts \\',
-    '  --api-reads --api-integers decimal-string --api-requests-per-minute 120',
+    'npx @mistriwork/mistri --app . --config mistri.json --commands commands.ts',
     '```',
     '',
     '```sh',
@@ -276,7 +277,7 @@ export default defineCommands({ complete });
     'An `Idempotency-Key` is 16 to 128 letters, digits, `-` or `_`, new for each change; sending the',
     'same one again replays the first answer instead of writing twice.',
     '',
-    'For a coding agent, the same API as MCP tools: `--app-mcp` in place of `--api-reads`, with the',
+    'For a coding agent, the same API as MCP tools: add `--app-mcp`, with the',
     'token in `MISTRI_API_TOKEN`. `npx @mistriwork/mistri docs` lists the reference; the App API page says the rest.',
     '',
   ].join('\n');

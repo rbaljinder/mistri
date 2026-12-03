@@ -1092,7 +1092,9 @@
       "additionalProperties": false,
       "required": [
         "version",
-        "roles"
+        "roles",
+        "integers",
+        "requestsPerMinute"
       ],
       "properties": {
         "version": {
@@ -1108,6 +1110,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "integers": {
+          "description": "Wire representation for 64-bit integers in API, OpenAPI, AsyncAPI, and MCP payloads: 'decimal-string' or 'number'.",
+          "enum": [
+            "decimal-string",
+            "number"
+          ]
+        },
+        "requestsPerMinute": {
+          "description": "Per-token arrival budget (requests per minute, 1 to 1000000), counted in this process.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
         },
         "publicSpec": {
           "description": "Serve the OpenAPI document at …/$openapi without a token: every operation the API declares, without its roles or standing queries. Absent or false, the document is a token's own, narrowed to what it may do.",

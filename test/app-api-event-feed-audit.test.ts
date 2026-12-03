@@ -196,6 +196,8 @@ test("a feed page's row goes to the database that holds the audited resource, no
       api: {
         version: 1,
         roles: ['clerk'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: {
           customer: { fields: ['id', 'name'], sorts: ['id'] },
           'stock.item': { fields: ['id', 'sku', 'qty'], sorts: ['id'] },

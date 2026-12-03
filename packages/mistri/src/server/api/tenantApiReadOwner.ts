@@ -144,7 +144,7 @@ export async function createTenantApiOwner(input: {
   try {
     const { enrollment, app: rawEnrolled, ownership, registry, services, resultReferences } = captureTenantEnrollment(input.enrollment);
     const integers = input.integers;
-    if (!['decimal-string', 'number'].includes(integers)) return unserved(`--api-integers must be decimal-string or number.`);
+    if (!['decimal-string', 'number'].includes(integers)) return unserved(`api.integers must be decimal-string or number.`);
     if (!rawEnrolled.api || !isTenantApp(rawEnrolled)) return unserved('The App declares no api, or is not a tenant App.');
     const enrolled = resolveTenantAutoApi(rawEnrolled, ownership, registry);
     // Commands run from the registry the deployment itself was built with.

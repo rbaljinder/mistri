@@ -157,7 +157,14 @@ test(
         auth: { providers: ['email'], store: join(directory, 'auth.db'), roles: { operator: { read: true, commands: ['change'] } } },
         views: { tickets: { kind: 'list', from: 'ticket' } },
         home: 'tickets',
-        api: { version: 1, roles: ['operator'], resources: { ticket: { fields: ['id', 'title', 'revision'] } }, commands: ['change'] },
+        api: {
+          version: 1,
+          roles: ['operator'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { ticket: { fields: ['id', 'title', 'revision'] } },
+          commands: ['change'],
+        },
       }),
     );
     const commands = (input: string) =>
@@ -214,7 +221,7 @@ export default defineCommands({ change: defineCommand({ source: 'desk', target: 
     assert.equal((await check()).code, 0);
 
     // The published route carries the lock's version.
-    const openapi = await tablewalk(['--config', config, '--app', dir, '--export', 'openapi', '--api-integers', 'number'], env);
+    const openapi = await tablewalk(['--config', config, '--app', dir, '--export', 'openapi'], env);
     assert.equal(openapi.code, 0, openapi.err);
     assert.match(openapi.out, /\/commands\/change\/v2/);
     assert.doesNotMatch(openapi.out, /\/commands\/change\/v1/);

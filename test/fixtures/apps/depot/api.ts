@@ -9,6 +9,8 @@ import type { App } from './mistri-schema.d.ts';
 export const api = {
   version: 1,
   roles: ['manager', 'admin'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   description: "Depot's catalog, stock and shipments, for a storefront or a carrier integration.",
   resources: {
     product: expose(['id', 'sku', 'name', 'unit', 'reorder_point', 'status', 'specs'], { filters: ['sku', 'status'], sorts: ['sku'] }),

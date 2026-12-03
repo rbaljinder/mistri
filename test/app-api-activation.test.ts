@@ -14,7 +14,13 @@ const base = () => ({
   views: { leads: { kind: 'list', from: 'lead' } },
   home: 'leads',
 });
-const exposure = () => ({ version: 1, roles: ['reader'], resources: { lead: { fields: ['id'] } } });
+const exposure = () => ({
+  version: 1,
+  roles: ['reader'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
+  resources: { lead: { fields: ['id'] } },
+});
 
 test('API absent normalization remains unchanged and present exposure is explicit', () => {
   const raw = base(),

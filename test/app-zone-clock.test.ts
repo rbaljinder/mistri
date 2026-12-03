@@ -198,7 +198,14 @@ test("the App API reads a view's standing `today` as the App's day", () => {
       auth: { roles: { reader: { read: true } } },
       views: { due: { kind: 'list', from: 'task', query: 'due_on = today' } },
       home: 'due',
-      api: { version: 1, roles: ['reader'], resources: { task: { fields: ['id', 'due_on'] } }, views: ['due'] },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { task: { fields: ['id', 'due_on'] } },
+        views: ['due'],
+      },
     },
     'zone api',
   );

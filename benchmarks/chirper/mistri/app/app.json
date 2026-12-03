@@ -35,6 +35,8 @@
   "api": {
     "version": 1,
     "roles": ["reader"],
+    "integers": "number",
+    "requestsPerMinute": 1000000,
     "resources": {
       "chirps": {
         "fields": ["id", "text", "author_id", "author_id.username", "created_at", "updated_at"],

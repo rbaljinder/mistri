@@ -434,6 +434,8 @@ test('the App API offers a list the segments that read its exposed fields, by na
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         views: ['orders'],
         resources: { work_order: { fields: ['id', 'title', 'status', 'due_on'], filters: ['status'], sorts: ['id'] } },
       },
@@ -494,6 +496,8 @@ test('the App API never offers or reads a segment about `me`: it reads no person
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         views: ['orders'],
         resources: { work_order: { fields: ['id', 'title', 'status', 'owner', 'due_on'], filters: ['status'], sorts: ['id'] } },
       },

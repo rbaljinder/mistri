@@ -562,7 +562,7 @@ test(
       config: './mistri.json',
       mount: '/ledger',
       environment: { BETTER_AUTH_SECRET: 'SECRET' },
-      api: { integers: 'decimal-string', requestsPerMinute: 600 },
+      api: true,
     };
     const file = join(directory, 'suite.json');
     writeFileSync(file, JSON.stringify({ port, apps: [deployment] }));

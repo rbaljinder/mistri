@@ -18,6 +18,8 @@ const validate = ajv.getSchema('app.schema.json')!;
 const api = () => ({
   version: 1,
   roles: ['reader'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: { lead: { fields: ['id', 'status'], filters: ['status'], sorts: ['id'] } },
   views: ['leads'],
 });
@@ -48,7 +50,12 @@ const semantic = (name: string, exposure: unknown, refusal: RegExp, boundary: st
 });
 const cases: Case[] = [
   accepted('explicit read fields filters and sorts', api()),
-  accepted('optional resource and view exposure lists', { version: 1, roles: ['reader'] }),
+  accepted('optional resource and view exposure lists', {
+    version: 1,
+    roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+  }),
   accepted('wrapped view presentation', { ...api(), publicSpec: false, views: [{ view: 'leads', label: 'Public directory' }] }),
   accepted('empty active commands', { ...api(), commands: [] }),
   refused('invalid version', { ...api(), version: 0 }, /version/),
@@ -56,6 +63,10 @@ const cases: Case[] = [
   refused('empty roles', { ...api(), roles: [] }, /roles/),
   refused('duplicate roles', { ...api(), roles: ['reader', 'reader'] }, /duplicate/),
   refused('nonstring role', { ...api(), roles: [1] }, /role/),
+  refused('missing integers', { version: 1, roles: ['reader'], requestsPerMinute: 600 }, /integers/),
+  refused('invalid integers', { ...api(), integers: 'bigint' }, /integers/),
+  refused('missing requestsPerMinute', { version: 1, roles: ['reader'], integers: 'decimal-string' }, /requestsPerMinute/),
+  refused('invalid requestsPerMinute', { ...api(), requestsPerMinute: 0 }, /requestsPerMinute/),
   refused('invalid publicSpec', { ...api(), publicSpec: 'false' }, /publicSpec/),
   refused('unknown root member', { ...api(), routes: [] }, /routes/),
   refused('empty projection', { ...api(), resources: { lead: { fields: [] } } }, /fields/),

@@ -268,7 +268,14 @@ test("the API serves a view's operation to the roles it names alone", () => {
         ...manifest,
         connection: undefined,
         pages: undefined,
-        api: { version: 1, roles, resources: { ticket: { fields: ['id', 'name'] } }, views: ['queue'] },
+        api: {
+          version: 1,
+          roles,
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { ticket: { fields: ['id', 'name'] } },
+          views: ['queue'],
+        },
       },
       'desk',
     );

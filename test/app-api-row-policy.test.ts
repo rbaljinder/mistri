@@ -64,6 +64,8 @@ async function desk(t: TestContext, options: { via?: boolean } = {}) {
       api: {
         version: 1,
         roles: ['agent'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { ticket: { fields: ['id', 'revision', 'owner', 'title', 'status'], sorts: ['id'] } },
         commands: ['close'],
       },
@@ -188,10 +190,7 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 test('a row-policy App API is served only under its --policy', { timeout: 120000 }, async (t) => {
   const f = await desk(t);
   const refused = await runCli(
-    [
-      ...['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--port', String(await freePort())],
-      ...['--api-reads', '--api-integers', 'decimal-string', '--api-requests-per-minute', '60'],
-    ],
+    ['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--port', String(await freePort())],
     childEnv(),
   );
   assert.equal(refused.code, 1);
@@ -285,19 +284,7 @@ test('--app-mcp serves a row-policy App under its --policy: the token account’
   const f = await desk(t);
   const mcp = startAppMcp(
     t,
-    [
-      '--app-mcp',
-      '--api-integers',
-      'decimal-string',
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--commands',
-      f.commands,
-      '--policy',
-      f.policy,
-    ],
+    ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands, '--policy', f.policy],
     mcpEnv(f.tokens.bob),
   );
   const tools = (await mcp.request('tools/list')).result.tools as { name: string }[];
@@ -324,19 +311,7 @@ test('--app-mcp: a grant held in membership rows is gone at the next call of the
   const f = await desk(t, { via: true });
   const mcp = startAppMcp(
     t,
-    [
-      '--app-mcp',
-      '--api-integers',
-      'decimal-string',
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--commands',
-      f.commands,
-      '--policy',
-      f.policy,
-    ],
+    ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands, '--policy', f.policy],
     mcpEnv(f.tokens.bob),
   );
   const tools = (await mcp.request('tools/list')).result.tools as { name: string }[];

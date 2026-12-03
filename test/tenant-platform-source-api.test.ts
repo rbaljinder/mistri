@@ -99,6 +99,8 @@ function writeLendingApp(
         api: options.api ?? {
           version: 1,
           roles: ['member'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
           resources: { item: { fields: ['id', 'version', 'name'], sorts: ['id'] } },
           commands: [{ id: 'touch', version: 1, target: 'item', input: {} }],
         },
@@ -333,7 +335,13 @@ const lendingManifest = (): Record<string, any> => ({
     { id: 'lender', label: 'Lender', realm: 'platform', children: ['applicants'] },
   ],
   home: 'items',
-  api: { version: 1, roles: ['member'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } },
+  api: {
+    version: 1,
+    roles: ['member'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+  },
 });
 
 test('the checked tenant catalog refuses an exposure that reaches a platform-only source, by name', (t) => {
@@ -421,19 +429,7 @@ for (const { dialect, skip } of [
       // App MCP: the same token, the same membership, and no tool of that source.
       const mcp = startAppMcp(
         t,
-        [
-          '--app-mcp',
-          '--api-integers',
-          'decimal-string',
-          '--config',
-          f.config,
-          '--app',
-          f.appDir,
-          '--policy',
-          f.policy,
-          '--commands',
-          f.commands,
-        ],
+        ['--app-mcp', '--config', f.config, '--app', f.appDir, '--policy', f.policy, '--commands', f.commands],
         mcpEnv(f.token),
       );
       await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });

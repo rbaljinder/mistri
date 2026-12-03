@@ -13,43 +13,21 @@ import type { ProxyRange } from '../http/trust.js';
 
 export const APP_MCP_TOKEN_VARIABLE = 'MISTRI_API_TOKEN';
 
-/** `--api-reads` and the flags that only mean something with it or an export. */
-export function apiReadStartupOptions(opts: Options) {
-  const exporting = ['openapi', 'asyncapi'].includes(opts.export?.toLowerCase() ?? '');
-  if (!opts.apiReads) {
-    if (opts.apiRequestsPerMinute !== undefined) throw new Error('--api-requests-per-minute requires --api-reads.');
-    if (exporting || opts.appMcp ? !['decimal-string', 'number'].includes(opts.apiIntegers ?? '') : opts.apiIntegers !== undefined) {
-      throw new Error(
-        '--api-integers decimal-string or number is required with --export openapi or asyncapi, --api-reads or --app-mcp, and only valid with those modes.',
-      );
-    }
-    return undefined;
-  }
+/** Startup options for an App that declares `api` in its DSL: wire integer format,
+ * per-token arrival budget, and whether the listener reaches beyond loopback. */
+export function apiReadStartupOptions(opts: Options, api?: Readonly<{ integers: 'decimal-string' | 'number'; requestsPerMinute: number }>) {
+  if (!api) return undefined;
   if (
-    !['decimal-string', 'number'].includes(opts.apiIntegers ?? '') ||
-    !/^[1-9][0-9]*(?![\s\S])/.test(opts.apiRequestsPerMinute ?? '') ||
-    Number(opts.apiRequestsPerMinute) > 1000000
-  )
-    throw new Error('--api-reads requires explicit --api-integers and --api-requests-per-minute (1–1000000).');
-  if (
-    opts.export !== undefined ||
-    opts.fromOpenapi !== undefined ||
-    opts.openapi !== undefined ||
-    opts.mcp ||
-    opts.appMcp ||
-    opts.lint !== undefined ||
-    opts.diff !== undefined ||
-    opts.scaffoldApp !== undefined ||
-    opts.checkApp ||
-    opts.writeAuthority ||
-    opts.reindex !== undefined ||
-    opts.demo
+    !['decimal-string', 'number'].includes(api.integers) ||
+    !Number.isInteger(api.requestsPerMinute) ||
+    api.requestsPerMinute < 1 ||
+    api.requestsPerMinute > 1000000
   ) {
-    throw new Error('--api-reads cannot be combined with one-shot, import, MCP or demo modes.');
+    throw new Error('api requires explicit integers ("decimal-string" or "number") and requestsPerMinute (1–1000000).');
   }
   // A client address read from an arbitrary header could be anyone's: the
   // per-address budget trusts only X-Forwarded-For from a --trust-proxy peer.
-  if (opts.authProxyHeader) throw new Error('--api-reads cannot be combined with --auth-proxy-header.');
+  if (opts.authProxyHeader) throw new Error('An App API cannot be served with --auth-proxy-header.');
   /* Listening beyond loopback — another interface, a name other than this
      machine's, or behind a proxy — is the operator's half of the network
      opt-in; the App's `api.network: true` is the other, checked once the App
@@ -62,8 +40,8 @@ export function apiReadStartupOptions(opts: Options) {
     opts.trustProxyCloudflare ||
     (opts.trustedProxies?.length ?? 0) > 0;
   return Object.freeze({
-    integers: opts.apiIntegers as 'decimal-string' | 'number',
-    requestsPerMinute: Number(opts.apiRequestsPerMinute),
+    integers: api.integers,
+    requestsPerMinute: api.requestsPerMinute,
     ...(network ? { network: true as const } : {}),
   });
 }
@@ -145,8 +123,6 @@ export function proxyIdentityLines(host: string, header: string | undefined, fro
 export function appMcpStartupOptions(opts: Options) {
   if (!opts.appMcp) return undefined;
   if (
-    opts.apiReads ||
-    opts.apiRequestsPerMinute !== undefined ||
     opts.mcp ||
     opts.export !== undefined ||
     opts.fromOpenapi !== undefined ||
@@ -163,12 +139,10 @@ export function appMcpStartupOptions(opts: Options) {
     opts.portGiven
   ) {
     throw new Error(
-      '--app-mcp has no listener: it cannot be combined with --api-reads, --mcp, --jobs, --port, --open, or an import, one-shot or demo mode.',
+      '--app-mcp has no listener: it cannot be combined with --mcp, --jobs, --port, --open, or an import, one-shot or demo mode.',
     );
   }
-  if (!['decimal-string', 'number'].includes(opts.apiIntegers ?? ''))
-    throw new Error('--app-mcp requires explicit --api-integers decimal-string or number.');
-  return Object.freeze({ integers: opts.apiIntegers as 'decimal-string' | 'number' });
+  return Object.freeze({ enabled: true as const });
 }
 
 /** Taken once and removed from the environment before any App or command code

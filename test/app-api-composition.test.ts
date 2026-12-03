@@ -6,7 +6,13 @@ import { withCommandCatalog } from '../packages/mistri/src/shared/command.js';
 import { catalogOf, namedCommands, parseTestApi } from './support/commandCatalog.js';
 
 const roles = ['reader', 'manager'];
-const root = () => ({ version: 1, roles: ['reader'], resources: { lead: { fields: ['id', 'status'], filters: ['status'] } } });
+const root = () => ({
+  version: 1,
+  roles: ['reader'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
+  resources: { lead: { fields: ['id', 'status'], filters: ['status'] } },
+});
 const command = () => ({ id: 'assign', version: 1, target: 'lead', input: { note: { type: 'text' } } });
 /* Each fragment's inline contract becomes its name, resolved from one commands module, as loading the App resolves it. */
 const compose = (value: unknown = root(), features: readonly { id: string; api?: unknown }[] = []) => {

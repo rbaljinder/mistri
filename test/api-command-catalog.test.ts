@@ -48,7 +48,10 @@ function fixture(targets: 'one' | 'many' | 'none' = 'one') {
     },
     'fixture',
   );
-  const api = parseTestApi({ version: 1, roles: ['operator', 'incomplete', 'viewer'], commands: [ref] }, Object.keys(app.auth!.roles!))!;
+  const api = parseTestApi(
+    { version: 1, roles: ['operator', 'incomplete', 'viewer'], integers: 'decimal-string', requestsPerMinute: 600, commands: [ref] },
+    Object.keys(app.auth!.roles!),
+  )!;
   const command = defineCommand({
     source: 'business',
     target: 'item',

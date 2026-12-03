@@ -45,7 +45,9 @@ test('every exposed command no role holds is said in one refusal, a line each, b
     'fixture',
   );
   const exposed = ['edit', 'archive', 'restore'].map((id) => ({ id, version: 1, target: 'item', input: {} }));
-  app.api = parseTestApi({ version: 1, roles: ['editor'], commands: exposed }, ['editor'])!;
+  app.api = parseTestApi({ version: 1, roles: ['editor'], integers: 'decimal-string', requestsPerMinute: 600, commands: exposed }, [
+    'editor',
+  ])!;
   const command = () =>
     defineCommand({ source: 'business', target: 'item', input: {}, output: shape({ ok: bool() }), handle: () => ({ ok: true }) });
   const registry = defineCommands({ edit: command(), archive: command(), restore: command() });
@@ -113,6 +115,8 @@ test('renderAppApiOpenApi says a refused read, a refused generic write and a ref
     {
       version: 1,
       roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id', 'revision', 'created_at'], sorts: ['created_at'], delete: true } },
       commands: [{ id: 'archive', version: 1, target: 'item', input: {} }],
     },

@@ -94,7 +94,13 @@ test('CLI shared tenant mounts admit scoped administration, invitations and audi
       JSON.stringify({
         ...supportManifest(join(home, 'unused-auth.db')),
         id,
-        api: { version: 1, roles: ['dealer_staff'], resources: { lead: { fields: ['id', 'name'] } } },
+        api: {
+          version: 1,
+          roles: ['dealer_staff'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { lead: { fields: ['id', 'name'] } },
+        },
       }),
     );
     writeFileSync(

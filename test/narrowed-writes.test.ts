@@ -403,7 +403,13 @@ for (const engine of ENGINES) {
             {
               ...rest,
               sources: { business: { connection: 'narrowed', default: true } },
-              api: { version: 1, roles: ['member'], resources: { orderEvents: { fields, create: true, update: true, delete: true } } },
+              api: {
+                version: 1,
+                roles: ['member'],
+                integers: 'decimal-string',
+                requestsPerMinute: 600,
+                resources: { orderEvents: { fields, create: true, update: true, delete: true } },
+              },
             },
             'api fixture',
           );
@@ -417,7 +423,13 @@ for (const engine of ENGINES) {
           {
             ...rest,
             sources: { business: { connection: 'narrowed', default: true } },
-            api: { version: 1, roles: ['member'], resources: { audit_event: { fields: ['id', 'note', 'at', 'owner'], create: true } } },
+            api: {
+              version: 1,
+              roles: ['member'],
+              integers: 'decimal-string',
+              requestsPerMinute: 600,
+              resources: { audit_event: { fields: ['id', 'note', 'at', 'owner'], create: true } },
+            },
           },
           'api fixture',
         );

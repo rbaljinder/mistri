@@ -44,6 +44,8 @@ function fixture() {
     {
       version: 1,
       roles: ['operator', 'incomplete', 'viewer'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id', 'revision'], filters: ['revision'], sorts: ['id'] } },
       views: ['items'],
       commands: [{ id: 'change', version: 1, target: 'item', input: {} }],

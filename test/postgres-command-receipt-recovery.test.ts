@@ -406,6 +406,8 @@ test('native PostgreSQL private ordinary receipt recovery', { skip: liveSkip('po
                 {
                   version: 1,
                   roles: ['editor'],
+                  integers: 'decimal-string',
+                  requestsPerMinute: 600,
                   commands: [{ id: 'edit', version: 1, target: 'entry', ...(many ? { targets: 'many' } : {}), input: {} }],
                 },
                 ['editor'],

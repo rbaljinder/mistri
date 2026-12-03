@@ -5,51 +5,35 @@ import { assertApiReadStartupComposition } from '../packages/mistri/src/server/c
 import { apiReadStartupOptions, exposureLines } from '../packages/engine/src/server/cli/startupOptions.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 
-const flags = ['--api-reads', '--api-integers', 'decimal-string', '--api-requests-per-minute', '60'];
-test('explicit read options preserve defaults/export and require both choices without coercion', () => {
+const dslApi = { integers: 'decimal-string' as const, requestsPerMinute: 60 };
+test('DSL api options require explicit integers and requestsPerMinute and reject removed CLI flags', () => {
   assert.equal(apiReadStartupOptions(parseArgs([])), undefined);
-  assert.equal(apiReadStartupOptions(parseArgs(['--export', 'openapi', '--api-integers', 'number'])), undefined);
-  assert.deepEqual(apiReadStartupOptions(parseArgs(flags)), { integers: 'decimal-string', requestsPerMinute: 60 });
-  for (const args of [
-    ['--api-reads'],
-    ['--api-integers', 'number'],
-    ['--api-requests-per-minute', '60'],
-    ['--export', 'openapi'],
-    ...['0', '-1', '1e2', '1.5', '01', '1000001', 'Infinity'].map((rate) => flags.slice(0, -1).concat(rate)),
-  ]) {
-    assert.throws(() => apiReadStartupOptions(parseArgs(args)), args.join(' '));
+  assert.deepEqual(apiReadStartupOptions(parseArgs([]), dslApi), { integers: 'decimal-string', requestsPerMinute: 60 });
+  for (const rate of [0, -1, 1.5, 1000001, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => apiReadStartupOptions(parseArgs([]), { integers: 'decimal-string', requestsPerMinute: rate }), String(rate));
   }
-  for (const duplicate of [['--api-reads'], ['--api-integers', 'number'], ['--api-requests-per-minute', '50']]) {
-    assert.ok(parseArgs([...flags, ...duplicate]).unknown);
+  for (const removed of [['--api-reads'], ['--api-integers', 'number'], ['--api-requests-per-minute', '50']]) {
+    assert.ok(parseArgs(removed).unknown, removed.join(' '));
   }
 });
 
-test('read startup rejects one-shot modes and a proxy identity header early', () => {
-  for (const extra of [
-    ['--mcp'],
-    ['--export', 'openapi'],
-    ['--demo'],
-    ['--lint'],
-    ['--from-openapi', 'spec.json'],
-    ['--openapi', 'spec.json'],
-    ['--auth-proxy-header', 'X-User'],
-  ])
-    assert.throws(() => apiReadStartupOptions(parseArgs([...flags, ...extra])), extra.join(' '));
+test('API startup rejects a proxy identity header and computes network opt-in from listener flags', () => {
+  assert.throws(() => apiReadStartupOptions(parseArgs(['--auth-proxy-header', 'X-User']), dslApi), /--auth-proxy-header/);
   // Listening beyond loopback is the operator's half of the network opt-in: said, never refused here.
   for (const extra of [
     ['--host', '0.0.0.0'],
     ['--allowed-host', 'example.test'],
   ])
-    assert.deepEqual(apiReadStartupOptions(parseArgs([...flags, ...extra])), {
+    assert.deepEqual(apiReadStartupOptions(parseArgs(extra), dslApi), {
       integers: 'decimal-string',
       requestsPerMinute: 60,
       network: true,
     });
   // --trust-proxy is resolved to ranges by main; the flag alone already means a proxy in front.
-  assert.equal(apiReadStartupOptions(parseArgs([...flags, '--trust-proxy', '127.0.0.1']))?.network, true);
-  assert.equal(apiReadStartupOptions(parseArgs([...flags, '--host', '::1']))?.network, undefined);
+  assert.equal(apiReadStartupOptions(parseArgs(['--trust-proxy', '127.0.0.1']), dslApi)?.network, true);
+  assert.equal(apiReadStartupOptions(parseArgs(['--host', '::1']), dslApi)?.network, undefined);
   // --policy is the App's to decide (a tenant App's host), not the flags'.
-  assert.deepEqual(apiReadStartupOptions(parseArgs([...flags, '--policy', 'policy.mjs'])), {
+  assert.deepEqual(apiReadStartupOptions(parseArgs(['--policy', 'policy.mjs']), dslApi), {
     integers: 'decimal-string',
     requestsPerMinute: 60,
   });
@@ -65,7 +49,13 @@ test('a tenant or row-policy App is served under --policy only; an ordinary App 
       resources: { item: { physical: 'item', owner: 'tenant', fields: { read: ['id', 'name'] } } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['member'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } },
+      api: {
+        version: 1,
+        roles: ['member'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+      },
     },
     'test',
   );
@@ -78,7 +68,7 @@ test('a tenant or row-policy App is served under --policy only; an ordinary App 
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
       auth: { store: '/missing/auth.db', roles: { reader: { read: true } } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id'] } } },
+      api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
     },
     'test',
   );
@@ -106,7 +96,7 @@ test('composition checks select exact literal SQLite inputs without opening or d
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
       auth: { store: '/missing/auth.db', roles: { reader: { read: true } } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id'] } } },
+      api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
     },
     'test',
   );
@@ -125,7 +115,7 @@ test('composition checks select exact literal SQLite inputs without opening or d
   // Beyond loopback needs both halves: the operator's listener and the App's own declaration.
   assert.throws(
     () => assertApiReadStartupComposition([loaded], [connection], false, false, true),
-    /beyond loopback .* only for an App whose api declares network: true/,
+    /beyond loopback .* declares network: true/,
   );
   const networked = { ...loaded, app: { ...app, api: { ...app.api!, network: true as const } } };
   assert.equal(assertApiReadStartupComposition([networked], [connection], false, false, true), 'sqlite');
@@ -141,7 +131,7 @@ test('PostgreSQL composition needs explicit URLs for both the business source an
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
       auth: { store: 'postgres://auth@db.internal:5432/auth', roles: { reader: { read: true } } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id'] } } },
+      api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
     },
     'test',
   );
@@ -167,7 +157,13 @@ test('several sources: every connection the API reads is judged, and only those'
       views: { invoices: { kind: 'list', from: 'invoice' } },
       home: 'invoices',
       auth: { store: '/missing/auth.db', roles: { reader: { read: true } } },
-      api: { version: 1, roles: ['reader'], resources: { invoice: { fields: ['id'] }, 'stock.item': { fields: ['id'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { invoice: { fields: ['id'] }, 'stock.item': { fields: ['id'] } },
+      },
     },
     'test',
   );
