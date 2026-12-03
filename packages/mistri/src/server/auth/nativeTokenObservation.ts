@@ -124,7 +124,13 @@ export async function acquirePostgresTokenObservation(
         try {
           current();
           client = await throughApiTokenStoreAsync(() => pool.connect());
-          const runner = await throughApiTokenStoreAsync(() => preparedDirectClient(client!));
+          let runner: PgQuery;
+          try {
+            runner = await throughApiTokenStoreAsync(() => preparedDirectClient(client!));
+          } catch (error) {
+            broken = true;
+            throw error;
+          }
           current();
           function query(sql: string, values?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
           function query(sql: { text: string; values?: unknown[]; rowMode?: string }): Promise<PgResult<unknown[]>>;
@@ -223,17 +229,25 @@ export async function acquirePostgresTokenObservation(
     type Observation = Awaited<ReturnType<typeof observePostgresAccountToken>>;
     const handles = new WeakMap<object, Observation>();
     const handedOff = new WeakSet<object>();
-    const cacheTtlMs = commands ? 0 : apiReadCacheTtlMs();
+    const hasMutatingScope =
+      Boolean(commands) ||
+      Boolean(tenant?.operations.some((op) => op.id.startsWith('command:'))) ||
+      Boolean(observeInput.app.api?.scopes && Object.keys(observeInput.app.api.scopes).length > 0);
+    const cacheTtlMs = hasMutatingScope ? 0 : apiReadCacheTtlMs();
     interface CachedObservation {
       readonly value: Observation;
       readonly digest: string;
       readonly validUntil: number;
       readonly epoch: number | undefined;
     }
+    interface InFlightObservation {
+      readonly epoch: number | undefined;
+      readonly promise: Promise<Observation>;
+    }
     const tokenCache = new Map<string, CachedObservation>();
     const cachedHandles = new WeakMap<object, CachedObservation>();
     const handleCredentials = new WeakMap<object, string>();
-    const inFlight = new Map<string, Promise<Observation>>();
+    const inFlight = new Map<string, InFlightObservation>();
     const currentEpoch = () => owner.writeEpochOf?.(runtime);
     const getCached = (digest: string): CachedObservation | undefined => {
       if (cacheTtlMs <= 0) return undefined;
@@ -380,23 +394,35 @@ export async function acquirePostgresTokenObservation(
               true,
             );
           let value: Observation;
+          let cacheEpoch: number | undefined;
+          let shouldCache = false;
           if (digest !== undefined) {
             let flight = inFlight.get(digest);
-            if (!flight) {
-              flight = load().finally(() => {
-                if (inFlight.get(digest) === flight) inFlight.delete(digest);
-              });
-              inFlight.set(digest, flight);
+            if (!flight || flight.epoch !== epochBefore) {
+              const started: InFlightObservation = {
+                epoch: epochBefore,
+                promise: load().finally(() => {
+                  if (inFlight.get(digest) === started) inFlight.delete(digest);
+                }),
+              };
+              inFlight.set(digest, started);
+              flight = started;
             }
-            value = await flight;
+            value = await flight.promise;
+            if (flight.epoch !== currentEpoch()) {
+              value = await load();
+            } else {
+              cacheEpoch = flight.epoch;
+              shouldCache = true;
+            }
           } else {
             value = await load();
           }
           current();
           const handle = Object.freeze(Object.create(null) as object);
           handles.set(handle, value);
-          if (digest !== undefined) {
-            const stored = putCached(digest, value, epochBefore);
+          if (digest !== undefined && shouldCache) {
+            const stored = putCached(digest, value, cacheEpoch);
             if (stored) {
               cachedHandles.set(handle, stored);
               handleCredentials.set(handle, credential as string);

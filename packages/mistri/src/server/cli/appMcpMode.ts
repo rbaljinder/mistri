@@ -123,6 +123,7 @@ export async function serveAppMcp(opts: Options, registry: Registry, loadedApps:
     if (opts.commands !== undefined || loadedApps.some((loaded) => loaded.commands))
       hosted = await hostCommands(opts, registry, loadedApps);
     if (hosted) await bindWriteStores(registry, loadedApps);
+    else for (const candidate of loadedApps) await ensureAppReadAudit(registry, { app: candidate, pages: [] });
     const hosting = hosted?.commandHosting,
       exposes = apiExposesCommands(app.api);
     if (exposes && !hosting) throw new Error('This App exposes API commands: --app-mcp needs --commands <file>.');
@@ -362,6 +363,7 @@ async function serveRowPolicyAppMcp(opts: Options, registry: Registry, loadedApp
     if (opts.commands !== undefined || loadedApps.some((candidate) => candidate.commands))
       hosted = await hostCommands(opts, registry, loadedApps);
     if (hosted) await bindWriteStores(registry, loadedApps);
+    else for (const candidate of loadedApps) await ensureAppReadAudit(registry, { app: candidate, pages: [] });
     if (apiExposesCommands(app.api) && !hosted?.commandHosting)
       throw new Error('This App exposes API commands: --app-mcp needs --commands <file>.');
     // As for any App's session: the native store only, no sessions, no secret.

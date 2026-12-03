@@ -1,8 +1,14 @@
 import { commandVisitorAudit } from '../experiments/commandVisitor.js';
 import { chosenContext } from '../app/appChoices.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { isProxy } from 'node:util/types';
+const assistantAutoRun = new AsyncLocalStorage<boolean>();
+/** Mark an in-process assistant auto-execution call so `approval: 'ai'` commands cannot bypass proposal review. */
+export function withAssistantAutoExecution<T>(run: () => Promise<T>): Promise<T> {
+  return assistantAutoRun.run(true, run);
+}
 import { inWriteLanes, recordLane } from '@mistriwork/engine/adapters/writeLanes.js';
 import { withSnapshotRead } from '@mistriwork/engine/adapters/snapshotRead.js';
 import { collectLockedBefores, withWriteAhead, type WriteAhead } from '@mistriwork/engine/adapters/writeAhead.js';
@@ -316,7 +322,11 @@ async function executeUntraced(
     /* `approval: 'ai'`: what no person made runs only from a proposal a person approved. Every maker's own door
        proposes instead (a job, jobCommands.ts; a decision, decideHost.ts; a flow, workflowHost.ts; the assistant, its
        `run` tool); this is the backstop for one that does not. */
-    if (command.approval === 'ai' && options.proposalId === undefined && madeByNoPerson(authorized.actor, options.door, options.maker))
+    if (
+      command.approval === 'ai' &&
+      options.proposalId === undefined &&
+      (madeByNoPerson(authorized.actor, options.door, options.maker) || assistantAutoRun.getStore() === true)
+    )
       throw new BusinessCommandExecutionError(
         'forbidden',
         'not_applied',
@@ -697,34 +707,106 @@ async function executeUntraced(
           `Command "${commandId}" refused with a keep but declares no refused: { writes: [...] } for it to write [refused-writes].`,
         );
       const action = `${currentWriteAttribution()?.action ?? commandId} (kept on refusal)`;
-      const addingOnly = (table: string) => {
+      const addingOnly = (table: string, reading = false) => {
         const said = authorized.insertOnly?.get(table);
+        if (reading && command.elevate?.read.includes(table)) return;
         if (said !== undefined) throw new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, said);
       };
       // A binding that opens its command's transaction once per request (a public intake's) opens a keep's apart.
       const transaction = authorized.refusalTransaction ?? authorized.commandTransaction!;
       return inWriteLanes(lanes, () =>
         attributeAction(action, () =>
-          transaction(async (records) => {
+          transaction(async (records, journal) => {
             /* The targets as the handler's transaction held them (assertTargets): this one is fresh, and the person's
                rows may have moved since. What the keep writes the row scope holds as it holds any write. */
             const targets = async () => {
               for (const key of list.keys) await authorized.assertTarget?.(records, key);
             };
             await targets();
+            let frozenPerson: Promise<QueryPerson | undefined> | undefined;
+            const frozenMe = authorized.machine?.frozenWhen
+              ? () =>
+                  (frozenPerson ??= whenPerson(
+                    records,
+                    authorized.actor,
+                    authorized.people,
+                    [...authorized.machine!.frozenWhen!.values()].map((rule) => rule.text),
+                  ))
+              : undefined;
+            const frozenTarget = command.targets !== 'none' && !creating ? authorized.machine?.frozenWhen?.get(command.target) : undefined;
+            const targetTable = authorized.catalog?.[command.target];
+            if (frozenTarget && targetTable) {
+              const person = await frozenMe?.();
+              const me = authorized.tenant
+                ? { ...(person ?? { email: authorized.actor.email ?? null }), tenant: authorized.tenant }
+                : person;
+              for (const key of list.keys) {
+                const exact = canonicalKey(targetTable, key);
+                if (!exact) continue;
+                const found = await records.query({ table: command.target, filter: keyFilter(exact), limit: 2, offset: 0 });
+                if (
+                  found.rows.length === 1 &&
+                  (await rowFrozen(
+                    records,
+                    authorized.catalog,
+                    command.target,
+                    exact,
+                    frozenTarget,
+                    now(),
+                    me,
+                    normalizeRow(targetTable, found.rows[0]),
+                  ))
+                )
+                  throw new BusinessCommandExecutionError('frozen', 'not_applied', undefined, key, frozenTarget.said);
+              }
+            }
+            const heldAudits: ReadAuditRow[] = [];
+            const heldAudit: CommandReadAudit | undefined = authorized.readAudit && {
+              ...authorized.readAudit,
+              sink: Object.freeze<ReadAuditSink>({
+                ...authorized.readAudit.sink,
+                held: true,
+                append: async (row) => {
+                  if (typeof journal.appendReadAudit !== 'function')
+                    throw new Error('this database keeps no read audit in a command transaction');
+                  assertReadAuditRow(row);
+                  heldAudits.push(row);
+                },
+              }),
+            };
+            const auditedTables = authorized.audited?.tables;
             const operations = new TransactionOperations(true);
             const accept = <Request, Result>(request: Request, run: (request: Request) => Promise<Result>, read = false) => {
               const copy = carryServerRequest(request, scoped ? snapshotScopedData(request) : structuredClone(request));
               return read ? operations.read(() => run(copy)) : operations.run(() => run(copy));
             };
             const tx: WriteTransaction = Object.freeze<WriteTransaction>({
-              query: (request) => accept(request, async (request) => (addingOnly(request.table), records.query(request)), true),
+              query: (request) =>
+                accept(
+                  request,
+                  async (request) => {
+                    addingOnly(request.table, true);
+                    const result = await records.query(request);
+                    const found = auditedTables?.get(request.table);
+                    if (found)
+                      await auditCommandRead(heldAudit, commandId, {
+                        ...found,
+                        keys: authorized.catalog?.[request.table]?.key ?? [],
+                        groups: request.filter?.groups,
+                        sort: request.orderBy,
+                        offset: request.offset,
+                        rows: result.rows,
+                      });
+                    return result;
+                  },
+                  true,
+                ),
               count: (table, filter) =>
-                accept({ table, filter }, async ({ table, filter }) => (addingOnly(table), records.count(table, filter)), true),
+                accept({ table, filter }, async ({ table, filter }) => (addingOnly(table, true), records.count(table, filter)), true),
               ...(records.aggregate
                 ? {
                     aggregate: (request: AggregateRequest) =>
-                      accept(request, async (request) => (addingOnly(request.table), records.aggregate!(request)), true),
+                      accept(request, async (request) => (addingOnly(request.table, true), records.aggregate!(request)), true),
                   }
                 : {}),
               insert: (request) =>
@@ -736,6 +818,15 @@ async function executeUntraced(
               update: (request) =>
                 accept(request, async (request) => {
                   addingOnly(request.table);
+                  await assertWriteNotFrozen(
+                    authorized.machine?.frozenWhen,
+                    records,
+                    authorized.catalog,
+                    request.table,
+                    request.key,
+                    now(),
+                    frozenMe,
+                  );
                   const moved = await machineUpdate(authorized.machine, request, records, now(), authorized.catalog, authorized.timezone);
                   return records.update(bindMoments(authorized, moved));
                 }),
@@ -768,6 +859,15 @@ async function executeUntraced(
               throw error;
             }
             await targets();
+            if (heldAudits.length) {
+              try {
+                for (let i = 0; i < heldAudits.length; i += 256) await journal.appendReadAudit!(heldAudits.slice(i, i + 256));
+              } catch (error) {
+                throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
+                  cause: error,
+                });
+              }
+            }
             return null;
           }),
         ),

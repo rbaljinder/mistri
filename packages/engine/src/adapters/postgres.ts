@@ -63,6 +63,7 @@ import {
   type TableConstraint,
 } from './adapter.js';
 import { runPostgresAggregate, runPostgresCte } from './postgresCte.js';
+import { readsOf } from '../shared/query.js';
 import { coerceForColumn } from '../shared/schema.js';
 import { buildUpdateGuard } from './scoped/updateGuard.js';
 import {
@@ -777,22 +778,25 @@ export class PostgresAdapter implements Adapter {
     const key = `${offset}\u0000${JSON.stringify(view)}`;
     let entry = this.compiledViews.get(key);
     if (!entry) {
-      const compiled = compileView(schema, view, POSTGRES_STYLE, offset);
-      entry = { compiled, columnNames: compiled.columns.map((c) => c.name) };
-      if (this.compiledViews.size >= 256) this.compiledViews.delete(this.compiledViews.keys().next().value!);
-      this.compiledViews.set(key, entry);
+      const read = readsOf(() => compileView(schema, view, POSTGRES_STYLE, offset));
+      entry = { compiled: read.value, columnNames: read.value.columns.map((c) => c.name) };
+      if (read.clock === 0 && !read.reader) {
+        if (this.compiledViews.size >= 256) this.compiledViews.delete(this.compiledViews.keys().next().value!);
+        this.compiledViews.set(key, entry);
+      }
     }
     const { compiled, columnNames } = entry;
+    const params = [...compiled.params];
 
     const started = performance.now();
-    const result = await db.query(compiled.text, compiled.params);
+    const result = await db.query(compiled.text, params);
     const ms = Math.round(performance.now() - started);
 
     return {
       columns: columnNames,
       rows: result.rows.map(toJsonSafe),
       ms,
-      sql: { text: compiled.text, params: compiled.params },
+      sql: { text: compiled.text, params },
       resolved: compiled.columns,
       joins: compiled.joins,
     };
@@ -827,11 +831,14 @@ export class PostgresAdapter implements Adapter {
     const key = `${limit ?? ''}\u0000${JSON.stringify(view)}`;
     let compiled = this.compiledViewCounts.get(key);
     if (!compiled) {
-      compiled = compileViewCount(schema, view, POSTGRES_STYLE, undefined, limit);
-      if (this.compiledViewCounts.size >= 256) this.compiledViewCounts.delete(this.compiledViewCounts.keys().next().value!);
-      this.compiledViewCounts.set(key, compiled);
+      const read = readsOf(() => compileViewCount(schema, view, POSTGRES_STYLE, undefined, limit));
+      compiled = read.value;
+      if (read.clock === 0 && !read.reader) {
+        if (this.compiledViewCounts.size >= 256) this.compiledViewCounts.delete(this.compiledViewCounts.keys().next().value!);
+        this.compiledViewCounts.set(key, compiled);
+      }
     }
-    const result = await db.query(compiled.text, compiled.params);
+    const result = await db.query(compiled.text, [...compiled.params]);
     return Number((result.rows[0] as { n?: string })?.n ?? 0);
   }
 

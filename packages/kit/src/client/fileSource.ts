@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { api } from './core.js';
 import { served } from './addressMount.js';
 import { ownedBy } from './requestIdentity.js';
-import { captureSessionIdentity } from './sessionIdentity.js';
+import { captureSessionIdentity, subscribeSessionIdentity } from './sessionIdentity.js';
 import { say } from './copy/record/fileSource.js';
 import { portalRoot } from './shellHost.js';
 
@@ -74,16 +74,51 @@ const KEPT = 300;
 interface Picture {
   read: Promise<string>;
   src?: string;
+  revoked?: boolean;
 }
 const pictures = new Map<string, Picture>();
+const activeDownloads = new Map<string, ReturnType<typeof setTimeout>>();
 /* The lease a picture was read on: another account or tenant reads its own. */
-let keptFor: unknown;
+let keptFor: unknown = captureSessionIdentity();
+
+function revokePicture(kept: Picture): void {
+  if (kept.revoked) return;
+  kept.revoked = true;
+  if (kept.src !== undefined) {
+    const url = kept.src;
+    kept.src = undefined;
+    URL.revokeObjectURL(url);
+  } else {
+    void kept.read.then(URL.revokeObjectURL, () => {});
+  }
+}
+
+function revokeAllLeaseBlobs(): void {
+  for (const kept of pictures.values()) revokePicture(kept);
+  pictures.clear();
+  for (const [href, timer] of activeDownloads) {
+    clearTimeout(timer);
+    URL.revokeObjectURL(href);
+  }
+  activeDownloads.clear();
+}
+
+try {
+  subscribeSessionIdentity(() => {
+    const next = captureSessionIdentity();
+    if (next !== keptFor) {
+      keptFor = next;
+      revokeAllLeaseBlobs();
+    }
+  });
+} catch {
+  /* Partial unit-test mocks of sessionIdentity.js omit subscribeSessionIdentity; lease blobs still check keptFor on read. */
+}
 
 function pictureOnLease(table: string, key: Record<string, unknown>, variant?: 'thumb'): Picture {
   const identity = captureSessionIdentity();
   if (keptFor !== identity) {
-    for (const kept of pictures.values()) void kept.read.then(URL.revokeObjectURL, () => {});
-    pictures.clear();
+    revokeAllLeaseBlobs();
     keptFor = identity;
   }
   const name = JSON.stringify([table, key, variant ?? '']);
@@ -91,8 +126,13 @@ function pictureOnLease(table: string, key: Record<string, unknown>, variant?: '
   if (kept) return kept;
   const picture: Picture = {
     read: fileOnLease(table, key, { inline: true, ...(variant ? { variant } : {}) }).then(({ blob }) => {
-      picture.src = URL.createObjectURL(blob);
-      return picture.src;
+      const src = URL.createObjectURL(blob);
+      if (picture.revoked || keptFor !== identity) {
+        URL.revokeObjectURL(src);
+        throw new Error(say('unreadable'));
+      }
+      picture.src = src;
+      return src;
     }),
   };
   picture.read.catch(() => pictures.get(name) === picture && pictures.delete(name));
@@ -100,7 +140,7 @@ function pictureOnLease(table: string, key: Record<string, unknown>, variant?: '
   if (pictures.size > KEPT) {
     const [oldest, gone] = pictures.entries().next().value!;
     pictures.delete(oldest);
-    void gone.read.then(URL.revokeObjectURL, () => {});
+    revokePicture(gone);
   }
   return picture;
 }
@@ -156,7 +196,9 @@ export function usePictureAddress(
 
 /** Save one file as the reader's own: on a lease, read and handed to the browser as a download. */
 export async function saveFileOnLease(table: string, key: Record<string, unknown>): Promise<void> {
+  const identity = captureSessionIdentity();
   const { blob, name } = await fileOnLease(table, key);
+  if (captureSessionIdentity() !== identity) return;
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;
@@ -165,5 +207,9 @@ export async function saveFileOnLease(table: string, key: Record<string, unknown
   portalRoot().append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  const timer = setTimeout(() => {
+    activeDownloads.delete(href);
+    URL.revokeObjectURL(href);
+  }, 60_000);
+  activeDownloads.set(href, timer);
 }

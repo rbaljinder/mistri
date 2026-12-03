@@ -106,10 +106,37 @@ export function checkedComputed(
         case 'span':
           if (typeof at.unit !== 'string' || !UNITS.has(at.unit)) refuse(`"${name}" moves by no unit`);
           return node(at.of);
-        case 'call':
+        case 'call': {
           if (typeof at.fn !== 'string' || !FUNCTIONS.has(at.fn)) refuse(`"${name}" calls no function an expression knows`);
           if (!Array.isArray(at.args) || !at.args.length) refuse(`"${name}" calls a function with nothing`);
-          return (at.args as unknown[]).forEach(node);
+          const args = at.args as unknown[];
+          const many = at.fn === 'coalesce' || at.fn === 'min' || at.fn === 'max';
+          if (
+            at.fn === 'concat'
+              ? args.length < 1
+              : many
+                ? args.length < 2
+                : at.fn === 'round'
+                  ? args.length < 1 || args.length > 2
+                  : args.length !== 1
+          ) {
+            refuse(`"${name}" calls "${at.fn}" with the wrong number of arguments`);
+          }
+          args.forEach(node);
+          if (at.fn === 'round' && args.length === 2) {
+            const places = args[1] as { k?: unknown; value?: unknown };
+            if (
+              places.k !== 'number' ||
+              typeof places.value !== 'number' ||
+              !Number.isInteger(places.value) ||
+              places.value < 0 ||
+              places.value > 10
+            ) {
+              refuse(`"${name}" calls "round" with decimal places outside 0..10`);
+            }
+          }
+          return;
+        }
         case 'op':
           if (typeof at.op !== 'string' || !OPS.has(at.op)) refuse(`"${name}" has no operator an expression knows`);
           node(at.left);

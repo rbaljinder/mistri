@@ -42,6 +42,7 @@ import { doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js
 import { TENANT_ASSISTANT_RETENTION_DAYS, type TenantAssistantPolicy } from '../policy/appTenantPolicy.js';
 import { TenantLeaseError } from './tenantContexts.js';
 import { tenantHttpHeader } from './tenantHttp.js';
+import { inheritTenantHostIntent } from '../http/tenantHosts.js';
 import { subscribe } from '../processBus.js';
 
 const OFFERED_TTL_MS = 30_000;
@@ -86,7 +87,7 @@ function forwarded(page: IncomingMessage, method: 'GET' | 'POST', target: string
   pairs.push(['sec-fetch-site', 'same-origin'], ['sec-fetch-mode', 'cors'], ['sec-fetch-dest', 'empty']);
   if (payload) pairs.push(['content-type', 'application/json'], ['content-length', String(payload.length)]);
   const socket = page.socket;
-  return Object.assign(Readable.from(payload ? [payload] : []), {
+  const synthetic = Object.assign(Readable.from(payload ? [payload] : []), {
     method,
     url: target,
     headers: Object.fromEntries(pairs),
@@ -98,6 +99,8 @@ function forwarded(page: IncomingMessage, method: 'GET' | 'POST', target: string
     aborted: false,
     socket: { remoteAddress: socket?.remoteAddress, remotePort: socket?.remotePort, remoteFamily: socket?.remoteFamily },
   }) as unknown as IncomingMessage;
+  inheritTenantHostIntent(page, synthetic);
+  return synthetic;
 }
 
 export function createTenantAssistant(options: TenantAssistantOptions) {

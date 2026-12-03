@@ -363,6 +363,19 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     accent: typeof lightAccent === 'string' ? lightAccent : null,
   };
 
+  const signedIn = input.signedIn === true;
+  const whoamiBody = signedIn
+    ? ((answers?.[readKey('GET', `/api/whoami?${new URLSearchParams({ app: app.id })}`)]?.body ??
+        answers?.[readKey('GET', '/api/whoami')]?.body) as { signedIn?: unknown; accountId?: unknown } | undefined)
+    : undefined;
+  const viewerAccount =
+    signedIn && typeof whoamiBody?.accountId === 'string' && whoamiBody.accountId.trim() ? whoamiBody.accountId : undefined;
+  const viewerInfo = Object.freeze({
+    signedIn,
+    ...(viewerAccount ? { account: viewerAccount } : {}),
+    roles: signedIn ? (app.viewerRoles ?? []) : [],
+  });
+
   const host: UiHost = {
     flags: NOOP_FLAGS,
     analytics: NOOP_ANALYTICS,
@@ -388,6 +401,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       return Boolean(tableNamed(schema, resource));
     },
     async rows(resource, options) {
+      if (options.signal?.aborted || activeSignal?.aborted) return { rows: [], more: false };
       const table = tableOf(resource);
       const limit = options.limit ?? 20;
       const show = options.show?.length ? (options.keys ? [...new Set([...primaryKey(table), ...options.show])] : options.show) : undefined;
@@ -407,6 +421,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       return { rows: more ? rows.slice(0, limit) : rows, more };
     },
     async record(resource, key, show, asking = {}) {
+      if (asking.signal?.aborted || activeSignal?.aborted) return undefined;
       const table = tableOf(resource);
       const pk = primaryKey(table);
       const keyObj = typeof key === 'object' && key !== null ? key : { [pk[0]!]: key };
@@ -414,8 +429,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       const rows = await viewRows(table, paths, '', 1, asking.page, keyObj, undefined, asking.include, asking.optionalReads);
       return rows[0];
     },
-    async breakdown(resource, { by, measure, query, limit, page: askingPage, where }) {
-      if (activeSignal?.aborted) return [];
+    async breakdown(resource, { by, measure, query, limit, page: askingPage, where, signal: reqSignal }) {
+      const effectiveSignal = reqSignal ?? activeSignal;
+      if (effectiveSignal?.aborted) return [];
       const table = tableOf(resource);
       const compiled = compileWhere(where, table);
       if ('error' in compiled) return [];
@@ -425,7 +441,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
         '/api/breakdown',
         { text, limit, app: app.id },
         askingPage ? { 'x-mistri-page': askingPage } : undefined,
-        activeSignal,
+        effectiveSignal,
       );
       if (reply.status === 401 || reply.status === 403) {
         throw Object.assign(new Error(`Breakdown refused (${reply.status})`), { status: reply.status });
@@ -433,8 +449,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       if (reply.status >= 400) return [];
       return ((reply.body as { rows?: UiRow[] } | undefined)?.rows ?? []) as UiRow[];
     },
-    async load(pageName, params, loader) {
-      if (activeSignal?.aborted) return undefined;
+    async load(pageName, params, loader, reqSignal) {
+      const effectiveSignal = reqSignal ?? activeSignal;
+      if (effectiveSignal?.aborted) return undefined;
       const bodyScoped = { page: pageName, params, ...(loader === undefined ? {} : { loader }), app: app.id };
       const bodyPlain = { page: pageName, params, ...(loader === undefined ? {} : { loader }) };
       const carried =
@@ -442,7 +459,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
       if (carried && typeof carried === 'object' && 'data' in carried) {
         return (carried as { data?: unknown }).data;
       }
-      const reply = await read('POST', PAGE_LOAD_PATH, bodyScoped, { 'x-mistri-page': pageName }, activeSignal);
+      const reply = await read('POST', PAGE_LOAD_PATH, bodyScoped, { 'x-mistri-page': pageName }, effectiveSignal);
       if (reply.status === 401 || reply.status === 403) {
         throw Object.assign(new Error(`Loader refused (${reply.status})`), { status: reply.status });
       }
@@ -465,10 +482,12 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     fileAddress,
     command(ref) {
       const pub = app.publicCommands && Object.hasOwn(app.publicCommands, ref) ? app.publicCommands[ref] : undefined;
+      const formCmd = signedIn && app.formCommands && Object.hasOwn(app.formCommands, ref) ? app.formCommands[ref] : undefined;
+      const granted = Boolean(pub) || (signedIn && (app.grantedCommands ?? []).includes(ref));
       return {
-        label: pub?.label ?? humanName(ref),
-        granted: Boolean(pub),
-        available: async () => Boolean(pub),
+        label: pub?.label ?? formCmd?.label ?? humanName(ref),
+        granted,
+        available: async () => granted,
         run: async () => ({ status: 'refused' as const, message: '' }),
         open: async () => ({ status: 'refused' as const, message: '' }),
       };
@@ -484,7 +503,7 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
     },
     choices: async () => ({ options: [], more: false }),
     choiceName: async () => null,
-    viewer: () => ({ signedIn: false, roles: [] }),
+    viewer: () => viewerInfo,
     subscribeViewer: () => () => {},
     column(resource, column) {
       const table = tableNamed(schema, resource);

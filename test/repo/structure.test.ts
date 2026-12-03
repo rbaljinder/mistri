@@ -337,6 +337,8 @@ const TENANT_IMPORTERS = [
   'packages/mistri/src/server/api/policyApiOwner.ts',
   'packages/mistri/src/server/api/tenantApiReadOwner.ts',
   'packages/mistri/src/server/cli/apiTokenTenant.ts',
+  // `mistri api init` is an operator's entry point: inspecting a tenant App's auto-API needs its tenant ownership columns.
+  'packages/mistri/src/server/cli/apiInitCommand.ts',
   'packages/mistri/src/server/cli/appMcpMode.ts',
   // `mistri migrate backstop` and the check's backstop step read a tenant App's policy to say what its database must hold
   // for the row-security backstop (docs/postgresql.md): an operator's entry point, as tenant.ts is.

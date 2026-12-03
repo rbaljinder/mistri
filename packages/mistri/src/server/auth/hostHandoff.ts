@@ -23,6 +23,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { appHome, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import type { LedgerAdapter } from '../embed/ledger.js';
 import type { VerifiedSessionInstance } from './auth.js';
+import { sessionMarkExpiry } from './sessionPolicy.js';
+import { instantOf } from './storeObserver.js';
 
 /** The rows this file owns in `verification`, and the only ones it sweeps. */
 export const HOST_PIN = 'mistri-host-pin';
@@ -127,7 +129,7 @@ function sweeper(identifier: string, now: () => number) {
   };
 }
 
-export function hostPins(adapter: () => Promise<HostAdapter>, now: () => number = Date.now) {
+export function hostPins(adapter: () => Promise<HostAdapter>, now: () => number = Date.now, absoluteMs?: number) {
   const sweep = sweeper(HOST_PIN, now);
   const parse = (sessionId: string, row: { value: string } | null): HostPin | null => {
     if (!row) return null;
@@ -137,9 +139,11 @@ export function hostPins(adapter: () => Promise<HostAdapter>, now: () => number 
     return Object.freeze({ ...at, staffSessionId: json.staffSessionId });
   };
   return {
-    async pin(sessionId: string, pin: HostPin, expiresAt: number): Promise<void> {
+    async pin(sessionId: string, pin: HostPin, expiresAt: number, createdAt?: number): Promise<void> {
       const db = await adapter();
       sweep(db);
+      const currentNow = now();
+      const ceiling = sessionMarkExpiry(expiresAt, createdAt ?? currentNow, absoluteMs, currentNow);
       await db.create({
         model: 'verification',
         forceAllowId: true,
@@ -148,9 +152,9 @@ export function hostPins(adapter: () => Promise<HostAdapter>, now: () => number 
           identifier: HOST_PIN,
           /* Led by the staff session's digest, so its pins are found by a prefix and read back whole. */
           value: `${digest('mistri-host-staff', pin.staffSessionId)}|${JSON.stringify({ session: sessionId, ...pin })}`,
-          expiresAt: new Date(expiresAt),
-          createdAt: new Date(now()),
-          updatedAt: new Date(now()),
+          expiresAt: new Date(ceiling),
+          createdAt: new Date(currentNow),
+          updatedAt: new Date(currentNow),
         },
       });
     },
@@ -276,7 +280,7 @@ export interface HostApi {
     body: { userId: string };
     headers: Headers;
     returnHeaders: true;
-  }): Promise<{ headers: Headers; response: { sessionId: string; expiresAt: number } | { refused: true } }>;
+  }): Promise<{ headers: Headers; response: { sessionId: string; expiresAt: number; createdAt?: number } | { refused: true } }>;
   mistriHostEnd(a: { body: { sessionIds: string[] } }): Promise<unknown>;
 }
 
@@ -305,7 +309,11 @@ export async function hostSignInPlugin(load: (name: string) => Promise<Record<st
         if (banned && (until === undefined || !(until <= Date.now()))) return ctx.json({ refused: true });
         const session = await ctx.context.internalAdapter.createSession(String(user.id));
         await setSessionCookie(ctx, { session, user });
-        return ctx.json({ sessionId: String(session.id), expiresAt: new Date(session.expiresAt as Date).getTime() });
+        return ctx.json({
+          sessionId: String(session.id),
+          expiresAt: new Date(session.expiresAt as Date).getTime(),
+          ...(session.createdAt !== undefined ? { createdAt: new Date(session.createdAt as Date).getTime() } : {}),
+        });
       }),
       mistriHostEnd: createAuthEndpoint.serverOnly({ method: 'POST' }, async (ctx) => {
         for (const id of (ctx.body as { sessionIds: string[] }).sessionIds) {
@@ -318,13 +326,28 @@ export async function hostSignInPlugin(load: (name: string) => Promise<Record<st
   };
 }
 
-/** Whether a staff session is still there, unexpired and the same person's: a code it minted is redeemed only while it is. */
-export async function sessionLive(adapter: LedgerAdapter, sessionId: string, now: number, userId: string): Promise<boolean> {
-  const row = await adapter.findOne<{ expiresAt: unknown; userId: unknown }>({
+/** Whether a staff session is still there, unexpired (within both sliding expiry and any absolute ceiling) and the same person's: a code it minted is redeemed only while it is. */
+export async function sessionLive(
+  adapter: LedgerAdapter,
+  sessionId: string,
+  now: number,
+  userId: string,
+  absoluteMs?: number,
+): Promise<boolean> {
+  const row = await adapter.findOne<{ expiresAt: unknown; createdAt?: unknown; userId: unknown }>({
     model: 'session',
     where: [{ field: 'id', value: sessionId }],
   });
-  return Boolean(row) && row!.userId === userId && time(row!.expiresAt) > now;
+  if (!row || row.userId !== userId) return false;
+  const instant = (value: unknown) =>
+    typeof value === 'number' ? value : Number.isFinite(instantOf(value)) ? instantOf(value) : time(value);
+  const expiresAt = instant(row.expiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return false;
+  if (absoluteMs !== undefined) {
+    const createdAt = instant(row.createdAt);
+    if (!Number.isFinite(createdAt) || createdAt + absoluteMs <= now) return false;
+  }
+  return true;
 }
 
 interface SessionCookieOptions {

@@ -279,6 +279,12 @@ export function hideColumns(adapter: Adapter, name: string, rules: HiddenColumnR
     wrapped.explainSql = async () => {
       throw refused('explaining raw SQL is refused with running it');
     };
+  if ('operation' in adapter && typeof (adapter as { operation?: unknown }).operation === 'function')
+    (wrapped as unknown as { operation: () => Promise<never> }).operation = async () => {
+      throw refused(
+        'trying an API operation is refused, because its raw response body can include hidden columns. Remove "hidden" to try operations here',
+      );
+    };
   // A table's DDL spells out every column, the hidden ones too.
   if (adapter.ddl) wrapped.ddl = async (table) => (cuts.has(table) ? undefined : adapter.ddl!(table));
   /* Profile keeps its numbers for the columns that are served. */

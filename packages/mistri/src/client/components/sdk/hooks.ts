@@ -220,7 +220,8 @@ export function useRows(
   host.ssrPrefetch?.(queryKey, () => host.rows(resource, hostAsked), enabled, true);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => host.rows(resource, pageParam ? { ...hostAsked, offset: pageParam } : hostAsked),
+    queryFn: ({ pageParam, signal }) =>
+      host.rows(resource, { ...hostAsked, ...(pageParam ? { offset: pageParam } : {}), ...(signal ? { signal } : {}) }),
     initialPageParam: 0,
     /* The next page starts where the rows read so far end: a refresh re-reads every page from the first. */
     getNextPageParam: (last, pages) => (last.more ? pages.reduce((sum, one) => sum + one.rows.length, 0) : undefined),
@@ -332,18 +333,19 @@ export function useRecord(
   const closed = useClosed(resource, optional);
   const queryKey = ['mistri-ui', 'record', ...host.scope, resource, key, show, include, page] as const;
   const enabled = key !== undefined && key !== null && !closed;
-  const queryFn = async () =>
+  const readRecord = async (signal?: AbortSignal) =>
     (await host.record(resource, key!, show, {
       ...(page ? { page } : {}),
       ...(pageCtx?.optionalReads?.length ? { optionalReads: pageCtx.optionalReads } : {}),
       ...(include ? { include } : {}),
+      ...(signal ? { signal } : {}),
     })) ?? null;
-  host.ssrPrefetch?.(queryKey, queryFn, enabled);
+  host.ssrPrefetch?.(queryKey, () => readRecord(), enabled);
   return optionally(
     withReadState(
       useQuery({
         queryKey,
-        queryFn,
+        queryFn: ({ signal }) => readRecord(signal),
         enabled,
       }),
     ),
@@ -401,13 +403,12 @@ export function useBreakdown(
     [by, written, query, fill, groups],
   );
   const queryKey = ['mistri-ui', 'breakdown', ...host.scope, resource, asked] as const;
-  const queryFn = () => host.breakdown(resource, asked);
-  host.ssrPrefetch?.(queryKey, queryFn, !closed);
+  host.ssrPrefetch?.(queryKey, () => host.breakdown(resource, asked), !closed);
   return optionally(
     withReadState(
       useQuery({
         queryKey,
-        queryFn,
+        queryFn: ({ signal }) => host.breakdown(resource, signal ? { ...asked, signal } : asked),
         select: typed,
         enabled: !closed,
       }),
@@ -465,13 +466,12 @@ export function useLoader(name: string, options: { enabled?: boolean } = {}): Us
     if (name !== frame.loader) notePageLoad(herePath(), name, first.current);
   }, [name, frame.loader]);
   const queryKey = pageLoadKey(host.scope, frame.view, name, place);
-  const queryFn = async () => (await host.load(frame.view, place, name)) ?? null;
   const enabled = options.enabled ?? true;
-  host.ssrPrefetch?.(queryKey, queryFn, enabled);
+  host.ssrPrefetch?.(queryKey, async () => (await host.load(frame.view, place, name)) ?? null, enabled);
   return withReadState(
     useQuery({
       queryKey,
-      queryFn,
+      queryFn: async ({ signal }) => (await host.load(frame.view, place, name, signal)) ?? null,
       placeholderData: keepPreviousData,
       enabled,
     }),
@@ -517,13 +517,28 @@ export function useForm(view: string): UiForm {
   const host = useUiHost();
   const handle = useMemo(() => host.form(view), [host, view]);
   const [outcome, setOutcome] = useState<UiFormOutcome | null>(null);
+  const mounted = useRef(true);
+  const currentHandle = useRef(handle);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (currentHandle.current === handle) return;
+    currentHandle.current = handle;
+    setOutcome(null);
+  }, [handle]);
   const read = withReadState(useQuery({ queryKey: ['mistri-ui', 'form', ...host.scope, view], queryFn: () => handle.state() }));
   const { refetch } = read;
   const opened = useCallback(
     async (input?: Readonly<Record<string, unknown>>, at?: string) => {
       const ended = await handle.open(input, at === undefined ? {} : { at });
-      setOutcome(ended);
-      void refetch();
+      if (mounted.current && currentHandle.current === handle) {
+        setOutcome(ended);
+        void refetch();
+      }
       return ended;
     },
     [handle, refetch],
@@ -549,7 +564,7 @@ export function useForm(view: string): UiForm {
     goTo: (step) => opened(undefined, step),
     startOver: async () => {
       const gone = await handle.startOver();
-      void refetch();
+      if (mounted.current && currentHandle.current === handle) void refetch();
       return gone;
     },
   };
@@ -860,12 +875,13 @@ export function useAction(ref: UiCommandRef): UiCommand {
 /** What `useCommand` and `useAction` share: a handle held as a component holds it, its availability asked of the server once per record. */
 function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
   const [answers, setAnswers] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const [running, setRunning] = useState<ReadonlyMap<string, number>>(new Map());
   const asked = useRef(new Map<string, Readonly<Record<string, unknown>>>());
   const wanted = useRef(new Map<string, Readonly<Record<string, unknown>>>());
   const [round, setRound] = useState(0);
   /* The handle whose answers are wanted: one for another reader or command asks everything again. */
   const current = useRef(handle);
+  const mounted = useRef(true);
   const generation = useRef(0);
   useEffect(() => {
     if (current.current === handle) return;
@@ -874,13 +890,13 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     asked.current.clear();
     setAnswers(new Map());
   }, [handle]);
-  useEffect(
-    () => () => {
-      current.current = undefined as unknown as typeof handle;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       generation.current += 1;
-    },
-    [],
-  );
+    };
+  }, []);
   /* The records a draw asked about, asked of the server after it (one batch, commandAvailability.ts). */
   useEffect(() => {
     const ask = [...wanted.current].filter(([text]) => !asked.current.has(text));
@@ -889,11 +905,24 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     for (const [text, key] of ask) asked.current.set(text, key);
     const by = handle;
     const gen = generation.current;
-    void Promise.all(ask.map(async ([text, key]) => [text, by.granted ? await by.available(key).catch(() => false) : false] as const)).then(
-      (results) => {
-        if (current.current === by && generation.current === gen) setAnswers((before) => new Map([...before, ...results]));
-      },
-    );
+    void Promise.all(
+      ask.map(async ([text, key]) => {
+        if (!by.granted) return { text, ok: true as const, value: false };
+        try {
+          return { text, ok: true as const, value: await by.available(key) };
+        } catch {
+          return { text, ok: false as const };
+        }
+      }),
+    ).then((results) => {
+      if (!mounted.current || current.current !== by || generation.current !== gen) return;
+      const succeeded: Array<[string, boolean]> = [];
+      for (const entry of results) {
+        if (entry.ok) succeeded.push([entry.text, entry.value]);
+        else asked.current.delete(entry.text);
+      }
+      if (succeeded.length) setAnswers((before) => new Map([...before, ...succeeded]));
+    });
   });
   /* Asked again after a run, keeping the last answers until the new ones arrive: a chip does not blink. */
   const again = () => {
@@ -902,11 +931,18 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     setRound((n) => n + 1);
   };
   const track = (text: string, work: Promise<UiCommandOutcome>) => {
-    setRunning((before) => new Set(before).add(text));
+    setRunning((before) => {
+      const next = new Map(before);
+      next.set(text, (next.get(text) ?? 0) + 1);
+      return next;
+    });
     return work.finally(() => {
+      if (!mounted.current) return;
       setRunning((before) => {
-        const next = new Set(before);
-        next.delete(text);
+        const next = new Map(before);
+        const count = (next.get(text) ?? 0) - 1;
+        if (count > 0) next.set(text, count);
+        else next.delete(text);
         return next;
       });
       /* What a command changed may change what is available: asked again after it settles. */
@@ -938,7 +974,7 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
       if (!handle.granted) return 'not-granted';
       return available(record) === false ? 'unavailable' : undefined;
     },
-    isPending: (record) => running.has(keyText(record)),
+    isPending: (record) => (running.get(keyText(record)) ?? 0) > 0,
     run: (record, input, options) => track(keyText(record), handle.run(record, input, options)),
     open: (record, input, options) => track(keyText(record), handle.open(record, input, options)),
     prepare: async (record = {}, input) => {
@@ -1103,7 +1139,7 @@ export function useLook(): UiLook {
     () => JSON.stringify(host.look()),
     () => '',
   );
-  return said ? (JSON.parse(said) as UiLook) : host.look();
+  return useMemo(() => (said ? (JSON.parse(said) as UiLook) : host.look()), [said, host]);
 }
 
 /** One design token's value as the look resolves it — `useToken('--accent')` — for a canvas or an SVG attribute. CSS can say `var(--accent)` itself. */

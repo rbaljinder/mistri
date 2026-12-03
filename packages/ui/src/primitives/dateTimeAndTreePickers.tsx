@@ -20,6 +20,8 @@ import {
 } from '@ui-sdk/react/tree';
 import { Icon } from '../Icon.js';
 import { cx, isEmptyStateSpec, type ControlSize, type EmptyStateSpec } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 import { DatePicker, TimeInput, type DatePickerValue, type HourCycle, type TimeInputGranularity } from './pickers.js';
 import { Select, type SelectOption } from './selection.js';
@@ -730,6 +732,17 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
     });
 
   const hiddenValue = isMultiple ? multiValues.join(',') : (singleValue ?? '');
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const setRootRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(rootRef) ?? popupContainer();
 
   const pickerControl = (
     <FieldControlBridge
@@ -741,6 +754,7 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
     >
       {(fieldAttrs) => (
         <SdkPopover
+          container={portalContainer}
           open={open}
           onOpenChange={(nextOpen) => {
             if (disabled || readOnly) return;
@@ -749,7 +763,7 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
           }}
         >
           <div
-            ref={ref}
+            ref={setRootRef}
             data-slot="tree-select"
             data-size={size}
             data-multiple={isMultiple ? '' : undefined}
@@ -845,6 +859,8 @@ export function TreeSelect(props: TreeSelectProps): React.JSX.Element {
               side="bottom"
               align="start"
               sideOffset={6}
+              container={portalContainer}
+              data-component={componentScope}
               className={cx('nx-popover-content nx-tree-select-content', contentClassName)}
             >
               {searchable ? (

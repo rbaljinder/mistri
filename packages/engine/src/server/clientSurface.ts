@@ -136,7 +136,7 @@ const SHEET_FACES: Readonly<Record<string, { families: readonly string[]; file: 
   manrope: { families: ['Manrope'], file: /^assets\/manrope-latin-[\w-]+\.woff2$/ },
   gabarito: { families: ['Gabarito'], file: /^assets\/gabarito-latin-[\w-]+\.woff2$/ },
   onest: { families: ['Onest'], file: /^assets\/onest-latin-[\w-]+\.woff2$/ },
-  geistmono: { families: ['Geist Mono'], file: /^assets\/geist-mono-latin-[\w-]+\.woff2$/ },
+  geistmono: { families: ['Geist Mono'], data: true, file: /^assets\/geist-mono-latin-[\w-]+\.woff2$/ },
   ledger: { families: ['IBM Plex Mono'], data: true, file: /^assets\/ibm-plex-mono-400-[\w-]+\.woff2$/ },
 };
 

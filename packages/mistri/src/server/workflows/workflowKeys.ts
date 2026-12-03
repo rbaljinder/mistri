@@ -39,16 +39,51 @@ export const wakeKey = (kind: 'start' | 'timer' | 'signal' | 'resume' | 'retry',
    the same key. A tenant id is `[a-z0-9_-]`; one too long for the column is
    named by its digest after `#`, which no tenant id spells. */
 const PARTITION_MAX = 128;
+const HASHED_TENANTS_MAX = 4096;
+const hashedTenants = new Map<string, string>();
+const rememberHashedTenant = (tag: string, tenantId: string): void => {
+  if (hashedTenants.has(tag)) {
+    hashedTenants.delete(tag);
+    hashedTenants.set(tag, tenantId);
+    return;
+  }
+  while (hashedTenants.size >= HASHED_TENANTS_MAX) {
+    const oldest = hashedTenants.keys().next().value;
+    if (oldest === undefined) break;
+    hashedTenants.delete(oldest);
+  }
+  hashedTenants.set(tag, tenantId);
+};
 /** The store's `workflow` for a workflow's instances: its name, or on a tenant App its name and the tenant's. */
 export const workflowPartition = (name: string, tenantId?: string): string => {
   if (tenantId === undefined) return name;
   const plain = `${name}~${tenantId}`;
-  return Buffer.byteLength(plain) <= PARTITION_MAX ? plain : `${name}~#${createHash('sha256').update(tenantId).digest('hex').slice(0, 48)}`;
+  if (Buffer.byteLength(plain) <= PARTITION_MAX) return plain;
+  const tag = `#${createHash('sha256').update(tenantId).digest('hex').slice(0, 48)}`;
+  rememberHashedTenant(tag, tenantId);
+  return `${name}~${tag}`;
 };
 /** The workflow a store's `workflow` names, and whether it is one tenant's partition. */
 export const workflowOfPartition = (partition: string): Readonly<{ name: string; tenant: boolean }> => {
   const at = partition.indexOf('~');
   return at < 0 ? { name: partition, tenant: false } : { name: partition.slice(0, at), tenant: true };
+};
+/** Resolve the raw tenant id from a tenant workflow partition, including hashed long-tenant partitions. */
+export const tenantOfPartition = (partition: string, candidates?: readonly string[]): string | undefined => {
+  const at = partition.indexOf('~');
+  if (at < 0) return undefined;
+  const name = partition.slice(0, at);
+  const tail = partition.slice(at + 1);
+  if (!tail) return undefined;
+  if (!tail.startsWith('#')) return tail;
+  const cached = hashedTenants.get(tail);
+  if (cached !== undefined && workflowPartition(name, cached) === partition) return cached;
+  if (candidates) {
+    for (const candidate of candidates) {
+      if (workflowPartition(name, candidate) === partition) return candidate;
+    }
+  }
+  return undefined;
 };
 /** Whether a retry may wake an instance of this store `workflow`: an ordinary
  * App's when no tenant is named, a tenant's partition only when its own tenant

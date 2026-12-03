@@ -33,6 +33,7 @@ import { loadAppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { checkApiTenantReadCatalog } from '../api/apiTenantReadCatalog.js';
 import { checkApiTenantCommandCatalog } from '../api/apiTenantCommandCatalog.js';
 import { readApiApp } from '../api/appApiValidation.js';
+import { resolveTenantAutoApi } from '../tenant/tenantAutoApi.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { captureTenantOwnership } from '../tenant/tenantOwnership.js';
@@ -82,7 +83,10 @@ async function readIssuance(
     const app = loaded.app,
       source = homeSourceOf(app);
     if (!isTenantApp(app) || !tenantAppShape(app) || !source || !app.sources || !app.api) return refuse();
-    if (!!app.api.commands.length !== (commands !== undefined)) return refuse();
+    const explicitCommands = app.api.commands.length > 0;
+    const autoCommands = Boolean(app.api.auto?.commands);
+    if (explicitCommands && commands === undefined) return refuse();
+    if (!explicitCommands && !autoCommands && commands !== undefined) return refuse();
     const named = app.sources[source].connection;
     const matches = captureTenantData(configured).filter((connection) => connection.id === named || connection.name === named);
     if (matches.length !== 1 || matches[0].http) return refuse();
@@ -179,13 +183,15 @@ async function readIssuance(
       }).length
     )
       return refuse();
-    const reads = checkApiTenantReadCatalog(readApiApp(app), owned);
+    const resolvedApp = resolveTenantAutoApi(app, owned, commands);
+    const reads = checkApiTenantReadCatalog(readApiApp(resolvedApp), owned);
     // The token's scope is drawn from both halves, as serving draws it.
-    const apiCatalog = commands
-      ? Object.freeze({
-          operations: Object.freeze([...reads.operations, ...checkApiTenantCommandCatalog(app, owned, commands).operations]),
-        })
-      : reads;
+    const apiCatalog =
+      resolvedApp.api!.commands.length > 0 && commands
+        ? Object.freeze({
+            operations: Object.freeze([...reads.operations, ...checkApiTenantCommandCatalog(resolvedApp, owned, commands).operations]),
+          })
+        : reads;
     if (!current) return Object.freeze({ catalog: apiCatalog, tenantId, tenant: undefined, platform });
     // Only the tenant realm's roles: the platform realm is never a tenant token's.
     const roles = current.roles.filter((role) => {

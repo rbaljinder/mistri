@@ -47,6 +47,7 @@ type BreakdownAsk = (
   owner?: Record<string, string>;
   /* The free-form page that asks (`x-mistri-page`): a request carries one page's name, so its reads ride alone. */
   page?: string;
+  signal?: AbortSignal;
 };
 interface RunAsk {
   q: string;
@@ -60,6 +61,7 @@ interface Pending {
   ask: BreakdownAsk;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
+  cleanup?: () => void;
 }
 
 /* The server's own ceiling (resourceReadHttp.ts, BREAKDOWN_BATCH). */
@@ -70,6 +72,8 @@ let scheduled = false;
    asks one at a time rather than being refused again. */
 let unsupported = false;
 
+const abortError = (signal: AbortSignal) => signal.reason ?? new DOMException('', 'AbortError');
+
 const item = (ask: BreakdownAsk) =>
   ask.view
     ? { view: ask.view }
@@ -77,16 +81,18 @@ const item = (ask: BreakdownAsk) =>
       ? { run: ask.run }
       : { ...(ask.def ? { def: ask.def } : { text: ask.text }), ...(ask.limit ? { limit: ask.limit } : {}) };
 /* Sent as the page's own request when a page asks, so the server holds it to that page's manifest. */
-const sendAs = (ask: BreakdownAsk, path: string, body: Record<string, unknown>): Promise<unknown> =>
+const sendAs = (ask: BreakdownAsk, path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> =>
   ask.page
-    ? pageApi(ask.page, path, body)
+    ? pageApi(ask.page, path, body, signal)
     : (api as unknown as (path: string, body: Record<string, unknown>) => Promise<unknown>)(path, body);
-const single = (ask: BreakdownAsk) =>
-  ask.view
-    ? sendAs(ask, '/api/view/run', { ...ask.view, ...ask.owner })
+const single = (ask: BreakdownAsk) => {
+  if (ask.signal?.aborted) return Promise.reject(abortError(ask.signal));
+  return ask.view
+    ? sendAs(ask, '/api/view/run', { ...ask.view, ...ask.owner }, ask.signal)
     : ask.run
-      ? sendAs(ask, '/api/run', { ...ask.run, ...ask.owner })
-      : sendAs(ask, '/api/breakdown', { ...item(ask), ...ask.owner });
+      ? sendAs(ask, '/api/run', { ...ask.run, ...ask.owner }, ask.signal)
+      : sendAs(ask, '/api/breakdown', { ...item(ask), ...ask.owner }, ask.signal);
+};
 
 /** A list's first page, answered as `/api/run` would answer it, asked with the breakdowns of the same moment. */
 export function batchedRun<T = unknown>(run: RunAsk, owner?: Record<string, string>): Promise<T> {
@@ -98,17 +104,19 @@ export function batchedRun<T = unknown>(run: RunAsk, owner?: Record<string, stri
  * language says is `{ errors }`, as there), asked with the reads of the same
  * moment: a free-form page's `useRows`, records and choices (ui-sdk host.tsx).
  */
-export async function batchedView<T = unknown>(view: Record<string, unknown>, page?: string): Promise<T> {
+export async function batchedView<T = unknown>(view: Record<string, unknown>, page?: string, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw abortError(signal);
   /* A record page's custom section reads what the page's compose may have brought (composedReads.ts). */
   if (mayBeComposed('/api/view/run')) {
     const composed = await composedReply('/api/view/run', view);
     if (composed !== undefined) return composed as T;
   }
-  return queued<T>({ view, ...(page ? { page } : {}) });
+  return queued<T>({ view, ...(page ? { page } : {}), ...(signal ? { signal } : {}) });
 }
 
 /** One breakdown, answered as `/api/breakdown` would answer it. */
 export async function batchedBreakdown<T = unknown>(ask: BreakdownAsk): Promise<T> {
+  if (ask.signal?.aborted) throw abortError(ask.signal);
   /* A record page's figures come with its compose (composedReads.ts). */
   if (mayBeComposed('/api/breakdown')) {
     const composed = await composedReply('/api/breakdown', { ...item(ask), ...ask.owner });
@@ -121,9 +129,20 @@ export async function batchedBreakdown<T = unknown>(ask: BreakdownAsk): Promise<
 }
 
 function queued<T>(ask: BreakdownAsk): Promise<T> {
+  if (ask.signal?.aborted) return Promise.reject(abortError(ask.signal));
   if (unsupported) return single(ask) as Promise<T>;
   return new Promise<T>((resolve, reject) => {
-    queue.push({ ask, resolve: resolve as (value: unknown) => void, reject });
+    const entry: Pending = { ask, resolve: resolve as (value: unknown) => void, reject };
+    if (ask.signal) {
+      const onAbort = () => {
+        const idx = queue.indexOf(entry);
+        if (idx >= 0) queue.splice(idx, 1);
+        reject(abortError(ask.signal!));
+      };
+      ask.signal.addEventListener('abort', onAbort, { once: true });
+      entry.cleanup = () => ask.signal?.removeEventListener('abort', onAbort);
+    }
+    queue.push(entry);
     if (scheduled) return;
     scheduled = true;
     /* A macrotask, not a microtask: the cards of one render mount their
@@ -143,6 +162,11 @@ async function flush() {
   queue = [];
   const owners = new Map<string, Pending[]>();
   for (const pending of waiting) {
+    pending.cleanup?.();
+    if (pending.ask.signal?.aborted) {
+      pending.reject(abortError(pending.ask.signal));
+      continue;
+    }
     const key = JSON.stringify([pending.ask.owner ?? {}, pending.ask.page ?? null]);
     let group = owners.get(key);
     if (!group) owners.set(key, (group = []));

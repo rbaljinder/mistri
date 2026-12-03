@@ -72,8 +72,13 @@ export function createAppMcpHttp(
   const sessionOptions = () => {
     const session = options.session;
     if (typeof session !== 'function') return Promise.resolve(session);
-    // One composition; a failed one stays failed rather than retrying per POST.
-    made ??= session();
+    if (!made) {
+      const created = session().catch((err) => {
+        if (made === created) made = undefined;
+        throw err;
+      });
+      made = created;
+    }
     return made;
   };
   // Charged to the address; one over its budget is told to wait rather than to sign in.

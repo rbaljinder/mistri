@@ -180,11 +180,12 @@ export function createTenantInvitationHttp(options: {
   readonly appId: string;
   readonly invitations?: TenantInvitations;
   readonly bound: Bound;
+  readonly trustedProxies?: Bound['trustedProxies'];
   readonly assertActive: () => void;
   /** What each target tenant is called, said beside its id (tenantNames.ts). */
   readonly names?: TenantNames;
 }) {
-  const { appId, invitations, assertActive, names } = options,
+  const { appId, invitations, assertActive, names, trustedProxies } = options,
     binding = tenantHttpBinding(options.bound);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const statusRequest = routingPaths(req).some((path) => path.startsWith(`${INVITATION_HTTP_ROOT}/status`));
@@ -247,7 +248,7 @@ export function createTenantInvitationHttp(options: {
         // costs nothing.
         if ([...seen].some((name) => name.startsWith('x-mistri-')) || url.searchParams.get('app') !== appId) return refuse();
         if (!invitations?.claim) return refuse(403);
-        const decision = await invitationClaimLimiter().take(clientAddress(req, options.bound.trustedProxies));
+        const decision = await invitationClaimLimiter().take(clientAddress(req, trustedProxies ?? options.bound.trustedProxies));
         if (!decision.ok) {
           res.setHeader('retry-after', String(decision.retryAfterSeconds));
           send(req, res, 429, {

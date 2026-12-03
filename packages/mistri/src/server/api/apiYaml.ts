@@ -2,20 +2,21 @@
  * AsyncAPI documents, plus HTTP `Accept` negotiation for `/$openapi`. */
 
 const YAML_KEYWORDS = /^(?:~|null|true|false|yes|no|on|off|y|n|\.nan|[+-]?\.inf)$/i;
-const YAML_NUMBER = /^[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$|^0[xXoObB][0-9a-fA-F_]+$/;
+const YAML_NUMBER =
+  /^[+-]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9_]+)?$|^[+-]?0[xXoObB][0-9a-fA-F_]+$|^[+-]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$|^\d{4}-\d{1,2}-\d{1,2}(?:(?:[tT]|\s+)\d{1,2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{1,2}(?::?\d{2})?)?)?$/;
 const YAML_LEADING = /^[\s\-?:,[\]{}#&*!|>'"%@`]/;
 const YAML_DOC_MARKER = /^(?:---|\.\.\.)(?:\s|$)/;
-const YAML_UNSAFE = /\p{Cc}|[\u0085\u2028\u2029]|:\s|\s#|\s$/u;
+const YAML_UNSAFE = /\p{Cc}|[\u007f-\u009f\u2028\u2029\ufeff]|:\s|\s#|\s$/u;
 const YAML_FLOW = /[[\]{},]/;
 const SAFE_KEY = /^[A-Za-z_][A-Za-z0-9_./-]*$/;
 const MAX_YAML_DEPTH = 128;
 const MAX_ACCEPT_LENGTH = 4096;
 
 function quoteString(value: string): string {
-  return JSON.stringify(value)
-    .replace(/\u0085/g, '\\u0085')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
+  return JSON.stringify(value).replace(
+    /[\u007f-\u009f\u2028\u2029\ufeff]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 function formatKey(key: string): string {

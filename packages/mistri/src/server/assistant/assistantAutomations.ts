@@ -115,7 +115,7 @@ export async function dispatchAutomatedRun(params: AutomatedDispatchParams): Pro
   let viewerRoles: readonly string[] | undefined;
   if (payload) {
     tables = await tablesOfLoop(params.bgLoop, params.app.id, prepSignal);
-    viewerRoles = params.viewerRoles ?? payload.viewerRoles;
+    viewerRoles = payload.viewerRoles ?? params.viewerRoles;
   } else if (params.allowWebhookFallback) {
     // Authenticated app receiving a signed webhook with no user session: zero DB rows exposed, empty role set.
     payload = {
@@ -257,11 +257,13 @@ export async function tickSchedulesForOwner(params: {
   if (!schedules.length || !assistantModel()) return [];
   const nowMs = params.nowMs ?? automationNowMs();
   const catchupMs = params.catchupWindowMs ?? 15 * 60_000;
+  const livePayload = await servedToLoop(params.bgLoop(), params.app.id, new AbortController().signal);
+  if (!livePayload) return [];
   const states = await params.store.listAutomations(params.owner);
   const stateById = new Map(states.filter((s) => s.kind === 'schedule').map((s) => [s.automationId, s]));
   const fired: StoredRun[] = [];
 
-  const effectiveRoles = params.viewerRoles ?? (params.app.auth ? [] : undefined);
+  const effectiveRoles = livePayload.viewerRoles ?? params.viewerRoles ?? (params.app.auth ? [] : undefined);
   for (const schedule of schedules) {
     if (schedule.roles && effectiveRoles && !effectiveRoles.some((r) => schedule.roles!.includes(r))) continue;
     const saved = stateById.get(schedule.id);
@@ -280,7 +282,7 @@ export async function tickSchedulesForOwner(params: {
       owner: params.owner,
       app: params.app,
       bgLoop: params.bgLoop(),
-      ...(params.viewerRoles ? { viewerRoles: params.viewerRoles } : {}),
+      ...(effectiveRoles ? { viewerRoles: effectiveRoles } : {}),
       title: schedule.label,
       prompt: schedule.prompt,
       source: `schedule:${schedule.id}`,
@@ -307,17 +309,37 @@ interface RegisteredScheduleOwner {
   tokensPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
 }
+const MAX_SCHEDULE_OWNERS = 256;
+const MAX_TRIGGER_COOLDOWNS = 2048;
+const TRIGGER_COOLDOWN_PRUNE_MS = 60 * 60_000;
 const scheduleOwners = new Map<string, RegisteredScheduleOwner>();
 let tickerTimer: ReturnType<typeof setInterval> | undefined;
 
 export function registerScheduleOwner(entry: RegisteredScheduleOwner): void {
   if (!entry.app.assistant?.backgroundRuns?.schedules.length) return;
   const key = JSON.stringify([entry.owner.app, entry.owner.tenant, entry.owner.account]);
+  scheduleOwners.delete(key);
+  while (scheduleOwners.size >= MAX_SCHEDULE_OWNERS) {
+    const oldest = scheduleOwners.keys().next().value;
+    if (oldest !== undefined) scheduleOwners.delete(oldest);
+    else break;
+  }
   scheduleOwners.set(key, entry);
   if (!tickerTimer) {
     tickerTimer = setInterval(() => {
-      for (const item of scheduleOwners.values()) {
-        void tickSchedulesForOwner(item).catch(() => {
+      for (const [ownerKey, item] of [...scheduleOwners.entries()]) {
+        void (async () => {
+          if (item.withdrawn && (await item.withdrawn())) {
+            scheduleOwners.delete(ownerKey);
+            return;
+          }
+          const live = await servedToLoop(item.bgLoop(), item.app.id, new AbortController().signal);
+          if (!live) {
+            scheduleOwners.delete(ownerKey);
+            return;
+          }
+          await tickSchedulesForOwner({ ...item, ...(live.viewerRoles ? { viewerRoles: live.viewerRoles } : {}) });
+        })().catch(() => {
           /* Background schedule tick errors are isolated per owner. */
         });
       }
@@ -412,6 +434,17 @@ function evaluateRecordTriggers(params: {
       if (trigger.cooldownSeconds > 0 && lastFiredAt !== undefined && nowMs - lastFiredAt < trigger.cooldownSeconds * 1000) {
         continue;
       }
+      if (triggerCooldowns.size >= MAX_TRIGGER_COOLDOWNS) {
+        for (const [k, ts] of triggerCooldowns) {
+          if (nowMs - ts >= TRIGGER_COOLDOWN_PRUNE_MS) triggerCooldowns.delete(k);
+        }
+        while (triggerCooldowns.size >= MAX_TRIGGER_COOLDOWNS) {
+          const oldest = triggerCooldowns.keys().next().value;
+          if (oldest !== undefined) triggerCooldowns.delete(oldest);
+          else break;
+        }
+      }
+      triggerCooldowns.delete(cooldownKey);
       triggerCooldowns.set(cooldownKey, nowMs);
 
       const changeSummary = eventKind === 'update' && changedFields.length ? ` (updated fields: ${changedFields.join(', ')})` : '';

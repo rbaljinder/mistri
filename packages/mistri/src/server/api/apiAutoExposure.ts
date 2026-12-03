@@ -12,7 +12,7 @@
  *   entries always override or extend what `auto` derives.
  */
 import { isTenantApp, type AppDef } from '../../shared/app.js';
-import { apiTokenRoles, type ApiAutoDef, type AppApiDef } from '../../shared/appApi.js';
+import { type ApiAutoDef, type AppApiDef } from '../../shared/appApi.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { defineCommands, getCommandEvents, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { genericWriteOf } from '../commands/genericWriteBrand.js';
@@ -47,16 +47,22 @@ export function deriveAutoApi(
   if (!baseApi) throw new Error('Automatic API exposure requires an api declaration.');
   const auto = autoOverride ?? baseApi.auto ?? defaultAuto();
   const excluded = new Set(auto.exclude);
-  const roles = apiTokenRoles(baseApi);
-
-  const { resources, views, skipped } = deriveAutoReadExposure(app, schema, options, auto);
+  const readOptions = options.evidence
+    ? {
+        ...options,
+        writableResource: (tableId: string) => {
+          const conn = options.evidence!.connectionFor(tableId);
+          return conn !== undefined && options.evidence!.writableConnection(conn) && options.evidence!.transactionalConnection(conn);
+        },
+      }
+    : options;
+  const { resources, views, skipped } = deriveAutoReadExposure(app, schema, readOptions, auto);
 
   // Commands
   const commands = [...baseApi.commands];
   const seenCommands = new Set(commands.map((c) => c.command.id));
   const registry = options.commands ? defineCommands(options.commands) : undefined;
   if (auto.commands && registry) {
-    const roleGrants = roles.map((role) => app.auth?.roles?.[role]).filter((g): g is NonNullable<typeof g> => Boolean(g));
     for (const cmdId of Object.keys(registry).sort()) {
       if (seenCommands.has(cmdId)) continue;
       if (excluded.has(cmdId)) {
@@ -65,6 +71,10 @@ export function deriveAutoApi(
       }
       const cmd = registry[cmdId];
       if (genericWriteOf(cmd)) continue;
+      if (!options.evidence) {
+        skipped.push({ kind: 'command', name: cmdId, reason: 'connection evidence is required to validate command exposure' });
+        continue;
+      }
       const ref =
         cmd.target !== undefined
           ? {
@@ -79,38 +89,27 @@ export function deriveAutoApi(
               version: cmd.version,
               input: structuredClone(cmd.fields) as never,
             };
-      if (options.evidence) {
-        const probeApi: AppApiDef = {
-          ...baseApi,
-          resources,
-          views,
-          commands: [{ command: ref }],
-          events: [],
+      const probeApi: AppApiDef = {
+        ...baseApi,
+        resources,
+        views,
+        commands: [{ command: ref }],
+        events: [],
+      };
+      try {
+        const authority = {
+          ...options.evidence,
+          ...(options.managedOwnership ? { managedOwnership: options.managedOwnership } : {}),
         };
-        try {
-          const authority = {
-            ...options.evidence,
-            ...(options.managedOwnership ? { managedOwnership: options.managedOwnership } : {}),
-          };
-          scopedCommandCatalog(probeApi, app, schema, registry, authority);
-          commands.push({ command: ref });
-          seenCommands.add(cmdId);
-        } catch (error) {
-          skipped.push({
-            kind: 'command',
-            name: cmdId,
-            reason: error instanceof Error ? error.message : 'not eligible for API exposure',
-          });
-        }
-      } else {
-        // Without live connection evidence (e.g. offline `mistri api init`), include commands granted to an API role.
-        const granted = roleGrants.some((g) => g.commands?.includes(cmdId));
-        if (granted) {
-          commands.push({ command: ref });
-          seenCommands.add(cmdId);
-        } else {
-          skipped.push({ kind: 'command', name: cmdId, reason: 'no API role is granted this command' });
-        }
+        scopedCommandCatalog(probeApi, app, schema, registry, authority);
+        commands.push({ command: ref });
+        seenCommands.add(cmdId);
+      } catch (error) {
+        skipped.push({
+          kind: 'command',
+          name: cmdId,
+          reason: error instanceof Error ? error.message : 'not eligible for API exposure',
+        });
       }
     }
   }

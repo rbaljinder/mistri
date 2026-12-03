@@ -438,6 +438,16 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
 }
 
 const AUTO_KEYS = ['resources', 'writes', 'views', 'commands', 'events', 'exclude'];
+const AUTO_EXCLUDE_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
+function excludeName(raw: unknown, where: string): string {
+  if (typeof raw !== 'string' || !raw || raw.length > MAX_NAME) return fail(where, 'expected a resource, view or command name');
+  const parts = raw.split('.');
+  if (parts.length > 2 || parts.some((part) => !AUTO_EXCLUDE_SEGMENT.test(part) || RESERVED_NAMES.has(part))) {
+    return fail(where, 'expected a non-reserved resource, view or command name');
+  }
+  return raw;
+}
 
 function parseAuto(raw: unknown, where: string): ApiAutoDef | undefined {
   if (raw === false) return undefined;
@@ -449,7 +459,7 @@ function parseAuto(raw: unknown, where: string): ApiAutoDef | undefined {
     return entry[key] as boolean;
   };
   const exclude =
-    entry.exclude === undefined ? [] : strings(entry.exclude, `${where}.exclude`, MAX_ENTRIES, (name, spot) => identifier(name, spot));
+    entry.exclude === undefined ? [] : strings(entry.exclude, `${where}.exclude`, MAX_ENTRIES, (name, spot) => excludeName(name, spot));
   return {
     resources: flag('resources'),
     writes: flag('writes'),

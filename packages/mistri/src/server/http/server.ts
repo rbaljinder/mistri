@@ -163,9 +163,23 @@ export function createApp(options: {
   }
   const apiHost = options.apiReads ? options.apps![0] : undefined;
   const apiApp = apiHost?.app.app;
-  const autoWrites = Boolean(apiApp?.api?.auto?.writes && (apiApp.auth?.rows ?? 'all') === 'all');
+  const hasWritableConnection = (() => {
+    if (!apiApp) return false;
+    if (apiApp.sources) {
+      return Object.values(apiApp.sources).some((src) =>
+        options.registry
+          .list()
+          .some((c) => (c.id === src.connection || c.name === src.connection) && options.registry.configOf(c.id)?.writable === true),
+      );
+    }
+    const matches = apiApp.connection
+      ? options.registry.list().filter((c) => c.id === apiApp.connection || c.name === apiApp.connection)
+      : options.registry.list();
+    return matches.some((c) => options.registry.configOf(c.id)?.writable === true);
+  })();
+  const autoWrites = Boolean(apiApp?.api?.auto?.writes && (apiApp.auth?.rows ?? 'all') === 'all' && hasWritableConnection);
   const autoCommands = Boolean(
-    apiApp?.api?.auto?.commands && (policyApi ? options.policy!.commands : options.commands?.appId === apiApp.id),
+    apiApp?.api?.auto?.commands && hasWritableConnection && (policyApi ? options.policy!.commands : options.commands?.appId === apiApp.id),
   );
   const exposesCommands = apiExposesCommands(apiApp?.api) || autoWrites || autoCommands;
   if (exposesCommands && (policyApi ? !options.policy!.commands : options.commands?.appId !== apiHost!.app.app.id)) {
@@ -225,7 +239,7 @@ export function createApp(options: {
             return {
               from: routing,
               document: () =>
-                renderAppApiOpenApi(apiApp, routing.schema, {
+                renderAppApiOpenApi(routing.app, routing.schema, {
                   integers: options.apiReads!.integers,
                   ...(routing.registry ? { commands: routing.registry, evidence: routing.evidence } : {}),
                 }),
@@ -299,7 +313,7 @@ export function createApp(options: {
                 routing = owner.routing;
               return {
                 version: runtimeVersion(),
-                app: apiApp,
+                app: routing.app,
                 schema: routing.schema,
                 integers: options.apiReads!.integers,
                 deliver: tenantAppMcpReads(owner),
@@ -387,8 +401,8 @@ export function createApp(options: {
       // Dedicated namespace owns malformed aliases as well as valid routes,
       // before the browser gate can inspect a cookie or proxy identity.
       if (apiMcp && (await apiMcp.handle(req, res))) return;
-      if (apiCommands && (await apiCommands.handle(req, res))) return;
-      if (apiReads && (await apiReads.handle(req, res))) return;
+      if (apiCommands && (await apiCommands.handle(req, res, mount.base))) return;
+      if (apiReads && (await apiReads.handle(req, res, mount.base))) return;
       const dispatch = (reply: ServerResponse) =>
         handle(req, reply, url, {
           registry: options.registry,

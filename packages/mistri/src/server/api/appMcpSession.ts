@@ -134,14 +134,18 @@ export function postgresAppMcpCommands(owner: Awaited<ReturnType<typeof createPo
  * answer over through `send`, after its own final token check, on either
  * engine (SQLite on its stack, PostgreSQL inside the native handoff). */
 export function tenantAppMcpReads(owner: Omit<Awaited<ReturnType<typeof createTenantApiOwner>>, 'serviceLive'>): Deliver {
-  return (credential, request, _signal, write) =>
+  return (credential, request, signal, write) =>
     withReadRoute('mcp', async () => {
-      const send = (answer: Answer) => write(answer);
+      if (signal.aborted) return;
+      const send = (answer: Answer) => {
+        if (signal.aborted) throw new Error('cancelled');
+        write(answer);
+      };
       await ('tools' in request
-        ? owner.readTools(credential, send)
+        ? owner.readTools(credential, send, signal)
         : 'key' in request
-          ? owner.readItem(credential, request.operationId, request.key, send)
-          : owner.readList(credential, request.operationId, request.query, send));
+          ? owner.readItem(credential, request.operationId, request.key, send, signal)
+          : owner.readList(credential, request.operationId, request.query, send, signal));
     });
 }
 
@@ -149,9 +153,13 @@ export function tenantAppMcpCommands(owner: Omit<Awaited<ReturnType<typeof creat
   /* A command's own reads of an audited resource come by the same door as the transport (server/readAudit.ts). */
   return (credential, request, signal, write) =>
     withReadRoute('mcp', async () => {
-      const send = (answer: Answer) => write(answer);
+      if (signal.aborted) return;
+      const send = (answer: Answer) => {
+        if (signal.aborted) throw new Error('cancelled');
+        write(answer);
+      };
       if ('tools' in request) {
-        await owner.readTools(credential, send);
+        await owner.readTools(credential, send, signal);
         return;
       }
       const envelope = owner.map(request.route, request.headers, request.body, request.chosen);

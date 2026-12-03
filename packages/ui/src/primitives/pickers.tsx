@@ -48,7 +48,9 @@ import {
 } from '@ui-sdk/react/trigger-menu';
 import { Icon } from '../Icon.js';
 import { cx, isEmptyStateSpec, type ControlSize, type EmptyStateSpec } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
 import { resolveLocale } from '../internal/locale.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { PHONE_QUERY } from '../internal/ruler.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 
@@ -516,6 +518,10 @@ export function DatePicker(props: DatePickerProps): React.JSX.Element {
     return isRange ? getDefaultRangePresets(timeZone) : getDefaultSinglePresets(timeZone);
   }, [effectivePresets, isRange, timeZone]);
 
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
+
   const pickerNode = (
     <FieldControlBridge
       id={explicitId}
@@ -563,6 +569,7 @@ export function DatePicker(props: DatePickerProps): React.JSX.Element {
               disabled,
               required,
               name,
+              container: portalContainer,
               className: cx('nx-date-picker', className),
             } as unknown as React.ComponentProps<typeof SdkDatePicker>)}
           >
@@ -570,6 +577,7 @@ export function DatePicker(props: DatePickerProps): React.JSX.Element {
               ((state) => (
                 <>
                   <div
+                    ref={anchorRef}
                     data-slot={unstyledGroup ? 'date-picker-box' : 'input-group'}
                     data-size={size}
                     data-invalid={!unstyledGroup && fieldAttrs['aria-invalid'] ? '' : undefined}
@@ -622,7 +630,12 @@ export function DatePicker(props: DatePickerProps): React.JSX.Element {
                     ) : null}
                   </div>
 
-                  <SdkDatePickerContent sideOffset={6} className={cx('nx-date-picker-content', contentClassName)}>
+                  <SdkDatePickerContent
+                    sideOffset={6}
+                    container={portalContainer}
+                    data-component={componentScope}
+                    className={cx('nx-date-picker-content', contentClassName)}
+                  >
                     <div className="nx-date-picker-popover-layout" data-has-presets={resolvedPresets.length > 0 ? '' : undefined}>
                       {resolvedPresets.length > 0 ? (
                         <div className="nx-date-picker-presets">
@@ -1014,14 +1027,19 @@ export function TriggerMenu<T = string>(props: TriggerMenuProps<T>): React.JSX.E
     legacyOnChange?.(event);
   };
 
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
+
   const menuNode = (
     <SdkTriggerMenu<T>
       triggers={resolvedTriggers}
+      container={portalContainer}
       onSelect={onSelect ? (val, details) => onSelect({ value: val, label: String(val) }, details.trigger) : undefined}
     >
       {children ?? (
         <>
-          <div className={cx('nx-trigger-menu-box', className)}>
+          <div ref={anchorRef} className={cx('nx-trigger-menu-box', className)}>
             {multiline ? (
               <SdkTriggerMenuInput
                 ref={ref as React.Ref<HTMLTextAreaElement>}
@@ -1064,7 +1082,12 @@ export function TriggerMenu<T = string>(props: TriggerMenuProps<T>): React.JSX.E
             <SdkTriggerMenuHint className="nx-trigger-menu-hint" />
           </div>
 
-          <SdkTriggerMenuContent sideOffset={6} className={cx('nx-trigger-menu-content', contentClassName)}>
+          <SdkTriggerMenuContent
+            sideOffset={6}
+            container={portalContainer}
+            data-component={componentScope}
+            className={cx('nx-trigger-menu-content', contentClassName)}
+          >
             <SdkTriggerMenuList className="nx-popup-list" />
             {resolvedEmpty ? <SdkTriggerMenuEmpty className="nx-popup-empty">{renderEmptyNode(resolvedEmpty)}</SdkTriggerMenuEmpty> : null}
           </SdkTriggerMenuContent>

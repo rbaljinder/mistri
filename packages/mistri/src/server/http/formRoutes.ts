@@ -11,11 +11,12 @@
 import type { ServerResponse } from 'node:http';
 import { cookieUnder } from '@mistriwork/engine/shared/mount.js';
 import { captureHttpCommandFlags } from '../flags/httpRuntime.js';
-import { isPublicForm, isRowPolicyApp, isTenantApp, type AppDef, type AppFormView } from '../../shared/app.js';
+import { isPublicForm, isRowPolicyApp, isTenantApp, logicalResource, type AppDef, type AppFormView } from '../../shared/app.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { MAX_COMMAND_BYTES } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { businessCommandHttpError, commandBody, holdCommandBody } from '../commands/businessCommandHttp.js';
 import { checkCommandStep } from '../commands/commandCheck.js';
+import { hearingWrites } from '../commands/commandWrites.js';
 import {
   dispatchPublicFormHttp,
   dispatchPublicFormSubmissionHttp,
@@ -40,6 +41,7 @@ import { challengePasses, type HumanCheck } from '../commands/challenges.js';
 import { inSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { localizedApp, type AppHost } from '../app/apps.js';
 import { askedLocale, catalogLocales, requestLocale, varyOnPick } from '../app/readerLocale.js';
+import { invalidatePublicTables } from './publicPageCache.js';
 
 /** The header a public door's human check token travels in, read before the body (commands/challenges.ts). */
 const CHALLENGE_HEADER = 'x-mistri-challenge';
@@ -325,32 +327,39 @@ export async function publicFormRoutes(ctx: RequestContext): Promise<boolean> {
     if (policy || isRowPolicyApp(app) || isTenantApp(app) || !commands || commands.appId !== app.id) return closed(res);
     const connection = appEntrypoint(signedIn, registry);
     if (!connection) return closed(res);
-    const reply = await dispatchSavedFormHttp({
-      req,
-      res,
-      registry,
-      app,
-      commands: commands.registry,
-      connection,
-      key,
-      form: form as SavedForm,
-      captureFlags: captureHttpCommandFlags,
-      action: action!,
-      secure: secureRequest(req, bound.trustedProxies),
-      client: clientAddress(req, bound.trustedProxies),
-      ...(commands.events ? { events: commands.events } : {}),
-      // The verified session's account alone: a link names it, and an owner reads by it.
-      ...(ctx.identity.id
-        ? {
-            account: {
-              id: ctx.identity.id,
-              ...(ctx.identity.who ? { who: ctx.identity.who } : {}),
-              ...(ctx.identity.name ? { name: ctx.identity.name } : {}),
-              // Only an address the sign-in store says was proved finds an application by email.
-              ...(ctx.identity.emailVerified && ctx.identity.who ? { verifiedEmail: ctx.identity.who.trim().toLowerCase() } : {}),
-            },
-          }
-        : {}),
+    const reply = await hearingWrites(async (heard) => {
+      const out = await dispatchSavedFormHttp({
+        req,
+        res,
+        registry,
+        app,
+        commands: commands.registry,
+        connection,
+        key,
+        form: form as SavedForm,
+        captureFlags: captureHttpCommandFlags,
+        action: action!,
+        secure: secureRequest(req, bound.trustedProxies),
+        client: clientAddress(req, bound.trustedProxies),
+        ...(commands.events ? { events: commands.events } : {}),
+        // The verified session's account alone: a link names it, and an owner reads by it.
+        ...(ctx.identity.id
+          ? {
+              account: {
+                id: ctx.identity.id,
+                ...(ctx.identity.who ? { who: ctx.identity.who } : {}),
+                ...(ctx.identity.name ? { name: ctx.identity.name } : {}),
+                // Only an address the sign-in store says was proved finds an application by email.
+                ...(ctx.identity.emailVerified && ctx.identity.who ? { verifiedEmail: ctx.identity.who.trim().toLowerCase() } : {}),
+              },
+            }
+          : {}),
+      });
+      if (out.status >= 200 && out.status < 300) {
+        const tables = [...new Set([...heard.values()].flat())];
+        if (tables.length) invalidatePublicTables(registry, app.id, tables);
+      }
+      return out;
     });
     if (reply.cookies?.length)
       res.setHeader(
@@ -366,15 +375,20 @@ export async function publicFormRoutes(ctx: RequestContext): Promise<boolean> {
       return true;
     }
     try {
-      const result = await dispatchPublicFormSubmissionHttp({
-        req,
-        res,
-        locale: requestLocale(app, { visitor: true, req, asked: askedLocale(req) }),
-        // The visitor's own cookie names whose held files the run may take; where they land is the intake's captured scope.
-        submit: (body, execution) => {
-          const visitor = readVisitorToken(req, key);
-          return policy.submitPublicForm!(key, body, visitor ? { ...execution, visitor } : execution);
-        },
+      const result = await hearingWrites(async (heard) => {
+        const out = await dispatchPublicFormSubmissionHttp({
+          req,
+          res,
+          locale: requestLocale(app, { visitor: true, req, asked: askedLocale(req) }),
+          // The visitor's own cookie names whose held files the run may take; where they land is the intake's captured scope.
+          submit: (body, execution) => {
+            const visitor = readVisitorToken(req, key);
+            return policy.submitPublicForm!(key, body, visitor ? { ...execution, visitor } : execution);
+          },
+        });
+        const tables = [...new Set([...heard.values()].flat())];
+        if (tables.length) invalidatePublicTables(registry, app.id, tables);
+        return out;
       });
       send(res, 200, result);
     } catch (error) {
@@ -394,26 +408,39 @@ export async function publicFormRoutes(ctx: RequestContext): Promise<boolean> {
   const connection = appEntrypoint(signedIn, registry);
   if (!connection) return closed(res);
   try {
-    const result = await dispatchPublicFormHttp({
-      /* The stock form's decoy: a submission that filled it is answered as accepted and written nowhere. */
-      extra: ['trap'],
-      admit: ({ trap }) => {
-        if (!(typeof trap === 'string' && trap.trim())) return undefined;
-        countDecoy(form.command.id);
-        return 'decoy';
-      },
-      req,
-      res,
-      registry,
-      app,
-      commands: commands.registry,
-      connection,
-      key,
-      command: form.command,
-      captureFlags: captureHttpCommandFlags,
-      ...(commands.events ? { events: commands.events } : {}),
-      // Whose held files the submission may take: this visitor's, by their own cookie.
-      ...(readVisitorToken(req, key) ? { visitor: readVisitorToken(req, key) } : {}),
+    let decoy = false;
+    const result = await hearingWrites(async (heard) => {
+      const out = await dispatchPublicFormHttp({
+        /* The stock form's decoy: a submission that filled it is answered as accepted and written nowhere. */
+        extra: ['trap'],
+        admit: ({ trap }) => {
+          if (!(typeof trap === 'string' && trap.trim())) return undefined;
+          decoy = true;
+          countDecoy(form.command.id);
+          return 'decoy';
+        },
+        req,
+        res,
+        registry,
+        app,
+        commands: commands.registry,
+        connection,
+        key,
+        command: form.command,
+        captureFlags: captureHttpCommandFlags,
+        ...(commands.events ? { events: commands.events } : {}),
+        // Whose held files the submission may take: this visitor's, by their own cookie.
+        ...(readVisitorToken(req, key) ? { visitor: readVisitorToken(req, key) } : {}),
+      });
+      if (!decoy) {
+        const tables = [...new Set([...heard.values()].flat())];
+        if (tables.length) invalidatePublicTables(registry, app.id, tables);
+        else {
+          const cmd = commands.registry[form.command.id];
+          if (cmd?.target) invalidatePublicTables(registry, app.id, [logicalResource(app, cmd.source, cmd.target)]);
+        }
+      }
+      return out;
     });
     send(res, 200, result);
   } catch (error) {

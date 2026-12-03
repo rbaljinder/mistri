@@ -30,6 +30,8 @@ interface UiAsking {
   optionalReads?: readonly string[];
   /** Structured parent FK joins and bounded 1-to-many child includes returned on each row. */
   include?: ViewIncludeSpec;
+  /** Optional cancellation signal forwarded from the query layer. */
+  signal?: AbortSignal;
 }
 export interface UiRowsOptions extends UiAsking {
   /** A condition written as an object (`{ status: 'booked' }`), or a list of them joined by `and` (a `<Scope>`'s and
@@ -300,7 +302,7 @@ export interface UiHost {
   ): Promise<UiRow | undefined>;
   /** A free-form page's loader, run on the server for this reader: what the page is drawn with. `loader` names one of
       the page's `loaders`; without it the page's own `loader` runs. */
-  load(page: string, params: Readonly<Record<string, string>>, loader?: string): Promise<unknown>;
+  load(page: string, params: Readonly<Record<string, string>>, loader?: string, signal?: AbortSignal): Promise<unknown>;
   breakdown(resource: string, options: UiBreakdownOptions): Promise<UiRow[]>;
   openRecord(resource: string, key: Readonly<Record<string, unknown>>, options?: { mode?: OpenMode; label?: string }): void;
   openView(view: string, options?: UiOpenViewOptions): void;

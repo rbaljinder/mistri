@@ -41,6 +41,7 @@ import { renderApiAsyncApi } from './apiAsyncApi.js';
 /* An agent's tool call reads through this owner too: its door is MCP, set where the session delivers (appMcpSession.ts). */
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
 import { withReadAuditSink, withReadAuditSinkPer } from '../readAuditStore.js';
+import { commandsOf } from '../stores/commandStores.js';
 
 const refuse = (): never => {
   throw new ApiReadFailure('temporarily_unavailable');
@@ -175,10 +176,17 @@ export async function createPostgresApiReadOwner(
     // is used to execute a request or authorize a final native handoff.
     const discovery = await loadAppRuntimeResources(registry, app, connection);
     current();
+    const evidence = {
+      connectionFor: discovery.connectionFor,
+      writableConnection: (id: string) => configs.has(id) && registry.configOf(id)?.writable === true,
+      transactionalConnection: (id: string) => configs.has(id) && !!commandsOf(discovery.forConnection(id)).commandTransaction,
+    };
+    const resolvedFull = app.api.auto
+      ? resolveAutoApi(initial.app, discovery.schema, { ...(commands ? { commands } : {}), evidence })
+      : initial.app;
     if (app.api.auto) {
-      const full = resolveAutoApi(initial.app, discovery.schema, { commands });
-      app = readApiApp(full);
-      exposesCommands = app !== full;
+      app = readApiApp(resolvedFull);
+      exposesCommands = app !== resolvedFull;
     }
     const catalog = checkApiReadCatalog(app.api!, app, discovery.schema);
     const lanes = single ? [connection] : apiReadLaneConnections(catalog, bindings);
@@ -373,9 +381,9 @@ export async function createPostgresApiReadOwner(
                       body: JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } }),
                     });
                   // The token's events, about records its roles read (apiEventFeed.ts).
-                  const admit = eventFeedAudience(initial.app, resources.schema, observed);
+                  const admit = eventFeedAudience(resolvedFull, resources.schema, observed);
                   const page = await events.withReadClient((client) =>
-                    readPostgresEventFeed(client, initial.app, query!, admit, integers, feedSource.sourceId),
+                    readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId),
                   );
                   requestCurrent();
                   // Events about records of an audited resource are reads of them: written before the page leaves (readAudit.ts).
@@ -405,7 +413,7 @@ export async function createPostgresApiReadOwner(
                   return Object.freeze({ status: 200 as const, body: JSON.stringify(page) });
                 }
                 if (asyncapi) {
-                  const document = renderApiAsyncApi(initial.app, commands, { integers, scope: observed.operations });
+                  const document = renderApiAsyncApi(resolvedFull, commands, { integers, scope: observed.operations });
                   return Object.freeze({ status: 200 as const, body: JSON.stringify(document) });
                 }
                 if (tools) {

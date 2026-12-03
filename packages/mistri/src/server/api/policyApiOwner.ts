@@ -75,6 +75,8 @@ import { createApiScopeMint } from './apiScopeMint.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { commandsOf } from '../stores/commandStores.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
+import { hearingWrites } from '../commands/commandWrites.js';
+import { invalidatePublicTables } from '../http/publicPageCache.js';
 
 type Answer = Readonly<{ status: 200 | 404; body: string }>;
 type Send = (answer: Answer) => void;
@@ -241,12 +243,13 @@ export async function createPolicyApiOwner(input: {
       return work;
     };
 
-    const read = (credential: unknown, operationId: string, request: Input, send: Send) => {
+    const read = (credential: unknown, operationId: string, request: Input, send: Send, signal?: AbortSignal) => {
       if (!callable(send)) return Promise.reject(new ApiReadFailure('temporarily_unavailable'));
       return track(
         (async (): Promise<'sent' | 'uncertain'> => {
-          if (retired) return refuse();
+          if (retired || signal?.aborted) return refuse();
           const { handle, observed } = await observe(credential);
+          if (signal?.aborted) return refuse();
           const spec = 'spec' in request,
             tools = 'tools' in request;
           if (!spec && !tools && !observed.operations.includes(operationId)) return refuse('forbidden');
@@ -448,10 +451,15 @@ export async function createPolicyApiOwner(input: {
                 if (mode === 'prepare') return context.commands.prepare(captured, signal ? { signal } : {});
                 // What the call picked, read again under this principal's own rows, never a stored pick: `ctx.chosen`.
                 const picked = Object.keys(ask).length ? await resolveApiChosen(app, schema, context.data, ask) : undefined;
-                return context.commands.execute(captured, {
-                  ...(signal ? { signal } : {}),
-                  door,
-                  ...(picked ? { chosen: picked.chosen } : {}),
+                return hearingWrites(async (heard) => {
+                  const executed = await context.commands!.execute(captured, {
+                    ...(signal ? { signal } : {}),
+                    door,
+                    ...(picked ? { chosen: picked.chosen } : {}),
+                  });
+                  const tables = [...new Set([...heard.values()].flat())];
+                  if (tables.length) invalidatePublicTables(registry, served.id, tables);
+                  return executed;
                 });
               });
               outcome =
@@ -500,18 +508,20 @@ export async function createPolicyApiOwner(input: {
       );
     };
 
-    const readItem = (credential: unknown, operationId: string, key: string, send: Send) => read(credential, operationId, { key }, send);
+    const readItem = (credential: unknown, operationId: string, key: string, send: Send, signal?: AbortSignal) =>
+      read(credential, operationId, { key }, send, signal);
     // The key is proven readable through this owner's own item read, as the parent token.
     const mintScope = served.api!.scopes ? createApiScopeMint({ app: served, auth: input.auth, observe, readItem }) : undefined;
 
     return Object.freeze({
       readItem,
       ...(mintScope ? { mintScope } : {}),
-      readList: (credential: unknown, operationId: string, query: string, send: Send) => read(credential, operationId, { query }, send),
+      readList: (credential: unknown, operationId: string, query: string, send: Send, signal?: AbortSignal) =>
+        read(credential, operationId, { query }, send, signal),
       /** The `$openapi` document — composed when the App exposes commands — narrowed per token. */
-      readSpec: (credential: unknown, send: Send) => read(credential, '$openapi', { spec: true }, send),
+      readSpec: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, send, signal),
       /** App MCP `{tools}` — read and command — for this token now. */
-      readTools: (credential: unknown, send: Send) => read(credential, '$tools', { tools: true }, send),
+      readTools: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$tools', { tools: true }, send, signal),
       prepare: (credential: unknown, request: unknown, send: CommandSend, signal?: AbortSignal) =>
         run('prepare', credential, request, send, signal),
       /** `door` is `mcp` for App MCP's command tools (appMcpSession.ts): the handler is told which. */
@@ -532,7 +542,7 @@ export async function createPolicyApiOwner(input: {
       /** Routing for trusted composition (an App MCP session's tool names and
        * key codecs, the public document): declaration data, never authority —
        * every call is still this owner's to authorize. */
-      routing: Object.freeze({ schema, reads: catalog, commands, evidence, registry: registryOf }),
+      routing: Object.freeze({ app: served, schema, reads: catalog, commands, evidence, registry: registryOf }),
       retire: async () => {
         retired = true;
         await Promise.allSettled([capability?.retire(), ...pending]);

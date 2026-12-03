@@ -26,7 +26,7 @@ import { freezeDerivedCatalog, isCapturedScopeCatalog, isFixedScopeCatalog } fro
 import { compileView, resolveAggregate, tryResolvePath, type ViewDef } from '../shared/view.js';
 import { rollupReads, type Rollup } from '../shared/rollups.js';
 import { compileBreakdown, measureConditions, type BreakdownDef } from '../shared/breakdown.js';
-import { aggregateColumns, type AggregateRequest } from '../shared/aggregate.js';
+import { type AggregateRequest } from '../shared/aggregate.js';
 import { cteReadReferences, type CteRequest } from '../shared/cte.js';
 import { checkedComputed } from '../shared/computedWhere.js';
 import { textToView } from '../shared/viewtext.js';
@@ -608,13 +608,40 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     const server = isServerRequest(input);
     const request = requestData(input);
     assertRead(request.table);
-    assertFields(request.table, aggregateColumns(request), 'read', server);
+    for (const measure of request.measures ?? []) {
+      if (measure.column !== undefined) assertFields(request.table, [measure.column], 'read', server);
+    }
+    for (const key of request.by ?? []) {
+      if (typeof key?.column !== 'string') throw new AppAccessDenied();
+      if (!key.column.includes('.')) {
+        assertFields(request.table, [key.column], 'read', server);
+        continue;
+      }
+      const parts = key.column.split('.');
+      if (parts.length !== 2) throw new AppAccessDenied();
+      const [fkCol, targetCol] = parts;
+      assertFields(request.table, [fkCol!], 'read', server);
+      const matchFk = (s: DatabaseSchema) =>
+        s.foreignKeys.find((edge) => edge.from.table === request.table && edge.from.columns.length === 1 && edge.from.columns[0] === fkCol);
+      const fk = matchFk(schema);
+      const fullFk = matchFk(full);
+      if (!fk || !fullFk || fk.to.table !== fullFk.to.table || fk.to.columns[0] !== fullFk.to.columns[0]) {
+        throw new AppAccessDenied();
+      }
+      assertFields(fk.to.table, [fk.to.columns[0]!, targetCol!], 'read', server);
+    }
     return { ...request, filter: filterFor(request.table, request.filter, server) };
   };
   const cteFor = (input: CteRequest): CteRequest => {
     const server = isServerRequest(input);
     const request = requestData(input);
-    for (const ref of cteReadReferences(request)) {
+    let refs: ReturnType<typeof cteReadReferences>;
+    try {
+      refs = cteReadReferences(request, full);
+    } catch {
+      throw new AppAccessDenied();
+    }
+    for (const ref of refs) {
       assertRead(ref.table);
       if (ref.allColumns) assertAllFields(ref.table, 'read', server);
       if (ref.columns.length) assertFields(ref.table, [...ref.columns], 'read', server);

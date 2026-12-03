@@ -32,7 +32,8 @@ import { overlayPresentation, presentServed, type AppPresentation } from './appP
 import { overlayAuthStore } from './deploymentAuth.js';
 import { resolveMistriFromBuild } from './buildResolution.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
-import { isTenantApp } from '../../shared/appModel.js';
+import { appUsesCommands, appUsesCommandsOfItsOwn } from '../../shared/appCommandIds.js';
+import { isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
 import { loadBuiltAppRoutes } from './appRoutes.js';
 import { loadAppMiddleware } from './appMiddleware.js';
 
@@ -477,9 +478,21 @@ export async function loadBuiltApp(
   if (routes?.length && isTenantApp(app)) {
     throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
   }
+  if (routes?.length && isRowPolicyApp(app)) {
+    throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);
+  }
   const middleware = manifest.outputs.middleware ? await loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt) : undefined;
   if (middleware && isTenantApp(app)) {
     throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
+  }
+  if (middleware && isRowPolicyApp(app)) {
+    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on row-policy Apps.`);
+  }
+  /* An API's generic create/update/delete need the command journal, not a commands module of the App's own: mirror apps.ts. */
+  let commands: LoadedApp['commands'];
+  if (!entries.commands && appUsesCommands(app) && !appUsesCommandsOfItsOwn(app)) {
+    const { defineCommands } = await import('../commands/businessCommands.js');
+    commands = { file: '', registry: defineCommands({}) };
   }
   return {
     path,
@@ -495,6 +508,7 @@ export async function loadBuiltApp(
     ...(options.deploymentAuth ? { deploymentAuth: options.deploymentAuth } : {}),
     ...(manifest.outputs.components ? { components: await readBuiltComponents(dir, manifest.outputs.components) } : {}),
     ...(await builtFonts(app, dir)),
+    ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),
     ...(challenges ? { challenges } : {}),
     ...(routes?.length ? { routes } : {}),

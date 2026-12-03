@@ -18,6 +18,7 @@ import type { AppLoadProblem } from '../shared/appPayload.js';
 import { mount, unmount } from '@mistriwork/kit/client/components/mount.js';
 import { AppReloadProblem } from './components/AppReloadProblem.js';
 import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
+import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { served } from '@mistriwork/kit/client/addressMount.js';
 import { shellBody } from '@mistriwork/kit/client/shellHost.js';
 
@@ -35,14 +36,25 @@ let source: EventSource | undefined;
 let openFor: string | null | undefined;
 let reloading: Promise<void> | undefined;
 let again = false;
+let stopIdentity: (() => void) | undefined;
+
+function closeSource(): void {
+  source?.close();
+  source = undefined;
+  openFor = undefined;
+}
 
 /** Start following, or follow the App the page is on now when it moved. Idempotent. */
 export function followAppSaves(follow: Follow): void {
   following = follow;
   showProblem(follow.problem());
+  if (sessionIdentity().mode === 'locked') {
+    closeSource();
+    return;
+  }
   const connection = follow.connection();
   if (source && openFor === connection) return;
-  source?.close();
+  closeSource();
   openFor = connection;
   let url: string;
   try {
@@ -53,6 +65,13 @@ export function followAppSaves(follow: Follow): void {
   }
   const stream = new EventSource(url);
   source = stream;
+  stopIdentity?.();
+  stopIdentity = subscribeSessionIdentity(() => {
+    if (sessionIdentity().mode !== 'locked') return;
+    closeSource();
+    stopIdentity?.();
+    stopIdentity = undefined;
+  });
   let dropped = false;
   stream.addEventListener('reload', () => void settle());
   /* A stream that comes back after dropping may have missed saves (the

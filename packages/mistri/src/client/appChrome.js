@@ -278,6 +278,7 @@ export function setTenantNavigationReady(ready) {
 
 /** Take down the App's look where a tenant's surface is cleared, leaving the one who-am-I names. */
 export function retireLook(me) {
+  stopLiveChanges();
   const look = me.look;
   retireAppTheme(
     look
@@ -666,16 +667,26 @@ export function appSettingsCommands() {
 let liveModule;
 /** @type {(() => void) | undefined} */
 let stopWaitingForLive;
+let liveGeneration = 0;
+function stopLiveChanges() {
+  liveGeneration += 1;
+  stopWaitingForLive?.();
+  stopWaitingForLive = undefined;
+  liveModule?.stopLiveSync();
+}
 function followChanges() {
+  liveGeneration += 1;
   stopWaitingForLive?.();
   stopWaitingForLive = undefined;
   if (inAppMode() && !isPublicVisitor()) {
+    const gen = liveGeneration;
     const start = () => {
       stopWaitingForLive = undefined;
-      if (!inAppMode() || isPublicVisitor()) return;
+      if (gen !== liveGeneration || !inAppMode() || isPublicVisitor()) return;
       void import('./liveSync.js').then(
         (live) => {
           liveModule = live;
+          if (gen !== liveGeneration || !inAppMode() || isPublicVisitor()) return;
           live.startLiveSync({ connection: () => state.activeConnection, tenant: tenant !== null });
         },
         unloaded(say('liveSync')),

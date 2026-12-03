@@ -153,17 +153,20 @@ describe('forwardedClient with --trust-proxy', () => {
     assert.equal(via('127.0.0.1', '127.0.0.1, ::1'), '127.0.0.1');
   });
 
-  test('a malformed header from a trusted peer is ignored whole: the peer', () => {
+  test('a malformed rightmost or trusted-chain header from a trusted peer is ignored: the peer', () => {
     for (const header of [
       '',
       'nonsense',
       '203.0.113.7, nonsense',
       '203.0.113.7:4431, 10.0.0.9',
       '10.0.0.0/8',
-      Array.from({ length: 33 }, () => '203.0.113.7').join(','),
+      Array.from({ length: 33 }, () => '10.0.0.9').join(','),
     ]) {
       assert.equal(via('10.0.0.5', header, list), '10.0.0.5', JSON.stringify(header));
     }
+    // Client-injected malformed or oversized prefixes to the left of the real client IP do not collapse to the proxy peer.
+    assert.equal(via('10.0.0.5', 'nonsense, 203.0.113.7', list), '203.0.113.7');
+    assert.equal(via('10.0.0.5', `${Array.from({ length: 40 }, () => '198.51.100.1').join(',')}, 203.0.113.7`, list), '203.0.113.7');
   });
 
   test('identity trust reads --auth-proxy-from: a forged header is believed only from loopback or a listed identity proxy', () => {

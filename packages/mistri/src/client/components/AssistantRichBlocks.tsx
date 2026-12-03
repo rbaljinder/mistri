@@ -33,6 +33,22 @@ function dayKeyOf(raw: string): { key: string; heading: string; time?: string } 
   return { key: raw, heading: raw };
 }
 
+function safeImageSrc(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || /\p{Cc}/u.test(trimmed)) return undefined;
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') || trimmed.includes('\\') ? undefined : trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : undefined;
+}
+
 export function AssistantRichBlocks({ block, canvasAction, onFollow }: AssistantRichBlocksProps) {
   const follow = (event: React.MouseEvent<HTMLAnchorElement>, address: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -50,26 +66,31 @@ export function AssistantRichBlocks({ block, canvasAction, onFollow }: Assistant
           </div>
         )}
         <ul className="assistant-gallery-grid">
-          {block.items.map((item, idx) => (
-            <li key={`${item.label}-${idx}`} className="assistant-gallery-tile">
-              <div className="assistant-gallery-frame">
-                <img className="assistant-gallery-img" src={item.image} alt={item.label} loading="lazy" />
-              </div>
-              <div className="assistant-gallery-meta">
-                <div className="assistant-gallery-top">
-                  {item.address && inside(item.address) ? (
-                    <a className="assistant-gallery-title" href={item.address} onClick={(e) => follow(e, item.address!)}>
-                      {item.label}
-                    </a>
-                  ) : (
-                    <span className="assistant-gallery-title">{item.label}</span>
-                  )}
-                  {item.badge ? <span className="assistant-gallery-badge">{item.badge}</span> : null}
+          {block.items.map((item, idx) => {
+            const imageSrc = safeImageSrc(item.image);
+            return (
+              <li key={`${item.label}-${idx}`} className="assistant-gallery-tile">
+                <div className="assistant-gallery-frame">
+                  {imageSrc ? (
+                    <img className="assistant-gallery-img" src={imageSrc} alt={item.label} loading="lazy" referrerPolicy="no-referrer" />
+                  ) : null}
                 </div>
-                {item.detail ? <p className="assistant-gallery-detail">{item.detail}</p> : null}
-              </div>
-            </li>
-          ))}
+                <div className="assistant-gallery-meta">
+                  <div className="assistant-gallery-top">
+                    {item.address && inside(item.address) ? (
+                      <a className="assistant-gallery-title" href={item.address} onClick={(e) => follow(e, item.address!)}>
+                        {item.label}
+                      </a>
+                    ) : (
+                      <span className="assistant-gallery-title">{item.label}</span>
+                    )}
+                    {item.badge ? <span className="assistant-gallery-badge">{item.badge}</span> : null}
+                  </div>
+                  {item.detail ? <p className="assistant-gallery-detail">{item.detail}</p> : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </section>
     );

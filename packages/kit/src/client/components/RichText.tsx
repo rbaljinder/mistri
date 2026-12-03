@@ -10,7 +10,13 @@
  * read under the reader's grants, or its description.
  */
 import { createElement, memo, useMemo, type ReactNode } from 'react';
-import { RICH_TEXT_DROPPED, RICH_TEXT_ELEMENTS, richTextAttribute, richTextImage } from '@mistriwork/engine/shared/richText.js';
+import {
+  RICH_TEXT_DROPPED,
+  RICH_TEXT_ELEMENTS,
+  richTextAttribute,
+  richTextImage,
+  richTextPlain,
+} from '@mistriwork/engine/shared/richText.js';
 import { usePictureAddress } from '../fileSource.js';
 import { state } from '../core.js';
 import { say } from '../copy/record/components/RichText.js';
@@ -81,7 +87,14 @@ export const RichText = memo(function RichText({
   connection?: string | null;
   className?: string;
 }) {
-  const body = useMemo(() => (html ? new DOMParser().parseFromString(html, 'text/html').body : undefined), [html]);
-  if (!body) return null;
+  const body = useMemo(
+    () => (html && typeof DOMParser !== 'undefined' ? new DOMParser().parseFromString(html, 'text/html').body : undefined),
+    [html],
+  );
+  if (!html) return null;
+  if (!body) {
+    const plain = richTextPlain(html);
+    return plain ? <div className={`rich-text${className ? ` ${className}` : ''}`}>{plain}</div> : null;
+  }
   return <div className={`rich-text${className ? ` ${className}` : ''}`}>{children(body, connection, 'r')}</div>;
 });

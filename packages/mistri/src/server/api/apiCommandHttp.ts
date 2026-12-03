@@ -168,7 +168,7 @@ export function createApiCommandHttp<
       currentHost();
       return acquire();
     },
-    handle: (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    handle: (req: IncomingMessage, res: ServerResponse, basePath?: string): Promise<boolean> => {
       if (!claims(req.url ?? '')) return Promise.resolve(false);
       if (pending.size >= API_PENDING_LIMIT) {
         res.setHeader('cache-control', 'no-store');
@@ -196,7 +196,20 @@ export function createApiCommandHttp<
             refuseEarly(res, admitted.code);
             return true;
           }
+          const hasRequestBody =
+            req.headers['transfer-encoding'] !== undefined ||
+            (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0');
           if (isDocs(req.url ?? '')) {
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+              res.setHeader('allow', 'GET, HEAD');
+              refuseEarly(res, 'method_not_allowed');
+              return true;
+            }
+            if (hasRequestBody) {
+              res.setHeader('connection', 'close');
+              refuseEarly(res, 'invalid_request');
+              return true;
+            }
             let docsRoute: ReturnType<typeof parseApiReadRoute>;
             try {
               docsRoute = parseApiReadRoute(req.url);
@@ -206,11 +219,6 @@ export function createApiCommandHttp<
             }
             if (docsRoute.operationId !== '$docs' || docsRoute.appId !== app.id || docsRoute.version !== api.version) {
               refuseEarly(res, 'not_found');
-              return true;
-            }
-            if (req.method !== 'GET' && req.method !== 'HEAD') {
-              res.setHeader('allow', 'GET, HEAD');
-              refuseEarly(res, 'method_not_allowed');
               return true;
             }
             const charged = admission.charge(admitted.client);
@@ -226,12 +234,75 @@ export function createApiCommandHttp<
               appName: app.name,
               version: api.version,
               publicSpec: api.publicSpec,
+              ...(basePath ? { basePath } : {}),
             });
             return true;
           }
           const spec = isSpec(req.url ?? '');
           let route: ApiCommandRoute | undefined;
           let specYaml = false;
+          if (!spec) {
+            try {
+              route = parseApiCommandRoute(req.url);
+            } catch {
+              refuseEarly(res, 'invalid_request');
+              return true;
+            }
+          }
+          const method = route?.method ?? 'GET';
+          if (req.method !== method) {
+            res.setHeader('allow', method);
+            refuseEarly(res, 'method_not_allowed');
+            return true;
+          }
+          if (method === 'GET' && hasRequestBody) {
+            res.setHeader('connection', 'close');
+            refuseEarly(res, 'invalid_request');
+            return true;
+          }
+          // The published document answers only a request that presents no
+          // credential at all: a bad one is refused below, never ignored.
+          if (spec && publicSpec && !presentsCredential(req)) {
+            let published: ReturnType<typeof parseApiReadRoute> | undefined;
+            try {
+              published = parseApiReadRoute(req.url);
+            } catch {
+              /* Invalid syntax falls through to auth or invalid_request below. */
+            }
+            if (
+              (published?.operationId === '$openapi' || published?.operationId === '$openapi.yaml') &&
+              published.appId === app.id &&
+              published.version === api.version
+            ) {
+              const charged = admission.charge(admitted.client);
+              if (!charged.ok) {
+                res.setHeader('retry-after', charged.retryAfterSeconds);
+                refuseEarly(res, 'rate_limited');
+                return true;
+              }
+              const body = await publicSpec.read();
+              if (cancellation.signal.aborted) return true;
+              currentHost();
+              written = true;
+              sendSpec(res, body, published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
+              return true;
+            }
+          }
+          let credential: string;
+          try {
+            credential = readApiBearerHeader(req.rawHeaders).credential;
+          } catch {
+            // No credential is the address's to answer for.
+            const charged = admission.charge(admitted.client);
+            if (!charged.ok) {
+              res.setHeader('retry-after', charged.retryAfterSeconds);
+              refuseEarly(res, 'rate_limited');
+              return true;
+            }
+            res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', presentsAuthorization(req)));
+            refuseEarly(res, 'unauthenticated');
+            return true;
+          }
           if (spec) {
             let parsed: ReturnType<typeof parseApiReadRoute>;
             try {
@@ -249,59 +320,6 @@ export function createApiCommandHttp<
               return true;
             }
             specYaml = parsed.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
-          } else {
-            try {
-              route = parseApiCommandRoute(req.url);
-            } catch {
-              refuseEarly(res, 'invalid_request');
-              return true;
-            }
-          }
-          const method = route?.method ?? 'GET';
-          if (req.method !== method) {
-            res.setHeader('allow', method);
-            refuseEarly(res, 'method_not_allowed');
-            return true;
-          }
-          if (
-            method === 'GET' &&
-            (req.headers['transfer-encoding'] !== undefined ||
-              (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0'))
-          ) {
-            res.setHeader('connection', 'close');
-            refuseEarly(res, 'invalid_request');
-            return true;
-          }
-          // The published document answers only a request that presents no
-          // credential at all: a bad one is refused below, never ignored.
-          if (spec && publicSpec && !presentsCredential(req)) {
-            const charged = admission.charge(admitted.client);
-            if (!charged.ok) {
-              res.setHeader('retry-after', charged.retryAfterSeconds);
-              refuseEarly(res, 'rate_limited');
-              return true;
-            }
-            const body = await publicSpec.read();
-            if (cancellation.signal.aborted) return true;
-            currentHost();
-            written = true;
-            sendSpec(res, body, specYaml);
-            return true;
-          }
-          let credential: string;
-          try {
-            credential = readApiBearerHeader(req.rawHeaders).credential;
-          } catch {
-            // No credential is the address's to answer for.
-            const charged = admission.charge(admitted.client);
-            if (!charged.ok) {
-              res.setHeader('retry-after', charged.retryAfterSeconds);
-              refuseEarly(res, 'rate_limited');
-              return true;
-            }
-            res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', presentsAuthorization(req)));
-            refuseEarly(res, 'unauthenticated');
-            return true;
           }
           // The token's own budget, before the owner does any work for it.
           const spent = admission.spend(credential);

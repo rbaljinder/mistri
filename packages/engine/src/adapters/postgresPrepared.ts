@@ -46,6 +46,7 @@ interface ClientPreparedState {
   gen: number;
   prefix: number;
   needsReset: boolean;
+  serverPreparedCount: number;
   lastEpoch?: string;
   readonly seen: Set<string>;
   readonly prepared: Map<string, string>;
@@ -99,7 +100,7 @@ export function preparedClientStats(client: object): Readonly<{ prepared: number
 function stateOf(client: object): ClientPreparedState {
   let state = states.get(client);
   if (!state) {
-    state = { gen: globalGen, prefix: ++globalPrefix, needsReset: false, seen: new Set(), prepared: new Map() };
+    state = { gen: globalGen, prefix: ++globalPrefix, needsReset: false, serverPreparedCount: 0, seen: new Set(), prepared: new Map() };
     states.set(client, state);
   }
   return state;
@@ -133,7 +134,7 @@ function observePrologueEpoch(state: ClientPreparedState, result: unknown): void
   const marker = typeof row?.epoch === 'string' ? row.epoch : typeof row?.digest === 'string' ? row.digest : undefined;
   if (!marker) return;
   if (state.lastEpoch !== undefined && state.lastEpoch !== marker) {
-    if (state.prepared.size > 0) state.needsReset = true;
+    if (state.serverPreparedCount > 0) state.needsReset = true;
     state.prepared.clear();
     state.seen.clear();
     state.prefix = ++globalPrefix;
@@ -150,17 +151,18 @@ function observePrologueEpoch(state: ClientPreparedState, result: unknown): void
 export async function syncPreparedClient(client: PgQuery): Promise<void> {
   const state = states.get(client);
   if (!state) return;
-  if (!state.needsReset && state.gen === globalGen) return;
-  const hadPrepared = state.prepared.size > 0;
+  const targetGen = globalGen;
+  if (!state.needsReset && state.gen === targetGen) return;
   state.prepared.clear();
   state.seen.clear();
-  state.needsReset = false;
-  state.gen = globalGen;
   state.prefix = ++globalPrefix;
-  if (hadPrepared) {
+  if (state.serverPreparedCount > 0) {
     recordCacheOp('pg_prepared', 'evict');
     await client.query('DEALLOCATE ALL');
+    state.serverPreparedCount = 0;
   }
+  state.needsReset = false;
+  state.gen = targetGen;
 }
 
 /**
@@ -208,9 +210,15 @@ export function preparedClient(client: PgQuery): PgQuery {
     const wasPrepared = name !== undefined;
     if (name === undefined) {
       if (state.seen.has(text)) {
-        if (state.prepared.size < MAX_PREPARED_PER_CLIENT && !state.needsReset && state.gen === globalGen) {
+        if (
+          state.prepared.size < MAX_PREPARED_PER_CLIENT &&
+          state.serverPreparedCount < MAX_PREPARED_PER_CLIENT &&
+          !state.needsReset &&
+          state.gen === globalGen
+        ) {
           name = `m${state.prefix}_${hashOf(text)}`;
           state.prepared.set(text, name);
+          state.serverPreparedCount += 1;
           state.seen.delete(text);
         } else {
           state.needsReset = true;

@@ -171,13 +171,19 @@ function resolveCustomPage(
     if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') {
       viewKey = parsed.target.view;
       if (parsed.params) routePlace = { ...parsed.params };
-    } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard' && !parsed.natural) {
+    } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard') {
       viewKey = parsed.target.view;
       routePlace = parsed.params ? { ...parsed.params } : {};
-      const pkVal = Object.values(parsed.key)[0];
-      if (pkVal !== undefined && pkVal !== null) {
-        const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
-        routePlace[param] = String(pkVal);
+      if (parsed.natural) {
+        const param = parsed.target.recordParam ?? parsed.natural.column;
+        routePlace[param] = parsed.natural.value;
+        if (parsed.natural.column !== param) routePlace[parsed.natural.column] = parsed.natural.value;
+      } else {
+        const pkVal = Object.values(parsed.key)[0];
+        if (pkVal !== undefined && pkVal !== null) {
+          const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
+          routePlace[param] = String(pkVal);
+        }
       }
     }
   }

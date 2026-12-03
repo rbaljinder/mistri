@@ -665,6 +665,10 @@ function compileBreakdownFresh(
        input column, and a key (`hold_id`) that the joined record also has (`holds.hold_id`) is ambiguous there. The
        expression the SELECT list gives that name is what is tested. */
     if (o.emptyLast) {
+      const col = columns.find((c) => c.name === o.name);
+      if (col?.kind !== 'key') {
+        throw new PathError(`"emptyLast" only applies to a group key, not "${o.name}".`, o.name, o.name, 0);
+      }
       const shown = select[columns.findIndex((c) => c.name === o.name)] ?? style.quote(o.name);
       const quoted = ` AS ${style.quote(o.name)}`;
       return `(${shown.endsWith(quoted) ? shown.slice(0, -quoted.length) : shown} IS NULL) ASC`;

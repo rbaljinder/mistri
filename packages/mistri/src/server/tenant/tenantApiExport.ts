@@ -23,6 +23,7 @@ import { readApiApp } from '../api/appApiValidation.js';
 import { checkApiTenantReadCatalog } from '../api/apiTenantReadCatalog.js';
 import { checkApiTenantCommandCatalog, tenantCommandEvidence } from '../api/apiTenantCommandCatalog.js';
 import { renderAppApiOpenApi } from '../api/apiPublicSpec.js';
+import { resolveTenantAutoApi } from './tenantAutoApi.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { tenantAuthoringSchema } from './tenantVisibleFields.js';
@@ -65,16 +66,17 @@ export async function tenantAppOpenApi(
 
 /** The document itself, from the App and its attested ownership: what the export prints and what serving answers from. */
 function tenantApiDocument(
-  app: AppDef,
+  rawApp: AppDef,
   owned: TenantOwnershipSnapshot,
   integers: 'decimal-string' | 'number',
   commands: BusinessCommandRegistry | undefined,
 ): unknown {
+  const app = resolveTenantAutoApi(rawApp, owned, commands);
   const reads = checkApiTenantReadCatalog(readApiApp(app), owned);
-  const exposed = commands ? checkApiTenantCommandCatalog(app, owned, commands) : undefined;
+  const exposed = app.api!.commands.length > 0 && commands ? checkApiTenantCommandCatalog(app, owned, commands) : undefined;
   return renderAppApiOpenApi(app, tenantAuthoringSchema(owned), {
     integers,
-    ...(commands ? { commands } : {}),
+    ...(exposed && commands ? { commands } : {}),
     evidence: tenantCommandEvidence(owned),
     tenant: { reads, ...(exposed ? { commands: exposed } : {}) },
   });
@@ -86,8 +88,9 @@ function tenantApiDocument(
  * every exposure on its own, so one run says every refused exposure (api/apiRefusals.ts). An App that exposes commands and was given no
  * registry is judged on its reads alone, as an ordinary App's check is.
  */
-export function tenantApiProblems(app: AppDef, owned: TenantOwnershipSnapshot, commands: BusinessCommandRegistry | undefined): string[] {
-  if (!app.api) return [];
+export function tenantApiProblems(rawApp: AppDef, owned: TenantOwnershipSnapshot, commands: BusinessCommandRegistry | undefined): string[] {
+  if (!rawApp.api) return [];
+  const app = resolveTenantAutoApi(rawApp, owned, commands);
   const problems: string[] = [];
   const judged = (run: () => unknown) => {
     try {
@@ -96,7 +99,7 @@ export function tenantApiProblems(app: AppDef, owned: TenantOwnershipSnapshot, c
       problems.push(...(refusalsOf(error) ?? [(error as Error).message]));
     }
   };
-  const exposed = app.api.commands.length > 0 && commands ? commands : undefined;
+  const exposed = app.api!.commands.length > 0 && commands ? commands : undefined;
   judged(() => checkApiTenantReadCatalog(readApiApp(app), owned));
   if (exposed) judged(() => checkApiTenantCommandCatalog(app, owned, exposed));
   // The render's own refusals, once the catalogs stand: it reads them again, so a refused catalog is not said twice.

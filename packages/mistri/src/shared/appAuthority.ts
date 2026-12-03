@@ -60,6 +60,8 @@ export function authorityReport(
     }
     fact(`auth default-role ${app.auth.defaultRole}`);
     fact(`auth rows ${app.auth.rows}`);
+    if (app.auth.session?.idleSeconds !== undefined) fact(`auth session idle ${app.auth.session.idleSeconds}`);
+    if (app.auth.session?.absoluteSeconds !== undefined) fact(`auth session absolute ${app.auth.session.absoluteSeconds}`);
     if (app.auth.tenancy?.platform) fact('auth platform realm enabled');
     if (app.auth.tenancy?.profile) fact(`auth tenant profile ${app.auth.tenancy.profile}`);
     // A column of the tenant row put in front of its members is one added line in review.

@@ -7,12 +7,10 @@
  *   `/$openapi` from the same origin (anonymously only when `api.publicSpec`
  *   is true, otherwise with the bearer token the operator pastes in memory).
  * - Never sends browser cookies (`credentials: 'omit'` on every fetch).
- * - Strict CSP via `shellPolicy(html)` (exact SHA-256 hashes, no external hosts).
- * - Follows Mistri's design doctrine (docs/design.md): quiet, square, dense,
- *   hairline rules, light and dark modes, zero external assets.
+ * - Strict CSP with exact SHA-256 script hashes and no external hosts.
  */
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { shellPolicy } from '@mistriwork/engine/server/clientHttp.js';
 
 interface ApiExplorerOptions {
   readonly appId: string;
@@ -723,16 +721,24 @@ button, input, textarea, select { font: inherit; color: inherit; }
     return { url, fullUrl, headers, body, method: item.method };
   }
 
+  function shQuote(s) {
+    return "'" + String(s).replace(/'/g, "'\\\\''") + "'";
+  }
+
   function curlSnippet(item) {
     const req = buildRequest(item);
-    const parts = ['curl -i -X ' + req.method + ' ' + JSON.stringify(req.fullUrl)];
+    const parts = ['curl -i -X ' + req.method + ' ' + shQuote(req.fullUrl)];
     for (const [k, v] of Object.entries(req.headers)) {
-      const shown = k.toLowerCase() === 'authorization' ? 'Bearer $TOKEN' : v;
-      parts.push('  -H ' + JSON.stringify(k + ': ' + shown));
+      if (k.toLowerCase() === 'authorization') {
+        parts.push('  -H "Authorization: Bearer $TOKEN"');
+      } else {
+        parts.push('  -H ' + shQuote(k + ': ' + v));
+      }
     }
     if (req.body !== undefined) {
-      const compact = req.body.replace(/\\s+/g, ' ').trim();
-      parts.push('  -d ' + JSON.stringify(compact));
+      let compact = req.body.trim();
+      try { compact = JSON.stringify(JSON.parse(compact)); } catch {}
+      parts.push('  -d ' + shQuote(compact));
     }
     return parts.join(' \\\\\\n');
   }
@@ -1445,12 +1451,33 @@ button, input, textarea, select { font: inherit; color: inherit; }
 const explorerCache = new Map<string, Readonly<{ html: string; csp: string }>>();
 const MAX_EXPLORER_CACHE = 32;
 
+function explorerPolicy(html: string): string {
+  const hashes: string[] = [];
+  for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/\bsrc\s*=/i.test(attributes) || /\btype\s*=\s*"application\/(?:ld\+)?json"/i.test(attributes)) continue;
+    hashes.push(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
+  }
+  return [
+    "default-src 'none'",
+    `script-src ${hashes.length ? hashes.join(' ') : "'none'"}`,
+    "style-src 'unsafe-inline'",
+    "img-src 'none'",
+    "font-src 'none'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
 function cachedExplorer(options: ApiExplorerOptions): Readonly<{ html: string; csp: string }> {
   const key = JSON.stringify([options.appId, options.appName, options.version, options.publicSpec, options.basePath ?? '']);
   const hit = explorerCache.get(key);
   if (hit) return hit;
   const html = renderApiExplorerHtml(options);
-  const entry = Object.freeze({ html, csp: shellPolicy(html) });
+  const entry = Object.freeze({ html, csp: explorerPolicy(html) });
   if (explorerCache.size >= MAX_EXPLORER_CACHE) {
     const oldest = explorerCache.keys().next().value;
     if (oldest !== undefined) explorerCache.delete(oldest);

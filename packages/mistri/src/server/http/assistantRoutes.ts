@@ -52,6 +52,7 @@ import { runAppEvalSuite, summarizeTrace, summarizeUsageByModel } from '../assis
 import {
   discoverMcpServerTools,
   invokeExternalTool,
+  recordWebhookDelivery,
   resolveExternalToolsWithMcp,
   validateExternalToolInput,
   verifyWebhookSignature,
@@ -79,6 +80,7 @@ import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
+import { forwardedClient, type Bound } from '@mistriwork/engine/server/http/trust.js';
 
 export const ASSISTANT_PATHS: ReadonlySet<string> = new Set([
   '/api/assistant',
@@ -957,6 +959,9 @@ export async function answerAssistant(
           }
         }
         if (!ext) throw new HttpError(404, `Unknown external tool "${toolId}".`);
+        if (ext.access === 'write' && !(assistant.tools as readonly string[]).includes('run')) {
+          throw new HttpError(403, 'Write external tools require the assistant run tool.');
+        }
         if (ext.roles) {
           const roles = await viewerRolesOf();
           if (!roles.some((role) => ext!.roles!.includes(role))) {
@@ -1194,14 +1199,28 @@ export async function answerAssistant(
       if (started) await store.remove(owner, started);
       throw new HttpError(403, error instanceof Error ? error.message : 'That agent is not offered to your role.');
     }
+    const filterRecord = <T>(record: Readonly<Record<string, T>> | undefined, keep: (value: T) => boolean) => {
+      if (!record) return undefined;
+      const kept = Object.entries(record).filter(([, value]) => keep(value));
+      return kept.length ? Object.fromEntries(kept) : undefined;
+    };
+    const askFilteredAssistant: AppAssistant =
+      body.mode === 'ask'
+        ? {
+            ...resolvedAgent.assistant,
+            externalTools: filterRecord(resolvedAgent.assistant.externalTools, (t) => t.access !== 'write'),
+            mcpServers: filterRecord(resolvedAgent.assistant.mcpServers, (s) => (s.defaultAccess ?? 'read') !== 'write'),
+          }
+        : resolvedAgent.assistant;
     const mergedExternal = await resolveExternalToolsWithMcp(
-      resolvedAgent.assistant.externalTools,
-      resolvedAgent.assistant.mcpServers,
+      askFilteredAssistant.externalTools,
+      askFilteredAssistant.mcpServers,
       controller.signal,
     );
-    const effectiveAssistant: AppAssistant = mergedExternal
-      ? { ...resolvedAgent.assistant, externalTools: mergedExternal }
-      : resolvedAgent.assistant;
+    const filteredMerged = body.mode === 'ask' ? filterRecord(mergedExternal, (t) => t.access !== 'write') : mergedExternal;
+    const effectiveAssistant: AppAssistant = filteredMerged
+      ? { ...askFilteredAssistant, externalTools: filteredMerged }
+      : { ...askFilteredAssistant, externalTools: undefined };
     const activeAgent = resolvedAgent.agent;
     const canWriteShared = canWriteSharedMemory(effectiveAssistant.memory, viewerRoles ?? []);
     const memories = effectiveAssistant.memory
@@ -1347,6 +1366,7 @@ async function readRawWebhookBody(req: IncomingMessage): Promise<Buffer> {
  * over raw request bytes rather than a browser cookie.
  */
 const WEBHOOK_BUCKETS = new Map<string, { count: number; resetAt: number }>();
+const WEBHOOK_BUCKETS_MAX = 4096;
 
 export async function assistantWebhookRoute(input: {
   req: IncomingMessage;
@@ -1355,6 +1375,7 @@ export async function assistantWebhookRoute(input: {
   registry: Registry;
   appHosts?: readonly AppHost[];
   bgLoop: () => Loop;
+  bound?: Bound;
 }): Promise<boolean> {
   const match = WEBHOOK_PATH.exec(input.path);
   if (!match) return false;
@@ -1373,18 +1394,6 @@ export async function assistantWebhookRoute(input: {
     send(res, 400, { error: 'Invalid webhook path.' });
     return true;
   }
-  const nowMs = Date.now();
-  const bucketKey = `${req.socket.remoteAddress ?? 'unknown'}\0${appId}\0${webhookId}`;
-  if (WEBHOOK_BUCKETS.size > 4096) {
-    for (const [k, v] of WEBHOOK_BUCKETS) if (v.resetAt <= nowMs) WEBHOOK_BUCKETS.delete(k);
-  }
-  const slot = WEBHOOK_BUCKETS.get(bucketKey);
-  if (!slot || slot.resetAt <= nowMs) WEBHOOK_BUCKETS.set(bucketKey, { count: 1, resetAt: nowMs + 60_000 });
-  else if (slot.count >= 60) {
-    res.setHeader('retry-after', String(Math.max(1, Math.ceil((slot.resetAt - nowMs) / 1000))));
-    send(res, 429, { error: 'Too many webhook requests; try again shortly.' });
-    return true;
-  } else slot.count++;
   const host = (input.appHosts ?? []).find((each) => each.app.app.id === appId);
   const app = host?.app.app;
   const webhook = app?.assistant?.webhooks?.find((each) => each.id === webhookId);
@@ -1401,6 +1410,24 @@ export async function assistantWebhookRoute(input: {
     send(res, 404, { error: 'Background runs are not enabled for this assistant.' });
     return true;
   }
+  const nowMs = Date.now();
+  const clientIp = forwardedClient(req, input.bound?.trustedProxies) || 'unknown';
+  const bucketKey = `${clientIp}\0${appId}\0${webhookId}`;
+  if (WEBHOOK_BUCKETS.size >= WEBHOOK_BUCKETS_MAX) {
+    for (const [k, v] of WEBHOOK_BUCKETS) if (v.resetAt <= nowMs) WEBHOOK_BUCKETS.delete(k);
+    while (WEBHOOK_BUCKETS.size >= WEBHOOK_BUCKETS_MAX) {
+      const oldest = WEBHOOK_BUCKETS.keys().next().value;
+      if (oldest === undefined) break;
+      WEBHOOK_BUCKETS.delete(oldest);
+    }
+  }
+  const slot = WEBHOOK_BUCKETS.get(bucketKey);
+  if (!slot || slot.resetAt <= nowMs) WEBHOOK_BUCKETS.set(bucketKey, { count: 1, resetAt: nowMs + 60_000 });
+  else if (slot.count >= 60) {
+    res.setHeader('retry-after', String(Math.max(1, Math.ceil((slot.resetAt - nowMs) / 1000))));
+    send(res, 429, { error: 'Too many webhook requests; try again shortly.' });
+    return true;
+  } else slot.count++;
   const secret = process.env[webhook.secretEnv];
   if (!secret) {
     send(res, 503, { error: 'Webhook secret is not configured.' });
@@ -1416,8 +1443,14 @@ export async function assistantWebhookRoute(input: {
   }
   const headerRaw = req.headers[webhook.signatureHeader.toLowerCase()];
   const sigHeader = Array.isArray(headerRaw) ? headerRaw[0] : headerRaw;
-  if (!verifyWebhookSignature(rawBody, secret, sigHeader)) {
+  const tsRaw = req.headers['x-mistri-timestamp'] ?? req.headers['x-webhook-timestamp'];
+  const tsHeader = Array.isArray(tsRaw) ? tsRaw[0] : tsRaw;
+  if (!verifyWebhookSignature(rawBody, secret, sigHeader, tsHeader !== undefined ? { timestampHeader: tsHeader, nowMs } : undefined)) {
     send(res, 401, { error: 'Invalid webhook signature.' });
+    return true;
+  }
+  if (!recordWebhookDelivery(`${appId}\0${webhookId}`, rawBody, sigHeader ?? '', nowMs)) {
+    send(res, 409, { error: 'Duplicate webhook delivery rejected.' });
     return true;
   }
   if (!resolveAssistantModel(app.assistant)) {

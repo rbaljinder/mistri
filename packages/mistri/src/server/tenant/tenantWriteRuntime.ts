@@ -131,8 +131,8 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
       readonly schema: DatabaseSchema;
     }
   >();
-  const writeTemplate = (actingRoles: readonly string[], principalRoles: readonly string[], grants: ResourceAccess) => {
-    const key = JSON.stringify([actingRoles, principalRoles]);
+  const writeTemplate = (actingRoles: readonly string[], grants: ResourceAccess) => {
+    const key = JSON.stringify([...actingRoles].sort());
     const kept = writeGrants.get(key);
     if (kept) return kept;
     // Ordinary values never receive managed-field authority, even under a
@@ -154,7 +154,7 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
     /* A fixed action a member's role is granted without write: the member's verb, so only this writer kind
        holds it. The facade admits exactly the action (its `when` read through the tenant's rows, its stamps
        the server's clock and this member's person); the tenant column stays out of every write set. */
-    const granted = appActionGrants(runtime.app, ownership.schema, [...principalRoles]);
+    const granted = appActionGrants(runtime.app, ownership.schema, [...actingRoles]);
     const actions = granted.size ? granted : undefined;
     // Visible, not granted: a platform-owned table is no tenant resource.
     const baseAccess: ResourceAccess = markStableGrant({
@@ -198,7 +198,7 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
           if (admitted) await admitted(scope.principal);
           const { principal, grants, session } = scope;
           const acting = actingPrincipal(request, principal);
-          const { fields, baseAccess, schema } = writeTemplate(acting.roles, principal.roles, grants);
+          const { fields, baseAccess, schema } = writeTemplate(acting.roles, grants);
           /* Read as the write runs, through its own transaction (authorizeTransaction passes it): nothing the
              request says becomes a stamp. */
           const moment = (reader: Parameters<typeof lookupTenantPerson>[4]): StampMoment => ({

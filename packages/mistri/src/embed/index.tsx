@@ -104,12 +104,12 @@ async function bootServer(
 /** The server, the sign-in and how mistri looks, for every mistri element inside it. */
 export function Provider({ endpoint, auth, theme, mode, density, navigator, onTitle, children }: ProviderProps) {
   const base = endpoint.replace(/\/+$/, '');
-  const authRef = useRef(auth);
-  authRef.current = auth;
+  const authKey: Auth = !auth || auth === 'cookie' ? 'cookie' : auth;
   const titleRef = useRef(onTitle);
   titleRef.current = onTitle;
   const session = useRef<{
     endpoint: string;
+    auth: Auth;
     started: Promise<EmbedSession>;
     live?: EmbedSession;
     /** Each App's boot, asked once: the first element to need it, and StrictMode's second effect, share it. */
@@ -121,7 +121,7 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
     /* StrictMode's rehearsal unmounts and mounts again at once: the session it was about to close is still this
        Provider's, and closing it would sign the person in twice (two assertions, two exchanges, two boots). */
     const kept = session.current;
-    if (kept?.closing !== undefined && kept.endpoint === base) {
+    if (kept?.closing !== undefined && kept.endpoint === base && kept.auth === authKey) {
       clearTimeout(kept.closing);
       kept.closing = undefined;
     }
@@ -133,7 +133,7 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
         if (session.current === held) session.current = null;
       });
     };
-  }, [base]);
+  }, [base, authKey]);
   const value = useMemo<EmbedContext>(
     () => ({
       endpoint: base,
@@ -141,34 +141,48 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
       onTitle: (title) => titleRef.current?.(title),
       preferences: { theme, mode, density },
       ready() {
-        if (session.current?.endpoint !== base) {
-          const current = authRef.current;
-          /* The host's `auth` as it is when the first element needs it; its assertion is read on every refresh. */
+        if (session.current?.endpoint !== base || session.current?.auth !== authKey) {
+          const prev = session.current;
+          if (prev) {
+            if (prev.closing !== undefined) clearTimeout(prev.closing);
+            prev.live?.close();
+          }
           const live = startSession(
             base,
-            current && current !== 'cookie'
+            authKey !== 'cookie'
               ? {
-                  assertion: () => (authRef.current && authRef.current !== 'cookie' ? authRef.current : current).assertion(),
-                  onUnauthenticated: () =>
-                    (authRef.current && authRef.current !== 'cookie' ? authRef.current : current).onUnauthenticated?.(),
+                  assertion: () => authKey.assertion(),
+                  onUnauthenticated: () => authKey.onUnauthenticated?.(),
                 }
               : 'cookie',
           );
-          /* The exchange comes first, so the boot is asked as the person it signed in. When it fails, a server
-             this package cannot use says so in its own sentence (the bare boot) rather than as a refused sign-in. */
-          const started = live.ready.then(
+          const entry: NonNullable<typeof session.current> = {
+            endpoint: base,
+            auth: authKey,
+            started: null as unknown as Promise<EmbedSession>,
+            live,
+            boots: new Map(),
+          };
+          /* The exchange comes first, so the boot is asked as the person it signed in. When it fails, evict the
+             failed session so the next attempt can retry, and let a server this package cannot use say so. */
+          entry.started = live.ready.then(
             () => live,
             async (error: unknown) => {
+              if (session.current === entry) session.current = null;
+              live.close();
               await bootServer(base, undefined);
               throw error;
             },
           );
-          session.current = { endpoint: base, started, live, boots: new Map() };
+          session.current = entry;
         }
         return session.current.started;
       },
       boot(live, app, at) {
-        const boots = session.current?.endpoint === base ? session.current.boots : new Map<string, Promise<EmbedBoot | undefined>>();
+        const boots =
+          session.current?.endpoint === base && session.current?.auth === authKey
+            ? session.current.boots
+            : new Map<string, Promise<EmbedBoot | undefined>>();
         let booted = boots.get(app);
         if (!booted) {
           booted = bootServer(base, live, { app, ...at });
@@ -179,7 +193,7 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
         return booted;
       },
     }),
-    [base, navigator, theme, mode, density],
+    [base, authKey, navigator, theme, mode, density],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

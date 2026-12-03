@@ -299,25 +299,42 @@ export function forwardedClient(
     const address = (Array.isArray(cf) ? cf[0] : cf)?.trim();
     if (address && isIP(address) !== 0) return address.toLowerCase();
   }
+  const raw = req.headers?.['x-forwarded-for'];
+  const header = Array.isArray(raw) ? raw.join(',') : raw;
   if (clientPolicy.hops) {
-    const hops = forwardedHops(req.headers?.['x-forwarded-for']);
-    if (!hops) return peer;
-    const chain = [peer, ...hops.reverse()];
-    return chain[Math.min(clientPolicy.hops, chain.length - 1)].toLowerCase();
+    if (!header) return peer;
+    let end = header.length;
+    let taken = 0;
+    let lastValid: string | undefined;
+    while (taken < clientPolicy.hops) {
+      const comma = end > 0 ? header.lastIndexOf(',', end - 1) : -1;
+      const hop = header.slice(comma + 1, end).trim();
+      if (isIP(hop) === 0) return peer;
+      lastValid = hop.toLowerCase();
+      taken += 1;
+      if (comma < 0) break;
+      end = comma;
+    }
+    return lastValid ?? peer;
   }
   if (!trustedProxyPeer(peer, trusted)) return peer;
-  const hops = forwardedHops(req.headers?.['x-forwarded-for']);
-  if (!hops) return peer;
-  for (let i = hops.length - 1; i >= 0; i--) if (!trustedProxyPeer(hops[i], trusted)) return hops[i].toLowerCase();
-  return hops[0].toLowerCase();
-}
-
-/** The addresses in an X-Forwarded-For value, or undefined when absent or any entry is not one. */
-function forwardedHops(raw: string | string[] | undefined): string[] | undefined {
-  const header = Array.isArray(raw) ? raw.join(',') : raw;
-  if (!header) return undefined;
-  const hops = header.split(',').map((hop) => hop.trim());
-  return hops.length > MAX_FORWARDED_HOPS || hops.some((hop) => isIP(hop) === 0) ? undefined : hops;
+  if (!header) return peer;
+  let end = header.length;
+  let steps = 0;
+  let lastValid: string | undefined;
+  for (;;) {
+    const comma = end > 0 ? header.lastIndexOf(',', end - 1) : -1;
+    const hop = header.slice(comma + 1, end).trim();
+    if (isIP(hop) === 0) return peer;
+    const normalized = hop.toLowerCase();
+    if (!trustedProxyPeer(hop, trusted)) return normalized;
+    lastValid = normalized;
+    steps += 1;
+    if (steps >= MAX_FORWARDED_HOPS && comma >= 0) return peer;
+    if (comma < 0) break;
+    end = comma;
+  }
+  return lastValid ?? peer;
 }
 
 /**

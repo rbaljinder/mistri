@@ -130,7 +130,7 @@ describe('FixedWindowLimiter', () => {
     assert.equal(via('192.0.2.1', '127.0.0.1'), '192.0.2.1');
   });
 
-  test('a malformed forwarded header is ignored whole: the peer', () => {
+  test('a malformed forwarded header at the trusted boundary falls back to the peer, while client-prepended junk cannot collapse buckets', () => {
     for (const header of [
       '',
       ' ',
@@ -138,13 +138,15 @@ describe('FixedWindowLimiter', () => {
       'not-an-address',
       '203.0.113.7:4431',
       '[2001:db8::1]',
-      '203.0.113.7,,198.51.100.1',
+      '203.0.113.7,,127.0.0.1',
       '198.51.100.1, 203.0.113.7 extra',
       '203.0.113.7, <script>',
-      Array.from({ length: 33 }, () => '203.0.113.7').join(','),
+      Array.from({ length: 33 }, () => '127.0.0.1').join(','),
     ]) {
       assert.equal(via('127.0.0.1', header), '127.0.0.1', JSON.stringify(header));
     }
+    // Rightmost untrusted IP appended by the trusted proxy wins even if the client prepended empty/spoofed segments.
+    assert.equal(via('127.0.0.1', '203.0.113.7,,198.51.100.1'), '198.51.100.1');
   });
 
   test('an IPv6 client is its /64; an IPv4-mapped address is the IPv4 address', () => {

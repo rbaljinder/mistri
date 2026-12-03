@@ -93,6 +93,11 @@ export const FORBIDDEN_MIDDLEWARE_HEADERS = new Set([
   'connection',
   'keep-alive',
   'upgrade',
+  'set-cookie',
+  'cache-control',
+  'vary',
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
 ]);
 
 function checkMatchPattern(pattern: unknown): string {
@@ -243,7 +248,7 @@ export function createMiddlewareContext(
     header(name: string, value: string) {
       const lower = name.toLowerCase();
       if (FORBIDDEN_MIDDLEWARE_HEADERS.has(lower)) return;
-      headersOut[name] = value;
+      headersOut[lower] = value;
     },
     redirect(to: string, status?: RedirectStatus): AppMiddlewareControl {
       return { [MIDDLEWARE_SIGNAL]: 'redirect', to, ...(status ? { status } : {}) };

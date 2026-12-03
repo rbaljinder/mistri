@@ -1735,12 +1735,23 @@ async function openAdministration(
             tenantIdentifier(accountId, 1024);
             const granted = roles === null ? null : [...new Set(captureTenantData(roles) as string[])];
             if (granted) for (const role of granted) tenantIdentifier(role);
-            return queue.run(() =>
-              maintenance<boolean>(
-                (session) =>
-                  attested(session, () => {
+            return queue.run(() => {
+              let touchedInvitations = false;
+              return maintenance<boolean>(
+                (session) => {
+                  const checked = attested(session, () => {
                     clock();
-                  }),
+                  });
+                  if (!touchedInvitations) return checked;
+                  if (isPromise(checked)) {
+                    return checked.then(async () => {
+                      await opened().assertInvitations(session);
+                      clock();
+                    });
+                  }
+                  if (opened().assertInvitations(session) !== undefined) return denyTenant();
+                  clock();
+                },
                 async (session, operations, assertCurrent) => {
                   const active = () => {
                     clock();
@@ -1751,6 +1762,23 @@ async function openAdministration(
                   const previous = id ? await opened().readMembership(session, tenantId, id, true) : null;
                   active();
                   const administration = opened().administration(session, operations, active);
+                  const revokeLinkedInvitation = async (invitedMembership: MembershipImage) => {
+                    if (
+                      !invitationStorage ||
+                      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(invitedMembership.membershipId)
+                    )
+                      return;
+                    const inv = opened().invitations(session, operations, active);
+                    const linked = await inv.forMembership(invitedMembership.membershipId);
+                    if (!linked) return;
+                    if (linked.status !== 'pending') return denyTenant();
+                    touchedInvitations = true;
+                    await inv.transition({
+                      invitationId: linked.invitationId,
+                      expectedVersion: linked.version,
+                      status: 'revoked',
+                    });
+                  };
                   if (!granted || !granted.length) {
                     if (!previous) return false;
                     await administration.putMembership({
@@ -1762,6 +1790,7 @@ async function openAdministration(
                       validUntil: previous.validUntil,
                       expectedVersion: previous.version,
                     });
+                    if (previous.status === 'invited') await revokeLinkedInvitation(previous);
                     return true;
                   }
                   // A suspended or closed tenant takes no member; the directory's next push lands once it is active again.
@@ -1772,6 +1801,28 @@ async function openAdministration(
                     previous.validUntil === Number.MAX_SAFE_INTEGER
                   )
                     return false;
+                  if (previous?.status === 'invited') {
+                    await administration.putMembership({
+                      membershipId: previous.membershipId,
+                      tenantId,
+                      accountId,
+                      status: 'revoked',
+                      roles: previous.roles,
+                      validUntil: previous.validUntil,
+                      expectedVersion: previous.version,
+                    });
+                    await revokeLinkedInvitation(previous);
+                    await administration.putMembership({
+                      membershipId: randomUUID(),
+                      tenantId,
+                      accountId,
+                      status: 'active',
+                      roles: granted,
+                      validUntil: Number.MAX_SAFE_INTEGER,
+                      expectedVersion: null,
+                    });
+                    return true;
+                  }
                   await administration.putMembership({
                     membershipId: previous?.membershipId ?? randomUUID(),
                     tenantId,
@@ -1783,8 +1834,8 @@ async function openAdministration(
                   });
                   return true;
                 },
-              ),
-            );
+              );
+            });
           }),
       });
     };

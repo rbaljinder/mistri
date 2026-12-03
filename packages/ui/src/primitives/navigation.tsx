@@ -14,6 +14,7 @@ import {
 } from '@ui-sdk/react/navigation-menu';
 import type { CSSProperties, ComponentProps, MouseEvent, ReactNode, Ref } from 'react';
 import { cx } from '../internal/cx.js';
+import { safeHref } from '../internal/safeHref.js';
 import { useSurfaceSeam } from '../internal/surfaceSeam.js';
 import { Pagination, type PaginationProps } from '../Pagination.js';
 import { Tabs, type TabItem, type TabItemDefinition, type TabsProps, type TabsVariant } from '../Tabs.js';
@@ -76,10 +77,11 @@ export type NavigationMenuProps<T extends string = string> = NavigationMenuCompo
 
 function NavMenuLink({ href, current, className, children }: { href: string; current?: boolean; className: string; children: ReactNode }) {
   const seam = useSurfaceSeam();
-  const linkProps = seam?.useLinkProps ? seam.useLinkProps(href) : { href };
+  const cleanHref = safeHref(href);
+  const linkProps = seam?.useLinkProps ? seam.useLinkProps(cleanHref) : { href: cleanHref };
   return (
     <SdkNavigationMenuLink
-      href={linkProps.href ?? href}
+      href={safeHref(linkProps.href) ?? cleanHref}
       onClick={linkProps.onClick as ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined}
       current={current}
       className={className}
@@ -201,10 +203,11 @@ export interface BreadcrumbsProps extends CleanElementProps<'nav'> {
 
 function BreadcrumbAnchor({ item, children }: { item: BreadcrumbItem; children: ReactNode }) {
   const seam = useSurfaceSeam();
-  const linkProps = seam?.useLinkProps ? seam.useLinkProps(item.href, item.onClick) : { href: item.href, onClick: item.onClick };
+  const cleanHref = safeHref(item.href);
+  const linkProps = seam?.useLinkProps ? seam.useLinkProps(cleanHref, item.onClick) : { href: cleanHref, onClick: item.onClick };
   return (
     <a
-      href={linkProps.href ?? item.href}
+      href={safeHref(linkProps.href) ?? cleanHref}
       onClick={linkProps.onClick as ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined}
       className="nx-breadcrumb-link nx-focusable"
     >
@@ -242,7 +245,7 @@ export function Breadcrumbs(props: BreadcrumbsProps) {
                   {separator ?? <Icon name="caret-right" size={11} weight="bold" />}
                 </span>
               )}
-              {item.href !== undefined && !isCurrent ? (
+              {safeHref(item.href) !== undefined && !isCurrent ? (
                 <BreadcrumbAnchor item={item}>{inner}</BreadcrumbAnchor>
               ) : item.onClick !== undefined && !isCurrent ? (
                 <button

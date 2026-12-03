@@ -45,6 +45,8 @@ import { commandFlagsOnce } from '../commands/commandFlagCapture.js';
 import { apiCommandLaneConnections, apiCommandLaneOf } from './apiSourceLanes.js';
 import { apiCatalogOn } from './apiValueCodec.js';
 import { commandsOf } from '../stores/commandStores.js';
+import { hearingWrites } from '../commands/commandWrites.js';
+import { invalidatePublicTables } from '../http/publicPageCache.js';
 
 const refuse = (): never => {
   throw new BusinessCommandExecutionError('temporarily_unavailable', 'unknown');
@@ -115,7 +117,7 @@ export async function createPostgresApiCommandOwner(
     const single = bindings.size === 1;
     const configs = new Map([...new Set(bindings.values())].map((id) => [id, registry.configOf(id)]));
     if ([...configs.values()].some((config) => !config)) return refuse();
-    if (single && configs.get(connection)!.writable !== true) return refuse();
+    if (single && !app.api.auto && configs.get(connection)!.writable !== true) return refuse();
     const rawInitialApp = own(initial.loaded, 'app');
     const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
     const configsFrozen = [...configs.values()].every((config) => isDeeplyFrozen(config));
@@ -198,8 +200,13 @@ export async function createPostgresApiCommandOwner(
     for (const exposure of apiApp.api!.commands) exposed.add(exposure.command.id);
     for (const write of apiWrites(autoApp.api)) exposed.add(write.id);
     const lanes = single ? [connection] : apiCommandLaneConnections(autoApp, apiCommands, resources, exposed);
-    if (!lanes.length || lanes.some((lane) => configs.get(lane)?.writable !== true)) return refuse();
-    for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
+    if (exposed.size > 0) {
+      if (!lanes.length || lanes.some((lane) => configs.get(lane)?.writable !== true)) return refuse();
+    } else if (!app.api.auto) {
+      return refuse();
+    }
+    const activeLanes = lanes.length ? lanes : [connection];
+    for (const lane of activeLanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
     for (const [lane, physical] of physicals) if ((await registry.open(lane)).adapter !== physical) return refuse();
     current();
     const targets = [...exposed].flatMap((id) =>
@@ -263,8 +270,12 @@ export async function createPostgresApiCommandOwner(
           if (!listing && typeof named !== 'string') return refuse();
           const command = named as string;
           // A command commits on its target's connection; a listing is served on the first lane.
-          const lane = single ? connection : listing ? lanes[0] : (apiCommandLaneOf(app, apiCommands, resources, command) ?? lanes[0]);
-          const physical = physicals.get(lane) ?? physicals.get(lanes[0])!;
+          const lane = single
+            ? connection
+            : listing
+              ? activeLanes[0]
+              : (apiCommandLaneOf(app, apiCommands, resources, command) ?? activeLanes[0]);
+          const physical = physicals.get(lane) ?? physicals.get(activeLanes[0])!;
           release = registry.lease(lane);
           let token: object, observation: Observation;
           // Nothing has run yet; a transport may say so as 401 — unless the
@@ -299,7 +310,7 @@ export async function createPostgresApiCommandOwner(
             current();
             const roles = [...observation.roles];
             const reads = previewApiMcpReadTools(
-              readApiApp(app),
+              readApiApp(autoApp),
               resources.schema,
               { integers: integers as 'decimal-string' | 'number' },
               { operations: observation.operations.filter((id) => /^(?:item|list|view):/.test(id)), roles },
@@ -348,7 +359,22 @@ export async function createPostgresApiCommandOwner(
                 mode === 'prepare'
                   ? await prepareApiCommand(binding, actor, captured, signal, flags)
                   : mode === 'execute'
-                    ? await executeBusinessCommand(binding, actor, captured, { signal, door, flags, ...(await pickFor()) })
+                    ? await hearingWrites(async (heard) => {
+                        const executed = await executeBusinessCommand(binding, actor, captured, {
+                          signal,
+                          door,
+                          flags,
+                          ...(await pickFor()),
+                        });
+                        const tables = [...new Set([...heard.values()].flat())];
+                        if (tables.length) invalidatePublicTables(registry, app.id, tables);
+                        else if (executed.status === 'applied' && !executed.replayed && apiCommands[command]?.target) {
+                          invalidatePublicTables(registry, app.id, [
+                            logicalResource(autoApp, apiCommands[command].source, apiCommands[command].target),
+                          ]);
+                        }
+                        return executed;
+                      })
                     : await recoverBusinessCommandReceipt(binding, actor, captured, { signal });
               // A member's answer says its public links as URLs too, as the App's own command route does.
               const said =

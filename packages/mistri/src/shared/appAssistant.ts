@@ -1555,7 +1555,7 @@ export function isAutoApprovedCommand(
 ): boolean {
   const list = assistant.autoApproveCommands;
   if (!list?.length || !commandId) return false;
-  return list.includes(commandId) || list.includes(`${resource}.${actionId}`) || list.includes(actionId);
+  return list.includes(commandId) || list.includes(`${resource}.${actionId}`);
 }
 
 export function resolveAgentAssistant(
@@ -1566,16 +1566,28 @@ export function resolveAgentAssistant(
   const filteredExternal = filterExternalTools(base.externalTools, viewerRoles);
   const filteredMcp = filterMcpServers(base.mcpServers, viewerRoles);
   const roleGuidance = roleInstructionLines(base.roleInstructions, viewerRoles);
+  const readOnlyExternalOf = (tools: readonly string[], external: typeof filteredExternal) => {
+    if (!external || tools.includes('run')) return external;
+    const kept = Object.fromEntries(Object.entries(external).filter(([, entry]) => entry.access !== 'write'));
+    return Object.keys(kept).length ? kept : undefined;
+  };
+  const readOnlyMcpOf = (tools: readonly string[], servers: typeof filteredMcp) => {
+    if (!servers || tools.includes('run')) return servers;
+    const kept = Object.fromEntries(Object.entries(servers).filter(([, entry]) => entry.defaultAccess !== 'write'));
+    return Object.keys(kept).length ? kept : undefined;
+  };
   if (!base.agents || !Object.keys(base.agents).length) {
     if (agentId !== undefined) throw new Error('This assistant does not declare named agents.');
     const filteredKnowledge = filterKnowledge(base.knowledge, viewerRoles);
     const filteredSkills = filterSkills(base.skills, viewerRoles);
     const mergedInstructions = [base.instructions, roleGuidance].filter(Boolean).join('\n\n') || undefined;
+    const scopedExternal = readOnlyExternalOf(base.tools, filteredExternal);
+    const scopedMcp = readOnlyMcpOf(base.tools, filteredMcp);
     if (
       mergedInstructions === base.instructions &&
       filteredKnowledge === base.knowledge &&
-      filteredExternal === base.externalTools &&
-      filteredMcp === base.mcpServers &&
+      scopedExternal === base.externalTools &&
+      scopedMcp === base.mcpServers &&
       filteredSkills === base.skills
     )
       return { assistant: base };
@@ -1584,8 +1596,8 @@ export function resolveAgentAssistant(
         ...base,
         ...(mergedInstructions ? { instructions: mergedInstructions } : {}),
         ...(filteredKnowledge ? { knowledge: filteredKnowledge } : { knowledge: undefined }),
-        ...(filteredExternal ? { externalTools: filteredExternal } : { externalTools: undefined }),
-        ...(filteredMcp ? { mcpServers: filteredMcp } : { mcpServers: undefined }),
+        ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
+        ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
         ...(filteredSkills ? { skills: filteredSkills } : { skills: undefined }),
       },
     };
@@ -1607,13 +1619,15 @@ export function resolveAgentAssistant(
     const filteredKnowledge = filterKnowledge(base.knowledge, viewerRoles);
     const filteredSkills = filterSkills(base.skills, viewerRoles);
     const mergedInstructions = [base.instructions, roleGuidance].filter(Boolean).join('\n\n') || undefined;
+    const scopedExternal = readOnlyExternalOf(base.tools, filteredExternal);
+    const scopedMcp = readOnlyMcpOf(base.tools, filteredMcp);
     return {
       assistant: {
         ...base,
         ...(mergedInstructions ? { instructions: mergedInstructions } : {}),
         ...(filteredKnowledge ? { knowledge: filteredKnowledge } : { knowledge: undefined }),
-        ...(filteredExternal ? { externalTools: filteredExternal } : { externalTools: undefined }),
-        ...(filteredMcp ? { mcpServers: filteredMcp } : { mcpServers: undefined }),
+        ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
+        ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
         ...(filteredSkills ? { skills: filteredSkills } : { skills: undefined }),
       },
     };
@@ -1628,6 +1642,8 @@ export function resolveAgentAssistant(
   const memory = agent.memory === false ? undefined : base.memory;
   const knowledge = filterKnowledge(base.knowledge, viewerRoles, agent.knowledge);
   const skills = filterSkills(base.skills, viewerRoles, agent.skills);
+  const scopedExternal = readOnlyExternalOf(tools, filteredExternal);
+  const scopedMcp = readOnlyMcpOf(tools, filteredMcp);
   const instructions = [base.instructions, roleGuidance, agent.instructions].filter(Boolean).join('\n\n') || undefined;
   const limits: AssistantLimits = {
     ...(minDefined(base.limits.tokensPerTurn, agent.limits?.tokensPerTurn) !== undefined
@@ -1668,8 +1684,8 @@ export function resolveAgentAssistant(
       ...(customBlocks && Object.keys(customBlocks).length ? { customBlocks } : { customBlocks: undefined }),
       ...(memory ? { memory } : { memory: undefined }),
       ...(knowledge ? { knowledge } : { knowledge: undefined }),
-      ...(filteredExternal ? { externalTools: filteredExternal } : { externalTools: undefined }),
-      ...(filteredMcp ? { mcpServers: filteredMcp } : { mcpServers: undefined }),
+      ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
+      ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
       ...(skills ? { skills } : { skills: undefined }),
     },
   };

@@ -6676,6 +6676,7 @@
         "role-label",
         "route-auth",
         "route-clash",
+        "route-commands",
         "route-file",
         "route-reads",
         "row-policy-command-files",

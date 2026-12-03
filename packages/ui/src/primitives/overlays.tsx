@@ -98,6 +98,7 @@ export function AlertDialog({
       onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
       onOpenChangeComplete={onOpenChangeComplete}
       dismissible={dismissible}
+      container={popupContainer()}
     >
       {trigger !== undefined &&
         (isRenderableElement(trigger) ? (

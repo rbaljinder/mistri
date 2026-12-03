@@ -174,8 +174,8 @@ export async function api(path, ...args) {
  * @param {Record<string, unknown>} body
  * @returns {Promise<any>}
  */
-export async function pageApi(page, path, body) {
-  return sent(path, body, { [PAGE_HEADER]: page });
+export async function pageApi(page, path, body, signal) {
+  return sent(path, body, { [PAGE_HEADER]: page }, signal);
 }
 
 /**
@@ -206,9 +206,10 @@ export async function relatedApi(path, body) {
  * @param {string} path
  * @param {Record<string, unknown> | undefined} body
  * @param {Record<string, string> | undefined} headers
+ * @param {AbortSignal | undefined} [signal]
  * @returns {Promise<any>}
  */
-async function sent(path, body, headers) {
+async function sent(path, body, headers, signal) {
   /* Counted while it is out: a navigation keeps the screen it left until
      the room it opened has had its answers (navigationHold.ts). */
   const settled = beginWork();
@@ -216,7 +217,7 @@ async function sent(path, body, headers) {
   /* Its echo on the live stream is told from a change someone else made by when it was answered (ownWrites.ts). */
   const answered = writing ? ownWriteSent() : undefined;
   try {
-    return await request(path, body, headers);
+    return await request(path, body, headers, signal);
   } finally {
     answered?.();
     settled();
@@ -234,9 +235,10 @@ const CHOSEN_HEADER = 'x-mistri-chosen';
  * @param {string} path
  * @param {Record<string, unknown> | undefined} body
  * @param {Record<string, string> | undefined} headers
+ * @param {AbortSignal | undefined} [signal]
  * @returns {Promise<any>}
  */
-async function request(path, body, headers) {
+async function request(path, body, headers, signal) {
   /* The App-wide picks ride every request (an App's `choose`): the server reads each row again under the reader, so
      the header is a wish and never a grant. A caller's own header of the same name wins. */
   const chosen = new URLSearchParams(shell().chosen()).toString();
@@ -311,8 +313,10 @@ async function request(path, body, headers) {
         ...headers,
       },
       body: payload ? JSON.stringify(payload) : undefined,
+      ...(signal ? { signal } : {}),
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     /* `fetch` rejects with "Failed to fetch" or "Load failed" depending on the
        browser, and neither says the one thing that is true and useful: the
        server this page came from is not answering. It is a local process, so

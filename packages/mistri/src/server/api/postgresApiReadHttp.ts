@@ -186,7 +186,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
       currentHost();
       return acquire();
     },
-    handle: (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    handle: (req: IncomingMessage, res: ServerResponse, basePath?: string): Promise<boolean> => {
       if (!claimsApiNamespace(req.url ?? '')) return Promise.resolve(false);
       // A rate budget limits arrivals, not outstanding work.
       if (pending.size >= API_PENDING_LIMIT) {
@@ -215,9 +215,12 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, admitted.status, admitted.code);
             return true;
           }
+          const hasRequestBody =
+            req.headers['transfer-encoding'] !== undefined ||
+            (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0');
           // Self-hosted OpenAPI Explorer at `/$docs` when `api.explorer` is enabled:
           // serves only the static shell (no private spec or secrets), charged to the address budget.
-          if (app.api!.explorer && (req.method === 'GET' || req.method === 'HEAD')) {
+          if (app.api!.explorer) {
             let docsRoute: ReturnType<typeof parseApiReadRoute> | undefined;
             try {
               docsRoute = parseApiReadRoute(req.url);
@@ -225,6 +228,16 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
               /* Not `$docs`; fall through to normal checks. */
             }
             if (docsRoute?.operationId === '$docs' && docsRoute.appId === app.id && docsRoute.version === app.api!.version) {
+              if (req.method !== 'GET' && req.method !== 'HEAD') {
+                res.setHeader('allow', 'GET, HEAD');
+                respond(res, 405, 'method_not_allowed');
+                return true;
+              }
+              if (hasRequestBody) {
+                res.setHeader('connection', 'close');
+                respond(res, 400, 'invalid_request');
+                return true;
+              }
               const charged = admission.charge(admitted.client);
               if (!charged.ok) {
                 res.setHeader('retry-after', charged.retryAfterSeconds);
@@ -238,6 +251,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
                 appName: app.name,
                 version: app.api!.version,
                 publicSpec: app.api!.publicSpec,
+                ...(basePath ? { basePath } : {}),
               });
               return true;
             }

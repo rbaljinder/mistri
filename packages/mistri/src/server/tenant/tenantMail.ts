@@ -288,9 +288,53 @@ export async function openTenantMail(options: TenantMailOptions): Promise<Tenant
 
   /* ---------- in ---------- */
 
+  const MAIL_LARGE_MOST = 4;
+  const MAIL_DIGEST_BYTES = 32;
+  let largeReading = 0;
+
+  const claimedMailSignature = (
+    headers: IncomingMessage['headers'],
+    nowMs: number,
+  ): Readonly<{ canonicalHex: string; at: number }> | undefined => {
+    const tsHeader = headers[MAIL_SIGNATURE.timestampHeader];
+    const timestamp = typeof tsHeader === 'string' ? tsHeader : '';
+    if (!/^\d{1,16}$/.test(timestamp)) return undefined;
+    const at = Number(timestamp) < 100_000_000_000 ? Number(timestamp) * 1000 : Number(timestamp);
+    if (Math.abs(nowMs - at) > MAIL_SIGNATURE.windowMs) return undefined;
+    const sigHeader = headers[MAIL_SIGNATURE.signatureHeader];
+    if (typeof sigHeader !== 'string' || !sigHeader.startsWith(MAIL_SIGNATURE.prefix)) return undefined;
+    const digest = sigHeader.slice(MAIL_SIGNATURE.prefix.length);
+    if (!/^(?:[0-9a-fA-F]{2})+$/.test(digest)) return undefined;
+    const bytes = Buffer.from(digest, 'hex');
+    if (bytes.length !== MAIL_DIGEST_BYTES) return undefined;
+    return { canonicalHex: bytes.toString('hex'), at };
+  };
+
   async function receive(req: IncomingMessage, res: ServerResponse, outcome: (value: string) => void): Promise<void> {
     // Base64 is four bytes for three, and the JSON around it is small.
-    const body = await readBounded(req, Math.ceil((maxBytes * 4) / 3) + 256 * 1024);
+    const cap = Math.ceil((maxBytes * 4) / 3) + 256 * 1024;
+    const close = { connection: 'close' };
+    const declaredLength = typeof req.headers['content-length'] === 'string' ? Number(req.headers['content-length']) : NaN;
+    if (Number.isFinite(declaredLength) && declaredLength > cap) {
+      outcome('too_large');
+      return status(res, 413, close);
+    }
+    const claimed = claimedMailSignature(req.headers, now());
+    if (!claimed) {
+      outcome('unverified');
+      return status(res, 401, close);
+    }
+    if (largeReading >= MAIL_LARGE_MOST) {
+      outcome('busy');
+      return status(res, 503, { ...close, 'retry-after': '5' });
+    }
+    largeReading += 1;
+    let body: Buffer | undefined;
+    try {
+      body = await readBounded(req, cap);
+    } finally {
+      largeReading -= 1;
+    }
     if (!body) {
       outcome('too_large');
       return status(res, 413);
@@ -300,7 +344,8 @@ export async function openTenantMail(options: TenantMailOptions): Promise<Tenant
       return status(res, 401);
     }
     // The same signed delivery twice is a replay, whatever it carries: counted for twice its window.
-    const signature = createHash('sha256').update(String(req.headers[MAIL_SIGNATURE.signatureHeader])).digest('hex');
+    // Hash canonical lowercase hex so case variants of the signature header map to one replay key.
+    const signature = createHash('sha256').update(claimed.canonicalHex).digest('hex');
     if ((await count(`mail:seen:${signature}`, MAIL_SIGNATURE.windowMs * 2)) > 1) {
       outcome('replayed_delivery');
       return status(res, 409);

@@ -73,6 +73,46 @@ function headersOf(headers: IncomingMessage['headers']): Readonly<Record<string,
   return Object.freeze(read);
 }
 
+/** Header names that carry a webhook signature, MAC, digest, or auth credential. */
+const SIGNATURE_HEADER = /(?:^|[-_])(signature|sig|hmac|digest|mac)(?:[-_]|$)|^authorization$/i;
+const TIMESTAMP_HEADER = /(?:^|[-_])(timestamp|time)(?:[-_]|$)/i;
+const INLINE_TIMESTAMP = /(?:^|[,\s;])t=(\d{9,16})(?:$|[,\s;])/;
+
+function parseEpochMs(raw: string): number | undefined {
+  if (!/^\d{9,16}$/.test(raw)) return undefined;
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) return undefined;
+  return n < 100_000_000_000 ? n * 1000 : n;
+}
+
+/**
+ * Cheap pre-body check for large (>256 KiB) multipart integration callbacks:
+ * requires a non-trivial signature/auth header and rejects an obviously stale
+ * timestamp before buffering the body. Full cryptographic verification still runs in `verify`.
+ */
+function hasPlausibleSignature(headers: IncomingMessage['headers'], now: number): boolean {
+  let foundSignature = false;
+  let timestampMs: number | undefined;
+  for (const [rawName, rawValue] of Object.entries(headers)) {
+    const value = (Array.isArray(rawValue) ? rawValue.join(', ') : rawValue)?.trim();
+    if (!value) continue;
+    if (SIGNATURE_HEADER.test(rawName)) {
+      if (value.replace(/\s+/g, '').length >= 16) foundSignature = true;
+      const inline = INLINE_TIMESTAMP.exec(value);
+      if (inline) {
+        const parsed = parseEpochMs(inline[1]);
+        if (parsed !== undefined) timestampMs = parsed;
+      }
+    } else if (TIMESTAMP_HEADER.test(rawName) && timestampMs === undefined) {
+      const parsed = parseEpochMs(value);
+      if (parsed !== undefined) timestampMs = parsed;
+    }
+  }
+  if (!foundSignature) return false;
+  if (timestampMs !== undefined && Math.abs(now - timestampMs) > INTEGRATION_WEBHOOK_WINDOW_MS) return false;
+  return true;
+}
+
 /**
  * Each integration the App uses that sends webhooks, as an inbound endpoint
  * named after it. `commands` pins each mapped command at the version the
@@ -97,6 +137,7 @@ export function integrationEndpoints(
         // A multipart callback may bring a file past 256 KiB, up to the largest the App's file resources take.
         maxBytesFor: (headers: IncomingMessage['headers']) =>
           fileBytes && multipartBoundary(headers['content-type']) ? INTEGRATION_BODY_BYTES + fileBytes : undefined,
+        signed: (headers: IncomingMessage['headers'], now: number) => hasPlausibleSignature(headers, now),
         secrets: (tenant: string) => runtime.secrets(tenant, name),
         verify(
           delivery: Readonly<{ headers: IncomingMessage['headers']; body: Buffer }>,

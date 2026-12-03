@@ -72,7 +72,14 @@ export interface WorkflowStore {
   retry(id: string, operator: string, now: number, admit?: (workflow: string) => boolean): Promise<WorkflowInstance>;
   /** Private bounded diagnostics: no payload, result or error text. */
   inspect(
-    filter?: Readonly<{ state?: WorkflowState; workflow?: string; afterId?: string; keyPrefix?: string }>,
+    filter?: Readonly<{
+      state?: WorkflowState;
+      workflow?: string;
+      afterId?: string;
+      keyPrefix?: string;
+      wakeBefore?: number;
+      updatedBefore?: number;
+    }>,
     limit?: number,
   ): Promise<readonly WorkflowInspection[]>;
   steps(id: string): Promise<readonly WorkflowStepInspection[]>;

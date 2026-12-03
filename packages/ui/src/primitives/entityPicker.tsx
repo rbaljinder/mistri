@@ -29,6 +29,8 @@ import {
 } from '@ui-sdk/react/combobox';
 import { Icon } from '../Icon.js';
 import { cx, isEmptyStateSpec, type ControlSize, type EmptyStateSpec, type Tone } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { Avatar, Badge } from './display.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 import { HighlightMatch } from './systemPrimitives.js';
@@ -348,9 +350,17 @@ export function EntityPicker<TData = unknown>(props: EntityPickerProps<TData>): 
   };
 
   const selectedSingleEntity = activeSingleId ? (known.get(activeSingleId) ?? null) : null;
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
 
   const popupBody = (
-    <ComboboxContent sideOffset={6} className={cx('nx-combobox-content nx-entity-picker-content', contentClassName)}>
+    <ComboboxContent
+      sideOffset={6}
+      container={portalContainer}
+      data-component={componentScope}
+      className={cx('nx-combobox-content nx-entity-picker-content', contentClassName)}
+    >
       <ComboboxList className="nx-popup-list nx-entity-picker-list">
         {groupedEntities.map((sec, idx) =>
           sec.group ? (
@@ -436,8 +446,10 @@ export function EntityPicker<TData = unknown>(props: EntityPickerProps<TData>): 
             readOnly={readOnly}
             required={required}
             name={name}
+            container={portalContainer}
           >
             <ComboboxChips
+              ref={anchorRef}
               data-size={size}
               data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}
               data-disabled={disabled ? '' : undefined}
@@ -519,8 +531,10 @@ export function EntityPicker<TData = unknown>(props: EntityPickerProps<TData>): 
             readOnly={readOnly}
             required={required}
             name={name}
+            container={portalContainer}
           >
             <div
+              ref={anchorRef}
               data-slot="input-group"
               data-size={size}
               data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}

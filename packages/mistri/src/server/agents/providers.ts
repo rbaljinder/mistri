@@ -207,18 +207,25 @@ export async function readGeminiStream(body: ReadableStream<Uint8Array>, sink: M
   };
 
   const reader = body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      parseLine(buffer.slice(0, nl));
-      buffer = buffer.slice(nl + 1);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        parseLine(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+      }
+      if (done) {
+        if (buffer.trim()) parseLine(buffer);
+        break;
+      }
     }
-    if (done) {
-      if (buffer.trim()) parseLine(buffer);
-      break;
+  } catch (error) {
+    if (error && typeof error === 'object' && usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0) {
+      Object.assign(error, { usage: { ...usage } });
     }
+    throw error;
   }
   closeReasoning();
 
@@ -252,7 +259,12 @@ export function geminiModel(
         if (!response.ok || !response.body) throw await modelRefused(response, 'GEMINI_API_KEY');
         return await readGeminiStream(response.body, sink);
       } catch (error) {
-        if (deadline.aborted && !signal.aborted) throw new ModelUnavailable('The model took too long to answer. Ask again.');
+        if (deadline.aborted && !signal.aborted) {
+          const timeout = new ModelUnavailable('The model took too long to answer. Ask again.');
+          const partial = (error as { usage?: ModelUsage } | null)?.usage;
+          if (partial) Object.assign(timeout, { usage: { ...partial } });
+          throw timeout;
+        }
         throw error;
       }
     },
@@ -268,10 +280,19 @@ export interface FallbackEntry {
   provider?: AssistantModel;
 }
 
+function addUsage(target: ModelUsage, delta: ModelUsage | undefined): void {
+  if (!delta) return;
+  target.input += delta.input ?? 0;
+  target.output += delta.output ?? 0;
+  target.cacheRead += delta.cacheRead ?? 0;
+  target.cacheWrite += delta.cacheWrite ?? 0;
+}
+
 /**
  * Wrap a primary `AssistantModel` with ordered fallback models/providers.
- * When the primary throws `ModelUnavailable` (rate limit, 5xx, timeout) and the caller has not
- * aborted, tries each fallback entry in order until one succeeds.
+ * When the primary throws `ModelUnavailable` (rate limit, 5xx, timeout) before any
+ * chunks have been emitted to `sink` and the caller has not aborted, tries each
+ * fallback entry in order until one succeeds, preserving partial token usage.
  */
 export function withModelFallback(primary: AssistantModel, fallbacks: readonly FallbackEntry[]): AssistantModel {
   if (!fallbacks.length) return primary;
@@ -281,16 +302,53 @@ export function withModelFallback(primary: AssistantModel, fallbacks: readonly F
         { modelId: request.model, provider: primary },
         ...fallbacks.map((fb) => ({ modelId: fb.model, provider: fb.provider ?? primary })),
       ];
+      const { onText, onReasoning } = streamCallbacks(sink);
+      const accumulated: ModelUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       let lastError: unknown;
       for (const attempt of attempts) {
         if (signal.aborted) throw lastError ?? Object.assign(new Error('aborted'), { name: 'AbortError' });
+        let emitted = false;
+        const trackedSink: ModelStreamSink = {
+          onText: (delta) => {
+            if (delta) emitted = true;
+            onText(delta);
+          },
+          onReasoning: (ev) => {
+            emitted = true;
+            onReasoning(ev);
+          },
+        };
         try {
-          return await attempt.provider.stream({ ...request, model: attempt.modelId }, sink, signal);
+          const reply = await attempt.provider.stream({ ...request, model: attempt.modelId }, trackedSink, signal);
+          if (accumulated.input + accumulated.output + accumulated.cacheRead + accumulated.cacheWrite > 0) {
+            const combined: ModelUsage = { ...accumulated };
+            addUsage(combined, reply.usage);
+            return { ...reply, usage: combined };
+          }
+          return reply;
         } catch (error) {
           lastError = error;
+          const partial = (error as { usage?: ModelUsage } | null)?.usage;
+          addUsage(accumulated, partial);
           const retryable = error instanceof ModelUnavailable || (error instanceof Error && error.name === 'ModelUnavailable');
-          if (!retryable || signal.aborted) throw error;
+          if (emitted || !retryable || signal.aborted) {
+            if (
+              error &&
+              typeof error === 'object' &&
+              accumulated.input + accumulated.output + accumulated.cacheRead + accumulated.cacheWrite > 0
+            ) {
+              Object.assign(error, { usage: { ...accumulated } });
+            }
+            throw error;
+          }
         }
+      }
+      if (
+        lastError &&
+        typeof lastError === 'object' &&
+        accumulated.input + accumulated.output + accumulated.cacheRead + accumulated.cacheWrite > 0
+      ) {
+        Object.assign(lastError, { usage: { ...accumulated } });
       }
       throw lastError;
     },

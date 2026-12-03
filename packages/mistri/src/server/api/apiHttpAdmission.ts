@@ -33,7 +33,6 @@ export function isDeeplyFrozen(value: unknown, seen = new Set<object>()): boolea
  * and remembers deeply-frozen subtrees after their first successful verification.
  */
 export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) => boolean {
-  const verifiedFrozen = new WeakSet<object>();
   const compile = (cap: unknown, depth: number): ((raw: unknown) => boolean) => {
     if (depth > 24) return () => false;
     if (cap === undefined || cap === null || typeof cap === 'boolean' || typeof cap === 'string') {
@@ -51,6 +50,7 @@ export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) 
       };
     }
     if (Array.isArray(cap)) {
+      const verifiedFrozen = new WeakSet<object>();
       const len = cap.length;
       const items = cap.map((item) => compile(item, depth + 1));
       return (raw) => {
@@ -69,6 +69,7 @@ export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) 
         return true;
       };
     }
+    const verifiedFrozen = new WeakSet<object>();
     const capObj = cap as Record<string, unknown>;
     const expectedKeys: string[] = [];
     const expectedMatchers: Array<(raw: unknown) => boolean> = [];

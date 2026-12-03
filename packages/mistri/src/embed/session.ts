@@ -81,16 +81,19 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
   };
 
   const exchange = async (): Promise<void> => {
+    if (closed) return;
     let assertion: string;
     try {
       assertion = await auth.assertion();
     } catch (error) {
+      if (closed) return;
       if (statusOf(error) === 401) {
         await signOut();
         throw new Error('The host says no one is signed in, so mistri has signed out too.');
       }
       throw error;
     }
+    if (closed) return;
     const reply = await fetcher(endpoint + EXCHANGE_PATH, {
       method: 'POST',
       /* Same origin: the reply sets the session cookie. Another origin: no cookie either way, and the assertion is the whole proof. */
@@ -98,7 +101,9 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ assertion }),
     });
+    if (closed) return;
     const body = (await reply.json().catch(() => ({}))) as { token?: unknown; expiresAt?: unknown; error?: unknown };
+    if (closed) return;
     if (!reply.ok) {
       if (reply.status === 401 || reply.status === 403) auth.onUnauthenticated?.();
       throw new Error(typeof body.error === 'string' ? body.error : `mistri refused the host's sign-in (${reply.status}).`);
@@ -124,6 +129,7 @@ export function startSession(endpoint: string, auth: Auth | undefined, fetcher: 
     authorization: () => (token ? `Bearer ${token}` : undefined),
     close() {
       closed = true;
+      token = undefined;
       clearTimeout(timer);
     },
   };

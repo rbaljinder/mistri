@@ -202,10 +202,13 @@ interface Entry {
 export class Registry {
   /** The environment this registry's references resolve in: an App's own in a suite, else the process's (undefined). */
   readonly environment?: NodeJS.ProcessEnv;
+  /** Optional namespace scoping shared cache prefixes across multiple apps sharing one Valkey instance. */
+  private readonly namespace?: string;
   /** A suite captures each App's references once; standalone registries retain
    * the existing process-environment lookup when a connection opens. */
-  constructor(options: { environment?: NodeJS.ProcessEnv } = {}) {
+  constructor(options: { environment?: NodeJS.ProcessEnv; namespace?: string } = {}) {
     this.environment = options.environment === undefined ? undefined : Object.freeze({ ...options.environment });
+    this.namespace = options.namespace?.trim() || undefined;
   }
   private entries = new Map<string, Entry>();
   private activeId: string | null = null;
@@ -554,11 +557,12 @@ export class Registry {
        to open two real connections and leak whichever finished first. */
     if (entry.opening) return entry.opening;
 
-    entry.opening = this.dial(entry);
+    const opening = this.dial(entry);
+    entry.opening = opening;
     try {
-      return await entry.opening;
+      return await opening;
     } finally {
-      entry.opening = undefined;
+      if (entry.opening === opening) entry.opening = undefined;
     }
   }
 
@@ -602,11 +606,14 @@ export class Registry {
 
   private async dial(entry: Entry): Promise<{ adapter: Adapter; schema: DatabaseSchema }> {
     const epoch = entry.adapterEpoch;
+    const isStale = () => entry.adapterEpoch !== epoch || Boolean(entry.closingAdapters) || this.entries.get(entry.config.id) !== entry;
 
     /* Declared out here so the catch can sweep it. It holds the secret in its
        expanded form, which is exactly what a driver quotes back on failure. */
     let resolved: Awaited<ReturnType<typeof resolveConnection>> | undefined;
     let adapter: Adapter | undefined;
+    let secret: SecretSource | undefined;
+    let warning: string | undefined;
     let published = false;
     try {
       /* The stored URL may be a reference rather than a secret: an env var,
@@ -620,13 +627,14 @@ export class Registry {
         /* The deployment's cache under this connection's own prefix: an answer
            kept for one API is never read back as another's. openHttp uses it
            only where the connection opted in (`"cache": { "ttl": … }`). */
+        const cachePrefix = `${product()}:${this.namespace ? `${this.namespace}:` : ''}http:${entry.config.id}:`;
         const opened = await openHttp(entry.config.name, entry.config.url, entry.config.http, {
           secrets: !entry.untrustedUrl,
           environment: this.environment,
-          ...(entry.config.http.cache ? { cache: scopedCache(this.cache(), `${product()}:http:${entry.config.id}:`) } : {}),
+          ...(entry.config.http.cache ? { cache: scopedCache(this.cache(), cachePrefix) } : {}),
         });
-        entry.secret = opened.secret;
-        entry.warning = opened.warning;
+        secret = opened.secret;
+        warning = opened.warning;
         adapter = opened.adapter;
       } else {
         /* Before any secret is looked for: a mysql:// address has no password worth resolving, and "no password
@@ -637,8 +645,8 @@ export class Registry {
           secrets: !entry.untrustedUrl,
           environment: this.environment,
         });
-        entry.secret = resolved.source;
-        entry.warning = resolved.warning;
+        secret = resolved.source;
+        warning = resolved.warning;
         /* A literal URL was checked against its "pool" when the file was
            read; one that was a reference is only known now. Said rather than
            refused: the connection still works, on the default pool. */
@@ -669,6 +677,7 @@ export class Registry {
         });
       }
       const read = await adapter.introspect();
+      if (isStale()) throw new Error('Connection was updated, removed, or closed while opening.');
       /* The catalog as served: a hidden column is not in it, for any caller. */
       const schema = entry.config.hidden ? withoutHiddenColumns(read, entry.config.hidden, entry.config.name) : read;
       for (const hook of this.dialedHooks) hook(entry.config.id, adapter);
@@ -684,6 +693,10 @@ export class Registry {
           this.journalSaid.add(message);
           this.onWarning(message);
         });
+      /* Verify the entry was not retargeted, refreshed, removed, or closed while
+         opening; if stale, reject so the catch block closes the new adapter
+         instead of overwriting or leaking it. */
+      if (isStale()) throw new Error('Connection was updated, removed, or closed while opening.');
       /* Wrapped before it is stored, so nothing can reach the unwrapped one:
          the boundary is a property of the connection, not a rule each caller
          remembers. Introspection happens first because the catalog is the
@@ -691,11 +704,13 @@ export class Registry {
       /* Hidden columns are cut first, so a shape-only connection's catalog
          and counts never name them either. */
       const hidden = entry.config.hidden ? hideColumns(adapter, entry.config.name, entry.config.hidden, read) : adapter;
+      entry.secret = secret;
+      entry.warning = warning;
       entry.adapter = entry.config.rows === false ? shapeOnly(hidden, entry.config.name) : hidden;
       entry.dialed = adapter;
       published = true;
       entry.schema = schema;
-      if (entry.adapterEpoch === epoch && !entry.closingAdapters) entry.adapterLifetime = {};
+      entry.adapterLifetime = {};
       entry.error = undefined;
       /* Read-only here, over a role that could do more: said once, on the
          first open, before anything else uses the handle. */
@@ -720,7 +735,8 @@ export class Registry {
          thing a driver quotes back. It may not exist yet — `resolveConnection`
          can be what failed — so the configured URL is swept as well, since an
          inline password lives in that one. */
-      entry.error = scrubSecrets((err as Error).message, resolved?.url, entry.config.url);
+      const scrubbed = scrubSecrets((err as Error).message, resolved?.url, entry.config.url);
+      let message = scrubbed;
       /* A missing password, said as one.
       
          Moving a secret to the keychain gives this tool a failure mode it did
@@ -738,15 +754,16 @@ export class Registry {
          lookup actually ran — a URL from an untrusted client resolves nothing,
          so "looked in the keychain" would be a lie about it. */
       if (resolved?.source === 'none' && !entry.untrustedUrl && namesUserWithoutPassword(resolved.url)) {
-        entry.error =
+        message =
           `no password found for "${entry.config.name}". ` +
           'Looked in the environment, the keychain, and the credentials file. ' +
           'If it was moved to the keychain and has since been removed, add the connection again ' +
-          `with its password. (The database said: ${entry.error})`;
+          `with its password. (The database said: ${scrubbed})`;
       }
+      if (!isStale()) entry.error = message;
       // Rethrown with the connection named, because "ECONNREFUSED" on its own
       // does not say which of eight databases is down.
-      throw new Error(`${entry.config.name}: ${entry.error}`);
+      throw new Error(`${entry.config.name}: ${message}`);
     }
   }
 

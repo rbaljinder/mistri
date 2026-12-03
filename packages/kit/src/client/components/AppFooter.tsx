@@ -46,7 +46,7 @@ export function AppFooter({
         <ul className="app-footer-links">
           {links.map((link, index) => {
             const href =
-              link.href.startsWith('/') && !link.href.startsWith('//') && !link.href.startsWith('/\\') ? link.href : safeHref(link.href);
+              link.href.startsWith('/') && !link.href.startsWith('//') && !/[\\\p{Cc}]/u.test(link.href) ? link.href : safeHref(link.href);
             return (
               <li key={index}>
                 {href ? (

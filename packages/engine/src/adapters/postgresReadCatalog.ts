@@ -20,7 +20,7 @@ export interface PinnedPostgresRead {
 }
 export interface PinnedPostgresReadOwner {
   readonly schema: DatabaseSchema;
-  withSnapshot<T>(callback: (read: PinnedPostgresRead) => Promise<T>): Promise<T>;
+  withSnapshot<T>(callback: (read: PinnedPostgresRead) => Promise<T>, options?: { readonly singleStatement?: boolean }): Promise<T>;
   /** Whether a snapshot has seen these tables differ from the baseline: then
    * no later one will match, and an owner holding several may retire them all. */
   drifted(): boolean;
@@ -397,64 +397,79 @@ export async function createPinnedPostgresReadOwner(
   current();
   return Object.freeze({
     schema: baseline.schema,
-    withSnapshot: <T>(callback: (read: PinnedPostgresRead) => Promise<T>): Promise<T> => {
+    withSnapshot: <T>(callback: (read: PinnedPostgresRead) => Promise<T>, options?: { readonly singleStatement?: boolean }): Promise<T> => {
       const work = Promise.resolve().then(async () => {
         current();
         if (typeof callback !== 'function' || isProxy(callback)) return refuse();
         const now = Date.now();
         if (
+          options?.singleStatement !== false &&
           catalogTrustMs > 0 &&
           fastRun &&
           baseline.fastFacts !== undefined &&
           now >= lastVerifiedAt &&
           now - lastVerifiedAt < catalogTrustMs
         ) {
-          const result = await fastRun(async (exec, checkoutCurrent) => {
-            current();
-            checkoutCurrent();
-            let active = true;
-            const operations = new TransactionOperations();
-            const held = () => {
+          const MULTI_STATEMENT_FALLBACK = Symbol('multi-statement-fallback');
+          try {
+            const result = await fastRun(async (exec, checkoutCurrent) => {
               current();
-              if (!active) return refuse();
               checkoutCurrent();
-            };
-            try {
-              const output = await callback(
-                Object.freeze({
-                  schema: baseline.schema,
-                  assertCurrent: held,
-                  execute: (statement: SqlFragment, hint?: { binary?: true }) => {
-                    const captured = captureSqlFragment(statement);
-                    return operations.run(async () => {
-                      held();
-                      try {
-                        const res = await exec(captured, hint?.binary ? { binary: true } : undefined);
-                        held();
-                        return res;
-                      } catch (error) {
-                        const code =
-                          error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
-                            ? (error as { code: string }).code
-                            : undefined;
-                        if (code && SCHEMA_DRIFT_CODES.has(code)) lastVerifiedAt = 0;
-                        throw error;
+              let active = true;
+              let executed = 0;
+              let multiStatement = false;
+              const operations = new TransactionOperations();
+              const held = () => {
+                current();
+                if (!active) return refuse();
+                checkoutCurrent();
+              };
+              try {
+                const output = await callback(
+                  Object.freeze({
+                    schema: baseline.schema,
+                    assertCurrent: held,
+                    execute: (statement: SqlFragment, hint?: { binary?: true }) => {
+                      if (executed >= 1) {
+                        multiStatement = true;
+                        return Promise.reject(MULTI_STATEMENT_FALLBACK);
                       }
-                    });
-                  },
-                }),
-              );
-              held();
-              await operations.finish();
-              held();
-              return output;
-            } finally {
-              active = false;
-              await operations.finish();
-            }
-          });
-          current();
-          return result;
+                      executed += 1;
+                      const captured = captureSqlFragment(statement);
+                      return operations.run(async () => {
+                        held();
+                        try {
+                          const res = await exec(captured, hint?.binary ? { binary: true } : undefined);
+                          held();
+                          return res;
+                        } catch (error) {
+                          const code =
+                            error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+                              ? (error as { code: string }).code
+                              : undefined;
+                          if (code && SCHEMA_DRIFT_CODES.has(code)) lastVerifiedAt = 0;
+                          throw error;
+                        }
+                      });
+                    },
+                  }),
+                );
+                if (multiStatement) throw MULTI_STATEMENT_FALLBACK;
+                held();
+                await operations.finish();
+                held();
+                return output;
+              } finally {
+                active = false;
+                await operations.finish();
+              }
+            });
+            current();
+            return result;
+          } catch (error) {
+            if (error !== MULTI_STATEMENT_FALLBACK) throw error;
+            current();
+          }
         }
         const result = await run(async (lease) => {
           current();

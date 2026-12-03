@@ -159,7 +159,7 @@ export function createScopedReads(
   };
   /* Each column's type, so a comparison names the database's own operator for it (SqlStyle.builtin). */
   const typeIn = (table: TableMeta) => (name: string) => table.columns.find((column) => column.name === name)?.type;
-  const from = (id: string, filter?: Filter) => {
+  const from = (id: string, filter?: Filter, lanesOrder?: QueryRequest['orderBy']) => {
     const table = tableFor(id);
     const column = (name: string): string => {
       if (!table.columns.some((column) => column.name === name)) throw new RequestFault('Unknown column in scoped read.');
@@ -205,13 +205,14 @@ export function createScopedReads(
             throw new RequestFault("This read cannot compare a column with another table's rows.");
           })()
       : undefined;
+    const orderBeforeWhere = lanesOrder !== undefined ? orderClause(lanesOrder, table, style, prefix.params.length + 1, column) : undefined;
     /* A computed column is written as its expression over this table's own columns (computedWhere.ts), each read
        through the same resolver, so a column this read cannot name is refused inside the expression as outside. */
     const own = filter && asksComputed(filter) ? withComputedWhere(filter, table, style, column, typeIn(table)) : undefined;
     const where = buildWhere(
       own?.filter ?? filter,
       style,
-      prefix.params.length + 1,
+      prefix.params.length + (orderBeforeWhere?.params.length ?? 0) + 1,
       own?.column ?? column,
       undefined,
       undefined,
@@ -222,7 +223,15 @@ export function createScopedReads(
       undefined,
       within,
     );
-    return { table, column, relation, prefix, where, params: [...prefix.params, ...where.params] };
+    return {
+      table,
+      column,
+      relation,
+      prefix,
+      where,
+      order: orderBeforeWhere,
+      params: [...prefix.params, ...(orderBeforeWhere?.params ?? []), ...where.params],
+    };
   };
   /* A SQLite sum that cannot be exact says so in its cell (decimals.ts); PostgreSQL's numeric always is. */
   const exact = <T extends { rows: readonly Record<string, unknown>[] }>(
@@ -236,15 +245,16 @@ export function createScopedReads(
   return Object.freeze({
     async query(input: QueryRequest) {
       const request = snapshotScopedData(input);
-      const plan = from(request.table, request.filter);
+      const lanes = request.lanes;
+      const plan = from(request.table, request.filter, lanes ? (request.orderBy ?? []) : undefined);
       const names = request.columns?.length ? request.columns : plan.table.columns.map((column) => column.name);
       const columns = names.map(plan.column);
       // A scoped write's own read: its reference columns' stored text too, as one more column (storedText.ts).
       const texts = request.storedText ? storedTextOf(schema, plan.table) : undefined;
       if (texts) columns.push(`${storedTextSelect(texts.columns, (name) => style.quote(name))} AS ${style.quote(texts.alias)}`);
-      const order = orderClause(request.orderBy, plan.table, style, plan.params.length + 1, plan.column);
-      const n = plan.params.length + order.params.length;
-      const lanes = request.lanes;
+      const order = plan.order ?? orderClause(request.orderBy, plan.table, style, plan.params.length + 1, plan.column);
+      const baseParams = lanes ? plan.params : [...plan.params, ...order.params];
+      const n = baseParams.length;
       const text = lanes
         ? lanesStatement(
             style,
@@ -262,13 +272,7 @@ export function createScopedReads(
       const result = await execute(
         {
           text,
-          params: [
-            ...plan.params,
-            ...order.params,
-            ...(lanes ? [clampLimit(lanes.limit)] : []),
-            clampLimit(request.limit),
-            clampOffset(request.offset),
-          ],
+          params: [...baseParams, ...(lanes ? [clampLimit(lanes.limit)] : []), clampLimit(request.limit), clampOffset(request.offset)],
         },
         request.binary ? { binary: true } : undefined,
       );
@@ -329,8 +333,10 @@ export function createScopedReads(
       return { rows: (await exact(() => execute(compiled), request.measures)).rows };
     },
     async cte(request) {
-      const compiled = compileCte(schema, snapshotScopedData(request), style, scope, schema);
-      const result = await execute(compiled);
+      const snap = snapshotScopedData(request);
+      const compiled = compileCte(schema, snap, style, scope, schema);
+      const measures = [...snap.with.flatMap((step) => step.measures ?? []), ...(snap.query.measures ?? [])];
+      const result = await exact(() => execute(compiled), measures);
       return { columns: compiled.columns, rows: result.rows };
     },
   } satisfies ScopedReads);

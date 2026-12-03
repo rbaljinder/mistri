@@ -63,6 +63,8 @@ import { acceptedEncoding, httpRead, policyResponses, send } from './reply.js';
 import type { PostContext } from './context.js';
 import { forwardedClient, type ProxyRange } from './trust.js';
 import { rollupReads } from '../../shared/rollups.js';
+import { TAGS_COLUMN } from '../../shared/tagLists.js';
+import { COVER_COLUMN } from '../../shared/coverPhotos.js';
 
 const EXPORT_PATH = '/api/export';
 /** Rows read per statement, and so the most the server holds of a file at once:
@@ -155,6 +157,7 @@ export async function exportFile(asked: ExportAsked): Promise<(() => void) | und
     answer(403, refusal('forbidden', ['Export is not available to this person.']));
     return undefined;
   }
+  if (res.closed || res.destroyed) return undefined;
   /* Counted until the response closes, whichever way it ends: a refusal, the file, or a client that left. */
   const who = asked.who ?? `address:${res.req ? forwardedClient(res.req, asked.trustedProxies) : ''}`;
   const running = inFlight.get(who) ?? 0;
@@ -163,149 +166,169 @@ export async function exportFile(asked: ExportAsked): Promise<(() => void) | und
     return undefined;
   }
   inFlight.set(who, running + 1);
-  res.once('close', () => {
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    res.off('close', release);
     const left = (inFlight.get(who) ?? 1) - 1;
     if (left > 0) inFlight.set(who, left);
     else inFlight.delete(who);
-  });
-  const format = body.format ?? 'csv';
-  if (typeof format !== 'string' || !Object.hasOwn(FORMATS, format)) {
-    answer(400, refusal('invalid_request', ['format must be "csv", "json" or "ndjson".']));
-    return undefined;
-  }
-  if (body.columns !== undefined && (!Array.isArray(body.columns) || body.columns.some((column) => typeof column !== 'string'))) {
-    answer(400, refusal('invalid_request', ['columns must be a list of column names.']));
-    return undefined;
-  }
-  const text = String(body.q ?? '');
-  const me = await asked.person?.(text);
-  const person = me === undefined ? {} : { me };
-  const parsed = parseQuery(text, { schema, now: asked.now(), ...person });
-
-  /* A question only a view can answer (a path through a reference) exports
-     as a view, paged by offset: its rows have no single key to resume from. */
-  if ((!parsed.query || parsed.errors.length) && adapter.runView) {
-    const asView = textToView(schema, text, {
-      id: 'export',
-      name: '',
-      now: asked.now(),
-      ...person,
-    });
-    if (asView.view && !asView.errors.length) {
-      const view = asView.view;
-      /* Every table the view reaches, not only its base: a column through a reference, an aggregate or a filter on one reads another table's rows into the file. */
-      for (const reached of viewTables(schema, view))
-        if (!may(reached)) return refuseTable(answer, reached === UNKNOWN_TABLE ? view.base : reached);
-      const base = findTable(schema, view.base);
-      /* A union pages by offset: its rows have no one key order across branches (unionReads.ts), as the list's. */
-      const keyed = base && !base.union && !base.derived ? base : undefined;
-      const byOffset = !keyed || !viewPaging(schema, keyed, view, undefined);
-      let step: PageStep | undefined;
-      const read = async (offset: number, size: number) => {
-        const paging = keyed && viewPaging(schema, keyed, view, step);
-        /* Past the first batch with no boundary to resume from, the file goes on by offset in the same total order. */
-        const continued = paging && (!step || paging.continuation) ? paging : undefined;
-        const { result } = await httpRead(() =>
-          readView(
-            adapter,
-            schema,
-            continued?.view ?? view,
-            { limit: size, offset: continued?.continuation ? 0 : offset },
-            'none',
-            undefined,
-            continued?.continuation,
-          ),
-        );
-        if (!continued) return result;
-        const settled = settlePage(continued.order, continued.extra, result);
-        step = settled.bounds ? { after: settled.bounds.last } : undefined;
-        return { columns: settled.columns, rows: settled.rows };
-      };
-      return stream(
-        res,
-        format as Format,
-        view.base,
-        rowsWanted(view.limit),
-        read,
-        requested(body) ?? undefined,
-        amountsOf(view.base),
-        asked.headers,
-        byOffset ? answer : undefined,
-      );
-    }
-  }
-  /* Not a file, so not a 200: a client reads the status before the body. A table this reader is not served is not
-     found — the same answer whether it exists or not, so a refusal tells nothing — and any other question that cannot
-     be read is a bad request. Either way `errors` says why, as `/api/run`'s does. */
-  if (!parsed.query || parsed.errors.length) {
-    const code = servesTable(schema, text) ? 'invalid_request' : 'not_found';
-    /* Each error keeps where it is in the question (`at`), which the query bar underlines. */
-    const said = refusal(
-      code,
-      parsed.errors.map((error) => error.message),
-    );
-    answer(code === 'not_found' ? 404 : 400, { ...said, errors: parsed.errors.map((error) => ({ code, ...error })) });
-    return undefined;
-  }
-
-  const query = parsed.query;
-  const table = findTable(schema, query.table);
-  if (!table) {
-    answer(404, refusal('not_found', [`Unknown table "${query.table}"`]));
-    return undefined;
-  }
-  if (!may(table.id)) return refuseTable(answer, table.id);
-  const wanted = requested(body) ?? (query.columns?.length ? query.columns : undefined);
-  for (const reached of queryTables(schema, table, query, wanted))
-    if (!may(reached)) return refuseTable(answer, reached === UNKNOWN_TABLE ? table.id : reached);
-  /* The order the list reads in, made total with the key; an offset batch reads in it too. */
-  const order = tableDialect(schema, table) === 'http' && !query.orderBy?.length ? undefined : resolveOrder(table, query.orderBy).order;
-  const byOffset =
-    table.union || table.derived || !recordsPaging(table, tableDialect(schema, table), query.orderBy, wanted, query.filter, undefined);
-  let step: PageStep | undefined;
-  const read = async (offset: number, size: number) => {
-    /* A union or derived CTE pages by offset: its rows have no single physical key order. */
-    const paging =
-      table.union || table.derived
-        ? undefined
-        : recordsPaging(table, tableDialect(schema, table), query.orderBy, wanted, query.filter, step);
-    /* Past the first batch with no boundary to resume from, the file goes on by offset in the same total order. */
-    const continued = paging && (!step || paging.continuation) ? paging : undefined;
-    /* An order column the file does not show is read for the boundary and taken out again (settlePage): it never
-       reaches the file, whose columns are `wanted`. */
-    const columns = continued?.columns ?? wanted;
-    const { result } = await httpRead(() =>
-      readRecords(
-        adapter,
-        schema,
-        {
-          ...query,
-          ...(columns ? { columns } : {}),
-          ...(order ? { orderBy: order } : {}),
-          limit: size,
-          offset: continued?.continuation ? 0 : offset,
-        },
-        'none',
-        undefined,
-        continued?.continuation,
-      ),
-    );
-    if (!continued) return result;
-    const settled = settlePage(continued.order, continued.extra, result);
-    step = settled.bounds ? { after: settled.bounds.last } : undefined;
-    return { columns: settled.columns, rows: settled.rows };
   };
-  return stream(
-    res,
-    format as Format,
-    table.id,
-    rowsWanted(query.limit),
-    read,
-    wanted,
-    amountsOf(table.id),
-    asked.headers,
-    byOffset ? answer : undefined,
-  );
+  res.once('close', release);
+  let handedOff = false;
+  try {
+    const format = body.format ?? 'csv';
+    if (typeof format !== 'string' || !Object.hasOwn(FORMATS, format)) {
+      answer(400, refusal('invalid_request', ['format must be "csv", "json" or "ndjson".']));
+      return undefined;
+    }
+    if (body.columns !== undefined && (!Array.isArray(body.columns) || body.columns.some((column) => typeof column !== 'string'))) {
+      answer(400, refusal('invalid_request', ['columns must be a list of column names.']));
+      return undefined;
+    }
+    const text = String(body.q ?? '');
+    const me = await asked.person?.(text);
+    const person = me === undefined ? {} : { me };
+    const parsed = parseQuery(text, { schema, now: asked.now(), ...person });
+
+    /* A question only a view can answer (a path through a reference) exports
+       as a view, paged by offset: its rows have no single key to resume from. */
+    if ((!parsed.query || parsed.errors.length) && adapter.runView) {
+      const asView = textToView(schema, text, {
+        id: 'export',
+        name: '',
+        now: asked.now(),
+        ...person,
+      });
+      if (asView.view && !asView.errors.length) {
+        const view = asView.view;
+        /* Every table the view reaches, not only its base: a column through a reference, an aggregate or a filter on one reads another table's rows into the file. */
+        for (const reached of viewTables(schema, view))
+          if (!may(reached)) return refuseTable(answer, reached === UNKNOWN_TABLE ? view.base : reached);
+        const base = findTable(schema, view.base);
+        /* A union pages by offset: its rows have no one key order across branches (unionReads.ts), as the list's. */
+        const keyed = base && !base.union && !base.derived ? base : undefined;
+        const byOffset = !keyed || !viewPaging(schema, keyed, view, undefined);
+        let step: PageStep | undefined;
+        const read = async (offset: number, size: number) => {
+          const paging = keyed && viewPaging(schema, keyed, view, step);
+          /* Past the first batch with no boundary to resume from, the file goes on by offset in the same total order. */
+          const continued = paging && (!step || paging.continuation) ? paging : undefined;
+          const { result } = await httpRead(() =>
+            readView(
+              adapter,
+              schema,
+              continued?.view ?? view,
+              { limit: size, offset: continued?.continuation ? 0 : offset },
+              'none',
+              undefined,
+              continued?.continuation,
+            ),
+          );
+          if (!continued) return result;
+          const settled = settlePage(continued.order, continued.extra, result);
+          step = settled.bounds ? { after: settled.bounds.last } : undefined;
+          return { columns: settled.columns, rows: settled.rows };
+        };
+        const finish = await stream(
+          res,
+          format as Format,
+          view.base,
+          rowsWanted(view.limit),
+          read,
+          requested(body) ?? undefined,
+          amountsOf(view.base),
+          asked.headers,
+          byOffset ? answer : undefined,
+        );
+        if (finish && !res.closed && !res.destroyed) {
+          handedOff = true;
+          return finish;
+        }
+        return undefined;
+      }
+    }
+    /* Not a file, so not a 200: a client reads the status before the body. A table this reader is not served is not
+       found — the same answer whether it exists or not, so a refusal tells nothing — and any other question that cannot
+       be read is a bad request. Either way `errors` says why, as `/api/run`'s does. */
+    if (!parsed.query || parsed.errors.length) {
+      const code = servesTable(schema, text) ? 'invalid_request' : 'not_found';
+      /* Each error keeps where it is in the question (`at`), which the query bar underlines. */
+      const said = refusal(
+        code,
+        parsed.errors.map((error) => error.message),
+      );
+      answer(code === 'not_found' ? 404 : 400, { ...said, errors: parsed.errors.map((error) => ({ code, ...error })) });
+      return undefined;
+    }
+
+    const query = parsed.query;
+    const table = findTable(schema, query.table);
+    if (!table) {
+      answer(404, refusal('not_found', [`Unknown table "${query.table}"`]));
+      return undefined;
+    }
+    if (!may(table.id)) return refuseTable(answer, table.id);
+    const wanted = requested(body) ?? (query.columns?.length ? query.columns : undefined);
+    for (const reached of queryTables(schema, table, query, wanted))
+      if (!may(reached)) return refuseTable(answer, reached === UNKNOWN_TABLE ? table.id : reached);
+    /* The order the list reads in, made total with the key; an offset batch reads in it too. */
+    const order = tableDialect(schema, table) === 'http' && !query.orderBy?.length ? undefined : resolveOrder(table, query.orderBy).order;
+    const byOffset =
+      table.union || table.derived || !recordsPaging(table, tableDialect(schema, table), query.orderBy, wanted, query.filter, undefined);
+    let step: PageStep | undefined;
+    const read = async (offset: number, size: number) => {
+      /* A union or derived CTE pages by offset: its rows have no single physical key order. */
+      const paging =
+        table.union || table.derived
+          ? undefined
+          : recordsPaging(table, tableDialect(schema, table), query.orderBy, wanted, query.filter, step);
+      /* Past the first batch with no boundary to resume from, the file goes on by offset in the same total order. */
+      const continued = paging && (!step || paging.continuation) ? paging : undefined;
+      /* An order column the file does not show is read for the boundary and taken out again (settlePage): it never
+         reaches the file, whose columns are `wanted`. */
+      const columns = continued?.columns ?? wanted;
+      const { result } = await httpRead(() =>
+        readRecords(
+          adapter,
+          schema,
+          {
+            ...query,
+            ...(columns ? { columns } : {}),
+            ...(order ? { orderBy: order } : {}),
+            limit: size,
+            offset: continued?.continuation ? 0 : offset,
+          },
+          'none',
+          undefined,
+          continued?.continuation,
+        ),
+      );
+      if (!continued) return result;
+      const settled = settlePage(continued.order, continued.extra, result);
+      step = settled.bounds ? { after: settled.bounds.last } : undefined;
+      return { columns: settled.columns, rows: settled.rows };
+    };
+    const finish = await stream(
+      res,
+      format as Format,
+      table.id,
+      rowsWanted(query.limit),
+      read,
+      wanted,
+      amountsOf(table.id),
+      asked.headers,
+      byOffset ? answer : undefined,
+    );
+    if (finish && !res.closed && !res.destroyed) {
+      handedOff = true;
+      return finish;
+    }
+    return undefined;
+  } finally {
+    if (!handedOff) release();
+  }
 }
 
 /** Whether the question's first word is a table in this reader's schema, by id or by bare name (as parseQuery finds it); an empty question names none and is no missing table. */
@@ -357,7 +380,9 @@ function walkExportFilter(
           tables.add(UNKNOWN_TABLE);
         }
       } else if (condition.any) {
-        const child = backrefsTo(schema, base).find((b) => b.name === condition.any!.via);
+        const child = backrefsTo(schema, base).find(
+          (b) => `${b.child}.${b.fk.from.columns.join('+')}` === condition.any!.via || b.name === condition.any!.via,
+        );
         if (child) {
           tables.add(child.child);
           if (condition.any.filter?.groups) walkExportFilter(schema, child.child, condition.any.filter.groups, tables);
@@ -409,8 +434,8 @@ function queryTables(
   const derived = (name: string) =>
     Object.hasOwn(table.rollups ?? {}, name) ||
     Object.hasOwn(table.computed ?? {}, name) ||
-    Object.hasOwn(table.tags ?? {}, name) ||
-    Object.hasOwn(table.cover ?? {}, name);
+    (name === TAGS_COLUMN && Boolean(table.tags)) ||
+    (name === COVER_COLUMN && Boolean(table.cover));
   const names = [...(wanted ?? table.columns.map((each) => each.name)), ...(query.orderBy ?? []).map((order) => order.column)];
   for (const name of new Set(names)) if (derived(name)) path(name);
   if (query.filter?.groups) {

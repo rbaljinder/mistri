@@ -55,13 +55,17 @@ interface Session {
   cursor: string | undefined;
   stopped: boolean;
   controller?: AbortController;
-  /** Wake a loop that is waiting for the tab, the lease or the backoff. */
+  /** Wake a loop that is waiting for a lease, backoff, or stop. */
   wake?: () => void;
+  /** Wake a loop that is waiting specifically because the tab was hidden. */
+  wakeVisibility?: () => void;
 }
 type Cause = 'hidden' | 'dead' | 'lease' | 'stop';
 
 let session: Session | undefined;
 let options: LiveOptions | undefined;
+let pausedOptions: LiveOptions | undefined;
+let stopGeneration = 0;
 let stopWatching: (() => void) | undefined;
 let batch: LiveBatch | undefined;
 let mergeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +90,11 @@ const locked = (): boolean => captureSessionIdentity().mode === 'locked';
 /** Start following changes, or follow the App the page is on now when it moved. Idempotent. */
 export function startLiveSync(next: LiveOptions): void {
   options = next;
+  pausedOptions = undefined;
+  if (locked()) {
+    stopLiveSync();
+    return;
+  }
   const connection = next.connection();
   const identity = captureSessionIdentity();
   if (
@@ -116,12 +125,15 @@ export function startLiveSync(next: LiveOptions): void {
 
 /** Stop, forgetting the cursor and everything the page was told. */
 export function stopLiveSync(): void {
+  stopGeneration += 1;
+  pausedOptions = undefined;
   const ending = session;
   session = undefined;
   if (ending) {
     ending.stopped = true;
     ending.controller?.abort('stop' satisfies Cause);
     ending.wake?.();
+    ending.wakeVisibility?.();
   }
   clearTimeout(mergeTimer);
   clearTimeout(hiddenTimer);
@@ -139,23 +151,49 @@ export function stopLiveSync(): void {
   forgetOwnWrites();
 }
 
+/** Pause live sync while an embedded shell is parked, remembering its options to resume on re-attach. */
+export function pauseLiveSync(): void {
+  if (!session || session.stopped) return;
+  const saved = options;
+  stopLiveSync();
+  pausedOptions = saved;
+}
+
+/** Resume a previously paused live sync session when an embedded shell re-attaches. */
+export function resumeLiveSync(): void {
+  if (!pausedOptions || session) return;
+  const next = pausedOptions;
+  pausedOptions = undefined;
+  startLiveSync(next);
+}
+
 /* ---------- what moves the stream ---------- */
 
 function onVisibility(): void {
   clearTimeout(hiddenTimer);
+  hiddenTimer = undefined;
   if (document.hidden) hiddenTimer = setTimeout(() => session?.controller?.abort('hidden' satisfies Cause), HIDDEN_MS);
-  else session?.wake?.();
+  else session?.wakeVisibility?.();
 }
 
 function onPageHide(): void {
-  session?.controller?.abort('stop' satisfies Cause);
+  const current = session;
+  if (!current) return;
+  current.stopped = true;
+  current.controller?.abort('stop' satisfies Cause);
+  current.wake?.();
+  current.wakeVisibility?.();
 }
 
 /* Another account or tenant is another stream; the page starts it again when it has an App to show. */
 function restart(): void {
   const again = options;
   stopLiveSync();
-  if (again) queueMicrotask(() => startLiveSync(again));
+  if (!again || locked()) return;
+  const gen = stopGeneration;
+  queueMicrotask(() => {
+    if (stopGeneration === gen && !locked()) startLiveSync(again);
+  });
 }
 function onIdentity(): void {
   if (session && session.identity !== captureSessionIdentity()) restart();
@@ -171,7 +209,7 @@ function onLease(): void {
 
 /* ---------- the loop ---------- */
 
-/** Wait `ms`, or until the session is woken or stopped. */
+/** Wait `ms`, or until the session is woken by a lease/stop or stopped (never cancelled by tab visibility). */
 function pause(current: Session, ms: number): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
@@ -183,13 +221,25 @@ function pause(current: Session, ms: number): Promise<void> {
     current.wake = done;
   });
 }
-/** Wait until woken (the tab shown, a lease adopted) or stopped. */
+/** Wait until woken by a lease change or stop (never cancelled by tab visibility). */
 function untilWoken(current: Session): Promise<void> {
   return new Promise((resolve) => {
     current.wake = () => {
       current.wake = undefined;
       resolve();
     };
+  });
+}
+/** Wait until the tab becomes visible again (or the session is woken/stopped). */
+function untilVisible(current: Session): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      current.wake = undefined;
+      current.wakeVisibility = undefined;
+      resolve();
+    };
+    current.wake = done;
+    current.wakeVisibility = done;
   });
 }
 
@@ -214,7 +264,8 @@ async function follow(current: Session): Promise<void> {
   let failures = 0;
   while (!current.stopped) {
     if (document.hidden || locked() || current.tenant === '') {
-      await untilWoken(current);
+      if (document.hidden && !locked() && current.tenant !== '') await untilVisible(current);
+      else await untilWoken(current);
       continue;
     }
     const controller = new AbortController();
@@ -226,6 +277,7 @@ async function follow(current: Session): Promise<void> {
     };
     let ended: string | undefined;
     try {
+      alive();
       let response: Response;
       try {
         response = await open(current, controller.signal);
@@ -233,26 +285,34 @@ async function follow(current: Session): Promise<void> {
         if (current.stopped || controller.signal.aborted) throw error;
         // No lease yet (a tenant picking one) is not a failure: wait for it.
         if (current.tenant !== undefined && !captureTenantLease()) {
+          clearTimeout(dead);
           await untilWoken(current);
           continue;
         }
         throw error;
       }
       if (response.status === 204 || response.status === 404) {
-        // Off for this page load (204: --no-live, no store; 404: a realm with none); nothing else about the page changes.
+        // Off for this page load (204: --no-live, no store; 404: a realm with none); clean up all listeners and state.
         void response.body?.cancel();
-        current.stopped = true;
-        return void setLiveActive(false);
+        clearTimeout(dead);
+        if (session === current) stopLiveSync();
+        else {
+          current.stopped = true;
+          setLiveActive(false);
+        }
+        return;
       }
       if (response.status === 503) {
         void response.body?.cancel();
+        clearTimeout(dead);
         const baseMs = Math.max(1, Number(response.headers.get('retry-after')) || 30) * 1000;
         await pause(current, retryAfterWithJitter(baseMs));
         continue;
       }
       if (response.status === 400 || response.status === 401 || response.status === 403) {
-        // Until the session or the lease changes.
+        // Until the session or the lease changes (never woken by tab visibility).
         void response.body?.cancel();
+        clearTimeout(dead);
         await untilWoken(current);
         continue;
       }
@@ -279,14 +339,13 @@ async function follow(current: Session): Promise<void> {
         } else if (event === 'end') ended = typeof data.reason === 'string' ? data.reason : 'stopping';
       });
     } catch {
+      clearTimeout(dead);
       const cause = controller.signal.reason as Cause | undefined;
-      if (current.stopped) return;
+      if (current.stopped || cause === 'stop') return;
       // A tab put away, a lease renewed, a silent stream: reconnect without counting it a failure.
       if (cause === 'hidden' || cause === 'lease' || cause === 'dead') {
-        clearTimeout(dead);
         continue;
       }
-      clearTimeout(dead);
       await pause(current, equalJitter(BACKOFF[Math.min(failures++, BACKOFF.length - 1)]));
       continue;
     }

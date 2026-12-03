@@ -28,6 +28,7 @@ import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { lookupsOf } from '../http/firstPaintRooms.js';
 import type { CommandProposalRow, ProposalEvidence } from '../../adapters/commands/commandJournalTypes.js';
 import { isBusinessCommandExecutionError } from '../commands/commandErrors.js';
+import { withAssistantAutoExecution } from '../commands/businessCommandExecution.js';
 import type { ProposalDraft } from '../commands/proposals.js';
 import type { AssistantCatalog, CatalogVerb } from './assistantCatalog.js';
 import { invokeExternalTool, validateExternalToolInput } from './assistantExternal.js';
@@ -1274,9 +1275,16 @@ async function propose(
     values: kept,
     ...(why ? { why } : {}),
   };
-  const command = verb.kind === 'command' ? (action.command as { id?: unknown; version?: unknown } | undefined)?.id : undefined;
+  const command =
+    verb.kind === 'command' ? (action.command as { id?: unknown; version?: unknown; approval?: unknown } | undefined)?.id : undefined;
   const commandVersion = verb.kind === 'command' ? (action.command as { version?: unknown } | undefined)?.version : undefined;
-  if (!session.ask && typeof command === 'string' && isAutoApprovedCommand(session.assistant, verb.resource, verb.id, command)) {
+  const commandApproval = verb.kind === 'command' ? (action.command as { approval?: unknown } | undefined)?.approval : undefined;
+  if (
+    !session.ask &&
+    typeof command === 'string' &&
+    commandApproval !== 'ai' &&
+    isAutoApprovedCommand(session.assistant, verb.resource, verb.id, command)
+  ) {
     /* Named low-risk command: prepares and executes directly through the person's own loopback command routes,
        preserving every grant check, row policy, tenant lease, optimistic lock, input validation, and journal entry. */
     const prepBody: Record<string, unknown> = {
@@ -1303,7 +1311,9 @@ async function propose(
       input: kept,
       idempotencyKey: `assistant-auto-${safeId}`.slice(0, 128),
     };
-    const reply = await session.loop('POST', `/api/commands/execute?app=${encodeURIComponent(session.app)}`, execBody, session.signal);
+    const reply = await withAssistantAutoExecution(() =>
+      session.loop('POST', `/api/commands/execute?app=${encodeURIComponent(session.app)}`, execBody, session.signal),
+    );
     if (!reply || reply.status < 200 || reply.status >= 300) {
       const errMsg =
         reply?.body &&

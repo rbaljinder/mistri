@@ -47,7 +47,11 @@ vi.mock('../../../../../kit/src/client/components/useMediaQuery.js', () => ({
   PHONE_QUERY: '(max-width: 600px)',
   useMediaQuery: () => false,
 }));
-vi.mock('../../../../../kit/src/client/sessionIdentity.js', () => ({ sessionIdentity: () => ({ epoch: 1 }) }));
+vi.mock('../../../../../kit/src/client/sessionIdentity.js', () => ({
+  sessionIdentity: () => ({ epoch: 1 }),
+  captureSessionIdentity: () => ({ epoch: 1 }),
+  subscribeSessionIdentity: () => () => {},
+}));
 vi.mock('../../../../../kit/src/client/bulkActions.js', () => ({
   applyBulk: mocks.apply,
   bulkKey: (_t: TableMeta, key: Record<string, unknown>) => JSON.stringify(key),

@@ -260,7 +260,7 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
         system: buildSystem(extraSystem),
         tools: buildTools(),
         messages,
-        maxTokens: maxOutputTokens,
+        maxTokens: maxTokens !== undefined ? Math.min(maxOutputTokens, Math.max(1, maxTokens - totalUsed)) : maxOutputTokens,
         ...((options.effort ?? agent.effort) ? { effort: options.effort ?? agent.effort } : {}),
         ...(answerOnly ? { answerOnly: true as const } : {}),
       },
@@ -335,17 +335,25 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
           const skill = availableSkills.find((s) => s.name === skillName);
           if (!skill) throw new AgentValidationError(`Skill "${skillName}" is not available to this principal.`);
           activeSkills.set(skill.name, skill);
+          const unlockedTools: string[] = [];
           for (const t of skill.tools ?? []) {
-            if (hasRoleAccess(t.roles, options.principal)) toolMap.set(t.name, t);
+            if (hasRoleAccess(t.roles, options.principal)) {
+              toolMap.set(t.name, t);
+              unlockedTools.push(t.name);
+            }
           }
+          const unlockedBlocks: string[] = [];
           for (const b of skill.blocks ?? []) {
-            if (hasRoleAccess(b.roles, options.principal)) blockMap.set(b.name, b);
+            if (hasRoleAccess(b.roles, options.principal)) {
+              blockMap.set(b.name, b);
+              unlockedBlocks.push(b.name);
+            }
           }
           stepLabel = `Loaded skill ${skill.name}`;
           resultText = JSON.stringify({
             loaded: skill.name,
-            unlockedTools: (skill.tools ?? []).map((t) => t.name),
-            unlockedBlocks: (skill.blocks ?? []).map((b) => b.name),
+            unlockedTools,
+            unlockedBlocks,
           });
         } else if (name === 'render_block') {
           const blockName = String(input.name ?? '');
@@ -373,7 +381,20 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
           const child = subagentMap.get(targetId);
           if (!child) throw new AgentValidationError(`Subagent "${targetId}" is not available.`);
           if (!task) throw new AgentValidationError('delegate requires a non-empty task.');
-          const childResult = await runAgentTurn(child, task, {
+          const usedNow = usage.input + usage.output + Math.ceil(usage.cacheRead / 10) + usage.cacheWrite;
+          const remainingTokens = maxTokens !== undefined ? Math.max(0, maxTokens - usedNow) : undefined;
+          if (remainingTokens !== undefined && remainingTokens <= 0) {
+            throw new AgentValidationError('Token budget exhausted; cannot delegate.');
+          }
+          const childMaxTokens =
+            remainingTokens !== undefined
+              ? child.limits?.maxTokens !== undefined
+                ? Math.min(child.limits.maxTokens, remainingTokens)
+                : remainingTokens
+              : child.limits?.maxTokens;
+          const boundedChild: AgentDefinition =
+            childMaxTokens !== undefined ? { ...child, limits: { ...child.limits, maxTokens: childMaxTokens } } : child;
+          const childResult = await runAgentTurn(boundedChild, task, {
             model: options.model,
             fallbacks: options.fallbacks,
             principal: options.principal,

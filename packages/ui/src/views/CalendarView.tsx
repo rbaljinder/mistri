@@ -2,7 +2,7 @@
 import { Icon } from '../Icon.js';
 import { Button } from '@ui-sdk/react/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
-import { type Ref, useMemo, useState } from 'react';
+import { type Ref, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { handleTablistKeyDown } from './tablistNav.js';
 import {
   addDays,
@@ -20,7 +20,9 @@ import {
   weeksOf,
 } from '@mistriwork/ui/behaviors/index.js';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
 import { resolveLocale } from '../internal/locale.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 
 /** Schedule display mode for `CalendarView`. */
 export type CalendarViewMode = 'month' | 'week' | 'day';
@@ -345,8 +347,20 @@ export function CalendarView({
     [scheduleDays, eventsByDate],
   );
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(rootRef) ?? popupContainer();
+
   return (
-    <div ref={ref} className={cx('nx-calendar', className)}>
+    <div ref={setRootRef} className={cx('nx-calendar', className)}>
       {/* Calendar Header */}
       <header className="nx-calendar-header">
         <div className="nx-calendar-title-group">
@@ -484,11 +498,17 @@ export function CalendarView({
                           ))}
 
                           {overflowCount > 0 && (
-                            <Popover>
+                            <Popover container={portalContainer}>
                               <PopoverTrigger className="nx-calendar-more-btn" onClick={(e) => e.stopPropagation()}>
                                 {words?.moreEventsLabel ? words.moreEventsLabel(overflowCount) : `+${overflowCount} more`}
                               </PopoverTrigger>
-                              <PopoverContent align="start" sideOffset={4} className="nx-calendar-more-popover">
+                              <PopoverContent
+                                align="start"
+                                sideOffset={4}
+                                container={portalContainer}
+                                data-component={componentScope}
+                                className="nx-calendar-more-popover"
+                              >
                                 <div className="nx-calendar-more-header">{dayFullFormatter.format(parseUtcDate(day))}</div>
                                 <div className="nx-calendar-more-list">
                                   {dayEvents.map((ev) => (

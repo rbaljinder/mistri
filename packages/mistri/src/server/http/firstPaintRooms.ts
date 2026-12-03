@@ -110,10 +110,10 @@ export function roomReads(input: RoomInput): RoomPlan {
     if (!input.search) dashboardReads(input, rules, parsed.target.view, plan);
     for (const load of pageLoads(input, [], { scoped: true })) plan.reads.push(load);
   }
-  if (parsed.kind === 'record' && !parsed.natural) {
+  if (parsed.kind === 'record') {
     if (parsed.target.kind === 'dashboard') {
       for (const load of pageLoads(input, [], { scoped: true })) plan.reads.push(load);
-    } else {
+    } else if (!parsed.natural) {
       recordReads(input, parsed, plan);
     }
   }
@@ -151,13 +151,19 @@ export function pageLoads(input: RoomInput, named: readonly string[] = [], optio
     if (parsed?.kind === 'route' && parsed.target.kind === 'dashboard') {
       key = parsed.target.view;
       if (parsed.params) routePlace = { ...parsed.params };
-    } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard' && !parsed.natural) {
+    } else if (parsed?.kind === 'record' && parsed.target.kind === 'dashboard') {
       key = parsed.target.view;
       routePlace = parsed.params ? { ...parsed.params } : {};
-      const pkVal = Object.values(parsed.key)[0];
-      if (pkVal !== undefined && pkVal !== null) {
-        const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
-        routePlace[param] = String(pkVal);
+      if (parsed.natural) {
+        const param = parsed.target.recordParam ?? parsed.natural.column;
+        routePlace[param] = parsed.natural.value;
+        if (parsed.natural.column !== param) routePlace[parsed.natural.column] = parsed.natural.value;
+      } else {
+        const pkVal = Object.values(parsed.key)[0];
+        if (pkVal !== undefined && pkVal !== null) {
+          const param = parsed.target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
+          routePlace[param] = String(pkVal);
+        }
       }
     }
   }
@@ -266,7 +272,7 @@ function addressBookOf(input: RoomInput): AddressBook {
 export function naturalRecordReads(input: RoomInput): { reads: RoomRead[]; find: RoomRead; found(answer: unknown): RoomPlan } | undefined {
   const segments = input.path.split('/').filter(Boolean).slice(1);
   const parsed = segments.length ? readRoom(input, segments) : undefined;
-  if (!parsed || parsed.kind !== 'record' || !parsed.natural) return undefined;
+  if (!parsed || parsed.kind !== 'record' || !parsed.natural || parsed.target.kind === 'dashboard') return undefined;
   const table = findTable(input.schema, parsed.table);
   if (!table) return undefined;
   const pk = primaryKey(table);

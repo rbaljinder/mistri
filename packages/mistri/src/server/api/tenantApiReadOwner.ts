@@ -42,12 +42,11 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { isAsyncFunction, isGeneratorFunction, isPromise, isProxy } from 'node:util/types';
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
-import { isTenantApp, resolveAppAccess, tenantBusinessApp, type AppDef } from '../../shared/app.js';
+import { isTenantApp, resolveAppAccess } from '../../shared/app.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import type { ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import { executeBusinessCommand } from '../commands/businessCommandExecution.js';
-import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { commandFlagsOnce } from '../commands/commandFlagCapture.js';
 import { serviceActor } from '../jobs/jobAuthorization.js';
 import { parseTenantSelector } from '../tenant/tenantMembership.js';
@@ -65,12 +64,11 @@ import { createTenantApiRequest } from '../tenant/tenantApiRequest.js';
 import { captureTenantData, denyTenant, recordRefusalCause, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
 import { bindTenantDeploymentContext } from '../tenant/tenantDeployment.js';
 import type { TenantMembershipEvidence } from '../tenant/tenantMembership.js';
-import type { TenantOwnershipSnapshot } from '../tenant/tenantOwnership.js';
-import { tenantAuthoringSchema, tenantVisibleFields } from '../tenant/tenantVisibleFields.js';
+import { resolveTenantAutoApi } from '../tenant/tenantAutoApi.js';
+import { tenantAuthoringSchema } from '../tenant/tenantVisibleFields.js';
 import { tenantServiceLiveGrants, type TenantLiveGrants } from '../tenant/tenantLiveRoute.js';
 import { readApiApp } from './appApiValidation.js';
 import { checkApiTenantReadCatalog } from './apiTenantReadCatalog.js';
-import { resolveAutoApi } from './apiAutoExposure.js';
 import type { ReadOperation } from './apiReadCatalog.js';
 import { checkApiTenantCommandCatalog, tenantCommandEvidence } from './apiTenantCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
@@ -122,26 +120,6 @@ function requestedKeys(captured: object): Set<string> {
 
 /** One operation a tenant token's scope may name: a read, or an exposed command. */
 type ScopeOperation = ReadOperation | ReturnType<typeof checkApiTenantCommandCatalog>['operations'][number];
-
-/** Resolve `api.auto` for a tenant App against its tenant-visible schema and grants. */
-function resolveTenantAutoApi(enrolled: AppDef, ownership: TenantOwnershipSnapshot, registry: BusinessCommandRegistry | undefined): AppDef {
-  if (!enrolled.api?.auto) return enrolled;
-  const business = tenantBusinessApp(enrolled);
-  const schema = tenantAuthoringSchema(ownership);
-  return resolveAutoApi(enrolled, schema, {
-    ...(registry ? { commands: registry, evidence: tenantCommandEvidence(ownership) } : {}),
-    accessFor: (role) => tenantVisibleFields(ownership, resolveAppAccess(business, ownership.schema, [role])),
-    skipResource: (tableId) => {
-      const source = enrolled.resources?.[tableId]?.source;
-      if (source !== undefined && enrolled.sources?.[source]?.realm === 'platform') return 'platform-only source';
-      if (ownership.ownership[tableId]?.kind === 'platform') return 'platform-owned resource';
-      return undefined;
-    },
-    managedOwnership: Object.fromEntries(
-      Object.entries(ownership.ownership).flatMap(([table, info]) => (info.kind === 'tenant' ? [[table, info.column]] : [])),
-    ),
-  });
-}
 
 /** The operations a tenant token's scope is drawn from — the reads and,
  * when the App exposes them, the commands — as issuance and the owner both
@@ -295,12 +273,13 @@ export async function createTenantApiOwner(input: {
       return work;
     };
 
-    const read = (credential: unknown, operationId: string, request: Input, send: Send) => {
+    const read = (credential: unknown, operationId: string, request: Input, send: Send, signal?: AbortSignal) => {
       if (!callable(send)) return Promise.reject(new ApiReadFailure('temporarily_unavailable'));
       return track(
         (async (): Promise<'sent' | 'uncertain'> => {
-          if (retired) return refuse();
+          if (retired || signal?.aborted) return refuse();
           const { handle, observed } = await observe(credential);
+          if (signal?.aborted) return refuse();
           const binding = observed.tenant!;
           const spec = 'spec' in request,
             tools = 'tools' in request;
@@ -745,7 +724,8 @@ export async function createTenantApiOwner(input: {
       );
     };
 
-    const readItem = (credential: unknown, operationId: string, key: string, send: Send) => read(credential, operationId, { key }, send);
+    const readItem = (credential: unknown, operationId: string, key: string, send: Send, signal?: AbortSignal) =>
+      read(credential, operationId, { key }, send, signal);
     // The key is proven readable through this owner's own item read, as the parent token.
     // A service token is never a parent: a row scope narrows a member's tenant rows, and its child would be no one's.
     const mintScope = enrolled.api!.scopes
@@ -788,11 +768,12 @@ export async function createTenantApiOwner(input: {
       readItem,
       ...(mintScope ? { mintScope } : {}),
       serviceLive,
-      readList: (credential: unknown, operationId: string, query: string, send: Send) => read(credential, operationId, { query }, send),
+      readList: (credential: unknown, operationId: string, query: string, send: Send, signal?: AbortSignal) =>
+        read(credential, operationId, { query }, send, signal),
       /** The `$openapi` document — composed when the App exposes commands — narrowed per token. */
-      readSpec: (credential: unknown, send: Send) => read(credential, '$openapi', { spec: true }, send),
+      readSpec: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, send, signal),
       /** App MCP `{tools}` — read and command — for this token now. */
-      readTools: (credential: unknown, send: Send) => read(credential, '$tools', { tools: true }, send),
+      readTools: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$tools', { tools: true }, send, signal),
       prepare: (credential: unknown, request: unknown, send: CommandSend, signal?: AbortSignal) =>
         run('prepare', credential, request, send, signal),
       /** `door` is `mcp` for App MCP's command tools (appMcpSession.ts): the handler is told which. */
@@ -813,7 +794,7 @@ export async function createTenantApiOwner(input: {
       /** Routing for trusted composition (an App MCP session's tool names and
        * key codecs): declaration data, never authority — every call is still
        * this owner's to authorize. */
-      routing: Object.freeze({ schema, reads: catalog, commands, evidence, registry }),
+      routing: Object.freeze({ app: enrolled, schema, reads: catalog, commands, evidence, registry }),
       retire: async () => {
         retired = true;
         await Promise.allSettled([capability?.retire(), ...pending]);

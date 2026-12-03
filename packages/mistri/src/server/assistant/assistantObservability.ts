@@ -15,7 +15,6 @@ import type { AppDef } from '../../shared/appModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
 import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { catalogFromPayload, nowLine, systemPrompt, toolSpecs } from './assistantCatalog.js';
-import { resolveExternalToolsWithMcp } from './assistantExternal.js';
 import { assistantModel, resolveAssistantModel, type ModelBlock } from './assistantModel.js';
 import { continueTurn, type ReviewOutcomes } from './assistantTurn.js';
 import type { DisplayItem, ToolSession } from './assistantTools.js';
@@ -525,18 +524,22 @@ export async function runAppEvalSuite(params: {
 
   const caseReports: AppEvalCaseReport[] = [];
 
+  const safeBaseAssistant: AppAssistant = {
+    ...baseAssistant,
+    autoApproveCommands: undefined,
+    externalTools: undefined,
+    mcpServers: undefined,
+  };
+
   for (const evalCase of selected) {
     const startMs = Date.now();
-    const resolved = resolveAgentAssistant(baseAssistant, evalCase.agent, viewerRoles);
+    const resolved = resolveAgentAssistant(safeBaseAssistant, evalCase.agent, viewerRoles);
     const activeAgent = resolved.agent;
-    const mergedExternal = await resolveExternalToolsWithMcp(
-      resolved.assistant.externalTools,
-      resolved.assistant.mcpServers,
-      params.signal,
-    );
     const runAssistant: AppAssistant = {
       ...resolved.assistant,
-      ...(mergedExternal ? { externalTools: mergedExternal } : {}),
+      autoApproveCommands: undefined,
+      externalTools: undefined,
+      mcpServers: undefined,
     };
     const canWriteShared = canWriteSharedMemory(runAssistant.memory, viewerRoles ?? []);
     const memories = runAssistant.memory
@@ -585,8 +588,9 @@ export async function runAppEvalSuite(params: {
 
     let answerText = '';
     const emit = (event: string, data: unknown) => {
-      if (event === 'text' && data && typeof data === 'object' && 'text' in data) {
-        answerText += String((data as { text: unknown }).text ?? '');
+      if (event === 'text' && data && typeof data === 'object') {
+        const chunk = (data as { delta?: unknown; text?: unknown }).delta ?? (data as { text?: unknown }).text;
+        if (typeof chunk === 'string') answerText += chunk;
       }
     };
 
@@ -598,7 +602,7 @@ export async function runAppEvalSuite(params: {
       model: caseModel,
       resolveModel: resolveAssistantModel,
       assistant: runAssistant,
-      baseAssistant,
+      baseAssistant: safeBaseAssistant,
       ...(activeAgent ? { activeAgent } : {}),
       ...(viewerRoles ? { viewerRoles } : {}),
       ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),

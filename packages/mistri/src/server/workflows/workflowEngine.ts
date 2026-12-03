@@ -102,7 +102,7 @@ export type Advance =
   | Readonly<{ status: 'gone' }>
   | Readonly<{ status: 'completed' | 'failed' | 'diverged' }>
   /** Suspended at a step; a job is due at `wakeAt` when it has one, and a matching event wakes it earlier. */
-  | Readonly<{ status: 'waiting'; step: string | null; wakeAt: number | null }>
+  | Readonly<{ status: 'waiting'; step: string | null; wakeAt: number | null; epoch: number }>
   /** The budget is spent: another advance should follow at once. */
   | Readonly<{ status: 'continue'; epoch: number }>
   /** Cancelled, retried or advanced by another host meanwhile: this one wrote nothing more. */
@@ -208,7 +208,8 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
     const result = await serial(() => store.suspend(id, epoch, { step, wakeAt, seenSeq, ...(event ? { event } : {}) }, env.now()));
     if (result === undefined) return stop({ status: 'overtaken' });
     if (result === 'signal') return 'signal' as const;
-    return stop({ status: 'waiting', step, wakeAt });
+    epoch = result.epoch;
+    return stop({ status: 'waiting', step, wakeAt, epoch: result.epoch });
   };
 
   const used = new Set<string>();
@@ -261,7 +262,7 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
     const tried = recorded?.attempts ?? 0;
     /* A back-off that has not run out is waited for by a timer, not by this advance. A step waiting on a person is
        looked at again whenever the instance is woken: an approval wakes it (workflowHost.ts), and the look is cheap. */
-    if (recorded?.wakeAt != null && recorded.status !== 'pending' && env.now() < recorded.wakeAt)
+    if (recorded?.wakeAt != null && recorded.errorCode !== 'proposed' && env.now() < recorded.wakeAt)
       return suspend(name, recorded.wakeAt).then(() => undefined);
     if (performance.now() - startedAt > budgetMs) {
       const next = await serial(() => store.release(id, epoch, env.now()));

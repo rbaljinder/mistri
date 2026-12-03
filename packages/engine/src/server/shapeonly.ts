@@ -64,6 +64,10 @@ export function shapeOnly(adapter: Adapter, name: string): Adapter {
     wrapped.runSql = () => {
       throw why(name, 'running SQL');
     };
+  if ('operation' in adapter && typeof (adapter as { operation?: unknown }).operation === 'function')
+    (wrapped as unknown as { operation: () => never }).operation = () => {
+      throw why(name, 'trying an API operation');
+    };
   if (adapter.runView)
     wrapped.runView = () => {
       throw why(name, 'running a view');
