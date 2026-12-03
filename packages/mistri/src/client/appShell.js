@@ -85,13 +85,14 @@ export async function start() {
      the shell and chrome chunks also start evaluating in parallel while /api/tenant/enter is in flight. */
   const entersTenant = Boolean(requestedApp && !via && landingAt?.kind !== 'sign-in' && shellQuery('meta[name="mistri-tenant-enters"]'));
   /* Overlap shell + chrome chunk evaluation with the initial /api/tenant/enter or /api/whoami RTT without fetching shell on public/sign-in/site pages. */
-  const isSitePage = Boolean(shellQuery('link[rel="modulepreload"][href*="site-"]'));
+  const hasShellPreload = Boolean(shellQuery('link[rel="modulepreload"][href*="shell-"]'));
+  const isSitePage = Boolean(!hasShellPreload && shellQuery('link[rel="modulepreload"][href*="site-"]'));
   const warmsShell = Boolean(
     requestedApp &&
     !via &&
     !isSitePage &&
     landingAt?.kind !== 'sign-in' &&
-    (entersTenant || landingAt?.kind !== 'root' || shellQuery('link[rel="modulepreload"][href*="shell"]')),
+    (entersTenant || landingAt?.kind !== 'root' || hasShellPreload),
   );
   const shellWarm = warmsShell
     ? Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js'), ...(entersTenant ? [import('./tenantShell.js')] : [])])
@@ -158,8 +159,8 @@ export async function start() {
   }
   /* Signed-out visitor on a public App's custom `definePage({ public: true })`: boot the lean `site` surface so
      storefronts, directories, and portals never download the staff shell (`app.js`, `appnav.js`). Non-custom rooms
-     (built-in lists/forms) return false and fall straight through to the full shell below. */
-  if (!me.signedIn && me.public === true && requestedApp && landingAt?.kind !== 'sign-in') {
+     (built-in lists/forms/landings) never enter this branch in production because the server sends `index.html`. */
+  if (isSitePage && !me.signedIn && me.public === true && requestedApp && landingAt?.kind !== 'sign-in') {
     const handled = await (await import('./siteSurface.js')).bootPublicSite(me, requestedApp, path);
     if (handled) return;
   }

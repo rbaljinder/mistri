@@ -8,7 +8,7 @@ function escapeXml(value: string): string {
 }
 
 /**
- * Public RSS 2.0 catalog feed served at `/foundry/feed.xml`.
+ * Public RSS 2.0 catalog feed served at `/feed.xml`.
  * Read-only, schema-typed against `listing`, and cached with Mistri Duration grammar.
  */
 export default defineRoute({
@@ -25,7 +25,7 @@ export default defineRoute({
         return [
           '    <item>',
           `      <title>${escapeXml(`${item.title} — ${item.maker} (${price})`)}</title>`,
-          `      <link>/foundry/item?id=${item.id}</link>`,
+          `      <link>/item?id=${item.id}</link>`,
           `      <guid isPermaLink="false">foundry-listing-${item.id}</guid>`,
           `      <category>${escapeXml(item.category)}</category>`,
           `      <description>${escapeXml(item.description)}</description>`,
@@ -39,7 +39,7 @@ export default defineRoute({
       '<rss version="2.0">',
       '  <channel>',
       '    <title>Foundry Market — Curated Vintage Catalog</title>',
-      '    <link>/foundry/</link>',
+      '    <link>/</link>',
       '    <description>Live curated mid-century cameras, audio, lighting, and furniture from Foundry Market.</description>',
       items,
       '  </channel>',

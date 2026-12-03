@@ -17,7 +17,9 @@ import { message, setMessageScope } from '@mistriwork/kit/client/messages.js';
 import { herePath, hereSearch, shownUnplaced } from '@mistriwork/kit/client/addressMount.js';
 import { setTabTitle, shellBody, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { installShell } from '@mistriwork/kit/client/shellMode.js';
+import { appRequestScope, setAppRequestScope } from '@mistriwork/kit/client/requestIdentity.js';
 import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
+import { finishStartup } from '@mistriwork/kit/client/startup.js';
 import { syncHash } from '@mistriwork/kit/client/url.js';
 import { surfaceShell } from './surfaceShell.js';
 import { activeApp, setAppCache } from './appState.js';
@@ -85,7 +87,9 @@ function siteFooterOf(app) {
  * @returns {Promise<boolean>}
  */
 export async function bootPublicSite(me, appId, path) {
+  const prevScope = appRequestScope();
   state.activeConnection = appId;
+  setAppRequestScope(true);
   installShell({
     ...surfaceShell,
     app: activeApp,
@@ -111,10 +115,14 @@ export async function bootPublicSite(me, appId, path) {
   try {
     [appPayload, schema] = await Promise.all([api('/api/app'), api('/api/schema')]);
   } catch {
+    setAppRequestScope(prevScope);
     return false;
   }
   const app = appPayload?.app;
-  if (!app || appPayload.appId !== appId || !schema) return false;
+  if (!app || appPayload.appId !== appId || !schema) {
+    setAppRequestScope(prevScope);
+    return false;
+  }
 
   setAppCache({
     owner: appId,
@@ -131,6 +139,7 @@ export async function bootPublicSite(me, appId, path) {
   if (!initialMatched) {
     /* Not a custom `definePage({ public: true })` (e.g. built-in list/record/form): fall through to full shell. */
     setAppCache(null);
+    setAppRequestScope(prevScope);
     return false;
   }
 
@@ -237,5 +246,6 @@ export async function bootPublicSite(me, appId, path) {
   window.addEventListener('popstate', onPopState);
 
   paintCurrent();
+  await finishStartup(() => !handedOff);
   return true;
 }

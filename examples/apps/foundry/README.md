@@ -16,7 +16,7 @@ A curated vintage marketplace (cameras, mid-century furniture, analog hi-fi, and
 - **Public HTML ISR cache with automatic invalidation**: `auth.public.cache` and per-page `cache: { fresh, stale, tags }` use Mistri's Duration grammar (`'2 minutes'`, `'10 minutes'`) with strong ETags, `s-maxage`, `stale-while-revalidate`, and instant cache invalidation when a curator or buyer mutates `listing`.
 - **Single-file VDP with declarative `record` binding & co-located dynamic SEO**: `pages/item.page.tsx` binds `record: { from: 'listing', param: 'id', show: [...], include: { seller: { via: 'seller_id', show: [...] } } }` and a dynamic `seo({ record })` function that emits per-listing `<title>`, `og:image`, meta description, and Schema.org `Product` + `Offer` + `Organization` JSON-LD with zero `commands.ts` loader boilerplate and zero duplicate DB fetches; `door.page.tsx` and `browse.page.tsx` emit `Store` and `CollectionPage` JSON-LD.
 - **Nested layout (`pages/_layout.tsx`)**: wraps all custom storefront pages across SSR and client SPA transitions.
-- **Custom RSS 2.0 XML route (`routes/feed.xml.route.ts`)**: read-only, schema-typed `defineRoute` serving `/foundry/feed.xml` with Duration caching.
+- **Custom RSS 2.0 XML route (`routes/feed.xml.route.ts`)**: read-only, schema-typed `defineRoute` serving `/feed.xml` with Duration caching.
 - **Env-aware middleware (`middleware.ts`), redirects & rewrites**: dynamic `defineMiddleware` stamps `X-Foundry-Edition` (configurable via `FOUNDRY_EDITION` / `FOUNDRY_DISABLE_HEADERS`), `ui.redirects` maps `/shop/*` (`301` → `/browse`), and `ui.rewrites` aliases `/collection` → `/browse`.
 
 ## Run it
