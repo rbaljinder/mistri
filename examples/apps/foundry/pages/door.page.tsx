@@ -69,7 +69,7 @@ function DoorPage(): ReactNode {
               badge={lead.condition}
               eyebrow={`${lead.maker} · ${lead.year_made}`}
               title={lead.title}
-              value={<Value resource="listing" column="price_cents" value={lead.price_cents} row={lead} />}
+              value={<Value resource="listing" column="price_cents" row={lead} />}
               note={t('monthlyEstimate', { amount: fmt.money(Math.round(lead.price_cents / 12), { minor: true, round: true }) })}
               meta={lead.city}
               priority
@@ -123,12 +123,8 @@ function DoorPage(): ReactNode {
               badge={row.category}
               eyebrow={`${row.maker} · ${row.year_made}`}
               title={row.title}
-              value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
-              was={
-                row.was_price_cents ? (
-                  <Value resource="listing" column="was_price_cents" value={row.was_price_cents} row={row} />
-                ) : undefined
-              }
+              value={<Value resource="listing" column="price_cents" row={row} />}
+              was={row.was_price_cents ? <Value resource="listing" column="was_price_cents" row={row} /> : undefined}
               meta={row.city}
             />
           ))}

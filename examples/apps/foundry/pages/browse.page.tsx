@@ -109,7 +109,7 @@ function CollectionGrid({
                 badge={row.condition}
                 eyebrow={`${row.maker} · ${row.year_made} · ${row.category}`}
                 title={row.title}
-                value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
+                value={<Value resource="listing" column="price_cents" row={row} />}
                 note={t('monthly', { amount: fmt.money(Math.round(row.price_cents / 12), { minor: true, round: true }) })}
                 meta={row.city}
               />

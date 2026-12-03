@@ -663,7 +663,7 @@ export interface RowsOptions<T extends string, S extends readonly string[] = rea
  * head takes (`'compact'`, or `false` where the component draws its own); `layout: 'bare'` takes the shell's bars away.
  */
 export declare function definePage<
-  const R extends ResourceName,
+  const R extends ResourceName = never,
   const C extends CommandName = never,
   const PD extends ParamsDeclared = readonly never[],
   const L extends LoaderName = never,
@@ -671,7 +671,8 @@ export declare function definePage<
   const F extends string = never,
   const LS extends LoaderName = never,
   const O extends ResourceName = never,
-  const RecFrom extends R = never,
+  const RecFrom extends ResourceName = never,
+  const RecParam extends string = 'id',
   const RecShow extends readonly ColumnPath<RecFrom>[] = readonly [],
   const RecInclude extends PageIncludeSpec | undefined = undefined,
 >(definition: {
@@ -691,7 +692,8 @@ export declare function definePage<
       stays for a screen reader, the tab and the palette, and the skip link and focus are the shell's. With `public: true` it is a
       public landing page, and `auth.public` bounds what it reads and runs as for any public page. A bare page draws no head, so it takes no `head`. */
   layout?: 'bare';
-  reads: readonly R[];
+  /** Resources the page reads (`record.from` is included automatically when `record` is declared). */
+  reads?: readonly R[];
   /** Resources it reads only where its reader may, each with `{ optional: true }` on the hook (`page.useRows('visit_note', { optional: true })`):
       a role the page is offered to need not be granted one, and for a reader without the grant that read says `refused`
       and nothing is read. Not on a public page, and never one of `reads`. */
@@ -710,11 +712,12 @@ export declare function definePage<
       its own result, loading state and refetch. */
   loaders?: readonly LS[];
   /** Declarative primary record binding for detail pages (VDPs): preloaded during SSR with optional parent `include` joins
-      and 1-to-many child collections, passed to dynamic `seo({ record })` and the component's `record` prop (Preview). */
+      and 1-to-many child collections, passed to dynamic `seo({ record })` and the component's `record` prop (Preview).
+      Automatically includes `from` in `reads` and `param` (defaults to `'id'`) in `params`. */
   record?: {
     readonly from: RecFrom;
-    /** Address parameter holding the record key (defaults to `'id'`; must be declared in `params`). */
-    readonly param?: ParamNames<PD>;
+    /** Address parameter holding the record key (defaults to `'id'`; auto-registered in `params`). */
+    readonly param?: RecParam;
     /** Columns to project (defaults to all readable columns of `from`). */
     readonly show?: RecShow;
     /** Parent FK joins and bounded 1-to-many child collections fetched in the same read. */
@@ -763,7 +766,7 @@ export declare function definePage<
     props: LoaderPageProps<L> &
       ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }),
   ) => ReactTypes.ReactNode;
-}): PageDefinition<R, C, ParamNames<PD>, L, A, ParamKinds<PD>, F, LS, O>;
+}): PageDefinition<R | RecFrom, C, ParamNames<PD> | ([RecFrom] extends [never] ? never : RecParam), L, A, ParamKinds<PD>, F, LS, O>;
 
 /** A surface as `defineSurface` makes it: its declaration, typed to the App, for the server to read and a front end's types to follow. */
 export interface SurfaceDefinition<R extends string, C extends string = never, L extends string = never, F extends string = never> {

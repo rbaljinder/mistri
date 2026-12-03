@@ -330,9 +330,9 @@ export interface ValueProps<V = unknown, Row = Record<string, unknown>> {
     writes it (`bar: 5` fills against 5). */
 export type ValueDisplay = import('./app.js').Plain<import('./app.js').AppDisplayRule>;
 
-/** A value as the App draws it: name its resource and column and the App's display rule dresses it, or say one with `display`. */
+/** A value as the App draws it: name its resource and column and the App's display rule dresses it, or say one with `display`. Omit `value` when passing `row` and `column` to read `row[column]` automatically. */
 export declare function Value(props: {
-  value: unknown;
+  value?: unknown;
   resource?: string;
   column?: string;
   row?: Readonly<Record<string, unknown>>;

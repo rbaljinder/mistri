@@ -102,7 +102,21 @@ export function parsePageView(
 ): DashboardView {
   allowKeys(v, PAGE_VIEW_KEYS, `${at} (a free-form page)`);
   if (typeof v.label !== 'string' || !v.label.trim()) throw new Error(`[page-file] ${at} is a free-form page and has no "title".`);
-  const page = parsePage(v, at);
+  const recordQuery = parsePageRecordQuery(v.recordQuery, at);
+  const augmented: Record<string, unknown> = recordQuery
+    ? {
+        ...v,
+        reads: Array.isArray(v.reads)
+          ? v.reads.includes(recordQuery.from)
+            ? v.reads
+            : [...v.reads, recordQuery.from]
+          : v.reads === undefined
+            ? [recordQuery.from]
+            : v.reads,
+        params: mergeRecordParam(v.params, recordQuery.param),
+      }
+    : v;
+  const page = parsePage(augmented, at);
   const forms = pageForms(v, at, views);
   for (const resource of page.reads) {
     checkResourceSlot(resource, `${at}, "reads"`, ctx.data);
@@ -202,7 +216,6 @@ export function parsePageView(
         : (() => {
             throw new Error(`[page-layout] ${at}: "layouts" must be an array of layout component declarations.`);
           })();
-  const recordQuery = parsePageRecordQuery(v.recordQuery, page.reads, page.params, at);
   return {
     kind: 'dashboard',
     key,
@@ -249,16 +262,19 @@ export function parsePageView(
 
 const PAGE_RECORD_QUERY_KEYS = ['from', 'param', 'show', 'include'] as const;
 
+function mergeRecordParam(params: unknown, param: string): unknown {
+  if (params === undefined) return { [param]: 'id' };
+  if (Array.isArray(params)) return params.includes(param) ? params : [...params, param];
+  if (isRecord(params)) return Object.hasOwn(params, param) ? params : { ...params, [param]: 'id' };
+  return params;
+}
+
 /**
  * Declarative primary record binding (`definePage({ record: { from, param?, show?, include? } })`): preloaded during
  * SSR (alongside any loader), fed into dynamic `seo({ record })`, and passed as the component's `record` prop.
+ * Automatically implies `from` in `reads` and `param` (default `'id'`) in `params`.
  */
-function parsePageRecordQuery(
-  raw: unknown,
-  reads: readonly string[],
-  params: readonly string[],
-  at: string,
-): AppPageRecordQuery | undefined {
+function parsePageRecordQuery(raw: unknown, at: string): AppPageRecordQuery | undefined {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) {
     throw new Error(`[page-record] ${at}: "record" must be an object: { from, param?, show?, include? }.`);
@@ -268,17 +284,9 @@ function parsePageRecordQuery(
     throw new Error(`[page-record] ${at}: record.from must be a non-empty resource name.`);
   }
   const from = raw.from.trim();
-  if (!reads.includes(from)) {
-    throw new Error(`[page-record] ${at}: record.from "${from}" must also be listed in the page's "reads".`);
-  }
   const param = raw.param === undefined ? 'id' : raw.param;
   if (typeof param !== 'string' || !param.trim()) {
     throw new Error(`[page-record] ${at}: record.param must be a non-empty parameter name.`);
-  }
-  if (!params.includes(param)) {
-    throw new Error(
-      `[page-record] ${at}: record.param "${param}" is not declared in the page's "params" (${params.length ? params.join(', ') : 'none'}).`,
-    );
   }
   let show: string[] | undefined;
   if (raw.show !== undefined) {

@@ -30,12 +30,10 @@ const page = definePage({
   description: msg('item.description'),
   public: true,
   head: false,
-  reads: ['listing', 'listing_photo', 'seller'],
+  reads: ['listing_photo', 'seller'],
   commands: ['reserveListing'],
-  params: { id: 'id' },
   record: {
     from: 'listing',
-    param: 'id',
     show: [
       'id',
       'title',
@@ -146,12 +144,8 @@ const page = definePage({
 
                       <Figure
                         size="xl"
-                        value={<Value resource="listing" column="price_cents" value={item.price_cents} row={item} />}
-                        was={
-                          item.was_price_cents ? (
-                            <Value resource="listing" column="was_price_cents" value={item.was_price_cents} row={item} />
-                          ) : undefined
-                        }
+                        value={<Value resource="listing" column="price_cents" row={item} />}
+                        was={item.was_price_cents ? <Value resource="listing" column="was_price_cents" row={item} /> : undefined}
                         note={t('monthlyNote', {
                           amount: fmt.money(Math.round(item.price_cents / 12), { minor: true, round: true }),
                         })}
@@ -256,7 +250,7 @@ const page = definePage({
                       aspect="3/2"
                       eyebrow={`${other.maker} · ${other.city}`}
                       title={other.title}
-                      value={<Value resource="listing" column="price_cents" value={other.price_cents} row={other} />}
+                      value={<Value resource="listing" column="price_cents" row={other} />}
                     />
                   ))}
                 </Cluster>
