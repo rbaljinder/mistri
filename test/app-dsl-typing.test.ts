@@ -693,12 +693,36 @@ test("a page's label and description take msg(), as a view's caption does", () =
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });
 
-test("definePage takes no path: the file's name is the page's path", () => {
+test('definePage accepts explicit path patterns and infers :param and *rest names in useParam', () => {
   const compiled = compile(`
     import type {} from './mistri-schema.js';
     import { definePage } from '@mistriwork/mistri/page';
-    // @ts-expect-error The file's name is the path: pages/help.page.tsx is the page at /help.
-    export default definePage({ path: 'help', label: 'Help', reads: ['ticket'], component: () => null });
+    export const byCategory = definePage({
+      path: '/category/:slug',
+      label: 'Category',
+      reads: ['ticket'],
+      component: () => {
+        const [slug] = byCategory.useParam('slug');
+        // @ts-expect-error undeclared param is not on useParam
+        byCategory.useParam('other');
+        void slug;
+        return null;
+      },
+    });
+    export const docs = definePage({
+      path: '/docs/*slug',
+      label: 'Docs',
+      reads: ['ticket'],
+      params: { section: ['intro', 'api'] },
+      component: () => {
+        const [rest] = docs.useParam('slug');
+        const [section] = docs.useParam('section');
+        // @ts-expect-error undeclared param is not on useParam
+        docs.useParam('missing');
+        void rest; void section;
+        return null;
+      },
+    });
   `);
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });

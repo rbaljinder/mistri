@@ -138,8 +138,8 @@ describe('commands, inputs, lists and pages', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => renderPage(stray)).toThrow(/runs no commands; "pickList" is not one of them/);
     expect(() => definePage({ label: 'X', reads: [], rooms: [], component: () => null })).toThrow(/definePage has no "rooms"/);
-    // The file's name is the page's path, so a page does not say one.
-    expect(() => definePage({ path: 'x', label: 'X', reads: [], component: () => null })).toThrow(/definePage has no "path"/);
+    // Explicit static/dynamic route patterns are accepted on definePage.
+    expect(definePage({ path: '/items/:slug', label: 'X', reads: [], component: () => null }).definition.path).toBe('/items/:slug');
     errors.mockRestore();
   });
 

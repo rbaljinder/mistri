@@ -31,7 +31,7 @@ import type { DisplayRule } from '@mistriwork/kit/client/components/valueModel.j
 import type { DashboardDef } from '@mistriwork/kit/client/components/dashboardModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
 import { viewOrder } from '../../shared/appModel.js';
-import { appAddressBook, resolveAppHref, rowSlugText, viewAddress } from '../../shared/appAddress.js';
+import { appAddressBook, resolveAppHref, viewAddress } from '../../shared/appAddress.js';
 import { HOST_MODULES, SDK_PATH, uiBreakdownText, uiRowsQuery, uiViewRunBody } from '../../shared/uiSdk.js';
 import type { UiAddress, UiHost, UiPageFrame, UiRow } from '../components/sdk/context.js';
 import { noTeamAccess } from '../teamTypes.js';
@@ -323,16 +323,9 @@ export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient,
   };
 
   const href = (to: UiAddress): string | undefined => {
-    const inside = resolveAppHref(book, app.id, to, {
-      slugForRow: (table, row) => {
-        const resource = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
-        const pkCols =
-          book.tables
-            .get(table)
-            ?.columns.filter((c) => c.primaryKey)
-            .map((c) => c.name) ?? [];
-        return rowSlugText(row, typeof resource?.recordLabel === 'string' ? resource.recordLabel : undefined, pkCols);
-      },
+    const inside = resolveAppHref(book, app.id, to, (table) => {
+      const r = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
+      return typeof r?.recordLabel === 'string' ? r.recordLabel : undefined;
     });
     return inside ? outward(mount, inside) : undefined;
   };

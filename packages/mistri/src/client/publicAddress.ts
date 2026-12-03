@@ -86,12 +86,11 @@ import {
   SETTINGS_ROOM,
   addressSlug,
   clientAddressBook,
-  patternSegments,
   readAppSegments,
   recordSegments,
   resolveAppHref,
-  rowSlugText,
   viewAddress,
+  viewRouteSegments,
   type AddressBook,
   type RouteTarget,
 } from '../shared/appAddress.js';
@@ -564,36 +563,20 @@ function sayEntry(book: AddressBook, entry: Entry, below?: Entry): Said | undefi
         : undefined;
     const dash = dashViewKey(entry.pageId);
     if (dash !== undefined) {
-      const pattern = book.viewPatterns.get(dash);
-      const seg = pattern ? undefined : book.views.get(dash);
-      const target = pattern ? pattern.target : seg ? book.routes.get(seg) : undefined;
+      const target = book.viewPatterns.get(dash)?.target ?? book.routes.get(book.views.get(dash) ?? '');
       if (target?.kind === 'dashboard') {
         const parsedParams = dashboardParams(entry.rootBody);
         const recTable = target.recordTable;
         const paramName = target.recordParam ?? 'id';
         const rawId = recTable ? parsedParams.get(paramName) : null;
-        const pkCol = recTable ? (book.tables.get(recTable)?.columns.find((c) => c.primaryKey)?.name ?? paramName) : undefined;
-        const recordKey = entry.key ?? (pkCol && rawId ? { [pkCol]: rawId } : undefined);
+        const pk0 = recTable ? (book.tables.get(recTable)?.columns.find((c) => c.primaryKey)?.name ?? paramName) : undefined;
+        const recordKey = entry.key ?? (pk0 && rawId ? { [pk0]: rawId } : undefined);
         const slug = recTable && isPublicVisitor() && recordKey ? addressSlug(knownName({ ...entry, key: recordKey })) : undefined;
-        if (pattern) {
-          const built = patternSegments(book, pattern, Object.fromEntries(parsedParams), { slug, recordKey });
-          if (!built) return undefined;
-          for (const consumedKey of built.consumed) parsedParams.delete(consumedKey);
-          const search = parsedParams.toString();
-          if (entry.tab === 'home' && app?.home === dash && !pattern.params.length) return { segments: [], search };
-          return { segments: built.segments, ...(search ? { search } : {}) };
-        }
-        if (recTable && rawId && recordKey) {
-          const segments = recordSegments(book, recTable, { key: recordKey, natural: entry.address, via: seg, slug });
-          if (segments) {
-            parsedParams.delete(paramName);
-            const search = parsedParams.toString();
-            return { segments, ...(search ? { search } : {}) };
-          }
-        }
-        const search = parsedParams.toString();
-        if (entry.tab === 'home' && app?.home === dash) return { segments: [], search };
-        return { segments: [encodeURIComponent(seg!)], search };
+        const built = viewRouteSegments(book, dash, Object.fromEntries(parsedParams), { slug, recordKey, natural: entry.address });
+        if (!built) return undefined;
+        const search = built.rest ? new URLSearchParams(built.rest).toString() : '';
+        if (entry.tab === 'home' && app?.home === dash && !built.dynamic) return { segments: [], search };
+        return { segments: built.segments, ...(search ? { search } : {}) };
       }
     }
     const form = formViewKey(entry.pageId);
@@ -660,16 +643,9 @@ export function hrefFor(to: UiAddress): string | undefined {
   if (to.kind === 'signIn') return shownUnplaced(`${root}/sign-in`);
   if (to.kind === 'home') return shownUnplaced(root);
   if (!book) return undefined;
-  const inside = resolveAppHref(book, app.id, to, {
-    slugForRow: (table, row) => {
-      const resource = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
-      const pkCols =
-        book.tables
-          .get(table)
-          ?.columns.filter((c) => c.primaryKey)
-          .map((c) => c.name) ?? [];
-      return rowSlugText(row, typeof resource?.recordLabel === 'string' ? resource.recordLabel : undefined, pkCols);
-    },
+  const inside = resolveAppHref(book, app.id, to, (table) => {
+    const r = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
+    return typeof r?.recordLabel === 'string' ? r.recordLabel : undefined;
   });
   return inside ? shownUnplaced(inside) : undefined;
 }
