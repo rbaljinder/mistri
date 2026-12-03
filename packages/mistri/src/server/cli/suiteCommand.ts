@@ -118,11 +118,11 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
     if (app.app.id !== deployment.id) throw new Error(`Suite id "${deployment.id}" does not match its App id "${app.app.id}".`);
     const noBucket = (await import('../files/fileStorage.js')).bucketCredentialsProblem([app.app]);
     if (noBucket) throw new Error(`Suite App "${deployment.id}": ${noBucket}`);
-    /* An API declaration is inert until the deployment opts in, as it is for
-       serve without --api-reads. Opted in, serve's own rules apply; a suite
-       adds two of its own: scoped tokens are minted against the App's own
-       sign-in store, which shared identity replaces, and the API answers only
-       on loopback, which a public origin or host mapping does not. */
+    /* In a suite, an App's API declaration is mounted only when the suite
+       deployment sets `"api": true`. Opted in, single-App API rules apply; a
+       suite adds two of its own: scoped tokens are minted against the App's
+       own sign-in store, which shared identity replaces, and the API answers
+       only on loopback, which a public origin or host mapping does not. */
     if (deployment.api) {
       if (!app.app.api) throw new Error(`Suite App "${deployment.id}": "api" serves an App's declared API, and this App declares none.`);
       if (config.identity)
@@ -131,7 +131,7 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
         );
       if (config.publicOrigin || config.hosts?.length || config.tenantDomain || config.customDomains)
         throw new Error(
-          `Suite App "${deployment.id}": the local read API answers only on loopback, as serve's --api-reads does, so it cannot be served beside a publicOrigin or host mapping.`,
+          `Suite App "${deployment.id}": the local API answers only on loopback, so it cannot be served beside a publicOrigin or host mapping.`,
         );
       if (isTenantApp(app.app))
         throw new Error(
@@ -441,10 +441,14 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
                   : {}),
               }),
             };
-            const apiReads = deployment.api && {
-              ...deployment.api,
-              engine: assertApiReadStartupComposition([app], registry.configs(), Boolean(app.commands)),
-            };
+            const apiReads =
+              deployment.api && app.app.api
+                ? {
+                    integers: app.app.api.integers,
+                    requestsPerMinute: app.app.api.requestsPerMinute,
+                    engine: assertApiReadStartupComposition([app], registry.configs(), Boolean(app.commands)),
+                  }
+                : undefined;
             const notifications = {
               mount: () => mount,
               ...(identity

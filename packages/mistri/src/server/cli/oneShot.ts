@@ -232,18 +232,12 @@ export async function typesOfApp(
 
 /** Local operator metadata only: neither a caller principal nor a served API.
  * The runtime loader enforces context/catalog refusals before rendering. */
-export async function appOpenApi(
-  registry: Registry,
-  loadedApps: LoadedApp[],
-  integers?: string,
-  commandsFile?: string,
-  policyFile?: string,
-): Promise<string> {
+export async function appOpenApi(registry: Registry, loadedApps: LoadedApp[], commandsFile?: string, policyFile?: string): Promise<string> {
   if (loadedApps.length !== 1 || !loadedApps[0].app.api) {
     throw new Error('--export openapi requires exactly one App with an explicit api declaration.');
   }
-  if (integers !== 'number' && integers !== 'decimal-string') throw new Error('Choose --api-integers decimal-string or number.');
   const loaded = loadedApps[0];
+  const integers = loaded.app.api!.integers;
   const lock = await checkAuthorityLock(loaded.authority, false);
   if (lock.problem) throw new Error(lock.problem);
   // Command code loads only when asked for, and only for an App that exposes
@@ -319,12 +313,12 @@ async function renderApiExport(
  * events, the webhooks its commands post to and, with `--jobs`, the signed
  * inbound endpoints that run them. The operator's whole document, unnarrowed
  * by any token; no data is read. */
-async function appAsyncApi(loadedApps: LoadedApp[], integers?: string, commandsFile?: string, jobsFile?: string): Promise<string> {
+async function appAsyncApi(loadedApps: LoadedApp[], commandsFile?: string, jobsFile?: string): Promise<string> {
   if (loadedApps.length !== 1 || !loadedApps[0].app.api) {
     throw new Error('--export asyncapi requires exactly one App with an explicit api declaration.');
   }
-  if (integers !== 'number' && integers !== 'decimal-string') throw new Error('Choose --api-integers decimal-string or number.');
   const loaded = loadedApps[0];
+  const integers = loaded.app.api!.integers;
   const lock = await checkAuthorityLock(loaded.authority, false);
   if (lock.problem) throw new Error(lock.problem);
   const [{ loadBusinessCommands }, { renderApiAsyncApi }, { apiEventProblems }] = await Promise.all([
@@ -343,7 +337,6 @@ export async function exportSchema(
   given: string,
   registry: Registry,
   loadedApps: LoadedApp[],
-  integers?: string,
   commandsFile?: string,
   jobsFile?: string,
   policyFile?: string,
@@ -352,15 +345,15 @@ export async function exportSchema(
   try {
     if (jobsFile !== undefined && format !== 'asyncapi') throw new Error('--jobs runs with --export asyncapi only, of the exports.');
     if (format === 'asyncapi') {
-      process.stdout.write(`${await appAsyncApi(loadedApps, integers, commandsFile, jobsFile)}\n`);
+      process.stdout.write(`${await appAsyncApi(loadedApps, commandsFile, jobsFile)}\n`);
       return;
     }
     if (format === 'openapi') {
-      process.stdout.write(`${await appOpenApi(registry, loadedApps, integers, commandsFile, policyFile)}\n`);
+      process.stdout.write(`${await appOpenApi(registry, loadedApps, commandsFile, policyFile)}\n`);
       return;
     }
     if (format === 'openapi-yaml') {
-      const json = await appOpenApi(registry, loadedApps, integers, commandsFile, policyFile);
+      const json = await appOpenApi(registry, loadedApps, commandsFile, policyFile);
       const { renderOpenApiYaml } = await import('../api/apiYaml.js');
       process.stdout.write(renderOpenApiYaml(JSON.parse(json)));
       return;

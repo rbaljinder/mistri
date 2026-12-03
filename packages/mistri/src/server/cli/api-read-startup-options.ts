@@ -29,22 +29,23 @@ export function apiStartupEngine(
   apps: readonly LoadedApp[],
   connections: readonly ConnectionConfig[],
   commands: boolean,
-  mode: '--api-reads' | '--app-mcp',
+  mode: 'api' | '--app-mcp',
   policy = false,
 ): 'sqlite' | 'postgres' {
-  if (apps.length !== 1 || !apps[0].app.auth || !apps[0].app.api) throw new Error(`${mode} requires one authenticated API App.`);
+  const label = mode === 'api' ? 'Serving an App API' : mode;
+  if (apps.length !== 1 || !apps[0].app.auth || !apps[0].app.api) throw new Error(`${label} requires one authenticated API App.`);
   const loaded = apps[0],
     app = loaded.app,
     rows = app.auth?.rows ?? 'all';
   /* A row-policy App's rows are its policy's to narrow for the token's
      account (policyApiOwner.ts), so it is served under that policy, as its
      pages are; a tenant App's under its tenant policy. */
-  if (rows === 'policy' && !policy) throw new Error(`${mode} serves a row-policy App under its --policy <file>.`);
-  if (rows === 'tenant' && !policy) throw new Error(`${mode} serves a tenant App under its --policy <file>.`);
-  if (rows === 'all' && policy) throw new Error(`${mode} takes --policy only for a tenant or row-policy App.`);
+  if (rows === 'policy' && !policy) throw new Error(`${label} serves a row-policy App under its --policy <file>.`);
+  if (rows === 'tenant' && !policy) throw new Error(`${label} serves a tenant App under its --policy <file>.`);
+  if (rows === 'all' && policy) throw new Error(`${label} takes --policy only for a tenant or row-policy App.`);
   assertAppApiContext(readApiApp(app));
   if (apiExposesCommands(app.api) && !commands)
-    throw new Error(`This App exposes API commands: ${mode} needs --commands <file> to serve them.`);
+    throw new Error(`This App exposes API commands: ${label} needs --commands <file> to serve them.`);
   /* Every connection an exposed operation reads is served by the one
      engine the owners run, the auth store's; a source the API never reads is
      not judged. A one-source App names its home connection, as before. */
@@ -60,8 +61,8 @@ export function apiStartupEngine(
     !/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/.test(path);
   const refusal =
     rows === 'tenant'
-      ? `${mode} requires a literal SQLite file path or an explicit PostgreSQL URL for the business source, and for the native auth store.`
-      : `${mode} requires unambiguous literal SQLite business and native auth file paths, or explicit PostgreSQL URLs for both.`;
+      ? `${label} requires a literal SQLite file path or an explicit PostgreSQL URL for the business source, and for the native auth store.`
+      : `${label} requires unambiguous literal SQLite business and native auth file paths, or explicit PostgreSQL URLs for both.`;
   const businesses = references.map((reference) => {
     const matches = connections.filter(
       (connection) => reference === undefined || connection.id === reference || connection.name === reference,
@@ -89,7 +90,7 @@ export function apiStartupEngine(
   return data;
 }
 
-/** The engine `--api-reads` serves over HTTP, both with the same checks.
+/** The engine an App's API serves over HTTP, with the same composition checks.
  * `network`: the operator listens beyond loopback (startupOptions.ts), which
  * the App must have declared too — the operator alone cannot widen it. */
 export function assertApiReadStartupComposition(
@@ -99,10 +100,10 @@ export function assertApiReadStartupComposition(
   policy = false,
   network = false,
 ) {
-  const engine = apiStartupEngine(apps, connections, commands, '--api-reads', policy);
+  const engine = apiStartupEngine(apps, connections, commands, 'api', policy);
   if (network && apps[0].app.api?.network !== true)
     throw new Error(
-      '--api-reads serves beyond loopback (--host, --allowed-host or --trust-proxy) only for an App whose api declares network: true.',
+      'An App API serves beyond loopback (--host, --allowed-host or --trust-proxy) only when its api block declares network: true.',
     );
   return engine;
 }

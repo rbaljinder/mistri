@@ -53,7 +53,13 @@ try {
         resources: { item: {} },
         views: { items: { kind: 'list', from: 'item' } },
         auth: { store: authFile, roles: { reader: { read: true } } },
-        api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'], sorts: ['id'] } } },
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'name'], sorts: ['id'] } },
+        },
       },
       'live-generated-client',
     );

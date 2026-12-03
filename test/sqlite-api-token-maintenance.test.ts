@@ -40,7 +40,13 @@ const app = parseAppConfig(
     views: { items: { kind: 'list', from: 'item' } },
     home: 'items',
     auth: { store: 'auth.db', signUp: 'open', roles: { reader: { read: true }, dormant: { read: false } } },
-    api: { version: 1, roles: ['reader', 'dormant'], resources: { item: { fields: ['id'] } } },
+    api: {
+      version: 1,
+      roles: ['reader', 'dormant'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      resources: { item: { fields: ['id'] } },
+    },
   },
   'maintenance fixture',
 );

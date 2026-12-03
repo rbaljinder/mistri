@@ -61,6 +61,8 @@ async function commandFixture(t: TestContext, provision = true) {
     {
       version: 1,
       roles: ['reader', 'incomplete'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id'] } },
       commands: [{ id: 'change', version: 1, target: 'item', input: {} }],
     },
@@ -248,7 +250,7 @@ async function fixture(t: TestContext, provision = true) {
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
       auth: { store: path, roles: { reader: { read: true } } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id'] } } },
+      api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
     },
     'fixture',
   );

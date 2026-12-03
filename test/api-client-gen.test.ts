@@ -257,18 +257,7 @@ test(
   { timeout: 240000 },
   async (t) => {
     const f = await ledger(t);
-    const exported = await runCli([
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--commands',
-      f.commands,
-      '--export',
-      'openapi',
-      '--api-integers',
-      'decimal-string',
-    ]);
+    const exported = await runCli(['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--export', 'openapi']);
     assert.equal(exported.code, 0, exported.err);
     const spec = join(f.directory, 'api.json'),
       client = join(f.directory, 'client.ts');

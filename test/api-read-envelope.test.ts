@@ -43,7 +43,13 @@ function codec(countRequested = false, limit = 50) {
       auth: { roles: { reader: { read: true } } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name'] } },
+      },
     },
     'fixture',
   );

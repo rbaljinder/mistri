@@ -83,6 +83,8 @@ async function clinics(t: TestContext) {
       api: {
         version: 1,
         roles: ['staff'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: {
           clinic: { fields: ['id', 'name'], sorts: ['id'] },
           patient: { fields: ['id', 'revision', 'clinic_id', 'name'], filters: ['name', 'clinic_id'], sorts: ['id'] },

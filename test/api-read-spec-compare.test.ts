@@ -14,7 +14,13 @@ function fixture() {
       auth: { roles: { reader: { read: true }, other: { read: true } } },
       home: 'items',
       views: { items: { kind: 'list', from: 'item' } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'], filters: ['name'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name'], filters: ['name'] } },
+      },
     },
     'test',
   );

@@ -11,6 +11,8 @@ import { parseTestApi, parseTestApp } from './support/commandCatalog.js';
 const declaration = () => ({
   version: 1,
   roles: ['reader'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: {
     item: { fields: ['id', 'status'], filters: ['status'], sorts: ['id'] },
   },

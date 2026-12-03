@@ -34,7 +34,13 @@ function fixture(key = randomBytes(32)) {
       auth: { roles: { reader: { read: true } } },
       home: 'items',
       views: { items: { kind: 'list', from: 'item' } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'], sorts: ['name'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name'], sorts: ['name'] } },
+      },
     },
     'test',
   );

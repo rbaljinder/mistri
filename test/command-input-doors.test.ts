@@ -169,7 +169,12 @@ async function fixture(
     input,
   });
   const operation = createApiCommandEnvelopeBundle(
-    { ...app, api: parseTestApi({ version: 1, roles: ['clerk'], commands: [contract] }, ['clerk'])! },
+    {
+      ...app,
+      api: parseTestApi({ version: 1, roles: ['clerk'], integers: 'decimal-string', requestsPerMinute: 600, commands: [contract] }, [
+        'clerk',
+      ])!,
+    },
     resources.schema,
     commands,
     { connectionFor: (resource) => resources.connectionFor(resource), writableConnection: () => true, transactionalConnection: () => true },

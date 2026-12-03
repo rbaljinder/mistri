@@ -316,7 +316,7 @@ not include its tenant column; a command cannot yet run on a resource with
 field access rules.
 
 Serve it with the tenant host's own startup, under the App's policy:
-`--api-reads` mounts the App API beside the tenant browser UI,
+declaring `api` in the App mounts the App API beside the tenant browser UI,
 and `--app-mcp` enrolls the deployment itself, with no browser session at
 all, so only App API requests answer. Both take `--policy` (and
 `--commands` for an App that exposes commands) exactly as the tenant host
@@ -335,13 +335,13 @@ issuance are not one atomic transaction across databases.
 
 ## Serving the App API
 
-After explicitly provisioning the separate native token store and issuing a
-token, start the API with all three opt-in flags:
+After declaring `api` (including `integers` and `requestsPerMinute`) in the App,
+explicitly provisioning the separate native token store, and issuing a token,
+start the server normally:
 
 ```sh
 mistri --app ./directory --config ./mistri.json \
-  --host 127.0.0.1 --port 4111 \
-  --api-reads --api-integers decimal-string --api-requests-per-minute 120
+  --host 127.0.0.1 --port 4111
 ```
 
 For an App that exposes commands, also pass its registry. The command routes
@@ -350,8 +350,7 @@ start rather than serve half the declared API:
 
 ```sh
 mistri --app ./ledger --config ./mistri.json --commands ./ledger/commands.ts \
-  --host 127.0.0.1 --port 4111 \
-  --api-reads --api-integers decimal-string --api-requests-per-minute 120
+  --host 127.0.0.1 --port 4111
 ```
 
 This requires one ordinary authenticated App with explicit `api` exposure and
@@ -504,13 +503,13 @@ startup without echoing it.
 ```sh
 MISTRI_API_TOKEN=… \
   mistri --app ./ledger --config ./mistri.json --commands ./ledger/commands.ts \
-  --app-mcp --api-integers decimal-string
+  --app-mcp
 ```
 
 It needs the same App as the HTTP API — one ordinary authenticated App with
-explicit exposure, an accepted lock, and the token extension provisioned in
-its native auth store — plus `--api-integers`. It cannot be combined with
-`--api-reads`, `--mcp`, `--jobs`, `--port`, `--open` or an import, one-shot,
+explicit exposure (including `integers` and `requestsPerMinute`), an accepted
+lock, and the token extension provisioned in its native auth store. It cannot be
+combined with `--mcp`, `--jobs`, `--port`, `--open` or an import, one-shot,
 demo or policy mode. It serves the same two engines as HTTP, with the same
 checks. `--commands` is required exactly when the App exposes commands; a
 read-only session loads no command code. It serves no sign-in, so it needs no
@@ -540,7 +539,7 @@ records are delivered by the App's HTTP server.
 
 ### Over HTTP
 
-`--api-reads` also answers `POST /api/apps/<app-id>/v<n>/$mcp`, the stateless
+Serving an App that declares `api` also answers `POST /api/apps/<app-id>/v<n>/$mcp`, the stateless
 JSON form of MCP's Streamable HTTP transport, for every App it serves — an
 ordinary App through the read and command transports' own owners, a tenant
 App through its tenant owner. Each POST is one JSON-RPC message with the
@@ -560,10 +559,10 @@ start an API server or initialize authentication storage.
 
 ```sh
 mistri --app ./directory --config ./mistri.json \
-  --export openapi --api-integers decimal-string > directory.openapi.json
+  --export openapi > directory.openapi.json
 ```
 
-Choose the integer representation explicitly. `decimal-string` preserves the
+Choose `api.integers` explicitly in the App. `decimal-string` preserves the
 signed-int64 range; `number` requires values within JavaScript's safe integer
 range. There is no default. `decimal-string` means integer digits, not SQL
 `DECIMAL`, `NUMERIC` or money support; those types remain unsupported.
@@ -598,9 +597,8 @@ compatibility proof or evidence of live endpoint behavior.
 
 Execution on both engines composes genuine native token observation,
 projected item/list/view reads, verified cursor continuation and, for exposed
-commands, the shared command executor with idempotent receipts, through the
-explicit `--api-reads` opt-in above. An `api` declaration or token issuance
-alone does not enable it, and `api.network` alone does not open a listener.
+commands, the shared command executor with idempotent receipts whenever an App
+declares `api`. `api.network` alone does not open a listener beyond loopback.
 Several sources remain refused at check time; OAuth-issued
 tokens would be read where the bearer token is today, behind the same owner
 check, and are not implemented.

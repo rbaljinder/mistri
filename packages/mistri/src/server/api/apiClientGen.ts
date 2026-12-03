@@ -18,9 +18,7 @@ function checkAppApiDocument(document: unknown): Json {
     throw new Error('not an OpenAPI document; give the file `mistri --export openapi` wrote.');
   }
   if (typeof document['x-mistri-document'] !== 'string' || !DOCUMENTS.includes(document['x-mistri-document'])) {
-    throw new Error(
-      'not an App API document made by mistri; export one with `mistri --app <dir> --export openapi --api-integers decimal-string`.',
-    );
+    throw new Error('not an App API document made by mistri; export one with `mistri --app <dir> --export openapi`.');
   }
   return document;
 }

@@ -46,7 +46,13 @@ function fixture(many: boolean, integers: 'decimal-string' | 'number') {
     'fixture',
   );
   app.api = parseTestApi(
-    { version: 1, roles: ['editor'], commands: [{ id: 'edit', version: 1, target: 'item', input, ...(many ? { targets: 'many' } : {}) }] },
+    {
+      version: 1,
+      roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      commands: [{ id: 'edit', version: 1, target: 'item', input, ...(many ? { targets: 'many' } : {}) }],
+    },
     ['editor'],
   )!;
   let calls = 0;

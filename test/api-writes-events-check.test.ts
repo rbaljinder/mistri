@@ -52,7 +52,7 @@ function app(api: Record<string, unknown>, extra: Record<string, unknown> = {}):
       auth: { roles: { clerk: { read: true, write: ['item'] }, viewer: { read: true, write: false } } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['clerk', 'viewer'], ...api },
+      api: { version: 1, roles: ['clerk', 'viewer'], integers: 'decimal-string', requestsPerMinute: 600, ...api },
       ...extra,
     },
     'fixture',
@@ -116,7 +116,7 @@ test('generic writes serve an App bound by connection as they serve one bound by
     auth: { roles: { clerk: { read: true, write: ['item'] }, viewer: { read: true, write: false } } },
     views: { items: { kind: 'list', from: 'item' } },
     home: 'items',
-    api: { version: 1, roles: ['clerk', 'viewer'], ...exposure },
+    api: { version: 1, roles: ['clerk', 'viewer'], integers: 'decimal-string', requestsPerMinute: 600, ...exposure },
   };
   // `connection: 'business'` is the App's one source, named for its connection.
   const bound = parseAppConfig({ ...root, connection: 'business' }, 'fixture');
@@ -290,7 +290,13 @@ test("an App whose only commands are its API's generic writes loads without a co
         auth: { roles: { clerk: { read: true, write: ['item'] } } },
         views: { items: { kind: 'list', from: 'item' } },
         home: 'items',
-        api: { version: 1, roles: ['clerk'], resources: { item: { fields: ['id', 'name'], create: true } } },
+        api: {
+          version: 1,
+          roles: ['clerk'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'name'], create: true } },
+        },
       }),
     );
     const loaded = await loadApp(dir);

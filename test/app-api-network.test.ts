@@ -132,27 +132,14 @@ async function shop(t: TestContext, api: Record<string, unknown>) {
 /** The real CLI with the App API on, at `rate` requests a minute; `extra`
  * are the listener flags. Resolves once listening, with its startup output. */
 async function serve(t: TestContext, f: { config: string; appDir: string; commands: string }, rate: number, extra: readonly string[]) {
+  const appPath = join(f.appDir, 'app.json');
+  const manifest = JSON.parse(readFileSync(appPath, 'utf8'));
+  manifest.api.requestsPerMinute = rate;
+  writeFileSync(appPath, JSON.stringify(manifest));
   const port = await freePort();
   const child = spawn(
     process.execPath,
-    cliArgs([
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--commands',
-      f.commands,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      ...extra,
-      '--api-reads',
-      '--api-integers',
-      'decimal-string',
-      '--api-requests-per-minute',
-      String(rate),
-    ]),
+    cliArgs(['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--host', '127.0.0.1', '--port', String(port), ...extra]),
     { cwd: ROOT, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
@@ -246,16 +233,11 @@ test('beyond loopback needs the App to declare api.network: the operator alone i
       String(port),
       '--allowed-host',
       HOST,
-      '--api-reads',
-      '--api-integers',
-      'decimal-string',
-      '--api-requests-per-minute',
-      '60',
     ],
     childEnv(),
   );
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /beyond loopback .* only for an App whose api declares network: true/);
+  assert.match(refused.err, /beyond loopback .* declares network: true/);
   assert.doesNotMatch(refused.out, /Listening on/);
 });
 

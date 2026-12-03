@@ -7,6 +7,8 @@ import { catalogOf, parseTestApi, parseTestApp } from './support/commandCatalog.
 const base = () => ({
   version: 1,
   roles: ['reader'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: { lead: { fields: ['id', 'status', 'owner_id.name'], filters: ['status'], sorts: ['id'] } },
 });
 /* The commands module the names resolve from: a record's command, a selection's, a form's and a public form's. */
@@ -37,11 +39,15 @@ test('explicit projection and defaults normalize without mutating authored data'
   assert.equal(parse({ ...base(), publicSpec: true })!.publicSpec, true);
 });
 test('resource defaults expose no filter or sort implicitly', () => {
-  assert.deepEqual(parse({ version: 1, roles: ['reader'], resources: { lead: { fields: ['id'] } } })!.resources.lead, {
-    fields: ['id'],
-    filters: [],
-    sorts: [],
-  });
+  assert.deepEqual(
+    parse({ version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { lead: { fields: ['id'] } } })!
+      .resources.lead,
+    {
+      fields: ['id'],
+      filters: [],
+      sorts: [],
+    },
+  );
 });
 test('roles and version belong to existing root authority', () => {
   assert.throws(() => parseTestApi(base(), []), /needs auth.roles/);

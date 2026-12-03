@@ -21,6 +21,8 @@ function fixture() {
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { person: { fields: ['id', 'name', 'score'], filters: ['name', 'score'], sorts: ['name'] } },
       },
     },

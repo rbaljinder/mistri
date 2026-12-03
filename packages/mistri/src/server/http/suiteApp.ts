@@ -149,7 +149,7 @@ export async function openSuiteApp(
       const oauth = oauthServerOf(registry);
       if (oauth?.apps.includes(app.app.id)) {
         throw new Error(
-          `The config file's OAuth authorization server "${oauth.name}" issues tokens for "${app.app.id}", which a suite does not serve: serve the App on its own (mistri serve --api-reads).`,
+          `The config file's OAuth authorization server "${oauth.name}" issues tokens for "${app.app.id}", which a suite does not serve: serve the App on its own (mistri serve).`,
         );
       }
       const origin = new URL(publicURL).origin;

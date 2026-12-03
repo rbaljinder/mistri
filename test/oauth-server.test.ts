@@ -104,26 +104,14 @@ async function shopFixture(oauth: Record<string, unknown> | null = OAUTH, provis
 
 /** The real CLI serving the App and its API on loopback. */
 async function serve(f: Fixture) {
+  const appPath = join(f.appDir, 'app.json');
+  const manifest = JSON.parse(readFileSync(appPath, 'utf8'));
+  manifest.api.requestsPerMinute = 10000;
+  writeFileSync(appPath, JSON.stringify(manifest));
   const port = await freePort();
   const child = spawn(
     process.execPath,
-    cliArgs([
-      '--config',
-      f.config,
-      '--app',
-      f.appDir,
-      '--commands',
-      f.commands,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--api-reads',
-      '--api-integers',
-      'decimal-string',
-      '--api-requests-per-minute',
-      '10000',
-    ]),
+    cliArgs(['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--host', '127.0.0.1', '--port', String(port)]),
     { cwd: ROOT, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
@@ -700,32 +688,52 @@ test('consent: no nonce, a cross-origin form, a replayed nonce and a stranger ar
 
 test('the stdio App MCP serves no OAuth and takes no OAuth token', { timeout: 60000 }, async () => {
   const tokens = await granted();
-  const stdio = await runCli(
-    ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-    mcpEnv(tokens.access),
-  );
+  const stdio = await runCli(['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(tokens.access));
   assert.notEqual(stdio.code, 0, stdio.out + stdio.err);
   assert.match(stdio.err, /not a current API token for this App/);
   assert.equal((await read(tokens.access)).status, 200, 'the same token is good where the authorization server is');
   assert.ok(!(stdio.out + stdio.err).includes(tokens.access));
 });
 
-test('startup: OAuth without the API served, or over an unprovisioned token store, is refused', { timeout: 120000 }, async () => {
+test('startup: OAuth without an App api block, or over an unprovisioned token store, is refused', { timeout: 120000 }, async () => {
   const port = String(await freePort());
-  const noApi = await runCli(
-    ['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--host', '127.0.0.1', '--port', port],
-    childEnv(),
-  );
-  assert.equal(noApi.code, 1, noApi.out + noApi.err);
-  assert.match(noApi.err, /OAuth authorization server "agents" issues tokens for "shop"'s API, which this server does not serve/);
+  const noApiFixture = await shopFixture(OAUTH, true);
+  try {
+    const appPath = join(noApiFixture.appDir, 'app.json');
+    const manifest = JSON.parse(readFileSync(appPath, 'utf8'));
+    delete manifest.api;
+    writeFileSync(appPath, JSON.stringify(manifest));
+    const locked = await runCli(
+      ['check', '--config', noApiFixture.config, '--app', noApiFixture.appDir, '--commands', noApiFixture.commands, '--write-authority'],
+      childEnv(),
+    );
+    assert.equal(locked.code, 4, locked.out + locked.err);
+    assert.match(locked.out + locked.err, /oauth-no-api/);
+    const noApi = await runCli(
+      [
+        '--config',
+        noApiFixture.config,
+        '--app',
+        noApiFixture.appDir,
+        '--commands',
+        noApiFixture.commands,
+        '--host',
+        '127.0.0.1',
+        '--port',
+        port,
+      ],
+      childEnv(),
+    );
+    assert.equal(noApi.code, 1, noApi.out + noApi.err);
+    assert.match(noApi.err, /OAuth authorization server "agents" issues tokens for "shop"'s API, which this server does not serve/);
+  } finally {
+    rmSync(noApiFixture.directory, { recursive: true, force: true });
+  }
 
   const bare = await shopFixture(OAUTH, false);
   try {
     const refused = await runCli(
-      [
-        ...['--config', bare.config, '--app', bare.appDir, '--commands', bare.commands, '--host', '127.0.0.1', '--port', port],
-        ...['--api-reads', '--api-integers', 'decimal-string', '--api-requests-per-minute', '100'],
-      ],
+      ['--config', bare.config, '--app', bare.appDir, '--commands', bare.commands, '--host', '127.0.0.1', '--port', port],
       childEnv(),
     );
     assert.equal(refused.code, 1, refused.out + refused.err);

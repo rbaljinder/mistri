@@ -437,13 +437,13 @@ export async function startServing(
     process.on('SIGTERM', shutdown);
   }
   try {
-    const apiOptions = apiReadStartupOptions(opts);
+    const apiOptions = loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
     serving.apiReads = apiOptions && {
       ...apiOptions,
       engine: assertApiReadStartupComposition(
         loadedApps,
         registry.configs(),
-        opts.commands !== undefined,
+        opts.commands !== undefined || loadedApps.some((loaded) => loaded.commands),
         // A row-policy App's API is served under its --policy (policyApiOwner.ts).
         opts.policy !== undefined,
         apiOptions.network === true,
@@ -512,7 +512,7 @@ export async function startServing(
         const oauth = oauthServerOf(registry);
         if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
           throw new Error(
-            `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Serve it with --api-reads, or take "${host.app.app.id}" off its "apps".`,
+            `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Declare api in "${host.app.app.id}", or take "${host.app.app.id}" off its "apps".`,
           );
         }
         const mail = emailOf(registry);

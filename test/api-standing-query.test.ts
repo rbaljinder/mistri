@@ -36,7 +36,14 @@ function app(query: string) {
       auth: { roles: { reader: { read: true } } },
       views: { items: { kind: 'list', from: 'item', query } },
       home: 'items',
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name', 'day'] } }, views: ['items'] },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'name', 'day'] } },
+        views: ['items'],
+      },
     },
     'test',
   );

@@ -449,6 +449,8 @@ export default function AuditPage() {
         api: {
           version: 1,
           roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
           resources: Object.fromEntries(
             tables.map((t) => [
               t.id,

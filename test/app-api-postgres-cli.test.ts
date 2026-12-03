@@ -318,7 +318,7 @@ test(
   async (t) => {
     const f = await pgLedger(t);
     const token = (await f.issue()).token;
-    const args = ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
+    const args = ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands];
     const mcp = startAppMcp(t, args, mcpEnv(token));
     const init = await mcp.request('initialize', {
       protocolVersion: '2025-11-25',

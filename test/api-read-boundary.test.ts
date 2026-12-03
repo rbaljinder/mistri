@@ -15,7 +15,13 @@ function fixture() {
       auth: { roles: { reader: { read: true } } },
       home: 'items',
       views: { items: { kind: 'list', from: 'item' } },
-      api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'rank'], sorts: ['rank'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'rank'], sorts: ['rank'] } },
+      },
     },
     'test',
   );
@@ -82,7 +88,13 @@ for (const direction of ['asc', 'desc'] as const)
         auth: { roles: { reader: { read: true } } },
         home: 'items',
         views: { items: { kind: 'list', from: 'item' } },
-        api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'stage'], sorts: ['stage'] } } },
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'stage'], sorts: ['stage'] } },
+        },
       },
       'test',
     );

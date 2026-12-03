@@ -216,6 +216,8 @@ async function lending(t: TestContext, dialect: 'sqlite' | 'postgres', variant: 
       api: {
         version: 1,
         roles: ['staff'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { lead: { fields: ['id', 'reference', 'name'], sorts: ['id'] } },
         commands: ['apply'],
       },

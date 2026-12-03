@@ -40,6 +40,10 @@ export interface ApiAutoDef {
 export interface AppApiDef {
   version: number;
   roles: string[];
+  /** Wire format for 64-bit integers in API/OpenAPI/AsyncAPI/MCP payloads: 'decimal-string' or 'number'. */
+  integers: 'decimal-string' | 'number';
+  /** Per-token arrival budget (requests per minute, 1 to 1000000), counted in this process. */
+  requestsPerMinute: number;
   publicSpec: boolean;
   /** Serve the self-hosted OpenAPI Explorer page at `…/$docs`. Absent or false: disabled. */
   explorer?: true;
@@ -110,11 +114,40 @@ export function composeAppApi(
         at = `${where}, ${by}`;
       const raw = record(feature.api, at);
       for (const key of Object.keys(raw)) {
-        if (['version', 'roles', 'description', 'publicSpec', 'explorer', 'auto', 'network', 'scopes', 'service'].includes(key))
+        if (
+          [
+            'version',
+            'roles',
+            'integers',
+            'requestsPerMinute',
+            'description',
+            'publicSpec',
+            'explorer',
+            'auto',
+            'network',
+            'scopes',
+            'service',
+          ].includes(key)
+        )
           fail(at, `"${key}" belongs to the root App only, even when identical`);
         if (!['resources', 'views', 'commands', 'events'].includes(key)) fail(at, `unknown property "${key}"`);
       }
-      return [{ by, api: parseAppApi({ version: rootApi.version, roles: rootApi.roles, ...raw }, declaredRoles, at)! }];
+      return [
+        {
+          by,
+          api: parseAppApi(
+            {
+              version: rootApi.version,
+              roles: rootApi.roles,
+              integers: rootApi.integers,
+              requestsPerMinute: rootApi.requestsPerMinute,
+              ...raw,
+            },
+            declaredRoles,
+            at,
+          )!,
+        },
+      ];
     }),
   ];
   const credit = (key: string, by: string) => {
@@ -216,6 +249,8 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ROOT_KEYS = [
   'version',
   'roles',
+  'integers',
+  'requestsPerMinute',
   'publicSpec',
   'explorer',
   'auto',
@@ -310,6 +345,19 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
     return role;
   });
   if (!roles.length) return fail(where, 'roles must not be empty');
+  if (input.integers !== 'decimal-string' && input.integers !== 'number') {
+    return fail(where, 'integers must be "decimal-string" or "number"');
+  }
+  const integers = input.integers;
+  if (
+    typeof input.requestsPerMinute !== 'number' ||
+    !Number.isInteger(input.requestsPerMinute) ||
+    input.requestsPerMinute < 1 ||
+    input.requestsPerMinute > 1_000_000
+  ) {
+    return fail(where, 'requestsPerMinute must be an integer from 1 to 1000000');
+  }
+  const requestsPerMinute = input.requestsPerMinute;
   if (input.publicSpec !== undefined && typeof input.publicSpec !== 'boolean') return fail(where, 'publicSpec must be true or false');
   if (input.explorer !== undefined && typeof input.explorer !== 'boolean') return fail(where, 'explorer must be true or false');
   const auto = input.auto === undefined ? undefined : parseAuto(input.auto, `${where}.auto`);
@@ -373,6 +421,8 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
   return {
     version: input.version as number,
     roles,
+    integers,
+    requestsPerMinute,
     publicSpec: input.publicSpec === true,
     ...(input.explorer === true ? { explorer: true as const } : {}),
     ...(auto ? { auto } : {}),

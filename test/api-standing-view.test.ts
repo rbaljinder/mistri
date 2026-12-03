@@ -55,6 +55,8 @@ function fixture(extra: Record<string, unknown> = {}, segments: Record<string, u
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { item: { fields: ['id', 'amount', 'status', 'created_on'], filters: ['status'], sorts: ['id', 'amount'] } },
         views: ['items'],
       },

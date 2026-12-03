@@ -156,6 +156,8 @@ export default defineApp({
   api: {
     version: 1,
     roles: ['owner', 'sales_manager', 'finance_manager'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     description: "A Keystone dealer's own leads, deals, applications and inventory.",
     resources: {
       lead: expose([

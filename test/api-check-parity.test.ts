@@ -51,7 +51,7 @@ export default defineCommands({ change: defineCommand({ source: 'business', targ
 `,
     );
   const base = ['--config', config, '--app', join(directory, 'app'), ...(commands !== undefined ? ['--commands', module] : [])];
-  return { directory, check: ['check', ...base], exported: [...base, '--export', 'openapi', '--api-integers', 'decimal-string'] };
+  return { directory, check: ['check', ...base], exported: [...base, '--export', 'openapi'] };
 }
 
 /** The check's verdict names the code and the export's refusal is the same sentence. */
@@ -72,7 +72,14 @@ const people = (view: Record<string, unknown>, resource: Record<string, unknown>
   auth: { roles: { reader: { read: true } } },
   views: { people: { kind: 'list', from: 'person', ...view } },
   home: 'people',
-  api: { version: 1, roles: ['reader'], resources: { person: resource }, views: [{ view: 'people' }] },
+  api: {
+    version: 1,
+    roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { person: resource },
+    views: [{ view: 'people' }],
+  },
 });
 const PEOPLE =
   "CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TIMESTAMP NOT NULL); INSERT INTO people VALUES(1,'A','2020-01-01 00:00:00');";
@@ -88,6 +95,8 @@ const ledger = (held: string[]) => ({
   api: {
     version: 1,
     roles: ['operator'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: { item: { fields: ['id', 'revision'], sorts: ['id'] } },
     commands: [{ id: 'change', version: 1, target: 'item', input: {} }],
   },

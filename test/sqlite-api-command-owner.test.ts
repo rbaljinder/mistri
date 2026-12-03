@@ -88,6 +88,8 @@ async function fixture(
     {
       version: 1,
       roles: ['operator'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id', column] } },
       commands: [
         { id: 'change', version: 1, target: 'item', input: {} },

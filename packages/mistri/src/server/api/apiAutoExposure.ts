@@ -181,6 +181,8 @@ export function formatApiInitSnippet(derived: AppApiDef): string {
   const lines: string[] = ['api: {'];
   lines.push(`  version: ${derived.version},`);
   lines.push(`  roles: ${quoteList(derived.roles)},`);
+  lines.push(`  integers: '${derived.integers}',`);
+  lines.push(`  requestsPerMinute: ${derived.requestsPerMinute},`);
   if (derived.publicSpec) lines.push('  publicSpec: true,');
   if (derived.explorer) lines.push('  explorer: true,');
   if (derived.network) lines.push('  network: true,');

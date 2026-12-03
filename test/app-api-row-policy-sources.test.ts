@@ -63,6 +63,8 @@ async function desk(t: TestContext) {
       api: {
         version: 1,
         roles: ['agent'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: {
           ticket: { fields: ['id', 'owner', 'title'], sorts: ['id'] },
           'archive.note': { fields: ['id', 'owner', 'body'], sorts: ['id'] },

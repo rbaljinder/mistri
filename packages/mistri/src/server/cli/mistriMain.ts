@@ -292,12 +292,6 @@ const start = async (): Promise<void> => {
           ? `--export ${opts.export}`
           : undefined;
   if (browsing) return refuseBrowser(browsing, process.argv.slice(2));
-  try {
-    apiReadStartupOptions(opts);
-  } catch (error) {
-    console.error(`mistri: ${(error as Error).message}`);
-    process.exit(1);
-  }
   let appMcp: ReturnType<typeof appMcpStartupOptions>, credential: string | undefined;
   try {
     appMcp = appMcpStartupOptions(opts);
@@ -537,16 +531,20 @@ const start = async (): Promise<void> => {
   }
   // Commands are hosted when the App was loaded with its module: --commands, or its commands.ts.
   const hasCommands = opts.commands !== undefined || loadedApps.some((loaded) => loaded.commands);
-  if (opts.apiReads) {
+  const servingApi =
+    !appMcp &&
+    !opts.export &&
+    !opts.scaffoldApp &&
+    !opts.checkApp &&
+    !opts.writeAuthority &&
+    opts.reindex === undefined &&
+    !opts.demo &&
+    loadedApps.some((loaded) => loaded.app.api);
+  if (servingApi) {
     const { assertApiReadStartupComposition } = await import('./api-read-startup-options.js');
     try {
-      assertApiReadStartupComposition(
-        loadedApps,
-        registry.configs(),
-        hasCommands,
-        opts.policy !== undefined,
-        apiReadStartupOptions(opts)?.network === true,
-      );
+      const apiOptions = loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+      assertApiReadStartupComposition(loadedApps, registry.configs(), hasCommands, opts.policy !== undefined, apiOptions?.network === true);
     } catch (error) {
       console.error(`API startup error: ${(error as Error).message}`);
       await registry.closeAll();
@@ -595,7 +593,7 @@ const start = async (): Promise<void> => {
     const { serveAppMcp } = await import('./appMcpMode.js');
     await serveAppMcp(opts, registry, loadedApps, {
       credential: credential!,
-      integers: appMcp.integers,
+      integers: loadedApps[0].app.api!.integers,
       engine: appMcpEngine!,
       version: await packageVersion(),
     });
@@ -764,10 +762,10 @@ const start = async (): Promise<void> => {
      App source instead; the active browser connection may be unrelated. */
   if (
     !nothingToOpen &&
-    !opts.apiReads &&
+    !servingApi &&
     !opts.appMcp &&
     !(
-      ['openapi', 'asyncapi'].includes(opts.export?.toLowerCase() ?? '') ||
+      ['openapi', 'openapi-yaml', 'asyncapi'].includes(opts.export?.toLowerCase() ?? '') ||
       ((opts.export?.toLowerCase() === 'types' || opts.checkApp) && loadedApps.length)
     )
   ) {
@@ -787,7 +785,7 @@ const start = async (): Promise<void> => {
   /* The print-and-exit modes, in the order they always took precedence. */
   if (opts.export) {
     const { exportSchema } = await import('./oneShot.js');
-    await exportSchema(opts.export, registry, loadedApps, opts.apiIntegers, opts.commands, opts.jobs, opts.policy);
+    await exportSchema(opts.export, registry, loadedApps, opts.commands, opts.jobs, opts.policy);
     return;
   }
   if (opts.scaffoldApp) {
@@ -805,7 +803,7 @@ const start = async (): Promise<void> => {
     const { loadAppRuntimeResources } = await import('../app/appRuntimeResources.js');
     try {
       for (const loaded of loadedApps.filter((loaded) => loaded.app.api)) {
-        if (opts.apiReads || opts.appMcp) {
+        if (servingApi || opts.appMcp) {
           const app = loaded.app;
           const reference = app.sources ? app.sources[homeSourceOf(app)!]?.connection : app.connection;
           const matches = registry
@@ -831,7 +829,7 @@ const start = async (): Promise<void> => {
     const { serveAppMcp } = await import('./appMcpMode.js');
     await serveAppMcp(opts, registry, loadedApps, {
       credential: credential!,
-      integers: appMcp.integers,
+      integers: loadedApps[0].app.api!.integers,
       engine: appMcpEngine!,
       version: await packageVersion(),
     });

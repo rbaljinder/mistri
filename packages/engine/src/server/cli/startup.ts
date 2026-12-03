@@ -137,9 +137,6 @@ export function startFor(opts: Options): 'browser' | 'mistri' | undefined {
   if (
     opts.appMcp ||
     opts.checkApp ||
-    opts.apiReads ||
-    opts.apiIntegers !== undefined ||
-    opts.apiRequestsPerMinute !== undefined ||
     opts.apps?.length ||
     opts.appEntry !== undefined ||
     opts.commands !== undefined ||

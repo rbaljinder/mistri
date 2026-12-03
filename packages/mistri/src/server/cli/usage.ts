@@ -303,36 +303,17 @@ Options:
                       "satisfies App" squiggles a typo the editor can catch
                       before the server has to.
                       openapi exports one App's API document (JSON); openapi-yaml
-                      exports the same contract as YAML; neither enables API routes
-                      and both require --api-integers.
+                      exports the same contract as YAML; neither enables API routes.
                       asyncapi exports its AsyncAPI 3 document: feed events,
                       webhooks and, with --jobs, inbound endpoints.
                       The schema as md, mermaid or json is the database
                       browser's: npx tablewalk <db> --export md.
-      --api-integers <kind>
-                      With --export openapi, openapi-yaml or asyncapi, --api-reads or --app-mcp:
-                      decimal-string or number. No default; number refuses
-                      unsafe integer responses.
-      --api-reads     Serve one authenticated App's API and its MCP (…/$mcp):
-                      its reads, and with --commands the targeted commands it
-                      exposes. Requires integers and rate budget; bearer
-                      tokens only; SQLite or PostgreSQL. Serving must pass
-                      native readiness. On loopback, or beyond it (--host,
-                      --allowed-host, --trust-proxy) only for an App whose
-                      api declares network: true. A tenant App is served
-                      under its --policy, each token bound to one
-                      membership; a row-policy App under its --policy, each
-                      token reading its own account's rows. A "kind": "oauth"
-                      entry lets a signed-in person give an agent a token.
-      --api-requests-per-minute <count>
-                      Explicit --api-reads rate budget per token, 1–1000000;
-                      no default. Counted in this process.
       --app-mcp       Speak one authenticated App's API as MCP tools on stdio
                       instead of serving HTTP: its reads, and with
                       --commands the targeted commands it exposes. The token
                       is read from MISTRI_API_TOKEN, never the command line.
-                      Requires --api-integers. SQLite or PostgreSQL; a tenant
-                      or row-policy App under its --policy.
+                      Reads integers from the App's api block. SQLite or
+                      PostgreSQL; a tenant or row-policy App under its --policy.
   -h, --help          Print the short help and stop; --help all prints this
   -v, --version       Print the version and stop
 

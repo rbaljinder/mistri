@@ -53,6 +53,8 @@ function setup(options: { commands?: boolean; noteType?: 'text' | 'number'; many
     {
       version: 1,
       roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { item: { fields: ['id', 'revision'], sorts: [], filters: [] } },
       commands: commands ? [{ id: 'edit', version: 1, target: 'item', input, ...(options.many ? { targets: 'many' } : {}) }] : [],
     },
@@ -189,6 +191,8 @@ test('a large App with choose past 10,000 nodes renders, splits, narrows and com
     {
       version: 1,
       roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: apiResources,
       commands: [{ id: 'edit', version: 1, target: 'tbl_0', input }],
     },
@@ -256,6 +260,8 @@ test('a large App with choose past 10,000 nodes renders, splits, narrows and com
     {
       version: 1,
       roles: ['editor'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: Object.fromEntries(
         hugeSchema.tables.map((t) => [t.id, { fields: t.columns.map((c) => c.name), sorts: [] as string[], filters: [] as string[] }]),
       ),

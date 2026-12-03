@@ -62,7 +62,16 @@ function fixture() {
     },
     'fixture',
   );
-  app.api = parseTestApi({ version: 1, roles: ['admin'], commands: [{ id: 'createFlow', version: 1, target: 'flow', input }] }, ['admin'])!;
+  app.api = parseTestApi(
+    {
+      version: 1,
+      roles: ['admin'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      commands: [{ id: 'createFlow', version: 1, target: 'flow', input }],
+    },
+    ['admin'],
+  )!;
   const registry = defineCommands({
     createFlow: defineCommand({
       source: 'business',
@@ -139,7 +148,7 @@ test("a form's command (targets: 'none') is a no-target tool: the creation envel
     },
     'fixture',
   );
-  app.api = parseTestApi({ version: 1, roles: ['admin'], commands: [ref] }, ['admin'])!;
+  app.api = parseTestApi({ version: 1, roles: ['admin'], integers: 'decimal-string', requestsPerMinute: 600, commands: [ref] }, ['admin'])!;
   const registry = defineCommands({
     openFlow: defineCommand({
       targets: 'none',

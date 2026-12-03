@@ -581,6 +581,26 @@ test('combination: a job × an api block binds, and the deployment says so', asy
      refusal when it is missing names this function, which is how the fixture
      found it. */
   const loaded = async (file: string) => ((await import(pathToFileURL(join(directory, file)).href)) as { default: unknown }).default;
+  const loadedApp = await loadApp(appDir);
+  const saved = ['BETTER_AUTH_SECRET', 'MISTRI_AUTH_ADMIN_EMAIL', 'MISTRI_AUTH_ADMIN_PASSWORD'].map(
+    (name) => [name, process.env[name]] as const,
+  );
+  process.env.BETTER_AUTH_SECRET = SESSION_SECRET;
+  delete process.env.MISTRI_AUTH_ADMIN_EMAIL;
+  delete process.env.MISTRI_AUTH_ADMIN_PASSWORD;
+  try {
+    (await createAppAuth(loadedApp, { baseURL: 'http://127.0.0.1:1', trustedOrigins: ['http://127.0.0.1:1'] })).close();
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  provisionSqliteApiTokenStore(authPath, {
+    appId: 'combo',
+    storeId,
+    exclusions: [captureAuthStoreExclusion(business)],
+  });
   await provisionStores(
     { sqlite: business },
     {

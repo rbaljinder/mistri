@@ -184,9 +184,9 @@ export async function startTenantServing(
     /* The OAuth authorization server issues tokens for the App's network API: served only beside that API, never
        as a door to nothing (cli/serve.ts says the same of a single App). */
     const oauthServer = oauthServerOf(registry);
-    if (oauthServer?.apps.includes(loaded.app.id) && !opts.apiReads) {
+    if (oauthServer?.apps.includes(loaded.app.id) && !loaded.app.api) {
       throw new Error(
-        `the config file's OAuth authorization server "${oauthServer.name}" issues tokens for "${loaded.app.id}"'s API, which this server does not serve. Serve it with --api-reads, or take "${loaded.app.id}" off its "apps".`,
+        `the config file's OAuth authorization server "${oauthServer.name}" issues tokens for "${loaded.app.id}"'s API, which declares no api block. Declare api in the App, or take "${loaded.app.id}" off its "apps".`,
       );
     }
     // With the base path or without it, as cli/serve.ts reads it (shared/mount.ts publicRoot).
@@ -221,8 +221,8 @@ export async function startTenantServing(
       ],
     });
     const { createTenantAuthenticatedHttpServer } = await import('../tenant/tenantAuthenticatedHttp.js');
-    // `--api-reads`: the App API beside the browser, checked before startup (mistriMain.ts) — beyond loopback only when the App declares it.
-    const api = apiReadStartupOptions(opts);
+    // App API beside the browser, checked before startup (mistriMain.ts) — beyond loopback only when the App declares network: true.
+    const api = apiReadStartupOptions(opts, loaded.app.api);
     /* `--dev`'s observer, as the ordinary server starts it (cli/serve.ts):
        on a loopback listener only, masking by the same rules, and before the
        host is made, so its requests are traced from the first. */

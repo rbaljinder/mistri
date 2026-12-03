@@ -261,6 +261,8 @@ export default defineApp({
   api: {
     version: 1,
     roles: ['dealer_admin', 'dealer_staff'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     description: "A dealership's own leads, applications, documents and inventory.",
     resources: {
       lead: expose([

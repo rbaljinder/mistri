@@ -336,6 +336,8 @@ test('issue takes --commands exactly when the App exposes commands, loading the 
     f.app.app.api = {
       version: 1,
       roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       publicSpec: false,
       resources: {},
       views: [],
@@ -449,6 +451,8 @@ test('issue binds a tenant App token through --tenant and --policy only, and an 
     f.app.app.api = {
       version: 1,
       roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       publicSpec: false,
       resources: {},
       views: [],
@@ -479,7 +483,17 @@ test('issue --service binds a tenant and an api.service role, reading no members
     const app = f.app.app as unknown as Record<string, unknown> & { auth: Record<string, unknown> };
     app.auth.rows = 'tenant';
     app.auth.roles = { reader: {}, sync: { service: true } };
-    app.api = { version: 1, roles: ['reader'], publicSpec: false, resources: {}, views: [], commands: [], service: { roles: ['sync'] } };
+    app.api = {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      publicSpec: false,
+      resources: {},
+      views: [],
+      commands: [],
+      service: { roles: ['sync'] },
+    };
     return f;
   };
   const service = [
