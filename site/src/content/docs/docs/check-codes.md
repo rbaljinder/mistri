@@ -14,7 +14,9 @@ npx @mistriwork/mistri check --app . --config mistri.json
 ```
 
 Every step runs, each says its verdict on one line, and the exit code names
-the first that failed. Warnings never fail a step. An App that uses a
+the first that failed. Warnings do not fail a step by default, unless
+`--max-warnings <n>` is exceeded or `--fail-on-design-warning` is passed (both
+exit 4). An App that uses a
 [Preview feature](/docs/status/) gets one line naming them
 (`preview: This App uses Preview features (flags, experiments). …`), which
 fails nothing.
@@ -62,8 +64,9 @@ empty, so a plan is real and a row count is not. It cannot be combined with
     "docs": "https://mistriwork.dev/docs/check-codes/#unknown-column" }] }
 ```
 
-Each problem has `code`, `severity` (`error` fails its step; `warning` and
-`info` never do), `step`, `message` and `docs`, and where known `file`,
+Each problem has `code`, `severity` (`error` fails its step; `info` never does,
+and `warning` does not by default unless `--max-warnings <n>` is exceeded or
+`--fail-on-design-warning` is passed, both exiting 4), `step`, `message` and `docs`, and where known `file`,
 `line`, `column`, `path` (where in the App definition) and `fix`. The codes
 and fields are the contract; a message may change. The document is described
 by `@mistriwork/mistri/schema/check.schema.json`, and `mistri observe --mcp` has a
@@ -84,9 +87,10 @@ npx @mistriwork/mistri check --app . --config mistri.json --brief
 npx @mistriwork/mistri explain unknown-column
 ```
 
-`mistri explain <code>` prints the code's row from this page (where it comes
-from, what it means, the fix) on one screen. A code it does not know lists the
-nearest ones. `mistri schema --brief` is the schema in the same spirit, one
+`mistri explain <code>` explains both check codes from this page and runtime
+refusal codes (such as `invalid_result`, `ineligible_state`, and `forbidden`)
+on one screen (where the code comes from, what it means, and the fix). A code
+it does not know lists the nearest matches across both sets. `mistri schema --brief` is the schema in the same spirit, one
 line per table: `task(id* int, title text, status text {open|done}, owner_id int? → person)`.
 
 ## Common messages
@@ -129,7 +133,7 @@ These belong to the validation step. Problems fail it; warnings explain what a r
 | `command-and-edit` | <span id="command-and-edit"></span>problem | A role edits in place a table a command writes and says neither which columns it edits nor has the table a machine; or a role edits the `version` column a command keeps its revision in | The role's `fields: { <table>: { write: [...] } }`, or a `machine` on the resource, or take the table out of the role's `write`; for the revision, leave `version` out of the role's write |
 | `command-reads-unreadable` | <span id="command-reads-unreadable"></span>problem | A role granted a command cannot read a table the command's `read` names (less what it `elevate`s, and a table it only writes beside its target), so every run for that role is refused; the sentence names the role, command and table | Let the role read the table, drop it from the command's `read`, or `elevate` the read |
 | `money-unit-mismatch` | <span id="money-unit-mismatch"></span>warning | A command declares `field.money({ minor: true })` (integer minor units, e.g. cents) while writing a fractional column (`REAL`, `NUMERIC`, `DECIMAL`, `FLOAT`, `DOUBLE`), or a page component calls `fmt.money(row.<col>, { minor: true })` on a fractional column | Omit `minor: true` if the column stores major units (e.g. dollars), or store minor units in an `INTEGER` column |
-| `public-command-remove` | <span id="public-command-remove"></span>problem | A tenant App's public command whose handler visibly removes a row (`db.<table>.remove(…)`): a signed-out submission may insert, and update its tenant's declared rows, never delete, so every run is refused with "A public command may not remove rows" | Mark the row instead (a status, a `closed_at`), or make the removal a signed-in command |
+| `public-command-remove` | <span id="public-command-remove"></span>problem | A public command (in a plain, row-policy, or tenant App) whose handler visibly removes a row (`db.<table>.remove(…)`): a signed-out submission may never delete rows, so every run is refused with "A public command may not remove rows" | Mark the row instead (a status, a `closed_at`), or make the removal a signed-in command |
 | `row-policy-command-files` | <span id="row-policy-command-files"></span>problem | A command in a row-policy App declares `field.files` or `field.signature`, which cannot be filled because a row policy's commands run in its own transaction and journal that hold no staged files | Upload attachments directly to a `file:` resource (related list upload), or drop the file/signature field from the command |
 | `public-link-not-public` | <span id="public-link-not-public"></span>problem | A command handler calls `publicLink('<view>')` with a literal view that is not a public form, a public page or a list the public grant reads (or names no view at all), so every run that reaches the call throws. App load refuses it too; a view the handler computes is refused at the call | Make the view public, or link to one that is |
 | `machine-unreachable` | <span id="machine-unreachable"></span>problem | A machine's state no verb leads to from its first state | Add a verb that leads there, or drop the state |
@@ -247,7 +251,7 @@ These belong to the validation step. Problems fail it; warnings explain what a r
 | `preview-feature` | <span id="preview-feature"></span>validation | Information, not a problem: the App uses a Preview DSL key or entry point, which may change in any 1.x release | Nothing to fix; [Status](/docs/status/) lists what is Preview |
 | `not-loaded` | <span id="not-loaded"></span>validation | Information, not a problem: a part the App declares was not loaded, so the check did not judge it: a jobs module where commands record events, or a `jobs` or `policy` module beside the App that nothing named | Give `--jobs` / `--policy`, or name it once in `mistri.json` (`"app": { "jobs": "jobs.ts" }`) |
 | `read-audit` | <span id="read-audit"></span>validation | Information, not a problem: the App writes every read of these resources to the read audit (`audit: { reads: true }`), one row a request | Nothing to fix; the stores step says whether the `read-audit` store is there, and `mistri audit reads` lists the rows |
-| `one-click` | <span id="one-click"></span>validation | Information, not a problem: these command actions ask nothing and do not say `confirm`, so they run at one click, with no dialog | Nothing to fix; give an action `confirm: true` where a reader should be asked first ([Commands](/docs/commands/)) |
+| `one-click` | <span id="one-click"></span>validation | Information, not a problem: these command actions ask nothing and do not say `confirm`, so they run at one click, with no dialog | Nothing to fix; give an action `confirm: true` or `{ title?, body?, yes? }` where a reader should be asked first ([Commands](/docs/commands/)) |
 | `read-audit-query` | <span id="read-audit-query"></span>problem | A view's or tab's query over a resource whose reads are audited comes to more than the read audit keeps of a query (16 KiB of conditions, once its segments are written out), so every read through it is refused as not recorded | Shorten the query, or split it across tabs; a segment named many times over is the usual cause |
 | `store-pending` | <span id="store-pending"></span>stores | The App uses a store its database does not have yet (the command journal, the event store, live sync, the job store…). Nothing in the App is wrong | Run the `mistri migrate up --app …` the finding names, with the same `--jobs` and `--policy` |
 | `store-destination-changed` | <span id="store-destination-changed"></span>stores | A delivery destination in the database was made for another version of the command that produces its events, so a start refuses it (a job's destination is named by the job's version, not the command's). It carries the destination, the versions it was made for and the versions now, and no payload. Nothing in the App is wrong | Run the `mistri migrate up --app …` the finding names, with the server stopped: it replaces the destination once nothing in it is undelivered (it names how many are, and refuses until they drain or are redriven). Or bump the job's or workflow's `version`, which makes a new destination beside the old one |
@@ -394,7 +398,7 @@ These belong to the validation step. Problems fail it; warnings explain what a r
 | `refused-writes` | <span id="refused-writes"></span>problem | A command's `refused` is not `{ writes: [...] }` naming tables it writes, or a handler refuses with `keep` on a command that declares none | List the tables the refusal still writes, each one already in `write` (the target counts), in `refused: { writes }` ([Commands](/docs/commands/)) |
 | `job-tenant-zone` | <span id="job-tenant-zone"></span>problem | A job says `timezone: 'tenant'` and is not `realm: 'tenant'`, or the App's `ui.timezone` names no column of the tenant's profile, so there is no tenant zone to read | Say `realm: 'tenant'`, and `ui.timezone: { column: 'tenant.<column>', default }` ([jobs at times](/docs/events-and-jobs/#a-job-at-times)) |
 | `job-every-column` | <span id="job-every-column"></span>problem | A job's `every: { column, default }` is not `realm: 'tenant'`, or its column is not a text column the tenant keeps: a shared column of its profile, or one of a table each tenant owns its rows of | Say `realm: 'tenant'`, and name `'tenant.<column>'` listed in `auth.tenancy.shared`, or `'<resource>.<column>'` of a tenant-owned table ([jobs at times](/docs/events-and-jobs/#a-job-at-times)) |
-| `command-reference-unread` | <span id="command-reference-unread"></span>problem | A command's handler inserts or updates a row with a reference column set, and the table it points at is in neither the command's `read` nor its `write`: the run refuses it with 500 `invalid_result`. Only the handler's own text is read: a write made by a helper it calls is not seen, so a clean check does not clear one | Add that table to `read`, and the tables its helpers' writes point at |
+| `command-reference-unread` | <span id="command-reference-unread"></span>problem | A command's handler inserts or updates a row with a reference column set, and the table it points at is in neither the command's `read` nor its `write`: the run refuses it with `invalid_result` (500) on a plain App or `forbidden` (403) on a tenant App. Inline writes and simple local object-literal bindings in the handler are checked; a write made by a helper it calls is not seen, so a clean check does not clear one | Add that table to `read`, and the tables its helpers' writes point at |
 | `layout-file` | <span id="layout-file"></span>validation | A `pages/**/_layout.tsx` file could not be loaded, does not export a `defineLayout(...)` default, or declares reads that violate `auth.public` when wrapping a public page | Export a valid `defineLayout({ component, reads?, commands? })` default and ensure every read on a public layout is granted in `auth.public` |
 | `middleware-file` | <span id="middleware-file"></span>validation | The App's `middleware.ts` file could not be loaded or does not export a `defineMiddleware(...)` default | Export a valid `defineMiddleware({ match?, timeout?, handle })` default from `middleware.ts` |
 | `route-file` | <span id="route-file"></span>validation | A `routes/**/*.route.ts` file could not be loaded, does not export a `defineRoute(...)` or `defineWebhook(...)` default, collides with an existing view or reserved path, or targets `/api` | Export a valid `defineRoute(...)` or `defineWebhook(...)` default and move the route off reserved, `/api`, or shadowed view paths |

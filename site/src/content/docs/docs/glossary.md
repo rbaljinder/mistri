@@ -51,6 +51,13 @@ each one.
 - **[Migration](/docs/change-your-schema/)**: a versioned SQL file `mistri migrate` applies, in Flyway's format.
 - **[Store](/docs/change-your-schema/)**: one of mistri's own tables for sign-in, history, journal, flags or jobs.
 - **[Epoch](/docs/change-your-schema/)**: a numbered layout of a store; `migrate stores` moves it forward.
+- **[Capability link](/docs/commands/#a-link-to-one-record)**: a sealed link a command mints so someone without an account can read chosen columns and run named commands on one record.
+- **[Derived query](/docs/dsl-resources/#derived-queries)**: a read-only CTE-backed virtual resource declared with `defineQuery`, compiled to one parameterized SQL query under the reader's grants and row policy.
+- **[ISR cache](/docs/web-platform/)**: incremental static regeneration for anonymous public HTML (`auth.public.cache` or `definePage({ cache })`) with `ETag`, `Cache-Tag` and automatic invalidation on write.
+- **[Middleware](/docs/web-platform/)**: `defineMiddleware` in `middleware.ts` or on a route; runs after the security door to add headers, redirect, rewrite or short-circuit.
+- **[Route](/docs/web-platform/)**: a custom HTTP endpoint declared with `defineRoute` in `routes/**/*.route.ts` for feeds, JSON APIs, CSV exports or SSE streams.
+- **[Union](/docs/dsl-resources/#unions)**: a read-only resource declared with `union(...)` that combines rows from several tables with a shared shape into one list.
+- **[Webhook](/docs/web-platform/)**: a signed inbound `POST` endpoint declared with `defineWebhook` in `routes/**/*.route.ts` (or an outbound HTTP post triggered by a committed command event).
 
 ## Related
 

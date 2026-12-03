@@ -47,6 +47,7 @@ npx @mistriwork/mistri suite suite.json      # http://127.0.0.1:4880/
 | `apps[].environment` | This App's variable → the shell variable it is read from; captured at start | none |
 | `apps[].commands` | Its commands module, as `serve --commands`; for a build, its own `server/commands.mjs` | `commands.ts` beside the App |
 | `apps[].policy`, `jobs` | The row or tenant policy (required when `auth.rows` is `policy` or `tenant`), and a jobs module | none |
+| `apps[].api` | `true` serves the App's declared `api` on loopback (refused with shared `identity`, `publicOrigin`, `hosts`, `tenantDomain`, `customDomains`, or on a tenant App) | off |
 | `identity` | One account and sign-in across Apps (below) | each App signs in alone |
 | `port`, `basePath` | The listener, on `127.0.0.1` | `4111`, none |
 

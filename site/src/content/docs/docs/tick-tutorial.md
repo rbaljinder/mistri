@@ -106,7 +106,7 @@ Tick's types say which columns exist. Put it right.
 
 ## 6. Change the look
 
-Add a `theme` to `ui`:
+Change the `theme` line in `ui` to `'mono'`:
 
 ```ts title="tick/app.ts" ins={3}
   ui: {
@@ -114,8 +114,8 @@ Add a `theme` to `ui`:
     theme: { preset: 'mono' },
 ```
 
-**You should now see** Tick in Mono, black and white, where it wore Lumen,
-the default. Try `'sage'`; [Looks](/docs/looks/) shows all eight.
+**You should now see** Tick in Mono, black and white, where it wore Workshop,
+the default. Try `'sage'`; [Looks](/docs/looks/) shows all eleven.
 
 ## What you built
 

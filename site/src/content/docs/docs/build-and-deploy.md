@@ -16,7 +16,7 @@ npx @mistriwork/mistri --config ./mistri.json --app ./build/my-app  # served wit
 
 ## What you'll see
 
-- One line per step (typecheck, validation, bundle, database), and an exit code that names the first that failed. The typecheck runs the TypeScript installed in the App's project, which must be 7 or later (the native compiler; `npm i -D typescript`); an older one fails the step. mistri itself needs Node 24.22.1 or newer.
+- One line per step (typecheck, validation, bundle, database), and an exit code that names the first that failed. The typecheck runs the TypeScript installed in the App's project, which must be 7 or later (the native compiler; `npm i -D typescript`); an older one fails the step. mistri itself needs Node 24 or newer (the generated Dockerfile pins a Node 24 Alpine image).
 - A `build/my-app/` directory that starts without TypeScript, a watcher or a compile, and is byte for byte the same on every run of the same source.
 - A server that re-hashes the build before serving it, and refuses a changed file or a different mistri version. It serves the commands, jobs and policy the build bundled, and says so on its startup line (`commands, jobs from: build`); a `--commands`, `--jobs` or `--policy` you give must name the build's own `server/<kind>.mjs`.
 
@@ -278,7 +278,7 @@ What holds what:
 - **The sign-in store** (`auth.store`, by default `~/.config/mistri/auth/<app>.db`, `$XDG_CONFIG_HOME` when set) holds the accounts, their sessions and the API tokens. It is a database of its own, so back it up on the same schedule; lost, nobody can sign in until accounts are made again and every token is reissued.
 - **A suite's** identity, grant, preference, flag and experiment databases, where the suite config puts them.
 - **Files** with `storage: 'bucket'` are in the bucket; a row names its object, so keep the bucket's versioning or backup in step with the database.
-- **The secrets**, in your platform's secret store, not in a dump: `BETTER_AUTH_SECRET`, `MISTRI_FORM_KEY` (changing it leaves every kept hash unmatched) and, for a tenant App with support access, `MISTRI_AUDIT_KEY` ([below](#the-audit-key)).
+- **The secrets**, in your platform's secret store, not in a dump: `BETTER_AUTH_SECRET`, `MISTRI_FORM_KEY` (changing it leaves every kept hash unmatched), `MISTRI_SECRETS_KEY` (integration secrets and queued notification words), `MISTRI_CACHE_KEY` (sealed shared-cache entries, when set separately from `BETTER_AUTH_SECRET`), and, for a tenant App with support access, `MISTRI_AUDIT_KEY` ([below](#the-audit-key)).
 
 On a managed PostgreSQL, point-in-time recovery restores the whole instance, or a new one, to a moment, which is the consistent snapshot the first bullet asks for; restore the sign-in store to the same moment when it is on the same server. Test a restore on a scratch database before you need it.
 

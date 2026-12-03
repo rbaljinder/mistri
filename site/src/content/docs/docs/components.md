@@ -156,7 +156,7 @@ A room with nothing to show, that may not be read or could not be fetched, says 
 
 ![An empty task list: its tabs gone, No tasks yet under the search.](../../../assets/components/state-empty.webp)
 
-<figcaption><strong>Empty</strong>: the list's own words. <code>empty: { title, message }</code> · <a href="/components/?path=/story/rooms-list--empty">Open in the library</a></figcaption>
+<figcaption><strong>Empty</strong>: the list's own words. <code>empty: { title, description }</code> · <a href="/components/?path=/story/rooms-list--empty">Open in the library</a></figcaption>
 </figure>
 <figure>
 

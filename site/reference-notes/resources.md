@@ -35,7 +35,7 @@ record (an average of no rows is empty, is said to two places, and none runs thr
 `rollup.latest` reads a column of the newest of them: an order's
 `financial_status: rollup.latest('payment', 'status')` is its payment's own word,
 read where the payment writes it, so no command keeps a copy on the order in
-step (newest by key, or by `by`, a date). A
+step (newest by key, or by `sort`, a date or a number). A
 rollup reads like a column in `show`, sorts, tabs, conditions, a command's
 `when`, cards and measures, and through a reference (`account_id.open_deals`). It reaches two
 hops (`whose: 'task_id.project_id'`), `latest` included: a customer's
@@ -350,26 +350,25 @@ Every read of the resource's rows is written down before those rows leave
 the server: when, who, the tenant, the resource, the door it came by, and
 either the one record read by its key or the query with the count and the
 first 500 ids it returned. Field values never are. The door is `page`,
-`api`, `mcp`, `assistant`, `export`, `picker`, `custom-page`, `related` or
-`command`: a command's target, what its lookup reads and what its handler
-reads through `db` are written under the command's id (the handler's in the
-command's own transaction, so a command that is undone leaves none);
+`api`, `mcp`, `assistant`, `export`, `picker`, `custom-page`, `related`,
+`command` or `link`: a command's target, what its lookup reads and what its
+handler reads through `db` are written under the command's id (the handler's in
+the command's own transaction, so a command that is undone leaves none);
 the reader is an account id, `service:<principal>`, `support:<operator>`
-with the visit's id, `api-token:<id>`, `assistant:<account>` for the
-assistant reading as the person it acts for, or `public` for a signed-out
-visitor. Beside it, `roles` names the roles the read was granted under (a
-person's, or an API token's own; none for a visitor or a support visit),
-and on a tenant App `membership` names the member who read, so a line still
-says what the reader could see after their roles change. Counts, breakdowns
-and aggregates are not row reads and are not logged.
+with the visit's id, `api-token:<id>`, `link:<id>` for a capability link,
+`assistant:<account>` for the assistant reading as the person it acts for, or
+`public` for a signed-out visitor. Beside it, `roles` names the roles the read
+was granted under (a person's, or an API token's own; none for a visitor or a
+support visit), and on a tenant App `membership` names the member who read, so
+a line still says what the reader could see after their roles change. Counts,
+breakdowns and aggregates are not row reads and are not logged.
 
 It fails closed: a read whose row cannot be written is answered 503 with no
 body (a command's read fails that command, not the session), and an App that
 audits a resource on a database without the store, or with an older store
-(version 1 had no `command` route, version 2 no `roles` or `membership`),
-refuses to start, naming `mistri migrate stores up`, which brings it up to
-date in place; lines written before then keep those empty. The store is append-only
-and never pruned. A request writes one row a read; the same read again
+layout, refuses to start, naming `mistri migrate stores up`, which brings it up
+to date in place. The store is append-only until pruned by `retention.reads`
+(default `'forever'`). A request writes one row a read; the same read again
 within 60 seconds in one process (same reader, resource, door, and record or
 query and ids) is not written twice, while a new query, another page or
 another door always is. A second process writes its own row.

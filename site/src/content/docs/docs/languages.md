@@ -33,7 +33,7 @@ A caption names a message where its text would go: `labels: { name: msg('people.
 
 A resource's `noun` takes a message with a plural, so a translation says it its own way: `noun: msg('people.person')` with `'{count, plural, one {person} other {people}}'`; the same for a fact's word, `{ column: 'reviews', after: msg('car.review') }`. An untitled `history()` says "History" in the reader's language without one.
 
-A custom component or a `definePage` page says a message itself, in the reader's language (in both browser hydration and public SSR): `useMessage('help.title')`, `useMessage('help.results', { count })` from `@mistriwork/mistri/ui`. A key the catalog lacks is shown as the key itself rather than failing the page, so `mistri check` refuses a quoted key the source catalog does not have, or any quoted key in an App with no catalog (`component-message`); a key built from an expression is not followed.
+A custom component or a `definePage` page says a message itself, in the reader's language (in both browser hydration and public SSR): `useMessage(key, args?)` (such as `useMessage('help.title')`, `useMessage('help.results', { count })`) or `useMessages(prefix?)` (returning a scoped translator such as `const t = useMessages('help'); t('title')` that you can call inline without hoisting a hook per string) from `@mistriwork/mistri/ui`. A key the catalog lacks is shown as the key itself rather than failing the page, so `mistri check` refuses a quoted key the source catalog does not have, or any quoted key in an App with no catalog (`component-message`); a key built from an expression is not followed.
 
 ## Whose language
 

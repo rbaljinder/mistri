@@ -6383,6 +6383,7 @@
         "flag --matrix",
         "flag --max-cost",
         "flag --max-error",
+        "flag --max-warnings",
         "flag --mcp",
         "flag --migrate-url",
         "flag --migrations",

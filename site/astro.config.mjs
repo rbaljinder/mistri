@@ -72,7 +72,7 @@ export default defineConfig({
         Header: './src/components/Header.astro',
         Footer: './src/components/Footer.astro',
       },
-      /* Inter, the face of Lumen (the look an App wears by default), shipped
+      /* Inter (the face of Lumen), shipped
          beside the site as the client ships it (packages/kit/src/client/fonts), so the site
          and the screens on it are set in one face. Preloaded: every page uses it. */
       head: [

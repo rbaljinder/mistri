@@ -8,8 +8,9 @@ What `mistri check --design` and `mistri grade` find in a record page, a form an
 `check --design` reads an App's pages, forms and shell for compositions that
 come out basic, each finding a warning: the smell, then the fix. Warnings are
 advisory by default. For automation, add
-`--fail-on-design-warning`: it includes design checks and returns exit code 4
-when any design warning is found. JSON output retains warning severity and
+`--fail-on-design-warning` (includes design checks and returns exit code 4
+when any design warning is found) or `--max-warnings <n>` (returns exit code 4
+when total warnings exceed `n`). JSON output retains warning severity and
 marks the design step as failed (`ok: false`). Other validation errors keep
 their existing exit-code precedence.
 
@@ -20,7 +21,9 @@ npx @mistriwork/mistri shot --app . --config mistri.json --both   # then look at
 ```
 
 `mistri shot` prints the path of each picture: every view and page, or the
-routes you name (`leads/12`). `--as <role>` signs in (on a tenant App, with
+routes you name (`leads/12`). For local SQLite databases it runs on a throwaway
+copy by default (leaving the live file untouched even with `--click`); pass
+`--live` to run against the live file. `--as <role>` signs in (on a tenant App, with
 `--tenant <id>` for a role within a tenant: shot writes a temporary membership
 to the App's tenant store and revokes it when it ends), `--as <email>` signs in
 as an account you already made, with its password in `MISTRI_AS_PASSWORD`

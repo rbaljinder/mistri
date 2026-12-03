@@ -52,23 +52,23 @@ At 1.0 these stay Preview:
 - Feature flags, audiences and `@mistriwork/mistri/openfeature`.
 - Experiments.
 - The Suite Console.
-- Behavior analytics.
+- Behavior analytics (including `inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`).
 - SCIM provisioning.
 - The Gantt presentation.
 - A resource's `search` (its packs ship after 1.0).
 - An installable PWA (`ui.pwa`).
 - `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
-- `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
-- Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`).
+- Custom server routes, webhooks and middleware (`defineRoute`, `defineWebhook`, `defineMiddleware` in `@mistriwork/mistri/commands`), nested page layouts (`defineLayout` in `@mistriwork/mistri/page`), public HTML caching (`auth.public.cache`), internal rewrites (`ui.rewrites`) and object redirects (`ui.redirects` with `{ to, status }`).
+- `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
+- Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`).
 - `mistri deploy` and `@mistriwork/cloudflare`.
 - `mistri doctor`, `mistri policy explain`, and `mistri diff`.
 - `roundTrips` and `replay` in `@mistriwork/mistri/testing`.
 - The triggers a row-policy App names (`resources.<t>.triggers`).
-- What rc.11 to rc.16 added that no more than one sample App uses: timeline reactions, a display rule's `copy`,
+- Narrowed resources (`resources.<t>.query`), JSON-member `computed` text columns (`resources.<t>.computed.<c>` reading a JSON column member), link-card `opens` (`[kind=current].opens`), fields-section `empty` (`[kind=fields].empty`), headline `subtitle` (`[kind=headline].subtitle`), timeline reactions, a display rule's `copy`,
   `timezone`, `whole`, `round` and `address`, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`,
-  the crumb bar's `home` and `top`, the command inputs `field.time`, `field.files`, `field.signature` and `as:
-  'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), the embed
-  router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), and the `check` codes that follow the triggers.
+  the crumb bar's `home` and `top`, the command inputs `field.time`, `field.reference({ tree })`, and `as: 'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), the embed
+  router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), and the `check` codes that follow Preview features (`command-trigger`, `narrowed-overlap`, `trigger-double-write`, `trigger-lock`, `trigger-unknown`, `query-invalid`).
 
 A feature added in a 1.x release may ship as Preview too. The
 [status page](/docs/status/) marks each one in its tables.

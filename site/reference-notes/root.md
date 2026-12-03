@@ -66,9 +66,11 @@ repair is `/my-requests/12` and the office's the same record at `/repairs/12`;
 a mailed link is the recipient's own, and a signed-in person opening the
 other's address is sent on to theirs. A record's id under any other list over its table opens at the canonical address, in the browser and in `mistri shot` and `grade`, which say which they shot. Several Apps on one
 server each keep their id (`/lintel/leases/12`), and `--base-path /tools`
-puts the whole server under a proxy's path. `new`, `api`, `assets`,
-`sign-in`, `welcome` and `form` are reserved segments. A query-language
-address still opens and is rewritten to the canonical one.
+puts the whole server under a proxy's path. `new`, `api`, `assets`, `_mistri`,
+`healthz`, `readyz`, `robots.txt`, `sitemap.xml`, `_components`, `sign-in`,
+`welcome` and `form` are reserved segments (plus `l` when any resource declares
+`links`). A query-language address still opens and is rewritten to the canonical
+one.
 
 ## Live
 
@@ -89,7 +91,7 @@ are not announced and its pages refresh as without live sync. The operator's
 
 ```ts
 choose: { site: { from: 'sites', label: 'name', required: true } },
-views: { visits: { kind: 'list', resource: 'visit', query: 'site_id = chosen.site' } },
+views: { visits: listView('Visits', 'visit', { query: 'site_id = chosen.site' }) },
 ```
 
 A row a person works in, picked once: the bar says "Site: Northside" and opens
@@ -114,14 +116,14 @@ person is at a desk, so a handler that needs a site takes it as input.
 ## Retention
 
 ```ts
-retention: { history: '365 days', attempts: '14 days', commands: 'forever' },
+retention: { history: '365 days', attempts: '14 days', commands: 'forever', reads: '6 years' },
 ```
 
 How long the runtime keeps what it writes about the App as it runs: `history`
 (who changed which record), `commands` (the command journal's receipts, audit
-and events) and `attempts` (the finished tries of jobs and webhook
-deliveries). Each is a duration in the App's one spelling (`'30 days'`,
-`'12 weeks'`; there is no month or year) or `'forever'`. Left out, history and
-commands keep `'730 days'` and attempts `'30 days'`. A daily job forgets what is
-older, a few thousand rows at a time; a try still pending or waiting for a
-redrive is never forgotten, however old.
+and events), `attempts` (the finished tries of jobs and webhook deliveries) and
+`reads` (the read audit log). Each is a duration (`'30 days'`, `'12 weeks'`,
+`'6 years'`; there is no `month`) or `'forever'`. Left out, history and
+commands keep `'730 days'`, attempts `'30 days'` and reads `'forever'`. A daily
+job forgets what is older, a few thousand rows at a time; a try still pending
+or waiting for a redrive is never forgotten, however old.

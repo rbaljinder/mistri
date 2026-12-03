@@ -1013,7 +1013,7 @@
       }
     },
     "apiRead": {
-      "description": "Exposure metadata; it opens no routes by itself. Commands must be targeted and are served only beside their --commands registry. Runtime checks logical catalog, roles, the command registry and authority lock.",
+      "description": "App API exposure declaration: declaring api opens the App API routes automatically on single-App startup, with required integers and requestsPerMinute. Commands are served from the App's auto-discovered commands.ts (or --commands). Runtime checks the logical catalog, roles, command registry and authority lock.",
       "allOf": [
         {
           "$ref": "#/$defs/apiDraft"

@@ -48,8 +48,8 @@ An event that only sometimes happens is a projection that may say nothing: `even
 | Piece | What it does | From | Status |
 | --- | --- | --- | --- |
 | `defineEvent(name, shape)` | A fact a command records; the shape's keys are its fields | `@mistriwork/mistri/commands` | Stable |
-| `defineJob({ on, runAs, command, schedule })` | Runs a command because of an event | `@mistriwork/mistri/jobs` | Stable |
-| `defineJob({ every, timezone, runAs, command })` | Runs a command at times (cron) | `@mistriwork/mistri/jobs` | Stable |
+| `defineJob({ on, runAs, command, schedule, leaseMs?, timeoutMs? })` | Runs a command because of an event | `@mistriwork/mistri/jobs` | Stable |
+| `defineJob({ every, timezone, runAs, command, leaseMs?, timeoutMs? })` | Runs a command at times (cron) | `@mistriwork/mistri/jobs` | Stable |
 | `defineInbound({ verify, runAs, command, key, input })` | A signed endpoint that runs a command | `@mistriwork/mistri/jobs` | Stable |
 | `defineWorkflow({ start, listens, runAs, run })` | A durable process of named steps | `@mistriwork/mistri/workflows` | Stable |
 
@@ -113,6 +113,10 @@ that day.
 `mistri jobs run nightlyClose --app . --jobs jobs.ts` runs it now, once, as the
 job's principal, journaled as a slot's run is. It waits while the schedule's
 run holds its lease ([command line](/docs/cli/#running-a-job-now)).
+
+### Job leases and timeouts
+
+Both event jobs and scheduled (`every`) jobs accept optional `leaseMs` (1,000–600,000 ms, at most the store's `leaseMs`) and `timeoutMs` (1–600,000 ms, strictly less than the effective `leaseMs`) on `defineJob`. When `timeoutMs` is omitted, the default attempt timeout scales with `leaseMs` (`leaseMs - 5_000` when `leaseMs > 10_000`, and `Math.floor(leaseMs * 0.8)` otherwise). When a jobs module declares `integrations`, `mistri check` warns with [`job-lease-below-integration-budget`](/docs/check-codes/#job-lease-below-integration-budget) if the store or job timeout leaves less than the built-in 12,000 ms integration call budget.
 
 ### Timers
 

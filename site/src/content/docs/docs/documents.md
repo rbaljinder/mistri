@@ -42,7 +42,7 @@ A document draws three kinds of section: `fields`, related lists (as lines, or o
 - **Fields** take the shape their `presentation` names:
   - a summary (the default) is label over value;
   - `properties` sets the caption beside the value;
-  - `facts` is an address, one value per line, with a city, its state and its code joined on one line;
+  - `facts` is an address, one value per line, with `city`, `region` (or state) and `postal` (or ZIP/postcode) fields joined on one line — grouped per dot-prefix when dot-prefixed paths are listed together (so `customer_id.city`, `customer_id.region` and `customer_id.postal` join without crossing into another prefix);
   - `table` is the totals: a zero is left out, and the last row, the sum owed, sits under a rule;
   - `headline` shows one figure large, such as the amount due or the net pay.
   - in a summary or `properties`, long text (an order's note, a review's summary) sits under its caption across the
@@ -51,7 +51,7 @@ A document draws three kinds of section: `fields`, related lists (as lines, or o
 - **A related list of pictures** is a related list over a [file resource](/docs/file-storage/) with `presentation: 'gallery'`: `related('Photos', 'visit_photo', 'visit_id', { presentation: 'gallery' })`. The pictures are drawn in a grid, each whole in its frame (never cropped) with its text columns as its words, and each is read as the reader reads it: under their grants, and in a tenant App on their lease, so the sheet shows a reader no picture the record's own page would not. A sheet reads the first 24 pictures unless `limit` says otherwise, and says when there are more. There is no lightbox, upload or rename on paper.
 - **A note** holds the terms, a thank-you or how to pay. `variant: 'quiet'` sets it as small print.
 
-A value on paper is said as the App dresses it, with three exceptions. A date is its day ("Sep 4, 2026"), never "yesterday" or "13 days ago", and a moment is its day, time and zone, so the sheet says the same words on any day and for any reader. A status is its plain word. Money is shown to the cent. The sheet is ink on white in every look and in dark mode, and a [custom value component](/docs/custom-components/) drawn on it inherits paper's inks. Printed, it is the sheet alone: no navigation, bar or skip link.
+A value on paper is said as the App dresses it, with three exceptions. A date is its day ("Sep 4, 2026"), never "yesterday" or "13 days ago", and a moment is its day, time and zone, so the sheet says the same words on any day and for any reader. A status is its plain word. Money is shown to the cent. The sheet is ink on white in every look and in dark mode, and a [custom value component](/docs/custom-components/) drawn on it inherits paper's inks. Printed, it is the sheet alone: no navigation, bar or skip link. Multi-page prints include `@page` running headers on pages 2 and onward — the document title and number on the top left and a `page / pages` counter on the top right — omitted on page 1.
 
 Paper refuses whatever operates a screen: the aside, tabs, actions, row actions, editing or cards. `mistri check` names each one under the [`document`](/docs/check-codes/) code.
 

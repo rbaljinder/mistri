@@ -9,12 +9,19 @@ ui: {
 },
 ```
 
-`logo` is an App icon, never an image URL. `theme.preset` is one of the
+`logo` is either a curated App icon or `{ src, dark?, mark? }` naming a local
+image file inside the App directory served from its own origin, never an
+external URL. `theme.preset` is one of the
 built-in looks (`workshop` by default, `lumen`, `mono`, `sage`, `ledger`, `atelier`, `graphite`, `bloom`, `gallery`, `parlor`, `signal`) or one registered with
 `defineTheme`; `accent`, `radius` and `font`
 adjust it. `currency` is US dollars unless the App says otherwise, and a money
-rule names its own only for a column in another. See [Looks](/docs/looks/)
-and [Navigation and shell](/docs/nav-and-shell/).
+rule names its own only for a column in another. `site` configures a dedicated
+public site header and footer for signed-out public pages, separate from `nav`
+([Public pages](/docs/landing-pages/)). `redirects` moves old paths (including
+`:param`, trailing `*`, `301`/`302`/`307`/`308` status codes and vetted
+`https://` destinations), and `rewrites` aliases internal paths without
+changing the browser URL ([SSR, ISR, routes and middleware](/docs/web-platform/)).
+See [Looks](/docs/looks/) and [Navigation and shell](/docs/nav-and-shell/).
 
 `shell.breadcrumbs` is the trail over a room. By default a list, dashboard,
 form or page opened from the menu names itself in its own heading row (title,

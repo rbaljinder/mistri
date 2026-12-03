@@ -18,11 +18,16 @@ The options: `config` is the file `--config` reads (connections, and `apps`
 or `app`); `basePath` is where your server hands requests over;
 `publicOrigin` is the origin people's browsers use.
 
-With `basePath: '/crm'`, everything under `/crm` is the App: its pages, its API, its sign-in and its
-files. It is served exactly as `npx @mistriwork/mistri --config ./mistri.json
---base-path /crm` would serve it behind a proxy, so cookies carry
-`Path=/crm`, links in mail and the App's addresses are said under `/crm`,
-and the Host and Origin checks expect `publicOrigin`.
+With `basePath: '/crm'`, everything under `/crm` is the App: its browser UI, its
+sign-in, its files and its internal browser APIs. Standalone [App API](/docs/app-api/)
+token routes (`/api/apps/<id>/v<n>`) are served by a standalone `mistri` server
+process rather than an embedded handler. For server-rendered headless front ends,
+`mistri.tokenFor(request, { surface, ttl? })` mints a short-lived surface bearer
+from the incoming session cookie (at most 300 seconds, 60 by default). Everything
+mounted behaves as `npx @mistriwork/mistri --config ./mistri.json --base-path /crm`
+would serve it behind a proxy, so cookies carry `Path=/crm`, links in mail and the
+App's addresses are said under `/crm`, and the Host and Origin checks expect
+`publicOrigin`.
 
 ## Node
 

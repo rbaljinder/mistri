@@ -60,6 +60,19 @@ each name is a line of `authority.lock`. Server-only modules (`--commands`,
 `--jobs`, `--policy`) run with the server's environment and never reach the
 browser.
 
+### Server sealing keys
+
+Server-side sealing keys stay in the process environment and never reach the
+App worker or the browser. Generate each as at least 32 random bytes
+(`openssl rand -base64 32`) and keep them separate from `BETTER_AUTH_SECRET`:
+
+| Variable | What it seals |
+| --- | --- |
+| `MISTRI_SECRETS_KEY` | Stored integration credentials and ephemeral notification content (`{words.…}` in queued notify titles), sealed with AES-256-GCM |
+| `MISTRI_FORM_KEY` | Public page door tickets, capability link tokens, and HMAC hashes of keyed public form inputs |
+| `MISTRI_AUDIT_KEY` | HMAC chain for a tenant App's support audit store (cannot be rotated in place; see [the audit key](/docs/build-and-deploy/#the-audit-key)) |
+| `MISTRI_CACHE_KEY` | Sensitive entries in a shared L2 cache (sessions, admission evidence, tenant context leases), sealed with AES-256-GCM; falls back to `BETTER_AUTH_SECRET` when unset |
+
 ## Common mistakes
 
 - `[needs-auth]`: `fields` in an App without sign-in → use `hidden`, or the database's privileges.

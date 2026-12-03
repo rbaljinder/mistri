@@ -36,7 +36,7 @@ See it in the sample (`examples/apps/lintel/theme.ts:8`). That is a small theme:
 
 | Key | What it does | Default | Status |
 | --- | --- | --- | --- |
-| `extends` | The built-in look to start from, `lumen`, `mono` or `sage`, or a theme that extends one ([publish a look](#publish-a-look)) | none: the plain structure, and `ground`, `surface`, `ink` and `accent` named | Stable |
+| `extends` | Any of the eleven built-in looks, such as `workshop`, `lumen`, `mono`, or `signal`, or a theme that extends one ([publish a look](#publish-a-look)) | none: the plain structure, and `ground`, `surface`, `ink` and `accent` named | Stable |
 | `colors.light`, `.dark` | Colors by purpose: `ground`, `surface`, `ink`, `accent` (a fill; `onAccent` is the words on it and `accentInk` the accent as text, each derived to read when omitted), `primary` (the fill of a form's primary action, Continue, Submit or Add; `onPrimary` is the words on it, derived to read when omitted; Lumen's is its ink, Mono's and Sage's their accent; name your accent here to have forms press in your brand), `field` (a field's fill; where it is omitted a form's field is an outline and no fill, its edge `lineControl` lightened to the faintest that reads at 3:1), `line`, `status`, `nav`, `chart`, `rules`, `shadow`; `nav` dresses the menu under every `bar` recipe, `shadow` is the ink every lift is mixed from; a theme that names an `accent` and no `chart` draws its first chart series and its metric sparklines in that accent | the base's | Stable |
 | `shape.elevation` | A preset (`flat`, `hairline`, `soft`, `raised`), or `{ card, float }`, each `none`, `hairline`, `low`, `mid` or `high`, over the base's drawing | the base's | Stable |
 | `scheme` | `dark`: worn dark until the reader picks a mode, still with a light mode. `dark-only`: no light colors, `colors` names `dark` alone, and a reader cannot turn it light | follows the reader and their machine | Stable |
@@ -100,7 +100,7 @@ Say the App's color once, on a theme that extends a look:
 export const lintel = defineTheme({ id: 'lintel', label: 'Lintel', extends: 'lumen', brand: '#2d4fd6' });
 ```
 
-`brand` becomes the accent, links, the focus ring, the menu's mark and the first chart series, in light and dark. Over Lumen, Sage and Bloom the shell's neutrals take its hue too, so two Apps on one look differ in more than their button; Workshop, Mono, Graphite, Ledger and Atelier keep their own neutrals. Name a color under `colors` to overrule the one worked out. `mistri check` measures the result like any theme.
+`brand` becomes the accent, links, the focus ring, the menu's mark and the first chart series, in light and dark. Over Lumen, Sage and Bloom the shell's neutrals take its hue too, so two Apps on one look differ in more than their button; Workshop, Mono, Graphite, Ledger, Atelier, Gallery, Parlor and Signal keep their own neutrals. Name a color under `colors` to overrule the one worked out. `mistri check` measures the result like any theme.
 
 ## A brand in one block
 

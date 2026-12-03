@@ -33,7 +33,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri grade [--app <dir>]` | an App's pages measured against the rubric (see below) |
 | `mistri theme show <look|.>` | a theme's every color, recipe, type and shape after extends, inherited values marked (see below) |
 | `mistri schema --brief [<db>]` | the schema as one line per table, for an agent's context |
-| `mistri explain <check-code>` | what a check code means, with a fix example |
+| `mistri explain <check-code|runtime-code>` | what a check code or runtime refusal code (e.g. invalid_result, ineligible_state) means, with a fix example |
 | `mistri messages extract [--app <dir>] [--locale <tag>]` | an App's words for a translator: a catalog's missing keys appended as comments, or its literal captions |
 | `mistri migrate <command>` | change the schema with versioned SQL files (see below) |
 | `mistri seed [--app <dir>]` | believable rows in an App's writable database (see below) |
@@ -51,7 +51,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
 | `mistri compare-openapi <previous.json> <current.json>` | compare two exported App API documents; no server |
 | `mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]` | a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server |
-| `mistri api init --app <dir> [--config <file>] [--commands <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]` | print an explicit expose(...) api declaration derived from an App and its schema; no server |
+| `mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]` | print an explicit expose(...) api declaration derived from an App and its schema; no server |
 | `mistri api-token --help` | local token-store maintenance; no server |
 | `mistri mail-dns [<config.json>]` | the SPF, DKIM and DMARC records a tenant App's mail is sent under; makes the DKIM key if it is missing |
 | `mistri doctor [--config <file>]` | pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (see below) |
@@ -120,7 +120,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [<db> | --db <target> | --config <path>]
                 [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                 [--routes [--mount <app>=<path>] [--base-path <path>]]
-                [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings]
+                [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings] [--max-warnings <n>]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -142,7 +142,8 @@ beside its manifest fails when what it grants differs from the lock. Components,
 components: each compiled, its sources failed on markup or code from text
 and the server's environment, warned on what a look cannot dress. Every
 step runs; the errors print first, and warnings are advisory (unless
---fail-on-design-warning is set) and print as one line a kind unless --warnings
+--fail-on-design-warning is set, or --max-warnings <n> fails with exit 4
+when warnings exceed <n>) and print as one line a kind unless --warnings
 lists them in full. On PostgreSQL an indexes step names each foreign key, default
 sort, fixed filter, ownership column and search the App reads by that no index
 leads (index-missing), with the CREATE INDEX that adds it; --no-index-check skips it.
@@ -202,8 +203,8 @@ for an agent; the exit code is the same. --brief prints one line per
 problem, "code file:line message — fix: …", and one "preview-feature
 (info)" line naming the Preview features the App uses; repeated warnings
 are a line a code and resource with a count (--warnings lists each).
-Exit codes: 1 could not check, 2 schema types, 3 typecheck, 4 validation,
-5 components, 6 a pending migration failed on the copy, 7 --deploy refused,
+Exit codes: 1 could not check, 2 schema types, 3 typecheck, 4 validation
+(or --max-warnings exceeded), 5 components, 6 a pending migration failed on the copy, 7 --deploy refused,
 8 a store the App uses is not in its database (store-pending, with the
 migrate up --app that makes it; validation still runs). What each step
 checks and the common fixes: mistri docs check-codes.
@@ -220,7 +221,7 @@ mistri shot [--app <dir>] [<route>…] [<db> | --db <target> | --config <path>]
                [--compare <look>] [--recipes <part>] [--dark | --light] [--phone | --desk | --both]
                [--click <name>] [--type <field> <text>] [--press <key>] [--wait-for <text>] [--matrix]
                [--width <px>] [--full] [--scale <1-3>] [--as <role|email> [--tenant <id>] [--store <dir>]]
-               [--out <dir>] [--text] [--browser <path>]
+               [--out <dir>] [--text] [--live] [--browser <path>]
 
 Serves the App on a free port with a temporary config directory (none of
 yours is read or written), opens each route in Chromium once it has settled
@@ -230,7 +231,8 @@ A record under any list over its table opens at the table's canonical address
 (the resource's view, else the first plain list in menu order); a note says which.
 A public form's page, /{app}/form/{view}, is opened signed out, as a visitor sees it.
     --theme <id|all>  with shot or grade: a built-in look (workshop, lumen,
-                    mono, sage, ledger, atelier, graphite, bloom, gallery) or one of the App's own themes instead of the
+                    mono, sage, ledger, atelier, graphite, bloom, gallery,
+                    parlor, signal) or one of the App's own themes instead of the
                     one it wears; with shot, all shoots every built-in
                     look, then the App's. The menu stands where that
                     theme suggests (shell.placement) unless the App's
@@ -260,8 +262,9 @@ A public form's page, /{app}/form/{view}, is opened signed out, as a visitor see
                     settled (requests done, nothing busy) before the first
                     and after each, and a name that matches nothing in 15
                     seconds is refused with the step and the address
-                    (a click that runs a command writes to the App's own
-                    database, not a copy: shoot a database you may change)
+                    (local SQLite databases are copied to a throwaway copy by
+                    default; pass --live to run against the live database
+                    file, and shoot only a PostgreSQL database you may change)
     --matrix        every built-in look and the App's own, light and dark, at a
                     desk and on a phone, for the routes: <page>-<look>-
                     <light|dark>-<desk|phone>.png and an index.html laying
@@ -304,6 +307,8 @@ A public form's page, /{app}/form/{view}, is opened signed out, as a visitor see
     --text          with shot: print what each page shows (title, headings,
                     table columns and row count, actions, empty states, page
                     errors) as compact text instead of writing PNG files
+    --live          with shot: run directly against the live local SQLite
+                    database file instead of a throwaway copy
     --browser <path>  a Chromium or Chrome to shoot with (default: the CHROME
                     variable, else Playwright's own, the machine's Chrome,
                     any Chromium another Playwright version installed, then
@@ -394,7 +399,7 @@ Every color, recipe, type and shape after extends.
 mistri theme show <look|theme-id|.> [--app <dir>] [--diff <look|theme-id>] [--json]
 
 A built-in look (workshop, lumen, mono, sage, ledger, atelier, graphite,
-bloom, gallery), or a theme of the App in --app (else
+bloom, gallery, parlor, signal), or a theme of the App in --app (else
 the current directory); . is the one the App wears. Every color in light
 and dark and each palette's changes, every recipe, the type and the shape,
 each value it inherits marked with where from: the look it extends, its
@@ -646,7 +651,9 @@ with --tenant of that tenant, with that realm's --roles, for --days (default
 180, at most 366). An address with no account gets one in the App's auth
 store, its password read from MISTRI_ACCOUNT_PASSWORD, never the command
 line: --store when given, else the store the App names, else mistri dev's
-once dev has started the App there, else a plain start's; grant says which.
+once dev has started the App there (unless an explicit HOME override or
+NODE_ENV=production skips <app>/.mistri/ and writes to the plain-start store
+under HOME), else a plain start's; grant says which.
 Several at once: repeat --account and --tenant (each account in each tenant), or
 --from names a CSV with the header account,tenant,role (an empty tenant is the
 platform realm; several roles are written a|b). Every row is checked first, so a
@@ -814,13 +821,13 @@ API document.
 ## Scaffolding an App API declaration from an existing App
 
 ```text
-mistri api init --app <dir> [--config <file>] [--commands <file>]
+mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>]
                 [--role <role>...] [--no-writes] [--public-spec] [--explorer]
 
 Inspects the App, its database schema, role grants and commands module and
 prints a ready-to-paste TypeScript api block using explicit expose(...)
-declarations. Skipped resources, views or commands are noted on stderr.
-Starts no server.
+declarations. Pass --policy <file> for tenant Apps (required). Skipped
+resources, views or commands are noted on stderr. Starts no server.
 ```
 
 ## Comparing exported App API documents
@@ -1093,12 +1100,13 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview), [Explaining access policy offline (Preview)](#explaining-access-policy-offline-preview), [Comparing two App manifests (Preview)](#comparing-two-app-manifests-preview), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
-| `--live` | [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
+| `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
 | `--locale` | [Commands](#commands) |
 | `--lock-timeout` | [Options](#options) |
 | `--matrix` | [Looking at an App](#looking-at-an-app) |
 | `--max-cost` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--max-error` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
+| `--max-warnings` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--mcp` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--migrate-url` | [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
 | `--migrations` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers) |
@@ -1120,7 +1128,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--pg-max-connections` | [Checking deployment and environment readiness (Preview)](#checking-deployment-and-environment-readiness-preview) |
 | `--phone` | [Looking at an App](#looking-at-an-app) |
 | `--pin` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
-| `--policy` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
+| `--policy` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App to Cloudflare Containers](#deploying-an-app-to-cloudflare-containers), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--pooler` | [Options](#options) |
 | `--port` | [Options](#options) |
 | `--preset` | [A tenant App's first boot](#a-tenant-apps-first-boot) |

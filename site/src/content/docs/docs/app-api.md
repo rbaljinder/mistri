@@ -71,7 +71,11 @@ mistri api-token issue --app ./ledger --config ./mistri.json --store-id <uuid> \
 
 A token carries exact roles, an expiry and optionally the operations it may
 use (`--operation item:item`, `--operation command:change`). Every request
-checks it again, so a revocation applies to the next one.
+checks it again, so a revocation applies to the next one — except on a
+read-only PostgreSQL API (no commands and no `api.scopes`), which caches
+observed tokens in memory for `MISTRI_API_READ_CACHE` seconds (default `30`,
+range `0` to `300`; set `0` for strict per-request revocation checks, while
+local mutations evict immediately).
 
 ### A token for one row
 
@@ -253,9 +257,12 @@ only for an App that declares `choose`.
 
 ## Export the contract
 
-`--export openapi` prints the document without starting a server, and
-`--export asyncapi` the AsyncAPI 3 one: feed events, the webhooks commands post
-to and, with `--jobs`, the signed inbound endpoints.
+`--export openapi` prints the OpenAPI 3.1 JSON document without starting a
+server, `--export openapi-yaml` prints the same contract as YAML, and
+`--export asyncapi` prints the AsyncAPI 3 document: feed events, the webhooks
+commands post to and, with `--jobs`, the signed inbound endpoints. To scaffold
+an explicit `api` block from an existing App before exporting, run
+`mistri api init --app <dir>` (pass `--policy <file>` on a tenant App).
 [Build an API](/docs/build-an-api/) walks through all of it.
 
 ```sh

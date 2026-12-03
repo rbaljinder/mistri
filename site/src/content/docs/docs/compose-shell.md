@@ -12,7 +12,7 @@ the day runs. Lintel is the worked example.
 ![Lintel's leases in Lumen: a building mark, a side menu grouped into Leasing, Books and Maintenance with a count beside Occupancy and the repair board, and the leases grid with counted tabs.](../../../assets/guide/shell.webp)
 
 - **Always**, choose a look with `ui.theme.preset` on purpose; without one an
-  App wears Lumen, which Lintel's own look extends — `examples/apps/lintel/app.ts:178`.
+  App wears **Workshop** (Lintel's own look extends Lumen) — `examples/apps/lintel/app.ts:178`.
 - **Always**, give the App a `logo` mark and every view an `icon` of what
   it lists, never `table` — `examples/apps/lintel/app.ts:177`,
   `examples/apps/lintel/views.ts:25`.
@@ -25,7 +25,8 @@ the day runs. Lintel is the worked example.
   or before today (said in red), or the reader (`me`). A list's `count: true`
   or `false` says otherwise.
 - **When the menu is long**, the side placement with `rail: true`, so a
-  folded menu keeps its icons — `examples/apps/lintel/app.ts:182`; **when it is a few groups**, `placement: 'top'`.
+  folded menu keeps its icons (folded nav groups stay folded in the rail and
+  toggle directly from it) — `examples/apps/lintel/app.ts:182`; **when it is a few groups**, `placement: 'top'`.
 - **When one role works in a few places and others in many**, the top bar
   for that role alone: `shell: { placement: { top: ['employee'] } }`. A
   person whose every role is listed gets the bar; anyone holding another

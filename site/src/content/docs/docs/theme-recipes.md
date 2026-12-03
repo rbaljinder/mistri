@@ -368,7 +368,7 @@ A side-placed App's room against the window: a pane on the menu's ground, inset 
 
 ## `filters`
 
-A list's filter not yet asked for, the "+ Status" beside its search: a dashed place, a key on a solid edge, or no edge until a pointer is over it. Its own part, so a theme picks it apart from its buttons: Workshop's keyed buttons with solid filters, Lumen's raised buttons with quiet ones.
+A list's filter not yet asked for, the "+ Status" beside its search: a dashed place, a key on a solid edge, or no edge until a pointer is over it. Its own part, so a theme picks it apart from its buttons: Workshop's keyed buttons and Lumen's raised ones both pair with solid filters, while Atelier, Gallery and Parlor pair accent buttons with quiet ones.
 
 <!-- recipe words: filters -->
 

@@ -54,7 +54,7 @@ hop) passes to `check`.
 ```sh
 npx @mistriwork/mistri check --app . --config mistri.json          # types, typecheck, validation
 npx @mistriwork/mistri check --app . --config mistri.json --brief  # one line per problem
-npx @mistriwork/mistri explain unknown-column                         # one code, with its fix
+npx @mistriwork/mistri explain unknown-column                         # a check code or runtime refusal code, with its fix
 ```
 
 `satisfies App`, with the generated type, checks table, column, connection,
@@ -63,8 +63,9 @@ column no reader is served (`hidden`, or outside every role's `fields`) is
 generated apart, as `Hidden`: `hidden`, `fields` and `audit.redact` take it,
 and a place that shows, sorts or writes a column does not. `check`
 regenerates the types, typechecks, validates against the database and warns
-`[restated]` where the App says what the platform already knows. Every code
-it prints is on [mistri check](/docs/check-codes/).
+`[restated]` where the App says what the platform already knows. Every check
+code it prints is on [mistri check](/docs/check-codes/), and `mistri explain`
+explains both check codes and runtime refusal codes.
 
 **Module graph.** Split an App into `app.ts` (identity, sources, auth, `ui`),
 `resources.ts`, `views.ts`, `navigation.ts` and `pages/`. Modules run as

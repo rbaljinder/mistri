@@ -561,6 +561,8 @@ refusal quoted is the one the server gives; the file is where it lives.
 | The [App API](/docs/app-api/)'s event feed (`GET /$events`)      | Refused, [`api-event-unsupported`](/docs/check-codes/#api-event-unsupported): "A tenant App delivers its events through webhooks." | `api/apiEventFeed.ts`               | `mistri check --app .`                                 |
 | The App API's generic writes                                     | Not served in a tenant App; commands only ([what each kind of App can do](/docs/row-access/#what-each-kind-of-app-can-do))         | `api/apiGenericWrites.ts`           | `mistri check --app .`                                 |
 | The App's MCP (`--app-mcp`)                                      | Served; each token binds one membership                                                                                            | `tenant/tenantAuthenticatedHttp.ts` | `mistri --app . --policy policy.mjs --app-mcp`         |
+| Custom App routes (`routes/*.route.ts`, `defineRoute`, `defineWebhook`) | Not served; refused at validation (`[route-file]`: "custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.") | `app/appRoutes.ts`                  | `mistri check --app .`                                 |
+| Scoped App middleware (`middleware.ts`, `defineMiddleware`)      | Not served on tenant Apps                                                                                                          | `http/customRouteDispatch.ts`       | `mistri check --app .`                                 |
 
 CSV import (the owner injected; a file cannot name a tenant), custom
 components and signed-in forms work inside the tenant whose rows they touch. A
