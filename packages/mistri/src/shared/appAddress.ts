@@ -73,6 +73,19 @@ export const INBOX_SEGMENT = 'notifications';
 /** One route segment as an author spells it in `path:`: the letters a view key allows. */
 const ROUTE_PATH = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
+/** One registered multi-segment or dynamic `definePage({ path })` route in the address book. */
+interface PatternRoute {
+  readonly view: string;
+  readonly target: Extract<RouteTarget, { kind: 'dashboard' }>;
+  /** Normalized pattern without leading slash (e.g. `'pieces/:category/:id'`, `'docs/*slug'`). */
+  readonly pattern: string;
+  /** Normalized segments (`'pieces'`, `':category'`, `'*slug'`). */
+  readonly segments: readonly string[];
+  readonly params: readonly string[];
+  readonly catchAll: boolean;
+  readonly literalCount: number;
+}
+
 interface ColumnLike {
   name: string;
   primaryKey: boolean;
@@ -91,8 +104,8 @@ interface ViewLike {
   open?: import('@mistriwork/engine/shared/servedApp.js').OpenTarget;
   sections?: unknown;
   command?: unknown;
-  /** A free-form page's manifest: one with a `record` is a record's tab, said under it. */
-  page?: { record?: unknown };
+  /** A free-form page's manifest: `record` marks a record tab; `recordQuery` marks a `definePage({ record })` detail page. */
+  page?: { params?: readonly string[]; record?: unknown; recordQuery?: { from: string; param?: string } };
 }
 
 export interface AddressBookInput {
@@ -170,8 +183,12 @@ interface RecordRoute {
 export interface AddressBook {
   /** Segment → what it names. */
   routes: Map<string, RouteTarget>;
-  /** View key → its segment. */
+  /** View key → its single static segment (never contains `/` or `:`). */
   views: Map<string, string>;
+  /** Multi-segment and dynamic `definePage({ path })` routes, ordered most-specific first. */
+  patterns: PatternRoute[];
+  /** View key → its multi-segment or dynamic `PatternRoute`. */
+  viewPatterns: Map<string, PatternRoute>;
   /** Page id → its segment, where it has one of its own. */
   pages: Map<string, string>;
   /** Page id → its base table. */
@@ -194,6 +211,8 @@ export function parseRoutePath(value: unknown, at: string): string | undefined {
   if (RESERVED_PATHS.includes(value)) throw new Error(`${at}: "path" cannot be "${value}"; ${RESERVED_PATHS.join(', ')} are reserved.`);
   return value;
 }
+
+const isParamSeg = (s: string) => s[0] === ':' || s[0] === '*';
 
 const isDashboard = (view: ViewLike) => Object.hasOwn(view, 'sections');
 const words = (value: unknown): string[] => (Array.isArray(value) ? value.filter((word): word is string => typeof word === 'string') : []);
@@ -261,11 +280,34 @@ const describe = (target: RouteTarget): string => {
 const primaryKeyOf = (table: TableLike | undefined): string[] =>
   table ? table.columns.filter((c) => c.primaryKey).map((c) => c.name) : [];
 
-/** Every route the App answers to, and how each table's records are addressed. */
-export function appAddressBook(input: AddressBookInput): AddressBook {
+/* Problem codes reported by buildAddressBook: 0=reserved, 1=collision, 2=patternCollision, 3=badView, 4=badAddress. */
+type ProblemReporter = (code: 0 | 1 | 2 | 3 | 4, scope: string, name: string, a: string, b?: unknown) => string;
+
+const formatAddressProblem: ProblemReporter = (code, scope, name, a, b) => {
+  const what = `${scope} "${name}"`;
+  if (code === 0) return `${what}: its address "${a}" is reserved (${RESERVED_PATHS.join(', ')}). Give it another "path".`;
+  if (code === 1)
+    return `${what}: its address "/${a}" is already ${describe(b as RouteTarget)}'s. Two routes cannot share a path; give one of them another "path".`;
+  if (code === 2) {
+    const held = b as PatternRoute;
+    return `views "${name}": its path "/${a}" collides with ${describe(held.target)}'s "/${held.pattern}".`;
+  }
+  if (code === 3)
+    return `${what}: "view" names "${a}", which is not a list view over "${name}". It names the view its records are addressed through.`;
+  return `${what}: "address" names "${a}", which is not a column of "${name}".`;
+};
+
+interface RouteParamDescribers {
+  dashboard: typeof parametersOf;
+  list: typeof listParametersOf;
+}
+
+function buildAddressBook(input: AddressBookInput, report?: ProblemReporter, describeParams?: RouteParamDescribers): AddressBook {
   const book: AddressBook = {
     routes: new Map(),
     views: new Map(),
+    patterns: [],
+    viewPatterns: new Map(),
     pages: new Map(),
     pageBase: new Map(),
     defaultPage: new Map(),
@@ -273,22 +315,23 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
     tables: new Map(input.tables.map((table) => [table.id, table])),
     problems: [],
   };
+  const pushProblem = (code: 0 | 1 | 2 | 3 | 4, scope: string, name: string, a: string, b?: unknown) => {
+    if (report) book.problems.push(report(code, scope, name, a, b));
+  };
   const reserved = new Set(RESERVED_PATHS);
+  const seenPatterns = report ? new Map<string, PatternRoute>() : undefined;
   /* Claimed in a fixed order — views in the menu's, then pages, then the
      tables nothing else shows — so which of two claimants a collision keeps
      never depends on object key order. */
-  const claim = (segment: string, target: RouteTarget, what: string, said: boolean): boolean => {
+  const claim = (segment: string, target: RouteTarget, scope: string, name: string, said: boolean): boolean => {
     if (reserved.has(segment)) {
-      if (said) book.problems.push(`${what}: its address "${segment}" is reserved (${RESERVED_PATHS.join(', ')}). Give it another "path".`);
+      if (said) pushProblem(0, scope, name, segment);
       return false;
     }
 
     const held = book.routes.get(segment);
     if (held) {
-      if (said)
-        book.problems.push(
-          `${what}: its address "/${segment}" is already ${describe(held)}'s. Two routes cannot share a path; give one of them another "path".`,
-        );
+      if (said) pushProblem(1, scope, name, segment, held);
       return false;
     }
     book.routes.set(segment, target);
@@ -301,51 +344,85 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
 
   for (const key of input.order) {
     const view = input.views[key];
-    if (!view) continue;
-    /* A record's tab page is said under its record (`/compass/accounts/13/pipeline`, appPages.ts), as a
-       document is: no route of its own. */
-    if (view.page?.record) continue;
+    if (!view || view.page?.record) continue;
     const target: RouteTarget | undefined = isDashboard(view)
-      ? { kind: 'dashboard', view: key, ...parametersOf(view) }
+      ? {
+          kind: 'dashboard',
+          view: key,
+          ...(describeParams ? describeParams.dashboard(view) : view.page ? { freeForm: true as const } : {}),
+        }
       : isForm(view)
         ? { kind: 'form', view: key }
         : isList(view)
-          ? { kind: 'list', view: key, table: view.table, ...listParametersOf(view) }
+          ? { kind: 'list', view: key, table: view.table, ...(describeParams ? describeParams.list(view) : {}) }
           : undefined;
     if (!target) continue;
-    const segment = view.path ?? key;
-    // A key is always said: a view is its address, and a collision there is the author's to resolve.
-    if (claim(segment, target, `views "${key}"`, true)) book.views.set(key, segment);
+    const cleanPath = target.kind === 'dashboard' && target.freeForm && view.path ? view.path.replace(/^\/+|\/+$/g, '') : undefined;
+    const segs = cleanPath ? cleanPath.split('/') : undefined;
+    if (segs && segs.every(Boolean) && target.kind === 'dashboard' && (segs.length > 1 || isParamSeg(segs[0]!))) {
+      const sig = seenPatterns ? segs.map((s) => (s[0] === ':' ? 'P' : s[0] === '*' ? 'W' : `L:${s}`)).join('/') : '';
+      const held = seenPatterns?.get(sig);
+      if (held) {
+        pushProblem(2, 'views', key, cleanPath!, held);
+        continue;
+      }
+      const route: PatternRoute = {
+        view: key,
+        target,
+        pattern: cleanPath!,
+        segments: segs,
+        params: segs.filter(isParamSeg).map((s) => s.slice(1)),
+        catchAll: segs[segs.length - 1]![0] === '*',
+        literalCount: segs.filter((s) => !isParamSeg(s)).length,
+      };
+      seenPatterns?.set(sig, route);
+      book.patterns.push(route);
+      book.viewPatterns.set(key, route);
+      continue;
+    }
+    const segment = cleanPath || (view.path ?? key);
+    if (claim(segment, target, 'views', key, true)) book.views.set(key, segment);
   }
+  book.patterns.sort(
+    (a, b) =>
+      Number(a.catchAll) - Number(b.catchAll) ||
+      Number(a.params.length > 0) - Number(b.params.length > 0) ||
+      b.literalCount - a.literalCount ||
+      b.segments.length - a.segments.length,
+  );
   const listed = new Set([...book.views.keys()].flatMap((key) => (isList(input.views[key]) ? [input.views[key].table] : [])));
   for (const page of input.pages) {
-    /* A document is said under its record (`/orders/12/invoice`, appDocuments.ts): no route, and never the page a
-       record opens through. */
     if (page.document !== undefined) continue;
     book.pageBase.set(page.id, page.base);
     const first = !book.defaultPage.has(page.base);
     if (first) book.defaultPage.set(page.base, page.id);
     const segment = page.path ?? page.id;
-    /* A page answers to its own address only where it needs one: its `path`
-       is written, its base has no list to be addressed through, or it is a
-       second page over the base. Otherwise `/compass/lead` stays what it
-       always was — the lead table, read the older way — and the lead page's
-       records are `/compass/leads/127`. A key a view already answers to is
-       no collision the author made; a `path` they wrote is theirs, and said. */
     if (page.path === undefined && (!ROUTE_PATH.test(segment) || (first && listed.has(page.base)))) continue;
-    if (claim(segment, { kind: 'page', page: page.id, table: page.base }, `pages "${page.id}"`, page.path !== undefined))
+    if (claim(segment, { kind: 'page', page: page.id, table: page.base }, 'pages', page.id, page.path !== undefined))
       book.pages.set(page.id, segment);
   }
 
-  /* Claimed after every view and page: the Directory is the platform's own room, and an App that already uses the
-     word keeps it, with no Directory address (its link still opens the room). */
-  if (input.directory) claim(DIRECTORY_ROOM, { kind: 'directory' }, 'the directory', false);
-  /* The reader's settings are every App's, claimed the same way: a view or page called "settings" is the App's own
-     and keeps the word. */
-  claim(SETTINGS_ROOM, { kind: 'settings' }, 'the settings', false);
-  /* For review too: whether a reader is offered it is their grants' answer (the payload's `review`), but its address
-     is the App's, so a link to it is one address for everyone and the room says when there is nothing for them. */
-  claim(REVIEW_ROOM, { kind: 'review' }, 'the review queue', false);
+  /* Claimed after every view and page so an App that uses these words keeps them. */
+  if (input.directory) claim(DIRECTORY_ROOM, { kind: 'directory' }, '', '', false);
+  claim(SETTINGS_ROOM, { kind: 'settings' }, '', '', false);
+  claim(REVIEW_ROOM, { kind: 'review' }, '', '', false);
+
+  /* Free-form pages declaring `definePage({ record: { from, param? } })` receive clean record path segments. */
+  const recordPagesByTable = new Map<string, { segment: string; target: Extract<RouteTarget, { kind: 'dashboard' }> }>();
+  for (const key of input.order) {
+    const recQuery = input.views[key]?.page?.recordQuery;
+    if (!recQuery?.from) continue;
+    const matchedTable = input.tables.find((t) => t.id === recQuery.from || t.name === recQuery.from);
+    if (!matchedTable) continue;
+    const recParam = recQuery.param || primaryKeyOf(matchedTable)[0] || 'id';
+    const seg = book.views.get(key);
+    const target = seg ? book.routes.get(seg) : book.viewPatterns.get(key)?.target;
+    if (target?.kind === 'dashboard' && target.freeForm) {
+      target.recordTable = matchedTable.id;
+      target.recordParam = recParam;
+      if (seg && !recordPagesByTable.has(matchedTable.id)) recordPagesByTable.set(matchedTable.id, { segment: seg, target });
+    }
+  }
 
   for (const table of input.tables) {
     const resource = Object.hasOwn(input.resources, table.id) ? input.resources[table.id] : undefined;
@@ -354,10 +431,7 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
     if (resource?.view !== undefined) {
       if (lists.includes(resource.view)) view = resource.view;
       else if (input.projected && !Object.hasOwn(input.views, resource.view)) view = undefined;
-      else
-        book.problems.push(
-          `resources "${table.name}": "view" names "${resource.view}", which is not a list view over "${table.name}". It names the view its records are addressed through.`,
-        );
+      else pushProblem(3, 'resources', table.name, resource.view);
     }
     view ??=
       lists.find((key) => !input.views[key].query && input.views[key].presentation?.kind !== 'split') ??
@@ -379,21 +453,20 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
         route = { segment: book.views.get(view)!, table: table.id, target: { kind: 'list', view, table: table.id } };
       }
     }
+    const recPage = recordPagesByTable.get(table.id);
+    if (!route && recPage) route = { segment: recPage.segment, table: table.id, target: recPage.target };
     const page = book.defaultPage.get(table.id);
     if (!route && page && book.pages.has(page))
       route = { segment: book.pages.get(page)!, table: table.id, target: { kind: 'page', page, table: table.id } };
     if (!route) {
       const target: RouteTarget = { kind: 'table', table: table.id };
-      /* Only a resource the App declares is the author's to be told about; one that serves nothing of its own (`{}`, or
-         only access and ownership, which the served map drops) asks for no address, so losing one is not news. */
       const told = resource !== undefined && Object.keys(resource).length > 0;
-      if (claim(table.id, target, `resources "${table.name}"`, told)) route = { segment: table.id, table: table.id, target };
+      if (claim(table.id, target, 'resources', table.name, told)) route = { segment: table.id, table: table.id, target };
     }
     if (!route) continue;
     if (resource?.address !== undefined) {
       if (table.columns.some((column) => column.name === resource.address)) route.column = resource.address;
-      else
-        book.problems.push(`resources "${table.name}": "address" names "${resource.address}", which is not a column of "${table.name}".`);
+      else pushProblem(4, 'resources', table.name, resource.address);
     }
     if (resource?.slug) route.slug = true;
     book.records.set(table.id, route);
@@ -419,10 +492,24 @@ export function appAddressBook(input: AddressBookInput): AddressBook {
   return book;
 }
 
-/** A view's own address, `/compass/leads`; undefined for a key the book does not route as a room. */
+/** Every route the App answers to, and how each table's records are addressed (with author-facing diagnostics). */
+export function appAddressBook(input: AddressBookInput): AddressBook {
+  return buildAddressBook(input, formatAddressProblem, { dashboard: parametersOf, list: listParametersOf });
+}
+
+/** Browser-lean address book (omits server check prose and route-table parameter metadata so bundlers tree-shake them out of client chunks). */
+export function clientAddressBook(input: AddressBookInput): AddressBook {
+  return buildAddressBook(input);
+}
+
+/** A view's own address, `/compass/leads` (or `/foundry/collections/featured`); undefined for a dynamic pattern or unknown key. */
 export function viewAddress(book: AddressBook, appId: string, view: string): string | undefined {
   const segment = book.views.get(view);
-  return segment ? `/${encodeURIComponent(appId)}/${encodeURIComponent(segment)}` : undefined;
+  if (segment) return `/${encodeURIComponent(appId)}/${encodeURIComponent(segment)}`;
+  const pattern = book.viewPatterns.get(view);
+  return pattern && !pattern.params.length
+    ? `/${encodeURIComponent(appId)}/${pattern.segments.map(encodeURIComponent).join('/')}`
+    : undefined;
 }
 
 /** A public form's address, `/compass/form/inquiry`: never one of the App's rooms, so it needs no book. */
@@ -446,6 +533,172 @@ function namedKey(key: Readonly<Record<string, unknown>>, columns: readonly stri
 /** The text a record's name becomes after its id: "2021 Toyota Corolla" → "2021-toyota-corolla". */
 export function addressSlug(label: string | undefined): string {
   return label ? slugOf(label, '') : '';
+}
+
+/**
+ * Extract a human-readable slug source from a row object using `recordLabel` (e.g. `"{title}"`)
+ * or common non-PK label columns (`title`, `name`, `label`), never falling back to a bare primary key.
+ */
+function rowSlugText(row: Readonly<Record<string, unknown>>, recordLabel: string | undefined, pk: readonly string[]): string | undefined {
+  if (recordLabel) {
+    let ok = true;
+    const out = recordLabel
+      .replace(/\{([^}]+)\}/g, (_, k: string) => {
+        const v = row[k.trim()];
+        return v == null || !String(v).trim() ? ((ok = false), '') : String(v);
+      })
+      .trim();
+    if (ok && out) return out;
+  }
+  for (const col of ['title', 'name', 'label']) {
+    const v = !pk.includes(col) && row[col];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return undefined;
+}
+
+type AppHrefTarget =
+  | { kind: 'signIn' }
+  | { kind: 'home' }
+  | { kind: 'view'; view: string; params?: Readonly<Record<string, string>>; slug?: string }
+  | { kind: 'record'; view: string; key: Readonly<Record<string, unknown>>; tab?: string; slug?: string }
+  | { kind: 'page'; path: string; params?: Readonly<Record<string, string>>; slug?: string };
+
+/**
+ * Interpolate a `PatternRoute`'s segments from `params` (and optional `recordKey` / `slug`), returning the
+ * URL-encoded path segments and the set of parameter names consumed by the path. Returns `undefined` if any
+ * required `:param` or `*rest` segment has no value.
+ */
+export function patternSegments(
+  book: AddressBook,
+  pattern: PatternRoute,
+  params: Readonly<Record<string, string | number | undefined>>,
+  options?: { readonly slug?: string; readonly recordKey?: Readonly<Record<string, unknown>> },
+): { readonly segments: string[]; readonly consumed: Set<string> } | undefined {
+  const consumed = new Set<string>();
+  const out: string[] = [];
+  const { recordTable: recTable, recordParam = 'id' } = pattern.target;
+  const recRoute = recTable ? book.records.get(recTable) : undefined;
+  const pk0 = recTable ? primaryKeyOf(book.tables.get(recTable))[0] : undefined;
+  const recKey = options?.recordKey;
+  const formatId = (val: unknown) => {
+    const s = String(val);
+    return single(s, pk0) + (recRoute?.slug && options?.slug && /^\d+$/.test(s) ? `-${options.slug}` : '');
+  };
+  for (const seg of pattern.segments) {
+    if (!isParamSeg(seg)) {
+      out.push(encodeURIComponent(seg));
+      continue;
+    }
+    const name = seg.slice(1);
+    const val =
+      params[name] ??
+      (recKey && Object.hasOwn(recKey, name) ? recKey[name] : undefined) ??
+      (name === recordParam && pk0 && recKey ? recKey[pk0] : undefined);
+    if (val == null || String(val) === '') return undefined;
+    consumed.add(name);
+    if (seg[0] === ':') {
+      out.push(recTable && name === recordParam ? formatId(val) : encode(val));
+    } else {
+      const parts = String(val).split('/').filter(Boolean);
+      if (!parts.length) return undefined;
+      for (const part of parts) out.push(encode(part));
+    }
+  }
+  if (recTable && !pattern.catchAll && !pattern.params.includes(recordParam)) {
+    const rawRec = params[recordParam] ?? (pk0 && recKey ? recKey[pk0] : undefined);
+    if (rawRec != null && String(rawRec) !== '') {
+      consumed.add(recordParam);
+      out.push(formatId(rawRec));
+    }
+  }
+  return { segments: out, consumed };
+}
+
+/**
+ * Serialize a view/page route (pattern-routed, record-backed `definePage({ record })`, or static segment),
+ * splitting consumed path params from remaining query params. Shared by `resolveAppHref` and `sayEntry`.
+ */
+export function viewRouteSegments(
+  book: AddressBook,
+  key: string,
+  params: Readonly<Record<string, string>> | undefined,
+  options?: { readonly slug?: string; readonly recordKey?: Readonly<Record<string, unknown>>; readonly natural?: unknown },
+): { readonly segments: string[]; readonly rest?: Record<string, string>; readonly dynamic?: boolean } | undefined {
+  const drop = (skip: (k: string) => boolean) => {
+    if (!params) return undefined;
+    const entries = Object.entries(params).filter(([k]) => !skip(k));
+    return entries.length ? Object.fromEntries(entries) : undefined;
+  };
+  const pattern = book.viewPatterns.get(key);
+  if (pattern) {
+    const built = patternSegments(book, pattern, params ?? {}, options);
+    return built ? { segments: built.segments, rest: drop((k) => built.consumed.has(k)), dynamic: pattern.params.length > 0 } : undefined;
+  }
+  const seg = book.views.get(key);
+  if (!seg) return undefined;
+  const target = book.routes.get(seg);
+  if (target?.kind === 'dashboard' && target.recordTable) {
+    const paramName = target.recordParam ?? 'id';
+    const rawId = params?.[paramName];
+    const pk0 = primaryKeyOf(book.tables.get(target.recordTable))[0] ?? paramName;
+    const recKey = options?.recordKey ?? (rawId ? { [pk0]: rawId } : undefined);
+    if (rawId && recKey) {
+      const segments = recordSegments(book, target.recordTable, {
+        key: recKey,
+        natural: options?.natural,
+        via: seg,
+        ...(options?.slug ? { slug: options.slug } : {}),
+      });
+      if (segments) return { segments, rest: drop((k) => k === paramName), dynamic: true };
+    }
+  }
+  return { segments: [encodeURIComponent(seg)], rest: params ? { ...params } : undefined };
+}
+
+/**
+ * Resolve one canonical inside-App path (`/{app}/...`) for `useHref` across client SPA and SSR.
+ * Record-backed free-form pages (`definePage({ record })` or `open: { page }`) fold their record param into
+ * a clean path segment (`/item/1` or `/item/1-leica-m3-double-stroke` when `slug: true` and a slug/row is given).
+ * Pattern-routed pages (`definePage({ path: '/pieces/:category/:id' })`) interpolate `:param` and `*rest`
+ * segments cleanly and leave any remaining params in the query string.
+ */
+export function resolveAppHref(
+  book: AddressBook,
+  appId: string,
+  to: AppHrefTarget,
+  recordLabel?: (table: string) => string | undefined,
+): string | undefined {
+  const root = `/${encodeURIComponent(appId)}`;
+  if (to.kind === 'signIn') return `${root}/sign-in`;
+  if (to.kind === 'home') return root;
+  if (to.kind === 'view' || to.kind === 'page') {
+    const built = viewRouteSegments(book, to.kind === 'view' ? to.view : to.path, to.params, {
+      slug: to.slug ? addressSlug(to.slug) : undefined,
+    });
+    if (!built) return undefined;
+    const query = built.rest ? new URLSearchParams(built.rest).toString() : '';
+    const path = `${root}/${built.segments.join('/')}`;
+    return query ? `${path}?${query}` : path;
+  }
+  const pattern = book.viewPatterns.get(to.view);
+  const seg = pattern ? undefined : book.views.get(to.view);
+  const target = pattern ? pattern.target : seg ? book.routes.get(seg) : undefined;
+  const table =
+    target?.kind === 'list' ? target.table : target?.kind === 'dashboard' && target.recordTable ? target.recordTable : undefined;
+  if (!table) return undefined;
+  const slug = addressSlug(to.slug ?? rowSlugText(to.key, recordLabel?.(table), primaryKeyOf(book.tables.get(table)))) || undefined;
+  if (pattern) {
+    const built = patternSegments(book, pattern, {}, { recordKey: to.key, slug });
+    return built ? `${root}/${built.segments.join('/')}` : undefined;
+  }
+  const segments = recordSegments(book, table, {
+    key: to.key,
+    ...(target?.kind === 'dashboard' ? { via: seg } : {}),
+    ...(to.tab ? { tab: to.tab } : {}),
+    ...(slug ? { slug } : {}),
+  });
+  return segments ? `${root}/${segments.join('/')}` : undefined;
 }
 
 interface RecordAddress {
@@ -517,7 +770,7 @@ function single(value: unknown, column?: string): string {
 /* ---------- reading ---------- */
 
 type ParsedAddress =
-  | { kind: 'route'; target: RouteTarget }
+  | { kind: 'route'; target: RouteTarget; params?: Record<string, string> }
   | { kind: 'new'; target: RouteTarget & { table: string } }
   /** One of the person's conversations with the assistant: `/assistant/{id}`. */
   | { kind: 'conversation'; target: RouteTarget; id: string }
@@ -529,6 +782,7 @@ type ParsedAddress =
       natural?: { column: string; value: string };
       tab?: string;
       slugged?: boolean;
+      params?: Record<string, string>;
     };
 
 const decode = (text: string): string | undefined => {
@@ -539,15 +793,55 @@ const decode = (text: string): string | undefined => {
   }
 };
 
-/**
- * An address after the App's id, read: the segments as the browser sent
- * them, still escaped. Undefined for anything that is not an App address —
- * a query-language segment, the walk's `@`/`~` forms — which the caller
- * reads the older way and rewrites.
- */
-export function readAppSegments(book: AddressBook, raw: readonly string[]): ParsedAddress | undefined {
-  if (!raw.length || raw.some((segment) => OLDER_MARKS.test(segment))) return undefined;
-  const head = decode(raw[0]);
+/** Match one `PatternRoute` against raw URL segments, decoding `:param`, `*rest`, and optional record key/slug. */
+function matchPatternRoute(
+  book: AddressBook,
+  pattern: PatternRoute,
+  raw: readonly string[],
+  head: string | undefined,
+): ParsedAddress | undefined {
+  if (isParamSeg(pattern.segments[0] ?? '') && head !== undefined && RESERVED_PATHS.includes(head)) return undefined;
+  const { recordTable: recTable, recordParam = 'id' } = pattern.target;
+  const len = pattern.segments.length;
+  const trailingRecord = Boolean(recTable && !pattern.catchAll && !pattern.params.includes(recordParam));
+  if (pattern.catchAll ? raw.length < len : trailingRecord ? raw.length !== len && raw.length !== len + 1 : raw.length !== len)
+    return undefined;
+  const params: Record<string, string> = {};
+  let recordRead: ReturnType<typeof readKey>;
+  const takeRecord = (rawSeg: string, name: string) => {
+    const read = readKey(book, recTable!, rawSeg);
+    if (!read) return false;
+    recordRead = read;
+    const pkVal = Object.values(read.key)[0];
+    if (pkVal !== undefined) params[name] = String(pkVal);
+    return true;
+  };
+  for (let i = 0; i < len; i++) {
+    const seg = pattern.segments[i]!;
+    if (seg[0] === ':') {
+      const name = seg.slice(1);
+      if (recTable && name === recordParam) {
+        if (!takeRecord(raw[i]!, name)) return undefined;
+      } else {
+        const val = decode(raw[i]!);
+        if (!val) return undefined;
+        params[name] = val;
+      }
+    } else if (seg[0] === '*') {
+      const tail = raw.slice(i).map(decode);
+      if (tail.some((v) => !v)) return undefined;
+      params[seg.slice(1)] = tail.join('/');
+    } else if (decode(raw[i]!) !== seg) return undefined;
+  }
+  if (trailingRecord && raw.length === len + 1 && !takeRecord(raw[len]!, recordParam)) return undefined;
+  const extra = Object.keys(params).length ? { params } : {};
+  return recordRead && recTable
+    ? { kind: 'record', target: pattern.target, table: recTable, ...recordRead, ...extra }
+    : { kind: 'route', target: pattern.target, ...extra };
+}
+
+/** Static single-segment route matching (views, records, child records, built-in rooms). */
+function readStaticSegments(book: AddressBook, raw: readonly string[], head: string | undefined): ParsedAddress | undefined {
   /* A table's own name over a record (`/desk/incident/BLU-201`, where the
      incident's view is `tickets`) is read under the route its records are
      addressed through, and so said there — never as the older reading's
@@ -609,6 +903,26 @@ export function readAppSegments(book: AddressBook, raw: readonly string[]): Pars
     key: { [child.parent.column]: read.key[pk[0]], [child.parent.child]: down },
     ...(tab ? { tab } : {}),
   };
+}
+
+/**
+ * An address after the App's id, read: the segments as the browser sent
+ * them, still escaped. Undefined for anything that is not an App address —
+ * a query-language segment, the walk's `@`/`~` forms — which the caller
+ * reads the older way and rewrites.
+ */
+export function readAppSegments(book: AddressBook, raw: readonly string[]): ParsedAddress | undefined {
+  if (!raw.length || raw.some((segment) => OLDER_MARKS.test(segment))) return undefined;
+  const head = decode(raw[0]);
+  const matchAny = (exact: boolean) => {
+    for (const p of book.patterns) {
+      if ((p.params.length === 0) !== exact) continue;
+      const m = matchPatternRoute(book, p, raw, head);
+      if (m) return m;
+    }
+    return undefined;
+  };
+  return (raw.length > 1 ? matchAny(true) : undefined) ?? readStaticSegments(book, raw, head) ?? matchAny(false);
 }
 
 /** An id segment as the table's route reads it. */
@@ -707,13 +1021,24 @@ export function naturalKeyProblems(book: AddressBook, tenantOwned: (table: strin
  */
 export function mountClashes(book: AddressBook, taken: Readonly<Record<string, string>>): string[] {
   return Object.entries(taken).flatMap(([app, segment]) => {
+    const out: string[] = [];
     const target = book.routes.get(segment);
-    return target
-      ? [
-          `${describe(target)}: its address "/${segment}" is where the App "${app}" is mounted, beside this one at the root. ` +
+    if (target) {
+      out.push(
+        `${describe(target)}: its address "/${segment}" is where the App "${app}" is mounted, beside this one at the root. ` +
+          `Give it another "path", or mount "${app}" elsewhere (--mount ${app}=/<segment>).`,
+      );
+    }
+    for (const pattern of book.patterns) {
+      const first = pattern.segments[0];
+      if (first && !isParamSeg(first) && first === segment) {
+        out.push(
+          `${describe(pattern.target)}: its path "/${pattern.pattern}" starts with "/${segment}", where the App "${app}" is mounted, beside this one at the root. ` +
             `Give it another "path", or mount "${app}" elsewhere (--mount ${app}=/<segment>).`,
-        ]
-      : [];
+        );
+      }
+    }
+    return out;
   });
 }
 
@@ -766,6 +1091,30 @@ export function routeTable(book: AddressBook, home: string): Array<{ path: strin
           what: `one record of "${table.name}", under its "${book.tables.get(parent.table)!.name}"`,
         });
       }
+    }
+  }
+  for (const pattern of book.patterns) {
+    const target = pattern.target;
+    const what = describe(target);
+    const recTable = target.recordTable;
+    const recParam = target.recordParam ?? 'id';
+    const recRoute = recTable ? book.records.get(recTable) : undefined;
+    const displayPattern = pattern.segments
+      .map((s) => (s[0] === ':' && recTable && s.slice(1) === recParam && recRoute?.slug ? `${s}[-slug]` : s))
+      .join('/');
+    const at = `${under}/${displayPattern}`;
+    rows.push({ path: at, what });
+    if (recTable && !pattern.catchAll && !pattern.params.includes(recParam)) {
+      const table = book.tables.get(recTable);
+      const pk = primaryKeyOf(table);
+      const id = pk.length === 1 ? `{${pk[0]}}${recRoute?.slug ? '[-slug]' : ''}` : `{${recParam}}`;
+      rows.push({ path: `${at}/${id}`, what: `one record of "${table?.name ?? recTable}"` });
+    }
+    const pathParamSet = new Set(pattern.params);
+    if (recTable) pathParamSet.add(recParam);
+    const queryParams = (target.params ?? []).filter((name) => !pathParamSet.has(name));
+    if (queryParams.length) {
+      rows.push({ path: `${at}?${queryParams.map((name) => `${name}=…`).join('&')}`, what: `${what}, at the place it keeps` });
     }
   }
   return rows;

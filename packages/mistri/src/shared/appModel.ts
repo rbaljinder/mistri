@@ -888,6 +888,8 @@ interface AppPageManifest {
   layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
   /** Declarative single-record (+ joined parent/child includes) binding resolved during SSR and client navigation (Preview). */
   recordQuery?: AppPageRecordQuery;
+  /** Declarative collection binding (`definePage({ rows })`) preloaded during SSR and client navigation (Preview). */
+  rowsQuery?: AppPageRowsQuery;
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word
       after the record's address (`/compass/accounts/13/map`). Such a page has no address or menu entry of its own. */
   record?: AppPageRecord;
@@ -900,6 +902,21 @@ export interface AppPageRecordQuery {
   readonly show?: readonly string[];
   readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
 }
+
+/** One declarative collection query (`definePage({ rows: { from, ... } })` or one entry of a named `rows` map). */
+export interface AppPageRowsEntry {
+  readonly from: string;
+  readonly where?: Readonly<Record<string, unknown>>;
+  readonly dynamicWhere?: true;
+  readonly query?: string;
+  readonly show?: readonly string[];
+  readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+  readonly sort?: string;
+  readonly limit?: number;
+}
+
+/** Declarative collection binding: a single query (`{ from, ... }`) or a named map (`{ kind: 'map', queries }`). */
+export type AppPageRowsQuery = AppPageRowsEntry | { readonly kind: 'map'; readonly queries: Readonly<Record<string, AppPageRowsEntry>> };
 
 /** Where a page that is a record's tab is drawn. */
 export interface AppPageRecord {

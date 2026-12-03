@@ -144,10 +144,11 @@ async function sitemap(ctx: RequestContext, origin: string): Promise<string | nu
   const under = home.replace(/\/$/, '');
   /* The fixed addresses: the route table's rows with nothing left to fill in, that a visitor reads (not a New form, an inbox or the assistant). */
   const fixed = routeTable(book, home)
-    .filter((row) => !/[{?…]/.test(row.path) && !row.path.endsWith('/new'))
+    .filter((row) => !/[{?…:*]/.test(row.path) && !row.path.endsWith('/new'))
     .filter((row) => {
       if (row.path === home) return true;
-      const target = book.routes.get(decodeURIComponent(row.path.slice(under.length + 1)));
+      const rel = decodeURIComponent(row.path.slice(under.length + 1));
+      const target = book.routes.get(rel) ?? book.patterns.find((p) => p.pattern === rel)?.target;
       if (target?.kind === 'dashboard' && target.recordTable) return false;
       return target?.kind === 'list' || target?.kind === 'dashboard';
     })

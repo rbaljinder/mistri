@@ -38,7 +38,54 @@ vi.mock('./componentLoader.js', async () => {
   function Refreshing(props: { data: { n: number }; refresh: () => void }) {
     return <button onClick={props.refresh}>{`n ${props.data.n}`}</button>;
   }
-  const parts: Record<string, unknown> = { breaching: Breaching, summary: Summary, refreshing: Refreshing };
+  const CategoryRows = Object.assign(
+    function CategoryRows(props: { params: { slug?: string }; rows: Array<{ title: string }> }) {
+      return <p>{`cat:${props.params.slug ?? ''} count:${props.rows.length} first:${props.rows[0]?.title ?? 'none'}`}</p>;
+    },
+    {
+      definition: {
+        rows: {
+          from: 'listing',
+          where: ({ params }: { params: { slug?: string } }) =>
+            params.slug === 'unknown' ? false : { status: 'live', category: params.slug },
+        },
+        seo: ({ params, rows }: { params: { slug?: string }; rows: unknown[] }) => ({
+          title: `${params.slug} (${rows.length})`,
+        }),
+      },
+    },
+  );
+  const ShowroomMap = Object.assign(
+    function ShowroomMap(props: {
+      params: { slug?: string };
+      rows: { matching: Array<{ title: string }>; sellers: Array<{ name: string }> };
+    }) {
+      return (
+        <p>{`hub:${props.params.slug ?? ''} m:${props.rows.matching.length} s:${props.rows.sellers.length}:${props.rows.sellers[0]?.name ?? 'none'}`}</p>
+      );
+    },
+    {
+      definition: {
+        rows: {
+          matching: {
+            from: 'listing',
+            where: ({ params }: { params: { slug?: string } }) => (params.slug === 'empty' ? false : { category: params.slug }),
+          },
+          sellers: { from: 'seller', where: { verified: true } },
+        },
+        seo: ({ params, rows }: { params: { slug?: string }; rows: { matching: unknown[]; sellers: unknown[] } }) => ({
+          title: `${params.slug} (${rows.matching.length}/${rows.sellers.length})`,
+        }),
+      },
+    },
+  );
+  const parts: Record<string, unknown> = {
+    breaching: Breaching,
+    summary: Summary,
+    refreshing: Refreshing,
+    categoryRows: CategoryRows,
+    showroomMap: ShowroomMap,
+  };
   return { loadComponent: (id: string) => Promise.resolve(parts[id] ?? Authoring) };
 });
 vi.mock('../../../../../kit/src/client/core.js', () => ({
@@ -262,4 +309,96 @@ test("a dashboard custom section's window bounds and query edges follow the App'
   );
   expect(await screen.findByText('main half last 7 days 2026-11-14..2026-11-22 no record')).toBeInTheDocument();
   expect(asked.map((ask) => ask.text)).toContain('visit booked_at < 2026-11-22 and starts_at = last 7 days count');
+});
+
+test('a free-form page with declarative rows receives typed params and preloaded rows, skips query when where returns false, and syncs seo title', async () => {
+  const rowsFn = vi.fn(async () => ({ rows: [{ id: 1, title: 'Leica M3' }], more: false }));
+  const branding = () => ({ name: 'Foundry' });
+  const deployment = () => ({ name: 'Foundry' });
+  const drawSlug = (slug: string) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UiHostContext.Provider value={{ scope: ['probe'], rows: rowsFn, branding, deployment } as never}>
+          <CustomPageBody
+            frame={
+              {
+                view: 'category',
+                label: 'Category',
+                reads: ['listing'],
+                commands: [],
+                params: ['slug'],
+                rowsQuery: { from: 'listing', dynamicWhere: true, show: ['title'], sort: 'id asc', limit: 24 },
+                get: (name: string) => (name === 'slug' ? slug : undefined),
+                set: vi.fn(),
+              } as never
+            }
+            section={{ kind: 'custom', component: { id: 'categoryRows' } } as never}
+          />
+        </UiHostContext.Provider>
+      </QueryClientProvider>,
+    );
+  drawSlug('cameras');
+  expect(await screen.findByText('cat:cameras count:1 first:Leica M3')).toBeInTheDocument();
+  expect(rowsFn).toHaveBeenCalledWith('listing', {
+    keys: true,
+    page: 'category',
+    where: { status: 'live', category: 'cameras' },
+    show: ['title'],
+    sort: 'id asc',
+    limit: 24,
+  });
+  expect(document.title).toBe('cameras (1) · Foundry');
+  cleanup();
+  rowsFn.mockClear();
+  drawSlug('unknown');
+  expect(await screen.findByText('cat:unknown count:0 first:none')).toBeInTheDocument();
+  expect(rowsFn).not.toHaveBeenCalled();
+});
+
+test('a free-form page with a named rows map preloads entries in parallel, skips only false entries, and syncs seo title', async () => {
+  const rowsFn = vi.fn(async (resource: string) =>
+    resource === 'listing'
+      ? { rows: [{ id: 1, title: 'Leica M3' }], more: false }
+      : { rows: [{ id: 2, name: 'Pacific Optics' }], more: false },
+  );
+  const branding = () => ({ name: 'Foundry' });
+  const deployment = () => ({ name: 'Foundry' });
+  const drawSlug = (slug: string) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UiHostContext.Provider value={{ scope: ['probe'], rows: rowsFn, branding, deployment } as never}>
+          <CustomPageBody
+            frame={
+              {
+                view: 'showroom',
+                label: 'Showroom',
+                reads: ['listing', 'seller'],
+                commands: [],
+                params: ['slug'],
+                rowsQuery: {
+                  kind: 'map',
+                  queries: {
+                    matching: { from: 'listing', dynamicWhere: true },
+                    sellers: { from: 'seller', where: { verified: true } },
+                  },
+                },
+                get: (name: string) => (name === 'slug' ? slug : undefined),
+                set: vi.fn(),
+              } as never
+            }
+            section={{ kind: 'custom', component: { id: 'showroomMap' } } as never}
+          />
+        </UiHostContext.Provider>
+      </QueryClientProvider>,
+    );
+  drawSlug('cameras');
+  expect(await screen.findByText('hub:cameras m:1 s:1:Pacific Optics')).toBeInTheDocument();
+  expect(document.title).toBe('cameras (1/1) · Foundry');
+  cleanup();
+  rowsFn.mockClear();
+  drawSlug('empty');
+  expect(await screen.findByText('hub:empty m:0 s:1:Pacific Optics')).toBeInTheDocument();
+  expect(rowsFn).toHaveBeenCalledTimes(1);
+  expect(rowsFn).toHaveBeenCalledWith('seller', expect.objectContaining({ where: { verified: true } }));
+  expect(document.title).toBe('empty (0/1) · Foundry');
 });

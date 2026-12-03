@@ -38,7 +38,7 @@ export function Value({
   compact = false,
   className,
 }: {
-  value: unknown;
+  value?: unknown;
   resource?: string;
   column?: string;
   row?: Readonly<Record<string, unknown>>;
@@ -49,21 +49,22 @@ export function Value({
   const host = useUiHost();
   const known = resource && column ? host.column(resource, column) : undefined;
   const baseRule = authoredDisplay(display) ?? known?.rule ?? null;
-  if (value === null || value === undefined || value === '') {
+  const resolved = value !== undefined ? value : row && column && Object.hasOwn(row, column) ? row[column] : undefined;
+  if (resolved === null || resolved === undefined || resolved === '') {
     return <span className={className ? `null ${className}` : 'null'}>{baseRule?.empty ?? '—'}</span>;
   }
   const rule =
     baseRule?.currencyColumn && row
       ? { ...baseRule, currency: rowCurrency(baseRule, row, baseRule.currency ?? '') || undefined }
       : baseRule;
-  const inner = <DrawnValue value={value} rule={rule} known={known} authored={display !== undefined} compact={compact} />;
+  const inner = <DrawnValue value={resolved} rule={rule} known={known} authored={display !== undefined} compact={compact} />;
   const drawn = rule?.face ? <span className={`face-${rule.face}`}>{inner}</span> : inner;
   /* A rule's `copy` is the record's copy button (CopyValue), never for a value a mask hides. */
-  if (!rule?.copy || maskedText(rule, value) !== undefined) {
+  if (!rule?.copy || maskedText(rule, resolved) !== undefined) {
     return className ? <span className={className}>{drawn}</span> : drawn;
   }
   return (
-    <CopyBeside value={value} label={known?.label ?? column ?? sayKit('aValue')} className={className}>
+    <CopyBeside value={resolved} label={known?.label ?? column ?? sayKit('aValue')} className={className}>
       {drawn}
     </CopyBeside>
   );

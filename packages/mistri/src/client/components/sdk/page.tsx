@@ -128,15 +128,18 @@ export function Panel({
   );
 }
 
-/** What a page's component is drawn with: its loader's result, declarative record, and the props the platform placed it with. */
-export interface PageProps<D = unknown, Rec = unknown> {
+/** What a page's component is drawn with: its loader's result, declarative record/rows, address params, and the props the platform placed it with. */
+export interface PageProps<D = unknown, Rec = unknown, Rows = readonly Record<string, unknown>[]> {
   data: D;
   record?: Rec;
+  rows?: Rows;
+  params: Readonly<Record<string, string | undefined>>;
   props: Readonly<Record<string, unknown>>;
 }
 
 const FIELDS = [
   'label',
+  'path',
   'icon',
   'nav',
   'roles',
@@ -157,6 +160,7 @@ const FIELDS = [
   'seo',
   'render',
   'record',
+  'rows',
 ];
 
 /** The keys `defineSurface` takes: a free-form page's, but what only something drawn by mistri has (server/app/appSurfaces.ts). */
@@ -238,7 +242,14 @@ export function definePage<D = unknown>(
   const { component, ...fields } = definition;
   for (const name of Object.keys(fields)) if (!FIELDS.includes(name)) throw new TypeError(say('definePageHasNo', { name }));
   const draw = component;
-  const kinds = paramKinds(fields.params);
+  const baseKinds = paramKinds(fields.params);
+  const recordField = fields.record && typeof fields.record === 'object' ? (fields.record as { param?: unknown }) : undefined;
+  const recordParam = recordField
+    ? typeof recordField.param === 'string' && recordField.param.trim()
+      ? recordField.param.trim()
+      : 'id'
+    : undefined;
+  const kinds = recordParam && !Object.hasOwn(baseKinds, recordParam) ? { ...baseKinds, [recordParam]: 'id' as const } : baseKinds;
   // The kinds ride the page's context, so a control bound to a param reads its words without the page naming them twice.
   const Page = (props: PageProps<D>) => createElement(UiParamKindsContext.Provider, { value: kinds }, createElement(draw, props));
   function useParam(name: string) {

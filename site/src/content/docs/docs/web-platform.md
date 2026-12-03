@@ -65,11 +65,9 @@ For detail pages (product pages, vehicle detail pages, profiles), declare `recor
 ```tsx title="examples/apps/foundry/pages/item.page.tsx"
 export default definePage({
   public: true,
-  reads: ['listing', 'listing_photo', 'seller'],
-  params: { id: 'id' },
+  reads: ['listing_photo', 'seller'], // 'listing' and params.id are inferred from `record`
   record: {
     from: 'listing',
-    param: 'id',
     show: ['id', 'title', 'maker', 'category', 'year_made', 'price_cents', 'status', 'description'],
     include: {
       seller: { via: 'seller_id', show: ['id', 'name', 'city', 'specialty', 'bio'] },
@@ -104,7 +102,32 @@ export default definePage({
 });
 ```
 
-When a page instead uses a server `loader`, `seo({ data, params })` receives the loader's typed `data` with zero duplicate database queries. JSON-LD is emitted in an escaped `<script type="application/ld+json">` tag without loosening CSP (`script-src` never adds `'unsafe-inline'`).
+When a page instead uses a server `loader`, `seo({ data, params })` receives the loader's typed `data` with zero duplicate database queries. JSON-LD is emitted in an escaped `<script type="application/ld+json">` tag without loosening CSP (`script-src` never adds `'unsafe-inline'`), and client-side SPA navigations keep `document.title` and `<meta name="description">` in sync with `seo(...)` automatically.
+
+**Clean record paths, slugs & dynamic `path` routes:** Any `definePage({ record: { from } })` automatically gets clean path routing (`/<page>/<id>`, or `/<page>/<id>-<slug>` when the resource sets `slug: true` and `recordLabel` in `app.ts`), and infers `from` in `reads` and `param` (default `'id'`) in `params`. To declare a custom URL pattern directly on the page — including multi-segment paths, dynamic `:param` segments, or a trailing `*rest` catch-all — pass `path` to `definePage`:
+
+```tsx
+export default definePage({
+  label: 'Category',
+  path: '/category/:slug', // or '/pieces/:category/:id' (with `record`) or '/docs/*slug'
+  public: true,
+  rows: {
+    from: 'listing', // automatically added to `reads`
+    where: ({ params }) => ({ status: 'live', category: params.slug }), // return `false` to skip querying
+    show: ['id', 'title', 'price_cents'],
+    sort: 'id asc',
+  },
+  seo({ params: { slug }, rows }) {
+    return { title: `${slug} (${rows.length}) — Foundry Market` };
+  },
+  component({ params: { slug }, rows }) {
+    // `slug` is typed as `string` from `path`; `rows` is preloaded during SSR and SPA navigation
+    return <h1>{slug}: {rows.length} pieces</h1>;
+  },
+});
+```
+
+Need multiple collections on one page? Pass a named map to `rows` (`rows: { listings: { from: 'listing', ... }, sellers: { from: 'seller', ... } }`) — every query runs in parallel, each `from` table is auto-added to `reads`, and `seo` / `component` receive `{ rows: { listings, sellers } }`. Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`. Pages needing interactive client-side filtering can still omit `rows` and call `page.useRows(...)` / `page.useParam(...)` directly.
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 

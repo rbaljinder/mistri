@@ -2,7 +2,8 @@
  * List-view presentation parsers (`checklist`, `queue`, `board`, `calendar`,
  * `tree`, `gantt`, `cards`, `split`, `custom`) extracted from `appViews.ts`.
  */
-import { CARDS_MAX_LINES, parseCards } from '@mistriwork/engine/shared/appCards.js';
+import { CARDS_MAX_LINES } from '@mistriwork/engine/shared/appCards.js';
+import { parseCards } from '@mistriwork/engine/shared/appCardsParse.js';
 import { parseCustomList } from '@mistriwork/engine/shared/appComponents.js';
 import { parseIcon } from '@mistriwork/engine/shared/appIcons.js';
 import {

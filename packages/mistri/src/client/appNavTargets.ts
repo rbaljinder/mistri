@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AppPayloadApp, AppPayloadNavNode } from '../shared/appPayload.js';
 import { parseAppTarget, type BoundAppTarget } from '@mistriwork/engine/shared/appLinks.js';
-import { appAddressBook, recordSegments } from '../shared/appAddress.js';
+import { clientAddressBook, recordSegments } from '../shared/appAddress.js';
 import { viewOrder } from '../shared/appModel.js';
 import { tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { shown } from '@mistriwork/kit/client/addressMount.js';
@@ -50,7 +50,7 @@ export function localAppNavTarget(
   try {
     const target = parseAppTarget(raw) as BoundAppTarget;
     if (!app.id || target.app !== app.id || target.tenant || !schema) return;
-    const book = appAddressBook({
+    const book = clientAddressBook({
       views: app.views,
       order: viewOrder(app),
       resources: app.resources,

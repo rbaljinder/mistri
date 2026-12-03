@@ -241,8 +241,22 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         });
         const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
 
-        /* Preload the page's primary loader result (`data` prop) and/or declarative `record` binding in parallel. */
+        /* Preload the page's primary loader (`data`), declarative `record`, and/or declarative `rows` in parallel. */
+        type RuntimeRowsEntry = {
+          where?:
+            | Readonly<Record<string, unknown>>
+            | ((ctx: { params: Readonly<Record<string, string>> }) => Readonly<Record<string, unknown>> | false | undefined);
+        };
+        const pageDef = (
+          PageComponent as {
+            definition?: {
+              seo?: unknown;
+              rows?: RuntimeRowsEntry | Readonly<Record<string, RuntimeRowsEntry>>;
+            };
+          }
+        ).definition;
         const recQuery = input.page.recordQuery;
+        const rowsQuery = input.page.rowsQuery;
         const resolveRecordKey = (): string | number | undefined => {
           if (!recQuery) return undefined;
           const raw = input.place[recQuery.param];
@@ -258,7 +272,54 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           return raw;
         };
         const recordKey = resolveRecordKey();
-        const [initialData, initialRecord] = await Promise.all([
+        const fetchRowsEntry = async (
+          spec: {
+            readonly from: string;
+            readonly where?: Readonly<Record<string, unknown>>;
+            readonly query?: string;
+            readonly show?: readonly string[];
+            readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+            readonly sort?: string;
+            readonly limit?: number;
+          },
+          runtimeEntry: RuntimeRowsEntry | undefined,
+        ) => {
+          let where: Readonly<Record<string, unknown>> | undefined;
+          if (typeof runtimeEntry?.where === 'function') {
+            const out = runtimeEntry.where({ params: input.place });
+            if (out === false) return [];
+            where = out;
+          } else {
+            where = (runtimeEntry?.where as Readonly<Record<string, unknown>> | undefined) ?? spec.where;
+          }
+          return host
+            .rows(spec.from, {
+              keys: true,
+              page: input.viewKey,
+              ...(where ? { where } : {}),
+              ...(spec.query ? { query: spec.query } : {}),
+              ...(spec.show ? { show: spec.show } : {}),
+              ...(spec.include ? { include: spec.include } : {}),
+              ...(spec.sort ? { sort: spec.sort } : {}),
+              ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
+            })
+            .then((reply) => reply.rows)
+            .catch(() => []);
+        };
+        const loadInitialRows = async (): Promise<unknown> => {
+          if (!rowsQuery) return undefined;
+          if ('kind' in rowsQuery) {
+            const runtimeMap = pageDef?.rows as Readonly<Record<string, RuntimeRowsEntry>> | undefined;
+            const pairs = await Promise.all(
+              Object.entries(rowsQuery.queries).map(
+                async ([name, entry]) => [name, await fetchRowsEntry(entry, runtimeMap?.[name])] as const,
+              ),
+            );
+            return Object.fromEntries(pairs);
+          }
+          return fetchRowsEntry(rowsQuery, pageDef?.rows as RuntimeRowsEntry | undefined);
+        };
+        const [initialData, initialRecord, initialRows] = await Promise.all([
           input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
           recQuery && recordKey !== undefined
             ? host
@@ -268,16 +329,18 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                 })
                 .catch(() => null)
             : Promise.resolve(null),
+          loadInitialRows(),
         ]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
-        /* Co-located dynamic SEO: reuse the loader's `data` and/or declarative `record` with zero duplicate DB reads. */
-        const seoFn = (PageComponent as { definition?: { seo?: unknown } }).definition?.seo;
+        /* Co-located dynamic SEO: reuse the loader's `data`, declarative `record`, and/or `rows` with zero duplicate DB reads. */
+        const seoFn = pageDef?.seo;
         if (typeof seoFn === 'function' && !input.signedIn && input.onSeo) {
           try {
             const rawSeo = seoFn({
               data: initialData ?? null,
               ...(recQuery ? { record: initialRecord ?? null } : {}),
+              ...(rowsQuery ? { rows: initialRows } : {}),
               params: input.place,
             });
             if (rawSeo !== undefined && rawSeo !== null) {
@@ -307,7 +370,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         const noopRefresh = () => {};
         const pageProps = {
           data: initialData ?? null,
+          params: input.place,
           ...(recQuery ? { record: initialRecord ?? null } : {}),
+          ...(rowsQuery ? { rows: initialRows } : {}),
           props: {},
           refresh: noopRefresh,
         };

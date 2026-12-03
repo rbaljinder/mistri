@@ -51,6 +51,7 @@ const RECORD_TAB_FILE = /^([^/]+)\/\[id\]\/([^/]+)\.page\.(tsx|jsx)$/;
 /** The keys `definePage` takes, beside `component`. */
 const PAGE_KEYS = [
   'label',
+  'path',
   'icon',
   'nav',
   'roles',
@@ -72,6 +73,7 @@ const PAGE_KEYS = [
   'dynamicSeo',
   'render',
   'recordQuery',
+  'rowsQuery',
 ];
 /** The keys `defineLayout` takes, beside `component`. */
 const LAYOUT_KEYS = ['reads', 'optionalReads'];
@@ -285,6 +287,10 @@ function checkedFields(raw: unknown, key: string, at: string, tab = false): Reco
   /* A tab is drawn on its record's page: it has no menu entry, and its place is its file's. */
   if (tab && raw.nav !== undefined)
     throw new Error(`[page-nav] ${at} is a record's tab and has "nav": a tab is reached from its record's page, so it takes none.`);
+  if (tab && raw.path !== undefined)
+    throw new Error(
+      `[page-path] ${at} is a record's tab and has "path": a tab is drawn on its record's page, at its record's address, so it takes none.`,
+    );
   if (!VIEW_KEY.test(key) || !COMPONENT_ID.test(pageComponentId(key)) || RESERVED_PATHS.includes(key)) {
     throw new Error(
       `[page-path] ${at}: "${key}" is not a page's path — lowercase letters, digits and hyphens, at most 43 characters, and not one the server answers itself (${RESERVED_PATHS.join(', ')}).`,
@@ -402,9 +408,9 @@ export function placePages(
       extraOptionalReads.length > 0
         ? [...new Set([...(Array.isArray(fields.optionalReads) ? (fields.optionalReads as unknown[]) : []), ...extraOptionalReads])]
         : fields.optionalReads;
-    if (page.record && fields.recordQuery !== undefined) {
+    if (page.record && (fields.recordQuery !== undefined || fields.rowsQuery !== undefined)) {
       throw new Error(
-        `[page-file] ${at} is a record's tab (pages/<view>/[id]/<tab>.page.tsx) and cannot also declare definePage({ record }).`,
+        `[page-file] ${at} is a record's tab (pages/<view>/[id]/<tab>.page.tsx) and cannot also declare definePage({ record }) or definePage({ rows }).`,
       );
     }
     views[page.key] = {
@@ -413,6 +419,7 @@ export function placePages(
       component: { id: pageComponentId(page.key), module: page.module, kind: 'page' },
       ...(page.record ? { record: page.record } : {}),
       ...pick(fields, [
+        'path',
         'icon',
         'description',
         'favorite',
@@ -433,6 +440,7 @@ export function placePages(
         'dynamicSeo',
         'render',
         'recordQuery',
+        'rowsQuery',
       ]),
       ...(mergedReads !== undefined ? { reads: mergedReads } : {}),
       ...(mergedOptionalReads !== undefined ? { optionalReads: mergedOptionalReads } : {}),
@@ -527,6 +535,28 @@ function standIn(module: HostModule): string {
   if (fields.record !== undefined) {
     fields.recordQuery = fields.record;
     delete fields.record;
+  }
+  if (fields.rows !== undefined) {
+    const stripRows = (entry) => {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.where === 'function') {
+        const { where: _where, ...rest } = entry;
+        return { ...rest, dynamicWhere: true };
+      }
+      return entry;
+    };
+    if (fields.rows && typeof fields.rows === 'object' && !Array.isArray(fields.rows)) {
+      if (typeof fields.rows.from === 'string') {
+        fields.rowsQuery = stripRows(fields.rows);
+      } else {
+        fields.rowsQuery = {
+          kind: 'map',
+          queries: Object.fromEntries(Object.entries(fields.rows).map(([k, v]) => [k, stripRows(v)])),
+        };
+      }
+    } else {
+      fields.rowsQuery = fields.rows;
+    }
+    delete fields.rows;
   }
   return { [Symbol.for(${JSON.stringify(FIELDS)})]: fields, component };
 }`,

@@ -446,12 +446,6 @@ export const REFUSED: readonly Refusal[] = [
   })),
   /* A key that is gone or moved has to be deleted or written elsewhere: no rewrite puts it right. */
   {
-    name: 'path',
-    context: { call: 'definePage' },
-    table: 'page',
-    reason: "is gone: the page is at its file's name (pages/pick-walk.page.tsx is /pick-walk), so delete it",
-  },
-  {
     name: 'icon',
     context: { inside: 'nav', parent: { call: 'definePage' } },
     table: 'page.nav',

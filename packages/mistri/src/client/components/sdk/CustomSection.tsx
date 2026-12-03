@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentTy
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { api, primaryKey, state } from '@mistriwork/kit/client/core.js';
+import { setTabTitle, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { zonedNow } from '../../../shared/appZone.js';
 import { pathEqualityFilter } from '@mistriwork/kit/client/resourceRequests.js';
@@ -54,7 +55,14 @@ type SectionComponentProps =
       /** That window's bounds, as its reads compared against them: `start` in it, `end` the first moment after. */
       window?: { start: string; end: string };
     }
-  | { props: Record<string, unknown>; data: unknown; record?: UiRow | null; refresh: () => void };
+  | {
+      props: Record<string, unknown>;
+      data: unknown;
+      params: Readonly<Record<string, string | undefined>>;
+      record?: UiRow | null;
+      rows?: readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>;
+      refresh: () => void;
+    };
 
 /* One loader per build of a component (componentKey.ts), kept for the page's
    life: a part that has arrived draws at once on its next mount, one that
@@ -277,11 +285,65 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     }
     return rawRecordParam;
   }, [host.schema, rec, rawRecordParam]);
+  type RuntimeRowsEntry = {
+    from: string;
+    where?:
+      | Readonly<Record<string, unknown>>
+      | ((ctx: { params: Readonly<Record<string, string>> }) => Readonly<Record<string, unknown>> | false | undefined);
+    query?: string;
+    show?: readonly string[];
+    include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+    sort?: string;
+    limit?: number;
+  };
+  const [pageDef, setPageDef] = useState<{
+    seo?: unknown;
+    rows?: RuntimeRowsEntry | Readonly<Record<string, RuntimeRowsEntry>>;
+  }>();
+  const pageSeo = pageDef?.seo;
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
-    if (componentId) void loadComponent(componentId).catch(() => {});
+    let cancelled = false;
+    setPageDef(undefined);
+    if (componentId) {
+      void loadComponent(componentId)
+        .then((mod) => {
+          if (cancelled) return;
+          const def = (mod as unknown as { definition?: typeof pageDef }).definition;
+          setPageDef(def ?? {});
+        })
+        .catch(() => {});
+    }
     for (const id of layoutIds ?? []) void loadComponent(id).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [componentId, layoutIds]);
+  const rowsSpec = frame.rowsQuery;
+  const rowsPlan = useMemo(() => {
+    if (!rowsSpec) return null;
+    const isMap = 'kind' in rowsSpec;
+    const rawEntries = 'kind' in rowsSpec ? Object.entries(rowsSpec.queries) : ([['', rowsSpec]] as const);
+    const needsDef = rawEntries.some(([, e]) => e.dynamicWhere);
+    if (needsDef && !pageDef?.rows) return { isMap, waiting: true, entries: [] as const, allSkipped: false };
+    const runtimeMap = isMap ? (pageDef?.rows as Readonly<Record<string, RuntimeRowsEntry>> | undefined) : undefined;
+    const runtimeSingle = !isMap ? (pageDef?.rows as RuntimeRowsEntry | undefined) : undefined;
+    const entries = rawEntries.map(([name, spec]) => {
+      const rt = isMap ? runtimeMap?.[name] : runtimeSingle;
+      if (typeof rt?.where === 'function') {
+        const out = rt.where({ params: place });
+        if (out === false) return { name, spec, skipped: true, where: undefined as Readonly<Record<string, unknown>> | undefined };
+        return { name, spec, skipped: false, where: out };
+      }
+      return {
+        name,
+        spec,
+        skipped: false,
+        where: (rt?.where as Readonly<Record<string, unknown>> | undefined) ?? spec.where,
+      };
+    });
+    return { isMap, waiting: false, entries, allSkipped: entries.every((e) => e.skipped) };
+  }, [rowsSpec, pageDef, place]);
   const loaded = useQuery({
     queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
     queryFn: async () => (await host.load(frame.view, place, frame.loader)) ?? null,
@@ -310,20 +372,107 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     enabled: rec !== undefined && recordKey !== undefined,
     placeholderData: keepPreviousData,
   });
+  const boundRows = useQuery({
+    queryKey: [
+      'mistri-page-rows',
+      ...host.scope,
+      frame.view,
+      rowsPlan?.isMap ?? false,
+      rowsPlan?.entries.map((e) => [
+        e.name,
+        e.spec.from,
+        e.skipped,
+        e.where ?? null,
+        e.spec.query ?? null,
+        e.spec.show ?? null,
+        e.spec.include ?? null,
+        e.spec.sort ?? null,
+        e.spec.limit ?? null,
+      ]) ?? null,
+    ],
+    queryFn: async (): Promise<readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>> => {
+      if (!rowsPlan || rowsPlan.waiting) return rowsPlan?.isMap ? {} : [];
+      const fetchOne = async (entry: (typeof rowsPlan.entries)[number]) => {
+        if (entry.skipped) return [];
+        const reply = await host.rows(entry.spec.from, {
+          keys: true,
+          page: frame.view,
+          ...(entry.where ? { where: entry.where } : {}),
+          ...(entry.spec.query ? { query: entry.spec.query } : {}),
+          ...(entry.spec.show ? { show: entry.spec.show } : {}),
+          ...(entry.spec.include ? { include: entry.spec.include } : {}),
+          ...(entry.spec.sort ? { sort: entry.spec.sort } : {}),
+          ...(entry.spec.limit !== undefined ? { limit: entry.spec.limit } : {}),
+        });
+        return reply.rows;
+      };
+      if (rowsPlan.isMap) {
+        const pairs = await Promise.all(rowsPlan.entries.map(async (entry) => [entry.name, await fetchOne(entry)] as const));
+        return Object.fromEntries(pairs);
+      }
+      return rowsPlan.entries[0] ? fetchOne(rowsPlan.entries[0]) : [];
+    },
+    enabled: rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped,
+    placeholderData: keepPreviousData,
+  });
+  const emptyRows = useMemo(
+    () => (rowsPlan?.isMap ? Object.fromEntries(rowsPlan.entries.map((e) => [e.name, [] as readonly UiRow[]])) : ([] as readonly UiRow[])),
+    [rowsPlan],
+  );
+  const rowsPending = rowsPlan !== null && (rowsPlan.waiting || (!rowsPlan.allSkipped && boundRows.data === undefined));
+  const resolvedRows = rowsPlan ? (rowsPlan.allSkipped ? emptyRows : (boundRows.data ?? emptyRows)) : undefined;
+  /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record/rows settle. */
+  useEffect(() => {
+    if (
+      !pageSeo ||
+      (frame.loader !== undefined && loaded.data === undefined) ||
+      (rec && recordKey !== undefined && boundRecord.data === undefined) ||
+      rowsPending
+    )
+      return;
+    let resolved: { title?: unknown; description?: unknown } | undefined;
+    try {
+      const value =
+        typeof pageSeo === 'function'
+          ? (pageSeo as (ctx: { data: unknown; record?: unknown; rows?: unknown; params: Record<string, string> }) => unknown)({
+              data: loaded.data ?? null,
+              ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+              ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
+              params: place,
+            })
+          : pageSeo;
+      if (value && typeof value === 'object') resolved = value as { title?: unknown; description?: unknown };
+    } catch {
+      return;
+    }
+    if (!resolved) return;
+    if (typeof resolved.title === 'string' && resolved.title.trim()) {
+      const site = host.branding().name || host.deployment().name || '';
+      const rawTitle = resolved.title.trim();
+      setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
+    }
+    if (typeof resolved.description === 'string') shellQuery('meta[name="description"]')?.setAttribute('content', resolved.description);
+  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, rowsSpec, rowsPending, resolvedRows, emptyRows, place, host]);
   if (!section.component) return null;
-  if (frame.loader !== undefined) {
-    if (loaded.isError) return <Problem text={loaded.error.message} retry={() => void loaded.refetch()} />;
-    if (loaded.data === undefined)
-      return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
-  }
-  if (rec !== undefined && recordKey !== undefined) {
-    if (boundRecord.isError) return <Problem text={boundRecord.error.message} retry={() => void boundRecord.refetch()} />;
-    if (boundRecord.data === undefined)
-      return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
-  }
+  const failedQuery =
+    frame.loader !== undefined && loaded.isError
+      ? loaded
+      : rec !== undefined && recordKey !== undefined && boundRecord.isError
+        ? boundRecord
+        : rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isError
+          ? boundRows
+          : undefined;
+  if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
+  if (
+    (frame.loader !== undefined && loaded.data === undefined) ||
+    (rec !== undefined && recordKey !== undefined && boundRecord.data === undefined) ||
+    rowsPending
+  )
+    return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
     if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();
+    if (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped) void boundRows.refetch();
   };
   let body: ReactNode = (
     <CustomBody
@@ -332,7 +481,9 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       given={{
         props: section.props ?? {},
         data: loaded.data ?? null,
+        params: place,
         ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+        ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
         refresh,
       }}
     />

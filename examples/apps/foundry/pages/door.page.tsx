@@ -62,14 +62,14 @@ function DoorPage(): ReactNode {
         rail={
           lead ? (
             <MediaCard
-              href={href.page('item', { id: String(lead.id) })}
+              href={href.record('item', lead)}
               media={lead.cover}
               alt={lead.title}
               aspect="3/2"
               badge={lead.condition}
               eyebrow={`${lead.maker} · ${lead.year_made}`}
               title={lead.title}
-              value={<Value resource="listing" column="price_cents" value={lead.price_cents} row={lead} />}
+              value={<Value resource="listing" column="price_cents" row={lead} />}
               note={t('monthlyEstimate', { amount: fmt.money(Math.round(lead.price_cents / 12), { minor: true, round: true }) })}
               meta={lead.city}
               priority
@@ -91,7 +91,7 @@ function DoorPage(): ReactNode {
           </Row>
           <Row gap="tight" ariaLabel={t('browseByCategory')}>
             {CATEGORIES.map((cat) => (
-              <ButtonLink key={cat} href={href.page('browse', { q: `category = "${cat}"` })} variant="secondary" size="sm">
+              <ButtonLink key={cat} href={href.page('category', { slug: cat.toLowerCase() })} variant="secondary" size="sm">
                 {cat}
               </ButtonLink>
             ))}
@@ -116,19 +116,15 @@ function DoorPage(): ReactNode {
           {rows.map((row) => (
             <MediaCard
               key={row.id}
-              href={href.page('item', { id: String(row.id) })}
+              href={href.record('item', row)}
               media={row.cover}
               alt={row.title}
               aspect="3/2"
               badge={row.category}
               eyebrow={`${row.maker} · ${row.year_made}`}
               title={row.title}
-              value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
-              was={
-                row.was_price_cents ? (
-                  <Value resource="listing" column="was_price_cents" value={row.was_price_cents} row={row} />
-                ) : undefined
-              }
+              value={<Value resource="listing" column="price_cents" row={row} />}
+              was={row.was_price_cents ? <Value resource="listing" column="was_price_cents" row={row} /> : undefined}
               meta={row.city}
             />
           ))}

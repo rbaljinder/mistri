@@ -207,7 +207,7 @@ test('every word a loader refuses as renamed is a KEYS row or a REFUSED one, so 
   for (const each of [...KEYS, ...REFUSED]) assert.ok(each.table === undefined || each.table in RENAMED_TABLES, `${each.table}`);
 });
 
-test('a page file: title is label inside definePage only, path is refused, and nav.order is nav.position', () => {
+test('a page file: title is label inside definePage only, nav.icon is refused, and nav.order is nav.position', () => {
   assert.equal(
     text("export default definePage({ title: 'Pick walk', views: { a: { title: 'A' } } });"),
     "export default definePage({ label: 'Pick walk', views: { a: { title: 'A' } } });",
@@ -219,7 +219,7 @@ test('a page file: title is label inside definePage only, path is refused, and n
   /* Another call's `title`, a theme's `nav`, and a bare object are what they were. */
   const same = "defineCard({ title: 'x' }); const t = { nav: { order: 1 } }; defineApp({ nav: { order: 1 } }); const o = { title: 'x' };";
   assert.equal(text(same), same);
-  assert.deepEqual(refusedLines("definePage({\n  path: '/x',\n  nav: { icon: 'x' },\n});"), [2, 3]);
+  assert.deepEqual(refusedLines("definePage({\n  path: '/x',\n  nav: { icon: 'x' },\n});"), [3]);
   /* A key that arrives through a spread, a computed name or a variable cannot be placed. */
   assert.deepEqual(refusedLines('definePage({ ...base, label: "x" });'), [1]);
   assert.deepEqual(refusedLines('definePage({ [key]: 1 });'), [1]);
