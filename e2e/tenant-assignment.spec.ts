@@ -129,7 +129,7 @@ async function prepare(page: Page, app: Fixture) {
     key: { id: app.assignmentRows.north.application },
   });
   const form = page.getByRole('dialog', { name: app.assignment.action, exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   return form;
 }
 

@@ -480,7 +480,7 @@ test("a step's lines split into errors and warnings, each in the order said, and
       /Jobs startup error: \[integration-channel-unknown\] resources "task", links "status", "stepUp" sends its code on channel "sms", which no integration the App lists provides\./;
     const checked = await run(['check', '--app', dir, '--config', config]);
     assert.equal(checked.code, 4, checked.out + checked.err);
-    assert.match(checked.out, /validation {4}failed {2}the App did not load/);
+    assert.match(checked.out, /validation {4}failed {2}Jobs startup error:/);
     assert.match(checked.out, said);
     const served = await run(['--app', dir, '--config', config, '--port', '0']);
     assert.equal(served.code, 1, served.out + served.err);

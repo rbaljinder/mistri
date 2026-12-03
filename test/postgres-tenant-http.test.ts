@@ -1026,8 +1026,8 @@ describe('a tenant App on PostgreSQL over HTTP, against a real server', { skip: 
     for (const context of [north, south]) assert.deepEqual(await figures(context), await list(context));
     // South's tag on north's item is in the database, and in no one's count: north's item has the two tags north made.
     assert.equal((await control.query("SELECT count(*)::int AS n FROM public.pg_tag WHERE item_id = 'north-item'")).rows[0].n, 3);
-    assert.deepEqual(await figures(north), [{ id: 'north-item', tags: '2', tagged: true }]);
-    assert.deepEqual(await figures(south), [{ id: 'south-item', tags: '1', tagged: true }]);
+    assert.deepEqual(await figures(north), [{ id: 'north-item', tags: 2, tagged: true }]);
+    assert.deepEqual(await figures(south), [{ id: 'south-item', tags: 1, tagged: true }]);
   });
 
   test("a page loader's in-subquery keys only its tenant's rows on PostgreSQL, though both tenants' rows hold the where's value", async (t) => {

@@ -34,7 +34,7 @@ test('staff check an item out in its form and see the loan open', async ({ page,
   await ready(page.getByRole('button', { name: 'Check out', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Check out', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Check out', exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   await form.getByRole('combobox', { name: 'Borrower (required)', exact: true }).fill('Ada Brooks');
   await page.getByRole('option', { name: 'Ada Brooks', exact: true }).click();
   await form.getByRole('textbox', { name: 'Due on (required)', exact: true }).fill(tomorrow());

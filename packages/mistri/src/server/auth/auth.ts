@@ -1014,9 +1014,8 @@ export function localAuthStore(
   } catch {
     osHome = undefined;
   }
-  const explicitXdg = Boolean(env.XDG_CONFIG_HOME && resolve(env.XDG_CONFIG_HOME) !== resolve(devHome));
   const explicitHome = Boolean(env.HOME && osHome && resolve(env.HOME) !== resolve(osHome));
-  if (explicitXdg || explicitHome) return { store: appAuthStore(loaded, env), kept: 'start', env };
+  if (explicitHome) return { store: appAuthStore(loaded, env), kept: 'start', env };
   const dev = { ...env, XDG_CONFIG_HOME: devHome };
   const devStore = appAuthStore(loaded, dev);
   if (

@@ -137,7 +137,7 @@ test('a platform shot revokes its platform membership the same way', async (t) =
 test('a shot that fails after the grant still revokes it, and says it writes a temporary membership', async (t) => {
   const f = await fixture(t);
   // An address the App does not answer to is refused after the account is made, before anything is served.
-  const { code, err } = await f.shoot(['--as', 'staff', '--tenant', 'north', 'nowhere/1']);
+  const { code, err } = await f.shoot(['--live', '--as', 'staff', '--tenant', 'north', 'nowhere/1']);
   if (/install --only-shell chromium/i.test(err) && !f.memberships().length) {
     t.skip('no Chromium here: shot refuses before it grants');
     return;

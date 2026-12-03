@@ -355,7 +355,7 @@ test('a bulk command opens its form once for the selection, sends one request na
   await userEvent.click(within(toolbar()).getByRole('button', { name: 'Assign' }));
   const dialog = await screen.findByRole('dialog', { name: 'Assign' });
   expect(dialog).toHaveTextContent('2 selected records');
-  await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Ready to submit 2 records.'));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Assign' })).toBeEnabled());
   expect(mocks.api.mock.calls[0]).toEqual(['/api/commands/prepare', { conn: 'desk', command: 'assign', commandVersion: 1, keys: both }]);
   await userEvent.type(within(dialog).getByLabelText('Reason (required)'), 'Batch');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Assign' }));

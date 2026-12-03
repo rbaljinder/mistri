@@ -258,6 +258,7 @@ const originalContract = {
               status: 'done',
             },
             when: 'status = in_review',
+            final: true,
           },
           {
             id: 'sendBack',
@@ -275,6 +276,7 @@ const originalContract = {
             },
             when: 'status in (backlog, ready, in_progress, in_review)',
             reason: 'cancel_note',
+            final: true,
           },
         ],
         tags: {

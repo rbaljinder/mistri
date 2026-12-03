@@ -770,7 +770,8 @@ body.app-nav-rail.sidebar-hidden #table-list :is(.nav-label, li.nav-group > span
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
-body.app-nav-rail.sidebar-hidden #table-list li.nav-group { padding: 0; margin: var(--space-2h) var(--space-2); border-top: 1px solid var(--line); }
+body.app-nav-rail.sidebar-hidden #table-list li.nav-group { padding: 0; margin: var(--space-2h) 0; border-top: 1px solid var(--line); }
+body.app-nav-rail.sidebar-hidden #table-list li.nav-group > span { display: block; }
 body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-top: none; margin: 0; }
 
 @media (max-width: 600px) {

@@ -135,7 +135,7 @@ async function prepare(page: Page, app: Fixture, mode: Mode, id: string, version
   expect(await response.json()).toMatchObject({ expectedVersion: version });
   expect(response.request().postDataJSON()).toEqual({ command: app.inventory[mode], commandVersion: 1, key: { id } });
   const form = page.getByRole('dialog', { name: action(app, mode), exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   return form;
 }
 

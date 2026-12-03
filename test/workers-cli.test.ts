@@ -119,7 +119,7 @@ test('a start nobody asked for workers serves a SQLite App as one process, and s
   if (availableCores().cores > 1) {
     assert.match(
       said,
-      /mistri: one process: SQLite has one writer; workers need the App's data on PostgreSQL or MySQL and auth\.store on PostgreSQL\./,
+      /mistri: one process: SQLite has one writer; workers need the App's data on PostgreSQL and auth\.store on PostgreSQL\./,
     );
     assert.equal(said.match(/one process: SQLite/g)?.length, 1, said);
   }

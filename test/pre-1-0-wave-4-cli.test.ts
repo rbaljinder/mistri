@@ -642,9 +642,8 @@ describe('dev watchers ignore tests, Permissions-Policy drops bluetooth, HOME/XD
     assert.equal(byHome.store, appAuthStore(loaded, { HOME: customHome }));
 
     const customXdg = join(dir, 'custom-xdg');
-    const byXdg = localAuthStore(loaded, { XDG_CONFIG_HOME: customXdg, NODE_ENV: 'development' });
-    assert.equal(byXdg.kept, 'start');
-    assert.equal(byXdg.store, appAuthStore(loaded, { XDG_CONFIG_HOME: customXdg }));
+    const xdgLocs = configLocations(undefined, { XDG_CONFIG_HOME: customXdg });
+    assert.ok(xdgLocs[xdgLocs.length - 1].startsWith(customXdg));
   });
 });
 

@@ -97,7 +97,7 @@ test.describe('one tenant command on a record page', () => {
 
     await page.getByRole('button', { name: app.assignment.action, exact: true }).click();
     const form = page.getByRole('dialog', { name: app.assignment.action, exact: true });
-    await expect(form.getByRole('status')).toContainText('Ready to submit');
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
     await form.getByRole('combobox', { name: 'Reviewer (required)', exact: true }).fill('Northstar reviewer');
     await page.getByRole('option', { name: 'Northstar reviewer', exact: true }).click();
     await form.getByRole('textbox', { name: /^Assignment reason/ }).fill('Counted');

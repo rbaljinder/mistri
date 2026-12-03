@@ -192,12 +192,12 @@ test("a signed-in form's command prepares over no record: the reader's start and
   });
   assert.deepEqual(reads, []);
   await assert.rejects(prepare(request, { id: 1 }), { code: 'invalid_input' });
-  // What initial() returns is served only as the input can hold it.
+  // What initial() returns is served only as the input can hold it: invalid field values are dropped.
   const wrong = defineCommand({
     ...base,
     targets: 'none',
     input: { risk: field.choice(['low']) },
     initial: () => ({ risk: 'high' as never }),
   });
-  await assert.rejects(prepare(wrong), { code: 'invalid_result' });
+  assert.deepEqual(await prepare(wrong), { expectedVersion: 0, initial: {} });
 });

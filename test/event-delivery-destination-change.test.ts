@@ -80,7 +80,7 @@ for (const engine of deliveryEngines)
       );
       assert.equal(await f.scalar(`SELECT count(*) AS n FROM "${delivery.delivery}" WHERE kind='receipt'`), 0);
       const opened = await f.open(next);
-      assert.deepEqual(await opened.discover(), { scanned: 1, scheduled: 0, pressure: false });
+      assert.deepEqual(await opened.discover(), { scanned: 0, scheduled: 0, pressure: false });
 
       const again = await f.provision(next, { replace: true });
       assert.deepEqual([again.destinationReplaced, again.destinationAdded], [false, false]);

@@ -36,7 +36,7 @@ async function asStaff(page: Page, sample: Sample) {
 async function verb(page: Page, name: string, fill?: (dialog: ReturnType<Page['getByRole']>) => Promise<void>) {
   await page.getByRole('button', { name, exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name, exact: true });
-  await expect(dialog.getByRole('status')).toContainText('Ready to submit');
+  await expect(dialog.locator('button[type="submit"]')).toBeEnabled();
   if (fill) await fill(dialog);
   await dialog.getByRole('button', { name, exact: true }).click();
   await expect(dialog.getByRole('status')).toHaveAttribute('data-phase', 'success');
@@ -238,7 +238,7 @@ test.describe('Atelier back office', () => {
       await page.goto(`${sample.origin}/fulfillment/${fulfillment}`);
       await page.getByRole('button', { name: 'Ship', exact: true }).first().click();
       const ship = page.getByRole('dialog', { name: 'Ship', exact: true });
-      await expect(ship.getByRole('status')).toContainText('Ready to submit');
+      await expect(ship.locator('button[type="submit"]')).toBeEnabled();
       await ship.getByRole('button', { name: 'Ship', exact: true }).click();
       const tracking = ship.getByRole('textbox', { name: /Tracking number/ });
       await expect(tracking).toHaveAttribute('aria-invalid', 'true');

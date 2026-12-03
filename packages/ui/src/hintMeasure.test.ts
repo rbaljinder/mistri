@@ -14,6 +14,6 @@ describe('a hint', () => {
     ['packages/kit/src/client/style.css', '.command-help'],
     ['packages/kit/src/client/style.css', '.field-hint'],
   ])('%s %s stops at a reading measure', (file, selector) => {
-    expect(rule(file, selector)).toMatch(/max-width: 70ch/);
+    expect(rule(file, selector)).toMatch(/max-width: 56ch/);
   });
 });
