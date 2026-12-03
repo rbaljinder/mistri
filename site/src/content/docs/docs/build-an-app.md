@@ -215,7 +215,8 @@ Every `defineRoute` and `defineWebhook` is attested in `authority.lock`, strips 
 
 When external services, mobile apps, or partners need typed programmatic access to your resources, commands, and events, declare `api` directly in `app.ts` (or scaffold it with `npx @mistriwork/mistri api init --app .`):
 
-```ts title="app.ts"
+```ts
+// app.ts
 api: {
   version: 1,
   integers: 'decimal-string',
