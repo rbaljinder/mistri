@@ -745,6 +745,34 @@ test('definePage accepts explicit path patterns and infers :param, *rest, and de
         return null;
       },
     });
+    export const hub = definePage({
+      path: '/hub/:slug',
+      label: 'Hub',
+      public: true,
+      rows: {
+        tickets: {
+          from: 'ticket',
+          where: ({ params: { slug } }) => ({ subject: slug }),
+          show: ['subject'],
+        },
+        people: {
+          from: 'person',
+          show: ['name'],
+          limit: 5,
+        },
+      },
+      seo: ({ params: { slug }, rows: { tickets, people } }) => {
+        const t: string | null | undefined = tickets[0]?.subject;
+        const p: string | null | undefined = people[0]?.name;
+        return { title: slug + (t ?? '') + (p ?? '') };
+      },
+      component: ({ params: { slug }, rows: { tickets, people } }) => {
+        const t: string | null | undefined = tickets[0]?.subject;
+        const p: string | null | undefined = people[0]?.name;
+        void slug; void t; void p;
+        return null;
+      },
+    });
   `);
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });

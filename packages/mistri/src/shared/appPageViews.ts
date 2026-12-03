@@ -6,7 +6,7 @@
  * kind of view and calls parsePageView for this one; the head and the star are
  * a dashboard's too, so they live here and appViews imports them back.
  */
-import type { AppPageRecord, AppPageRecordQuery, AppPageRowsQuery, AppRoleGrant } from './appModel.js';
+import type { AppPageRecord, AppPageRecordQuery, AppPageRowsEntry, AppPageRowsQuery, AppRoleGrant } from './appModel.js';
 import { allowKeys, isRecord, optionalText } from '@mistriwork/engine/shared/model.js';
 import { splitInclude, type ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { checkDeclaredResource, checkResourceSlot } from './appResourceBlocks.js';
@@ -110,7 +110,10 @@ export function parsePageView(
   const rowsQuery = parsePageRowsQuery(v.rowsQuery, at);
   const autoReads: string[] = [];
   if (recordQuery) autoReads.push(recordQuery.from);
-  if (rowsQuery && !autoReads.includes(rowsQuery.from)) autoReads.push(rowsQuery.from);
+  if (rowsQuery) {
+    const sources = 'kind' in rowsQuery ? Object.values(rowsQuery.queries).map((q) => q.from) : [rowsQuery.from];
+    for (const src of sources) if (!autoReads.includes(src)) autoReads.push(src);
+  }
   const autoParams: Array<readonly [string, 'id' | 'text']> = [];
   if (recordQuery) autoParams.push([recordQuery.param, 'id']);
   if (parsedPath?.params.length) {
@@ -444,58 +447,55 @@ function parsePageRecordQuery(raw: unknown, at: string): AppPageRecordQuery | un
   };
 }
 
-/**
- * Validate `definePage({ rows: { from, where?, query?, show?, include?, sort?, limit? } })`: a declarative
- * collection binding preloaded during SSR (alongside any loader), fed into dynamic `seo({ rows, params })`,
- * and passed as the component's `rows` prop.
- */
-function parsePageRowsQuery(raw: unknown, at: string): AppPageRowsQuery | undefined {
-  if (raw === undefined) return undefined;
+const ROWS_MAP_KEY = /^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/;
+const MAX_ROWS_MAP_ENTRIES = 12;
+
+function parsePageRowsEntry(raw: unknown, at: string): AppPageRowsEntry {
   if (!isRecord(raw)) {
-    throw new Error(`[page-rows] ${at}: "rows" must be an object { from, where?, query?, show?, include?, sort?, limit? }.`);
+    throw new Error(`[page-rows] ${at}: must be an object { from, where?, query?, show?, include?, sort?, limit? }.`);
   }
-  allowKeys(raw, ['from', 'where', 'dynamicWhere', 'query', 'show', 'include', 'sort', 'limit'], `[page-rows] ${at}, rows`);
+  allowKeys(raw, ['from', 'where', 'dynamicWhere', 'query', 'show', 'include', 'sort', 'limit'], `[page-rows] ${at}`);
   if (typeof raw.from !== 'string' || !raw.from.trim()) {
-    throw new Error(`[page-rows] ${at}: rows.from must name the resource whose rows this page reads.`);
+    throw new Error(`[page-rows] ${at}: "from" must name the resource whose rows this page reads.`);
   }
   const from = raw.from.trim();
   let where: Readonly<Record<string, unknown>> | undefined;
   if (raw.where !== undefined) {
     if (!isRecord(raw.where)) {
-      throw new Error(`[page-rows] ${at}: rows.where must be a filter object or a function ({ params }) => Where | false | undefined.`);
+      throw new Error(`[page-rows] ${at}: "where" must be a filter object or a function ({ params }) => Where | false | undefined.`);
     }
     where = raw.where;
   }
   const dynamicWhere = raw.dynamicWhere === true ? (true as const) : undefined;
   let query: string | undefined;
   if (raw.query !== undefined) {
-    if (typeof raw.query !== 'string') throw new Error(`[page-rows] ${at}: rows.query must be a query string.`);
+    if (typeof raw.query !== 'string') throw new Error(`[page-rows] ${at}: "query" must be a query string.`);
     if (raw.query.trim()) query = raw.query.trim();
   }
   let show: string[] | undefined;
   if (raw.show !== undefined) {
     if (!Array.isArray(raw.show) || raw.show.some((col) => typeof col !== 'string' || !col.trim())) {
-      throw new Error(`[page-rows] ${at}: rows.show must be a list of column names.`);
+      throw new Error(`[page-rows] ${at}: "show" must be a list of column names.`);
     }
     show = raw.show.map((col) => col.trim());
   }
   let include: ViewIncludeSpec | undefined;
   if (raw.include !== undefined) {
     if (!isRecord(raw.include)) {
-      throw new Error(`[page-rows] ${at}: rows.include must be an object mapping alias names to parent or child specs.`);
+      throw new Error(`[page-rows] ${at}: "include" must be an object mapping alias names to parent or child specs.`);
     }
     splitInclude(raw.include as ViewIncludeSpec);
     include = raw.include as ViewIncludeSpec;
   }
   let sort: string | undefined;
   if (raw.sort !== undefined) {
-    if (typeof raw.sort !== 'string' || !raw.sort.trim()) throw new Error(`[page-rows] ${at}: rows.sort must be a non-empty sort string.`);
+    if (typeof raw.sort !== 'string' || !raw.sort.trim()) throw new Error(`[page-rows] ${at}: "sort" must be a non-empty sort string.`);
     sort = raw.sort.trim();
   }
   let limit: number | undefined;
   if (raw.limit !== undefined) {
     if (typeof raw.limit !== 'number' || !Number.isInteger(raw.limit) || raw.limit < 1 || raw.limit > 500) {
-      throw new Error(`[page-rows] ${at}: rows.limit must be an integer between 1 and 500.`);
+      throw new Error(`[page-rows] ${at}: "limit" must be an integer between 1 and 500.`);
     }
     limit = raw.limit;
   }
@@ -509,6 +509,34 @@ function parsePageRowsQuery(raw: unknown, at: string): AppPageRowsQuery | undefi
     ...(sort ? { sort } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };
+}
+
+/**
+ * Validate `definePage({ rows })`: accepts either a single collection query
+ * (`{ from, where?, query?, show?, include?, sort?, limit? }`) or a named map of queries
+ * (`{ listings: { from, ... }, sellers: { from, ... } }`), preloaded in parallel during SSR and SPA navigation.
+ */
+function parsePageRowsQuery(raw: unknown, at: string): AppPageRowsQuery | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    throw new Error(`[page-rows] ${at}: "rows" must be a query object { from, ... } or a named map { name: { from, ... } }.`);
+  }
+  if (raw.kind === 'map' && isRecord(raw.queries)) {
+    allowKeys(raw, ['kind', 'queries'], `[page-rows] ${at}, rows`);
+    const entries = Object.entries(raw.queries);
+    if (!entries.length || entries.length > MAX_ROWS_MAP_ENTRIES) {
+      throw new Error(`[page-rows] ${at}: "rows" map must declare between 1 and ${MAX_ROWS_MAP_ENTRIES} named queries.`);
+    }
+    const queries: Record<string, AppPageRowsEntry> = {};
+    for (const [name, entry] of entries) {
+      if (!ROWS_MAP_KEY.test(name) || name === 'from') {
+        throw new Error(`[page-rows] ${at}: rows key "${name}" must be a valid identifier and cannot be "from".`);
+      }
+      queries[name] = parsePageRowsEntry(entry, `${at}, rows.${name}`);
+    }
+    return { kind: 'map', queries };
+  }
+  return parsePageRowsEntry(raw, `${at}, rows`);
 }
 
 /* The tab words a record's page says itself after a record's address: a page tab named one would never be reached. */

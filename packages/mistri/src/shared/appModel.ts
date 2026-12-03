@@ -903,8 +903,8 @@ export interface AppPageRecordQuery {
   readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
 }
 
-/** Declarative collection binding (`definePage({ rows: { from, where?, query?, show?, include?, sort?, limit? } })`). */
-export interface AppPageRowsQuery {
+/** One declarative collection query (`definePage({ rows: { from, ... } })` or one entry of a named `rows` map). */
+export interface AppPageRowsEntry {
   readonly from: string;
   readonly where?: Readonly<Record<string, unknown>>;
   readonly dynamicWhere?: true;
@@ -914,6 +914,9 @@ export interface AppPageRowsQuery {
   readonly sort?: string;
   readonly limit?: number;
 }
+
+/** Declarative collection binding: a single query (`{ from, ... }`) or a named map (`{ kind: 'map', queries }`). */
+export type AppPageRowsQuery = AppPageRowsEntry | { readonly kind: 'map'; readonly queries: Readonly<Record<string, AppPageRowsEntry>> };
 
 /** Where a page that is a record's tab is drawn. */
 export interface AppPageRecord {

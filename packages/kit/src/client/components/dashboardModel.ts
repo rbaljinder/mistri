@@ -196,16 +196,35 @@ export interface DashboardDef {
       readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
     };
     /** Declarative collection binding (`definePage({ rows })`) preloaded by SSR and CustomPageBody. */
-    rowsQuery?: {
-      readonly from: string;
-      readonly where?: Readonly<Record<string, unknown>>;
-      readonly dynamicWhere?: true;
-      readonly query?: string;
-      readonly show?: readonly string[];
-      readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
-      readonly sort?: string;
-      readonly limit?: number;
-    };
+    rowsQuery?:
+      | {
+          readonly from: string;
+          readonly where?: Readonly<Record<string, unknown>>;
+          readonly dynamicWhere?: true;
+          readonly query?: string;
+          readonly show?: readonly string[];
+          readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+          readonly sort?: string;
+          readonly limit?: number;
+        }
+      | {
+          readonly kind: 'map';
+          readonly queries: Readonly<
+            Record<
+              string,
+              {
+                readonly from: string;
+                readonly where?: Readonly<Record<string, unknown>>;
+                readonly dynamicWhere?: true;
+                readonly query?: string;
+                readonly show?: readonly string[];
+                readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+                readonly sort?: string;
+                readonly limit?: number;
+              }
+            >
+          >;
+        };
     /** A record's tab (pages/<list view>/[id]/<tab>.page.tsx): drawn in that record's tab strip, never as a room. */
     record?: ServedRecordTab;
   };

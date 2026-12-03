@@ -60,7 +60,7 @@ type SectionComponentProps =
       data: unknown;
       params: Readonly<Record<string, string | undefined>>;
       record?: UiRow | null;
-      rows?: readonly UiRow[];
+      rows?: readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>;
       refresh: () => void;
     };
 
@@ -285,19 +285,20 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     }
     return rawRecordParam;
   }, [host.schema, rec, rawRecordParam]);
+  type RuntimeRowsEntry = {
+    from: string;
+    where?:
+      | Readonly<Record<string, unknown>>
+      | ((ctx: { params: Readonly<Record<string, string>> }) => Readonly<Record<string, unknown>> | false | undefined);
+    query?: string;
+    show?: readonly string[];
+    include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+    sort?: string;
+    limit?: number;
+  };
   const [pageDef, setPageDef] = useState<{
     seo?: unknown;
-    rows?: {
-      from: string;
-      where?:
-        | Readonly<Record<string, unknown>>
-        | ((ctx: { params: Readonly<Record<string, string>> }) => Readonly<Record<string, unknown>> | false | undefined);
-      query?: string;
-      show?: readonly string[];
-      include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
-      sort?: string;
-      limit?: number;
-    };
+    rows?: RuntimeRowsEntry | Readonly<Record<string, RuntimeRowsEntry>>;
   }>();
   const pageSeo = pageDef?.seo;
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
@@ -319,20 +320,29 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     };
   }, [componentId, layoutIds]);
   const rowsSpec = frame.rowsQuery;
-  const rowsResolution = useMemo(() => {
-    if (!rowsSpec) return { waiting: false, skipped: false, where: undefined as Readonly<Record<string, unknown>> | undefined };
-    const runtimeRows = pageDef?.rows;
-    if (rowsSpec.dynamicWhere && !runtimeRows) return { waiting: true, skipped: false, where: undefined };
-    if (typeof runtimeRows?.where === 'function') {
-      const resolved = runtimeRows.where({ params: place });
-      if (resolved === false) return { waiting: false, skipped: true, where: undefined };
-      return { waiting: false, skipped: false, where: resolved };
-    }
-    return {
-      waiting: false,
-      skipped: false,
-      where: (runtimeRows?.where as Readonly<Record<string, unknown>> | undefined) ?? rowsSpec.where,
-    };
+  const rowsPlan = useMemo(() => {
+    if (!rowsSpec) return null;
+    const isMap = 'kind' in rowsSpec;
+    const rawEntries = 'kind' in rowsSpec ? Object.entries(rowsSpec.queries) : ([['', rowsSpec]] as const);
+    const needsDef = rawEntries.some(([, e]) => e.dynamicWhere);
+    if (needsDef && !pageDef?.rows) return { isMap, waiting: true, entries: [] as const, allSkipped: false };
+    const runtimeMap = isMap ? (pageDef?.rows as Readonly<Record<string, RuntimeRowsEntry>> | undefined) : undefined;
+    const runtimeSingle = !isMap ? (pageDef?.rows as RuntimeRowsEntry | undefined) : undefined;
+    const entries = rawEntries.map(([name, spec]) => {
+      const rt = isMap ? runtimeMap?.[name] : runtimeSingle;
+      if (typeof rt?.where === 'function') {
+        const out = rt.where({ params: place });
+        if (out === false) return { name, spec, skipped: true, where: undefined as Readonly<Record<string, unknown>> | undefined };
+        return { name, spec, skipped: false, where: out };
+      }
+      return {
+        name,
+        spec,
+        skipped: false,
+        where: (rt?.where as Readonly<Record<string, unknown>> | undefined) ?? spec.where,
+      };
+    });
+    return { isMap, waiting: false, entries, allSkipped: entries.every((e) => e.skipped) };
   }, [rowsSpec, pageDef, place]);
   const loaded = useQuery({
     queryKey: pageLoadKey(host.scope, frame.view, frame.loader ?? '', place),
@@ -367,33 +377,50 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       'mistri-page-rows',
       ...host.scope,
       frame.view,
-      rowsSpec?.from ?? '',
-      rowsResolution.where ?? null,
-      rowsSpec?.query ?? null,
-      rowsSpec?.show ?? null,
-      rowsSpec?.include ?? null,
-      rowsSpec?.sort ?? null,
-      rowsSpec?.limit ?? null,
+      rowsPlan?.isMap ?? false,
+      rowsPlan?.entries.map((e) => [
+        e.name,
+        e.spec.from,
+        e.skipped,
+        e.where ?? null,
+        e.spec.query ?? null,
+        e.spec.show ?? null,
+        e.spec.include ?? null,
+        e.spec.sort ?? null,
+        e.spec.limit ?? null,
+      ]) ?? null,
     ],
-    queryFn: async () => {
-      if (!rowsSpec) return [];
-      const reply = await host.rows(rowsSpec.from, {
-        keys: true,
-        page: frame.view,
-        ...(rowsResolution.where ? { where: rowsResolution.where } : {}),
-        ...(rowsSpec.query ? { query: rowsSpec.query } : {}),
-        ...(rowsSpec.show ? { show: rowsSpec.show } : {}),
-        ...(rowsSpec.include ? { include: rowsSpec.include } : {}),
-        ...(rowsSpec.sort ? { sort: rowsSpec.sort } : {}),
-        ...(rowsSpec.limit !== undefined ? { limit: rowsSpec.limit } : {}),
-      });
-      return reply.rows;
+    queryFn: async (): Promise<readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>> => {
+      if (!rowsPlan || rowsPlan.waiting) return rowsPlan?.isMap ? {} : [];
+      const fetchOne = async (entry: (typeof rowsPlan.entries)[number]) => {
+        if (entry.skipped) return [];
+        const reply = await host.rows(entry.spec.from, {
+          keys: true,
+          page: frame.view,
+          ...(entry.where ? { where: entry.where } : {}),
+          ...(entry.spec.query ? { query: entry.spec.query } : {}),
+          ...(entry.spec.show ? { show: entry.spec.show } : {}),
+          ...(entry.spec.include ? { include: entry.spec.include } : {}),
+          ...(entry.spec.sort ? { sort: entry.spec.sort } : {}),
+          ...(entry.spec.limit !== undefined ? { limit: entry.spec.limit } : {}),
+        });
+        return reply.rows;
+      };
+      if (rowsPlan.isMap) {
+        const pairs = await Promise.all(rowsPlan.entries.map(async (entry) => [entry.name, await fetchOne(entry)] as const));
+        return Object.fromEntries(pairs);
+      }
+      return rowsPlan.entries[0] ? fetchOne(rowsPlan.entries[0]) : [];
     },
-    enabled: rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped,
+    enabled: rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped,
     placeholderData: keepPreviousData,
   });
-  const rowsPending = rowsSpec !== undefined && (rowsResolution.waiting || (!rowsResolution.skipped && boundRows.data === undefined));
-  const resolvedRows = rowsSpec ? (rowsResolution.skipped ? [] : (boundRows.data ?? [])) : undefined;
+  const emptyRows = useMemo(
+    () => (rowsPlan?.isMap ? Object.fromEntries(rowsPlan.entries.map((e) => [e.name, [] as readonly UiRow[]])) : ([] as readonly UiRow[])),
+    [rowsPlan],
+  );
+  const rowsPending = rowsPlan !== null && (rowsPlan.waiting || (!rowsPlan.allSkipped && boundRows.data === undefined));
+  const resolvedRows = rowsPlan ? (rowsPlan.allSkipped ? emptyRows : (boundRows.data ?? emptyRows)) : undefined;
   /* Sync SPA tab title and meta description from static or dynamic `definePage({ seo })` once data/record/rows settle. */
   useEffect(() => {
     if (
@@ -410,7 +437,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
           ? (pageSeo as (ctx: { data: unknown; record?: unknown; rows?: unknown; params: Record<string, string> }) => unknown)({
               data: loaded.data ?? null,
               ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
-              ...(rowsSpec ? { rows: resolvedRows ?? [] } : {}),
+              ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
               params: place,
             })
           : pageSeo;
@@ -425,14 +452,14 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
       setTabTitle(site && !rawTitle.includes(site) ? `${rawTitle} · ${site}` : rawTitle);
     }
     if (typeof resolved.description === 'string') shellQuery('meta[name="description"]')?.setAttribute('content', resolved.description);
-  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, rowsSpec, rowsPending, resolvedRows, place, host]);
+  }, [pageSeo, frame.loader, loaded.data, rec, recordKey, boundRecord.data, rowsSpec, rowsPending, resolvedRows, emptyRows, place, host]);
   if (!section.component) return null;
   const failedQuery =
     frame.loader !== undefined && loaded.isError
       ? loaded
       : rec !== undefined && recordKey !== undefined && boundRecord.isError
         ? boundRecord
-        : rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped && boundRows.isError
+        : rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isError
           ? boundRows
           : undefined;
   if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
@@ -445,7 +472,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
     if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();
-    if (rowsSpec !== undefined && !rowsResolution.waiting && !rowsResolution.skipped) void boundRows.refetch();
+    if (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped) void boundRows.refetch();
   };
   let body: ReactNode = (
     <CustomBody
@@ -456,7 +483,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
         data: loaded.data ?? null,
         params: place,
         ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
-        ...(rowsSpec ? { rows: resolvedRows ?? [] } : {}),
+        ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
         refresh,
       }}
     />

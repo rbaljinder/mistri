@@ -200,6 +200,45 @@ export default page;
 `,
     );
 
+    writeFileSync(
+      join(pagesDir, 'showroom.page.tsx'),
+      `import type { ReactNode } from 'react';
+import { definePage } from '@mistriwork/mistri/page';
+
+export default definePage({
+  label: 'Showroom',
+  path: '/showroom/:slug',
+  public: true,
+  rows: {
+    matching: {
+      from: 'item',
+      where: ({ params: { slug } }) => (slug === 'none' ? false : { category: slug }),
+      show: ['id', 'title'],
+    },
+    all: {
+      from: 'item',
+      show: ['id', 'title'],
+      sort: 'id asc',
+    },
+  },
+  seo({ params: { slug }, rows: { matching, all } }) {
+    return {
+      title: \`Showroom \${slug}: \${matching.length} of \${all.length}\`,
+    };
+  },
+  component({ params: { slug }, rows: { matching, all } }): ReactNode {
+    return (
+      <main data-page="showroom" data-slug={slug} data-matching={String(matching.length)} data-all={String(all.length)}>
+        {matching.map((r) => (
+          <span key={r.id}>{r.title}</span>
+        ))}
+      </main>
+    );
+  },
+});
+`,
+    );
+
     const registry = new Registry();
     let server: http.Server | undefined;
     try {
@@ -273,7 +312,23 @@ export default page;
       assert.match(docsHtml, /<title>Docs: guides\/getting-started<\/title>/);
       assert.match(docsHtml, /data-doc-slug="guides\/getting-started"/);
 
-      // 5. Sitemap includes static multi-segment page `/collections/featured` and excludes `:param` / `*slug` patterns
+      // 5. Named-map `definePage({ rows: { matching, all } })` preloads multiple queries in parallel & skips `where => false`
+      const showRes = await fetch(`${baseUrl}/showroom/cameras`);
+      assert.equal(showRes.status, 200);
+      const showHtml = await showRes.text();
+      assert.match(showHtml, /<title>Showroom cameras: 1 of 2<\/title>/);
+      assert.match(showHtml, /data-matching="1"/);
+      assert.match(showHtml, /data-all="2"/);
+      assert.match(showHtml, /Leica M3/);
+
+      const showNone = await fetch(`${baseUrl}/showroom/none`);
+      assert.equal(showNone.status, 200);
+      const showNoneHtml = await showNone.text();
+      assert.match(showNoneHtml, /<title>Showroom none: 0 of 2<\/title>/);
+      assert.match(showNoneHtml, /data-matching="0"/);
+      assert.match(showNoneHtml, /data-all="2"/);
+
+      // 6. Sitemap includes static multi-segment page `/collections/featured` and excludes `:param` / `*slug` patterns
       const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
       assert.equal(sitemapRes.status, 200);
       const sitemapXml = await sitemapRes.text();

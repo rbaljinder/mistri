@@ -117,17 +117,17 @@ export default definePage({
     show: ['id', 'title', 'price_cents'],
     sort: 'id asc',
   },
-  seo({ params, rows }) {
-    return { title: `${params.slug} (${rows.length}) — Foundry Market` };
+  seo({ params: { slug }, rows }) {
+    return { title: `${slug} (${rows.length}) — Foundry Market` };
   },
-  component({ params, rows }) {
-    // `params.slug` is typed as `string` from `path`; `rows` is preloaded during SSR and SPA navigation
-    return <h1>{params.slug}: {rows.length} pieces</h1>;
+  component({ params: { slug }, rows }) {
+    // `slug` is typed as `string` from `path`; `rows` is preloaded during SSR and SPA navigation
+    return <h1>{slug}: {rows.length} pieces</h1>;
   },
 });
 ```
 
-Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`. Pages needing interactive client-side filtering can still omit `rows` and call `page.useRows(...)` / `page.useParam(...)` directly.
+Need multiple collections on one page? Pass a named map to `rows` (`rows: { listings: { from: 'listing', ... }, sellers: { from: 'seller', ... } }`) — every query runs in parallel, each `from` table is auto-added to `reads`, and `seo` / `component` receive `{ rows: { listings, sellers } }`. Link with `href.record('item', row)` or `href.page('category', { slug: 'cameras' })` — path parameters are interpolated into the URL automatically, extra params remain in the query string, bare record URLs 301-redirect to their canonical slugged path, and missing records invoke `seo({ record: null })` so you can return `robots: 'noindex'`. Pages needing interactive client-side filtering can still omit `rows` and call `page.useRows(...)` / `page.useParam(...)` directly.
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 

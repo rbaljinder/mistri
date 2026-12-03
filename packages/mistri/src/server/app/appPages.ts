@@ -537,9 +537,22 @@ function standIn(module: HostModule): string {
     delete fields.record;
   }
   if (fields.rows !== undefined) {
-    if (fields.rows && typeof fields.rows === 'object' && !Array.isArray(fields.rows) && typeof fields.rows.where === 'function') {
-      const { where: _where, ...rest } = fields.rows;
-      fields.rowsQuery = { ...rest, dynamicWhere: true };
+    const stripRows = (entry) => {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.where === 'function') {
+        const { where: _where, ...rest } = entry;
+        return { ...rest, dynamicWhere: true };
+      }
+      return entry;
+    };
+    if (fields.rows && typeof fields.rows === 'object' && !Array.isArray(fields.rows)) {
+      if (typeof fields.rows.from === 'string') {
+        fields.rowsQuery = stripRows(fields.rows);
+      } else {
+        fields.rowsQuery = {
+          kind: 'map',
+          queries: Object.fromEntries(Object.entries(fields.rows).map(([k, v]) => [k, stripRows(v)])),
+        };
+      }
     } else {
       fields.rowsQuery = fields.rows;
     }
