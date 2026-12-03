@@ -222,7 +222,8 @@ export async function startTenantServing(
     });
     const { createTenantAuthenticatedHttpServer } = await import('../tenant/tenantAuthenticatedHttp.js');
     // App API beside the browser, checked before startup (mistriMain.ts) — beyond loopback only when the App declares network: true.
-    const api = apiReadStartupOptions(opts, loaded.app.api);
+    // Embedded handlers (createHandler) mount the browser/host routes inside another server and do not serve standalone API token endpoints.
+    const api = opts.embedded ? undefined : apiReadStartupOptions(opts, loaded.app.api);
     /* `--dev`'s observer, as the ordinary server starts it (cli/serve.ts):
        on a loopback listener only, masking by the same rules, and before the
        host is made, so its requests are traced from the first. */

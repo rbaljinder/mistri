@@ -541,14 +541,24 @@ const start = async (): Promise<void> => {
     !opts.demo &&
     loadedApps.some((loaded) => loaded.app.api);
   if (servingApi) {
-    const { assertApiReadStartupComposition } = await import('./api-read-startup-options.js');
-    try {
-      const apiOptions = loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
-      assertApiReadStartupComposition(loadedApps, registry.configs(), hasCommands, opts.policy !== undefined, apiOptions?.network === true);
-    } catch (error) {
-      console.error(`API startup error: ${(error as Error).message}`);
-      await registry.closeAll();
-      process.exit(1);
+    const tenantMissingConnection =
+      loadedApps.length === 1 && isTenantApp(loadedApps[0].app) && opts.policy !== undefined && registry.configs().length === 0;
+    if (!tenantMissingConnection) {
+      const { assertApiReadStartupComposition } = await import('./api-read-startup-options.js');
+      try {
+        const apiOptions = loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+        assertApiReadStartupComposition(
+          loadedApps,
+          registry.configs(),
+          hasCommands,
+          opts.policy !== undefined,
+          apiOptions?.network === true,
+        );
+      } catch (error) {
+        console.error(`API startup error: ${(error as Error).message}`);
+        await registry.closeAll();
+        process.exit(1);
+      }
     }
   }
   let appMcpEngine: ReturnType<typeof apiStartupEngine> | undefined;

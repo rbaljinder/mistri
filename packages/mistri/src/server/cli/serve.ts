@@ -437,7 +437,7 @@ export async function startServing(
     process.on('SIGTERM', shutdown);
   }
   try {
-    const apiOptions = loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+    const apiOptions = !opts.embedded && loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
     serving.apiReads = apiOptions && {
       ...apiOptions,
       engine: assertApiReadStartupComposition(
@@ -540,6 +540,25 @@ export async function startServing(
         console.log(
           `mistri: "${host.app.app.name}" signs people in (${auth.spec.providers.join(', ')}; sessions in ${auth.store}${chosen ? `, from ${chosen}` : ''})`,
         );
+        if (serving.testControl && serving.apiReads?.engine === 'sqlite') {
+          const { DatabaseSync } = await import('node:sqlite');
+          const { randomUUID } = await import('node:crypto');
+          const { SQLITE_API_TOKEN_TABLES } = await import('../../adapters/auth/sqliteApiTokenLayout.js');
+          const { provisionSqliteApiTokenStore } = await import('../auth/provisionSqliteApiTokenStore.js');
+          const { captureAuthStoreExclusion } = await import('../auth/sqliteStoreIdentity.js');
+          const probe = new DatabaseSync(auth.store, { readOnly: true });
+          const provisioned = Boolean(
+            probe.prepare('SELECT 1 FROM main.sqlite_schema WHERE name = ? COLLATE BINARY').get(SQLITE_API_TOKEN_TABLES.token),
+          );
+          probe.close();
+          if (!provisioned) {
+            const exclusions = registry
+              .configs()
+              .filter((c) => !/^(?:postgres(?:ql)?|mysql|https?):\/\//i.test(c.url))
+              .map((c) => captureAuthStoreExclusion(c.url));
+            provisionSqliteApiTokenStore(auth.store, { appId: host.app.app.id, storeId: randomUUID(), exclusions });
+          }
+        }
       } catch (err) {
         console.error(`App error: ${startupReport(err)}`);
         throw err;

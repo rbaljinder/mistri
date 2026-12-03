@@ -14,6 +14,8 @@ export default defineApp({
   api: {
     version: 1,
     roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
     resources: {
       person: expose(['id', 'name'], { filters: ['name'], sorts: ['id'] }),
     },
