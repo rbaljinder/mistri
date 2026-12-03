@@ -58,10 +58,10 @@ describe('the words', () => {
       ['coalesce(a, d1)', /coalesce\(…\) takes values of one kind, and has a number and a date/],
       ['max(name, nick)', /max\(…\) takes numbers or dates/],
       ['coalesce(done, done)', /not yes-or-no conditions/],
-      ['concat(name, a)', /concat\(…\) joins text, and has a number/],
-      ['concat(d1)', /concat\(…\) joins text, and has a date/],
+      ['concat(d1)', /concat\(…\) joins text, numbers or booleans, and has a date/],
     ];
     for (const [text, message] of mistyped) assert.throws(() => kind(text), message, text);
+    assert.equal(kind('concat(name, a)'), 'text');
   });
 });
 

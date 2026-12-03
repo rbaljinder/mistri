@@ -336,6 +336,8 @@ function RefJumpLink({ references, value, label, table, column, row, className, 
   const target = findTable(references.table) as TableMeta | undefined;
   const key = table && column && row ? referenceKey(table, column, row, references.table) : null;
   const named = label !== undefined && label !== null && String(label) !== '';
+  const appMode = shellBody().classList.contains('app-mode');
+  const shownLabel = named ? String(label) : text;
   const peek =
     value !== null && value !== undefined && value !== ''
       ? { 'data-ref-table': references.table, 'data-ref-column': references.column, 'data-ref-value': String(value) }
@@ -345,9 +347,11 @@ function RefJumpLink({ references, value, label, table, column, row, className, 
       type="button"
       className={className ? `ref-jump ${className}` : 'ref-jump'}
       title={
-        named
-          ? say('openReference', { label: String(label), table: references.table, key: String(value) })
-          : say('openTableKey', { table: references.table, key: String(value) })
+        appMode && shownLabel !== undefined
+          ? say('openLabel', { label: shownLabel })
+          : named
+            ? say('openReference', { label: String(label), table: references.table, key: String(value) })
+            : say('openTableKey', { table: references.table, key: String(value) })
       }
       {...peek}
       data-opens={target && key ? opensRecord(target.id, key) : undefined}

@@ -141,6 +141,11 @@ const refuse = (message: string): never => {
   throw new JobDeclarationError(`Jobs: ${message}`);
 };
 
+/** Default per-attempt timeout derived from leaseMs: leaves headroom below the lease without an artificial 15s cap. */
+export function defaultAttemptTimeoutMs(leaseMs: number): number {
+  return leaseMs > 10_000 ? Math.max(1_000, leaseMs - 5_000) : Math.max(1, Math.floor(leaseMs * 0.8));
+}
+
 /** The job store a module's jobs are kept in, as the server opens it: `mistri flows start` enqueues into the same one. */
 export function jobStorePolicy(module: CapturedJobModule, appId: string): JobPolicy {
   let store: JobPolicy;
@@ -148,8 +153,14 @@ export function jobStorePolicy(module: CapturedJobModule, appId: string): JobPol
      one job store, a namespace each, and a shared default would hand one
      App's jobs to another's runner. An id a namespace cannot spell is prefixed. */
   const namespace = JOB_ID.test(appId) ? appId : `app-${appId}`;
+  const maxJobLeaseMs = Math.max(0, ...[...module.jobs.values()].map((job) => job.leaseMs ?? 0));
   try {
-    store = captureJobPolicy({ namespace, maxInFlight: SOURCE_WRITERS, ...module.store });
+    store = captureJobPolicy({
+      namespace,
+      maxInFlight: SOURCE_WRITERS,
+      ...(module.store.leaseMs === undefined && maxJobLeaseMs > 30_000 ? { leaseMs: maxJobLeaseMs } : {}),
+      ...module.store,
+    });
   } catch {
     return refuse(
       'the store bounds are invalid: namespace is letters, digits, underscores and hyphens; maxAttempts 1 to 32; ' +
@@ -330,6 +341,15 @@ export function jobDeployment(
   }
   acyclic(module);
   const store = jobStorePolicy(module, options.appId);
+  for (const job of module.jobs.values()) {
+    if (job.leaseMs !== undefined && job.leaseMs > store.leaseMs) {
+      refuse(`job "${job.id}" leaseMs ${job.leaseMs} exceeds store leaseMs ${store.leaseMs}.`);
+    }
+    const effectiveLease = job.leaseMs ?? store.leaseMs;
+    if (job.timeoutMs !== undefined && job.timeoutMs >= effectiveLease) {
+      refuse(`job "${job.id}" timeoutMs ${job.timeoutMs} must be less than leaseMs ${effectiveLease}.`);
+    }
+  }
   const events = options.events ? options.events.store(sourceId) : appCommandEventStore(options.appId, sourceId);
   const destinations = [...module.jobs.values()]
     .filter((job) => job.from)
@@ -382,7 +402,7 @@ export function jobDeployment(
     workflowDestinations: Object.freeze(workflowDestinations),
     anchor: [...sources.keys()][0],
     store,
-    attemptTimeoutMs: Math.min(15_000, Math.floor(store.leaseMs / 2)),
+    attemptTimeoutMs: defaultAttemptTimeoutMs(store.leaseMs),
   });
 }
 

@@ -29,6 +29,7 @@ import {
 } from './CommandFields.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
+import { ConfirmDialog } from '@mistriwork/kit/client/components/Prompt.js';
 import { formFrame } from '@mistriwork/kit/client/components/newRecordModel.js';
 import { headingOf } from '@mistriwork/engine/shared/appNoun.js';
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
@@ -369,6 +370,7 @@ export function CommandForm({
   const [filledFrom, setFilledFrom] = useState<PreparedRecord | undefined>(undefined);
   // A proposal's Dismiss in flight; declared before the stale-host return below, as every hook here must be.
   const [dismissing, setDismissing] = useState(false);
+  const [askingDiscard, setAskingDiscard] = useState(false);
   if (record?.initial && !operation && filledFrom !== record) {
     setFilledFrom(record);
     // What a component handed over stands over the command's own starting values.
@@ -417,9 +419,22 @@ export function CommandForm({
     if (!current() || live !== operation || live?.phase === 'pending' || (live?.phase === 'unknown' && !untracked)) return;
     closed.current = true;
     setDirty(false);
+    setAskingDiscard(false);
     commandOperations.forget(owner);
     onClose(live);
     if (success && current()) onDone();
+  };
+  const beforeClose = () => {
+    const live = commandOperations.get(owner);
+    if (locked || live?.phase === 'pending' || (live?.phase === 'unknown' && !untracked)) return false;
+    if (dirty && !live) {
+      setAskingDiscard(true);
+      return false;
+    }
+    return true;
+  };
+  const requestClose = () => {
+    if (beforeClose()) close();
   };
   const review = () => {
     const live = commandOperations.get(owner);
@@ -436,6 +451,10 @@ export function CommandForm({
   /* The verb follows the selection as it narrows: a group of two says so. A label the App's messages count
      (useBulkSelection.tsx ActionLabel) is not counted as English counts; the form's count line says how many. */
   const verb = many && noun && !(action as { counted?: unknown }).counted ? countedLabel(action.label, listed.length, noun) : action.label;
+  const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+  const dialogTitle = confirmCopy?.title ?? verb;
+  const confirmBody = confirmCopy?.body ?? (action.confirm && action.final ? say('finalConfirmBody') : undefined);
+  const submitLabel = confirmCopy?.yes ?? action.submitLabel ?? verb;
   const noticed = Boolean(changedElsewhere && !operation && !problem);
   /* The one record it changed, linked when the person is not already on it: a row's action from a list, say. On the
      record itself the page is what changed, and a link to it would lead nowhere. */
@@ -444,7 +463,7 @@ export function CommandForm({
   const elsewhere = single && !(here?.table === owner.target && here.key && commandKeyText(here.key) === commandKeyText(owner.key));
   /* A component's `open` hands the verb's own label as the record's: no subtitle repeats the title, and a link
      leads to the record by its noun ("Open the booking"), not to "Open Cancel". */
-  const named = repeatsTitle(label, verb) || repeatsTitle(label, action.label) ? undefined : label;
+  const named = repeatsTitle(label, dialogTitle) || repeatsTitle(label, verb) || repeatsTitle(label, action.label) ? undefined : label;
   const recordWord = named ?? theRecord(owner.target);
   const openChanged = () => {
     close();
@@ -463,6 +482,14 @@ export function CommandForm({
       refused && operation.phase === 'error' ? { ...operation, message: `${operation.message} (${refused.label})` } : operation,
       { ...(single ? { record: { label: recordWord } } : {}), untracked, ...(fieldLabel ? { fieldLabel } : {}) },
     );
+  const judging = action.command.rules ? { rules: action.command.rules } : {};
+  const hasFieldProblems = Boolean(beside && Object.keys(beside).length > 0);
+  const formValid =
+    ready &&
+    !hasFieldProblems &&
+    !problem &&
+    !operation &&
+    Object.keys(commandProblems(fields, values, record?.questions, judging)).length === 0;
   const feedback =
     problem ||
     (unknown && untracked ? say('checkTheRecord') : '') ||
@@ -473,9 +500,11 @@ export function CommandForm({
         ? say(many ? 'readingTheCurrentVersions' : 'readingTheCurrentVersion')
         : group && ineligible.length
           ? say('deselectTheIneligibleRecords')
-          : many
-            ? say('readyToSubmit', { count })
-            : say('readyToSubmitOne'));
+          : hasFieldProblems
+            ? ''
+            : formValid
+              ? (confirmBody ?? (many ? say('readyToSubmit', { count }) : say('readyToSubmitOne')))
+              : '');
   /* The frame follows New's rule (formFrame): a short form is the centered dialog, a long one a side drawer over the page.
      Counted from the command's whole input, not what prepare leaves asked, so the box does not change frame (and
      remount, losing what was typed) when a `when` answer arrives. A page's `given` inputs are not drawn, so not counted. */
@@ -498,7 +527,7 @@ export function CommandForm({
   };
   const head = (
     <>
-      <h2>{verb}</h2>
+      <h2>{dialogTitle}</h2>
       {named && <p className="insert-lede">{named}</p>}
       {group && ineligible.length > 0 && !operation && (
         <div className="command-ineligible" role="alert">
@@ -522,7 +551,7 @@ export function CommandForm({
       )}
     </>
   );
-  const judging = action.command.rules ? { rules: action.command.rules } : {};
+  const drawnNames = new Set(drawn.map((field) => field.name));
   const form = (
     <form
       noValidate
@@ -532,7 +561,9 @@ export function CommandForm({
         const found = commandProblems(fields, values, record?.questions, judging);
         if (Object.keys(found).length > 0) {
           setBeside(found);
-          setProblem(Object.values(found)[0] ?? '');
+          /* Do not duplicate a drawn field-level error in the form footer; only surface undrawn field problems there. */
+          const undrawnProblem = Object.entries(found).find(([path]) => !drawnNames.has(path.split(/[.[]/)[0] ?? ''))?.[1] ?? '';
+          setProblem(undrawnProblem);
           const formEl = event.currentTarget;
           requestAnimationFrame(() => formEl.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
           return;
@@ -586,7 +617,7 @@ export function CommandForm({
       </fieldset>
       <div
         className="command-feedback"
-        data-phase={problem ? 'error' : (operation?.phase ?? (prepared.isError ? 'error' : 'ready'))}
+        data-phase={problem || hasFieldProblems ? 'error' : (operation?.phase ?? (prepared.isError ? 'error' : 'ready'))}
         /* Drawn while it holds a change from elsewhere: a ready line is otherwise said to a screen reader only, and
              Keep editing has to be seen and pressed. */
         {...(noticed ? { 'data-live': '' } : {})}
@@ -609,8 +640,8 @@ export function CommandForm({
             {say('dismiss')}
           </Button>
         ) : (
-          <Button variant="secondary" disabled={locked} onClick={close}>
-            {success ? say('common.done') : dismissLabel(verb)}
+          <Button variant="secondary" disabled={locked} onClick={requestClose}>
+            {success ? say('common.done') : dismissLabel(dialogTitle)}
           </Button>
         )}
         {unknown && !untracked ? (
@@ -639,7 +670,7 @@ export function CommandForm({
         ) : (
           !success && (
             <Button variant="primary" type="submit" disabled={pending || !ready || prepared.isFetching}>
-              {pending ? say('common.submitting') : (action.submitLabel ?? verb)}
+              {pending ? say('common.submitting') : submitLabel}
             </Button>
           )
         )}
@@ -649,8 +680,9 @@ export function CommandForm({
   return (
     <Modal
       className={`confirm command-form${drawer ? ' command-drawer' : ''}${drawer && aside ? ' command-drawer-wide' : ''}`}
-      ariaLabel={verb}
+      ariaLabel={dialogTitle}
       closeLabel={say('common.close')}
+      beforeClose={beforeClose}
       onClose={close}
       closeDisabled={locked}
       finalFocus={finalFocus}
@@ -663,6 +695,18 @@ export function CommandForm({
         </div>
       ) : (
         form
+      )}
+      {askingDiscard && (
+        <ConfirmDialog
+          title={say('discardTitle')}
+          body={say('discardBody')}
+          confirmLabel={say('discardConfirm')}
+          cancelLabel={say('keepEditing')}
+          onDone={(confirmed) => {
+            setAskingDiscard(false);
+            if (confirmed) close();
+          }}
+        />
       )}
     </Modal>
   );

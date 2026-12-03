@@ -616,7 +616,7 @@ export declare function useDeployment(): {
     neither was answered (not a tenant's member, or the App says `auth.tenancy.team: false`). `account` is the id
     `useViewer().account` and a command's `actor.id` say, so it is what a pick is stored by. */
 export declare function useTeam(): {
-  members: readonly { id: string; account: string; name: string; initials: string; email: string; role: string; you: boolean }[];
+  members: readonly { id: string; account: string; name: string; initials: string; email: string; role: string; roles: readonly string[]; you: boolean }[];
   read: 'administration' | 'names' | 'none';
   invitations: readonly { id: string; email: string; role: string; expiresAt: number }[];
   roles: readonly string[];
@@ -626,6 +626,7 @@ export declare function useTeam(): {
   /** Invite by email into a role; `token` is the one-time handoff the invitee is given, where the server returned one. */
   invite(email: string, role: string): Promise<{ token?: string }>;
   changeRole(memberId: string, role: string): Promise<void>;
+  changeRoles(memberId: string, roles: readonly string[]): Promise<void>;
   remove(memberId: string): Promise<void>;
   /** A fresh invitation in place of a pending one; `token` as for `invite`. */
   reissue(invitationId: string): Promise<{ token?: string }>;

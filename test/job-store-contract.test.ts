@@ -80,10 +80,16 @@ for (const engine of jobEngines)
       await store.claim(1_000);
       assert.equal(await f.business(), before);
       assert.deepEqual(store.policy, captureJobPolicy(policy()));
-      for (const altered of [policy({ maxAttempts: 4 }), policy({ backoffMs: { base: 100, cap: 2_000 } })]) {
+      for (const altered of [policy({ maxInputBytes: 2_048 }), policy({ maxInFlight: 2 })]) {
         await assert.rejects(f.provision(altered), JobStoreUnavailable);
         await assert.rejects(f.open(altered), JobStoreUnavailable);
       }
+      for (const tuned of [policy({ maxAttempts: 4 }), policy({ backoffMs: { base: 100, cap: 2_000 } }), policy({ leaseMs: 120_000 })]) {
+        assert.equal(await f.provision(tuned), false);
+        assert.deepEqual((await f.open(tuned)).policy, captureJobPolicy(tuned));
+      }
+      // Restore baseline policy binding before subsequent assertions.
+      assert.equal(await f.provision(policy()), false);
       /* A SQLite file holds one namespace, so another is refused. PostgreSQL keeps one store per App (namespaced, version 2): another namespace is a new
        App's own store, provisioned beside this one and opened on its own, and this one is untouched. */
       const other = policy({ namespace: 'other' });

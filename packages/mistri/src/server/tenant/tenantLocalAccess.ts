@@ -14,9 +14,11 @@ import { homeSourceOf } from '../../shared/appModel.js';
 import { primaryKey, tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { PLATFORM_TENANT_ID } from '@mistriwork/engine/shared/sessionLease.js';
 import {
+  grantMemberships,
   grantPlatformMembership,
   grantTenantMembership,
   putTenant,
+  readActiveTenants,
   setPlatformStatus,
   TenantMaintenanceRefusal,
   type TenantMaintenanceTarget,
@@ -99,6 +101,23 @@ export async function ensureLocalTenant(access: TenantLocalAccess, tenantId: str
 }
 
 /**
+ * Deduplicated batch version of `ensureLocalTenant`: reads already-active tenants once and only ensures
+ * missing tenants (and `@platform` at most once).
+ */
+export async function ensureLocalTenants(access: TenantLocalAccess, tenantIds: readonly string[], operator: string): Promise<void> {
+  const unique = [...new Set(tenantIds)];
+  if (!unique.length) return;
+  const wantPlatform = unique.includes(PLATFORM_TENANT_ID);
+  const regular = unique.filter((id) => id !== PLATFORM_TENANT_ID);
+  if (wantPlatform) await ensureLocalTenant(access, PLATFORM_TENANT_ID, operator);
+  if (!regular.length) return;
+  const active = new Set(await readActiveTenants(access.target, access.binding));
+  for (const tenantId of regular) {
+    if (!active.has(tenantId)) await ensureLocalTenant(access, tenantId, operator);
+  }
+}
+
+/**
  * One membership of an existing account in the tenant, or in the platform realm under `@platform`, with these
  * roles, for `days`. True when made; false when the account already held a live one there, which is kept as it is.
  */
@@ -116,4 +135,29 @@ export async function grantLocalMembership(
     if (already(error)) return false;
     throw error;
   }
+}
+
+/**
+ * Batch memberships for a single tenant (or `@platform`) in one maintenance transaction, skipping accounts
+ * that already hold a live membership there.
+ */
+export async function grantLocalMemberships(
+  access: TenantLocalAccess,
+  input: Readonly<{
+    tenantId: string;
+    grants: readonly Readonly<{ accountId: string; roles: readonly string[] }>[];
+    days: number;
+    operator: string;
+  }>,
+): Promise<{ granted: number; held: number }> {
+  if (!input.grants.length) return { granted: 0, held: 0 };
+  const validUntil = Date.now() + input.days * 24 * 60 * 60 * 1000;
+  const result = await grantMemberships(access.target, access.binding, {
+    app: access.dir,
+    tenantId: input.tenantId === PLATFORM_TENANT_ID ? null : input.tenantId,
+    grants: input.grants,
+    validUntil,
+    operator: input.operator,
+  });
+  return { granted: result.granted.length, held: result.held.length };
 }

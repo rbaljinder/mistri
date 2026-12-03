@@ -26,7 +26,7 @@ import { unsweptBuckets } from '../files/fileStorage.js';
 import { embedIssuersOf, identityProvidersOf, oauthServerOf, scimDirectoriesOf } from '../serviceConnections.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { testControlFrom } from '../http/testControl.js';
-import { DEV_CHANGED_EXIT, DEV_SUPERVISED_ENV, listenForDev, releaseForDev } from './devSupervisor.js';
+import { DEV_CHANGED_EXIT, DEV_SUPERVISED_ENV, isDevIgnoredPath, listenForDev, releaseForDev } from './devSupervisor.js';
 
 export async function serveTenantApp(
   opts: Options,
@@ -114,6 +114,8 @@ export async function startTenantServing(
             look: (touched) => restyle?.(touched) ?? Promise.resolve(false),
           },
           (touched) => {
+            const root = loaded.dir ?? dirname(loaded.path);
+            if (touched?.length && touched.every((file) => isDevIgnoredPath(relative(root, file)))) return;
             changed = true;
             changedFiles = touched;
             retireOnChange?.(touched);
@@ -412,12 +414,21 @@ export async function startTenantServing(
   } catch (error) {
     stopWatching?.();
     observer?.stop();
+    const headline = refusalHeadline(error);
+    /* A save that landed while a supervised child was starting is not a failure: close cleanly and exit with
+       DEV_CHANGED_EXIT (75) so devSupervisor starts it again immediately. */
+    if (!opts.embedded && opts.dev && process.env[DEV_SUPERVISED_ENV] === '1' && /changed during/.test(headline)) {
+      console.error(`mistri dev: ${headline.replace(/; restart\.$/, '; restarting…')}`);
+      await registry.closeAll().catch(() => {});
+      process.exitCode = DEV_CHANGED_EXIT;
+      return undefined;
+    }
     // Startup attaches the reason it refused to `cause` for the operator who
     // started this deployment (tenantStartup.ts), and a stage message alone
     // does not say which store, module or copy refused — so print the chain.
     // Messages only: a cause may hold a driver error whose object carries
     // connection detail that does not belong on a console.
-    console.error(`Tenant startup error: ${refusalHeadline(error)}`);
+    console.error(`Tenant startup error: ${headline}`);
     // A tenant refusal records why it denied under a private symbol rather
     // than on `cause`, so that the reason cannot travel with the error
     // everywhere it is inspected or serialized; this is the trusted reader.
@@ -432,9 +443,7 @@ export async function startTenantServing(
     if (absent.length) console.error(`Stores this App needs are absent: ${absent.join(', ')}.\nMake them with: ${storesUpCommand(opts)}`);
     await registry.closeAll();
     if (opts.embedded) throw error;
-    /* A save that landed while a supervised child was starting is not a failure: its parent starts it again. */
-    process.exitCode =
-      opts.dev && process.env[DEV_SUPERVISED_ENV] === '1' && /changed during/.test(refusalHeadline(error)) ? DEV_CHANGED_EXIT : 1;
+    process.exitCode = 1;
     return undefined;
   }
 }

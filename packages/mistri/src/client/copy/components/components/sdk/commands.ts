@@ -14,4 +14,5 @@ export const say = defineMessages({
   reviewStale: 'The record changed after you reviewed {label}. Review it again before you run it.',
   reviewNotOffered: '{label} has no record revision to review; run it as it is.',
   notConfirmed: '{label} was sent, and its result is not confirmed. Check the record before you send it again.',
+  finalConfirmBody: 'This change is final and cannot be undone.',
 });

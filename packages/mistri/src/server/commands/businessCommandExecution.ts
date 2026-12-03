@@ -46,7 +46,7 @@ import {
 } from './businessCommands.js';
 import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow, type WriteTable } from './commandDb.js';
 import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
-import { auditCommandRead, ReadAuditFailed, type CommandReadAudit, type ReadAuditSink } from '../readAudit.js';
+import { auditCommandRead, noteReadAuditCommitted, ReadAuditFailed, type CommandReadAudit, type ReadAuditSink } from '../readAudit.js';
 import { assertReadAuditRow, type ReadAuditRow } from '../../adapters/readAudit/readAudit.js';
 import { FLOW_TELL, flowCommandOf } from './flowCommandBrand.js';
 import { compileWhen, failingCondition, recordPartHolds, type DerivedFailure, whenHolds, whenPerson } from './commandWhen.js';
@@ -268,6 +268,7 @@ async function executeUntraced(
     settleInFlight?.(result, error);
   };
   let refBroken: { path: string; reason: string } | undefined;
+  let transition = false;
   try {
     // Only the actor's own declared kind, or the binding's word that a
     // signed-in form runs the command, decides whether an empty key is
@@ -282,6 +283,7 @@ async function executeUntraced(
     requestKeys = list.keys;
     const authorized = binding.authorize(request.command, actor);
     if (!authorized || typeof authorized !== 'object' || isProxy(authorized)) throw new AppAccessDenied();
+    transition = Boolean(authorized.machine?.verb);
     const locale = commandLocale(authorized.words, options.locale);
     sayRefusal = (ref) => authorized.words?.say(locale, ref);
     // The authorizer already refuses this; the executor says it again because
@@ -2098,6 +2100,8 @@ async function executeUntraced(
               if (heldAudits.length) {
                 try {
                   for (let i = 0; i < heldAudits.length; i += 256) await journal.appendReadAudit!(heldAudits.slice(i, i + 256));
+                  const committedAudits = [...heldAudits];
+                  afterCommit.push(() => noteReadAuditCommitted(committedAudits, authorized.readAudit?.policies));
                 } catch (error) {
                   throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
                     cause: error,
@@ -2216,6 +2220,7 @@ async function executeUntraced(
         given,
         refusedKey,
         sayRefusal,
+        transition,
       });
     } catch (classified) {
       finishInFlight(undefined, classified);

@@ -19,6 +19,7 @@ import {
   JOB_HISTORY_LIMIT,
   JOB_REDRIVE_LIMIT,
   JOB_STATES,
+  sameJobStoreIdentity,
   type JobPolicy,
   type JobPolicyInput,
 } from './jobStoreTypes.js';
@@ -157,7 +158,7 @@ export function assertSqliteJobStore(db: DatabaseSync, policy: JobPolicy): void 
     )
       return jobFail(layoutRefusal('The job store', sqliteStoreMetaVersion(db, JOB_STORE_ID), SQLITE_JOB_STORE_VERSION));
     const meta = sqliteStoreMetaRow(db, JOB_STORE_ID);
-    if (!meta || meta.version !== SQLITE_JOB_STORE_VERSION || meta.bindingJson !== canonicalCommandJson(policy))
+    if (!meta || meta.version !== SQLITE_JOB_STORE_VERSION || !sameJobStoreIdentity(meta.bindingJson, policy))
       return jobFail(layoutRefusal('The job store', meta?.version, SQLITE_JOB_STORE_VERSION));
     readSqliteJobState(db);
   } catch (error) {
@@ -218,9 +219,9 @@ export function openJobStoreFile(existingPath: string): { db: DatabaseSync; veri
   }
 }
 
-/** Explicit provisioning of an existing file, idempotent for the same policy.
- * A different namespace or bound for the same file is refused: there is no
- * repair, no migration and no startup hook. */
+/** Explicit provisioning of an existing file, idempotent for the same store
+ * identity. Mutable policy bounds (`leaseMs`, `maxAttempts`, `backoffMs`) are
+ * updated in place; changing immutable identity is refused. */
 export function provisionSqliteJobStore(existingPath: string, input: JobPolicyInput): { version: 1; provisioned: boolean } {
   const policy = captureJobPolicy(input);
   const file = openJobStoreFile(existingPath),
@@ -228,10 +229,11 @@ export function provisionSqliteJobStore(existingPath: string, input: JobPolicyIn
   try {
     db.exec('BEGIN IMMEDIATE');
     const provisioned = !catalog(db, 'main').length && !catalog(db, 'temp').length && sqliteStoreMetaRow(db, JOB_STORE_ID) === null;
+    const bindingJson = canonicalCommandJson(policy);
     if (provisioned) {
       for (const ddl of definitions.values())
         db.exec(ddl.replace('CREATE TABLE ', 'CREATE TABLE main.').replace('CREATE INDEX ', 'CREATE INDEX main.'));
-      ensureSqliteStoreMeta(db, JOB_STORE_ID, SQLITE_JOB_STORE_VERSION, { bindingJson: canonicalCommandJson(policy) });
+      ensureSqliteStoreMeta(db, JOB_STORE_ID, SQLITE_JOB_STORE_VERSION, { bindingJson });
       ensureSqliteAppSettingTable(db);
       db.prepare(
         `INSERT INTO main."${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
@@ -240,6 +242,12 @@ export function provisionSqliteJobStore(existingPath: string, input: JobPolicyIn
       ).run(JOB_STATE_NAMESPACE, JSON.stringify({ lastClock: 0, nextSeq: 0 }));
     }
     assertSqliteJobStore(db, policy);
+    if (!provisioned) {
+      const existing = sqliteStoreMetaRow(db, JOB_STORE_ID);
+      if (existing && existing.bindingJson !== bindingJson) {
+        db.prepare(`UPDATE main."__mistri_store_meta" SET binding_json = ? WHERE store_id = ?`).run(bindingJson, JOB_STORE_ID);
+      }
+    }
     file.verifyFile();
     db.exec('COMMIT');
     return { version: SQLITE_JOB_STORE_VERSION, provisioned };

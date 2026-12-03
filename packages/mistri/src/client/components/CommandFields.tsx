@@ -31,7 +31,7 @@ import { RichTextField, mentionSearch, pictureKeeper } from '@mistriwork/kit/cli
 import type { CommandValue } from '../commandState.js';
 import { Dropdown, readsAsName } from '@mistriwork/kit/client/components/Dropdown.js';
 import { DateField } from '@mistriwork/kit/client/components/DateField.js';
-import { appNow, defaultCurrency, formatLocale, formatTimezone } from '@mistriwork/kit/client/locale.js';
+import { appNow, defaultCurrency, formatLocale, formatMoney, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { onDemand, useArrived } from '@mistriwork/kit/client/components/onDemand.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field, type AnswerKind } from '@mistriwork/ui/Field.js';
@@ -368,12 +368,17 @@ function submitted(fields: readonly AppCommandField[], values: CommandValues, wh
   return result;
 }
 
-const FORMAT_SENTENCES = {
-  email: say('anEmailAddress'),
-  url: say('aWebAddressStarting'),
-  phone: say('aPhoneNumber'),
-  member: say('aMemberOfTheTeam'),
-} as const;
+const fw = (key: string, fallback: string, args?: Record<string, string | number>) =>
+  appWord(`mistri.form.${key}` as Parameters<typeof appWord>[0], fallback, args);
+
+const formatPhrase = (kind: 'email' | 'url' | 'phone' | 'member') =>
+  kind === 'email'
+    ? fw('formatEmail', say('anEmailAddress'))
+    : kind === 'url'
+      ? fw('formatUrl', say('aWebAddressStarting'))
+      : kind === 'phone'
+        ? fw('formatPhone', say('aPhoneNumber'))
+        : fw('formatMember', say('aMemberOfTheTeam'));
 /** A time's bound and a sibling time are said as a date's are: before, after, on or after. */
 const dated = (type: string) => type === 'date' || type === 'datetime' || type === 'time';
 
@@ -382,33 +387,42 @@ const dated = (type: string) => type === 'date' || type === 'datetime' || type =
 /* A missing answer, said as a person would for the label it has: a question is asked again, a phrase ("The problem,
    in a few words") is quoted, since "… in a few words is required." reads as one broken sentence, and a plain name
    keeps the short line every other form says. */
-const required = (label: string) =>
-  say(/\?\s*$/.test(label) ? 'answerThis' : /[,;:]/.test(label) || label.trim().split(/\s+/).length > 4 ? 'fillInThis' : 'isRequired', {
-    label,
-  });
+const required = (label: string) => {
+  const args = { label };
+  return /\?\s*$/.test(label)
+    ? fw('answerThis', say('answerThis', args), args)
+    : /[,;:]/.test(label) || label.trim().split(/\s+/).length > 4
+      ? fw('fillInThis', say('fillInThis', args), args)
+      : fw('isRequired', say('isRequired', args), args);
+};
 
 /** A field's sentence for what is wrong with it: its own label, and the rule it did not meet; a sibling rule names the sibling. */
 function sentence(fields: readonly AppCommandField[], path: string, reason: CommandInputReason): string {
   const line = lineAt(fields, path);
   if (line) {
     const label = line.label;
+    const args = { label };
     return reason === 'required'
       ? required(label)
       : reason === 'choice'
-        ? say('chooseLabel', { label })
+        ? fw('chooseLabel', say('chooseLabel', args), args)
         : reason === 'type'
-          ? say('isNotInAForm', { label })
-          : say('theFormHasAnInput');
+          ? fw('notInForm', say('isNotInAForm', args), args)
+          : fw('unexpectedInput', say('theFormHasAnInput'));
   }
   const field = commandFieldAt(fields, path);
-  if (!field) return say('theFormHasAnInput');
+  if (!field) return fw('unexpectedInput', say('theFormHasAnInput'));
   const label = field.label;
+  const labelArg = { label };
   const date = dated(field.type);
   // A moment's bound is said in the App's time zone, as the field asks for it.
   const bound = (at: string | undefined) =>
     at && field.type === 'datetime'
       ? new Date(at).toLocaleString(formatLocale(), { timeZone: formatTimezone(), dateStyle: 'medium', timeStyle: 'short' })
       : (at ?? '');
+  // A money bound is said in the field's currency (or the App's default), never as a raw number.
+  const numBound = (value: number | undefined): string | number =>
+    value === undefined ? '' : field.type === 'money' ? formatMoney(value, field.currency ?? defaultCurrency()) : value;
   const text = field.type === 'text' || field.type === 'textarea' ? field : undefined;
   const most = text?.maxLength ?? (field.type === 'richText' ? field.maxLength : undefined);
   const sibling = (name: string | undefined) => {
@@ -418,70 +432,91 @@ function sentence(fields: readonly AppCommandField[], path: string, reason: Comm
   switch (reason) {
     // A box that must be checked is said at the box, which the reader is looking at.
     case 'required':
-      return isCheck(field) ? say('checkThisBoxTo') : required(label);
-    case 'too_short':
-      return say('mustBeAtLeast', { label, minLength: text?.minLength ?? (field.type === 'richText' ? field.minLength : undefined) ?? '' });
-    case 'too_long':
-      return say('mustBeCharactersOrFewer', { label, maxLength: most ?? '' });
-    case 'format':
-      return (
-        text?.message ??
-        say('must', {
-          label,
-          value: text?.format ? FORMAT_SENTENCES[text.format] : text?.as === 'color' ? say('aColor') : say('inTheFormItTakes'),
-        })
-      );
+      return isCheck(field) ? fw('checkBox', say('checkThisBoxTo')) : required(label);
+    case 'too_short': {
+      const args = { label, minLength: text?.minLength ?? (field.type === 'richText' ? field.minLength : undefined) ?? '' };
+      return fw('mustBeAtLeastChars', say('mustBeAtLeast', args), args);
+    }
+    case 'too_long': {
+      const args = { label, maxLength: most ?? '' };
+      return fw('mustBeAtMostChars', say('mustBeCharactersOrFewer', args), args);
+    }
+    case 'format': {
+      if (text?.message) return text.message;
+      const value = text?.format
+        ? formatPhrase(text.format)
+        : text?.as === 'color'
+          ? fw('formatColor', say('aColor'))
+          : fw('formatExpected', say('inTheFormItTakes'));
+      const args = { label, value };
+      return fw('mustBeFormat', say('must', args), args);
+    }
     case 'pattern':
-      return text?.message ?? say('isNotInTheForm', { label });
+      return text?.message ?? fw('notInForm', say('isNotInTheForm', labelArg), labelArg);
     case 'not_below': {
-      const other = sibling((field as { below?: string }).below);
-      return date ? say('mustBeBefore', { label, other }) : say('mustBeLessThan', { label, other });
+      const args = { label, other: sibling((field as { below?: string }).below) };
+      return date ? fw('mustBeBefore', say('mustBeBefore', args), args) : fw('mustBeLessThan', say('mustBeLessThan', args), args);
     }
     case 'not_above': {
-      const other = sibling((field as { above?: string }).above);
-      return date ? say('mustBeAfter', { label, other }) : say('mustBeMoreThan', { label, other });
+      const args = { label, other: sibling((field as { above?: string }).above) };
+      return date ? fw('mustBeAfter', say('mustBeAfter', args), args) : fw('mustBeMoreThan', say('mustBeMoreThan', args), args);
     }
     case 'text':
-      return say('hasCharactersAForm', { label });
+      return fw('invalidChars', say('hasCharactersAForm', labelArg), labelArg);
     case 'integer':
-      return say('mustBeASafe', { label });
+      return fw('mustBeWholeNumber', say('mustBeASafe', labelArg), labelArg);
     case 'precision':
-      return say('hasMoreDecimalsThanTheCurrency', { label });
-    case 'below_min':
-      return date
-        ? say('mustBeOnOrAfter', { label, min: bound((field as { min?: string }).min) })
-        : say('labelMustBeAt', { label, min: (field as { min?: number }).min ?? '' });
-    case 'above_max':
-      return date
-        ? say('mustBeOnOrBefore', { label, max: bound((field as { max?: string }).max) })
-        : say('mustBeAtMost', { label, max: (field as { max?: number }).max ?? '' });
-    case 'choice':
-      return say('chooseLabel', { label });
-    case 'too_few': {
-      if (field.type === 'files') return say('needsAtLeastFiles', { label, count: field.min ?? 1 });
-      const min = field.type === 'group' ? (field.repeat?.min ?? 0) : field.type === 'lines' ? (field.min ?? 0) : 0;
-      return say('needsAtLeastRows', { label, count: min });
+      return fw('tooManyDecimals', say('hasMoreDecimalsThanTheCurrency', labelArg), labelArg);
+    case 'below_min': {
+      const args = { label, min: date ? bound((field as { min?: string }).min) : numBound((field as { min?: number }).min) };
+      return date ? fw('mustBeOnOrAfter', say('mustBeOnOrAfter', args), args) : fw('mustBeAtLeast', say('labelMustBeAt', args), args);
     }
-    case 'too_many':
-      if (field.type === 'files') return say('takesAtMostFiles', { label, count: field.max });
-      return say('takesAtMostRows', {
-        label,
-        max: (field.type === 'group' ? field.repeat?.max : field.type === 'lines' ? field.max : 0) ?? '',
-      });
+    case 'above_max': {
+      const args = { label, max: date ? bound((field as { max?: string }).max) : numBound((field as { max?: number }).max) };
+      return date ? fw('mustBeOnOrBefore', say('mustBeOnOrBefore', args), args) : fw('mustBeAtMost', say('mustBeAtMost', args), args);
+    }
+    case 'choice':
+      return fw('chooseLabel', say('chooseLabel', labelArg), labelArg);
+    case 'too_few': {
+      const count =
+        field.type === 'files'
+          ? (field.min ?? 1)
+          : field.type === 'group'
+            ? (field.repeat?.min ?? 0)
+            : field.type === 'lines'
+              ? (field.min ?? 0)
+              : 0;
+      const args = { label, count };
+      return field.type === 'files'
+        ? fw('needsAtLeastFiles', say('needsAtLeastFiles', args), args)
+        : fw('needsAtLeastRows', say('needsAtLeastRows', args), args);
+    }
+    case 'too_many': {
+      if (field.type === 'files') {
+        const args = { label, count: field.max };
+        return fw('takesAtMostFiles', say('takesAtMostFiles', args), args);
+      }
+      const args = { label, max: (field.type === 'group' ? field.repeat?.max : field.type === 'lines' ? field.max : 0) ?? '' };
+      return fw('takesAtMostRows', say('takesAtMostRows', args), args);
+    }
     case 'type':
       return field.type === 'number'
-        ? say('mustBeANumber', { label })
+        ? fw('mustBeNumber', say('mustBeANumber', labelArg), labelArg)
         : field.type === 'boolean'
-          ? say('mustBeYes', { label })
+          ? fw('mustBeYes', say('mustBeYes', labelArg), labelArg)
           : date
-            ? say(field.type === 'datetime' ? 'mustBeADateAndTime' : field.type === 'time' ? 'mustBeATime' : 'mustBeADate', { label })
+            ? field.type === 'datetime'
+              ? fw('mustBeDateAndTime', say('mustBeADateAndTime', labelArg), labelArg)
+              : field.type === 'time'
+                ? fw('mustBeTime', say('mustBeATime', labelArg), labelArg)
+                : fw('mustBeDate', say('mustBeADate', labelArg), labelArg)
             : field.type === 'reference'
-              ? say('chooseLabel', { label })
-              : say('isNotInAForm', { label });
+              ? fw('chooseLabel', say('chooseLabel', labelArg), labelArg)
+              : fw('notInForm', say('isNotInAForm', labelArg), labelArg);
     case 'shape':
-      return say('isNotInAForm', { label });
+      return fw('notInForm', say('isNotInAForm', labelArg), labelArg);
     case 'exclusive':
-      return say('chooseAlone', { label });
+      return fw('chooseAlone', say('chooseAlone', labelArg), labelArg);
   }
 }
 
@@ -748,7 +783,11 @@ export function CommandFieldControl({
             ? [
                 {
                   value: '',
-                  label: readsAsName(field.label) ? say('choosePlaceholder', { label: field.label.toLowerCase() }) : say('chooseOne'),
+                  label: readsAsName(field.label)
+                    ? appWord('mistri.form.choosePlaceholder', say('choosePlaceholder', { label: field.label.toLowerCase() }), {
+                        label: field.label.toLowerCase(),
+                      })
+                    : appWord('mistri.form.chooseOne', say('chooseOne')),
                 },
               ]
             : []),
@@ -764,7 +803,7 @@ export function CommandFieldControl({
     return (
       <DateField
         {...common}
-        ariaLabel={`${field.label}${field.required ? ' (required)' : ''}`}
+        ariaLabel={`${field.label}${field.required ? ` ${appWord('mistri.form.required', say('requiredWord'))}` : ''}`}
         min={field.min}
         max={field.max}
         locale={formatLocale()}
@@ -779,7 +818,7 @@ export function CommandFieldControl({
     return (
       <DateTimeInput
         {...common}
-        ariaLabel={`${field.label}${field.required ? ' (required)' : ''}`}
+        ariaLabel={`${field.label}${field.required ? ` ${appWord('mistri.form.required', say('requiredWord'))}` : ''}`}
         min={field.min}
         max={field.max}
         value={typeof value === 'string' ? value : ''}
@@ -1298,7 +1337,7 @@ function RepeatRows({
                 );
               }}
             >
-              {say('common.remove')}
+              {appWord('mistri.form.remove', say('common.remove'))}
             </Button>
           </div>
           <GroupFields
@@ -1322,7 +1361,7 @@ function RepeatRows({
           aria-label={say('addRowTo', { label: field.label })}
           onClick={() => onChange([...rows, blankCommandValues(field.fields)], path)}
         >
-          {say('addRow')}
+          {appWord('mistri.form.addRow', say('addRow'))}
         </Button>
       </div>
     </>

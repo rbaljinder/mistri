@@ -27,7 +27,7 @@ import { arrivedOverHttps, type ProxyRange } from './trust.js';
 export const REFERRER_POLICY = 'strict-origin-when-cross-origin';
 /** @public the database browser's (scripts/boundary/entries.json, "host") */
 export const PERMISSIONS_POLICY =
-  'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), ' +
+  'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), ' +
   'magnetometer=(), gyroscope=(), accelerometer=(), display-capture=(), browsing-topics=()';
 /**
  * An App's page: `PERMISSIONS_POLICY` with the camera allowed for this origin

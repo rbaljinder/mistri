@@ -15,7 +15,13 @@ import { CommandTransactionFailure } from '../../adapters/commands/commandJourna
 import { AppAccessDenied } from '../app/appAccess.js';
 import { NarrowedRefusal } from '../app/appNarrowedWrites.js';
 import { AppValidationDenied, ConsumesRefused } from '../app/appValidationDenied.js';
-import { BusinessCommandExecutionError, carryErrorOwnership, isBusinessCommandExecutionError, refusalReason } from './commandErrors.js';
+import {
+  BusinessCommandExecutionError,
+  carryErrorOwnership,
+  isBusinessCommandExecutionError,
+  isHandlerRefusal,
+  refusalReason,
+} from './commandErrors.js';
 import { CommandInputError, type CommandKey } from './commandPayload.js';
 
 export function rethrowCommandFailure(options: {
@@ -30,6 +36,7 @@ export function rethrowCommandFailure(options: {
   readonly given: unknown;
   readonly refusedKey: (key: unknown) => CommandKey | undefined;
   readonly sayRefusal: (ref: AppMessageRef) => string | undefined;
+  readonly transition?: boolean;
 }): never {
   const {
     error,
@@ -43,6 +50,7 @@ export function rethrowCommandFailure(options: {
     given,
     refusedKey,
     sayRefusal,
+    transition,
   } = options;
   const outcome =
     statusOnly || priorOutcomeUnknown
@@ -53,12 +61,15 @@ export function rethrowCommandFailure(options: {
           ? 'unknown'
           : 'not_applied';
   // Each refusal rebuilt here keeps the reason and error-ownership metadata recorded under what it replaces.
-  if (isBusinessCommandExecutionError(cause))
+  if (isBusinessCommandExecutionError(cause)) {
+    // Machine state / `when` precondition failures stay 409 `ineligible_state`; a transition handler's own `refuse()`
+    // is a business refusal (422 `command_refused`).
+    const code = transition && cause.code === 'ineligible_state' && isHandlerRefusal(cause) ? 'command_refused' : cause.code;
     throw recordRefusalCause(
       carryErrorOwnership(
         cause,
         new BusinessCommandExecutionError(
-          cause.code,
+          code,
           cause.outcome === 'unknown' || statusOnly ? 'unknown' : outcome,
           cause.field,
           refusedKey(cause.key ?? (cause.code === 'stale_record' ? conflictKey : undefined)),
@@ -67,6 +78,7 @@ export function rethrowCommandFailure(options: {
       ),
       cause,
     );
+  }
   if (cause instanceof AppAccessDenied) throw recordRefusalCause(new BusinessCommandExecutionError('forbidden', outcome), cause);
   /* The row scope's own refusal is permanent for this request: said as forbidden, which names no row and no value,
      where it fell through to temporarily_unavailable and sent a caller, a job or a workflow round a retry that

@@ -22,7 +22,7 @@
  * the page's own, reached through the import map like `@mistriwork/mistri/ui`; its value exports are `PAGE_EXPORTS`
  * (shared/uiSdk.ts), of which `UI_EXPORTS` is a part.
  */
-import { createContext, createElement, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useId, useMemo, type ComponentType, type ReactNode } from 'react';
 import { Button, installSurfaceSeam, type ButtonSize, type ButtonVariant } from '@mistriwork/ui';
 import { Refused } from '@mistriwork/kit/client/components/Notes.js';
 import { mistriSurfaceSeam } from './seam.js';
@@ -372,6 +372,7 @@ function RowButton({
   const host = useUiHost();
   const scope = useContext(UiScopeContext);
   const listed = useContext(ListResource);
+  const reasonId = useId();
   if (!handle.granted) return null;
   // A page that would otherwise re-state each verb's `when` to keep a dead button off the row says it here instead.
   if (unavailable === 'hide' && handle.available(row) === false) return null;
@@ -380,20 +381,36 @@ function RowButton({
   const title = resource ? host.rowTitle(resource, row) : undefined;
   const loading = handle.isPending(row);
   const available = handle.available(row);
-  const why = available === false ? handle.reason(row) : undefined;
+  const unavailableNow = available === false;
+  const why = unavailableNow ? handle.reason(row) : undefined;
   return (
-    <Button
-      variant={variant}
-      size={size}
-      className={className}
-      loading={loading}
-      disabled={loading || available === false}
-      title={why}
-      ariaLabel={title ? `${said} ${title}` : said}
-      onClick={run}
-    >
-      {said}
-    </Button>
+    <>
+      <Button
+        variant={variant}
+        size={size}
+        className={className}
+        loading={loading}
+        disabled={loading}
+        aria-disabled={unavailableNow || undefined}
+        aria-describedby={why ? reasonId : undefined}
+        title={why}
+        ariaLabel={title ? `${said} ${title}` : said}
+        onClick={(event) => {
+          if (loading || unavailableNow) {
+            event.preventDefault();
+            return;
+          }
+          run();
+        }}
+      >
+        {said}
+      </Button>
+      {why ? (
+        <span id={reasonId} className="visually-hidden">
+          {why}
+        </span>
+      ) : null}
+    </>
   );
 }
 

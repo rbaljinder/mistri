@@ -185,7 +185,7 @@ export function Refused({
 }) {
   return (
     <StateBlock
-      mark="lock"
+      mark={state === 'not-found' ? 'tray' : 'lock'}
       role="status"
       text={text}
       detail={detail}

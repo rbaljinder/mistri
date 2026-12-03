@@ -262,6 +262,8 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   const named = read.said === undefined ? namedRecord(read.groups, read.rows.length <= 1 ? ids[0] : undefined, read.keys) : undefined;
   /* The assistant reads as the person it acts for, and says so. */
   const actor = door.actor ?? (door.route === 'assistant' ? `assistant:${sink.actor}` : sink.actor);
+  /* Idle background service sweeps returning zero rows do not disclose any record and would flood the audit table. */
+  if (read.rows.length === 0 && actor.startsWith('service:')) return;
   const base = {
     at: new Date().toISOString(),
     app: sink.app,
@@ -289,7 +291,25 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   }
   const coalesceMs = policy?.coalesceMs ?? DEFAULT_READ_AUDIT_COALESCE_MS;
   const delivery = policy?.delivery ?? 'sync';
-  const key = [
+  const key = readAuditCoalesceKey(row);
+  const now = Date.now();
+  const pending = coalesceMs <= 0 ? undefined : coalesced(key, now);
+  if (pending) return pending;
+  const written = Promise.resolve()
+    .then(() => sink.append(row, read.connection, delivery))
+    .then(() => {
+      emitReadAuditRow(row, read.connection);
+    })
+    .catch((error: unknown) => {
+      if (recent.get(key)?.written === written) recent.delete(key);
+      throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, { cause: error });
+    });
+  if (!sink.held && coalesceMs > 0) recent.set(key, { expiresAt: now + coalesceMs, written });
+  return written;
+}
+
+function readAuditCoalesceKey(row: ReadAuditRow): string {
+  return [
     row.app,
     row.tenant,
     row.actor,
@@ -304,20 +324,20 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
     row.query ?? '',
     row.ids ?? '',
   ].join('\0');
+}
+
+/** Record held command read-audit rows in the coalesce cache only after their transaction commits. */
+export function noteReadAuditCommitted(rows: readonly ReadAuditRow[], policies?: ReadonlyMap<string, ReadAuditPolicy>): void {
+  if (!rows.length) return;
   const now = Date.now();
-  const pending = sink.held || coalesceMs <= 0 ? undefined : coalesced(key, now);
-  if (pending) return pending;
-  const written = Promise.resolve()
-    .then(() => sink.append(row, read.connection, delivery))
-    .then(() => {
-      emitReadAuditRow(row, read.connection);
-    })
-    .catch((error: unknown) => {
-      if (recent.get(key)?.written === written) recent.delete(key);
-      throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, { cause: error });
-    });
-  if (!sink.held && coalesceMs > 0) recent.set(key, { expiresAt: now + coalesceMs, written });
-  return written;
+  const settled = Promise.resolve();
+  for (const row of rows) {
+    const coalesceMs = policies?.get(row.resource)?.coalesceMs ?? DEFAULT_READ_AUDIT_COALESCE_MS;
+    if (coalesceMs <= 0) continue;
+    const key = readAuditCoalesceKey(row);
+    coalesced(key, now);
+    recent.set(key, { expiresAt: now + coalesceMs, written: settled });
+  }
 }
 
 /** The parts of a grant authorizeResources reads: which tables are audited (table id → resource) and where rows go. */
@@ -388,6 +408,8 @@ export async function auditViewRead(
 /** Where a command's reads of audited resources are written: the sink of the person it runs for, and each table's database. */
 export interface CommandReadAudit {
   readonly sink: ReadAuditSink;
+  /** Per-resource read-audit policy (coalesce window and delivery mode), when configured on the resource. */
+  readonly policies?: ReadonlyMap<string, ReadAuditPolicy>;
   /** The registry owner of a logical table, which its row is written to. */
   connectionOf(table: string): string;
 }
@@ -430,6 +452,7 @@ export async function auditCommandRead(
         keys: read.keys,
       },
       audit.sink,
+      audit.policies?.get(read.resource),
     ),
   );
 }

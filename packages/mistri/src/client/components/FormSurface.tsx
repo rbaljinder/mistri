@@ -47,7 +47,7 @@ import type { HeldTarget } from './HeldFiles.js';
 import { ReviewValue, type ReviewSource } from './ReviewValue.js';
 import { say } from '../copy/forms/components/FormSurface.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
-import { shellById } from '@mistriwork/kit/client/shellHost.js';
+import { shellById, shellQuery, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { appWord, holdAppWords } from '@mistriwork/kit/client/messages.js';
 import { LanguageSwitch, type PublicLanguages } from './LanguageSwitch.js';
 import type { ChallengeWidget, FormGuard, GuardHandle } from './PublicGuard.js';
@@ -425,6 +425,15 @@ export function FormSurface({
     [fields, form.given, form.asks],
   );
   useEffect(() => draft?.keep(values), [values]);
+  useEffect(() => {
+    if (form.words) holdAppWords(form.words);
+    const lang = form.languages?.locale;
+    if (lang) {
+      shellRoot().lang = lang;
+      const skip = shellQuery('.skip-link');
+      if (skip) skip.textContent = appWord('mistri.skipToContent', skip.textContent ?? '');
+    }
+  }, [form.languages?.locale, form.words]);
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
   /* How a send ended, when it ended in the form's own line: a check of the form before sending has no outcome. */

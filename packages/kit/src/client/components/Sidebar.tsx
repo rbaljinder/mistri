@@ -300,32 +300,49 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                 }
               >
                 <span role="heading" aria-level={Math.min((item.depth ?? 0) + 2, 6)}>
-                  {item.groupId && !(rail && folded) ? (
-                    <button
-                      type="button"
-                      className="nav-group-fold"
-                      aria-expanded={item.expanded}
-                      aria-disabled={item.reveal || undefined}
-                      title={item.reveal ? say('keptOpenForTheCurrent') : undefined}
-                      onClick={() => {
-                        if (!item.reveal) setSidebarGroupCollapsed(item.groupId!, Boolean(item.expanded), Boolean(item.folded));
-                      }}
-                    >
-                      <span>{item.label}</span>
-                      <svg
-                        aria-hidden="true"
-                        className="nav-group-chevron"
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
+                  {item.groupId ? (
+                    rail && folded ? (
+                      <button
+                        type="button"
+                        className="nav-group-fold nav-group-rail"
+                        aria-expanded={item.expanded}
+                        aria-disabled={item.reveal || undefined}
+                        aria-label={item.label}
+                        title={item.reveal ? say('keptOpenForTheCurrent') : item.label}
+                        onClick={() => {
+                          if (!item.reveal) setSidebarGroupCollapsed(item.groupId!, Boolean(item.expanded), Boolean(item.folded));
+                        }}
                       >
-                        {/* Where its rows are: below a heading, above one anchored at the foot. */}
-                        <path d={item.expanded ? (item.anchored ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4') : 'M6 4l4 4-4 4'} />
-                      </svg>
-                    </button>
+                        <NavGlyph label={item.label} railed />
+                        <span className="nav-label">{item.label}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="nav-group-fold"
+                        aria-expanded={item.expanded}
+                        aria-disabled={item.reveal || undefined}
+                        title={item.reveal ? say('keptOpenForTheCurrent') : undefined}
+                        onClick={() => {
+                          if (!item.reveal) setSidebarGroupCollapsed(item.groupId!, Boolean(item.expanded), Boolean(item.folded));
+                        }}
+                      >
+                        <span>{item.label}</span>
+                        <svg
+                          aria-hidden="true"
+                          className="nav-group-chevron"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        >
+                          {/* Where its rows are: below a heading, above one anchored at the foot. */}
+                          <path d={item.expanded ? (item.anchored ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4') : 'M6 4l4 4-4 4'} />
+                        </svg>
+                      </button>
+                    )
                   ) : (
                     item.label
                   )}

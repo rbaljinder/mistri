@@ -320,7 +320,9 @@ test('required input validation keeps the form and sends no command', async () =
   draw();
   const { user, dialog } = await open();
   await user.click(within(dialog).getByRole('button', { name: 'Assign reviewer' }));
-  expect(within(dialog).getByRole('status')).toHaveTextContent('Reason is required.');
+  expect(within(dialog).getByLabelText('Reason (required)')).toHaveAttribute('aria-invalid', 'true');
+  expect(within(dialog).getByText('Reason is required.')).toBeInTheDocument();
+  expect(within(dialog).getByRole('status')).not.toHaveTextContent('Reason is required.');
   expect(api).toHaveBeenCalledTimes(1);
 });
 
@@ -1018,6 +1020,7 @@ test('an open form with typed input is held: a change to its record is said in i
   expect(status).not.toHaveTextContent(/changed this/);
   expect(reason).toHaveValue('North desk');
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
   expect(editingRecords()).toEqual([]);
   resetLiveState();
 });
@@ -1137,4 +1140,67 @@ test('onSubmitEach prepares no record on the wire, counts the selection, validat
   await user.click(submit);
   expect(onSubmitEach).toHaveBeenCalledWith({ reason: 'North desk' });
   expect(api.mock.calls.some(([path]) => String(path).includes('/execute'))).toBe(false);
+});
+
+test('rich confirm copy and finality default body render on confirmable commands, and Ready to submit stays hidden while invalid', async () => {
+  const { CommandForm } = await import('./CommandForm.js');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
+  api.mockImplementation(async (path: string) => (path.endsWith('/prepare') ? { expectedVersion: 2 } : success));
+
+  const customConfirm: AppCommandAction = {
+    ...action,
+    label: 'Close order',
+    confirm: { title: 'Close permanently?', body: 'No further edits will be allowed.', yes: 'Close now' },
+    final: true,
+    command: { ...action.command, input: [] },
+  };
+  const first = render(
+    <QueryClientProvider client={client}>
+      <CommandForm action={customConfirm} owner={owner} label="Order #1" onClose={vi.fn()} onDone={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const firstDialog = await screen.findByRole('dialog', { name: 'Close permanently?' });
+  await vi.waitFor(() => expect(within(firstDialog).getByRole('status')).toHaveTextContent('No further edits will be allowed.'));
+  expect(within(firstDialog).getByRole('button', { name: 'Close now' })).toBeInTheDocument();
+  first.unmount();
+
+  const finalDefault: AppCommandAction = {
+    ...action,
+    label: 'Void order',
+    confirm: true,
+    final: true,
+    command: { ...action.command, input: [] },
+  };
+  const second = render(
+    <QueryClientProvider client={client}>
+      <CommandForm action={finalDefault} owner={owner} label="Order #1" onClose={vi.fn()} onDone={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const secondDialog = await screen.findByRole('dialog');
+  await vi.waitFor(() => expect(within(secondDialog).getByRole('status')).toHaveTextContent('This change is final and cannot be undone.'));
+  second.unmount();
+
+  // Required field blank: status must not claim "Ready to submit." until valid.
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <CommandForm action={action} owner={owner} label="Order #1" onClose={onClose} onDone={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const thirdDialog = await screen.findByRole('dialog');
+  await vi.waitFor(() => expect(within(thirdDialog).getByRole('button', { name: 'Assign reviewer' })).toBeEnabled());
+  expect(within(thirdDialog).getByRole('status')).not.toHaveTextContent('Ready to submit.');
+
+  // Typing makes the form dirty; Cancel asks to discard, Keep editing keeps it open, Discard closes it.
+  const user = userEvent.setup();
+  await user.type(within(thirdDialog).getByLabelText('Reason (required)'), 'Draft reason');
+  expect(within(thirdDialog).getByRole('status')).toHaveTextContent('Ready to submit.');
+  await user.click(within(thirdDialog).getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByText('Discard what you typed?')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(within(thirdDialog).getByRole('button', { name: 'Cancel' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

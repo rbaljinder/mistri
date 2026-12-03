@@ -1799,8 +1799,19 @@
             "description": "Shown only when the record matches, in the query language. On a command action, on top of the command's own `when`, which still decides where it may run."
           },
           "confirm": {
-            "type": "boolean",
-            "description": "Ask before writing. A command that asks nothing runs on one click unless it confirms; a command with inputs asks them in its form, which is its confirmation, and is refused one."
+            "oneOf": [
+              { "type": "boolean" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+                  "body": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+                  "yes": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] }
+                }
+              }
+            ],
+            "description": "Ask before writing. Pass true for default confirmation copy, or { title?, body?, yes? } for custom confirmation text. A command that asks nothing runs on one click unless it confirms; a command with inputs asks them in its form, which is its confirmation, and is refused one."
           },
           "reason": {
             "type": "string",
@@ -8671,8 +8682,19 @@
                           "pattern": "\\S"
                         },
                         "confirm": {
-                          "type": "boolean",
-                          "description": "Ask before the move writes. A command verb that asks nothing asks first too; one with inputs asks them in its form, which is its confirmation, and is refused one."
+                          "oneOf": [
+                            { "type": "boolean" },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+                                "body": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+                                "yes": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] }
+                              }
+                            }
+                          ],
+                          "description": "Ask before the move writes. Pass true for default confirmation copy, or { title?, body?, yes? } for custom confirmation text. A command verb that asks nothing asks first too; one with inputs asks them in its form, which is its confirmation, and is refused one."
                         },
                         "bulk": {
                           "type": "boolean"

@@ -49,6 +49,16 @@ type QReferences = QRegistered extends { references: infer R } ? R : never;
 /* Each table's segments by name (resources.<table>.segments): a word a condition may say, and what a source names. */
 type QSegments = QRegistered extends { segments: infer S } ? S : never;
 type QSegmentsOf<T> = [QSegments] extends [never] ? never : T extends keyof QSegments ? QSegments[T] & string : never;
+/* Each table's machine groups by column: accepted by `is <group>` and implicit tabs, never as literal column values. */
+type QGroups = QRegistered extends { groups: infer G } ? G : never;
+type QOwnGroups<T> = [QGroups] extends [never] ? {} : T extends keyof QGroups ? QGroups[T] : {};
+type QGroupsAt<T, P extends string, Walked extends 0[] = []> =
+  P extends keyof QOwnGroups<T> ? QOwnGroups<T>[P] & string
+  : P extends `${infer Hop}.${infer Rest}`
+    ? Hop extends keyof QHops<T> ? Walked['length'] extends 2 ? never : QGroupsAt<QHops<T>[Hop], Rest, [...Walked, 0]>
+    : never
+  : never;
+type QTableGroups<T> = QOwnGroups<T>[keyof QOwnGroups<T>] & string;
 /** The table a source names: `work_order`, or `work_order.overdue`, a segment of it. */
 export type QueryTable<T> = T extends keyof QColumns ? T : T extends `${infer R}.${string}` ? (R extends keyof QColumns ? R : T) : T;
 /** Whether T's strings are checked: a schema is registered, and T is one of its tables. */
@@ -141,10 +151,11 @@ type QAtomPairErr<T, A extends string> =
   : QOpErr<T, A>;
 type QIsPairErr<T, A extends string, C extends string, G extends string> =
   C extends `${string} ${string}` ? QOpErr<T, A> : G extends `${string} ${string}` ? QOpErr<T, A> : QIsErr<T, C, G, QKindAt<T, C>>;
-/* `is` reads open or a word of the column's vocabulary, where its machine's groups are listed beside its states. */
+/* `is` reads open, a declared group of the column's machine, or a value of the column's vocabulary. */
 type QIsErr<T, C extends string, G extends string, K> =
   K extends QBad<infer M> ? M
   : Lowercase<G> extends 'open' ? never
+  : G extends QGroupsAt<T, C> ? never
   : K extends readonly string[] ? (G extends K[number] ? never : `\`${C} is ${G}\` reads open or a group of ${C}'s machine`)
   : never;
 type QOpErr<T, A extends string> =
@@ -214,7 +225,7 @@ export type SegmentErr<T, S extends string> = string extends S ? never : QWordEr
    any word at all. */
 type QTabWord<T> = { [C in keyof QOwn<T>]: QOwn<T>[C] extends 'boolean' ? C : QOwn<T>[C] extends readonly (infer V)[] ? V : never }[keyof QOwn<T>];
 type QTabWordErr<T, W extends string> = string extends W ? never
-  : W extends QTabWord<T> | QSegmentsOf<T> ? never
+  : W extends QTabWord<T> | QTableGroups<T> | QSegmentsOf<T> ? never
   : `${W} is not a segment, a state or a yes/no column of ${QName<T>}`;
 type QTabErr<T, Tab> = (Tab extends string ? QTabWordErr<T, Tab> : never)
   | (Tab extends { segment: infer N extends string } ? QTabWordErr<T, N> : never)

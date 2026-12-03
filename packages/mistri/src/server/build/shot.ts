@@ -53,12 +53,13 @@ import { performSteps, STEP_FLAGS, stepOf, type ShotStep } from './shotSteps.js'
 import { MATRIX_MODES, MATRIX_SIZES, matrixFile, matrixIndex } from './shotMatrix.js';
 import { refusalHeadline } from '@mistriwork/engine/shared/refusal.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
+import { prepareShotSqliteCopy } from './shotCopy.js';
 
 const SHOT_USAGE =
   'mistri shot [--app <dir>] [<route>…] [<db> | --db <target> | --config <path>] [--commands <file>] [--jobs <file>] [--policy <file>]\n' +
   '               [--theme <id|all>] [--palette <id>] [--compare <look>] [--recipes <part>] [--dark | --light] [--phone | --desk | --both] [--width <px>]\n' +
   '               [--click <name>] [--type <field> <text>] [--press <key>] [--wait-for <text>] [--matrix]\n' +
-  '               [--full] [--scale <1-3>] [--as <role|email> [--tenant <id>]] [--out <dir>] [--text] [--browser <path>]';
+  '               [--full] [--scale <1-3>] [--as <role|email> [--tenant <id>]] [--out <dir>] [--text] [--live] [--browser <path>]';
 const SHOT_EXIT = { shot: 0, couldNotShoot: 1, pageErrors: 2 } as const;
 const SIZES = { desk: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } } as const;
 /* A whole page is one window up to this tall. Past it, or past what one picture can hold (Chromium's texture limit is
@@ -110,6 +111,8 @@ interface ShotOptions {
   store?: string;
   out?: string;
   text: boolean;
+  /** `--live`: run directly against the SQLite database file instead of a throwaway copy. */
+  live: boolean;
   /** A Chromium or Chrome executable to launch in place of Playwright's own (`--browser`, else `CHROME`). */
   browser?: string;
   rest: string[];
@@ -140,6 +143,7 @@ function readFlags(argv: string[]): ShotOptions {
     full: false,
     scale: 1,
     text: false,
+    live: false,
     rest: [],
   };
   const value = (i: number, flag: string) => {
@@ -203,6 +207,7 @@ function readFlags(argv: string[]): ShotOptions {
       options.width = width;
       options.sized = true;
     } else if (arg === '--text') options.text = true;
+    else if (arg === '--live') options.live = true;
     else if (arg === '--scale') {
       // Device pixels per CSS pixel: the page lays out as at 1, the picture is sharper.
       const said = value(i, arg);
@@ -1442,6 +1447,7 @@ interface ShotRunOptions {
   tenant?: string;
   store?: string;
   browser?: string;
+  live?: boolean;
   rest: string[];
   /** Without --as, sign in as the role that reads the most where the App signs in by email (grade): a signed-out
       run of such an App measures its sign-in card on every page. */
@@ -1547,7 +1553,8 @@ class ShotRun {
       options.browser ??= process.env.CHROME || undefined;
       if (options.browser && !existsSync(options.browser))
         throw new Refusal(`${options.browser} (--browser, or CHROME) is not a file. Name a Chromium or Chrome executable.`);
-      const opts = parseArgs(options.rest);
+      const effectiveRest = options.live ? options.rest : prepareShotSqliteCopy(options.rest, join(this.xdg, 'db-copy')).rest;
+      const opts = parseArgs(effectiveRest);
       if (opts.unknown) throw new Refusal(`unknown option "${opts.unknown}".`);
       const appDir = resolve(options.app);
       if (!(await stat(appDir).catch(() => undefined))?.isDirectory()) throw new Refusal(`${options.app} is not a directory.`);
@@ -1749,7 +1756,7 @@ class ShotRun {
       for (const line of rewritten) warn(line);
 
       const started = await serve(
-        [...options.rest, ...(config.configPath && !opts.config ? ['--config', config.configPath] : []), '--app', appDir],
+        [...effectiveRest, ...(config.configPath && !opts.config ? ['--config', config.configPath] : []), '--app', appDir],
         {
           XDG_CONFIG_HOME: this.xdg,
           /* A look is not a change: a scheduled job would write to the database the pages are read from (a field report). */
@@ -1873,7 +1880,8 @@ export async function runShot(
         'a platform role needs no --tenant); --text prints what each page shows (title, headings, table columns and row count,\n' +
         'actions, empty states, errors) as compact text instead of writing PNGs; --out the\n' +
         "directory every file goes in (default: mistri-shots/<app> in the system's temporary directory, where --compare,\n" +
-        '--recipes and --matrix each write to a folder of their own: compare/, recipes/, matrix/); --browser <path> the Chromium or\n' +
+        '--recipes and --matrix each write to a folder of their own: compare/, recipes/, matrix/); --live shoots a local\n' +
+        'SQLite database directly instead of making a throwaway copy (the default copies SQLite files and cleans them up on exit); --browser <path> the Chromium or\n' +
         "Chrome to shoot with (default: CHROME, else Playwright's own, the machine's Chrome, then any installed Chromium).\n" +
         "Needs Playwright's Chromium. Exit codes: 1 could not shoot, 2 a page threw or a section could not be drawn.",
     );

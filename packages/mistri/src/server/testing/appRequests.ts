@@ -47,8 +47,11 @@ export type TestResult<T> = TestSuccess<T> | TestRefusal;
 
 export type TestRecordKey = HttpRecordKey;
 export type TestUpdateResult = TestResult<ResourceHttpSuccess<'/api/update', 'app'>>;
-export type TestCommandResult = TestResult<BusinessCommandResult>;
+type TypedBusinessCommandResult<TResult = unknown> = Omit<BusinessCommandResult, 'result'> & { result: TResult };
+export type TestCommandResult<TResult = unknown> = TestResult<TypedBusinessCommandResult<TResult>>;
 export type TestRow = Record<string, unknown>;
+export type TestRowMap = Record<string, TestRow>;
+export type TestCommandMap = Record<string, { input?: Record<string, unknown>; output?: unknown }>;
 /** A page opened as the browser opens it: the shell, and the reads its first room was answered with. */
 export interface TestPage {
   address: string;
@@ -309,7 +312,10 @@ export async function sampleInput(
 const pending = (code: string, message: string): TestRefusal => ({ ok: false, status: 0, code, message, body: undefined });
 
 /** The App requests one session makes; `send` is the client's cookie-carrying request. */
-export function appRequests(send: Send, options: { app?: string; base?: string } = {}) {
+export function appRequests<
+  TRows extends TestRowMap = Record<string, TestRow>,
+  TCommands extends TestCommandMap = Record<string, { input?: Record<string, unknown>; output?: unknown }>,
+>(send: Send, options: { app?: string; base?: string } = {}) {
   let appId: Promise<string> | undefined;
   let served: Promise<{ app: ServedApp; schema: ServedSchema; book: AddressBook }> | undefined;
   const base = (options.base ?? '').replace(/\/$/, '');
@@ -369,6 +375,14 @@ export function appRequests(send: Send, options: { app?: string; base?: string }
   /** Rows of one of the App's tables, through the query language (`where`, as a list tab says it). `show` names the
    * columns asked for, a rollup or a computed column among them: read through the projection the App's own list
    * reads, so the figure is what a member sees, not a recomputation. */
+  function rows<K extends (string extends keyof TRows ? never : keyof TRows & string)>(
+    table: K,
+    options?: { where?: string; limit?: number; show?: readonly string[] },
+  ): Promise<TestResult<TRows[K][]>>;
+  function rows<T extends TestRow = TestRow>(
+    table: string,
+    options?: { where?: string; limit?: number; show?: readonly string[] },
+  ): Promise<TestResult<T[]>>;
   async function rows(
     table: string,
     options: { where?: string; limit?: number; show?: readonly string[] } = {},
@@ -450,6 +464,18 @@ export function appRequests(send: Send, options: { app?: string; base?: string }
   }
 
   /** Prepare, then execute, as the browser's form does (client/commandSend.ts). */
+  function command<K extends (string extends keyof TCommands ? never : keyof TCommands & string)>(
+    name: K,
+    key: TestRecordKey | readonly TestRecordKey[],
+    input?: TCommands[K]['input'] extends Record<string, unknown> ? TCommands[K]['input'] : Record<string, unknown>,
+    options?: { version?: number },
+  ): Promise<TestCommandResult<TCommands[K]['output']>>;
+  function command<TResult = unknown>(
+    name: string,
+    key: TestRecordKey | readonly TestRecordKey[],
+    input?: Record<string, unknown>,
+    options?: { version?: number },
+  ): Promise<TestCommandResult<TResult>>;
   async function command(
     name: string,
     key: TestRecordKey | readonly TestRecordKey[],

@@ -257,7 +257,8 @@ test('on paper a table is held to the sheet: fixed layout, cells that wrap, tigh
   const css = readFileSync('packages/mistri/src/client/components/Document.css', 'utf8');
   const print = css.slice(css.indexOf('@media print'));
   expect(print).toMatch(/\.doc-table \{ table-layout: fixed; \}/);
-  expect(print).toMatch(/\.doc-table :is\(th, td\) \{ overflow-wrap: anywhere; \}/);
+  expect(print).toMatch(/\.doc-table td \{ overflow-wrap: anywhere; \}/);
+  expect(print).toMatch(/\.doc-table th \{ overflow-wrap: normal; word-break: normal; hyphens: none; \}/);
   expect(print).toMatch(/\.doc-table\[data-wide\] :is\(th, td\)/);
 });
 
@@ -485,4 +486,31 @@ test('a picture list with no pictures says so, and says nothing where the list h
   await screen.findByRole('heading', { level: 1 });
   await waitFor(() => expect(calls.some((call) => (call.body.view as HttpViewDefinition | undefined)?.base === 'photo')).toBe(true));
   expect(second.container.querySelector('.doc-lines')).toBeNull();
+});
+
+test('dotted address paths group city, region and postal by prefix and print includes a running header', async () => {
+  ordered = {
+    ...orderRow(),
+    'office_id.address_line': '742 Evergreen Terrace',
+    'office_id.city': 'Portland',
+    'office_id.state': 'OR',
+    'office_id.zip': '97201',
+  };
+  const factsSection = {
+    kind: 'fields',
+    title: 'Office',
+    presentation: 'facts',
+    paths: ['office_id.address_line', 'office_id.city', 'office_id.state', 'office_id.zip'],
+  };
+  composed = async () => ({
+    page: { ...invoicePage, sections: [factsSection] },
+    plans: [],
+  });
+  const { container } = draw();
+  await screen.findByRole('heading', { level: 1 });
+  const lines = [...container.querySelectorAll('.doc-facts-lines > span')].map((n) => n.textContent);
+  expect(lines).toEqual(['742 Evergreen Terrace', 'Portland, OR 97201']);
+  const running = container.querySelector('style[data-doc-running-head]')?.textContent ?? '';
+  expect(running).toContain('Invoice 1042');
+  expect(running).toContain('@page :first');
 });

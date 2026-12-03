@@ -77,10 +77,10 @@ function stripCasts(text: string): string {
 /**
  * The vocabulary a single CHECK expression pins for one column.
  *
- * Handles the two shapes that mean the same thing:
+ * Handles the shapes that mean the same thing:
  *   `status IN ('a','b')`                                      — every dialect
- *   `((status)::text = ANY ((ARRAY['a'::text, 'b'::text])))`   — what Postgres
- *                                                                stores instead
+ *   `((status)::text = ANY ((ARRAY['a'::text, 'b'::text])))`   — what Postgres stores for multi-value IN
+ *   `((status)::text = 'a'::text)`                             — what Postgres stores for single-value IN
  */
 export function checkVocabulary(expression: string, column: string): string[] | undefined {
   const text = stripCasts(expression).trim();
@@ -92,6 +92,11 @@ export function checkVocabulary(expression: string, column: string): string[] | 
 
   const list = /^[(\s]*([^\s()]+)\s+IN\s*\((.*)\)[\s)]*$/is.exec(text);
   if (list && sameColumn(list[1], column)) return literals(list[2]);
+
+  /* Postgres collapses a one-element `IN ('only')` into `(col = 'only'::text)`. */
+  const unwrapped = unwrap(text);
+  const single = /^\(*\s*([^\s()=]+)\s*\)*\s*=\s*\(*\s*('(?:[^']|'')*')\s*\)*$/s.exec(unwrapped);
+  if (single && sameColumn(single[1], column)) return literals(single[2]);
 
   return undefined;
 }
@@ -167,9 +172,19 @@ function unwrap(expression: string): string {
   while (text.startsWith('(')) {
     let depth = 0;
     let closes = -1;
+    let quoted: string | null = null;
     for (let i = 0; i < text.length; i += 1) {
-      if (text[i] === '(') depth += 1;
-      else if (text[i] === ')' && --depth === 0) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === quoted) quoted = null;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        quoted = ch;
+        continue;
+      }
+      if (ch === '(') depth += 1;
+      else if (ch === ')' && --depth === 0) {
         closes = i;
         break;
       }

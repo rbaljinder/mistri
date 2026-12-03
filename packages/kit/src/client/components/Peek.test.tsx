@@ -130,3 +130,20 @@ test('a record named by its computed label says that name and its fields, never 
   expect([...card.querySelectorAll('.peek-name')].map((n) => n.textContent)).toEqual(['name', 'E-mail', 'phone']);
   expect(card).not.toHaveTextContent('$label');
 });
+
+test('in App mode, Peek uses the declared resource noun, displays the record label, and omits the raw primary key row', async () => {
+  const { installShell } = await import('../shellMode.js');
+  installShell({
+    inApp: () => true,
+    app: () => ({ id: 'demo', resources: { employee: { noun: { one: 'team member', many: 'team members' } } } }) as never,
+  });
+  try {
+    fireEvent.mouseOver(draw());
+    const card = await screen.findByRole('tooltip', {}, { timeout: 2000 });
+    expect(card.querySelector('.peek-table')).toHaveTextContent('Team member');
+    expect(card.querySelector('.peek-key')).toHaveTextContent('Nia Andersen');
+    expect([...card.querySelectorAll('.peek-name')].map((n) => n.textContent)).toEqual(['E-mail', 'phone']);
+  } finally {
+    installShell({ inApp: () => false, app: () => null });
+  }
+});

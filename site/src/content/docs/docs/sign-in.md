@@ -46,6 +46,7 @@ See it in the sample (`examples/apps/lintel/app.ts:59`): the `admin` role is the
 | `me` | The table and email column that are the signed-in person (`{ from: 'member', column: 'email' }`); in a [tenant App](/docs/tenant-apps/#who-me-is) the column holds the account's id, and `me` is the row in the tenant the person is working in | none | Stable |
 | `me.create` | `{ name: 'full_name' }`: the server makes a new account's row on its first signed-in request (sign-up, invitation, first single sign-on), once; the email column must be unique | none | Stable |
 | `store` | Where accounts and sessions live: a SQLite file or a `postgres://` URL, apart from the business data | `auth/<id>.db` in the config directory | Stable |
+| `session` | Session timeout policy: `{ idle, absolute }` in duration grammar (for example `{ idle: '8 hours', absolute: '7 days' }`) | 7-day sliding window | Stable |
 
 All keys: [the generated reference](/docs/dsl-auth/). Changing `auth` needs a restart.
 

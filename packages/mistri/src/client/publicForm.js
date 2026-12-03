@@ -16,10 +16,15 @@ import { showSignIn } from './signin.js';
 import { say } from './copy/public/publicForm.js';
 import { served, shown } from '@mistriwork/kit/client/addressMount.js';
 import { firstPaintRead } from '@mistriwork/kit/client/firstPaint.js';
-import { setTabTitle, shellBody, shellQuery } from '@mistriwork/kit/client/shellHost.js';
+import { setTabTitle, shellBody, shellQuery, shellRoot } from '@mistriwork/kit/client/shellHost.js';
+import { appWord, setMessageScope } from '@mistriwork/kit/client/messages.js';
+import { installShell, shell } from '@mistriwork/kit/client/shellMode.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { homeHrefFor } from './publicHomeLink.js';
 import { pickedLanguage } from './publicLanguage.js';
+
+/** Server-provided root lang captured before client language switches overwrite it, preserving region subtags. */
+let initialRootLang;
 
 export { pickedLanguage };
 
@@ -80,6 +85,27 @@ function saysAsked(carried) {
 }
 
 /**
+ * Sync the page's document language, skip-link wording, and standalone formatting locale with the loaded public form.
+ * Preserves the App's regional subtag (e.g. `-US`) so date masks follow the App's regional convention across languages.
+ * @param {any} form
+ */
+function applyPublicLocale(form) {
+  const root = shellRoot();
+  if (initialRootLang === undefined) initialRootLang = root.lang || '';
+  const lang = form?.languages?.locale;
+  if (!lang) return;
+  const region =
+    /[-_]([A-Z]{2})(?:[-_]|$)/i.exec(lang)?.[1] ??
+    /[-_]([A-Z]{2})(?:[-_]|$)/i.exec(initialRootLang)?.[1] ??
+    form.languages?.offered?.map((/** @type {string} */ tag) => /[-_]([A-Z]{2})(?:[-_]|$)/i.exec(tag)?.[1]).find(Boolean);
+  const formatTag = region && !/[-_][A-Z]{2}(?:[-_]|$)/i.test(lang) ? `${lang}-${region.toUpperCase()}` : lang;
+  if (!shell().format()?.locale) installShell({ format: () => ({ locale: formatTag }) });
+  root.lang = lang;
+  const skip = shellQuery('.skip-link');
+  if (skip) skip.textContent = appWord('mistri.skipToContent', skip.textContent ?? '');
+}
+
+/**
  * Fetch one public form's presentation. `undefined` when the server has no
  * public forms at all, so this address is not one and boot carries on; a
  * throw, with the sentence to show, for a form this App does not serve to
@@ -97,7 +123,15 @@ export async function loadPublicForm(id, options = {}) {
   if (carried && typeof carried === 'object' && 'form' in carried && !('placement' in carried) && saysAsked(carried)) {
     // What the form asks beyond its fields — the stepper and its sheets, the draft's logic, live lines — comes with
     // it, so its first frame is whole, and a form that asks none of it fetches nothing (FormSurface.tsx formArrives).
-    await formArrives(/** @type {any} */ (carried).form);
+    const carriedForm = /** @type {any} */ (carried).form;
+    if (carriedForm?.languages?.locale) {
+      await setMessageScope(/** @type {any} */ (carried).app?.id, {
+        locale: carriedForm.languages.locale,
+        offered: carriedForm.languages.offered,
+        words: carriedForm.words,
+      });
+    }
+    await formArrives(carriedForm);
     return /** @type {any} */ (carried);
   }
   /* A tenant's link carries its intake address (`?via=…`): the read carries it on, so a choice from a table is
@@ -124,6 +158,13 @@ export async function loadPublicForm(id, options = {}) {
       placements ??= await import('./publicPlacement.js');
       return placements.preparePublicPlacement(/** @type {any} */ (data));
     }
+    if (data.form?.languages?.locale) {
+      await setMessageScope(data.app?.id, {
+        locale: data.form.languages.locale,
+        offered: data.form.languages.offered,
+        words: data.form.words,
+      });
+    }
     if (data.form) await formArrives(data.form);
     return /** @type {any} */ (data);
   }
@@ -149,6 +190,7 @@ export function showPublicForm(prepared, page, options = {}) {
   const saved = form;
   if (page === 'status' && !saved.save?.statusCheck) return false;
   if (page === 'claim' && !saved.save?.link?.sameDevice) return false;
+  applyPublicLocale(form);
   shellBody().classList.add('app-mode', 'public-form-mode');
   $('querybar')?.remove();
   /* A tenant's saved name, where its look dresses the page, as its logo and tab icon already do. */

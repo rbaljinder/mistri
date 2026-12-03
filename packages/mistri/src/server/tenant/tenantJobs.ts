@@ -584,7 +584,8 @@ export function bindTenantJobs(options: TenantJobsOptions) {
       return deny();
     return extract as (result: unknown) => readonly CommandResultReference[];
   };
-  const lifetimeMs = Math.min(deployment.attemptTimeoutMs, 300_000);
+  const maxJobTimeoutMs = Math.max(deployment.attemptTimeoutMs, ...[...module.jobs.values()].map((job) => job.timeoutMs ?? 0));
+  const lifetimeMs = Math.min(maxJobTimeoutMs, 600_000);
   let retired = false;
   const pending = new Set<Promise<void>>();
   /* The anchors' versions each admitted attempt started under, until its
@@ -622,34 +623,79 @@ export function bindTenantJobs(options: TenantJobsOptions) {
     const table = ownership.schema.tables.find((candidate) => candidate.id === timer.resource);
     const since = table?.columns.find((column) => column.name === timer.since);
     if (!table || !since) return [];
-    /* `since` was stamped on the App's wall clock (appStamps.ts), so the
+    /* `since` was stamped on the App's (or tenant's) wall clock (appStamps.ts), so the
        cutoff is read on it too; a zoned one holds the instant, said in UTC. */
     const day = calendarDay(since.type);
-    const zone = day || zonelessInstant(since.type) ? appZone(app.ui) : undefined;
+    const wallClock = day || zonelessInstant(since.type);
+    const defaultZone = wallClock ? appZone(app.ui) : undefined;
     const zoned = ownership.schema.dialect === 'postgres' && /with time zone|timestamptz/i.test(since.type);
-    const said = (at: Date) => {
+    const said = (at: Date, zone = defaultZone) => {
       const text = day ? wallClockText(at, zone).slice(0, 10) : wallClockText(new Date(Math.floor(at.getTime() / 1000) * 1000), zone);
       return zoned ? `${text}Z` : text;
     };
     const key = `${timer.resource}\0${timer.state ?? timer.when ?? ''}\0${timer.since}\0${timer.ms}`;
-    const page = pages.get(key) ?? { round: 0, offset: 0 };
     /* An `after` timer waits in a machine state; an `at` timer, in what its `when` says (tenantDueTimers.ts). */
     const stayed =
       timer.column !== undefined ? { column: timer.column, state: timer.state } : timer.when !== undefined ? { when: timer.when } : {};
-    const due = await reader.readDueTimers({
-      resource: timer.resource,
-      ...stayed,
-      since: timer.since,
-      cutoff: said(cutoff),
-      round: page.round,
-      offset: page.offset,
-    });
-    pages.set(
-      key,
-      due.length < DUE_TIMER_PAGE
-        ? { round: (page.round + 1) % 2 ** 31, offset: 0 }
-        : { round: page.round, offset: page.offset + DUE_TIMER_PAGE },
-    );
+    const tenantZone =
+      wallClock && ownership.ownership[timer.resource]?.kind === 'tenant' && zoneColumn(app.ui)?.resource === 'tenant'
+        ? zoneColumn(app.ui)!.column
+        : undefined;
+    let due: readonly DueTimer[];
+    let zoneByTenant: Map<string, string | undefined> | undefined;
+    if (tenantZone !== undefined) {
+      const active = await reader.readActiveTenants({ zone: tenantZone });
+      if (!active.length) return [];
+      zoneByTenant = new Map();
+      const byZone = new Map<string, string[]>();
+      for (const tenant of active) {
+        const resolved = readerZone(tenant.zone) ?? defaultZone;
+        zoneByTenant.set(tenant.id, resolved);
+        const zoneKey = resolved ?? '';
+        const list = byZone.get(zoneKey);
+        if (list) list.push(tenant.id);
+        else byZone.set(zoneKey, [tenant.id]);
+      }
+      const collected: DueTimer[] = [];
+      for (const [zoneKey, tenants] of byZone) {
+        if (retired) break;
+        const pageKey = `${key}\0${zoneKey}`;
+        const page = pages.get(pageKey) ?? { round: 0, offset: 0 };
+        const batch = await reader.readDueTimers({
+          resource: timer.resource,
+          ...stayed,
+          since: timer.since,
+          cutoff: said(cutoff, zoneKey || undefined),
+          round: page.round,
+          offset: page.offset,
+          tenants,
+        });
+        pages.set(
+          pageKey,
+          batch.length < DUE_TIMER_PAGE
+            ? { round: (page.round + 1) % 2 ** 31, offset: 0 }
+            : { round: page.round, offset: page.offset + DUE_TIMER_PAGE },
+        );
+        collected.push(...batch);
+      }
+      due = collected;
+    } else {
+      const page = pages.get(key) ?? { round: 0, offset: 0 };
+      due = await reader.readDueTimers({
+        resource: timer.resource,
+        ...stayed,
+        since: timer.since,
+        cutoff: said(cutoff),
+        round: page.round,
+        offset: page.offset,
+      });
+      pages.set(
+        key,
+        due.length < DUE_TIMER_PAGE
+          ? { round: (page.round + 1) % 2 ** 31, offset: 0 }
+          : { round: page.round, offset: page.offset + DUE_TIMER_PAGE },
+      );
+    }
     if (!cloning || ownership.ownership[timer.resource]?.kind !== 'tenant') return due;
     /* A sandbox running ahead (tenantSandboxClock.ts) reads its own rows at
        its own cutoff: a page of them each sweep, restricted to that one
@@ -667,7 +713,7 @@ export function bindTenantJobs(options: TenantJobsOptions) {
         resource: timer.resource,
         ...stayed,
         since: timer.since,
-        cutoff: said(new Date(cutoff.getTime() + skew)),
+        cutoff: said(new Date(cutoff.getTime() + skew), zoneByTenant?.get(sandbox.tenantId) ?? defaultZone),
         round: 0,
         offset: 0,
         tenant: sandbox.tenantId,

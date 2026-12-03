@@ -2029,15 +2029,23 @@ export function resolveResources(app: AppDef, schema: DatabaseSchema): { resourc
        this catalog has already read it, so a column it left alone says why. */
     for (const [column, kind] of Object.entries(resource.types ?? {})) {
       const meta = table.columns.find((c) => c.name === column);
+      const dialect = table.sourceDialect ?? schema.dialect;
       if (!meta) problems.push(`resources "${name}": types "${column}": "${table.name}" has no column "${column}".`);
-      else if (schema.dialect !== 'sqlite') {
+      else if (dialect !== 'sqlite') {
         problems.push(
-          `resources "${name}": types "${column}": a TEXT column is declared a ${kind} on SQLite only; on ${schema.dialect} its type says it, so give the column a date type or read it through a view that casts it. See \`mistri docs dates-and-types\`.`,
+          `resources "${name}": types "${column}": a TEXT column is declared a ${kind} on SQLite only; on ${dialect} its type says it, so give the column a date type or read it through a view that casts it. See \`mistri docs dates-and-types\`.`,
         );
       } else if (!meta.type.endsWith(` as ${kind}`)) {
-        problems.push(
-          `resources "${name}": types "${column}" is ${meta.type || 'untyped'}; only a TEXT column is declared a ${kind}. See \`mistri docs dates-and-types\`.`,
-        );
+        const rawKind = columnKind(meta.type);
+        if ((rawKind === 'text' || rawKind === 'other') && !/blob|bytea|binary/i.test(meta.type)) {
+          problems.push(
+            `resources "${name}": types "${column}" was not applied to ${meta.type || 'untyped'} column "${column}" (ensure the SQLite catalog applies resource types for "${name}"). See \`mistri docs dates-and-types\`.`,
+          );
+        } else {
+          problems.push(
+            `resources "${name}": types "${column}" is ${meta.type || 'untyped'}; only a TEXT column is declared a ${kind}. See \`mistri docs dates-and-types\`.`,
+          );
+        }
       }
     }
     const labels = Object.entries(resource.labels ?? {}).filter(([path]) => {

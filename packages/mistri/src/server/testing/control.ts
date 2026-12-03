@@ -5,5 +5,6 @@ export const TEST_CONTROL_PATHS = {
   membership: '/api/test/membership',
   readAudit: '/api/test/read-audit',
   service: '/api/test/service',
+  resetLimits: '/api/test/reset-limits',
 } as const;
 export const TEST_CONTROL_HEADER = 'x-mistri-test-control';

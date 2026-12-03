@@ -44,7 +44,6 @@ import type { Favorite } from './favorites.js';
 import { formatApprox, formatNumber } from '../locale.js';
 import type { NavCount, NavCountSpec } from './navCounts.js';
 import { say } from '../copy/shell/components/sidebarModel.js';
-import { shellBody } from '../shellHost.js';
 import { inWorkspace, workspacesHolding, workspacesOf, type Workspace, type WorkspaceMenu } from './workspaces.js';
 
 interface TableLike {
@@ -337,7 +336,6 @@ export function setSidebarGroupCollapsed(id: string, collapsed: boolean, foldedB
 /** Both keyboard and DOM consume this projection, never a CSS-only hiding rule. */
 function visibleGroups(items: SidebarItem[], filtering: boolean): SidebarItem[] {
   const collapsed = collapsedGroups();
-  const rail = railed() && typeof document !== 'undefined' && shellBody().classList.contains('sidebar-hidden');
   const currentTable = tableRows(items)[currentSidebarIndex(items)];
   const dash = currentDashView(),
     form = currentFormView();
@@ -357,7 +355,7 @@ function visibleGroups(items: SidebarItem[], filtering: boolean): SidebarItem[] 
         break;
       }
     }
-    const reveal = filtering || rail || active;
+    const reveal = filtering || active;
     const expanded = reveal || (item.folded ? collapsed.has(`+${item.groupId}`) : !collapsed.has(item.groupId));
     if (!expanded) hiddenBelow = depth;
     return [{ ...item, expanded, reveal }];

@@ -68,11 +68,9 @@ function valueType(column: ColumnMeta, dialect: Dialect): string {
 }
 
 /* A column's kind as a query string's checker reads it (packages/mistri/schema/query.d.ts):
-   a declared vocabulary is its values, a flag is true or false. */
+   a declared vocabulary is its values, a flag is true or false. Machine groups are emitted separately in `Groups`. */
 function kindType(column: ColumnMeta): string {
-  /* A machine's groups are words of its column too, which `is` reads (`status is onBench`), beside its states. */
-  const groups = Object.keys(column.states?.groups ?? {});
-  if (column.allowed?.length) return `[${[...column.allowed, ...groups].map((value) => JSON.stringify(value)).join(', ')}]`;
+  if (column.allowed?.length) return `[${column.allowed.map((value) => JSON.stringify(value)).join(', ')}]`;
   if (isFlagColumn(column)) return "'boolean'";
   const kind = columnKind(column.type);
   return kind === 'other' ? "'other'" : `'${kind}'`;
@@ -145,6 +143,17 @@ export function typesForSchema(
     )
     .filter(([, columns]) => columns.length);
   const computedTables = tables.filter((t) => t.computed && Object.keys(t.computed).length);
+  const groupTables = tables
+    .map(
+      (t) =>
+        [
+          t.id,
+          t.columns
+            .filter((c) => !cut(t.id, c.name) && Object.keys(c.states?.groups ?? {}).length > 0)
+            .map((c) => [c.name, Object.keys(c.states!.groups!)] as const),
+        ] as const,
+    )
+    .filter(([, cols]) => cols.length > 0);
   const generics = (base: string) => (concealed.length ? `${base}, Hidden` : base);
   const lines: string[] = [
     /* An App's file is kept by the authoring loop, so its header names the
@@ -278,6 +287,20 @@ export function typesForSchema(
           '',
         ]
       : []),
+    ...(groupTables.length
+      ? [
+          "/** Each table's state-machine group names, by column: accepted by `is <group>` and implicit tabs without appearing as column values. */",
+          'export type Groups = {',
+          ...groupTables.map(
+            ([table, cols]) =>
+              `  ${key(table)}: { ${cols
+                .map(([col, groupNames]) => `${key(col)}: ${groupNames.map((name) => JSON.stringify(name)).join(' | ')}`)
+                .join('; ')} };`,
+          ),
+          '};',
+          '',
+        ]
+      : []),
     ...(tabs && Object.keys(tabs).length
       ? [
           "/** Each list view's record tabs by their address word (a related list, a section tab, its history, a page tab): what `useHref().record(view, key, { tab })` takes. */",
@@ -322,7 +345,7 @@ export function typesForSchema(
     "declare module '@mistriwork/mistri/app' {",
     `  interface Register { schema(): { columns: Columns; references: References; rows: Rows${keyed.length ? '; keys: Keys' : ''}${
       tables.some((t) => t.segments && Object.keys(t.segments).length) ? '; segments: Segments' : ''
-    } }${tabs && Object.keys(tabs).length ? '; tabs: RecordTabs' : ''} }`,
+    }${groupTables.length ? '; groups: Groups' : ''} }${tabs && Object.keys(tabs).length ? '; tabs: RecordTabs' : ''} }`,
     '}',
     '',
   ];

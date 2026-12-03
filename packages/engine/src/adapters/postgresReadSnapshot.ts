@@ -7,7 +7,7 @@
 import { Refusal, TransactionOutcomeUnknown, type QueryResult, type SqlFragment } from './adapter.js';
 import { pipelinesAs, type PgConnectionManager, type PgQuery, type PgResult } from './postgresPool.js';
 import { supportsArrayRowMode } from './postgresPrepared.js';
-import { toJsonSafe, withBytes } from './postgresValues.js';
+import { coercePgNumericRows, coercePgNumericValue, toJsonSafe, withBytes } from './postgresValues.js';
 import { noteTrustedPlainData } from './scoped/scopedReads.js';
 import type { DatabaseSchema } from '../shared/schema.js';
 
@@ -107,6 +107,7 @@ function freezeColumns(fields: ReadonlyArray<{ readonly name: string }>): { colu
 function sealSnapshotResult(
   fields: ReadonlyArray<{ readonly name: string }>,
   rawRows: readonly Record<string, unknown>[],
+  numericColumns?: ReadonlySet<string>,
 ): { columns: string[]; rows: Record<string, unknown>[] } | undefined {
   if (rawRows.length > 65_536) return undefined;
   const header = freezeColumns(fields);
@@ -131,7 +132,8 @@ function sealSnapshotResult(
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i]!;
       rowChars += k.length;
-      const v = raw[k];
+      const rawValue = raw[k];
+      const v = numericColumns?.has(k) ? coercePgNumericValue(rawValue) : rawValue;
       let mapped: unknown;
       if (v === null || v === undefined || typeof v === 'boolean') {
         mapped = v;
@@ -209,6 +211,7 @@ export function isTrustedSnapshotRows(rows: unknown, fields: readonly string[]):
 export function sealArraySnapshotResult(
   fields: ReadonlyArray<{ readonly name: string }>,
   rawRows: readonly (readonly unknown[])[],
+  numericColumns?: ReadonlySet<string>,
 ): { columns: string[]; rows: Record<string, unknown>[] } | undefined {
   if (rawRows.length > 65_536) return undefined;
   const header = freezeColumns(fields);
@@ -217,6 +220,7 @@ export function sealArraySnapshotResult(
   const colCount = columns.length;
   // Duplicate output column names overwrite earlier keys; fall back to object mode accounting if any exist.
   if (colCount > 1 && new Set(columns).size !== colCount) return undefined;
+  const numericFlags = numericColumns?.size ? columns.map((name) => numericColumns.has(name)) : undefined;
 
   let totalNodes = 1;
   let totalChars = 0;
@@ -233,7 +237,8 @@ export function sealArraySnapshotResult(
     let rowMaxKeys = colCount;
     for (let i = 0; i < colCount; i++) {
       const k = columns[i]!;
-      const v = raw[i];
+      const rawValue = raw[i];
+      const v = numericFlags?.[i] ? coercePgNumericValue(rawValue) : rawValue;
       let mapped: unknown;
       if (v === null || v === undefined || typeof v === 'boolean') {
         mapped = v;
@@ -330,7 +335,7 @@ export interface PostgresReadSnapshot {
   finish?(next: string): Promise<readonly PgResult<Record<string, unknown>>[]>;
   describe(): Promise<DatabaseSchema>;
   /** A file's read keeps its bytes (`hint.binary`); every other read gets the `<n bytes>` label. */
-  execute(statement: SqlFragment, hint?: { binary?: true }): Promise<QueryResult>;
+  execute(statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }): Promise<QueryResult>;
 }
 
 const BEGIN_SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
@@ -342,25 +347,28 @@ const BEGIN_SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
 export async function executeReadStatement(
   client: PgQuery,
   statement: SqlFragment,
-  hint?: { binary?: true },
+  hint?: { binary?: true; numericColumns?: readonly string[] },
   arrayModeClient: object = client,
 ): Promise<QueryResult> {
   const started = performance.now();
+  const numericSet = hint?.numericColumns?.length ? new Set(hint.numericColumns) : undefined;
   if (!hint?.binary && supportsArrayRowMode(arrayModeClient)) {
     const result = await client.query({ text: statement.text, values: statement.params, rowMode: 'array' });
-    const sealed = sealArraySnapshotResult(result.fields, result.rows);
+    const sealed = sealArraySnapshotResult(result.fields, result.rows, numericSet);
     return {
       columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
-      rows: sealed ? sealed.rows : arrayRowsToObjects(result.fields, result.rows).map(toJsonSafe),
+      rows: sealed
+        ? sealed.rows
+        : coercePgNumericRows(arrayRowsToObjects(result.fields, result.rows).map(toJsonSafe), hint?.numericColumns),
       ms: Math.round(performance.now() - started),
       sql: { text: statement.text, params: statement.params },
     };
   }
   const result = await client.query(statement.text, statement.params);
-  const sealed = hint?.binary ? undefined : sealSnapshotResult(result.fields, result.rows);
+  const sealed = hint?.binary ? undefined : sealSnapshotResult(result.fields, result.rows, numericSet);
   return {
     columns: sealed ? sealed.columns : result.fields.map((field) => field.name),
-    rows: sealed ? sealed.rows : result.rows.map(hint?.binary ? withBytes : toJsonSafe),
+    rows: sealed ? sealed.rows : coercePgNumericRows(result.rows.map(hint?.binary ? withBytes : toJsonSafe), hint?.numericColumns),
     ms: Math.round(performance.now() - started),
     sql: { text: statement.text, params: statement.params },
   };

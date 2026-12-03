@@ -73,6 +73,7 @@ import {
   captureJobPolicy,
   jobFail,
   jobInteger,
+  sameJobStoreIdentity,
   jobStanding,
   JobRefusal,
   jobRefuse,
@@ -360,7 +361,7 @@ export async function assertPostgresJobStore(client: PgQuery, policy: JobPolicy,
     if (
       meta.length !== 1 ||
       meta[0].version !== VERSION ||
-      meta[0].binding_json !== canonicalCommandJson(policy) ||
+      !sameJobStoreIdentity(meta[0].binding_json, policy) ||
       clockRows.length !== 1 ||
       !safe(clockRows[0].last_clock)
     )
@@ -371,10 +372,9 @@ export async function assertPostgresJobStore(client: PgQuery, policy: JobPolicy,
   }
 }
 
-/** Explicit maintenance, idempotent for the same policy, under the shared
- * migration lock. A database without the store gets its tables, a namespace
- * without a row gets one; the same policy is left alone; a namespace held
- * with other bounds is refused unchanged. */
+/** Explicit maintenance, idempotent for the same store identity, under the
+ * shared migration lock. Mutable policy bounds (`leaseMs`, `maxAttempts`,
+ * `backoffMs`) are refreshed in place; changing immutable identity is refused. */
 export async function migratePostgresJobStore(url: string, input: JobPolicyInput): Promise<{ version: 1; migrated: boolean }> {
   const policy = captureJobPolicy(input);
   try {
@@ -382,8 +382,10 @@ export async function migratePostgresJobStore(url: string, input: JobPolicyInput
       if (!(await describePostgresRelations(client, JOB_PREFIX)).length)
         for (const ddl of JOB_POSTGRES_DEFINITIONS) await client.query(ddl);
       await ensurePostgresAppSettingTable(client);
-      const { created: migrated } = await ensurePostgresStoreMeta(client, jobStoreId(policy.namespace), VERSION, {
-        bindingJson: canonicalCommandJson(policy),
+      const storeId = jobStoreId(policy.namespace);
+      const bindingJson = canonicalCommandJson(policy);
+      const { created: migrated } = await ensurePostgresStoreMeta(client, storeId, VERSION, {
+        bindingJson,
       });
       await client.query(
         `INSERT INTO ${PG_APP_SETTING_TABLE} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
@@ -392,6 +394,12 @@ export async function migratePostgresJobStore(url: string, input: JobPolicyInput
         [JOB_STATE_NAMESPACE, policy.namespace],
       );
       await assertPostgresJobStore(client, policy);
+      if (!migrated) {
+        await client.query(`UPDATE ${POSTGRES_STORE_META_TABLE} SET binding_json = $1 WHERE store_id = $2 AND binding_json <> $1`, [
+          bindingJson,
+          storeId,
+        ]);
+      }
       return { version: VERSION as 1, migrated };
     });
   } catch (error) {

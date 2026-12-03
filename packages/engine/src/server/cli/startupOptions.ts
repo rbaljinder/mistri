@@ -134,13 +134,10 @@ export function appMcpStartupOptions(opts: Options) {
     opts.writeAuthority ||
     opts.reindex !== undefined ||
     opts.demo ||
-    opts.jobs !== undefined ||
     opts.open ||
     opts.portGiven
   ) {
-    throw new Error(
-      '--app-mcp has no listener: it cannot be combined with --mcp, --jobs, --port, --open, or an import, one-shot or demo mode.',
-    );
+    throw new Error('--app-mcp has no listener: it cannot be combined with --mcp, --port, --open, or an import, one-shot or demo mode.');
   }
   return Object.freeze({ enabled: true as const });
 }

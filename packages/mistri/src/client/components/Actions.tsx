@@ -734,10 +734,15 @@ function Confirm({
     answered.current = true;
     onAnswer(yes);
   };
+  const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+  const title = confirmCopy?.title ?? `${action.label}?`;
+  const body = confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : undefined);
+  const yes = confirmCopy?.yes ?? action.submitLabel ?? action.label;
   return (
-    <Modal className="confirm action-confirm" ariaLabel={`${action.label}?`} onClose={() => answer(false)}>
-      <h2>{action.label}?</h2>
-      <p>{label}</p>
+    <Modal className="confirm action-confirm" ariaLabel={title} onClose={() => answer(false)}>
+      <h2>{title}</h2>
+      {label && <p>{label}</p>}
+      {body && <p>{body}</p>}
       <table className="confirm-diff">
         <tbody>
           {Object.entries(action.set).map(([column, value]) => (
@@ -769,7 +774,7 @@ function Confirm({
           {dismissLabel(action.label)}
         </Button>
         <Button variant="primary" onClick={() => answer(true)}>
-          {action.submitLabel ?? action.label}
+          {yes}
         </Button>
       </div>
     </Modal>

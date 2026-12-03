@@ -43,6 +43,10 @@ export interface JobDefinition<Input> {
   readonly version: number;
   readonly input: JobValidator<Input>;
   readonly handle: (context: JobContext, input: Input) => unknown | Promise<unknown>;
+  /** Optional per-job lease duration bound (1,000..600,000 ms, at most the store lease). */
+  readonly leaseMs?: number;
+  /** Optional per-job attempt timeout (1..600,000 ms, strictly less than effective leaseMs). */
+  readonly timeoutMs?: number;
 }
 
 // A registry is heterogeneous. Its named members retain their concrete input types.
@@ -76,7 +80,8 @@ export class JobDefinitionError extends Error {
 
 const jobIdentifier = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const registered = new WeakSet<object>();
-const fields = new Set(['version', 'input', 'handle']);
+const requiredFields = new Set(['version', 'input', 'handle']);
+const optionalFields = new Set(['leaseMs', 'timeoutMs']);
 const fail = (message: string): never => {
   throw new JobDefinitionError(message);
 };
@@ -117,14 +122,38 @@ function validator<T>(value: unknown, where: string): JobValidator<T> {
  */
 export function defineJobHandler<Input>(definition: JobDefinition<Input>): JobDefinition<Input> {
   const value = plainRecord(definition, 'Job');
-  for (const key of Object.keys(value)) if (!fields.has(key)) fail(`Job has an unknown option: ${key}.`);
-  for (const key of fields) if (!Object.hasOwn(value, key)) fail(`Job is missing its ${key}.`);
+  for (const key of Object.keys(value))
+    if (!requiredFields.has(key) && !optionalFields.has(key)) fail(`Job has an unknown option: ${key}.`);
+  for (const key of requiredFields) if (!Object.hasOwn(value, key)) fail(`Job is missing its ${key}.`);
   if (!Number.isSafeInteger(value.version) || Number(value.version) < 1) fail('Job version must be a positive safe integer.');
   if (typeof value.handle !== 'function') fail('Job handler must be a function.');
+  let leaseMs: number | undefined;
+  let timeoutMs: number | undefined;
+  if (value.leaseMs !== undefined) {
+    const raw = value.leaseMs;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1_000 || raw > 600_000) {
+      fail('Job leaseMs must be an integer from 1,000 to 600,000.');
+    } else {
+      leaseMs = raw;
+    }
+  }
+  if (value.timeoutMs !== undefined) {
+    const raw = value.timeoutMs;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1 || raw > 600_000) {
+      fail('Job timeoutMs must be an integer from 1 to 600,000.');
+    } else {
+      timeoutMs = raw;
+    }
+  }
+  if (leaseMs !== undefined && timeoutMs !== undefined && timeoutMs >= leaseMs) {
+    fail('Job timeoutMs must be less than leaseMs.');
+  }
   const result: JobDefinition<Input> = Object.freeze({
     version: value.version as number,
     input: validator<Input>(value.input, 'Job input validator'),
     handle: value.handle as JobDefinition<Input>['handle'],
+    ...(leaseMs === undefined ? {} : { leaseMs }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   registered.add(result);
   return result;

@@ -490,16 +490,20 @@ export function SignaturePad({
     return (
       <span className="signature-input">
         {picture ? (
-          <img className="signature-input-kept" src={picture} alt={say('keptSignature', { label })} />
+          <img
+            className="signature-input-kept"
+            src={picture}
+            alt={appWord('mistri.form.keptSignature', say('keptSignature', { label }), { label })}
+          />
         ) : (
-          <span className="signature-input-kept is-unseen">{say('signatureKept')}</span>
+          <span className="signature-input-kept is-unseen">{appWord('mistri.form.signatureKept', say('signatureKept'))}</span>
         )}
         <span className="signature-input-tools">
           <Button ref={again} variant="ghost" disabled={disabled} onClick={() => setSigning(true)}>
             {appWord('mistri.form.signAgain', say('signAgain'))}
           </Button>
           <Button variant="ghost" disabled={disabled} onClick={() => onChange(null)}>
-            {say('removeSignature')}
+            {appWord('mistri.form.remove', say('removeSignature'))}
           </Button>
         </span>
       </span>
@@ -515,7 +519,7 @@ export function SignaturePad({
              closes its editor when the focus leaves keeps it open while a signature is drawn. Keyboards type instead. */
           tabIndex={-1}
           role="img"
-          aria-label={say('signHere', { label })}
+          aria-label={appWord('mistri.form.signHere', say('signHere', { label }), { label })}
           aria-invalid={invalid || undefined}
           onPointerDown={(event) => {
             if (disabled) return;
@@ -547,8 +551,8 @@ export function SignaturePad({
             className="signature-input-name"
             value={typed}
             autoComplete="name"
-            placeholder={say('typeYourName')}
-            aria-label={say('typedSignature', { label })}
+            placeholder={appWord('mistri.form.typeYourName', say('typeYourName'))}
+            aria-label={appWord('mistri.form.typedSignature', say('typedSignature', { label }), { label })}
             aria-invalid={invalid || undefined}
             disabled={disabled}
             onChange={(event) => setTyped(event.target.value)}
@@ -560,28 +564,30 @@ export function SignaturePad({
         {typed === null && (
           <>
             <Button variant="ghost" disabled={disabled || !strokes.length} onClick={() => setStrokes((all) => all.slice(0, -1))}>
-              {say('undoStroke')}
+              {appWord('mistri.form.undo', say('undoStroke'))}
             </Button>
             <Button variant="ghost" disabled={disabled || !strokes.length} onClick={() => setStrokes([])}>
-              {say('clearSignature')}
+              {appWord('mistri.form.clear', say('clearSignature'))}
             </Button>
           </>
         )}
         <Button variant="ghost" disabled={disabled} onClick={() => setTyped(typed === null ? '' : null)}>
-          {say(typed === null ? 'typeInstead' : 'drawInstead')}
+          {typed === null ? appWord('mistri.form.typeInstead', say('typeInstead')) : appWord('mistri.form.drawInstead', say('drawInstead'))}
         </Button>
         <Button className="signature-input-keep" disabled={disabled || empty || !keeper || state === 'keeping'} onClick={() => void keep()}>
-          {say(state === 'keeping' ? 'keepingSignature' : 'useSignature')}
+          {state === 'keeping'
+            ? appWord('mistri.form.keepingSignature', say('keepingSignature'))
+            : appWord('mistri.form.useSignature', say('useSignature'))}
         </Button>
         {value !== null && value !== '' && (
           <Button variant="ghost" onClick={() => setSigning(false)}>
-            {say('keepPrevious')}
+            {appWord('mistri.form.keepPrevious', say('keepPrevious'))}
           </Button>
         )}
       </span>
       {state === 'failed' && (
         <span className="signature-input-problem" role="alert">
-          {say('signatureUnread')}
+          {appWord('mistri.form.signatureUnread', say('signatureUnread'))}
         </span>
       )}
     </span>

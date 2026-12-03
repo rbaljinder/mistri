@@ -51,6 +51,8 @@ export interface DueTimersQuery {
   readonly offset: number;
   /** One tenant's due rows only: a sandbox read on its own dev clock (tenantSandboxClock.ts). Still only while it is active. */
   readonly tenant?: string;
+  /** A subset of active tenants sharing one timezone cutoff (tenantJobs.ts). Still intersected with active tenants. */
+  readonly tenants?: readonly string[];
 }
 /** A due record: its key, the stay it was found in, and on a tenant-owned resource its owner's tenant. */
 export type DueTimer = Readonly<{ key: Readonly<Record<string, string | number>>; since: string; tenantId?: string }>;
@@ -67,8 +69,15 @@ const count = (value: unknown, ceiling: number) => Number.isSafeInteger(value) &
  */
 export function dueTimersPlan(owned: TenantOwnershipSnapshot, input: DueTimersQuery) {
   const query = captureTenantData(input);
-  tenantRecord(query, ['resource', 'column', 'state', 'when', 'since', 'cutoff', 'round', 'offset', 'tenant']);
+  tenantRecord(query, ['resource', 'column', 'state', 'when', 'since', 'cutoff', 'round', 'offset', 'tenant', 'tenants']);
   const only = query.tenant === undefined ? undefined : parseTenantSelector([query.tenant]);
+  let subset: ReadonlySet<string> | undefined;
+  if (query.tenants !== undefined) {
+    if (only !== undefined || !Array.isArray(query.tenants) || query.tenants.length === 0 || query.tenants.length > 10_000) {
+      return denyTenant();
+    }
+    subset = new Set(query.tenants.map((item) => parseTenantSelector([item])));
+  }
   for (const name of [query.resource, query.since]) tenantIdentifier(name, 128);
   /* Exactly one of a machine state and an `at` timer's (optional) `when`. */
   const machine = query.column !== undefined || query.state !== undefined;
@@ -82,7 +91,8 @@ export function dueTimersPlan(owned: TenantOwnershipSnapshot, input: DueTimersQu
   const rule = Object.hasOwn(owned.ownership, query.resource) ? owned.ownership[query.resource] : undefined;
   const physical = Object.hasOwn(owned.resources, query.resource) ? owned.resources[query.resource] : undefined;
   const table = owned.schema.tables.find((candidate) => candidate.id === query.resource);
-  if (!rule || rule.kind === 'global' || !physical || !table || (only !== undefined && rule.kind !== 'tenant')) return denyTenant();
+  if (!rule || rule.kind === 'global' || !physical || !table || ((only !== undefined || subset !== undefined) && rule.kind !== 'tenant'))
+    return denyTenant();
   const has = (name: string) => table.columns.some((column) => column.name === name);
   const keys = table.columns.filter((column) => column.primaryKey).map((column) => column.name);
   if (!keys.length || (machine && !has(query.column as string)) || !has(query.since) || (rule.kind === 'tenant' && !has(rule.column)))
@@ -142,7 +152,8 @@ export function dueTimersPlan(owned: TenantOwnershipSnapshot, input: DueTimersQu
     /** Whether the statement names the active tenants: a tenant-owned resource's does. */
     tenants: rule.kind === 'tenant',
     params(active: readonly string[]): unknown[] {
-      const tenants = only === undefined ? active : active.filter((id) => id === only);
+      const tenants =
+        only !== undefined ? active.filter((id) => id === only) : subset !== undefined ? active.filter((id) => subset.has(id)) : active;
       return values.map((value) => (value === TENANTS ? (postgres ? [...tenants] : JSON.stringify(tenants)) : value));
     },
     decode(rows: readonly Record<string, unknown>[]): readonly DueTimer[] {

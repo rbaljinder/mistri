@@ -278,6 +278,13 @@ export interface AppFormCommandReference {
 /** As served, where every `msg()` is said, a caption is text; as authored it may be a message. */
 type SubmitLabel<Label> = [Label] extends [string] ? string : string | AppMessageRef;
 
+/** Custom confirmation copy for an action or machine transition: title, body, and confirm button wording. */
+export interface ActionConfirm<Label extends string | AppMessageRef = string> {
+  title?: SubmitLabel<Label>;
+  body?: SubmitLabel<Label>;
+  yes?: SubmitLabel<Label>;
+}
+
 export interface AppUpdateAction<Label extends string | AppMessageRef = string> {
   /** Its key in `resources.<table>.actions`: what a header, a queue and a role name it by. Served, never authored in the object. */
   id: string;
@@ -285,7 +292,9 @@ export interface AppUpdateAction<Label extends string | AppMessageRef = string> 
   /** Column → value, as served: the stamps are the words `'now'` and `'me'` the server fills in; see ActionSetValue. */
   set: Record<string, string | number | boolean | null>;
   when?: string;
-  confirm?: boolean;
+  confirm?: boolean | ActionConfirm<Label>;
+  /** Set by a state machine when every target state of this transition is final. */
+  final?: true;
   /**
    * A column this action asks a reason for and writes with its `set`. The
    * note is required, so a record never moves this way unexplained. Not with
@@ -318,10 +327,12 @@ export interface CommandActionBase<Label extends string | AppMessageRef> {
   reason?: never;
   set?: never;
   /**
-   * A command that asks nothing runs on one click, and says so in a notice; `true` asks first, in its dialog. A
-   * command with inputs asks them in its form, which is its confirmation, so it is refused there.
+   * A command that asks nothing runs on one click, and says so in a notice; `true` or `{ title?, body?, yes? }` asks
+   * first, in its dialog. A command with inputs asks them in its form, which is its confirmation, so it is refused there.
    */
-  confirm?: boolean;
+  confirm?: boolean | ActionConfirm<Label>;
+  /** Set by a state machine when every target state of this transition is final. */
+  final?: true;
   /**
    * Offered for a queue selection only when the command declares
    * `targets: 'many'`: one request names every selected record, and the

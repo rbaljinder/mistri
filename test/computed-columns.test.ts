@@ -90,7 +90,7 @@ describe('the words', () => {
   test('an expression parses to a tree, a bare word after = is a value, and mistakes say where they stand', () => {
     assert.deepEqual(
       parseComputed('status = open', (path) => path === 'status'),
-      { k: 'op', op: '=', left: { k: 'path', path: 'status' }, right: { k: 'text', value: 'open' } },
+      { k: 'op', op: '=', left: { k: 'path', path: 'status' }, right: { k: 'text', value: 'open', bare: true } },
     );
     assert.deepEqual(
       parseComputed('ends_on + 3 months', () => true),
@@ -122,9 +122,14 @@ describe('the words', () => {
 
   test("`in (…)` and `not in (…)` are the query language's list: the equalities they mean, typed, compiled and worked out as `=` is", () => {
     const owner = (path: string) => path === 'owner';
-    const eq = (value: string) => ({ k: 'op', op: '=', left: { k: 'path', path: 'owner' }, right: { k: 'text', value } });
-    assert.deepEqual(parseComputed("owner in (ada, 'bo b')", owner), { k: 'op', op: 'or', left: eq('ada'), right: eq('bo b') });
-    assert.deepEqual(parseComputed('owner not in (ada)', owner), { k: 'not', of: eq('ada') });
+    const eq = (value: string, bare?: true) => ({
+      k: 'op',
+      op: '=',
+      left: { k: 'path', path: 'owner' },
+      right: { k: 'text', value, ...(bare ? { bare } : {}) },
+    });
+    assert.deepEqual(parseComputed("owner in (ada, 'bo b')", owner), { k: 'op', op: 'or', left: eq('ada', true), right: eq('bo b') });
+    assert.deepEqual(parseComputed('owner not in (ada)', owner), { k: 'not', of: eq('ada', true) });
     assert.deepEqual(parseComputed('estimate in (1, spent + 1)', () => true).k, 'op');
     for (const [text, at] of [
       ['owner in ()', 10],

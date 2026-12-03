@@ -416,7 +416,10 @@ const writesHead = (head: ShellTitle | undefined) =>
     head?.pageAsset ||
     head?.layoutAssets?.length ||
     head?.uiKit ||
-    head?.pwa,
+    head?.pwa ||
+    head?.locale ||
+    head?.surface ||
+    (!head?.workbench && typeof head?.path === 'string' && surfaceFor(head.path) === 'public'),
   );
 
 /** What an App's own theme carries that a page's head never writes: its served files and where its menu sits. */
@@ -518,6 +521,14 @@ function tenantIcon(html: string, icon: unknown, base?: string): string {
 export function withHead(html: string, head: ShellTitle | undefined): string {
   if (!writesHead(head)) return html;
   let out = html;
+  if (head?.locale && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(head.locale)) {
+    out = out.replace(/<html\b([^>]*?)\blang="[^"]*"/i, (_m, before: string) => `<html${before}lang="${escapeHtml(head.locale!)}"`);
+  }
+  const publicSurface =
+    head?.surface === 'site' || (!head?.workbench && typeof head?.path === 'string' && surfaceFor(head.path) === 'public');
+  if (publicSurface) {
+    out = out.replace(/\s*<form class="querybar" id="querybar"[\s\S]*?<\/form>/, '');
+  }
   if (head?.branding) out = brandingHead(out, head.branding, head.mount?.base);
   const base = head!.mount?.base;
   if (base) {

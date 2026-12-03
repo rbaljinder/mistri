@@ -27,12 +27,42 @@ import { fieldLabel } from './command.js';
 import { DURATION_WORDS, parseDuration } from '@mistriwork/engine/shared/duration.js';
 import type { MachineStates } from '@mistriwork/engine/shared/schema.js';
 
+/** Custom confirmation copy on a verb (`confirm: { title?, body?, yes? }`). */
+interface MachineConfirm {
+  title?: string;
+  body?: string;
+  yes?: string;
+}
+
+/** Normalize `confirm: boolean | { title?, body?, yes? }` on a verb or action. */
+export function parseActionConfirm(raw: unknown, place: string): boolean | MachineConfirm | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw === 'boolean') return raw;
+  if (!isRecord(raw)) throw new Error(`${place} has a "confirm" that is not true or false, or { title?, body?, yes? }.`);
+  for (const key of Object.keys(raw)) {
+    if (!['title', 'body', 'yes'].includes(key)) throw new Error(`${place}, "confirm" has no "${key}". Use title, body and yes.`);
+  }
+  const out: MachineConfirm = {};
+  for (const [key, limit] of [
+    ['title', 120],
+    ['body', 400],
+    ['yes', 60],
+  ] as const) {
+    const val = raw[key];
+    if (val === undefined) continue;
+    if (typeof val !== 'string' || !val.trim() || val.trim().length > limit)
+      throw new Error(`${place}, "confirm.${key}" is not text of at most ${limit} characters.`);
+    out[key] = val.trim();
+  }
+  return Object.keys(out).length ? out : true;
+}
+
 /** A fixed verb's extras, as authored: `set` keeps its stamps (`now`, `me`) for the action's parser. */
 interface MachineFixed {
   set: Record<string, unknown>;
   reason?: string;
   when?: string;
-  confirm?: boolean;
+  confirm?: boolean | MachineConfirm;
   bulk?: boolean;
 }
 /** One verb leaving one state: where it may go, and whether a command or a fixed update takes it. */
@@ -202,12 +232,11 @@ export function parseMachine(raw: unknown, at: string, isCommand: (verb: string)
         );
       if (detail?.when !== undefined && (typeof detail.when !== 'string' || !detail.when.trim()))
         throw new Error(`${place} has a "when" that is not a condition.`);
-      for (const flag of ['confirm', 'bulk'] as const) {
-        if (detail?.[flag] !== undefined && typeof detail[flag] !== 'boolean')
-          throw new Error(`${place} has a "${flag}" that is not true or false.`);
-      }
+      const confirm = parseActionConfirm(detail?.confirm, place);
+      if (detail?.bulk !== undefined && typeof detail.bulk !== 'boolean')
+        throw new Error(`${place} has a "bulk" that is not true or false.`);
       if (isCommand(verb)) {
-        /* A command verb that asks nothing may still ask first (`confirm: true`), as an action running a command may:
+        /* A command verb that asks nothing may still ask first (`confirm: true` or `{ title?, body?, yes? }`), as an action running a command may:
            a hand-over that commits on one click cannot be taken back. One with inputs is refused it where the action is. */
         for (const key of ['set', 'reason'] as const) {
           if (detail?.[key] !== undefined)
@@ -221,13 +250,13 @@ export function parseMachine(raw: unknown, at: string, isCommand: (verb: string)
           to: to as string[],
           command: verb,
           label,
-          ...(detail?.when !== undefined || detail?.bulk !== undefined || detail?.confirm !== undefined
+          ...(detail?.when !== undefined || detail?.bulk !== undefined || confirm !== undefined
             ? {
                 fixed: {
                   set: {},
-                  ...(detail.when ? { when: (detail.when as string).trim() } : {}),
-                  ...(detail.confirm === true ? { confirm: true } : {}),
-                  ...(detail.bulk === true ? { bulk: true } : {}),
+                  ...(detail?.when ? { when: (detail.when as string).trim() } : {}),
+                  ...(confirm ? { confirm } : {}),
+                  ...(detail?.bulk === true ? { bulk: true } : {}),
                 },
               }
             : {}),
@@ -258,7 +287,7 @@ export function parseMachine(raw: unknown, at: string, isCommand: (verb: string)
           set,
           ...(detail?.reason ? { reason: (detail.reason as string).trim() } : {}),
           ...(detail?.when ? { when: (detail.when as string).trim() } : {}),
-          ...(detail?.confirm === true ? { confirm: true } : {}),
+          ...(confirm ? { confirm } : {}),
           ...(detail?.bulk === true ? { bulk: true } : {}),
         },
       });
@@ -472,19 +501,20 @@ export function machineActions(
   command?: string;
   set?: MachineFixed['set'];
   reason?: string;
-  confirm?: boolean;
+  confirm?: boolean | MachineConfirm;
+  final?: true;
   bulk?: boolean;
 }> {
   const path = machinePath(machine);
-  const exit = (verb: { tos: string[] }) =>
-    verb.tos.every((to) => !path.includes(to) && machine.states.find((state) => state.name === to)?.final);
+  const isFinalState = (name: string) => Boolean(machine.states.find((state) => state.name === name)?.final);
+  const exit = (verb: { tos: string[] }) => verb.tos.every((to) => !path.includes(to) && isFinalState(to));
   const verbs = machineVerbs(machine);
   /* `{to}` filled with the state's word, as the stepper says it: the column's display `values`, else the state's name. */
   const said = (edge: MachineEdge) =>
     edge.label.split('{to}').join(typeof words[edge.to[0]] === 'string' ? (words[edge.to[0]] as string) : fieldLabel(edge.to[0]));
   return [...verbs.filter((verb) => !exit(verb)), ...verbs.filter(exit)].map((verb) => {
     const when = [inStates(machine.column, verb.froms), ...(verb.fixed?.when ? [`(${verb.fixed.when})`] : [])].join(' and ');
-    /* Per-state labels (G65): "Move to Proposal" from Discovery, "Move to Negotiation" from Proposal. Each distinct
+    /* Per-state labels: "Move to Proposal" from Discovery, "Move to Negotiation" from Proposal. Each distinct
        label once, with the states that say it, in the graph's order. */
     const edges = machine.edges.filter((edge) => edge.verb === verb.verb);
     const byLabel = new Map<string, string[]>();
@@ -492,18 +522,23 @@ export function machineActions(
     const label = said(edges[0]);
     const labels =
       byLabel.size > 1 ? [...byLabel].map(([text, froms]) => ({ when: inStates(machine.column, froms), label: text })) : undefined;
+    const isFinal = verb.tos.length > 0 && verb.tos.every(isFinalState);
+    const edgeConfirm =
+      edges.find((edge) => typeof edge.fixed?.confirm === 'object')?.fixed?.confirm ??
+      (edges.some((edge) => edge.fixed?.confirm) ? true : undefined);
     return verb.command
       ? {
           id: verb.verb,
           label,
           when,
           ...(labels ? { labels } : {}),
-          /* Each step the verb takes (G62): "Move to {to}" leads Discovery to Proposal and Proposal to Negotiation, and a
+          /* Each step the verb takes: "Move to {to}" leads Discovery to Proposal and Proposal to Negotiation, and a
              verb with several ends from one state is a drop onto any of them where its command asks for the column. */
           move: { column: machine.column, edges: edges.flatMap((edge) => edge.to.map((to) => ({ from: edge.from, to }))) },
           command: verb.command,
           // One button from every state: it asks first if any state's edge says so.
-          ...(edges.some((edge) => edge.fixed?.confirm) ? { confirm: true } : {}),
+          ...(edgeConfirm ? { confirm: edgeConfirm } : {}),
+          ...(isFinal ? { final: true as const } : {}),
           ...(verb.fixed?.bulk ? { bulk: true } : {}),
         }
       : {
@@ -512,7 +547,8 @@ export function machineActions(
           when,
           set: verb.fixed!.set,
           ...(verb.fixed!.reason ? { reason: verb.fixed!.reason } : {}),
-          ...(verb.fixed!.confirm ? { confirm: true } : {}),
+          ...(verb.fixed!.confirm ? { confirm: verb.fixed!.confirm } : {}),
+          ...(isFinal ? { final: true as const } : {}),
           ...(verb.fixed!.bulk ? { bulk: true } : {}),
         };
   });

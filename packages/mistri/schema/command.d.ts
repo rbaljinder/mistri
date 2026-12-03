@@ -5,7 +5,7 @@ import type {
 } from '@mistriwork/engine/schema/model.js';
 /* The served shapes of an action and its command are the engine's too (model.d.ts); they are named from here as before. */
 export type {
-  AppAction, AppCommandAction, AppCommandChoice, AppCommandField, AppCommandGroup, AppCommandLines, AppCommandReference, AppFlagGate,
+  ActionConfirm, AppAction, AppCommandAction, AppCommandChoice, AppCommandField, AppCommandGroup, AppCommandLines, AppCommandReference, AppFlagGate,
   AppFormCommandReference, AppUpdateAction, CommandChoiceSource, CommandFieldDefault, CommandFieldPresentation, CommandLiveLines,
   CommandRichTextMentions, CommandSensitive, CommandTextFormat,
 } from '@mistriwork/engine/schema/model.js';

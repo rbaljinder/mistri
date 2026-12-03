@@ -359,6 +359,7 @@ function bindPrepared(
                       `connection "${connection}"`,
                     ).appendReadAudit(row, delivery),
                 }),
+                ...(binding.audited.policies ? { policies: binding.audited.policies } : {}),
                 connectionOf: (table) => resources.connectionFor(table),
               }),
             }

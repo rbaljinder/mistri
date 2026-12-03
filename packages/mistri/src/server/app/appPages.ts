@@ -449,7 +449,11 @@ export function placePages(
         : {}),
     };
     if (!placing) continue;
-    if (!nav) throw new Error(`[page-nav] ${at} asks for a place in nav, and the App has no nav. Say nav: false, or give the App a nav.`);
+    if (!nav) {
+      /* A page that did not declare `nav` is not asking for a menu slot when the App has no nav at all. */
+      if (fields.nav === undefined) continue;
+      throw new Error(`[page-nav] ${at} asks for a place in nav, and the App has no nav. Say nav: false, or give the App a nav.`);
+    }
     /* A menu split into workspaces has nothing at its top but them (appNav.ts): a page stands in one, by its id. */
     const spaces = nav.flatMap((node) => (isRecord(node) && node.workspace === true ? [String(node.id)] : []));
     if (placing.group === undefined && spaces.length) {
@@ -833,7 +837,7 @@ export function scanPageSource(
     if (name === undefined) {
       scan.unread.push({
         line: lineOf(at),
-        text: `${said} names its ${what === 'reads' ? 'resource' : what === 'actions' ? 'action' : what === 'loaders' ? 'loader' : 'command'} with an expression, which check cannot hold to the page "${manifest.key}"'s ${what}`,
+        text: `[page-dynamic-name] ${said} names its ${what === 'reads' ? 'resource' : what === 'actions' ? 'action' : what === 'loaders' ? 'loader' : 'command'} with an expression, which check cannot hold to the page "${manifest.key}"'s ${what}`,
       });
       return;
     }

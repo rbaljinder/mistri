@@ -16,6 +16,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, columnLabel, emptyWord, findTable, labelPath, state, viewportBox, viewportSize } from '../core.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
+import { shell } from '../shellMode.js';
 import { presentationColumns } from './columnPresentation.js';
 import { Value } from './Value.js';
 import { say } from '../copy/record/components/Peek.js';
@@ -36,12 +38,14 @@ interface Target {
 /** Whether a record's name is a computed `$label` (an App's `recordLabel`): a path the card says as its heading, never as a row. */
 const namedByLabel = (label: string | undefined): label is string => label === '$label';
 
-/** The key first, then the label column, then whatever else fits. A record named by its `$label` leads with that
-    instead and leaves its key out: the key is an internal the name stands in for. */
+/** The key first, then the label column, then whatever else fits. A record named by its `$label` (or by a label in App
+    mode) leads with that instead and leaves its key out: the key is an internal the name stands in for. */
 function fieldsFor(table: TableMeta): string[] {
   const key = table.columns.filter((c) => c.primaryKey).map((c) => c.name);
   const label = labelPath(table) as string | undefined;
-  if (namedByLabel(label)) return [label, ...table.columns.map((c) => c.name).filter((n) => !key.includes(n))].slice(0, FIELDS + 1);
+  if (namedByLabel(label) || (label && shell().inApp())) {
+    return [label, ...table.columns.map((c) => c.name).filter((n) => !key.includes(n) && n !== label)].slice(0, FIELDS + 1);
+  }
   return [
     ...key,
     ...(label && !key.includes(label) ? [label] : []),
@@ -167,16 +171,19 @@ function PeekCard({ target }: { target: Target }) {
 
   if (!row.data || !chip.isConnected) return null;
   const data = row.data;
-  const named = namedByLabel(label) && data[label] != null && String(data[label]) !== '';
+  const inApp = shell().inApp();
+  const tableHeading = inApp ? headingOf(recordNoun(shell().app()?.resources[table.id]?.noun, table.name)) : table.name;
+  const named = Boolean(label && (namedByLabel(label) || inApp) && data[label] != null && String(data[label]) !== '');
+  const primaryKeys = inApp && named ? new Set(table.columns.filter((c) => c.primaryKey).map((c) => c.name)) : null;
   return (
     <div className="peek" role="tooltip" ref={card}>
       <div className="peek-head">
-        <span className="peek-table">{table.name}</span>
+        <span className="peek-table">{tableHeading}</span>
         <span className="peek-key">{named ? String(data[label!]) : value}</span>
       </div>
       <div className="peek-body">
         {fields
-          .filter((name) => !namedByLabel(name))
+          .filter((name) => !namedByLabel(name) && !(inApp && named && (name === label || primaryKeys?.has(name))))
           .map((name) => (
             <div key={name} className="peek-line">
               <span className="peek-name" title={name}>

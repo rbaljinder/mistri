@@ -4,6 +4,7 @@
  * release; docs/status.md says so beside each, and a root key carries `@preview` in packages/mistri/schema/app.d.ts. A feature
  * leaves the list when it graduates, and the inventory is regenerated in the same commit.
  */
+import { isJsonType, tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { authoredAssistantKeys } from './appAssistant.js';
 import { servedViewKind } from './appDestinations.js';
 
@@ -228,11 +229,55 @@ function generalize(path: string, tail = ''): string {
   return segments.join('.');
 }
 
+const DEFAULT_ASSISTANT_PRESENTATIONS = ['sidebar', 'floating', 'fullscreen'] as const;
+
+/** Whether an assistant key holds only the parser's synthesized default when `authoredAssistantKeys` is unavailable (e.g. after cloning). */
+function isDefaultAssistantValue(assistant: Record<string, unknown>, key: string, child: unknown): boolean {
+  if (key === 'reasoning') return child === 'collapsed';
+  if (key === 'presentations') {
+    return (
+      Array.isArray(child) &&
+      child.length === DEFAULT_ASSISTANT_PRESENTATIONS.length &&
+      DEFAULT_ASSISTANT_PRESENTATIONS.every((v, i) => child[i] === v)
+    );
+  }
+  if (key === 'defaultPresentation') {
+    const pres = Array.isArray(assistant.presentations) ? (assistant.presentations as unknown[]) : DEFAULT_ASSISTANT_PRESENTATIONS;
+    const expected = pres.includes('sidebar') ? 'sidebar' : pres[0];
+    return child === expected;
+  }
+  return false;
+}
+
+/** Whether a `computed` text definition reads a JSON column's member (`col.key`) rather than plain text operations. */
+function isJsonMemberTextComputed(resourceName: string, computedDef: Record<string, unknown>, schema?: DatabaseSchema): boolean {
+  const expr =
+    typeof computedDef.value === 'string'
+      ? computedDef.value
+      : typeof computedDef.expression === 'string'
+        ? computedDef.expression
+        : typeof computedDef.expr === 'string'
+          ? computedDef.expr
+          : undefined;
+  if (expr === undefined) return true;
+  // Strip single- and double-quoted string literals before scanning for dotted member paths.
+  const stripped = expr.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, ' ');
+  const roots = [...stripped.matchAll(/\b([A-Za-z_]\w*)\.[A-Za-z_]\w*\b/g)].map((m) => m[1]!);
+  if (!roots.length) return false;
+  if (!schema) return true;
+  const table = tableNamed(schema, resourceName);
+  if (!table) return true;
+  return roots.some((root) => {
+    const col = table.columns.find((c) => c.name === root);
+    return col !== undefined && isJsonType(col.type);
+  });
+}
+
 /** The Preview keys an App uses, in the order its config writes them: what `check` lists in its `preview-feature` finding. Each config
  * value is named in the inventory's grammar (`views.<id>[kind=list].presentation[kind=calendar].span = "week"`; a
  * section's or presentation's `kind` stands in brackets, as the inventory writes it) and tested against
  * PREVIEW_PATHS, so a nested key is found where the rules name it, and a new rule needs no code here. */
-export function previewKeysUsed(app: unknown): string[] {
+export function previewKeysUsed(app: unknown, schema?: DatabaseSchema): string[] {
   const found = new Set<string>();
   const seen = new WeakSet<object>();
   /* A feature slice restates root keys, so `features[].flags` is as Preview as `flags`. */
@@ -262,15 +307,41 @@ export function previewKeysUsed(app: unknown): string[] {
     /* A view names no `kind` in an App's config: a `table` makes it a list and `sections` a dashboard (servedViewKind). */
     const implied = !tag && /^views\.[^.]+$/.test(name) ? servedViewKind(value)?.replace('public form', 'form') : undefined;
     const here = tag ? `${path}[${tag}=${value[tag]}]` : implied ? `${path}[kind=${implied}]` : path;
-    if ((tag || implied) && path && hit(bare(here))) return void found.add(generalize(bare(here)));
+    const bareHere = bare(here);
+    const computedText = /^resources\.([^.]+)\.computed\.[^.]+\[type=text\]$/.exec(bareHere);
+    if (computedText) {
+      if (isJsonMemberTextComputed(computedText[1]!, value, schema)) {
+        found.add(generalize(bareHere));
+      }
+      return;
+    }
+    if ((tag || implied) && path && hit(bareHere)) return void found.add(generalize(bareHere));
     const authored = name === 'assistant' ? authoredAssistantKeys(value) : undefined;
     for (const [key, child] of Object.entries(value)) {
       if (authored && !authored.has(key)) continue;
+      if (name === 'assistant' && !authored && isDefaultAssistantValue(value, key, child)) continue;
       walk(child, here ? `${here}.${key}` : key, depth + 1);
     }
   };
   walk(app, '', 0);
   return [...found];
+}
+
+const PREVIEW_IMPORT_SUBPATHS = new Set(PREVIEW_ENTRIES.map((entry) => entry.replace(/^\.\//, '')));
+const MISTRI_IMPORT_RE = /(?:from\s+|import\s*\(\s*)['"]@mistriwork\/mistri\/([a-z0-9-]+(?:\/[a-z0-9-]+)*)['"]/g;
+
+/** Preview package entry points imported by the given source file texts (e.g. `@mistriwork/mistri/primitives`). */
+export function previewImportsUsed(sources: readonly string[]): string[] {
+  const found = new Set<string>();
+  for (const source of sources) {
+    // Strip line and block comments so commented-out imports are not counted.
+    const clean = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1 ');
+    for (const match of clean.matchAll(MISTRI_IMPORT_RE)) {
+      const sub = match[1]!;
+      if (PREVIEW_IMPORT_SUBPATHS.has(sub)) found.add(`@mistriwork/mistri/${sub}`);
+    }
+  }
+  return [...found].sort();
 }
 
 /** The Preview command inputs a registry's commands use (PREVIEW_COMMAND_FIELDS), named as the inventory names them.

@@ -766,7 +766,7 @@ body.app-nav-rail.sidebar-hidden #table-list .nav-initial {
 }
 body.app-nav-rail.sidebar-hidden #table-list button[aria-current="true"] .nav-initial { color: inherit; border-color: currentColor; }
 body.app-nav-rail.sidebar-hidden #table-list :is(.rows, .view-tag) { display: none; }
-body.app-nav-rail.sidebar-hidden #table-list :is(.nav-label, li.nav-group > span) {
+body.app-nav-rail.sidebar-hidden #table-list :is(.nav-label, li.nav-group > span:not(:has(.nav-group-rail))) {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
@@ -2250,7 +2250,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 .command-field :is([data-slot='input'], [data-slot='textarea']) { width: 100%; box-sizing: border-box; }
 .command-field input[type="checkbox"] { width: auto; justify-self: start; }
 .command-field textarea { resize: vertical; }
-.command-help { max-width: 70ch; color: var(--ink-muted); font-size: var(--text-sm); }
+.command-help { max-width: 56ch; color: var(--ink-muted); font-size: var(--text-sm); }
 /* A group is a section of the form: a hairline seams it from what comes
    before and its label heads it, the way a record page's sections read — no
    box around it. A repeating group's rows are seamed the same way, each with
@@ -3269,7 +3269,7 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
    vanishes the moment somebody types into it. */
 .field-hint {
   display: block;
-  max-width: 70ch;
+  max-width: 56ch;
   margin-top: var(--space-2);
   font-size: var(--text-xs);
   line-height: 1.45;
@@ -3352,7 +3352,8 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
    placement's or a side shell's workspaces, which stand in the same bar: the shell says when the bar holds tabs
    (`app-tabs`, appChrome.js), where this once asked for the top placement and missed the workspaces. Either way the
    chooser is in that bar, so the rule names no bar (and the first stylesheet is no larger for it). */
-.app-tabs .tenant-control { max-width: clamp(12rem, 18vw, 24rem); }
+.app-tabs .tenant-control { max-width: clamp(9rem, 14vw, 20rem); }
+@media (max-width: 1024px) { body.app-mode .topbar { gap: var(--space-3); padding-inline: var(--space-3); } }
 /* The names scroll and the foot stays: a list of many tenants carried the
    foot off the bottom of the dialog. */
 .tenant-chooser-dialog {

@@ -74,7 +74,14 @@ export function createJobRunner(options: {
     typeof registry !== 'object' ||
     !Object.isFrozen(registry) ||
     !Object.keys(registry).length ||
-    Object.keys(registry).some((id) => !JOB_ID.test(id) || !isDefinedJob(registry[id])) ||
+    Object.keys(registry).some((id) => {
+      if (!JOB_ID.test(id) || !isDefinedJob(registry[id])) return true;
+      const def = registry[id];
+      if (def.leaseMs !== undefined && def.leaseMs > store.policy.leaseMs) return true;
+      const effectiveLease = def.leaseMs ?? store.policy.leaseMs;
+      if (def.timeoutMs !== undefined && def.timeoutMs >= effectiveLease) return true;
+      return false;
+    }) ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs >= store.policy.leaseMs
@@ -170,7 +177,15 @@ export function createJobRunner(options: {
     });
     const onHalt = () => interrupt('shutdown');
     interrupts.add(onHalt);
-    const timer = setTimeout(() => interrupt('timeout'), timeoutMs);
+    const effectiveTimeoutMs =
+      definition.timeoutMs ??
+      (definition.leaseMs !== undefined
+        ? Math.min(
+            timeoutMs,
+            definition.leaseMs > 10_000 ? Math.max(1_000, definition.leaseMs - 5_000) : Math.max(1, Math.floor(definition.leaseMs * 0.8)),
+          )
+        : timeoutMs);
+    const timer = setTimeout(() => interrupt('timeout'), effectiveTimeoutMs);
     const context: JobContext = Object.freeze({
       jobId: id,
       attempt: claim.attempt,

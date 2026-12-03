@@ -24,6 +24,7 @@ const messages: Record<RefusalCode, string> = {
   command_version_mismatch: 'This command version is unavailable. Keep the original request for reconciliation.',
   not_found: 'The record was not found.',
   ineligible_state: 'This record is not eligible for this command.',
+  command_refused: 'The command was refused.',
   consumes_refused: 'There is not enough left of what this would use.',
   frozen: 'This record is frozen and cannot be changed.',
   out_of_scope: "The row is outside this token's scope.",

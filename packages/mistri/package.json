@@ -24,6 +24,8 @@
     "!examples/apps/**/*.test.tsx",
     "examples/databases/tick/seed.mjs",
     "examples/databases/lintel/{seed,data,images,schema}.mjs",
+    "examples/databases/lintel/carrier/{tracking,api}.mjs",
+    "examples/databases/lintel/carrier/northbound.http.json",
     "examples/apps/ladle/host/*.{html,css}",
     "examples/apps/*/fonts/*.{woff2,txt}",
     "examples/databases/ladle/seed.mjs",

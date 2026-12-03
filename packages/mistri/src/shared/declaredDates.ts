@@ -24,7 +24,7 @@ export function withDeclaredDates(schema: DatabaseSchema, dates: readonly Declar
   return {
     ...schema,
     tables: schema.tables.map((table) => {
-      const mine = dates.filter((date) => date.table === table.id);
+      const mine = dates.filter((date) => date.table === table.id || date.table === table.name);
       if (!mine.length) return table;
       return {
         ...table,

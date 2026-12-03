@@ -134,6 +134,7 @@ export async function hostCommands(opts: Options, registry: Registry, loadedApps
         locate: (id) => registry.openableUrlOf(id),
         current: () => jobApp.current(),
         checkApp: opts.checkApp,
+        ...(opts.appMcp ? { jobsDeclarationOnly: true } : {}),
         ...(opts.checkApp && process.env[CHECK_STORES_ASIDE] === '1' ? { storesAside: true } : {}),
         ...decisionsDirectoryOf(loadedApps[0]),
       });
@@ -229,6 +230,8 @@ interface AppCommandHostOptions {
   readonly current: () => AppDef;
   /** `mistri check`: workflow problems and missing inbound secrets are reported, not refused. */
   readonly checkApp?: boolean;
+  /** `--app-mcp`: load and validate jobs and integration declarations without opening background job workers or timers. */
+  readonly jobsDeclarationOnly?: boolean;
   /** `mistri check` found stores the App uses absent from its database (CHECK_STORES_ASIDE): nothing is attested or
    * opened in them, and everything the commands and jobs declare is still judged. */
   readonly storesAside?: boolean;
@@ -245,7 +248,7 @@ export type AppCommandHost = Omit<CommandHost, 'jobApp' | 'jobPolicy'>;
  * serve and a suite both take, so a suite runs an App the way serve does.
  */
 export async function hostAppCommands(options: AppCommandHostOptions): Promise<AppCommandHost> {
-  const { app, commands, registry, owner, environment, locate, checkApp } = options;
+  const { app, commands, registry, owner, environment, locate, checkApp, jobsDeclarationOnly } = options;
   /* Only ever under check: a start never runs beside a store it could not attest. */
   const aside = checkApp === true && options.storesAside === true;
   const [
@@ -425,11 +428,11 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
       try {
         assertSecretsKey(app.id);
       } catch (error) {
-        if (!checkApp) throw new JobDeclarationError((error as Error).message);
+        if (!checkApp && !jobsDeclarationOnly) throw new JobDeclarationError((error as Error).message);
         jobLines = [...jobLines, `warning: ${(error as Error).message}`];
         sealing = false;
       }
-      if (sealing && !checkApp) {
+      if (sealing && !checkApp && !jobsDeclarationOnly) {
         const { openAppIntegrations } = await import('../integrations/integrationHost.js');
         integrations = await openAppIntegrations({
           appId: app.id,
@@ -490,7 +493,7 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
         jobCommands = new Set([...jobCommands, settled.command]);
       }
       // A module of only inbound endpoints or integrations runs no jobs, and has no job store to open.
-      if (prepared.deployment && prepared.module.jobs.size + prepared.module.workflows.size > 0 && !aside) {
+      if (prepared.deployment && prepared.module.jobs.size + prepared.module.workflows.size > 0 && !aside && !jobsDeclarationOnly) {
         const opened = new Map<string, Webhook>();
         // A workflow's `w.call` reaches the config file's webhook connections by name, opened when first used.
         const webhooks = {
@@ -560,13 +563,13 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
       if (prepared.module.inbound.size) {
         // A secret nobody set verifies nothing: the server does not start on it, and mistri check says so.
         const missing = inboundSecretProblems(prepared.module, environment);
-        if (missing.length && !checkApp) throw new JobDeclarationError(missing.join(' '));
+        if (missing.length && !checkApp && !jobsDeclarationOnly) throw new JobDeclarationError(missing.join(' '));
         jobLines = [...jobLines, ...missing.map((problem) => `warning: ${problem}`)];
         for (const command of prepared.module.inbound.values()) jobCommands = new Set([...jobCommands, command.command.id]);
       }
       /* Inbound endpoints alone remember their deliveries in the integrations store's `seen`, as an integration's
          webhooks do: the store is opened for that once their secrets are known set, and closed with the effects host. */
-      if (prepared.module.inbound.size && !integrations && prepared.integrationTarget && !checkApp) {
+      if (prepared.module.inbound.size && !integrations && prepared.integrationTarget && !checkApp && !jobsDeclarationOnly) {
         const { openIntegrationStore } = await import('../../adapters/integrations/integrationStore.js');
         deliveries = await openIntegrationStore(prepared.integrationTarget);
         effectHost = withStore(effectHost, deliveries);
@@ -592,7 +595,7 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
     /* An App that runs no jobs opens no job host, and the host is what schedules its retention (a job store is what
        it needs): the same daily prune then runs on its own timer, over the connections the App writes to. With
        MISTRI_JOBS=off (shot and grade serve so, to look and not to change) nothing is scheduled at all. */
-    if (!jobHost && !checkApp && process.env.MISTRI_JOBS !== 'off') {
+    if (!jobHost && !checkApp && !jobsDeclarationOnly && process.env.MISTRI_JOBS !== 'off') {
       const { retentionJob, retentionPrunes, startRetentionTimer } = await import('../retention.js');
       const targets = appConnections
         .filter((id) => registry.configOf(id)?.writable === true)

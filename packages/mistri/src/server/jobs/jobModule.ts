@@ -69,6 +69,10 @@ interface EveryJobDeclaration {
   readonly command: string;
   /** The command's input, plain JSON; omitted, `{}`. */
   readonly input?: unknown;
+  /** Optional per-job lease duration bound (1,000..600,000 ms). */
+  readonly leaseMs?: number;
+  /** Optional per-job attempt timeout (1..600,000 ms, strictly less than leaseMs). */
+  readonly timeoutMs?: number;
 }
 
 export interface JobDeclaration<Payload extends BusinessEventPayload<Payload>> {
@@ -81,6 +85,10 @@ export interface JobDeclaration<Payload extends BusinessEventPayload<Payload>> {
   /** From the event's validated payload to the command's target, input and
    * due time. Synchronous and pure: a redelivered event must plan the same job. */
   readonly schedule: (event: Payload) => JobSchedule;
+  /** Optional per-job lease duration bound (1,000..600,000 ms). */
+  readonly leaseMs?: number;
+  /** Optional per-job attempt timeout (1..600,000 ms, strictly less than leaseMs). */
+  readonly timeoutMs?: number;
 }
 
 declare const jobType: unique symbol;
@@ -367,6 +375,10 @@ export interface CapturedJob {
   readonly command: JobCommandReference;
   /** A decision's job (decide/decisionModule.ts): the decisions it runs, which its own handler answers. */
   readonly decide?: readonly string[];
+  /** Optional per-job lease duration bound (1,000..600,000 ms). */
+  readonly leaseMs?: number;
+  /** Optional per-job attempt timeout (1..600,000 ms, strictly less than leaseMs). */
+  readonly timeoutMs?: number;
 }
 export interface CapturedJobModule {
   readonly jobs: ReadonlyMap<string, CapturedJob>;
@@ -400,6 +412,33 @@ function plainRecord(value: unknown, where: string): Record<string, unknown> {
 function exactly(value: Record<string, unknown>, keys: readonly string[], where: string, optional: readonly string[] = []): void {
   for (const key of Object.keys(value)) if (!keys.includes(key) && !optional.includes(key)) fail(`${where} has an unknown option: ${key}.`);
   for (const key of keys) if (!Object.hasOwn(value, key)) fail(`${where} is missing its ${key}.`);
+}
+function jobTiming(value: Record<string, unknown>): { readonly leaseMs?: number; readonly timeoutMs?: number } {
+  let leaseMs: number | undefined;
+  let timeoutMs: number | undefined;
+  if (Object.hasOwn(value, 'leaseMs') && value.leaseMs !== undefined) {
+    const raw = value.leaseMs;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1_000 || raw > 600_000) {
+      fail('Job leaseMs must be an integer from 1,000 to 600,000.');
+    } else {
+      leaseMs = raw;
+    }
+  }
+  if (Object.hasOwn(value, 'timeoutMs') && value.timeoutMs !== undefined) {
+    const raw = value.timeoutMs;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1 || raw > 600_000) {
+      fail('Job timeoutMs must be an integer from 1 to 600,000.');
+    } else {
+      timeoutMs = raw;
+    }
+  }
+  if (leaseMs !== undefined && timeoutMs !== undefined && timeoutMs >= leaseMs) {
+    fail('Job timeoutMs must be less than leaseMs.');
+  }
+  return {
+    ...(leaseMs === undefined ? {} : { leaseMs }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  };
 }
 /* A command by its name, as the App and the registry name it; its version is
    the registration's, pinned when the host loads the module (pinJobs). */
@@ -465,7 +504,8 @@ export function defineJob<Payload extends BusinessEventPayload<Payload>>(declara
 export function defineJob<Payload extends BusinessEventPayload<Payload>>(declaration: JobDeclaration<Payload> | EveryJobDeclaration): Job {
   const value = plainRecord(declaration, 'Job');
   if (Object.hasOwn(value, 'every')) return defineEveryJob(value);
-  exactly(value, ['on', 'runAs', 'command', 'schedule'], 'Job');
+  exactly(value, ['on', 'runAs', 'command', 'schedule'], 'Job', ['leaseMs', 'timeoutMs']);
+  const timing = jobTiming(value);
   const version = 1;
   const on = plainRecord(value.on, 'Job on');
   exactly(on, ['event', 'command'], 'Job on');
@@ -491,6 +531,7 @@ export function defineJob<Payload extends BusinessEventPayload<Payload>>(declara
       runAs: value.runAs as string,
       command,
       schedule: (payload: unknown) => Reflect.apply(schedule, undefined, [payload]),
+      ...timing,
     }),
   );
   return job;
@@ -498,7 +539,8 @@ export function defineJob<Payload extends BusinessEventPayload<Payload>>(declara
 
 /** A job that runs at times: its slots read, its input copied as plain JSON. */
 function defineEveryJob(value: Record<string, unknown>): Job {
-  exactly(value, ['every', 'runAs', 'command'], 'Job', ['timezone', 'input', 'realm']);
+  exactly(value, ['every', 'runAs', 'command'], 'Job', ['timezone', 'input', 'realm', 'leaseMs', 'timeoutMs']);
+  const timing = jobTiming(value);
   if (Object.hasOwn(value, 'realm') && value.realm !== 'tenant' && value.realm !== 'platform') fail("Job realm is 'tenant' or 'platform'.");
   let every: JobEvery,
     text = value.every,
@@ -548,6 +590,7 @@ function defineEveryJob(value: Record<string, unknown>): Job {
       runAs: value.runAs as string,
       command,
       ...(value.realm === undefined ? {} : { realm: value.realm as 'tenant' | 'platform' }),
+      ...timing,
     }),
   );
   return job;

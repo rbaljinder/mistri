@@ -65,7 +65,8 @@ export function drawnWords(display: DisplayRule | null, plan: Plan, value: unkno
      a column sized by the stored form was cut to "Aug 22, 20…" once the data face ran wider than the sans. */
   if (!dress && plan.kind === 'date' && value != null) {
     const raw = String(value);
-    const near = shellBody().classList.contains('app-mode') ? sayNearDay(raw, Boolean(plan.showTime)) : null;
+    const dateOnly = !plan.showTime && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim());
+    const near = !dateOnly && shellBody().classList.contains('app-mode') ? sayNearDay(raw, Boolean(plan.showTime)) : null;
     return near?.text ?? (plan.showTime ? formatDateTime(raw) : formatDate(raw));
   }
   return (dress?.kind === 'tone' || dress?.kind === 'word' || dress?.kind === 'mark' ? dress.label : dress?.text) ?? value;
@@ -559,9 +560,8 @@ function PlatformCell({
     );
   }
   if (plan.kind === 'date') {
-    /* An App says a near day from today and the rest as the date, the whole of it on hover (sayNearDay); the
-       Workbench shows the data as it is, its stored form on hover. */
-    const near = app ? sayNearDay(raw, Boolean(plan.showTime)) : null;
+    const dateOnly = !plan.showTime && (/^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) || /^date$/i.test((meta?.type ?? '').trim()));
+    const near = app && !dateOnly ? sayNearDay(raw, Boolean(plan.showTime)) : null;
     const shown = near?.text ?? (plan.showTime ? formatDateTime(raw) : formatDate(raw));
     const title = near?.title ?? (shown === raw ? undefined : raw);
     return (

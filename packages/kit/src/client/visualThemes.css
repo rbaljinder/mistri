@@ -430,7 +430,7 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
 }
 /* A finger's 44px, as forms.css asks of every field on a coarse pointer: the rule above sits in a later layer than that
    one and held the box at 36px on a phone (grade's small-target on the kit's own Search and TextField). */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 40rem) {
   :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field'])
     :is(
       input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input),

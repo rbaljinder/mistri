@@ -19,7 +19,9 @@ const wrapperFor = (team?: TeamAccess) => {
 };
 
 const read: TeamRead = {
-  members: [{ id: 'm1', account: 'acct-eve', name: 'Eve', initials: 'E', email: 'eve@example.test', role: 'admin', you: true }],
+  members: [
+    { id: 'm1', account: 'acct-eve', name: 'Eve', initials: 'E', email: 'eve@example.test', role: 'admin', roles: ['admin'], you: true },
+  ],
   invitations: [{ id: 'i1', email: 'new@example.test', role: 'reader', expiresAt: 5 }],
   roles: ['admin', 'reader'],
   canManage: true,
@@ -40,6 +42,7 @@ test('it says the team, and every action reaches the access and reads the team a
     read: async () => (reads++, read),
     invite: async (email, role) => (calls.push(`invite ${email} ${role}`), { token: 't' }),
     changeRole: async (id, role) => void calls.push(`role ${id} ${role}`),
+    changeRoles: async (id, roles) => void calls.push(`roles ${id} ${roles.join(',')}`),
     remove: async (id) => void calls.push(`remove ${id}`),
     reissue: async (id) => (calls.push(`reissue ${id}`), {}),
     cancel: async (id) => void calls.push(`cancel ${id}`),
@@ -53,11 +56,19 @@ test('it says the team, and every action reaches the access and reads the team a
   await act(async () => {
     expect(await result.current.invite('new@example.test', 'reader')).toEqual({ token: 't' });
     await result.current.changeRole('m1', 'reader');
+    await result.current.changeRoles('m1', ['admin', 'reader']);
     await result.current.remove('m1');
     await result.current.reissue('i1');
     await result.current.cancel('i1');
   });
-  expect(calls).toEqual(['invite new@example.test reader', 'role m1 reader', 'remove m1', 'reissue i1', 'cancel i1']);
+  expect(calls).toEqual([
+    'invite new@example.test reader',
+    'role m1 reader',
+    'roles m1 admin,reader',
+    'remove m1',
+    'reissue i1',
+    'cancel i1',
+  ]);
   expect(reads).toBeGreaterThan(before);
 });
 
@@ -67,6 +78,7 @@ test('a refused action rejects and still refreshes the team', async () => {
     read: async () => (reads++, read),
     invite: async () => Promise.reject(new Error('refused')),
     changeRole: async () => {},
+    changeRoles: async () => {},
     remove: async () => {},
     reissue: async () => ({}),
     cancel: async () => {},

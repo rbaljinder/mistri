@@ -157,15 +157,20 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
           // platform realm's receipts share the store and source but never carry
           // events (its commands declare none): they are not facts to deliver,
           // and reading one as a tenant's would halt the destination.
-          const subscribed = [...new Set(policy.routes.map((route) => route.commandId))];
-          const commandClause = subscribed.length ? ` OR r.command_id IN (${subscribed.map(() => '?').join(',')})` : '';
+          const routeConditions = policy.routes.map(
+            (route) => `(r.command_id=? AND r.command_version=? AND ${route.scope === 'app' ? "r.tenant_id=''" : "r.tenant_id<>''"})`,
+          );
+          const routeParams = policy.routes.flatMap((route) => [route.commandId, route.commandVersion]);
+          const commandClause = routeConditions.length
+            ? `(${routeConditions.join(' OR ')}) AND (r.event_count IS NULL OR r.event_count > 0)`
+            : '0=1';
           const rows = db
             .prepare(`SELECT r.id FROM main."${COMMAND_JOURNAL_TABLES.receipt}" r
         WHERE r.app_id=? AND r.realm='tenant' AND ((r.store_id=? AND r.source_id=?) OR (r.store_id='' AND r.source_id='' AND r.tenant_id=''))
-          AND (r.event_count IS NOT NULL${commandClause}) AND NOT EXISTS
+          AND (${commandClause}) AND NOT EXISTS
           (SELECT 1 FROM main."${t.delivery}" seen WHERE seen.kind='receipt' AND seen.destination_id=? AND seen.receipt_id=r.id)
         ORDER BY r.id LIMIT ?`)
-            .all(policy.source.appId, policy.source.storeId, policy.source.sourceId, ...subscribed, destination, limits.scanBatch);
+            .all(policy.source.appId, policy.source.storeId, policy.source.sourceId, ...routeParams, destination, limits.scanBatch);
           let open = db
             .prepare(`SELECT count(*) AS n FROM main."${t.delivery}" WHERE kind='event' AND destination_id=? AND state IN (${OPEN})`)
             .get(destination)!.n as number;
@@ -174,6 +179,7 @@ export function openSqliteEventDeliveryStore(existingPath: string, input: EventD
             scheduled = 0;
           for (const row of rows) {
             const events = readEventDeliveryReceipt(db, policy, row.id as string);
+            if (!events.length) continue;
             const existing = db
               .prepare(`SELECT event_id,ordinal FROM main."${t.delivery}"
           WHERE kind='event' AND destination_id=? AND receipt_id=? ORDER BY ordinal LIMIT 33`)

@@ -101,8 +101,8 @@ test('it lists members and invitations, marks the reader, and says they may mana
   expect([...read.roles].sort()).toEqual(['admin', 'reader']);
   expect(read.read).toBe('administration');
   expect(read.members).toEqual([
-    { id: 'mem-1', account: 'eve', name: 'Eve', initials: 'E', email: 'eve@example.test', role: 'admin', you: true },
-    { id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: 'reader', you: false },
+    { id: 'mem-1', account: 'eve', name: 'Eve', initials: 'E', email: 'eve@example.test', role: 'admin', roles: ['admin'], you: true },
+    { id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: 'reader', roles: ['reader'], you: false },
   ]);
   // A manager is read the administration's list, never the narrower one in its place.
   expect(core.api).not.toHaveBeenCalled();
@@ -119,9 +119,9 @@ test('an account with no grant on this tenant sees a team it cannot manage', asy
   expect(read).toEqual({
     read: 'names',
     members: [
-      { id: 'mem-1', account: 'eve', name: 'Eve Adams', initials: 'EA', email: '', role: '', you: true },
-      { id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: '', you: false },
-      { id: 'mem-3', account: 'nameless', name: '', initials: '', email: '', role: '', you: false },
+      { id: 'mem-1', account: 'eve', name: 'Eve Adams', initials: 'EA', email: '', role: '', roles: [], you: true },
+      { id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: '', roles: [], you: false },
+      { id: 'mem-3', account: 'nameless', name: '', initials: '', email: '', role: '', roles: [], you: false },
     ],
     invitations: [],
     roles: [],
@@ -141,7 +141,7 @@ test('the narrow read passes on a name and two ids of each member, whatever else
     ],
   });
   const read = await createTeamAccess().read();
-  expect(read.members).toEqual([{ id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: '', you: false }]);
+  expect(read.members).toEqual([{ id: 'mem-2', account: 'bo', name: 'Bo', initials: 'B', email: '', role: '', roles: [], you: false }]);
   expect(JSON.stringify(read)).not.toMatch(/bo@example\.test|admin|active/);
 });
 
@@ -164,6 +164,7 @@ test('each action is the intent the routes take, at the versions just read', asy
   const team = createTeamAccess();
   await team.read();
   await team.changeRole('mem-2', 'admin');
+  await team.changeRoles('mem-2', ['admin', 'reader']);
   await team.remove('mem-2');
   const [, , first] = admin.executeAdministration.mock.calls[0];
   expect(first.intent).toEqual({
@@ -175,7 +176,12 @@ test('each action is the intent the routes take, at the versions just read', asy
     roles: ['admin'],
     validUntil: 99,
   });
-  expect(admin.executeAdministration.mock.calls[1][2].intent).toMatchObject({ operation: 'revokeMembership', membershipId: 'mem-2' });
+  expect(admin.executeAdministration.mock.calls[1][2].intent).toMatchObject({
+    operation: 'replaceMembership',
+    membershipId: 'mem-2',
+    roles: ['admin', 'reader'],
+  });
+  expect(admin.executeAdministration.mock.calls[2][2].intent).toMatchObject({ operation: 'revokeMembership', membershipId: 'mem-2' });
   expect(await team.invite(' New@Example.test ', 'reader')).toEqual({ token: 'tok' });
   expect(invites.executeInvitation.mock.calls[0][2].intent).toMatchObject({
     operation: 'issueInvitation',

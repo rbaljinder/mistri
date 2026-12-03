@@ -719,15 +719,23 @@ function parseZone(raw: unknown, where: string): string | AppReaderZone {
     nothing about the App's content — a look is the one thing a visitor sees
     before the door, and seeing mistri's green where the App's own belongs
     reads as the wrong site. */
-export const appLook = (app: { id: string; name: string; ui: AppUi }) => ({
-  id: app.id,
-  name: app.name,
-  ...(app.ui.logo ? { logo: app.ui.logo } : {}),
+export const appLook = (app: { id: string; name: string; ui: AppUi }) => {
   /* A theme named for the public is the look every visitor is told, and the reader's own pick does not move it, so a
      public page is one page for everyone (themeResolve.ts); the App's accent, corner and face stay over it. */
-  ...(app.ui.theme?.for?.public ? { theme: publicTheme(app.ui.theme) } : app.ui.theme ? { theme: app.ui.theme } : {}),
-  ...(app.ui.customThemes ? { customThemes: app.ui.customThemes } : {}),
-});
+  const theme = app.ui.theme?.for?.public ? publicTheme(app.ui.theme) : app.ui.theme;
+  const needed = new Set<string>();
+  if (theme?.preset) needed.add(theme.preset);
+  if (theme?.for?.public) needed.add(theme.for.public);
+  if (theme?.for?.roles) for (const id of Object.values(theme.for.roles)) needed.add(id);
+  const customThemes = app.ui.customThemes?.filter((item) => needed.has(item.id));
+  return {
+    id: app.id,
+    name: app.name,
+    ...(app.ui.logo ? { logo: app.ui.logo } : {}),
+    ...(theme ? { theme } : {}),
+    ...(customThemes && customThemes.length > 0 ? { customThemes } : {}),
+  };
+};
 
 /** The App's theme as a signed-out visitor wears it: `for.public` as its preset, marked as the public's own. */
 function publicTheme(theme: AppTheme): AppTheme {
