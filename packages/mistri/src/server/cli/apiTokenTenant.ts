@@ -33,7 +33,7 @@ import { loadAppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { checkApiTenantReadCatalog } from '../api/apiTenantReadCatalog.js';
 import { checkApiTenantCommandCatalog } from '../api/apiTenantCommandCatalog.js';
 import { readApiApp } from '../api/appApiValidation.js';
-import { resolveTenantAutoApi } from '../api/tenantApiReadOwner.js';
+import { resolveTenantAutoApi } from '../tenant/tenantAutoApi.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { captureTenantOwnership } from '../tenant/tenantOwnership.js';

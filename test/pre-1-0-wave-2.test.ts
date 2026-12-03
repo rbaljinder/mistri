@@ -112,7 +112,23 @@ export default defineWebhook({
   t.after(() => registry.closeAll());
   const loaded = await loadApp(dir, { lock: 'report' });
   const bound = { host: '127.0.0.1', port: 0 };
-  const server = createApp({ registry, bound, apps: [{ app: loaded, pages: loaded.pages }] });
+  const server = createApp({
+    registry,
+    bound,
+    apps: [
+      {
+        app: loaded,
+        pages: loaded.pages,
+        auth: {
+          spec: loaded.app.auth!,
+          store: join(dir, 'auth.db'),
+          close() {},
+          handler: async () => {},
+          session: async () => null,
+        },
+      },
+    ],
+  });
   server.listen(0, bound.host);
   await once(server, 'listening');
   t.after(() => {

@@ -23,7 +23,7 @@ import { readApiApp } from '../api/appApiValidation.js';
 import { checkApiTenantReadCatalog } from '../api/apiTenantReadCatalog.js';
 import { checkApiTenantCommandCatalog, tenantCommandEvidence } from '../api/apiTenantCommandCatalog.js';
 import { renderAppApiOpenApi } from '../api/apiPublicSpec.js';
-import { resolveTenantAutoApi } from '../api/tenantApiReadOwner.js';
+import { resolveTenantAutoApi } from './tenantAutoApi.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { tenantAuthoringSchema } from './tenantVisibleFields.js';

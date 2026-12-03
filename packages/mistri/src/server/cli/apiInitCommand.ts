@@ -23,7 +23,7 @@ import {
 } from '../../shared/app.js';
 import type { ApiAutoDef, AppApiDef } from '../../shared/appApi.js';
 import { deriveAutoApi, formatApiInitSnippet } from '../api/apiAutoExposure.js';
-import { resolveTenantAutoApi } from '../api/tenantApiReadOwner.js';
+import { resolveTenantAutoApi } from '../tenant/tenantAutoApi.js';
 import { loadBusinessCommands } from '../commands/businessCommandLoader.js';
 import { loadAppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { captureTenantOwnership } from '../tenant/tenantOwnership.js';

@@ -1062,7 +1062,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const dispatchInvitations = createTenantInvitationHttp({
       appId: loaded.app.id,
       invitations: administration?.invitations,
-      bound: publicBound,
+      bound: raw.bound as Bound,
+      trustedProxies: publicBound.trustedProxies,
       assertActive: active,
       names: enrollment.names,
     });
