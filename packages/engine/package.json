@@ -552,6 +552,10 @@
       "mistri-built": "./dist/shared/appCards.js",
       "default": "./src/shared/appCards.ts"
     },
+    "./shared/appCardsParse.js": {
+      "mistri-built": "./dist/shared/appCardsParse.js",
+      "default": "./src/shared/appCardsParse.ts"
+    },
     "./shared/appClock.js": {
       "mistri-built": "./dist/shared/appClock.js",
       "default": "./src/shared/appClock.ts"

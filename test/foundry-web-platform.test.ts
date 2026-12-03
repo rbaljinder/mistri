@@ -85,6 +85,10 @@ describe('Foundry Market Web Platform end-to-end', () => {
       assert.match(doorHtml, /data-foundry-layout="storefront"/);
       assert.match(doorHtml, /Foundry Market — Curated Vintage Design &amp; Objects/);
       assert.match(doorHtml, /"@type":"Store"/);
+      const itemLinkMatch = /href="(\/item\/1-[a-z0-9-]+)"/.exec(doorHtml);
+      assert.ok(itemLinkMatch, 'expected door SSR HTML to link to clean slugged /item/1-{slug} URL');
+      const canonicalItemPath = itemLinkMatch[1]!;
+      assert.match(doorHtml, /href="\/category\/cameras"/);
 
       const door2 = await fetch(`${baseUrl}/`);
       assert.equal(door2.status, 200);
@@ -97,20 +101,59 @@ describe('Foundry Market Web Platform end-to-end', () => {
       assert.equal(doorNoHeader.headers.get('x-foundry-edition'), null);
       delete process.env.FOUNDRY_DISABLE_HEADERS;
 
-      // 3. Item detail page: single-file declarative definePage({ record }) -> dynamic seo({ record }) Product + Offer + seller JSON-LD
-      const itemRes = await fetch(`${baseUrl}/item?id=1`);
+      // 3. Dynamic category page (/category/:slug): SSR, per-category SEO + CollectionPage JSON-LD, ISR MISS -> HIT
+      const catRes1 = await fetch(`${baseUrl}/category/cameras`);
+      assert.equal(catRes1.status, 200);
+      assert.equal(catRes1.headers.get('x-mistri-cache'), 'MISS');
+      assert.match(catRes1.headers.get('cache-tag') ?? '', /foundry:category/);
+      const catHtml = await catRes1.text();
+      assert.match(catHtml, /data-foundry-layout="storefront"/);
+      assert.match(catHtml, /<title>Cameras — Foundry Market<\/title>/);
+      assert.match(catHtml, /"@type":"CollectionPage"/);
+      assert.match(catHtml, /"numberOfItems":[1-9]\d*/);
+      assert.match(catHtml, new RegExp(`href="${canonicalItemPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+
+      const catRes2 = await fetch(`${baseUrl}/category/cameras`);
+      assert.equal(catRes2.status, 200);
+      assert.equal(catRes2.headers.get('x-mistri-cache'), 'HIT');
+
+      const unknownCat = await fetch(`${baseUrl}/category/spaceships`);
+      assert.equal(unknownCat.status, 200);
+      const unknownCatHtml = await unknownCat.text();
+      assert.match(unknownCatHtml, /Category not found — Foundry Market/);
+      assert.match(unknownCatHtml, /<meta name="robots" content="noindex">/);
+
+      // 4. Item detail page: bare /item/1 301-redirects to canonical /item/1-{slug}, which serves SSR + Product JSON-LD + ISR HIT
+      const bareItemRedir = await fetch(`${baseUrl}/item/1`, { redirect: 'manual' });
+      assert.equal(bareItemRedir.status, 301);
+      assert.equal(bareItemRedir.headers.get('location'), canonicalItemPath);
+
+      const itemRes = await fetch(`${baseUrl}${canonicalItemPath}`);
       assert.equal(itemRes.status, 200);
       assert.equal(itemRes.headers.get('x-foundry-edition'), 'autumn-2026');
       assert.equal(itemRes.headers.get('x-mistri-cache'), 'MISS');
       const itemHtml = await itemRes.text();
       assert.match(itemHtml, /data-foundry-layout="storefront"/);
       assert.match(itemHtml, /<title>[^<]*Foundry Market<\/title>/);
+      assert.match(itemHtml, /href="\/category\/cameras"/);
+      assert.match(itemHtml, new RegExp(`rel="canonical" href="[^"]*${canonicalItemPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
       assert.match(itemHtml, /"@type":"Product"/);
       assert.match(itemHtml, /"@type":"Offer"/);
       assert.match(itemHtml, /"priceCurrency":"USD"/);
       assert.match(itemHtml, /"@type":"Organization"/);
 
-      // 4. Custom RSS 2.0 XML route (/feed.xml)
+      const itemRes2 = await fetch(`${baseUrl}${canonicalItemPath}`);
+      assert.equal(itemRes2.status, 200);
+      assert.equal(itemRes2.headers.get('x-mistri-cache'), 'HIT');
+
+      // Missing record on clean path invokes seo({ record: null }) -> robots: noindex
+      const missingRes = await fetch(`${baseUrl}/item/999999`);
+      assert.equal(missingRes.status, 200);
+      const missingHtml = await missingRes.text();
+      assert.match(missingHtml, /Piece not found — Foundry Market/);
+      assert.match(missingHtml, /<meta name="robots" content="noindex">/);
+
+      // 5. Custom RSS 2.0 XML route (/feed.xml) emits clean slugged /item/{id}-{slug} links
       const feedRes = await fetch(`${baseUrl}/feed.xml`);
       assert.equal(feedRes.status, 200);
       assert.match(feedRes.headers.get('content-type') ?? '', /application\/xml/);
@@ -119,8 +162,9 @@ describe('Foundry Market Web Platform end-to-end', () => {
       assert.match(feedXml, /<rss version="2\.0">/);
       assert.match(feedXml, /<title>Foundry Market — Curated Vintage Catalog<\/title>/);
       assert.match(feedXml, /<item>/);
+      assert.match(feedXml, new RegExp(`<link>${canonicalItemPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</link>`));
 
-      // 5. Enhanced redirect (/shop/* 301 -> /browse) and internal rewrite (/collection -> /browse)
+      // 6. Enhanced redirect (/shop/* 301 -> /browse) and internal rewrite (/collection -> /browse)
       const shopRedir = await fetch(`${baseUrl}/shop/cameras`, { redirect: 'manual' });
       assert.equal(shopRedir.status, 301);
       assert.equal(shopRedir.headers.get('location'), '/browse');
@@ -130,6 +174,13 @@ describe('Foundry Market Web Platform end-to-end', () => {
       const collectionHtml = await collectionRes.text();
       assert.match(collectionHtml, /Collection — Foundry Market/);
       assert.match(collectionHtml, /"@type":"CollectionPage"/);
+
+      // 7. Sitemap lists static public pages and omits dynamic :slug patterns
+      const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+      assert.equal(sitemapRes.status, 200);
+      const sitemapXml = await sitemapRes.text();
+      assert.match(sitemapXml, /\/browse<\/loc>/);
+      assert.doesNotMatch(sitemapXml, /\/category\/:slug/);
     } finally {
       if (prevEdition === undefined) delete process.env.FOUNDRY_EDITION;
       else process.env.FOUNDRY_EDITION = prevEdition;

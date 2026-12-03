@@ -94,6 +94,21 @@ const en = defineMessages('en', {
     provenance: 'Provenance & service',
     alsoOnFoundry: 'Also on Foundry',
   },
+  category: {
+    label: 'Category',
+    description: 'Curated vintage pieces by category on Foundry Market.',
+    eyebrow: 'Foundry category',
+    breadcrumbAria: 'Breadcrumb',
+    breadcrumbHome: 'Home',
+    breadcrumbCollection: 'Collection',
+    switchCategory: 'Switch category',
+    showingCount: 'Showing {count, plural, one {# live piece} other {# live pieces}} in {category}',
+    notFoundTitle: 'Category not found',
+    notFoundDescription: 'Explore the full collection to see all available pieces.',
+    emptyTitle: 'No live pieces in this category',
+    emptyDescription: 'Check back soon or browse another category.',
+    monthly: '{amount}/mo',
+  },
 });
 
 export default en;

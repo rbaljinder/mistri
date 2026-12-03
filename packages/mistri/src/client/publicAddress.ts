@@ -85,10 +85,12 @@ import {
   REVIEW_ROOM,
   SETTINGS_ROOM,
   addressSlug,
-  appAddressBook,
+  clientAddressBook,
   readAppSegments,
   recordSegments,
+  resolveAppHref,
   viewAddress,
+  viewRouteSegments,
   type AddressBook,
   type RouteTarget,
 } from '../shared/appAddress.js';
@@ -391,7 +393,7 @@ function addressBook(): AddressBook | undefined {
     held = {
       app,
       schema,
-      book: appAddressBook({
+      book: clientAddressBook({
         views: app.views,
         order: viewOrder(app),
         resources: app.resources,
@@ -560,32 +562,22 @@ function sayEntry(book: AddressBook, entry: Entry, below?: Entry): Said | undefi
         ? { segments: [ASSISTANT_ROOM, ...(entry.tab ? [encodeURIComponent(entry.tab)] : [])] }
         : undefined;
     const dash = dashViewKey(entry.pageId);
-    if (dash !== undefined && book.views.has(dash)) {
-      const seg = book.views.get(dash)!;
-      const target = book.routes.get(seg);
-      const parsedParams = dashboardParams(entry.rootBody);
-      if (target?.kind === 'dashboard' && target.recordTable) {
+    if (dash !== undefined) {
+      const target = book.viewPatterns.get(dash)?.target ?? book.routes.get(book.views.get(dash) ?? '');
+      if (target?.kind === 'dashboard') {
+        const parsedParams = dashboardParams(entry.rootBody);
+        const recTable = target.recordTable;
         const paramName = target.recordParam ?? 'id';
-        const rawId = parsedParams.get(paramName);
-        if (rawId !== null && rawId !== '') {
-          const tableMeta = book.tables.get(target.recordTable);
-          const pkCol = tableMeta?.columns.find((c) => c.primaryKey)?.name ?? paramName;
-          const segments = recordSegments(book, target.recordTable, {
-            key: entry.key ?? { [pkCol]: rawId },
-            natural: entry.address,
-            via: seg,
-            slug: isPublicVisitor() ? addressSlug(knownName({ ...entry, key: entry.key ?? { [pkCol]: rawId } })) : undefined,
-          });
-          if (segments) {
-            parsedParams.delete(paramName);
-            const restSearch = parsedParams.toString();
-            return { segments, ...(restSearch ? { search: restSearch } : {}) };
-          }
-        }
+        const rawId = recTable ? parsedParams.get(paramName) : null;
+        const pk0 = recTable ? (book.tables.get(recTable)?.columns.find((c) => c.primaryKey)?.name ?? paramName) : undefined;
+        const recordKey = entry.key ?? (pk0 && rawId ? { [pk0]: rawId } : undefined);
+        const slug = recTable && isPublicVisitor() && recordKey ? addressSlug(knownName({ ...entry, key: recordKey })) : undefined;
+        const built = viewRouteSegments(book, dash, Object.fromEntries(parsedParams), { slug, recordKey, natural: entry.address });
+        if (!built) return undefined;
+        const search = built.rest ? new URLSearchParams(built.rest).toString() : '';
+        if (entry.tab === 'home' && app?.home === dash && !built.dynamic) return { segments: [], search };
+        return { segments: built.segments, ...(search ? { search } : {}) };
       }
-      const params = parsedParams.toString();
-      if (entry.tab === 'home' && app?.home === dash) return { segments: [], search: params };
-      return { segments: [encodeURIComponent(seg)], search: params };
     }
     const form = formViewKey(entry.pageId);
     if (form !== undefined) return book.views.has(form) ? { segments: [encodeURIComponent(book.views.get(form)!)] } : undefined;
@@ -648,21 +640,14 @@ export function hrefFor(to: UiAddress): string | undefined {
     app = activeApp();
   if (!app) return undefined;
   const root = `/${encodeURIComponent(app.id)}`;
-  const withParams = (path: string, params: Readonly<Record<string, string>> | undefined) => {
-    const query = params ? new URLSearchParams(params).toString() : '';
-    return shownUnplaced(query ? `${path}?${query}` : path);
-  };
   if (to.kind === 'signIn') return shownUnplaced(`${root}/sign-in`);
   if (to.kind === 'home') return shownUnplaced(root);
   if (!book) return undefined;
-  if (to.kind === 'view' || to.kind === 'page') {
-    const segment = book.views.get(to.kind === 'view' ? to.view : to.path);
-    return segment ? withParams(`${root}/${encodeURIComponent(segment)}`, to.params) : undefined;
-  }
-  const target = book.routes.get(book.views.get(to.view) ?? '');
-  if (target?.kind !== 'list') return undefined;
-  const segments = recordSegments(book, target.table, { key: to.key, ...(to.tab ? { tab: to.tab } : {}) });
-  return segments && shownUnplaced(`${root}/${segments.join('/')}`);
+  const inside = resolveAppHref(book, app.id, to, (table) => {
+    const r = Object.hasOwn(app.resources, table) ? app.resources[table] : undefined;
+    return typeof r?.recordLabel === 'string' ? r.recordLabel : undefined;
+  });
+  return inside ? shownUnplaced(inside) : undefined;
 }
 
 /**
@@ -767,7 +752,14 @@ export function appStackFrom(hash: string): { connection: string; stack: Entry[]
   const target = parsed.target;
   if (parsed.kind === 'route') {
     if (target.kind === 'dashboard') {
-      const entry = dashboardEntry(target.view, search, false);
+      const mergedSearch = parsed.params
+        ? (() => {
+            const params = new URLSearchParams(search);
+            for (const [k, v] of Object.entries(parsed.params)) params.set(k, v);
+            return params.toString();
+          })()
+        : search;
+      const entry = dashboardEntry(target.view, mergedSearch, false);
       return entry ? { connection, stack: [entry] } : null;
     }
     if (target.kind === 'list' || target.kind === 'form') {
@@ -812,6 +804,9 @@ export function appStackFrom(hash: string): { connection: string; stack: Entry[]
     const param = target.recordParam ?? Object.keys(parsed.key)[0] ?? 'id';
     const val = Object.hasOwn(parsed.key, param) ? parsed.key[param] : Object.values(parsed.key)[0];
     const params = new URLSearchParams(search);
+    if (parsed.params) {
+      for (const [k, v] of Object.entries(parsed.params)) params.set(k, v);
+    }
     if (val !== undefined && val !== null) params.set(param, String(val));
     const body = rootSlot(null, Object.fromEntries(params.entries()));
     return {

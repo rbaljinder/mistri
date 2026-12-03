@@ -163,7 +163,7 @@ Never issue sequential `useRecord`/`useRows` waterfalls on a page or N+1 `db.*.g
 
 | Need | Use | Where & docs |
 | --- | --- | --- |
-| Page showing rows + parent FK fields or bounded child rows | `include` on `useRows` / `useRecord` (`seller_id: ['name']`, `{ via, show }`, `{ by, show, sort, limit }`) — one round trip and SSR pass | [foundry/pages/item.page.tsx:53](../../../examples/apps/foundry/pages/item.page.tsx#L53), `mistri docs custom-components` |
+| Page showing rows + parent FK fields or bounded child rows | `include` on `useRows` / `useRecord` (`seller_id: ['name']`, `{ via, show }`, `{ by, show, sort, limit }`) — one round trip and SSR pass | [foundry/pages/item.page.tsx:51](../../../examples/apps/foundry/pages/item.page.tsx#L51), `mistri docs custom-components` |
 | Command or loader reading a few columns or hydrating relations | `ctx.db` `.select(...)`, `getMany(keys, { select })`, `by(fk, keys, { select, orderBy, limit })`, `.include(...)`, and 1-hop FK `orderBy`/`groupBy` | `mistri docs commands` |
 | Ad-hoc multi-step SQL aggregation or join in a command/loader | `ctx.cte({ step: db.t... }, (q) => db.other.join(q.step, { on, kind }))` — one parameterized `WITH ... AS (...) SELECT ...` under grants, row policy and tenancy | `mistri docs commands` |
 | Reusable joined/aggregated read-only resource for views, charts, metrics, or `useRows` | `defineQuery(name, { with, from, join, groupBy, measures, select })` under `derived` in `app.ts` — typed in `mistri-schema.d.ts`, grant-pruned per reader | `mistri docs dsl-resources`, `mistri docs relationships` |

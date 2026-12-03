@@ -330,9 +330,9 @@ export interface ValueProps<V = unknown, Row = Record<string, unknown>> {
     writes it (`bar: 5` fills against 5). */
 export type ValueDisplay = import('./app.js').Plain<import('./app.js').AppDisplayRule>;
 
-/** A value as the App draws it: name its resource and column and the App's display rule dresses it, or say one with `display`. */
+/** A value as the App draws it: name its resource and column and the App's display rule dresses it, or say one with `display`. Omit `value` when passing `row` and `column` to read `row[column]` automatically. */
 export declare function Value(props: {
-  value: unknown;
+  value?: unknown;
   resource?: string;
   column?: string;
   row?: Readonly<Record<string, unknown>>;
@@ -562,10 +562,10 @@ export declare function useHref(): {
   home(): string;
   /** A list or dashboard by its view key: `view('leads', { tab: 'working', search: 'stone' })` is `/leads?tab=working&search=stone`. */
   view(view: string, params?: Readonly<Record<string, string>>): string;
-  /** A record by its key under the view that shows its table: `record('leads', { id: 127 })` is `/leads/127`, and `{ tab: 'map' }` adds the tab's word. */
-  record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string }): string;
-  /** A free-form page by its path, with the parameters it keeps in its address. */
-  page(path: string, params?: Readonly<Record<string, string>>): string;
+  /** A record by its key or row under a list view or `definePage({ record })` page: `record('item', row)` is `/item/1-leica-m3` when `slug: true`, or `/leads/127`; `{ tab: 'map' }` adds a tab word. */
+  record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string;
+  /** A free-form page by its path, with its address parameters (a `definePage({ record })` page folds its record param into a clean path segment). */
+  page(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 };
 /** The page's timeline composer, from a custom section beside it: `fill` puts a template's words in the box (and chooses
     Reply or Internal note, where the page offers it) for the reader to edit and send. It never sends; it answers false

@@ -693,12 +693,86 @@ test("a page's label and description take msg(), as a view's caption does", () =
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });
 
-test("definePage takes no path: the file's name is the page's path", () => {
+test('definePage accepts explicit path patterns and infers :param, *rest, and declarative rows', () => {
   const compiled = compile(`
     import type {} from './mistri-schema.js';
     import { definePage } from '@mistriwork/mistri/page';
-    // @ts-expect-error The file's name is the path: pages/help.page.tsx is the page at /help.
-    export default definePage({ path: 'help', label: 'Help', reads: ['ticket'], component: () => null });
+    export const byCategory = definePage({
+      path: '/category/:slug',
+      label: 'Category',
+      public: true,
+      rows: {
+        from: 'ticket',
+        where: ({ params }) => {
+          const slug: string = params.slug;
+          // @ts-expect-error undeclared param is not on params
+          const nope = params.other;
+          void nope;
+          return slug ? { subject: slug } : false;
+        },
+        show: ['subject'],
+      },
+      seo: ({ params, rows }) => {
+        const slug: string = params.slug;
+        const first: string | null | undefined = rows[0]?.subject;
+        return { title: slug + (first ?? '') };
+      },
+      component: ({ params, rows }) => {
+        const [hookSlug] = byCategory.useParam('slug');
+        const slug: string = params.slug;
+        const first: string | null | undefined = rows[0]?.subject;
+        // @ts-expect-error undeclared param is not on useParam
+        byCategory.useParam('other');
+        // @ts-expect-error undeclared param is not on params
+        const bad = params.other;
+        void hookSlug; void slug; void first; void bad;
+        return null;
+      },
+    });
+    export const docs = definePage({
+      path: '/docs/*slug',
+      label: 'Docs',
+      reads: ['ticket'],
+      params: { section: ['intro', 'api'] },
+      component: ({ params }) => {
+        const [rest] = docs.useParam('slug');
+        const [section] = docs.useParam('section');
+        const pathRest: string = params.slug;
+        const querySection: string | undefined = params.section;
+        // @ts-expect-error undeclared param is not on useParam
+        docs.useParam('missing');
+        void rest; void section; void pathRest; void querySection;
+        return null;
+      },
+    });
+    export const hub = definePage({
+      path: '/hub/:slug',
+      label: 'Hub',
+      public: true,
+      rows: {
+        tickets: {
+          from: 'ticket',
+          where: ({ params: { slug } }) => ({ subject: slug }),
+          show: ['subject'],
+        },
+        people: {
+          from: 'person',
+          show: ['name'],
+          limit: 5,
+        },
+      },
+      seo: ({ params: { slug }, rows: { tickets, people } }) => {
+        const t: string | null | undefined = tickets[0]?.subject;
+        const p: string | null | undefined = people[0]?.name;
+        return { title: slug + (t ?? '') + (p ?? '') };
+      },
+      component: ({ params: { slug }, rows: { tickets, people } }) => {
+        const t: string | null | undefined = tickets[0]?.subject;
+        const p: string | null | undefined = people[0]?.name;
+        void slug; void t; void p;
+        return null;
+      },
+    });
   `);
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 });

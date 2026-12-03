@@ -16,7 +16,7 @@
  * record, a read that fails — is the plain shell, which the client resolves
  * as ever. It never refuses a page: a head is a courtesy, not a gate.
  */
-import { addressSlug, readAppSegments, recordSegments } from '../../shared/appAddress.js';
+import { addressSlug, patternSegments, readAppSegments, recordSegments } from '../../shared/appAddress.js';
 import { isPublicForm, isRowPolicyApp, type AppDef, type AppFormView } from '../../shared/app.js';
 import { publicHome } from '../../shared/appHome.js';
 import { findTable, labelPath, primaryKey } from '@mistriwork/engine/shared/schema.js';
@@ -344,14 +344,21 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
     { app: APP_READS, now: clockNow },
   );
   const rows = (reply?.status === 200 ? (reply.body as { rows?: Record<string, unknown>[] }).rows : undefined) ?? [];
+  const target = parsed.target;
+  const viewKey = target.kind === 'dashboard' || target.kind === 'list' ? target.view : undefined;
+  const pageView = viewKey ? (app.views[viewKey] as PublicViewMeta | undefined) : undefined;
   // None is "not found", which the client says; two would be no key at all.
-  if (rows.length !== 1) return undefined;
+  if (rows.length !== 1) {
+    if (target.kind === 'dashboard' && pageView?.page?.public) {
+      return customPageHead(target.view, pageView, site, ctx.path);
+    }
+    return undefined;
+  }
   const row = rows[0];
   const name = label && row[label] !== null && row[label] !== undefined && String(row[label]) !== '' ? String(row[label]) : undefined;
   /* Said under the segment it was reached by where the client keeps it —
-     a split's, whose pick is beside its list, and a second page's — and
+     a split's, whose pick is beside its list, a custom record page's, and a second page's — and
      under the table's own route otherwise (client publicAddress.ts). */
-  const target = parsed.target;
   const split =
     target.kind === 'list' && (app.views[target.view] as { presentation?: { kind?: string } } | undefined)?.presentation?.kind === 'split';
   const reached =
@@ -359,16 +366,22 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
       ? split
         ? book.views.get(target.view)
         : undefined
-      : target.kind === 'page' && book.defaultPage.get(table.id) !== target.page
-        ? book.pages.get(target.page)
-        : undefined;
-  const said = recordSegments(book, table.id, {
-    key: Object.fromEntries(key.map((column) => [column, row[column]])),
-    natural: route?.column ? row[route.column] : undefined,
-    slug: addressSlug(name),
-    tab: parsed.tab,
-    via: reached && reached !== route?.segment ? reached : undefined,
-  });
+      : target.kind === 'dashboard' && target.recordTable
+        ? book.views.get(target.view)
+        : target.kind === 'page' && book.defaultPage.get(table.id) !== target.page
+          ? book.pages.get(target.page)
+          : undefined;
+  const pattern = target.kind === 'dashboard' ? book.viewPatterns.get(target.view) : undefined;
+  const rowKey = Object.fromEntries(key.map((column) => [column, row[column]]));
+  const said = pattern
+    ? patternSegments(book, pattern, parsed.params ?? {}, { slug: addressSlug(name), recordKey: rowKey })?.segments
+    : recordSegments(book, table.id, {
+        key: rowKey,
+        natural: route?.column ? row[route.column] : undefined,
+        slug: addressSlug(name),
+        tab: parsed.tab,
+        via: reached && reached !== route?.segment ? reached : undefined,
+      });
   if (!said) return undefined;
   const canonical = `/${encodeURIComponent(ctx.signedIn!.app.app.id)}/${said.join('/')}`;
   if (canonical !== ctx.path) return { redirect: canonical + ctx.url.search };
@@ -380,8 +393,6 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
   const list = listKey ? (app.views[listKey] as { label?: string } | undefined) : undefined;
   const up =
     listSeg && list?.label ? { href: outward(ctx.mount, `/${encodeURIComponent(app.id)}/${listSeg}`), label: list.label } : undefined;
-  const viewKey = target.kind === 'dashboard' || target.kind === 'list' ? target.view : undefined;
-  const pageView = viewKey ? (app.views[viewKey] as PublicViewMeta | undefined) : undefined;
   const seo = pageView?.page?.public ? pageView.page.seo : undefined;
   return {
     ...titled(title),
@@ -391,7 +402,7 @@ async function placed(ctx: RequestContext, rest: string[]): Promise<ShellHead | 
     ...(seo?.type ? { seoType: seo.type } : {}),
     ...(seo?.image ? { seoImage: { src: seo.image, ...(seo.imageAlt ? { alt: seo.imageAlt } : {}) } } : {}),
     ...(seo?.jsonLd ? { jsonLd: seo.jsonLd } : {}),
-    ...(parsed.tab
+    ...(parsed.tab || (target.kind === 'dashboard' && pageView?.page?.public)
       ? {}
       : await worded(() => recordPage(reading, table, Object.fromEntries(key.map((column) => [column, row[column]])), title, up))),
   };

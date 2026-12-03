@@ -580,9 +580,20 @@ export interface PageDefinition<
   Steps<const N extends C>(props: StepsProps<N, ParamsOfKind<P, K, 'text' | readonly string[]>>): ReactTypes.ReactElement | null;
 }
 
-/* The params of a kind: the names whose declared kind is (a subtype of) `Kind`. A page declared with a list of names has
-   text params. */
-type ParamsOfKind<P extends string, K, Kind> = { [N in P]: N extends keyof K ? ([K[N]] extends [Kind] ? N : never) : never }[P];
+/* The params of a kind: the names whose declared kind is (a subtype of) `Kind`. A page declared with a list of names or
+   extracted path params has text params unless explicitly narrowed. */
+type ParamsOfKind<P extends string, K, Kind> = {
+  [N in P]: N extends keyof K ? ([K[N]] extends [Kind] ? N : never) : ['text'] extends [Kind] ? N : never;
+}[P];
+type PathSegmentParam<S extends string> = S extends `:${infer Name}` ? Name : S extends `*${infer Name}` ? Name : never;
+type PathParamNames<P extends string> = [P] extends [never]
+  ? never
+  : P extends `${infer Head}/${infer Tail}`
+    ? PathSegmentParam<Head> | PathParamNames<Tail>
+    : PathSegmentParam<P>;
+type MergedParamKinds<PD, RecFrom, RecParam extends string> = [RecFrom] extends [never]
+  ? ParamKinds<PD>
+  : ParamKinds<PD> & { readonly [N in Exclude<RecParam, ParamNames<PD>>]: 'id' };
 type SortOf<T extends string> = ColumnPath<T> | `${ColumnPath<T>} asc` | `${ColumnPath<T>} desc`;
 /* A read's order. The column paths are offered where it is written, but any text is taken: an order may name several
    keys (`'status, due_on desc'`) or a path past the first hop, which `SortOf` does not spell, so the type guides and
@@ -656,14 +667,63 @@ export interface RowsOptions<T extends string, S extends readonly string[] = rea
 
 /**
  * A free-form page: `export default definePage({ label, reads, component })` in `pages/<path>.page.tsx`. The path is the
- * file's name and the page's address (`/{app}/<path>`); `label` is what the menu and the heading call it (text, or `msg('…')` said in the reader's language, as a view's), `icon` its mark
+ * file's name (or an explicit `path` pattern with `:param` / `*rest` segments) and the page's address (`/{app}/<path>`);
+ * `label` is what the menu and the heading call it (text, or `msg('…')` said in the reader's language, as a view's), `icon` its mark
  * in the menu, as a view's; `nav` places it in the App's menu (`false` keeps it out; `position` is its place among its
  * neighbors, from 0), `roles`
  * narrows who is offered it, `public: true` opens it to signed-out visitors within `auth.public`; `head` is the form its
  * head takes (`'compact'`, or `false` where the component draws its own); `layout: 'bare'` takes the shell's bars away.
  */
+type PageParamsProp<PathP extends string, AllP extends string> = [AllP] extends [never]
+  ? Readonly<Record<string, string | undefined>>
+  : Readonly<Record<PathP, string> & Partial<Record<Exclude<AllP, PathP>, string>>>;
+
+type PageRowsEntrySpec<T extends ResourceName, Params> = {
+  readonly from: T;
+  /** Static filter object, or a function receiving typed `{ params }` returning a `Where` filter, `undefined` (unfiltered),
+      or `false` to skip the query and supply `[]`. */
+  readonly where?: Where<T> | ((ctx: { readonly params: Params }) => Where<T> | false | undefined);
+  readonly query?: string;
+  readonly show?: readonly ColumnPath<T>[];
+  readonly include?: PageIncludeSpec;
+  readonly sort?: SortInput<T>;
+  readonly limit?: number;
+};
+
+type PageRowsAnyInput =
+  | { readonly from: ResourceName }
+  | Readonly<Record<string, { readonly from: ResourceName }>>;
+
+type ValidatePageRows<Spec, Params> = Spec extends { readonly from: infer T extends ResourceName }
+  ? PageRowsEntrySpec<T, Params>
+  : {
+      readonly [K in keyof Spec]: Spec[K] extends { readonly from: infer T extends ResourceName }
+        ? PageRowsEntrySpec<T, Params>
+        : never;
+    };
+
+type RowOfPageRowsEntry<Spec> = Spec extends { readonly from: infer T extends ResourceName }
+  ? RowWithInclude<
+      T,
+      Spec extends { readonly show: infer S extends readonly ColumnPath<T>[] } ? S : readonly [],
+      Spec extends { readonly include: infer Inc extends PageIncludeSpec } ? Inc : undefined
+    >
+  : never;
+
+type PageRowsProp<RowsSpec> = [RowsSpec] extends [never]
+  ? readonly never[]
+  : RowsSpec extends { readonly from: ResourceName }
+    ? readonly RowOfPageRowsEntry<RowsSpec>[]
+    : { readonly [K in keyof RowsSpec]: readonly RowOfPageRowsEntry<RowsSpec[K]>[] };
+
+type PageRowsResources<RowsSpec> = [RowsSpec] extends [never]
+  ? never
+  : RowsSpec extends { readonly from: infer T extends ResourceName }
+    ? T
+    : { [K in keyof RowsSpec]: RowsSpec[K] extends { readonly from: infer T extends ResourceName } ? T : never }[keyof RowsSpec];
+
 export declare function definePage<
-  const R extends ResourceName,
+  const R extends ResourceName = never,
   const C extends CommandName = never,
   const PD extends ParamsDeclared = readonly never[],
   const L extends LoaderName = never,
@@ -671,11 +731,19 @@ export declare function definePage<
   const F extends string = never,
   const LS extends LoaderName = never,
   const O extends ResourceName = never,
-  const RecFrom extends R = never,
+  const RecFrom extends ResourceName = never,
+  const RecParam extends string = 'id',
   const RecShow extends readonly ColumnPath<RecFrom>[] = readonly [],
   const RecInclude extends PageIncludeSpec | undefined = undefined,
+  const RoutePath extends string = never,
+  const RowsSpec extends PageRowsAnyInput = never,
 >(definition: {
   label: string | AppMessageRef;
+  /** Optional route path overriding the file name: supports static single/multi-segment paths (`'/pieces'`,
+      `'/collections/featured'`), dynamic `:param` segments (`'/category/:slug'`, `'/pieces/:category/:id'`),
+      and a trailing catch-all `*rest` segment (`'/docs/*slug'`). All `:param` and `*rest` names are automatically
+      registered in `params`, typed on `page.useParam(...)`, and passed in `component({ params })` / `seo({ params })`. */
+  path?: RoutePath;
   icon?: PageIcon;
   description?: string | AppMessageRef;
   /** `group` is the nav group the page stands in, or several (a page can stand in more than one workspace). */
@@ -691,7 +759,8 @@ export declare function definePage<
       stays for a screen reader, the tab and the palette, and the skip link and focus are the shell's. With `public: true` it is a
       public landing page, and `auth.public` bounds what it reads and runs as for any public page. A bare page draws no head, so it takes no `head`. */
   layout?: 'bare';
-  reads: readonly R[];
+  /** Resources the page reads (`record.from` and `rows` resources are included automatically when declared). */
+  reads?: readonly R[];
   /** Resources it reads only where its reader may, each with `{ optional: true }` on the hook (`page.useRows('visit_note', { optional: true })`):
       a role the page is offered to need not be granted one, and for a reader without the grant that read says `refused`
       and nothing is read. Not on a public page, and never one of `reads`. */
@@ -702,7 +771,8 @@ export declare function definePage<
   /** The form views it opens with `page.useForm` (a view whose `command` makes it a form); the checker counts each as reachable. */
   forms?: readonly F[];
   /** The address parameters it keeps its place in: names (each read as text), or each name with its kind,
-      `{ class: 'id', day: 'date', view: ['list', 'board'] }`. */
+      `{ class: 'id', day: 'date', view: ['list', 'board'] }`. Dynamic `:param` / `*rest` segments in `path` and
+      `record.param` are registered automatically. */
   params?: PD & LowercaseNames<PD>;
   /** The loader whose result is the page's `data`. */
   loader?: L;
@@ -710,16 +780,29 @@ export declare function definePage<
       its own result, loading state and refetch. */
   loaders?: readonly LS[];
   /** Declarative primary record binding for detail pages (VDPs): preloaded during SSR with optional parent `include` joins
-      and 1-to-many child collections, passed to dynamic `seo({ record })` and the component's `record` prop (Preview). */
+      and 1-to-many child collections, passed to dynamic `seo({ record })` and the component's `record` prop (Preview).
+      Automatically includes `from` in `reads` and `param` (defaults to `'id'`) in `params`. */
   record?: {
     readonly from: RecFrom;
-    /** Address parameter holding the record key (defaults to `'id'`; must be declared in `params`). */
-    readonly param?: ParamNames<PD>;
+    /** Address parameter holding the record key (defaults to `'id'`; auto-registered in `params`). */
+    readonly param?: RecParam;
     /** Columns to project (defaults to all readable columns of `from`). */
     readonly show?: RecShow;
     /** Parent FK joins and bounded 1-to-many child collections fetched in the same read. */
     readonly include?: RecInclude;
   };
+  /** Declarative collection binding(s) for category / listing / multi-collection pages: pass a single query
+      (`{ from, where?, query?, show?, include?, sort?, limit? }`) or a named map (`{ listings: { from, ... }, sellers: { from, ... } }`).
+      Preloaded in parallel during SSR and SPA navigation, passed to `seo({ rows, params })` and `component({ rows, params })`,
+      and every `from` resource is automatically added to `reads` (Preview). */
+  rows?: RowsSpec &
+    ValidatePageRows<
+      RowsSpec,
+      PageParamsProp<
+        PathParamNames<RoutePath>,
+        ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+      >
+    >;
   /** Optional ISR / CDN caching policy on a `public: true` page using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
   cache?:
     | string
@@ -745,7 +828,11 @@ export declare function definePage<
     | ((ctx: {
         readonly data: LoaderPageProps<L>['data'];
         readonly record: [RecFrom] extends [never] ? null : RowWithInclude<RecFrom, RecShow, RecInclude> | null;
-        readonly params: Readonly<Record<string, string>>;
+        readonly rows: PageRowsProp<RowsSpec>;
+        readonly params: PageParamsProp<
+          PathParamNames<RoutePath>,
+          ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+        >;
       }) =>
         | {
             readonly title?: string;
@@ -760,10 +847,25 @@ export declare function definePage<
   /** Render mode: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
   render?: 'stream' | 'static' | 'client';
   component: (
-    props: LoaderPageProps<L> &
-      ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }),
+    props: LoaderPageProps<L> & {
+      readonly params: PageParamsProp<
+        PathParamNames<RoutePath>,
+        ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+      >;
+    } & ([RecFrom] extends [never] ? {} : { readonly record: RowWithInclude<RecFrom, RecShow, RecInclude> | null }) &
+      ([RowsSpec] extends [never] ? {} : { readonly rows: PageRowsProp<RowsSpec> }),
   ) => ReactTypes.ReactNode;
-}): PageDefinition<R, C, ParamNames<PD>, L, A, ParamKinds<PD>, F, LS, O>;
+}): PageDefinition<
+  R | RecFrom | PageRowsResources<RowsSpec>,
+  C,
+  ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam),
+  L,
+  A,
+  MergedParamKinds<PD, RecFrom, RecParam>,
+  F,
+  LS,
+  O
+>;
 
 /** A surface as `defineSurface` makes it: its declaration, typed to the App, for the server to read and a front end's types to follow. */
 export interface SurfaceDefinition<R extends string, C extends string = never, L extends string = never, F extends string = never> {
@@ -814,10 +916,14 @@ export declare function useHref(): {
   home(): string;
   /** A list or dashboard by its view key: `view('leads', { tab: 'working', search: 'stone' })` is `/leads?tab=working&search=stone`. */
   view(view: ViewKeyName, params?: Readonly<Record<string, string>>): string;
-  /** A record by its key under the view that shows its table: `record('leads', { id: 127 })` is `/leads/127`; `{ tab: 'map' }` adds the tab's word. */
-  record<V extends ViewKeyName>(view: V, key: Readonly<Record<string, unknown>>, options?: { tab?: RecordTabName<V> }): string;
-  /** A free-form page by its path, with the parameters it keeps in its address. */
-  page(path: PagePathName, params?: Readonly<Record<string, string>>): string;
+  /** A record by its key or row under a list view or `definePage({ record })` page: `record('item', row)` is `/item/1-leica-m3` when `slug: true`, or `/leads/127`; `{ tab: 'map' }` adds a tab word. */
+  record<V extends ViewKeyName | PagePathName>(
+    view: V,
+    key: Readonly<Record<string, unknown>>,
+    options?: { tab?: RecordTabName<V>; slug?: string },
+  ): string;
+  /** A free-form page by its path, with its address parameters (a `definePage({ record })` page folds its record param into a clean path segment). */
+  page(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 };
 
 /** Rows of one of the page's reads, typed by what `show` names; `page.useRows` is this hook held to the page's `reads`. */

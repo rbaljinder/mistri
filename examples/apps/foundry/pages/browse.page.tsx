@@ -102,14 +102,14 @@ function CollectionGrid({
             {rows.map((row) => (
               <MediaCard
                 key={row.id}
-                href={href.page('item', { id: String(row.id) })}
+                href={href.record('item', row)}
                 media={row.cover}
                 alt={row.title}
                 aspect="3/2"
                 badge={row.condition}
                 eyebrow={`${row.maker} · ${row.year_made} · ${row.category}`}
                 title={row.title}
-                value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
+                value={<Value resource="listing" column="price_cents" row={row} />}
                 note={t('monthly', { amount: fmt.money(Math.round(row.price_cents / 12), { minor: true, round: true }) })}
                 meta={row.city}
               />
