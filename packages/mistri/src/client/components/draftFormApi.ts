@@ -9,6 +9,7 @@
  */
 import { api } from '@mistriwork/kit/client/core.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
+import { captureScopedStorage, captureSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
 import type { CommandInputValue } from '../commandState.js';
 import type { FormReceipt } from './FormSurface.js';
@@ -53,11 +54,18 @@ const SUBMIT = '#review';
 
 export function draftTransport(connection: string | null | undefined, form: DraftForm): DraftTransport {
   const storageKey = (step: string) => `mistri:draft-key:${connection ?? ''}:${form.command.id}:${step}`;
+  /* Scoped to the captured session/account/tenant so idempotency keys never leak across sign-out or switches. */
+  const owner = captureSessionIdentity();
+  const scoped = captureScopedStorage(() => window.sessionStorage);
   /* Storage may be refused (a private window, a full quota): the key then lives for the page alone, as it did. */
   const memory = new Map<string, string>();
   const read = (step: string): string | undefined => {
+    if (captureSessionIdentity() !== owner) {
+      memory.clear();
+      return undefined;
+    }
     try {
-      return window.sessionStorage.getItem(storageKey(step)) ?? memory.get(step);
+      return scoped.getItem(storageKey(step)) ?? memory.get(step);
     } catch {
       return memory.get(step);
     }
@@ -65,7 +73,7 @@ export function draftTransport(connection: string | null | undefined, form: Draf
   const clearKey = (step: string) => {
     memory.delete(step);
     try {
-      window.sessionStorage.removeItem(storageKey(step));
+      scoped.removeItem(storageKey(step));
     } catch {
       /* nothing was kept */
     }
@@ -74,9 +82,9 @@ export function draftTransport(connection: string | null | undefined, form: Draf
     let key = read(step);
     if (!key) {
       key = crypto.randomUUID();
-      memory.set(step, key);
+      if (captureSessionIdentity() === owner) memory.set(step, key);
       try {
-        window.sessionStorage.setItem(storageKey(step), key);
+        scoped.setItem(storageKey(step), key);
       } catch {
         /* held in memory above */
       }

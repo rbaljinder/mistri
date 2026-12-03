@@ -22,6 +22,8 @@
  * provider that does not take back-channel logout here.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { clientAddress } from '@mistriwork/engine/server/http/rateLimit.js';
+import type { ProxyRange } from '@mistriwork/engine/server/http/trust.js';
 import { IDP_SESSION_MODEL } from './identityStore.js';
 
 /** A logout token is a few hundred bytes; a body this size is not one. */
@@ -52,6 +54,7 @@ export function backchannelLogout(options: {
   providers: ReadonlyMap<string, { verifyLogoutToken(token: string): Promise<Record<string, unknown>> }>;
   context: () => Promise<LogoutContext>;
   where: string;
+  trustedProxies?: readonly ProxyRange[];
 }) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
   return async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
@@ -69,7 +72,7 @@ export function backchannelLogout(options: {
       return send(405, { error: 'invalid_request' });
     }
     const nowMs = Date.now();
-    const key = `${req.socket?.remoteAddress ?? 'unknown'}\0${name}`;
+    const key = `${clientAddress(req, options.trustedProxies ?? [])}\0${name}`;
     if (buckets.size > 4096) {
       for (const [k, v] of buckets) if (v.resetAt <= nowMs) buckets.delete(k);
     }

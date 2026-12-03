@@ -351,6 +351,11 @@ function parseProposalReference(body: unknown): { id: string; command: string } 
   return { id: text(body.id, 'id'), command: text(body.command, 'command') };
 }
 
+/** Namespaced idempotency key for proposal approval execution (fits `[A-Za-z0-9_-]{16,128}` and cannot collide with a prior direct execution using `proposal.id`). */
+function proposalExecutionKey(proposalId: string): string {
+  return `proposal_${createHash('sha256').update(proposalId).digest('base64url')}`;
+}
+
 /**
  * Runs a proposal's command as `actor`, who must be granted it now: a refused grant is a 403 and leaves the proposal
  * as it was. `run` is the host's execute, with its flags, door and locale, given the envelope this builds; the
@@ -379,7 +384,7 @@ async function approveProposal<T>(
       key: proposal.target === null ? {} : (JSON.parse(proposal.target) as unknown),
       expectedVersion: approval.expectedVersion,
       // The proposal is the operation: an approver's retry replays its own receipt, and nobody else's run is a second.
-      idempotencyKey: proposal.id,
+      idempotencyKey: proposalExecutionKey(proposal.id),
       input: approval.input ?? proposal.input,
     },
     proposal.id,
@@ -737,7 +742,11 @@ export async function runProposalStep<T>(options: {
   const approval = parseProposalReference(step.approval);
   served(approval.command);
   if (step.step === 'run') {
-    if (!plainObject(step.envelope) || step.envelope.idempotencyKey !== approval.id || step.envelope.command !== approval.command)
+    if (
+      !plainObject(step.envelope) ||
+      step.envelope.idempotencyKey !== proposalExecutionKey(approval.id) ||
+      step.envelope.command !== approval.command
+    )
       throw new CommandInputError();
     /* Not announced here: this step runs inside the host's transaction, and a flow woken now could read the proposal
        before it commits. The host announces after (tenantDraftHttp.ts). */

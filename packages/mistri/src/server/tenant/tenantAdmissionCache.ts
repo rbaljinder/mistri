@@ -50,7 +50,7 @@ const SESSION_REVOCATION_TTL_MS = 3_600_000;
 const sessions = new WeakMap<object, string>();
 /* How many admissions in each request must be fresh at once: an entry may open a second lease after letting a first go. */
 const fresh = new WeakMap<object, number>();
-const live = new Set<Map<string, { session: string; evidence: Evidence }>>();
+const live = new Set<(sessionId: string) => void>();
 
 export function noteAdmissionSession(request: unknown, sessionId: string | null): void {
   if (!request || typeof request !== 'object') return;
@@ -78,7 +78,7 @@ export function evidenceRefused(error: unknown): boolean {
 /** Sign-out: every deployment's evidence for that session instance goes, locally and across shared L2 instances. */
 export function endAdmissionSession(sessionId: string, l2Override?: SharedCacheHandle): void {
   if (!l2Override) {
-    for (const entries of live) for (const [key, entry] of entries) if (entry.session === sessionId) entries.delete(key);
+    for (const endLocal of live) endLocal(sessionId);
   }
   const cache = l2Override ?? activeSharedCache();
   if (cache) {
@@ -109,7 +109,6 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
   const byKeyHash = new Map<string, string>();
   const bySessionHash = new Map<string, Set<string>>();
   let indexedCache: SharedCacheHandle | undefined;
-  if (!l2Override) live.add(entries);
   const scopePrefix = [identity.appId, deployment, identity.storeId, identity.canonicalPath, identity.source.id, identity.source.connection]
     .map((part) => `${part.length}:${part}`)
     .join('|');
@@ -135,6 +134,10 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     entries.delete(key);
     return true;
   };
+  const endLocalSession = (sessionId: string) => {
+    for (const [key, entry] of entries) if (entry.session === sessionId) deleteLocal(key);
+  };
+  if (!l2Override) live.add(endLocalSession);
   const clearIndexes = () => {
     byKeyHash.clear();
     bySessionHash.clear();
@@ -297,7 +300,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       unsubscribe();
       entries.clear();
       clearIndexes();
-      live.delete(entries);
+      live.delete(endLocalSession);
     },
   });
 }

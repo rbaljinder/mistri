@@ -757,7 +757,9 @@ export class SqliteAdapter implements Adapter {
           0,
         )
       : `SELECT ${cols} FROM ${ANSI_STYLE.quote(table)}${where.text}${order.text} LIMIT ? OFFSET ?`;
-    const params = [...where.params, ...order.params, ...(lanes ? [clampLimit(lanes.limit)] : []), limit, offset];
+    const params = lanes
+      ? [...order.params, ...where.params, clampLimit(lanes.limit), limit, offset]
+      : [...where.params, ...order.params, limit, offset];
 
     const started = performance.now();
     /* Integers past 2^53 are read as BigInt rather than throwing; valueSafe
@@ -1040,7 +1042,11 @@ export class SqliteAdapter implements Adapter {
     for (const table of cteTables(request)) this.assertTable(table, db);
     const schema = await this.schema();
     const compiled = compileCte(schema, request, ANSI_STYLE);
-    const rows = await this.readRows(compiled.text, compiled.params, true, db);
+    const measures = [...request.with.flatMap((s) => s.measures ?? []), ...(request.query.measures ?? [])];
+    const { rows } = await readExactly(
+      async () => ({ rows: await this.readRows(compiled.text, compiled.params, true, db) }),
+      summed(measures),
+    );
     return { columns: compiled.columns, rows: rows.map(toJsonSafe) };
   }
 
@@ -2211,18 +2217,23 @@ function valueSafe(v: unknown): unknown {
   return v;
 }
 
+function setSafe(out: Record<string, unknown>, k: string, v: unknown): void {
+  if (k === '__proto__') Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+  else out[k] = v;
+}
+
 /** As toJsonSafe, but a blob stays its bytes: a file download asked for them (`QueryRequest.binary`). */
 export function withBytes(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k in row) {
     const v = row[k];
-    out[k] = v instanceof Uint8Array ? v : valueSafe(v);
+    setSafe(out, k, v instanceof Uint8Array ? v : valueSafe(v));
   }
   return out;
 }
 
 export function toJsonSafe(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const k in row) out[k] = valueSafe(row[k]);
+  for (const k in row) setSafe(out, k, valueSafe(row[k]));
   return out;
 }

@@ -2,8 +2,10 @@
 import { Icon } from '../Icon.js';
 import { Button } from '@ui-sdk/react/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
-import { type ReactNode, type Ref, useMemo, useState } from 'react';
+import { type ReactNode, type Ref, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { cx, isEmptyStateSpec, toDataTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 
 /** Selectable option entry inside a `FilterFacet`. */
 export interface FilterFacetOption {
@@ -244,10 +246,22 @@ export function FilterBar({
     return facets.filter((f) => f.label.toLowerCase().includes(q));
   }, [facets, facetQuery]);
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const setBarRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      barRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(barRef) ?? popupContainer();
+
   const selectedAddFacet = useMemo(() => facets.find((f) => f.id === activeFacetId) ?? null, [facets, activeFacetId]);
 
   return (
-    <div ref={ref} className={cx('nx-filter-bar', className)} role="region" aria-label={ariaLabel ?? words?.regionLabel ?? 'Filters'}>
+    <div ref={setBarRef} className={cx('nx-filter-bar', className)} role="region" aria-label={ariaLabel ?? words?.regionLabel ?? 'Filters'}>
       <div className="nx-filter-bar-left">
         {showSearch && (
           <div className="nx-filter-search">
@@ -287,11 +301,17 @@ export function FilterBar({
               </span>
               <span className="nx-filter-chip-op">{operatorText}</span>
 
-              <Popover>
+              <Popover container={portalContainer}>
                 <PopoverTrigger className="nx-filter-chip-val" aria-label={`Edit ${facet.label} filter values`}>
                   {valueSummary}
                 </PopoverTrigger>
-                <PopoverContent align="start" sideOffset={6} className="nx-filter-popover">
+                <PopoverContent
+                  align="start"
+                  sideOffset={6}
+                  container={portalContainer}
+                  data-component={componentScope}
+                  className="nx-filter-popover"
+                >
                   <FacetOptionList
                     facet={facet}
                     selected={values}
@@ -318,6 +338,7 @@ export function FilterBar({
         {/* + Filter Popover Button */}
         {facets.length > 0 && (
           <Popover
+            container={portalContainer}
             open={addOpen}
             onOpenChange={(nextOpen) => {
               setAddOpen(nextOpen);
@@ -331,7 +352,13 @@ export function FilterBar({
               <Icon name="plus" size={13} weight="bold" />
               <span>{words?.addFilterButton ?? 'Filter'}</span>
             </PopoverTrigger>
-            <PopoverContent align="start" sideOffset={6} className="nx-filter-popover">
+            <PopoverContent
+              align="start"
+              sideOffset={6}
+              container={portalContainer}
+              data-component={componentScope}
+              className="nx-filter-popover"
+            >
               {selectedAddFacet ? (
                 <FacetOptionList
                   facet={selectedAddFacet}

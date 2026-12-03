@@ -25,6 +25,7 @@
  * Every refusal is an APIError with a code: Better Auth sends the browser
  * back to the sign-in screen with it, and the screen says the sentence.
  */
+import { createHash } from 'node:crypto';
 import { signInState } from './signInState.js';
 import {
   AUTH_PROVIDERS,
@@ -36,10 +37,16 @@ import {
   type AppSignUp,
 } from '../../shared/appModel.js';
 import { rolesOf } from '../../shared/accountAdministration.js';
+import type { LedgerAdapter } from '../embed/ledger.js';
 import type { AccountAuditStore } from './accountAudit.js';
 import type { FederatedProviderConfig } from './identityConfig.js';
 import { IDP_SESSION_MODEL } from './identityStore.js';
 import { claimValues, domainOf, stepUpInstant, type SignInEvidence } from './identityProviders.js';
+import { sessionMarkExpiry } from './sessionPolicy.js';
+
+const IDP_STEP_UP = 'mistri-idp-stepup';
+const SWEEP_EVERY_MS = 60_000;
+const stepUpId = (sessionId: string) => `idp-stepup-${createHash('sha256').update(sessionId).digest('base64url')}`;
 
 /** The codes a refused sign-in comes back to the sign-in screen with (SignIn.tsx says each). */
 const SIGN_IN_REFUSALS = {
@@ -62,7 +69,10 @@ interface HookContext {
       deleteSession(token: string): Promise<unknown>;
       updateUser(id: string, data: Record<string, unknown>): Promise<unknown>;
     };
-    adapter: { create(query: { model: string; data: Record<string, unknown> }): Promise<unknown> };
+    adapter: {
+      create(query: { model: string; data: Record<string, unknown>; forceAllowId?: boolean }): Promise<unknown>;
+      deleteMany?(query: { model: string; where: { field: string; value: unknown; operator?: string }[] }): Promise<number>;
+    };
   };
 }
 
@@ -158,8 +168,13 @@ export function identityHooks(options: {
   appName: string;
   /** Told of each sign-in through a provider (not a tenant's own) before its session is made; a throw refuses it. */
   federated?: FederatedSignIn;
+  /** Auth store adapter for durable fallback recovery of IdP step-up evidence on cache miss or restart. */
+  adapter?: () => Promise<Pick<LedgerAdapter, 'findOne'>>;
+  /** Session hard absolute lifetime ceiling, if configured (`auth.session.absoluteSeconds`). */
+  absoluteMs?: number;
 }) {
   const { signUp, roles, mapping, providers, evidence, APIError } = options;
+  let sweptStepUp = 0;
   const refuse = (code: string, message: string): never => {
     throw new APIError('FORBIDDEN', { code, message });
   };
@@ -317,10 +332,15 @@ export function identityHooks(options: {
         after: async (session: Record<string, unknown>, ctx: HookContext | null) => {
           const found = ctx ? evidence.get(ctx) : undefined;
           if (!ctx || !found || typeof session.id !== 'string') return;
+          const at = stepUpInstant(found.claims, found.provider);
+          const nowMs = Date.now();
+          const until = session.expiresAt instanceof Date ? session.expiresAt.getTime() : nowMs + 7 * 24 * 3600_000;
+          const markUntil = sessionMarkExpiry(until, nowMs, options.absoluteMs, nowMs);
           /* Which of the provider's sessions this one came from, so its
-             back-channel logout can end it (backchannelLogout.ts). A session
-             that could not be indexed could not be ended by the provider: it
-             ends now instead, and the sign-in fails. */
+             back-channel logout can end it (backchannelLogout.ts), and its
+             step-up instant so a restart or cache eviction never bypasses
+             MFA/auth_time checks. A session that could not be recorded ends
+             now instead, and the sign-in fails. */
           try {
             await ctx.context.adapter.create({
               model: IDP_SESSION_MODEL,
@@ -331,7 +351,31 @@ export function identityHooks(options: {
                 subject: found.subject,
                 sid: found.sid ?? null,
                 sessionIndex: found.sessionIndex ?? null,
-                createdAt: new Date(),
+                createdAt: new Date(nowMs),
+              },
+            });
+            if (ctx.context.adapter.deleteMany && nowMs - sweptStepUp >= SWEEP_EVERY_MS) {
+              sweptStepUp = nowMs;
+              void ctx.context.adapter
+                .deleteMany({
+                  model: 'verification',
+                  where: [
+                    { field: 'identifier', value: IDP_STEP_UP },
+                    { field: 'expiresAt', value: new Date(nowMs), operator: 'lt' },
+                  ],
+                })
+                .catch(() => {});
+            }
+            await ctx.context.adapter.create({
+              model: 'verification',
+              forceAllowId: true,
+              data: {
+                id: stepUpId(session.id),
+                identifier: IDP_STEP_UP,
+                value: JSON.stringify({ session: session.id, provider: found.provider.name, at }),
+                expiresAt: new Date(markUntil),
+                createdAt: new Date(nowMs),
+                updatedAt: new Date(nowMs),
               },
             });
           } catch (error) {
@@ -339,23 +383,50 @@ export function identityHooks(options: {
             console.error(`mistri: a sign-in through "${found.provider.name}" was ended: its provider session could not be recorded.`);
             throw error;
           }
-          const until = session.expiresAt instanceof Date ? session.expiresAt.getTime() : Date.now() + 7 * 24 * 3600_000;
-          await signInState.put(
-            'idp',
-            session.id,
-            { provider: found.provider.name, at: stepUpInstant(found.claims, found.provider) } satisfies Evidence,
-            until,
-          );
+          await signInState.put('idp', session.id, { provider: found.provider.name, at } satisfies Evidence, until);
         },
       },
     },
   };
   const stepUp: StepUps = {
     evidence: async (id) => {
+      if (!id) return undefined;
       const kept = await signInState.read<Evidence>('idp', id);
-      return kept && typeof kept.provider === 'string' && (kept.at === null || Number.isSafeInteger(kept.at))
-        ? { provider: kept.provider, at: kept.at }
-        : undefined;
+      if (kept && typeof kept.provider === 'string' && (kept.at === null || Number.isSafeInteger(kept.at))) {
+        return { provider: kept.provider, at: kept.at };
+      }
+      if (!options.adapter) return undefined;
+      let db: Pick<LedgerAdapter, 'findOne'>;
+      let row: { provider?: unknown } | null;
+      try {
+        db = await options.adapter();
+        row = await db.findOne<{ provider?: unknown }>({
+          model: IDP_SESSION_MODEL,
+          where: [{ field: 'sessionId', value: id }],
+        });
+      } catch {
+        // Fail closed when the auth store cannot be read: never treat an unknown session as a recent step-up.
+        return { provider: '', at: null };
+      }
+      if (!row || typeof row.provider !== 'string') return undefined;
+      const provider = row.provider;
+      try {
+        const mark = await db.findOne<{ identifier?: unknown; value?: unknown }>({
+          model: 'verification',
+          where: [{ field: 'id', value: stepUpId(id) }],
+        });
+        if (mark && mark.identifier === IDP_STEP_UP && typeof mark.value === 'string') {
+          const parsed = JSON.parse(mark.value) as { session?: unknown; provider?: unknown; at?: unknown };
+          if (parsed.session === id && parsed.provider === provider && (parsed.at === null || Number.isSafeInteger(parsed.at))) {
+            const recovered: Evidence = { provider, at: parsed.at as number | null };
+            void signInState.put('idp', id, recovered, Date.now() + 3_600_000).catch(() => {});
+            return recovered;
+          }
+        }
+      } catch {
+        /* Fall through to fail-closed evidence below. */
+      }
+      return { provider, at: null };
     },
   };
   return { hooks, stepUp };

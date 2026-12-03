@@ -11,7 +11,7 @@
  * stylesheet, no chrome — only the front end's own children. Its own entry, apart from `@mistriwork/mistri/react`, so
  * the embedding Provider stays as small as it was and this one carries the hooks with no lazy step.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { UiHostContext, UiPageContext, type UiHost, type UiPageFrame } from '../client/components/sdk/context.js';
 import { EMBED_BOOT_PATH, embedRefusal, type EmbedBoot, type EmbedSurface } from '../shared/embedProtocol.js';
@@ -100,10 +100,7 @@ export function Provider({
   children,
 }: HeadlessProviderProps) {
   const base = endpoint.replace(/\/+$/, '');
-  /* The host's `auth` as it is when the session starts; its assertion is read again on every refresh. */
-  const authRef = useRef(auth);
-  authRef.current = auth;
-  const cookie = !auth || auth === 'cookie';
+  const authKey = !auth || auth === 'cookie' ? 'cookie' : auth;
   /* The surface's reads are cached apart from the host's own TanStack client, if it has one: they are this reader's. */
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
   const [opened, setOpened] = useState<{ surface: EmbedSurface; host: UiHost } | null>(null);
@@ -111,18 +108,23 @@ export function Provider({
     if (!app || !key) return;
     let gone = false;
     setOpened(null);
-    const held = authRef.current;
+    client.clear();
     const session = startSession(
       base,
-      !held || held === 'cookie'
+      authKey === 'cookie'
         ? 'cookie'
         : {
-            assertion: () => (authRef.current && authRef.current !== 'cookie' ? authRef.current : held).assertion(),
-            onUnauthenticated: () => (authRef.current && authRef.current !== 'cookie' ? authRef.current : held).onUnauthenticated?.(),
+            assertion: () => authKey.assertion(),
+            onUnauthenticated: () => {
+              client.clear();
+              if (!gone) setOpened(null);
+              authKey.onUnauthenticated?.();
+            },
           },
     );
     session.ready
       .then(async () => {
+        if (gone) return;
         const found = await bootSurface(base, session, app, key, version);
         if (gone) return;
         if (!found) {
@@ -135,7 +137,14 @@ export function Provider({
         const moves = navigator ?? browserNavigator();
         setOpened({
           surface: found,
-          host: embedHost({ surface: found, endpoint: base, authorization: session.authorization, navigator: moves, basePath }),
+          host: embedHost({
+            surface: found,
+            endpoint: base,
+            authorization: session.authorization,
+            navigator: moves,
+            basePath,
+            queryClient: client,
+          }),
         });
       })
       .catch((error: unknown) => {
@@ -144,8 +153,9 @@ export function Provider({
     return () => {
       gone = true;
       session.close();
+      client.clear();
     };
-  }, [base, cookie, app, key, basePath, navigator, version, client]);
+  }, [base, authKey, app, key, basePath, navigator, version, client]);
   const frame = useMemo(() => (opened ? surfaceFrame(opened.surface) : null), [opened]);
   if (!app || !key)
     throw new Error(

@@ -589,6 +589,8 @@ export async function boot(me, landingAt, installed) {
       chrome.retire?.(me);
       beginConnectionTransition();
       invalidateNavigation();
+      forgetPages();
+      setKnownPages([]);
       state.schema = null;
       state.stack = [];
       state.canWrite = false;

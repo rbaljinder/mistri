@@ -6,6 +6,7 @@
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { cx } from '../internal/cx.js';
 import { cachedNumberFormat } from '../internal/locale.js';
+import { safeHref } from '../internal/safeHref.js';
 import { useSurfaceSeam } from '../internal/surfaceSeam.js';
 
 interface FunnelDoorLink {
@@ -46,14 +47,15 @@ const defaultPercent = (pctValue: number, locale?: string) => cachedNumberFormat
 
 function Door({ door, className, title, children }: { door?: FunnelDoor; className: string; title: string; children: ReactNode }) {
   const seam = useSurfaceSeam();
+  const cleanHref = safeHref(door?.link?.href);
   const linkProps = seam?.useLinkProps
-    ? seam.useLinkProps(door?.link?.href, door?.link?.onClick as ((event: MouseEvent<HTMLElement>) => void) | undefined)
-    : { href: door?.link?.href, onClick: door?.link?.onClick };
-  if (door?.link) {
+    ? seam.useLinkProps(cleanHref, door?.link?.onClick as ((event: MouseEvent<HTMLElement>) => void) | undefined)
+    : { href: cleanHref, onClick: door?.link?.onClick };
+  if (door?.link && cleanHref) {
     return (
       <a
         className={`${className} dash-funnel-door`}
-        href={linkProps.href ?? door.link.href}
+        href={safeHref(linkProps.href) ?? cleanHref}
         title={title}
         onClick={linkProps.onClick as ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined}
       >

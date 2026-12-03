@@ -10,15 +10,14 @@
  * the server's refusal comes back as the outcome; a link and a move go through the Provider's navigator. No kit module
  * is imported, at run time or for its types' sake, so the headless chunk stays the size of what it does.
  */
+import type { QueryClient } from '@tanstack/react-query';
 import { noTeamAccess } from '../client/teamTypes.js';
 import { noReadAuditAccess } from '../client/readAuditTypes.js';
 import { noAccountProfileAccess } from '../client/accountProfileTypes.js';
 import type {
   UiAddress,
   UiCommandHandle,
-  UiCommandOptions,
   UiCommandOutcome,
-  UiCommandReview,
   UiHost,
   UiOption,
   UiReferenceInput,
@@ -28,8 +27,8 @@ import type {
 import { rowsByPath } from '../client/components/sdk/rows.js';
 import { andQuery, quoteValue, splitClauseTail } from '@mistriwork/engine/shared/query.js';
 import { tableNamed, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import type { IncludedChildPayload, ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { PAGE_LOAD_PATH } from '@mistriwork/engine/shared/pageRoutes.js';
-import { COMMAND_ROUTES } from '../shared/commandRoutes.js';
 import { SURFACE_HEADER } from '../shared/appSurfaces.js';
 import type { EmbedSurface, EmbedSurfaceCommand, EmbedSurfaceRead } from '../shared/embedProtocol.js';
 import type { Navigator } from './navigator.js';
@@ -45,6 +44,8 @@ interface EmbedHostOptions {
   navigator: Navigator;
   /** The front end's own prefix for the App's addresses (`/crm`), or '' at its root. */
   basePath?: string;
+  /** Optional TanStack QueryClient invalidated whenever a command applies. */
+  queryClient?: Pick<QueryClient, 'invalidateQueries'>;
 }
 
 /** A refusal or a failure as a hook reads it: `status` 401 or 403 is a refusal (`optional: true`), anything else an error. */
@@ -63,26 +64,7 @@ const said = (body: unknown, fallback: string): string => {
   return typeof reply?.error === 'string' ? reply.error : typeof reply?.message === 'string' ? reply.message : fallback;
 };
 
-/** A key's values as the command routes take them: text or a safe whole number, nothing else. */
-function sentKey(key: Readonly<Record<string, unknown>>): Record<string, string | number> | undefined {
-  const sent: Record<string, string | number> = {};
-  for (const [column, value] of Object.entries(key)) {
-    if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) return undefined;
-    sent[column] = value;
-  }
-  return Object.keys(sent).length ? sent : undefined;
-}
-
-const sameKey = (value: unknown, expected: Readonly<Record<string, string | number>>): boolean =>
-  !!value &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  Object.keys(value).length === Object.keys(expected).length &&
-  Object.entries(expected).every(([column, id]) => String((value as Record<string, unknown>)[column]) === String(id));
-
-const revision = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-export function embedHost({ surface, endpoint, authorization, navigator, basePath = '' }: EmbedHostOptions): UiHost {
+export function embedHost({ surface, endpoint, authorization, navigator, basePath = '', queryClient }: EmbedHostOptions): UiHost {
   const app = surface.app;
   const base = basePath.replace(/\/+$/, '');
 
@@ -96,13 +78,19 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
   };
   /** One request of the surface's: its body and status, never thrown for a reply the server made. The App is named in
       the URL every time, so the server's surface gate knows which App's surfaces to judge before it reads the body. */
-  async function ask(path: string, body: Record<string, unknown>, scoped: 'body' | 'url'): Promise<{ status: number; body: unknown }> {
+  async function ask(
+    path: string,
+    body: Record<string, unknown>,
+    scoped: 'body' | 'url',
+    signal?: AbortSignal,
+  ): Promise<{ status: number; body: unknown }> {
     const url = `${endpoint}${path}?${new URLSearchParams({ app })}`;
     const reply = await fetch(url, {
       method: 'POST',
       credentials: crossOrigin(endpoint) ? 'omit' : 'same-origin',
       headers: headers(true),
       body: JSON.stringify(scoped === 'body' ? { ...body, app } : body),
+      ...(signal ? { signal } : {}),
     });
     const text = await reply.text();
     let parsed: unknown = null;
@@ -114,8 +102,13 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
     return { status: reply.status, body: parsed };
   }
   /** A read: its answer, or an error carrying the status a hook tells a refusal by. */
-  async function read(path: string, body: Record<string, unknown>, fallback: string): Promise<Record<string, unknown>> {
-    const got = await ask(path, body, 'body');
+  async function read(
+    path: string,
+    body: Record<string, unknown>,
+    fallback: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const got = await ask(path, body, 'body', signal);
     if (got.status >= 400) throw new HostError(said(got.body, fallback), got.status, got.body as Record<string, unknown>);
     return (got.body ?? {}) as Record<string, unknown>;
   }
@@ -131,22 +124,46 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
   async function viewRows(
     name: string,
     show: readonly string[],
-    asked: { query?: string; where?: unknown; offset?: number; limit: number },
+    asked: {
+      query?: string;
+      where?: unknown;
+      offset?: number;
+      limit: number;
+      include?: ViewIncludeSpec;
+      optionalReads?: readonly string[];
+      signal?: AbortSignal;
+    },
   ): Promise<UiRow[]> {
-    const { table } = resource(name);
-    const paths = show.length ? [...show] : table.columns.map((column) => column.name);
-    const got = await read(
+    const { read: found, table } = resource(name);
+    const basePaths = show.length ? [...show] : table.columns.map((column) => column.name);
+    const planned =
+      asked.include || asked.optionalReads?.length
+        ? (await import('./hostExtras.js')).planIncludedView(
+            surface.schema,
+            table,
+            basePaths,
+            found.key[0],
+            show.length > 0,
+            asked.include,
+            asked.optionalReads,
+          )
+        : undefined;
+    const paths = planned ? [...planned.paths] : basePaths;
+    const got = (await read(
       '/api/view/run',
       {
         count: 'none',
         ...(asked.query ? { query: asked.query } : {}),
         ...(asked.where === undefined ? {} : { where: asked.where }),
         ...(asked.offset ? { offset: asked.offset } : {}),
+        ...(planned?.include ? { include: planned.include } : {}),
         view: { id: `ui:${table.id}`, name: table.name, base: table.id, columns: paths.map((path) => ({ path })), limit: asked.limit },
       },
       `"${name}" could not be read.`,
-    );
-    return rowsByPath(paths, got, `"${name}" could not be read.`, { schema: surface.schema, base: table.id });
+      asked.signal,
+    )) as Parameters<typeof rowsByPath>[1] & { included?: Readonly<Record<string, IncludedChildPayload>> };
+    const rawRows = rowsByPath(paths, got, `"${name}" could not be read.`, { schema: surface.schema, base: table.id });
+    return planned ? planned.finalize(rawRows, got.included) : rawRows;
   }
 
   const keyQuery = (key: Readonly<Record<string, unknown>>, columns: readonly string[]) =>
@@ -179,121 +196,32 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
   };
 
   function commandHandle(command: EmbedSurfaceCommand): UiCommandHandle {
-    const route = (name: keyof typeof COMMAND_ROUTES, body: Record<string, unknown>) => ask(COMMAND_ROUTES[name], body, 'url');
     const target = command.target ? surface.reads.find((each) => each.id === command.target) : undefined;
-    const keyed = (key: Readonly<Record<string, unknown>>) =>
-      sentKey(command.key ? Object.fromEntries(command.key.map((column) => [column, key[column]])) : key);
-    const refusal = (body: unknown, fallback: string): Extract<UiCommandOutcome, { status: 'refused' }> => {
-      const reply = body as { code?: unknown; field?: unknown } | null;
-      const message = said(body, fallback);
-      return {
-        status: 'refused',
-        message,
-        ...(reply?.code === 'stale_record' ? { code: 'stale' as const } : {}),
-        ...(typeof reply?.field === 'string' ? { fields: { [reply.field]: message } } : {}),
-      };
-    };
-    async function prepared(
-      key: Record<string, string | number>,
-    ): Promise<
-      { refused: Extract<UiCommandOutcome, { status: 'refused' }> } | { expectedVersion: number; initial: Record<string, unknown> }
-    > {
-      const got = await route('prepare', { command: command.id, commandVersion: command.version, key });
-      const body = got.body as { expectedVersion?: unknown; initial?: unknown } | null;
-      if (got.status >= 400 || !revision(body?.expectedVersion))
-        return { refused: refusal(got.body, 'This record could not be prepared.') };
-      const initial = body.initial && typeof body.initial === 'object' ? (body.initial as Record<string, unknown>) : {};
-      return { expectedVersion: body.expectedVersion, initial };
-    }
-    /** Sent to execute, or its receipt asked of status under the same envelope: it can never run twice. */
-    async function send(endpoint: 'execute' | 'status', envelope: Record<string, unknown>): Promise<UiCommandOutcome> {
-      const unknown = (message: string): UiCommandOutcome => ({ status: 'unknown', message, check: () => send('status', envelope) });
-      let got: { status: number; body: unknown };
-      try {
-        got = await route(endpoint, envelope);
-      } catch {
-        return unknown('The server could not be reached; it is not known whether this ran.');
-      }
-      const data = got.body as Record<string, unknown> | null;
-      if (
-        got.status < 400 &&
-        (data?.outcome === undefined || data.outcome === 'applied') &&
-        data?.status === 'applied' &&
-        data.command === command.id &&
-        data.commandVersion === command.version &&
-        typeof data.receiptId === 'string' &&
-        sameKey(data.key, envelope.key as Record<string, string | number>)
-      ) {
-        const message = (data.result as { message?: unknown } | null | undefined)?.message;
-        return {
-          status: 'applied',
-          ...(typeof message === 'string' && message.trim() ? { message: message.trim() } : {}),
-          ...(data.result === undefined ? {} : { output: data.result }),
-        };
-      }
-      const rejected =
-        (endpoint === 'execute' && data?.outcome === 'not_applied' && typeof data.message === 'string') ||
-        (got.status >= 400 && got.status < 500 && (data?.code === 'surface' || typeof data?.error === 'string'));
-      return rejected ? refusal(data, 'This was refused.') : unknown(said(data, 'The result is not yet known.'));
-    }
-    async function run(
-      key: Readonly<Record<string, unknown>>,
-      input: Readonly<Record<string, unknown>> = {},
-      options: UiCommandOptions = {},
-    ): Promise<UiCommandOutcome> {
-      const sent = keyed(key);
-      if (!sent) return { status: 'refused', message: 'Name the record to run this on by its key.' };
-      let expectedVersion: number;
-      if (options.review) {
-        expectedVersion = Number(options.review.token);
-        if (!revision(expectedVersion)) return { status: 'refused', message: 'This review is not one this command made.', code: 'stale' };
-      } else {
-        const ready = await prepared(sent);
-        if ('refused' in ready) return ready.refused;
-        expectedVersion = ready.expectedVersion;
-      }
-      return send('execute', {
-        command: command.id,
-        commandVersion: command.version,
-        key: sent,
-        expectedVersion,
-        idempotencyKey: crypto.randomUUID(),
-        input: JSON.parse(JSON.stringify(input)) as unknown,
+    const rpc = async () =>
+      (await import('./hostExtras.js')).commandRpc({
+        command,
+        ask,
+        onApplied: () => {
+          void queryClient?.invalidateQueries();
+        },
       });
-    }
+    const run: UiCommandHandle['run'] = async (key, input, options) => (await rpc()).run(key, input, options);
     return {
       label: command.label,
       granted: true,
       ...(target ? { resource: target.name } : {}),
-      async available(key) {
-        const sent = keyed(key);
-        if (!sent) return false;
-        const got = await route('availability', { checks: [{ command: command.id, commandVersion: command.version, keys: [sent] }] });
-        const checks = (got.body as { checks?: Array<{ command?: unknown; available?: unknown }> } | null)?.checks;
-        const check = got.status < 400 ? checks?.find((each) => each.command === command.id) : undefined;
-        return Array.isArray(check?.available) && check.available[0] === true;
-      },
+      available: async (key) => (await rpc()).available(key),
       run,
       /* There is no form to open: the front end draws its own, and what it hands in is sent. */
       open: run,
-      async prepare(key) {
-        const sent = keyed(key ?? {});
-        if (!sent) return { status: 'refused', message: 'Name the record to review this on by its key.' };
-        const ready = await prepared(sent);
-        if ('refused' in ready) return ready.refused;
-        return { token: String(ready.expectedVersion), values: ready.initial, fresh: true } satisfies UiCommandReview;
-      },
+      prepare: async (key) => (await rpc()).prepare(key),
       choices(name) {
         const field = command.input.find((each) => each.name === name);
         if (!field || (field.type !== 'choice' && field.type !== 'choices') || !field.options.length) return undefined;
         return field.options.map((option) => ({ value: option.value, label: option.label }));
       },
       input: (name) => command.input.find((each) => each.name === name),
-      async check(input, names) {
-        const got = await route('check', { command: command.id, commandVersion: command.version, fields: [...names], input });
-        const problems = (got.body as { problems?: unknown } | null)?.problems;
-        return got.status < 400 && problems && typeof problems === 'object' ? (problems as Record<string, string>) : undefined;
-      },
+      check: async (input, names) => (await rpc()).check(input, names),
     };
   }
 
@@ -334,7 +262,7 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
     }),
     analytics: { emit: () => {} },
     scope: [app, surface.key],
-    async rows(name, { where, query, show, sort, limit, offset, keys }) {
+    async rows(name, { where, query, show, sort, limit, offset, keys, include, optionalReads, signal }) {
       const size = limit ?? 20;
       const asked = show?.length && keys ? [...new Set([...show, ...resource(name).read.key])] : (show ?? []);
       const rows = await viewRows(name, asked, {
@@ -342,31 +270,49 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
         where,
         offset,
         limit: size + 1,
+        include,
+        optionalReads,
+        signal,
       });
       return { rows: rows.slice(0, size), more: rows.length > size };
     },
-    async record(name, key, show) {
+    async record(name, key, show, asking = {}) {
       const pk = resource(name).read.key;
       const normalized: Readonly<Record<string, unknown>> =
         typeof key === 'string' || typeof key === 'number' ? { [pk[0] ?? 'id']: key } : key;
-      const [row] = await viewRows(name, show ?? [], { query: keyQuery(normalized, pk), limit: 1 });
+      const paths = show?.length ? [...new Set([...show, ...pk])] : [];
+      const [row] = await viewRows(name, paths, {
+        query: keyQuery(normalized, pk),
+        limit: 1,
+        include: asking.include,
+        optionalReads: asking.optionalReads,
+        signal: asking.signal,
+      });
       return row;
     },
-    async load() {
+    async load(_page, _params, _loader, signal) {
       if (!surface.loader) throw new HostError(`The surface "${surface.key}" has no loader.`, 403);
-      const got = await read(PAGE_LOAD_PATH, { page: surface.key, params: {} }, "The surface's loader could not run.");
+      const got = await read(PAGE_LOAD_PATH, { page: surface.key, params: {} }, "The surface's loader could not run.", signal);
       if (typeof got.error === 'string') throw new Error(got.error);
       return got.data;
     },
-    async breakdown(name, { by, measure, query, limit }) {
+    async breakdown(name, { by, measure, where, query, limit, signal }) {
       const { table } = resource(name);
+      let whereText: string | undefined;
+      if (where !== undefined) {
+        const { compileWhere } = await import('./hostExtras.js');
+        const compiled = compileWhere(where, table);
+        if ('error' in compiled) throw new Error(compiled.error);
+        whereText = compiled.text;
+      }
       const got = await read(
         '/api/breakdown',
         {
-          text: [table.id, query ?? '', `${measure ?? 'count'} by ${by}`].filter(Boolean).join(' '),
+          text: [table.id, andQuery(whereText, query), `${measure ?? 'count'} by ${by}`].filter(Boolean).join(' '),
           ...(limit === undefined ? {} : { limit }),
         },
         `"${name}" could not be broken down.`,
+        signal,
       );
       return Array.isArray(got.rows) ? (got.rows as UiRow[]) : [];
     },

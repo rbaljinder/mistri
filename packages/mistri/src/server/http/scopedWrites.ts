@@ -23,6 +23,7 @@ import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { judgeLines } from './formLinesWrite.js';
 import type { LineCollection } from '@mistriwork/engine/server/recordWriteOperations.js';
 import { onScopedRecordWritten } from '../assistant/assistantAutomations.js';
+import { invalidatePublicTables } from './publicPageCache.js';
 
 /**
  * What the App calls a column of the table a Save or New is writing, by request: the handler's refusal says a
@@ -87,7 +88,12 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
          follows that line, as after any other write (dataWriteRoutes.ts). */
       const indexed = (table: string, key: Record<string, unknown>, written?: readonly LineCollection[]) => {
         policy!.indexed(table, key);
-        for (const line of written ?? []) for (const lineKey of line.written ?? []) policy!.indexed(line.table, lineKey);
+        const mutated = [table];
+        for (const line of written ?? []) {
+          if (line.written?.length) mutated.push(line.table);
+          for (const lineKey of line.written ?? []) policy!.indexed(line.table, lineKey);
+        }
+        invalidatePublicTables(ctx.registry, policy!.appId, mutated);
       };
       const normalizeFlags = <Row extends Record<string, unknown>>(tableName: string, row: Row): Row => {
         if (policyContext.schema.dialect !== 'sqlite') return row;

@@ -84,6 +84,7 @@ export function unbind(): void {
   unlisten?.();
   unlisten = null;
   bound = null;
+  navigated.clear();
 }
 
 /** The shell's `onNavigate` listeners, which a `popstate` would have reached when served. */

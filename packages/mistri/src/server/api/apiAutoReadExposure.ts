@@ -28,6 +28,7 @@ interface AutoReadExposureOptions {
   readonly commands?: BusinessCommandRegistry;
   readonly accessFor?: (role: string) => ResourceAccess;
   readonly skipResource?: (tableId: string) => string | undefined;
+  readonly writableResource?: (tableId: string) => boolean;
 }
 
 export function defaultAuto(): ApiAutoDef {
@@ -172,7 +173,24 @@ export function deriveAutoReadExposure(
       }
 
       const exposure: ApiResourceExposure = { fields, filters, sorts };
-      if (canGenericWrite) {
+      const probeReadApi: AppApiDef = {
+        ...baseApi,
+        resources: { [table.id]: exposure },
+        views: [],
+        commands: [],
+        events: [],
+      };
+      try {
+        scopedReadCatalog(probeReadApi, app, schema, accessOf);
+      } catch (error) {
+        skipped.push({
+          kind: 'resource',
+          name: table.id,
+          reason: error instanceof Error ? error.message : 'not eligible for API exposure',
+        });
+        continue;
+      }
+      if (canGenericWrite && (!options.writableResource || options.writableResource(table.id))) {
         for (const verb of ['create', 'update', 'delete'] as const) {
           const probeApp: AppDef = {
             ...app,

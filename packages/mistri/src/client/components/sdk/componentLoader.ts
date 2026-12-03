@@ -97,15 +97,26 @@ const tenantPending = () => sessionIdentity().tenantRequired === true;
 
 /** Resolves once the tenant is chosen and the payload names the part, looking a few times as it follows; a part still absent then is the App's own gap. */
 async function afterTenantContext(id: string): Promise<void> {
-  await new Promise<void>((resolve) => {
-    if (sessionIdentity().tenant) return resolve();
+  await new Promise<void>((resolve, reject) => {
+    const current = sessionIdentity();
+    if (current.mode === 'locked') return reject(new Error(say('theAppServesNoComponent', { id })));
+    if (current.tenant) return resolve();
     const stop = subscribeSessionIdentity(() => {
-      if (!sessionIdentity().tenant) return;
+      const next = sessionIdentity();
+      if (next.mode === 'locked') {
+        stop();
+        reject(new Error(say('theAppServesNoComponent', { id })));
+        return;
+      }
+      if (!next.tenant) return;
       stop();
       resolve();
     });
   });
-  for (let look = 0; look < 10 && !served(id); look++) await new Promise((resolve) => setTimeout(resolve, 100));
+  for (let look = 0; look < 10 && !served(id); look++) {
+    if (sessionIdentity().mode === 'locked') throw new Error(say('theAppServesNoComponent', { id }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 /**

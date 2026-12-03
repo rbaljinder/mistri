@@ -17,7 +17,7 @@
  * the policy defers (reply.ts `policyResponses`) is the stream's start, so no
  * context is held open for the stream's life.
  */
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import type { LiveKey } from '../../adapters/live/liveChange.js';
 import type { Filter } from '@mistriwork/engine/shared/filter.js';
 import { primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -179,20 +179,22 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
   let first: Resolved;
   if (isRowPolicyApp(app)) {
     if (!policyContext || !policy) throw new AppAccessDenied();
-    resolve = () =>
-      policy.withContext(req, async (context) => {
+    resolve = async () => {
+      await sameSession(ctx, host, identity);
+      return policy.withContext(req, async (context) => {
         const same =
           context.principal.kind === 'public'
             ? identity.id === undefined
             : context.principal.id === identity.id &&
               JSON.stringify([...context.principal.roles].sort()) === JSON.stringify(sessionRoles(identity.role).sort());
         if (!same) throw new AppAccessDenied();
-        return policyAuthority(app, req, policy, context, accountOf(ctx.identity) ?? '');
+        return policyAuthority(app, ctx, host, identity, policy, context, accountOf(ctx.identity) ?? '');
       });
-    first = policyAuthority(app, req, policy, policyContext, accountOf(ctx.identity) ?? '');
+    };
+    first = policyAuthority(app, ctx, host, identity, policy, policyContext, accountOf(ctx.identity) ?? '');
   } else {
     resolve = async () => {
-      await sameSession(ctx, identity);
+      await sameSession(ctx, host, identity);
       return ordinaryAuthority(ctx, host);
     };
     first = await ordinaryAuthority(ctx, host);
@@ -247,12 +249,13 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
 }
 
 /* The session is the one the stream opened under: an expired, signed-out or changed one ends it. */
-async function sameSession(ctx: RequestContext, identity: { id?: string; role: string }): Promise<void> {
-  const signedIn = ctx.signedIn as AppHost | undefined;
-  if (!signedIn?.auth) return;
+async function sameSession(ctx: RequestContext, host: AppHost, identity: { id?: string; role: string }): Promise<void> {
+  const auth = (ctx.signedIn as AppHost | undefined)?.auth ?? host.auth;
+  if (!auth) return;
   let session: { id?: unknown; role?: unknown } | null;
   try {
-    session = (await signedIn.auth.session(ctx.req)) as { id?: unknown; role?: unknown } | null;
+    const read = auth.freshSession ?? auth.session;
+    session = (await read(ctx.req)) as { id?: unknown; role?: unknown } | null;
   } catch {
     throw new AppAccessDenied();
   }
@@ -301,7 +304,15 @@ async function ordinaryAuthority(ctx: RequestContext, host: AppHost): Promise<Re
 }
 
 /* A row-policy App: its context's catalog and rows; a scoped table is probed in a context of its own. */
-function policyAuthority(app: AppDef, req: IncomingMessage, policy: HttpAppPolicy, context: AppPolicyContext, actor: string): Resolved {
+function policyAuthority(
+  app: AppDef,
+  ctx: RequestContext,
+  host: AppHost,
+  identity: { id?: string; role: string },
+  policy: HttpAppPolicy,
+  context: AppPolicyContext,
+  actor: string,
+): Resolved {
   const scope = policyLiveScopeOf(context);
   if (!scope) throw new AppAccessDenied();
   const rows: RowScope = scope.rows;
@@ -310,8 +321,11 @@ function policyAuthority(app: AppDef, req: IncomingMessage, policy: HttpAppPolic
   const connections = [...new Set(served.tables.map((table) => scope.connectionFor(table.id)))].sort();
   const tables = new Map<string, Map<string, LiveGrant>>(connections.map((connection) => [connection, new Map()]));
   const logical = new Map<string, string[]>();
+  const publicByKey = context.principal.kind === 'public' && app.auth?.public?.byKey?.length ? new Set(app.auth.public.byKey) : undefined;
   for (const table of served.tables) {
     if (app.resources?.[table.id]?.live === false) continue;
+    /* A visitor's byKey table (publicByKey.ts) is never listed, and the keys of its changed rows would list it. */
+    if (publicByKey?.has(table.id)) continue;
     const physical = scope.toPhysical(table.id);
     const grant = grantFor(served, table.id, columns.get(table.id)!, rows[table.id], app.id, physical, rows);
     if (!grant) continue;
@@ -327,10 +341,11 @@ function policyAuthority(app: AppDef, req: IncomingMessage, policy: HttpAppPolic
       Object.freeze({
         actor,
         tables: tables.get(connection)!,
-        probe: (table: string, keys: readonly LiveKey[]) => {
+        probe: async (table: string, keys: readonly LiveKey[]) => {
           const ids = logical.get(`${connection}\u0000${table}`);
-          if (!ids) return Promise.resolve(new Set<string>());
-          return policy.withContext(req, async (probing) => {
+          if (!ids) return new Set<string>();
+          await sameSession(ctx, host, identity);
+          return policy.withContext(ctx.req, async (probing) => {
             /* Asked as the reader the stream is for, or not at all. */
             if (probing.principal.id !== context.principal.id || probing.principal.kind !== context.principal.kind)
               throw new AppAccessDenied();

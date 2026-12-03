@@ -31,9 +31,24 @@ const client = (product) => {
     console.error(`::error::${product}'s dist/client/index.html names no module entry under assets/`);
     process.exit(1);
   }
-  return ['index.html', 'index.html.br', 'index.html.gz', entry, entry + '.br', entry + '.gz', entry + '.map'].map(
-    (p) => 'dist/client/' + p,
-  );
+  return [
+    'index.html',
+    'index.html.br',
+    'index.html.gz',
+    'index.public.html',
+    'index.public.html.br',
+    'index.public.html.gz',
+    'index.site.html',
+    'index.site.html.br',
+    'index.site.html.gz',
+    'fonts/GeistMono-OFL.txt',
+    'fonts/GeistMono-OFL.txt.br',
+    'fonts/GeistMono-OFL.txt.gz',
+    entry,
+    entry + '.br',
+    entry + '.gz',
+    entry + '.map',
+  ].map((p) => 'dist/client/' + p);
 };
 const common = ['package.json', 'README.md', 'LICENSE'];
 /* `schema/` is in mistri's exports map (`@mistriwork/mistri/app`, the JSON
@@ -52,6 +67,8 @@ const need = {
     'dist/client/app.js',
     'dist/client/app.d.ts',
     'dist/client/style.css',
+    'dist/client/fonts/geist-mono-latin.woff2',
+    'dist/client/fonts/GeistMono-OFL.txt',
   ],
   '@mistriwork/mistri': [
     ...common,
@@ -74,6 +91,9 @@ const need = {
 let failed = false;
 for (const [name, files] of Object.entries(packs)) {
   const missing = (need[name] ?? common).filter((p) => !files.includes(p));
+  if (name === '@mistriwork/mistri' && !files.some((p) => /^dist\/client\/assets\/geist-mono-latin-[^/]+\.woff2$/.test(p))) {
+    missing.push('dist/client/assets/geist-mono-latin-*.woff2');
+  }
   if (missing.length) {
     console.error(`::error::${name} tarball is missing:`, missing.join(', '));
     failed = true;

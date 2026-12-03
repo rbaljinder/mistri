@@ -72,7 +72,9 @@ function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
   if (unit === 'year') return `strftime('%Y', ${expr})`;
   if (unit === 'month') return `strftime('%Y-%m', ${expr})`;
   if (unit === 'day') return `strftime('%Y-%m-%d', ${expr})`;
-  if (unit === 'week') return `strftime('%Y-W%W', ${expr})`;
+  if (unit === 'week') {
+    return `strftime('%Y', ${expr}, 'weekday 0', '-3 days') || '-W' || printf('%02d', (CAST(strftime('%j', ${expr}, 'weekday 0', '-3 days') AS INTEGER) - 1) / 7 + 1)`;
+  }
   if (unit === 'weekday') return `CAST(strftime('%w', ${expr}) AS INTEGER)`;
   return `strftime('%Y', ${expr}) || '-Q' || ((CAST(strftime('%m', ${expr}) AS INTEGER) + 2) / 3)`;
 }
@@ -131,6 +133,7 @@ export function remapCteTables(request: CteRequest, mapTable: (table: string) =>
  */
 export function cteReadReferences(
   request: CteRequest,
+  schema?: DatabaseSchema,
 ): Array<{ readonly table: string; readonly columns: readonly string[]; readonly allColumns: boolean }> {
   const defined = new Set<string>();
   const byTable = new Map<string, { cols: Set<string>; all: boolean }>();
@@ -139,48 +142,71 @@ export function cteReadReferences(
     if (!entry) byTable.set(table, (entry = { cols: new Set(), all: false }));
     return entry;
   };
+  const bareName = (target: string) => {
+    const dot = target.lastIndexOf('.');
+    return dot >= 0 ? target.slice(dot + 1) : target;
+  };
+  const defaultAliasOf = (target: string) =>
+    defined.has(target) ? target : ((schema ? findTable(schema, target)?.name : undefined) ?? bareName(target));
+  const tableIdOf = (target: string) => (schema ? findTable(schema, target)?.id : undefined) ?? target;
+
   const visit = (spec: CteQuerySpec) => {
     const aliasToBase = new Map<string, string>();
-    const baseAlias = spec.alias ?? spec.from;
+    const cteAliases = new Set<string>();
+    const baseAlias = spec.alias ?? defaultAliasOf(spec.from);
     if (!defined.has(spec.from)) {
-      aliasToBase.set(baseAlias, spec.from);
-      touch(spec.from);
-    }
-    for (const join of spec.joins ?? []) {
-      const targetAlias = join.alias ?? join.target;
-      if (!defined.has(join.target)) {
-        aliasToBase.set(targetAlias, join.target);
-        touch(join.target).cols.add(join.on[1]);
-      }
-      const left = join.on[0];
-      const dot = left.indexOf('.');
-      if (dot > 0) {
-        const base = aliasToBase.get(left.slice(0, dot));
-        if (base) touch(base).cols.add(left.slice(dot + 1));
-      } else {
-        const base = aliasToBase.get(baseAlias);
-        if (base) touch(base).cols.add(left);
-      }
+      const fromId = tableIdOf(spec.from);
+      aliasToBase.set(baseAlias, fromId);
+      touch(fromId);
+    } else {
+      cteAliases.add(baseAlias);
     }
     const recordRef = (ref: string | undefined) => {
       if (!ref) return;
       const dot = ref.indexOf('.');
       if (dot > 0) {
-        const base = aliasToBase.get(ref.slice(0, dot));
-        if (base) touch(base).cols.add(ref.slice(dot + 1));
+        const prefix = ref.slice(0, dot);
+        const col = ref.slice(dot + 1);
+        const base = aliasToBase.get(prefix);
+        if (base) {
+          touch(base).cols.add(col);
+        } else if (!cteAliases.has(prefix)) {
+          throw new RequestFault(`Unknown relation alias "${prefix}" in "${ref}".`);
+        }
       } else {
         const base = aliasToBase.get(baseAlias);
         if (base) touch(base).cols.add(ref);
       }
     };
+    for (const join of spec.joins ?? []) {
+      recordRef(join.on[0]);
+      const targetAlias = join.alias ?? defaultAliasOf(join.target);
+      if (!defined.has(join.target)) {
+        const targetId = tableIdOf(join.target);
+        aliasToBase.set(targetAlias, targetId);
+        touch(targetId).cols.add(join.on[1]);
+      } else {
+        cteAliases.add(targetAlias);
+      }
+    }
+    const outputNames = new Set<string>();
     const isAgg = Boolean(spec.measures?.length || spec.by?.length);
     if (isAgg) {
-      for (const k of spec.by ?? []) recordRef(k.column);
-      for (const m of spec.measures ?? []) recordRef(m.column);
+      for (const k of spec.by ?? []) {
+        recordRef(k.column);
+        if (k.name) outputNames.add(k.name);
+      }
+      for (const m of spec.measures ?? []) {
+        recordRef(m.column);
+        if (m.name) outputNames.add(m.name);
+      }
     } else if (spec.select?.length) {
-      for (const s of spec.select) recordRef(s.column);
+      for (const s of spec.select) {
+        recordRef(s.column);
+        if (s.alias) outputNames.add(s.alias);
+      }
     } else if (!defined.has(spec.from)) {
-      touch(spec.from).all = true;
+      touch(tableIdOf(spec.from)).all = true;
     }
     for (const group of spec.filter?.groups ?? []) {
       for (const cond of group) {
@@ -188,7 +214,9 @@ export function cteReadReferences(
         recordRef(cond.other);
       }
     }
-    for (const o of spec.orderBy ?? []) recordRef(o.column);
+    for (const o of spec.orderBy ?? []) {
+      if (!outputNames.has(o.column)) recordRef(o.column);
+    }
   };
   for (const step of request.with) {
     visit(step);
@@ -328,6 +356,7 @@ export function compileCte(
     const selectClauses: string[] = [];
     const groupClauses: string[] = [];
     const outputExprs = new Map<string, string>();
+    const orderExprs = new Map<string, string>();
     const isAggregating = Boolean(spec.measures?.length || spec.by?.length);
 
     if (isAggregating) {
@@ -346,6 +375,7 @@ export function compileCte(
         const outName = checkIdent(m.name, 'Measure name');
         if (outputExprs.has(outName)) throw new RequestFault(`Duplicate output column "${outName}".`);
         let expr: string;
+        let orderExpr: string | undefined;
         if (m.fn === 'count' && !m.column) {
           expr = 'COUNT(*)';
         } else {
@@ -355,7 +385,9 @@ export function compileCte(
             const colMeta = resolved.source.tableMeta.columns.find((c) => c.name === resolved.leaf);
             const scale = colMeta ? declaredScale(colMeta.type) : undefined;
             if (colMeta && sumsExactly(colMeta.type) && scale !== undefined && scale > 0) {
-              expr = exactSqliteSum(resolved.expr, scale, resolved.leaf).text;
+              const exact = exactSqliteSum(resolved.expr, scale, resolved.leaf);
+              expr = exact.text;
+              orderExpr = exact.total;
             } else {
               expr = `SUM(${resolved.expr})`;
             }
@@ -366,6 +398,7 @@ export function compileCte(
         selectClauses.push(`${expr} AS ${q(outName)}`);
         outputCols.push(outName);
         outputExprs.set(outName, expr);
+        if (orderExpr) orderExprs.set(outName, orderExpr);
       }
     } else {
       const selected = spec.select?.length ? spec.select : [...baseSource.columns].map((col) => ({ column: col, alias: col }));
@@ -385,7 +418,9 @@ export function compileCte(
     const orderClauses: string[] = [];
     for (const o of spec.orderBy ?? []) {
       const dir = o.direction === 'desc' ? 'DESC' : 'ASC';
-      if (outputExprs.has(o.column)) {
+      if (orderExprs.has(o.column)) {
+        orderClauses.push(`${orderExprs.get(o.column)!} ${dir}`);
+      } else if (outputExprs.has(o.column)) {
         orderClauses.push(`${q(o.column)} ${dir}`);
       } else {
         orderClauses.push(`${resolveCol(o.column).expr} ${dir}`);

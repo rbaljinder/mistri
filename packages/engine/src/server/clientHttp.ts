@@ -234,6 +234,8 @@ export interface ShellTitle {
   unframed?: boolean;
   mount?: { base: string; json: string };
   path?: string;
+  /** Internal rewritten path when `ui.rewrites` or `middleware.ts` rewrote the incoming URL, for client hydration. */
+  rewrittenPath?: string;
   /** The database browser's page (browserHandler.ts): its own surface, and the meta that starts its main (clientSurface.ts). */
   workbench?: true;
   /** Explicit client surface override (e.g. `'site'` for lean signed-out `definePage({ public: true })` pages). */
@@ -330,22 +332,38 @@ interface DrawnPane {
 /** Merge dynamic per-page SEO computed during SSR into the shell head before writing `<head>`. */
 function withDynamicSeo(shell: ShellTitle | undefined, seo: DrawnPaneSeo | undefined): ShellTitle | undefined {
   if (!shell || !seo) return shell;
+  let resolvedImage = seo.image;
+  if (resolvedImage && resolvedImage.startsWith('/')) {
+    const baseUrl = shell.social?.url ?? (shell.canonical && /^https?:\/\//i.test(shell.canonical) ? shell.canonical : undefined);
+    if (baseUrl) {
+      try {
+        resolvedImage = `${new URL(baseUrl).origin}${resolvedImage}`;
+      } catch {
+        /* Keep original path when base URL is unparseable. */
+      }
+    }
+  }
   const social: SocialHead | undefined = shell.social
     ? {
         ...shell.social,
         ...(seo.title ? { title: seo.title } : {}),
         ...(seo.description ? { description: seo.description } : {}),
         ...(seo.type ? { type: seo.type } : {}),
-        ...(seo.image ? { image: seo.image } : {}),
+        ...(resolvedImage ? { image: resolvedImage } : {}),
         ...(seo.imageAlt ? { imageAlt: seo.imageAlt } : {}),
       }
     : undefined;
+  const meta: readonly MetaEntry[] | undefined =
+    !social && seo.description
+      ? [...(shell.meta ?? []).filter((entry) => entry.name !== 'description'), { name: 'description', content: seo.description }]
+      : shell.meta;
   return {
     ...shell,
     ...(seo.title ? { title: seo.title } : {}),
     ...(seo.robots ? { robots: seo.robots } : {}),
     ...(seo.jsonLd ? { jsonLd: seo.jsonLd } : {}),
     ...(social ? { social } : {}),
+    ...(meta ? { meta } : {}),
   };
 }
 
@@ -384,6 +402,7 @@ const writesHead = (head: ShellTitle | undefined) =>
     head?.alternates?.length ||
     head?.meta?.length ||
     head?.mount ||
+    head?.rewrittenPath ||
     head?.workbench ||
     head?.observe ||
     head?.density ||
@@ -513,6 +532,7 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
         : out.replace(/<title>|<script/i, (match) => `${meta}${match}`);
   };
   if (head!.mount) beforeScripts(`<meta name="mistri-mount" content="${escapeHtml(head!.mount.json)}">`);
+  if (head!.rewrittenPath) beforeScripts(`<meta name="mistri-rewritten-path" content="${escapeHtml(head!.rewrittenPath)}">`);
   /* Read by the entry before it starts a main (packages/kit/src/client/shellStart.js): the Workbench's, not an App's. */
   if (head!.workbench) beforeScripts('<meta name="mistri-shell" content="workbench">');
   if (head!.scheme) beforeScripts(`<meta name="mistri-scheme" content="${escapeHtml(head!.scheme)}">`);
@@ -1375,14 +1395,16 @@ export function sendHtmlPage(req: IncomingMessage, res: ServerResponse, page: Re
   const accepts = acceptable(req.headers['accept-encoding']);
   const encoding = page.supportsCompression ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
   const { body, etag } = encodeCachedPage(page, encoding);
+  const hasSetCookie = typeof res.hasHeader === 'function' ? res.hasHeader('set-cookie') : false;
+  const bypass = options.status === 'BYPASS' || hasSetCookie;
   const swr =
     options.staleWhileRevalidate && options.staleWhileRevalidate > 0 ? `, stale-while-revalidate=${options.staleWhileRevalidate}` : '';
-  const cacheControl = `public, max-age=0, s-maxage=${options.revalidate}${swr}`;
+  const cacheControl = bypass ? PERSONAL : `public, max-age=0, s-maxage=${options.revalidate}${swr}`;
   const varyParts = [...(page.supportsCompression ? ['Accept-Encoding'] : []), ...(options.varyLanguage ? ['Accept-Language'] : [])];
-  const tags = options.tags?.filter(Boolean) ?? [];
+  const tags = bypass ? [] : (options.tags?.filter(Boolean) ?? []);
   const headers: Record<string, string> = {
     'cache-control': cacheControl,
-    etag,
+    ...(!bypass ? { etag } : {}),
     'x-content-type-options': 'nosniff',
     ...(varyParts.length ? { vary: varyParts.join(', ') } : {}),
     ...(tags.length ? { 'cache-tag': tags.join(','), 'surrogate-key': tags.join(' ') } : {}),
@@ -1390,7 +1412,7 @@ export function sendHtmlPage(req: IncomingMessage, res: ServerResponse, page: Re
     ...(page.policy ? { 'content-security-policy': page.policy } : {}),
     ...page.permissions,
   };
-  if (unchanged(req.headers['if-none-match'], etag)) {
+  if (!bypass && unchanged(req.headers['if-none-match'], etag)) {
     res.writeHead(304, headers).end();
     return;
   }

@@ -41,7 +41,15 @@ import type { JobAttemptBinding } from '../jobs/jobCommands.js';
 import type { CapturedJob, CapturedJobModule } from '../jobs/jobModule.js';
 import { defineJobHandler, JobRejected, type AnyJobDefinition, type JobContext } from '../jobs/jobs.js';
 import { advance, type EngineEnvironment } from './workflowEngine.js';
-import { stepRequestId, wakeKey, WORKFLOW_JOB_VERSION, workflowJobId, workflowPartition } from './workflowKeys.js';
+import {
+  stepRequestId,
+  tenantOfPartition,
+  wakeKey,
+  WORKFLOW_JOB_VERSION,
+  workflowJobId,
+  workflowOfPartition,
+  workflowPartition,
+} from './workflowKeys.js';
 import { StepPending, StepRefused, type CapturedWorkflow } from './workflowModule.js';
 import { createProposal, onProposalApproved } from '../commands/proposals.js';
 import { flowCommandId } from './flowCommand.js';
@@ -291,40 +299,50 @@ function proposalWaits(options: WorkflowHandlerOptions) {
   };
 }
 
+const OVERDUE_SWEEP_BUCKET_MS = 60_000;
+
 /**
  * Recovery sweep for workflow instances stranded in `waiting` past their `wakeAt` or stuck in
- * `running` after a crash or failed wake enqueue. Uses the same idempotency keys as normal wakes
- * so instances that already have a pending wake-up job are harmlessly deduplicated.
+ * `running` after a crash or failed wake enqueue. Uses a monotonic sweep-bucket wake key so an
+ * overdue instance never collides with a dead or completed original timer job, and filters overdue
+ * rows in SQL so waiting/running queues of >=64 non-overdue instances never starve recovery.
  */
 export async function sweepOverdueWorkflows(
-  options: Pick<WorkflowHandlerOptions, 'module' | 'appId' | 'workflows' | 'jobs' | 'now' | 'attemptTimeoutMs' | 'tenancy'>,
+  options: Pick<WorkflowHandlerOptions, 'module' | 'appId' | 'workflows' | 'jobs' | 'now' | 'attemptTimeoutMs' | 'tenancy'> & {
+    readonly tenants?: () => Promise<readonly string[]>;
+  },
   at = options.now(),
 ): Promise<number> {
   const WAITING_GRACE_MS = 10_000;
   const RUNNING_GRACE_MS = Math.max(options.attemptTimeoutMs * 2, 60_000);
   const LIMIT = 64;
+  const sweepBucket = Math.floor(at / OVERDUE_SWEEP_BUCKET_MS);
   let woken = 0;
+  let loadedTenants: readonly string[] | undefined;
 
-  const resolveWorkflow = (partition: string): { workflow: CapturedWorkflow; tenantId: string | undefined } | undefined => {
-    const atTilde = partition.indexOf('~');
-    const name = atTilde < 0 ? partition : partition.slice(0, atTilde);
+  const resolveWorkflow = async (partition: string): Promise<{ workflow: CapturedWorkflow; tenantId: string | undefined } | undefined> => {
+    const { name, tenant } = workflowOfPartition(partition);
     const workflow = options.module.workflows.get(name);
     if (!workflow) return undefined;
     if (options.tenancy) {
-      if (atTilde < 0) return undefined;
-      const tail = partition.slice(atTilde + 1);
-      // Hashed >128-byte tenant partitions cannot be reversed to a raw tenantId here.
-      if (!tail || tail.startsWith('#')) return undefined;
-      return { workflow, tenantId: tail };
+      if (!tenant) return undefined;
+      let tenantId = tenantOfPartition(partition);
+      if (!tenantId && options.tenants) {
+        loadedTenants ??= await options.tenants().catch(() => []);
+        tenantId = tenantOfPartition(partition, loadedTenants);
+      }
+      if (!tenantId) return undefined;
+      return { workflow, tenantId };
     }
-    return atTilde < 0 ? { workflow, tenantId: undefined } : undefined;
+    return !tenant ? { workflow, tenantId: undefined } : undefined;
   };
 
   try {
-    const waiting = await options.workflows.inspect({ state: 'waiting' }, LIMIT);
+    const waitingCutoff = at - WAITING_GRACE_MS;
+    const waiting = await options.workflows.inspect({ state: 'waiting', wakeBefore: waitingCutoff }, LIMIT);
     for (const instance of waiting) {
-      if (instance.wakeAt === null || instance.wakeAt > at - WAITING_GRACE_MS) continue;
-      const target = resolveWorkflow(instance.workflow);
+      if (instance.wakeAt === null || instance.wakeAt > waitingCutoff) continue;
+      const target = await resolveWorkflow(instance.workflow);
       if (!target) continue;
       try {
         await wake(
@@ -333,9 +351,8 @@ export async function sweepOverdueWorkflows(
           options.appId,
           target.tenantId,
           instance.id,
-          wakeKey('timer', instance.id, instance.currentStep ?? '', instance.wakeAt),
+          wakeKey('timer', instance.id, instance.currentStep ?? '', instance.wakeAt, 'overdue', sweepBucket),
           at,
-          instance.wakeAt,
         );
         woken++;
       } catch {
@@ -347,10 +364,11 @@ export async function sweepOverdueWorkflows(
   }
 
   try {
-    const running = await options.workflows.inspect({ state: 'running' }, LIMIT);
+    const runningCutoff = at - RUNNING_GRACE_MS;
+    const running = await options.workflows.inspect({ state: 'running', updatedBefore: runningCutoff }, LIMIT);
     for (const instance of running) {
-      if (instance.updatedAt > at - RUNNING_GRACE_MS) continue;
-      const target = resolveWorkflow(instance.workflow);
+      if (instance.updatedAt > runningCutoff) continue;
+      const target = await resolveWorkflow(instance.workflow);
       if (!target) continue;
       try {
         await wake(
@@ -359,7 +377,7 @@ export async function sweepOverdueWorkflows(
           options.appId,
           target.tenantId,
           instance.id,
-          wakeKey('resume', instance.id, 'overdue', instance.updatedAt),
+          wakeKey('resume', instance.id, 'overdue', instance.updatedAt, sweepBucket),
           at,
         );
         woken++;
@@ -598,6 +616,7 @@ async function advanceInstance(
   switch (result.status) {
     case 'waiting':
       // A timer, or a back-off; an event wait with no timeout is woken by its event alone.
+      // Salted with result.epoch so an early wake re-suspending at the same wakeAt never collides on a spent key.
       if (result.wakeAt !== null)
         await wake(
           jobs,
@@ -605,7 +624,7 @@ async function advanceInstance(
           appId,
           tenantId,
           instance,
-          wakeKey('timer', instance, result.step ?? '', result.wakeAt),
+          wakeKey('timer', instance, result.step ?? '', result.wakeAt, result.epoch),
           now(),
           result.wakeAt,
         );

@@ -232,7 +232,11 @@ function prune(): void {
 
 /** Stop everything waiting: the page's session or connection ended. */
 export function forgetLive(): void {
-  for (const slot of slots.values()) clearTimeout(slot.timer);
+  for (const slot of slots.values()) {
+    clearTimeout(slot.timer);
+    slot.timer = undefined;
+    slot.next = undefined;
+  }
   slots.clear();
 }
 

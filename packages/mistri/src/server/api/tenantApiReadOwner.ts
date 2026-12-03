@@ -124,7 +124,11 @@ function requestedKeys(captured: object): Set<string> {
 type ScopeOperation = ReadOperation | ReturnType<typeof checkApiTenantCommandCatalog>['operations'][number];
 
 /** Resolve `api.auto` for a tenant App against its tenant-visible schema and grants. */
-function resolveTenantAutoApi(enrolled: AppDef, ownership: TenantOwnershipSnapshot, registry: BusinessCommandRegistry | undefined): AppDef {
+export function resolveTenantAutoApi(
+  enrolled: AppDef,
+  ownership: TenantOwnershipSnapshot,
+  registry: BusinessCommandRegistry | undefined,
+): AppDef {
   if (!enrolled.api?.auto) return enrolled;
   const business = tenantBusinessApp(enrolled);
   const schema = tenantAuthoringSchema(ownership);
@@ -295,12 +299,13 @@ export async function createTenantApiOwner(input: {
       return work;
     };
 
-    const read = (credential: unknown, operationId: string, request: Input, send: Send) => {
+    const read = (credential: unknown, operationId: string, request: Input, send: Send, signal?: AbortSignal) => {
       if (!callable(send)) return Promise.reject(new ApiReadFailure('temporarily_unavailable'));
       return track(
         (async (): Promise<'sent' | 'uncertain'> => {
-          if (retired) return refuse();
+          if (retired || signal?.aborted) return refuse();
           const { handle, observed } = await observe(credential);
+          if (signal?.aborted) return refuse();
           const binding = observed.tenant!;
           const spec = 'spec' in request,
             tools = 'tools' in request;
@@ -745,7 +750,8 @@ export async function createTenantApiOwner(input: {
       );
     };
 
-    const readItem = (credential: unknown, operationId: string, key: string, send: Send) => read(credential, operationId, { key }, send);
+    const readItem = (credential: unknown, operationId: string, key: string, send: Send, signal?: AbortSignal) =>
+      read(credential, operationId, { key }, send, signal);
     // The key is proven readable through this owner's own item read, as the parent token.
     // A service token is never a parent: a row scope narrows a member's tenant rows, and its child would be no one's.
     const mintScope = enrolled.api!.scopes
@@ -788,11 +794,12 @@ export async function createTenantApiOwner(input: {
       readItem,
       ...(mintScope ? { mintScope } : {}),
       serviceLive,
-      readList: (credential: unknown, operationId: string, query: string, send: Send) => read(credential, operationId, { query }, send),
+      readList: (credential: unknown, operationId: string, query: string, send: Send, signal?: AbortSignal) =>
+        read(credential, operationId, { query }, send, signal),
       /** The `$openapi` document — composed when the App exposes commands — narrowed per token. */
-      readSpec: (credential: unknown, send: Send) => read(credential, '$openapi', { spec: true }, send),
+      readSpec: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, send, signal),
       /** App MCP `{tools}` — read and command — for this token now. */
-      readTools: (credential: unknown, send: Send) => read(credential, '$tools', { tools: true }, send),
+      readTools: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$tools', { tools: true }, send, signal),
       prepare: (credential: unknown, request: unknown, send: CommandSend, signal?: AbortSignal) =>
         run('prepare', credential, request, send, signal),
       /** `door` is `mcp` for App MCP's command tools (appMcpSession.ts): the handler is told which. */
@@ -813,7 +820,7 @@ export async function createTenantApiOwner(input: {
       /** Routing for trusted composition (an App MCP session's tool names and
        * key codecs): declaration data, never authority — every call is still
        * this owner's to authorize. */
-      routing: Object.freeze({ schema, reads: catalog, commands, evidence, registry }),
+      routing: Object.freeze({ app: enrolled, schema, reads: catalog, commands, evidence, registry }),
       retire: async () => {
         retired = true;
         await Promise.allSettled([capability?.retire(), ...pending]);

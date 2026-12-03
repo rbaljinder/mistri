@@ -44,6 +44,7 @@ import type { StoreTarget } from '../commands/appCommandEvents.js';
 import { diagnosticsFromEnvironment } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { collectCapacity } from '../operations/capacity.js';
 import { apiReadLifetimes, commandOperations, createApp } from '../http/server.js';
+import { invalidatePublicApp } from '../http/publicPageCache.js';
 import type { StartupApps } from './apps.js';
 import { authStoreFrom } from '../app/deploymentAuth.js';
 import { unsweptBuckets } from '../files/fileStorage.js';
@@ -288,7 +289,15 @@ export async function startServing(
      commands.ts beside the manifest, which no flag names (commandHost.ts). */
   const moduleFiles = [
     ...new Set(
-      [opts.policy, opts.commands, ...loadedApps.map((loaded) => loaded.commands?.file)]
+      [
+        opts.policy,
+        opts.commands,
+        ...loadedApps.flatMap((loaded) => [
+          loaded.commands?.file,
+          ...(loaded.routes ?? []).map((entry) => resolvePath(loaded.dir ?? dirname(loaded.path), entry.file)),
+          loaded.middleware?.file,
+        ]),
+      ]
         .filter((file): file is string => Boolean(file))
         .map((file) => resolvePath(file)),
     ),
@@ -932,6 +941,8 @@ export async function startServing(
                     }
                     serving.policy = policy;
                     serving.policyUnavailable = false;
+                    invalidatePublicApp(registry, host.app.app.id);
+                    if (before.app.app.id !== host.app.app.id) invalidatePublicApp(registry, before.app.app.id);
                     console.log(`mistri: app "${host.app.app.name}" reloaded from ${host.app.path}, its row policy started again`);
                     if (!stopping) void track(echoAppWarnings(host.app));
                   })
@@ -1063,6 +1074,8 @@ export async function startServing(
                     console.error(`App error: ${host.loadError}`);
                     return;
                   }
+                  invalidatePublicApp(registry, host.app.app.id);
+                  if (before.app.app.id !== host.app.app.id) invalidatePublicApp(registry, before.app.app.id);
                   console.log(`mistri: app "${host.app.app.name}" reloaded from ${host.app.path}`);
                   if (!stopping) void track(echoAppWarnings(host.app));
                 })

@@ -914,7 +914,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
               publicSpec: createApiPublicSpec(async () => ({
                 from: routing,
                 document: () =>
-                  renderAppApiOpenApi(loaded.app, routing.schema, {
+                  renderAppApiOpenApi(routing.app, routing.schema, {
                     integers: chosen.integers,
                     ...(routing.registry ? { commands: routing.registry } : {}),
                     evidence: routing.evidence,
@@ -928,7 +928,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           : {}),
       };
       const reads = createApiReadHandoffHttp(apiHost, transport, async () => owner);
-      const commands = loaded.app.api?.commands.length
+      const commands = routing.commands
         ? createApiCommandHttp(apiHost, transport, {
             acquire: async () => owner,
             async deliver(active, kind, credential, envelope, signal, write) {
@@ -965,10 +965,10 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         version: loaded.app.api!.version,
         bound: transport.bound,
         admission: transport.admission,
-        app: loaded.app,
+        app: routing.app,
         session: {
           version: runtimeVersion(),
-          app: loaded.app,
+          app: routing.app,
           schema: routing.schema,
           integers: chosen.integers,
           deliver: tenantAppMcpReads(owner),
@@ -1062,7 +1062,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const dispatchInvitations = createTenantInvitationHttp({
       appId: loaded.app.id,
       invitations: administration?.invitations,
-      bound: raw.bound as Bound,
+      bound: publicBound,
       assertActive: active,
       names: enrollment.names,
     });
@@ -1530,8 +1530,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         // with its own admission; it never reaches a browser or data route.
         if (api) {
           if (await api.mcp.handle(req, res)) return;
-          if (api.commands && (await api.commands.handle(req, res))) return;
-          if (await api.reads.handle(req, res)) return;
+          if (api.commands && (await api.commands.handle(req, res, mount.base))) return;
+          if (await api.reads.handle(req, res, mount.base)) return;
           if (await api.live.handle(req, res)) return;
         }
         // Never inside a dealer: an account holding a live support session

@@ -241,6 +241,8 @@ export interface MessageRow {
   readonly reference?: string | null;
   readonly attempts: number;
   readonly at: number;
+  /** Lease timestamp stamped on `due_at` when `due()` leased this held row for a worker. */
+  readonly leaseDueAt?: number | null;
 }
 
 /** What `notify ... via` queues, in the transaction of the write that tells it: decided and sent once it commits. */
@@ -287,6 +289,8 @@ export interface IntegrationStore {
   setConsent(row: ConsentRow): Promise<void>;
   message(app: string, key: string): Promise<MessageRow | undefined>;
   putMessage(row: MessageRow): Promise<void>;
+  /** Conditionally update a leased `held` row only if `state = 'held' AND due_at = expectedLease`. Returns true when applied. */
+  transitionHeld(row: MessageRow, expectedLease: number): Promise<boolean>;
   /** Messages with a reference whose state the App's `integrations.settled` command has not been told yet, oldest first. */
   unsettled(app: string, limit: number, skipTenants?: readonly string[]): Promise<readonly MessageRow[]>;
   /** The App was told the message is in `state`: it is not told again unless the message moves on. */
@@ -617,6 +621,36 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
         ).run(row.at - KEEP_MS);
       });
     },
+    async transitionHeld(row, expectedLease) {
+      return write(() => {
+        const changed = db
+          .prepare(
+            `UPDATE "${t.message}"
+                SET state = ?, reason = ?, provider_id = ?, due_at = ?, attempts = ?, at = ?, words = ?,
+                    settle = CASE WHEN reference IS NOT NULL AND state <> ? THEN 1 ELSE settle END
+              WHERE app = ? AND key = ? AND state = 'held' AND due_at = ?`,
+          )
+          .run(
+            row.state,
+            clip(row.reason, 500),
+            clip(row.providerId, 200),
+            row.dueAt,
+            row.attempts,
+            row.at,
+            heldWords(row),
+            row.state,
+            row.app,
+            row.key,
+            expectedLease,
+          ).changes;
+        if (changed === 1 && row.state !== 'held') {
+          db.prepare(
+            `DELETE FROM "${t.message}" WHERE rowid IN (SELECT rowid FROM "${t.message}" WHERE at < ? AND state <> 'held' LIMIT 100)`,
+          ).run(row.at - KEEP_MS);
+        }
+        return changed === 1;
+      });
+    },
     async unsettled(app, limit, skipTenants) {
       return read(() => {
         const skipped = skipTenants?.length ? skipTenants : undefined;
@@ -659,18 +693,36 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
       );
     },
     async due(app, now, limit, channel) {
-      return read(() =>
-        (channel === undefined
-          ? db
-              .prepare(`SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? ORDER BY due_at LIMIT ?`)
-              .all(app, now, limit)
-          : db
-              .prepare(
-                `SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? AND channel = ? ORDER BY due_at LIMIT ?`,
-              )
-              .all(app, now, channel, limit)
-        ).map((row) => messageOf(row as Record<string, unknown>)),
-      );
+      const hasCandidates = read(() => {
+        const probe =
+          channel === undefined
+            ? db.prepare(`SELECT 1 FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? LIMIT 1`).get(app, now)
+            : db
+                .prepare(`SELECT 1 FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? AND channel = ? LIMIT 1`)
+                .get(app, now, channel);
+        return probe !== undefined;
+      });
+      if (!hasCandidates) return [];
+      const leaseDueAt = now + DUE_LEASE_MS;
+      return write(() => {
+        const rows = (
+          channel === undefined
+            ? db
+                .prepare(`SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? ORDER BY due_at LIMIT ?`)
+                .all(app, now, limit)
+            : db
+                .prepare(
+                  `SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? AND channel = ? ORDER BY due_at LIMIT ?`,
+                )
+                .all(app, now, channel, limit)
+        ).map((row) => messageOf(row as Record<string, unknown>));
+        const lease = db.prepare(`UPDATE "${t.message}" SET due_at = ? WHERE app = ? AND key = ? AND state = 'held' AND due_at <= ?`);
+        const leased: MessageRow[] = [];
+        for (const row of rows) {
+          if (lease.run(leaseDueAt, row.app, row.key, now).changes === 1) leased.push({ ...row, leaseDueAt });
+        }
+        return leased;
+      });
     },
     async sentSince(app, tenant, channel, since, recipient) {
       return read(() => {
@@ -914,6 +966,34 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
         ],
       );
     },
+    async transitionHeld(row, expectedLease) {
+      const updated = await query(
+        `UPDATE ${table(t.message)} AS m
+            SET state = $3, reason = $4, provider_id = $5, due_at = $6, attempts = $7, at = $8, words = $9,
+                settle = CASE WHEN m.reference IS NOT NULL AND m.state <> $3 THEN 1 ELSE m.settle END
+          WHERE m.app = $1 AND m.key = $2 AND m.state = 'held' AND m.due_at = $10
+         RETURNING m.key`,
+        [
+          row.app,
+          row.key,
+          row.state,
+          clip(row.reason, 500),
+          clip(row.providerId, 200),
+          row.dueAt,
+          row.attempts,
+          row.at,
+          heldWords(row),
+          expectedLease,
+        ],
+      );
+      if (updated.length === 1 && row.state !== 'held') {
+        await query(
+          `DELETE FROM ${table(t.message)} WHERE ctid IN (SELECT ctid FROM ${table(t.message)} WHERE at < $1 AND state <> 'held' LIMIT 100)`,
+          [row.at - KEEP_MS],
+        );
+      }
+      return updated.length === 1;
+    },
     async unsettled(app, limit, skipTenants) {
       const skipped = skipTenants?.length ? skipTenants : undefined;
       return (
@@ -948,9 +1028,10 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
     /* Every process of a deployment (replicas, --workers) runs the held-message loop, so a page is leased as it is
        read: the rows taken move their due moment past the time a page of sends can take, and another process's look
        skips them (SKIP LOCKED for one taken this instant), where two plain reads sent the same text twice. Each send
-       puts its row's next state, which ends the lease; a process that dies holding one leaves the row to be looked at
-       again once the lease runs out, as a failed send is. SQLite has one process, so its read stays plain. */
+       puts its row's next state via transitionHeld CAS, which ends the lease; a process that dies holding one leaves
+       the row to be looked at again once the lease runs out, and a slow worker cannot overwrite a newer transition. */
     async due(app, now, limit, channel) {
+      const leaseDueAt = now + DUE_LEASE_MS;
       const filter = channel === undefined ? '' : ' AND channel = $5';
       const rows = await query(
         `UPDATE ${table(t.message)} AS m SET due_at = $3
@@ -958,11 +1039,11 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
                  ORDER BY due_at LIMIT $4 FOR UPDATE SKIP LOCKED) AS taken
           WHERE m.app = taken.app AND m.key = taken.key
           RETURNING taken.*`,
-        channel === undefined ? [app, now, now + DUE_LEASE_MS, limit] : [app, now, now + DUE_LEASE_MS, limit, channel],
+        channel === undefined ? [app, now, leaseDueAt, limit] : [app, now, leaseDueAt, limit, channel],
       );
       /* The rows as they were read, their own due moments kept: the lease is the store's, and a send that holds one
          again puts the moment it chooses. RETURNING keeps no order. */
-      return rows.map(messageOf).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
+      return rows.map((row) => ({ ...messageOf(row), leaseDueAt })).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
     },
     async sentSince(app, tenant, channel, since, recipient) {
       const [row] =

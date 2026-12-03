@@ -40,7 +40,18 @@ import {
 } from '@ui-sdk/react/menu';
 import { Menubar as SdkMenubar } from '@ui-sdk/react/menubar';
 import { useShortcut } from '@ui-sdk/react/shortcuts';
-import { Fragment, isValidElement, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type Ref } from 'react';
+import {
+  Fragment,
+  isValidElement,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {
   DropGroup,
   DropItem,
@@ -52,6 +63,8 @@ import {
   type DropSeparatorProps,
 } from '../DropMenu.js';
 import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 
 function isRenderableElement(node: ReactNode): node is ReactElement<Record<string, unknown>> {
   return isValidElement(node) && node.type !== Fragment;
@@ -150,7 +163,7 @@ function isSubmenuEntry(entry: MenuEntry): entry is MenuSubmenuEntry {
   return 'submenu' in entry && Array.isArray(entry.submenu);
 }
 
-function renderMenuEntries(entries: ReadonlyArray<MenuEntry>): ReactNode {
+function renderMenuEntries(entries: ReadonlyArray<MenuEntry>, portalContainer?: HTMLElement, componentScope?: string): ReactNode {
   return entries.map((entry, idx) => {
     const key = entry.id ?? idx;
 
@@ -162,7 +175,7 @@ function renderMenuEntries(entries: ReadonlyArray<MenuEntry>): ReactNode {
       return (
         <SdkMenuGroup key={key} className="nx-menu-group">
           {entry.label !== undefined && <SdkMenuGroupLabel className="nx-menu-group-label">{entry.label}</SdkMenuGroupLabel>}
-          {renderMenuEntries(entry.items)}
+          {renderMenuEntries(entry.items, portalContainer, componentScope)}
         </SdkMenuGroup>
       );
     }
@@ -230,8 +243,8 @@ function renderMenuEntries(entries: ReadonlyArray<MenuEntry>): ReactNode {
             <span className="nx-menu-item-label">{entry.label}</span>
             <Icon name="caret-right" size={13} className="nx-menu-caret" />
           </SdkMenuSubTrigger>
-          <SdkMenuSubContent sideOffset={4} className="nx-menu-content">
-            {renderMenuEntries(entry.submenu)}
+          <SdkMenuSubContent sideOffset={4} container={portalContainer} data-component={componentScope} className="nx-menu-content">
+            {renderMenuEntries(entry.submenu, portalContainer, componentScope)}
           </SdkMenuSubContent>
         </SdkMenuSub>
       );
@@ -301,11 +314,16 @@ export function DropdownMenu({
   ref,
   children,
 }: DropdownMenuProps) {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
+
   const rootProps = {
     open,
     defaultOpen,
     disabled,
     loopFocus,
+    container: portalContainer,
     onOpenChange: onOpenChange ? (next: boolean) => onOpenChange(next) : undefined,
   };
 
@@ -317,9 +335,11 @@ export function DropdownMenu({
     <SdkMenu {...rootProps}>
       {trigger !== undefined &&
         (isRenderableElement(trigger) ? (
-          <SdkMenuTrigger render={trigger} />
+          <SdkMenuTrigger ref={anchorRef} render={trigger} />
         ) : (
-          <SdkMenuTrigger data-slot="button">{trigger}</SdkMenuTrigger>
+          <SdkMenuTrigger ref={anchorRef} data-slot="button">
+            {trigger}
+          </SdkMenuTrigger>
         ))}
       <SdkMenuContent
         ref={ref}
@@ -327,10 +347,12 @@ export function DropdownMenu({
         side={side}
         align={align}
         sideOffset={sideOffset}
+        container={portalContainer}
+        data-component={componentScope}
         className={cx('nx-menu-content', className)}
         style={style}
       >
-        {items ? renderMenuEntries(items) : children}
+        {items ? renderMenuEntries(items, portalContainer, componentScope) : children}
       </SdkMenuContent>
     </SdkMenu>
   );
@@ -369,10 +391,23 @@ export function ContextMenu({
   ref,
   children,
 }: ContextMenuProps) {
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const setTriggerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      triggerRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(triggerRef) ?? popupContainer();
+
   const rootProps = {
     open,
     defaultOpen,
     loopFocus,
+    container: portalContainer,
     onOpenChange: onOpenChange ? (next: boolean) => onOpenChange(next) : undefined,
   };
 
@@ -382,11 +417,17 @@ export function ContextMenu({
 
   return (
     <SdkMenu {...rootProps}>
-      <SdkMenuContextTrigger ref={ref} disabled={disabled} className={cx('nx-context-trigger', className)} style={style}>
+      <SdkMenuContextTrigger ref={setTriggerRef} disabled={disabled} className={cx('nx-context-trigger', className)} style={style}>
         {children}
       </SdkMenuContextTrigger>
-      <SdkMenuContent aria-label={ariaLabel} sideOffset={5} className={cx('nx-menu-content', contentClassName)}>
-        {items ? renderMenuEntries(items) : content}
+      <SdkMenuContent
+        aria-label={ariaLabel}
+        sideOffset={5}
+        container={portalContainer}
+        data-component={componentScope}
+        className={cx('nx-menu-content', contentClassName)}
+      >
+        {items ? renderMenuEntries(items, portalContainer, componentScope) : content}
       </SdkMenuContent>
     </SdkMenu>
   );
@@ -419,9 +460,21 @@ export interface MenubarProps {
 
 /** Horizontal application menubar with keyboard arrow navigation across top-level dropdown menus. */
 export function Menubar({ menus, disabled, loopFocus, orientation, ariaLabel, className, style, ref, children }: MenubarProps) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const setBarRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      barRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(barRef) ?? popupContainer();
+
   return (
     <SdkMenubar
-      ref={ref}
+      ref={setBarRef}
       disabled={disabled}
       loop={loopFocus}
       orientation={orientation}
@@ -431,12 +484,18 @@ export function Menubar({ menus, disabled, loopFocus, orientation, ariaLabel, cl
     >
       {menus
         ? menus.map((menu, idx) => (
-            <SdkMenu key={menu.id ?? idx}>
+            <SdkMenu key={menu.id ?? idx} container={portalContainer}>
               <SdkMenuTrigger disabled={menu.disabled} className="nx-menubar-trigger">
                 {menu.label}
               </SdkMenuTrigger>
-              <SdkMenuContent align="start" sideOffset={5} className="nx-menu-content">
-                {renderMenuEntries(menu.items)}
+              <SdkMenuContent
+                align="start"
+                sideOffset={5}
+                container={portalContainer}
+                data-component={componentScope}
+                className="nx-menu-content"
+              >
+                {renderMenuEntries(menu.items, portalContainer, componentScope)}
               </SdkMenuContent>
             </SdkMenu>
           ))
@@ -619,6 +678,8 @@ export function CommandPalette(props: CommandPaletteProps) {
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = popupContainer();
 
   const setOpen = (next: boolean) => {
     if (!isControlled) {
@@ -669,7 +730,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   );
 
   return (
-    <SdkDialog open={isOpen} onOpenChange={(next) => setOpen(next)}>
+    <SdkDialog open={isOpen} onOpenChange={(next) => setOpen(next)} container={portalContainer}>
       <SdkDialogBackdrop />
       <SdkDialogContent
         ref={(node) => {
@@ -678,6 +739,8 @@ export function CommandPalette(props: CommandPaletteProps) {
           else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
         }}
         aria-label={ariaLabel}
+        container={portalContainer}
+        data-component={componentScope}
         className={cx('nx-command-palette-dialog', className)}
       >
         <SdkDialogTitle className="nx-sr-only">{ariaLabel ?? 'Command palette'}</SdkDialogTitle>

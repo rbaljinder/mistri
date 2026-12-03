@@ -20,14 +20,16 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
-import { send } from '@mistriwork/engine/server/http/reply.js';
+import { HttpError, send } from '@mistriwork/engine/server/http/reply.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
-import { outward } from '@mistriwork/engine/shared/mount.js';
+import { outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
-import { isTenantApp } from '../../shared/appModel.js';
+import { resolveAppAccess } from '../../shared/app.js';
+import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { publicActorId } from '../../shared/publicActor.js';
+import { AppAccessDenied, authorizeResources } from '../app/appAccess.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import {
@@ -42,8 +44,10 @@ import {
 } from '../app/appMiddleware.js';
 import {
   matchAppRoute,
+  type AppRoute,
   type AppRouteActor,
   type AppRouteMethod,
+  type LoadedAppRoute,
   type RouteResponseHelpers,
   type RouteReturn,
   type WebhookVerify,
@@ -55,12 +59,21 @@ import type { BusinessCommandActor } from '../commands/businessCommands.js';
 import { commandCatalog, createCommandDb, type ReadTable, type UntypedRow } from '../commands/commandDb.js';
 import { hearingWrites } from '../commands/commandWrites.js';
 import { sessionCommandActor } from './commandRoutes.js';
-import { invalidatePublicApp, invalidatePublicTables, publicPageCacheFor } from './publicPageCache.js';
+import { hasSessionCookie, invalidatePublicApp, invalidatePublicTables, publicPageCacheFor } from './publicPageCache.js';
 import { resolveSource } from './source.js';
 
 const MAX_ROUTE_BODY_BYTES = 10 * 1024 * 1024; // 10 MiB safety cap for custom route / webhook bodies
 const SAFE_METHOD = new Set(['GET', 'HEAD']);
 const TEXT_ENCODER = new TextEncoder();
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 function decodeSegment(segment: string): string {
   try {
@@ -68,6 +81,101 @@ function decodeSegment(segment: string): string {
   } catch {
     return segment;
   }
+}
+
+function hasDotDotSegment(pathname: string): boolean {
+  return pathname.split('/').some((seg) => seg === '..' || decodeSegment(seg) === '..');
+}
+
+function validateRedirectTarget(to: string, mount: AddressMount, rawId: string, allowRelativePath: boolean): string {
+  if (typeof to !== 'string' || !to || hasControlChars(to)) {
+    throw new Error('Redirect target must be a non-empty path or https:// URL without control characters.');
+  }
+  if (/^https:\/\//i.test(to)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(to);
+    } catch {
+      throw new Error('Redirect target must be a valid https:// URL.');
+    }
+    if (parsed.protocol !== 'https:' || !parsed.hostname) {
+      throw new Error('Redirect target must be a valid https:// URL.');
+    }
+    return to;
+  }
+  if (HAS_SCHEME.test(to)) {
+    throw new Error('External redirect targets must use "https://".');
+  }
+  if (to.startsWith('//') || to.startsWith('/\\') || to.includes('\\')) {
+    throw new Error('Redirect target must not be protocol-relative or contain backslashes.');
+  }
+  if (!allowRelativePath && !to.startsWith('/')) {
+    throw new Error('Middleware redirect target must start with "/" or "https://".');
+  }
+  const normalized = to.startsWith('/') ? to : `/${to}`;
+  if (normalized.startsWith('//') || normalized.startsWith('/\\')) {
+    throw new Error('Redirect target must not be protocol-relative.');
+  }
+  const tailAt = normalized.search(/[?#]/);
+  const pathPart = tailAt < 0 ? normalized : normalized.slice(0, tailAt);
+  if (hasDotDotSegment(pathPart)) {
+    throw new Error('Redirect target must not contain ".." path segments.');
+  }
+  return outward(mount, `/${rawId}${normalized === '/' ? '' : normalized}`);
+}
+
+function validateRewriteTarget(to: string): string {
+  if (typeof to !== 'string' || !to || hasControlChars(to)) {
+    throw new Error('Middleware rewrite target must be a valid in-App path.');
+  }
+  if (!to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\') || to.includes('\\')) {
+    throw new Error('Middleware rewrite target must be an in-App path starting with "/".');
+  }
+  if (to.includes('?') || to.includes('#')) {
+    throw new Error('Middleware rewrite target must not contain query strings or fragments.');
+  }
+  if (hasDotDotSegment(to)) {
+    throw new Error('Middleware rewrite target must not contain ".." path segments.');
+  }
+  const parts = to.split('/').filter(Boolean);
+  const normalized = parts.length ? `/${parts.join('/')}` : '/';
+  const firstDecoded = parts[0] ? decodeSegment(parts[0]).toLowerCase() : '';
+  if (normalized === '/api' || normalized.startsWith('/api/') || firstDecoded === 'api') {
+    throw new Error('Middleware rewrite target must not point to /api/.');
+  }
+  return normalized;
+}
+
+function isWebhookPath(routes: readonly LoadedAppRoute[] | undefined, inAppPath: string): boolean {
+  if (!routes?.length) return false;
+  const segments = inAppPath.split('/').filter(Boolean).map(decodeSegment);
+  const matched = matchAppRoute(routes, segments);
+  return matched?.route.route.kind === 'webhook';
+}
+
+function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undefined {
+  const roles = app.auth?.roles ?? {};
+  if (route.role !== undefined) {
+    const grant = Object.hasOwn(roles, route.role) ? roles[route.role] : undefined;
+    if (!grant || grant.service !== true) {
+      throw Object.assign(new Error(`Webhook role "${route.role}" must be a declared service role (service: true) in auth.roles.`), {
+        status: 403,
+      });
+    }
+    return route.role;
+  }
+  const serviceRoles = Object.entries(roles)
+    .filter(([, grant]) => grant.service === true)
+    .map(([name]) => name);
+  if (serviceRoles.length > 1) {
+    throw Object.assign(
+      new Error(
+        `Webhook has multiple service roles (${serviceRoles.join(', ')}); specify "role" in defineWebhook({ role: '...' }) to grant least privilege.`,
+      ),
+      { status: 403 },
+    );
+  }
+  return serviceRoles[0];
 }
 
 function readOnlyTable(handle: ReadTable<UntypedRow>): ReadTable<UntypedRow> {
@@ -102,20 +210,57 @@ function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, 
   }
 }
 
-async function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
-  if (SAFE_METHOD.has((req.method ?? 'GET').toUpperCase())) return undefined;
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    if (signal.aborted) return undefined;
-    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
-    total += buf.length;
-    if (total > MAX_ROUTE_BODY_BYTES) {
-      throw Object.assign(new Error('Request body too large.'), { status: 413 });
-    }
-    chunks.push(buf);
+function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
+  if (SAFE_METHOD.has((req.method ?? 'GET').toUpperCase())) return Promise.resolve(undefined);
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_ROUTE_BODY_BYTES) {
+    return Promise.reject(Object.assign(new Error('Request body too large.'), { status: 413 }));
   }
-  return chunks.length ? Buffer.concat(chunks) : Buffer.alloc(0);
+  if (signal.aborted) {
+    return Promise.reject(Object.assign(new Error('Custom route timed out.'), { status: 504 }));
+  }
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const cleanup = () => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      req.off('aborted', onAborted);
+      signal.removeEventListener('abort', onSignalAbort);
+    };
+    const finish = (err?: unknown, buf?: Buffer) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err !== undefined) reject(err);
+      else resolve(buf ?? Buffer.alloc(0));
+    };
+    const onSignalAbort = () => {
+      req.resume();
+      finish(Object.assign(new Error('Custom route timed out.'), { status: 504 }));
+    };
+    const onData = (chunk: Buffer | string) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      total += buf.length;
+      if (total > MAX_ROUTE_BODY_BYTES) {
+        req.pause();
+        finish(Object.assign(new Error('Request body too large.'), { status: 413 }));
+        return;
+      }
+      chunks.push(buf);
+    };
+    const onEnd = () => finish(undefined, chunks.length ? Buffer.concat(chunks) : Buffer.alloc(0));
+    const onError = (err: Error) => finish(err);
+    const onAborted = () => finish(Object.assign(new Error('Custom route timed out.'), { status: 504 }));
+
+    signal.addEventListener('abort', onSignalAbort, { once: true });
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('error', onError);
+    req.once('aborted', onAborted);
+  });
 }
 
 function toWebRequest(ctx: RequestContext, body: Buffer | undefined, signal: AbortSignal): Request {
@@ -145,7 +290,7 @@ function normalizeInit(init: ResponseInit | number | undefined, contentType: str
   return { ...base, headers };
 }
 
-function createResponseHelpers(appMountPrefix: string): RouteResponseHelpers {
+function createResponseHelpers(mount: AddressMount, rawId: string): RouteResponseHelpers {
   return {
     json(data, init) {
       return new Response(JSON.stringify(data), normalizeInit(init, 'application/json; charset=utf-8'));
@@ -163,34 +308,55 @@ function createResponseHelpers(appMountPrefix: string): RouteResponseHelpers {
       const stream =
         source instanceof ReadableStream
           ? source
-          : new ReadableStream<Uint8Array>({
-              async start(controller) {
-                try {
-                  for await (const item of source) {
-                    if (typeof item === 'string') {
-                      controller.enqueue(TEXT_ENCODER.encode(`data: ${item}\n\n`));
-                    } else {
-                      let frame = '';
-                      if (item.id) frame += `id: ${item.id}\n`;
-                      if (item.event) frame += `event: ${item.event}\n`;
-                      const payload = typeof item.data === 'string' ? item.data : JSON.stringify(item.data);
-                      frame += `data: ${payload}\n\n`;
-                      controller.enqueue(TEXT_ENCODER.encode(frame));
+          : (() => {
+              const iterator = source[Symbol.asyncIterator]();
+              let cancelled = false;
+              return new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                  if (cancelled) return;
+                  try {
+                    const next = await iterator.next();
+                    if (cancelled) return;
+                    if (next.done) {
+                      controller.close();
+                      return;
                     }
+                    const item = next.value;
+                    let frame = '';
+                    if (typeof item === 'string') {
+                      const lines = item.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+                      frame = lines.map((line) => `data: ${line}\n`).join('') + '\n';
+                    } else {
+                      if (item.id !== undefined && item.id !== '') {
+                        const safeId = String(item.id).replace(/[\r\n\0]+/g, '');
+                        if (safeId) frame += `id: ${safeId}\n`;
+                      }
+                      if (item.event !== undefined && item.event !== '') {
+                        const safeEvent = String(item.event).replace(/[\r\n\0]+/g, '');
+                        if (safeEvent) frame += `event: ${safeEvent}\n`;
+                      }
+                      const payload = typeof item.data === 'string' ? item.data : JSON.stringify(item.data);
+                      const lines = payload.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+                      frame += lines.map((line) => `data: ${line}\n`).join('') + '\n';
+                    }
+                    controller.enqueue(TEXT_ENCODER.encode(frame));
+                  } catch (err) {
+                    controller.error(err);
                   }
-                  controller.close();
-                } catch (err) {
-                  controller.error(err);
-                }
-              },
-            });
+                },
+                async cancel() {
+                  cancelled = true;
+                  await iterator.return?.().catch(() => {});
+                },
+              });
+            })();
       const headers = new Headers(init?.headers);
       headers.set('content-type', 'text/event-stream; charset=utf-8');
       headers.set('cache-control', 'no-cache, no-transform');
       return new Response(stream, { ...init, headers });
     },
     redirect(to, status = 302) {
-      const location = /^https?:\/\//i.test(to) ? to : `${appMountPrefix}${to.startsWith('/') ? to : `/${to}`}`;
+      const location = validateRedirectTarget(to, mount, rawId, true);
       return new Response(null, { status, headers: { location, 'cache-control': 'no-store' } });
     },
     notFound(message = 'Not found.') {
@@ -262,8 +428,13 @@ async function writeWebResponse(
         const ok = res.write(value);
         if (!ok) {
           await new Promise<void>((resolve) => {
-            res.once('drain', resolve);
-            res.once('close', resolve);
+            const doneWait = () => {
+              res.off('drain', doneWait);
+              res.off('close', doneWait);
+              resolve();
+            };
+            res.once('drain', doneWait);
+            res.once('close', doneWait);
           });
         }
       }
@@ -277,23 +448,50 @@ async function writeWebResponse(
 
 async function openRouteDb(
   ctx: RequestContext,
+  host: NonNullable<RequestContext['appHosts']>[number],
   appId: string,
-  reads: readonly string[],
+  route: AppRoute,
   isOpen: () => boolean,
+  releases: Array<() => void>,
 ): Promise<Readonly<Record<string, ReadTable<UntypedRow>>>> {
+  const reads = route.reads;
   if (!reads.length) return Object.freeze({});
-  const source = await resolveSource(ctx, appId);
-  const idOf = (name: string) => tableNamed(source.schema, name)?.id;
+  let schema: import('@mistriwork/engine/shared/schema.js').DatabaseSchema;
+  let adapter: Adapter;
+  if (route.kind === 'webhook') {
+    const serviceRole = resolveWebhookServiceRole(host.app.app, route);
+    if (serviceRole) {
+      const connection = appEntrypoint(host, ctx.registry);
+      if (!connection) {
+        throw Object.assign(new Error('App has no database connection available.'), { status: 503 });
+      }
+      const resources = await loadAppRuntimeResources(ctx.registry, host.app.app, connection, (owner) =>
+        releases.push(ctx.registry.lease(owner)),
+      );
+      const grant = resolveAppAccess(host.app.app, resources.schema, [serviceRole]);
+      const authorized = authorizeResources(resources, grant);
+      schema = authorized.schema;
+      adapter = authorized.adapter;
+    } else {
+      const source = await resolveSource(ctx, appId);
+      schema = source.schema;
+      adapter = source.adapter;
+    }
+  } else {
+    const source = await resolveSource(ctx, appId);
+    schema = source.schema;
+    adapter = source.adapter;
+  }
+  const idOf = (name: string) => tableNamed(schema, name)?.id;
   for (const name of reads) {
     if (idOf(name) === undefined) {
       throw Object.assign(new Error(`Caller cannot read resource "${name}".`), { status: 403 });
     }
   }
-  const catalog = commandCatalog(source.schema, reads, (name) => idOf(name)!);
+  const catalog = commandCatalog(schema, reads, (name) => idOf(name)!);
   if (!catalog) {
     throw Object.assign(new Error('Caller cannot read declared route resources.'), { status: 403 });
   }
-  const adapter = source.adapter;
   const revoked = () => Object.assign(new Error('Custom route timed out.'), { status: 504 });
   const tx = Object.freeze({
     query: async (request: Parameters<Adapter['query']>[0]) => {
@@ -364,6 +562,7 @@ async function runMiddlewareChain(
   rawId: string,
   inAppPath: string,
   middlewares: readonly AppMiddleware[],
+  options: { readonly allowRewrite?: boolean; readonly routes?: readonly LoadedAppRoute[] } = {},
 ): Promise<
   | { readonly handled: true }
   | { readonly handled: false; readonly rewrittenPath?: string; readonly headers: Readonly<Record<string, string>> }
@@ -398,6 +597,9 @@ async function runMiddlewareChain(
     const timer = setTimeout(() => controller.abort(), middleware.timeout);
     timer.unref();
     try {
+      if (controller.signal.aborted) {
+        throw Object.assign(new Error('Middleware timed out.'), { status: 504 });
+      }
       const mwCtx = createMiddlewareContext(matchCtx, controller.signal, collectedHeaders);
       const decision = await Promise.race([
         Promise.resolve(middleware.handle(mwCtx)),
@@ -415,12 +617,13 @@ async function runMiddlewareChain(
       }
       if (control.kind === 'redirect') {
         const status = control.status ?? 302;
-        const isExternal = /^https:\/\//i.test(control.to);
-        if (!isExternal && !control.to.startsWith('/')) {
-          send(ctx.res, 500, { error: 'Middleware redirect target must start with "/" or "https://".' });
+        let location: string;
+        try {
+          location = validateRedirectTarget(control.to, ctx.mount, rawId, false);
+        } catch (err) {
+          send(ctx.res, 500, { error: (err as Error).message });
           return { handled: true };
         }
-        const location = isExternal ? control.to : outward(ctx.mount, `/${rawId}${control.to === '/' ? '' : control.to}`);
         ctx.res
           .writeHead(status, {
             ...collectedHeaders,
@@ -432,11 +635,22 @@ async function runMiddlewareChain(
         return { handled: true };
       }
       if (control.kind === 'rewrite') {
-        if (!control.to.startsWith('/') || control.to.startsWith('/api/')) {
-          send(ctx.res, 500, { error: 'Middleware rewrite target must be an in-App path starting with "/".' });
+        if (options.allowRewrite === false) {
+          send(ctx.res, 500, { error: 'Per-route middleware cannot rewrite the request path.' });
           return { handled: true };
         }
-        currentPath = control.to;
+        let normalized: string;
+        try {
+          normalized = validateRewriteTarget(control.to);
+        } catch (err) {
+          send(ctx.res, 500, { error: (err as Error).message });
+          return { handled: true };
+        }
+        if (isWebhookPath(options.routes, currentPath) || isWebhookPath(options.routes, normalized)) {
+          send(ctx.res, 500, { error: 'Middleware cannot rewrite to or from a webhook path.' });
+          return { handled: true };
+        }
+        currentPath = normalized;
       }
     } catch (error) {
       const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 500;
@@ -467,10 +681,16 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   if (!rawId || !rawRest.length) return false;
   const appId = decodeSegment(rawId);
   const host = (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
-  if (!host?.app.routes?.length || isTenantApp(host.app.app)) return false;
+  if (!host?.app.routes?.length || isTenantApp(host.app.app) || isRowPolicyApp(host.app.app)) return false;
   const segments = rawRest.filter(Boolean).map(decodeSegment);
   const matched = matchAppRoute(host.app.routes, segments);
   if (!matched) return false;
+
+  if (host.unavailable || ctx.hostingError) {
+    ctx.res.setHeader('cache-control', 'no-store');
+    send(ctx.res, 503, { error: host.unavailable ?? ctx.hostingError ?? 'Application is temporarily unavailable.' });
+    return true;
+  }
 
   const { route } = matched.route;
   const method = (ctx.req.method ?? 'GET').toUpperCase() as AppRouteMethod;
@@ -513,7 +733,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   let routeMwHeaders: Readonly<Record<string, string>> = {};
   if (route.middleware?.length) {
     const inAppPath = `/${segments.join('/')}`;
-    const mwOutcome = await runMiddlewareChain(ctx, rawId, inAppPath, route.middleware);
+    const mwOutcome = await runMiddlewareChain(ctx, rawId, inAppPath, route.middleware, { allowRewrite: false });
     if (mwOutcome.handled) return true;
     routeMwHeaders = mwOutcome.headers;
   }
@@ -530,6 +750,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     controller.abort();
   }, route.timeout);
   timer.unref();
+  const dbReleases: Array<() => void> = [];
 
   try {
     const rawBodyBuf = await readRawBody(ctx.req, controller.signal);
@@ -546,9 +767,8 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       }
     }
 
-    const db = await openRouteDb(ctx, appId, route.reads, () => open && !controller.signal.aborted);
-    const appMountPrefix = outward(ctx.mount, `/${rawId}`);
-    const helpers = createResponseHelpers(appMountPrefix);
+    const db = await openRouteDb(ctx, host, appId, route, () => open && !controller.signal.aborted, dbReleases);
+    const helpers = createResponseHelpers(ctx.mount, rawId);
 
     const run = async (
       commandName: string,
@@ -565,7 +785,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       if (!route.commands.includes(commandName)) {
         throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
       }
-      const registry = host.app.commands?.registry;
+      const registry = host.app.commands?.registry ?? (ctx.commands?.appId === appId ? ctx.commands.registry : undefined);
       if (!registry) {
         throw Object.assign(new Error('App has no command registry loaded.'), { status: 500 });
       }
@@ -575,16 +795,15 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       }
       let cmdActor: BusinessCommandActor;
       if (route.kind === 'webhook') {
-        const roleEntries = Object.entries(host.app.app.auth?.roles ?? {});
-        const serviceRoles = roleEntries.filter(([, grant]) => grant.service === true).map(([name]) => name);
-        if (serviceRoles.length) {
+        const serviceRole = resolveWebhookServiceRole(host.app.app, route);
+        if (serviceRole) {
           const slug =
             matched.route.pattern
               .replace(/[^a-z0-9_-]+/gi, '-')
               .replace(/^-+|-+$/g, '')
               .toLowerCase()
               .slice(0, 54) || 'route';
-          cmdActor = { id: `service:webhook-${slug}`, appId, roles: serviceRoles, kind: 'service' };
+          cmdActor = { id: `service:webhook-${slug}`, appId, roles: [serviceRole], kind: 'service' };
         } else if (commandDef.public) {
           cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
         } else {
@@ -613,7 +832,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
           registry,
           resources,
           (owner) => ctx.registry.configOf(owner)?.writable === true,
-          undefined,
+          ctx.commands?.appId === appId ? ctx.commands.events : undefined,
         );
         const envelope = {
           command: commandName,
@@ -671,6 +890,9 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
             signal: controller.signal,
           };
 
+    if (controller.signal.aborted) {
+      throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
+    }
     const result = await Promise.race([
       Promise.resolve(route.handle(handlerCtx as never)),
       new Promise<never>((_, reject) => {
@@ -681,19 +903,47 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     ]);
 
     const webRes = coerceRouteResponse(result, helpers);
-    /* Apply declarative public route cache headers when configured and response is 200. */
-    if (route.cache && route.auth === 'public' && !signedIn && webRes.status === 200 && !webRes.headers.has('cache-control')) {
+    /* Apply declarative public route cache headers only on anonymous, cookie-free GET/HEAD 200 responses. */
+    const cacheableMethod = method === 'GET' || method === 'HEAD';
+    const hasSetCookie =
+      webRes.headers.has('set-cookie') ||
+      (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
+        (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
+    const hasCookieSession = hasSessionCookie(ctx.req.headers.cookie) || Boolean(ctx.req.headers.cookie?.includes('session_token='));
+    if (
+      route.cache &&
+      route.auth === 'public' &&
+      !signedIn &&
+      cacheableMethod &&
+      !hasSetCookie &&
+      !hasCookieSession &&
+      webRes.status === 200 &&
+      !webRes.headers.has('cache-control')
+    ) {
       const window = cacheWindowSeconds(route.cache);
       const swr = window.staleWhileRevalidate ? `, stale-while-revalidate=${window.staleWhileRevalidate}` : '';
       webRes.headers.set('cache-control', `public, max-age=0, s-maxage=${window.revalidate}${swr}`);
-      if (route.cache.tags?.length) {
-        webRes.headers.set('cache-tag', route.cache.tags.join(','));
-        webRes.headers.set('surrogate-key', route.cache.tags.join(' '));
+      const tags = [
+        `mistri:${appId}`,
+        ...route.reads.map((table) => `mistri:${appId}:${table}`),
+        ...(route.cache.tags ?? []).map((tag) => `mistri:${appId}:tag:${tag}`),
+      ];
+      if (tags.length) {
+        webRes.headers.set('cache-tag', tags.join(','));
+        webRes.headers.set('surrogate-key', tags.join(' '));
       }
     }
     await writeWebResponse(ctx.res, webRes, head, routeMwHeaders);
     return true;
   } catch (error) {
+    if (error instanceof AppAccessDenied) {
+      if (!ctx.res.destroyed && !ctx.res.writableEnded) send(ctx.res, 403, { error: 'Forbidden.' });
+      return true;
+    }
+    if (error instanceof HttpError) {
+      if (!ctx.res.destroyed && !ctx.res.writableEnded) send(ctx.res, error.status, { error: error.message });
+      return true;
+    }
     if (error && typeof error === 'object' && 'code' in error && 'outcome' in error) {
       const mapped = businessCommandHttpError(error);
       if (!ctx.res.destroyed && !ctx.res.writableEnded) send(ctx.res, mapped.status, mapped.body);
@@ -712,6 +962,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     open = false;
     clearTimeout(timer);
     ctx.res.off('close', onClose);
+    for (const release of dbReleases.reverse()) release();
   }
 }
 
@@ -722,7 +973,12 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
 export async function runAppMiddleware(
   ctx: RequestContext,
   host?: {
-    readonly app: { readonly app?: Parameters<typeof isTenantApp>[0]; readonly middleware?: { readonly middleware: AppMiddleware } };
+    readonly unavailable?: string;
+    readonly app: {
+      readonly app?: Parameters<typeof isTenantApp>[0] & Parameters<typeof isRowPolicyApp>[0];
+      readonly routes?: readonly LoadedAppRoute[];
+      readonly middleware?: { readonly middleware: AppMiddleware };
+    };
   },
 ): Promise<{ kind: 'handled' } | { kind: 'rewrite'; path: string } | { kind: 'continue' }> {
   if (ctx.path.startsWith('/api/')) return { kind: 'continue' };
@@ -731,10 +987,20 @@ export async function runAppMiddleware(
   const appId = decodeSegment(rawId);
   const resolvedHost = host ?? (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
   const middleware = resolvedHost?.app.middleware?.middleware;
-  if (!middleware || (resolvedHost?.app.app && isTenantApp(resolvedHost.app.app))) return { kind: 'continue' };
+  if (
+    !middleware ||
+    resolvedHost?.unavailable ||
+    ctx.hostingError ||
+    (resolvedHost?.app.app && (isTenantApp(resolvedHost.app.app) || isRowPolicyApp(resolvedHost.app.app)))
+  ) {
+    return { kind: 'continue' };
+  }
 
   const inAppPath = rawRest.length ? `/${rawRest.filter(Boolean).map(decodeSegment).join('/')}` : '/';
-  const outcome = await runMiddlewareChain(ctx, rawId, inAppPath, [middleware]);
+  const outcome = await runMiddlewareChain(ctx, rawId, inAppPath, [middleware], {
+    allowRewrite: true,
+    routes: resolvedHost.app.routes,
+  });
   if (outcome.handled) return { kind: 'handled' };
   applySafeHeaders(ctx.res, outcome.headers);
   if (outcome.rewrittenPath) return { kind: 'rewrite', path: outcome.rewrittenPath };

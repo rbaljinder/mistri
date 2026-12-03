@@ -77,7 +77,9 @@ import {
   primaryKey,
   tableNamed,
   type DatabaseSchema,
+  type TableMeta,
 } from '@mistriwork/engine/shared/schema.js';
+import { splitInclude } from '@mistriwork/engine/shared/viewInclude.js';
 import { ANYONE, parseQuery } from '@mistriwork/engine/shared/query.js';
 import { bindRecordBranding, type BrandingBinding, type BrandingCatalog, type BrandingColumnKind } from '../../shared/branding.js';
 import { appComputedRules } from '../../shared/appComputed.js';
@@ -104,7 +106,7 @@ import { overlayPresentation, type AppPresentation } from './appPresentation.js'
 import { overlayAuthStore, type DeploymentAuth } from './deploymentAuth.js';
 import { iconGlyphsIn } from './iconPayload.js';
 import { accessibleSchema } from './appAccess.js';
-import { crossSourceReferences, isTenantApp, type AppRealm } from '../../shared/appModel.js';
+import { crossSourceReferences, isRowPolicyApp, isTenantApp, type AppRealm } from '../../shared/appModel.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { appUsesCommands, appUsesCommandsOfItsOwn } from '../../shared/appCommandIds.js';
 import { appComponents } from '../../shared/appComponentPlaces.js';
@@ -666,11 +668,14 @@ export async function loadApp(
   };
   const routeList = dir ? await routeFiles(dir) : [];
   const routes = routeList.length ? await loadAppRoutes(dir!, routeList, importServerModule) : [];
-  validateAppRoutes(routes, app, path);
+  validateAppRoutes(routes, app, path, commands ? new Set(Object.keys(commands.registry)) : undefined);
   const middlewareFile = besideMiddleware(home);
   const middleware = await loadAppMiddleware(middlewareFile, importServerModule);
   if (middleware && isTenantApp(app)) {
     throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
+  }
+  if (middleware && isRowPolicyApp(app)) {
+    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on row-policy Apps.`);
   }
   const extraAuthorityFacts = [...routeAuthorityFacts(routes), ...(middleware ? [`middleware ${basename(middleware.file)}`] : [])];
   const authority = await readAuthority(app, origins, dir ?? dirname(path), options.env, extraAuthorityFacts);
@@ -1182,6 +1187,68 @@ export function appThemeProblems(app: AppDef): FixedThemeProblem[] {
   return (app.ui.customThemes ?? []).flatMap((theme) => checkThemeWithFixes(theme, app.ui.theme));
 }
 
+function recordQueryPathError(schema: DatabaseSchema, start: TableMeta, path: string): string | undefined {
+  const parts = path.split('.');
+  let cur: TableMeta = start;
+  for (const seg of parts.slice(0, -1)) {
+    const col = cur.columns.find((c) => c.name === seg);
+    if (!col) return `column "${seg}" in "${path}" does not exist on "${cur.name}"`;
+    if (!col.references) return `column "${seg}" in "${path}" on "${cur.name}" is not a foreign key`;
+    const next = findTable(schema, col.references.table) ?? tableNamed(schema, col.references.table);
+    if (!next) return `referenced table "${col.references.table}" for "${path}" was not found`;
+    cur = next;
+  }
+  const leaf = parts[parts.length - 1];
+  const has =
+    leaf === '$label' ||
+    (leaf === 'tags' && Boolean(cur.tags)) ||
+    (leaf === 'cover' && Boolean(cur.cover)) ||
+    cur.columns.some((c) => c.name === leaf) ||
+    Boolean(cur.rollups && Object.hasOwn(cur.rollups, leaf)) ||
+    Boolean(cur.computed && Object.hasOwn(cur.computed, leaf));
+  return has ? undefined : `column "${leaf}" in "${path}" does not exist on "${cur.name}"`;
+}
+
+function recordQueryProblems(app: AppDef, schema: DatabaseSchema): string[] {
+  const out: string[] = [];
+  const check = (prefix: string, table: TableMeta, paths: readonly string[] | undefined) => {
+    for (const p of paths ?? []) {
+      const err = recordQueryPathError(schema, table, p);
+      if (err) out.push(`${prefix}: ${err}`);
+    }
+  };
+  for (const [key, view] of Object.entries(app.views)) {
+    const rq = 'page' in view ? view.page?.recordQuery : undefined;
+    if (!rq) continue;
+    const base = tableNamed(schema, rq.from);
+    if (!base) {
+      out.push(`view "${key}": record.from "${rq.from}" does not exist in the schema`);
+      continue;
+    }
+    check(`view "${key}": record.show`, base, rq.show);
+    const { parents, children } = splitInclude(rq.include);
+    for (const parent of parents)
+      check(
+        `view "${key}": record.include.${parent.alias}`,
+        base,
+        parent.show.map((p) => `${parent.via}.${p}`),
+      );
+    for (const child of Object.values(children)) {
+      const target = tableNamed(schema, child.from);
+      if (!target) {
+        out.push(`view "${key}": record.include.${child.alias}: table "${child.from}" does not exist in the schema`);
+        continue;
+      }
+      for (const col of Array.isArray(child.by) ? child.by : [child.by]) {
+        if (!target.columns.some((c) => c.name === col))
+          out.push(`view "${key}": record.include.${child.alias}: column "${col}" in "by" does not exist on "${target.name}"`);
+      }
+      check(`view "${key}": record.include.${child.alias}`, target, child.show);
+    }
+  }
+  return out;
+}
+
 export function appProblems(loaded: LoadedApp, schema: DatabaseSchema): string[] {
   const home = loaded.dir ?? dirname(loaded.path);
   const at = (file: string) => relative(home, file) || file;
@@ -1250,6 +1317,7 @@ export function appProblems(loaded: LoadedApp, schema: DatabaseSchema): string[]
       if (line) problems.push(`${manifest}: ${locateProblem(loaded.origins, `view "${key}": ${line} ${OUTSIDE_RESOURCES}`)}`);
     }
   }
+  problems.push(...recordQueryProblems(loaded.app, schema).map((p) => `${manifest}: ${locateProblem(loaded.origins, p)}`));
   problems.push(...resolveResources(loaded.app, schema).problems.map((p) => `${manifest}: ${locateProblem(loaded.origins, p)}`));
   problems.push(...appTransitionRules(loaded.app, schema).problems.map((p) => `${manifest}: ${locateProblem(loaded.origins, p)}`));
   problems.push(...appNotifyRules(loaded.app, schema).problems.map((p) => `${manifest}: ${locateProblem(loaded.origins, p)}`));

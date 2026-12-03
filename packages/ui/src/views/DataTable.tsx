@@ -4,7 +4,18 @@ import { Button } from '@ui-sdk/react/button';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
-import { type CSSProperties, Fragment, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  Fragment,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Editable,
   EditableInput,
@@ -17,6 +28,8 @@ import {
   WidthsHandle,
 } from '@mistriwork/ui/behaviors/index.js';
 import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { compareCells, sameRows } from './tableRules.js';
 
 /** Sort direction for a `DataTable` column. */
@@ -350,7 +363,19 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const valB = editB !== undefined ? editB : col.sortValue ? col.sortValue(b.row) : readColumnRawValue(b.row, col);
       return compareCells(valA, valB, dir);
     });
-  }, [data, sort, manualSort, columnsById, localEdits]);
+  }, [data, sort, manualSort, columnsById, localEdits, getRowId]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(rootRef) ?? popupContainer();
 
   const totalItems = totalCount ?? sortedRows.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
@@ -538,7 +563,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
         onClick={(e) => {
           if (!onRowClick) return;
           const target = e.target as HTMLElement;
-          if (target.closest('button, input, a, [data-slot="checkbox"], [data-slot="menu-trigger"], [data-slot="editable-input"]')) {
+          if (
+            target.closest(
+              'button, input, a, [data-slot="checkbox"], [data-slot="menu-trigger"], [data-slot="editable-input"], [data-slot="editable-value"]',
+            )
+          ) {
             return;
           }
           onRowClick(row);
@@ -600,11 +629,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
         {rowActions && (
           <td className="nx-table-cell nx-table-cell-actions" onClick={(e) => e.stopPropagation()}>
             {actionsForRow.length > 0 && (
-              <Menu>
+              <Menu container={portalContainer}>
                 <MenuTrigger className="nx-table-row-menu-btn" aria-label={words?.rowActions ?? 'Row actions'}>
                   <Icon name="dots-three" size={16} weight="bold" />
                 </MenuTrigger>
-                <MenuContent align="end" sideOffset={4} className="nx-table-menu">
+                <MenuContent
+                  align="end"
+                  sideOffset={4}
+                  container={portalContainer}
+                  data-component={componentScope}
+                  className="nx-table-menu"
+                >
                   {actionsForRow.map((act, aIdx) => (
                     <Fragment key={act.id}>
                       {act.destructive && aIdx > 0 && <MenuSeparator className="nx-menu-sep" />}
@@ -702,11 +737,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
                         )}
 
                         {(col.sortable || canHide) && (
-                          <Menu>
+                          <Menu container={portalContainer}>
                             <MenuTrigger className="nx-table-th-menu-btn" aria-label={`${labelText} column options`}>
                               <Icon name="caret-down" size={11} weight="bold" />
                             </MenuTrigger>
-                            <MenuContent align="start" sideOffset={4} className="nx-table-menu">
+                            <MenuContent
+                              align="start"
+                              sideOffset={4}
+                              container={portalContainer}
+                              data-component={componentScope}
+                              className="nx-table-menu"
+                            >
                               {col.sortable && (
                                 <>
                                   <MenuItem
@@ -858,18 +899,24 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const rangeEnd = Math.min(totalItems, clampedPage * pageSize);
 
   return (
-    <div ref={ref} className={cx('nx-data-table-wrap', className)}>
+    <div ref={setRootRef} className={cx('nx-data-table-wrap', className)}>
       {(toolbar || columnConfigurable) && (
         <div className="nx-table-toolbar">
           <div className="nx-table-toolbar-left">{toolbar}</div>
           {columnConfigurable && (
             <div className="nx-table-toolbar-right">
-              <Popover>
+              <Popover container={portalContainer}>
                 <PopoverTrigger className="nx-table-columns-btn">
                   <Icon name="columns" size={14} />
                   <span>{words?.columnsButton ?? 'Columns'}</span>
                 </PopoverTrigger>
-                <PopoverContent align="end" sideOffset={6} className="nx-table-columns-popover">
+                <PopoverContent
+                  align="end"
+                  sideOffset={6}
+                  container={portalContainer}
+                  data-component={componentScope}
+                  className="nx-table-columns-popover"
+                >
                   <div className="nx-table-columns-header">
                     <span>{words?.displayColumns ?? 'Display columns'}</span>
                     <span className="nx-table-columns-hint">{words?.dragToReorder ?? 'Drag to reorder'}</span>

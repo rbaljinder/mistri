@@ -29,6 +29,7 @@ export function operationRefusal(request: {
   appConfigured: boolean;
   dialect: string;
   rowsKept: boolean;
+  hiddenColumns?: boolean;
 }): { status: number; error: string } | undefined {
   if (request.appConfigured)
     return { status: 403, error: 'Trying an API is part of the database browser; an application does not offer it.' };
@@ -39,6 +40,11 @@ export function operationRefusal(request: {
       status: 403,
       error: 'This connection keeps its rows in ("rows": false), and an API\'s answer is rows, so it is not tried here.',
     };
+  if (request.hiddenColumns)
+    return {
+      status: 403,
+      error: 'This connection hides columns ("hidden"), and an API\'s raw response body can include them, so it is not tried here.',
+    };
   return undefined;
 }
 
@@ -48,7 +54,13 @@ const isParams = (value: unknown): value is Record<string, string> =>
 export async function httpOperationRoutes(post: PostContext): Promise<boolean> {
   const { res, path, body, adapter, schema, registry, connection, appConfigured } = post;
   if (path !== DESCRIBE && path !== TRY) return false;
-  const refused = operationRefusal({ appConfigured, dialect: schema.dialect, rowsKept: registry.configOf(connection)?.rows === false });
+  const config = registry.configOf(connection);
+  const refused = operationRefusal({
+    appConfigured,
+    dialect: schema.dialect,
+    rowsKept: config?.rows === false,
+    hiddenColumns: Boolean(config?.hidden),
+  });
   if (refused) {
     send(res, refused.status, { error: refused.error });
     return true;

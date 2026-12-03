@@ -59,8 +59,10 @@ import { embedDoorFor } from '../embed/crossOrigin.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Registry } from '@mistriwork/engine/server/connections.js';
 import { Refusal, TransactionOutcomeUnknown, WriteConflict } from '@mistriwork/engine/adapters/adapter.js';
+import { filterAddressWord } from '@mistriwork/engine/shared/listFilters.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
-import { isRowPolicyApp, isTenantApp } from '../../shared/app.js';
+import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/app.js';
+import { resolveHome, type HomePrincipal } from '../../shared/appHome.js';
 import type { AppHost } from '../app/apps.js';
 import { catalogLocales, requestLocale, unvaryOnLanguage } from '../app/readerLocale.js';
 import type { ConfigLayout } from '@mistriwork/engine/shared/recordview.js';
@@ -456,6 +458,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => !ctx.path.startsWith('/api/') && pwaRoute(ctx, ctx.path, (id) => ctx.appHosts?.find((host) => host.app.app.id === id)?.app.app),
   async (ctx) => {
     if (ctx.path.startsWith('/api/')) return false;
+    const originalPath = ctx.path;
     let activeCtx = ctx;
     const [, rawId] = activeCtx.path.split('/');
     const host = rawId ? (activeCtx.appHosts ?? []).find((h) => h.app.app.id === decodeSegment(rawId)) : undefined;
@@ -476,7 +479,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
       send(activeCtx.res, 404, { error: HEADLESS_SCREEN });
       return true;
     }
-    await serveShell(activeCtx);
+    await serveShell(activeCtx, activeCtx.path !== originalPath ? activeCtx.path : undefined);
     return true;
   },
   /* A read of the API, on the source its query names. */
@@ -688,7 +691,7 @@ function rewrittenAddress(ctx: RequestContext): string | undefined {
   return to === undefined ? undefined : `/${id}${to}`;
 }
 
-async function serveShell(ctx: RequestContext): Promise<void> {
+async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<void> {
   const { req, res } = ctx;
   /* The pages as this request arrived with them: the head's source narrows them for its own reader. */
   const pages = ctx.configPages.slice();
@@ -723,11 +726,12 @@ async function serveShell(ctx: RequestContext): Promise<void> {
   const served = servedHost?.app.app;
   /* Who the page is drawn for, so its first paint is guessed in their theme (ui.theme.for, themeResolve.ts). */
   const audience = { public: ctx.identity.id === undefined, roles: sessionRoles(ctx.identity.role) };
+  const homePrincipal: HomePrincipal = audience.public ? { signedIn: false } : { signedIn: true, roles: audience.roles };
   /* Its control kit (Preview), preloaded and installed before the first render; an App without one says nothing. */
   const uiKit = served ? uiKitHref(served.id, servedHost.app.components, (href) => outward(ctx.mount, href)) : undefined;
   const visitorComponentIds = served && servedHost.auth && audience.public ? publicComponentIds(served, servedHost.app.pages) : undefined;
   const pageAssets = served
-    ? pageAssetFor(served, servedHost.app.components, ctx.path, (href) => outward(ctx.mount, href), visitorComponentIds)
+    ? pageAssetFor(served, servedHost.app.components, ctx.path, (href) => outward(ctx.mount, href), homePrincipal, visitorComponentIds)
     : undefined;
   const pageAsset = pageAssets?.pageAsset;
   const layoutAssets = pageAssets?.layoutAssets;
@@ -843,6 +847,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
       : {}),
     mount,
     path: ctx.path,
+    ...(rewrittenPath ? { rewrittenPath } : {}),
     ...(uiKit ? { uiKit } : {}),
     ...(layoutAssets?.length ? { layoutAssets } : {}),
     ...(pageAsset ? { pageAsset } : {}),
@@ -861,8 +866,10 @@ async function serveShell(ctx: RequestContext): Promise<void> {
     /* Detach any request-scoped SSR close listener so background SWR refreshes complete cleanly. */
     if (onSsrClose) res.off('close', onSsrClose);
     const origin = requestOrigin(req, ctx.bound) ?? '';
-    const cacheKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${ctx.url.search}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
-    const anonReq = anonymousRequest(ctx);
+    const canonicalSearch = canonicalCacheSearch(served, head?.viewKey, ctx.url.searchParams);
+    const rwKey = !staticHtml && rewrittenPath ? '|rw' : '';
+    const cacheKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${canonicalSearch}${rwKey}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
+    const anonReq = anonymousRequest(ctx, `${ctx.path}${canonicalSearch}`);
     const anonLoop = anonymousLoopback(ctx, pages);
     const anonSsrRead = (method: 'GET' | 'POST', target: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal) =>
       ssrLoopback(ctx, pages, true)(method, target, body, headers, signal);
@@ -876,7 +883,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
           servedHost?.app.components
             ? {
                 appId: served.id,
-                search: ctx.url.search,
+                search: canonicalSearch,
                 components: servedHost.app.components,
                 read: anonSsrRead,
                 visitor: true,
@@ -896,7 +903,7 @@ async function serveShell(ctx: RequestContext): Promise<void> {
                 data: async () => {
                   const page = await firstPaint({
                     path: ctx.path,
-                    search: ctx.url.search,
+                    search: canonicalSearch,
                     loop: anonLoop,
                     rooms: APP_PAINT_ROOMS,
                   });
@@ -969,15 +976,53 @@ function appGeneration(app: object): number {
   return gen;
 }
 
+/** Strip undeclared query parameters and sort canonically so arbitrary query strings cannot bust or evict L1 LRU. */
+function canonicalCacheSearch(served: AppDef, viewKey: string | undefined, searchParams: URLSearchParams): string {
+  if (!searchParams.size) return '';
+  const view = viewKey && Object.hasOwn(served.views, viewKey) ? (served.views[viewKey] as unknown as Record<string, unknown>) : undefined;
+  if (!view) return '';
+  const allowed = new Set<string>();
+  const page = view.page as { params?: readonly string[] } | undefined;
+  if (page) {
+    for (const p of page.params ?? []) allowed.add(p);
+  } else if (Array.isArray(view.sections)) {
+    if (Array.isArray(view.windows) && view.windows.length) allowed.add('period');
+    if (Array.isArray(view.filters)) for (const f of view.filters) if (typeof f === 'string') allowed.add(f);
+    for (const list of [view.sections, view.aside]) {
+      if (!Array.isArray(list)) continue;
+      for (const sec of list as Array<{ windowKey?: unknown }>) {
+        if (typeof sec?.windowKey === 'string') allowed.add(`period.${sec.windowKey}`);
+      }
+    }
+  } else if (typeof view.table === 'string') {
+    if (Array.isArray(view.tabs) && view.tabs.length) allowed.add('tab');
+    if (Array.isArray(view.filters)) {
+      for (const f of view.filters) if (typeof f === 'string') allowed.add(filterAddressWord(f));
+    }
+    allowed.add('search');
+    allowed.add('sort');
+    allowed.add('q');
+  }
+  if (!allowed.size) return '';
+  const kept: Array<[string, string]> = [];
+  for (const [k, v] of searchParams.entries()) {
+    if (allowed.has(k)) kept.push([k, v]);
+  }
+  if (!kept.length) return '';
+  kept.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const canonical = new URLSearchParams(kept).toString();
+  return canonical ? `?${canonical}` : '';
+}
+
 /** A detached, credential-free request snapshot for rendering publicly cacheable HTML and SWR refreshes. */
-function anonymousRequest(ctx: GatedContext): IncomingMessage {
+function anonymousRequest(ctx: GatedContext, urlOverride?: string): IncomingMessage {
   const headers: Record<string, string | string[] | undefined> = { ...ctx.req.headers };
   delete headers.cookie;
   delete headers.authorization;
   if (ctx.bound.identityHeader) delete headers[ctx.bound.identityHeader.toLowerCase()];
   return {
     method: 'GET',
-    url: ctx.req.url ?? ctx.path,
+    url: urlOverride ?? ctx.req.url ?? ctx.path,
     headers,
     httpVersion: ctx.req.httpVersion,
     httpVersionMajor: ctx.req.httpVersionMajor,
@@ -1209,10 +1254,11 @@ function webhookLoopback(req: IncomingMessage, serving: Serving, appHosts: AppHo
 
 /** Resolve the compiled JS/CSS assets for a free-form page and its nested layouts matching this path, for `<head>` preloading. */
 function pageAssetFor(
-  served: { id: string; views: Readonly<Record<string, unknown>>; home?: readonly { view: string; when?: unknown }[] },
+  served: Pick<AppDef, 'id' | 'views' | 'home'>,
   components: Parameters<typeof pageAssetHref>[1],
   path: string,
   outwardFn: (inside: string) => string,
+  principal: HomePrincipal,
   allowedIds?: ReadonlySet<string>,
 ):
   | {
@@ -1224,7 +1270,7 @@ function pageAssetFor(
   const segments = path.split('/').filter(Boolean).slice(1);
   let matched: unknown;
   if (!segments.length) {
-    const homeKey = served.home?.find((rule) => !rule.when)?.view ?? served.home?.[0]?.view;
+    const homeKey = served.home?.length ? resolveHome(served, principal) : undefined;
     if (homeKey && Object.hasOwn(served.views, homeKey)) matched = served.views[homeKey];
   } else {
     const first = decodeSegment(segments[0] ?? '');

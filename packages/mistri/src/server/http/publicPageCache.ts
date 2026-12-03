@@ -20,6 +20,8 @@ import { cacheWindowSeconds, type AppPublicCache } from '../../shared/appPublicC
 const DEFAULT_MAX_ENTRIES = 512;
 const MAX_KEY_LENGTH = 1_024;
 const L2_KEY_PREFIX = 'mistri:pubhtml:v1:';
+const L2_EPOCH_PREFIX = 'mistri:pubepoch:v1:';
+const L2_EPOCH_TTL_MS = 14 * 24 * 3_600_000;
 const INVALIDATE_CHANNEL = 'mistri:public-page-invalidate:v1';
 
 /** Better Auth / mistri session cookie presence check (fails closed on any auth session cookie). */
@@ -53,6 +55,18 @@ interface PublicCacheResult {
   readonly page: RenderedHtmlPage;
 }
 
+interface LocalEpochSnapshot {
+  readonly appEpoch: number;
+  readonly tableEpochs: Readonly<Record<string, number>>;
+  readonly tagEpochs: Readonly<Record<string, number>>;
+}
+
+interface L2EpochSnapshot {
+  readonly appEpoch: string;
+  readonly tableEpochs: Readonly<Record<string, string>>;
+  readonly tagEpochs: Readonly<Record<string, string>>;
+}
+
 interface CacheEntry {
   readonly page: RenderedHtmlPage;
   readonly freshUntil: number;
@@ -60,6 +74,14 @@ interface CacheEntry {
   readonly appEpoch: number;
   readonly tableEpochs: Readonly<Record<string, number>>;
   readonly tagEpochs: Readonly<Record<string, number>>;
+  readonly l2AppEpoch?: string;
+  readonly l2TableEpochs?: Readonly<Record<string, string>>;
+  readonly l2TagEpochs?: Readonly<Record<string, string>>;
+}
+
+interface InFlightRender {
+  readonly snapshot: LocalEpochSnapshot;
+  readonly promise: Promise<{ readonly page: RenderedHtmlPage | undefined; readonly valid: boolean }>;
 }
 
 interface InvalidationNotice {
@@ -142,16 +164,18 @@ export type PublicCachePurgeHook = (event: PublicCacheInvalidationEvent) => void
  */
 export class PublicPageCache {
   private readonly entries = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<RenderedHtmlPage | undefined>>();
+  private readonly inFlight = new Map<string, InFlightRender>();
   private readonly revalidating = new Set<string>();
   private readonly appEpochs = new Map<string, number>();
   private readonly tableEpochs = new Map<string, number>();
   private readonly tagEpochs = new Map<string, number>();
+  private readonly pendingL2Epochs = new Map<string, string>();
   private readonly purgeHooks = new Set<PublicCachePurgeHook>();
   private readonly instanceId = Math.random().toString(36).slice(2, 10);
   private readonly l2: CacheStore | undefined;
   private readonly maxEntries: number;
   private readonly now: () => number;
+  private l2EpochSeq = 0;
   private unsubscribe?: () => void;
 
   constructor(options: { maxEntries?: number; now?: () => number; l2?: CacheStore; onInvalidate?: PublicCachePurgeHook } = {}) {
@@ -201,6 +225,7 @@ export class PublicPageCache {
     if (!tables.length) return;
     const unique = [...new Set(tables)];
     this.bumpTables(appId, unique);
+    this.persistL2Epochs(unique.map((table) => this.l2TableEpochKey(appId, table)));
     this.publish({ origin: this.instanceId, appId, tables: unique });
     this.notifyPurge({
       appId,
@@ -215,6 +240,7 @@ export class PublicPageCache {
     if (!tags.length) return;
     const unique = [...new Set(tags)];
     this.bumpTags(appId, unique);
+    this.persistL2Epochs(unique.map((tag) => this.l2TagEpochKey(appId, tag)));
     this.publish({ origin: this.instanceId, appId, tags: unique });
     this.notifyPurge({
       appId,
@@ -227,6 +253,7 @@ export class PublicPageCache {
   /** Invalidate every cached public page for an App (e.g., on App hot-reload). */
   invalidateApp(appId: string): void {
     this.bumpApp(appId);
+    this.persistL2Epochs([this.l2AppEpochKey(appId)]);
     this.publish({ origin: this.instanceId, appId, all: true });
     this.notifyPurge({
       appId,
@@ -242,6 +269,7 @@ export class PublicPageCache {
     this.entries.clear();
     this.inFlight.clear();
     this.revalidating.clear();
+    this.pendingL2Epochs.clear();
   }
 
   private notifyPurge(event: PublicCacheInvalidationEvent): void {
@@ -283,7 +311,7 @@ export class PublicPageCache {
 
     /* Check shared Valkey L2 cache when configured. */
     if (this.l2) {
-      const l2Hit = await this.readL2(key, appId, now);
+      const l2Hit = await this.readL2(key, appId, plan, now);
       if (l2Hit) {
         this.putL1(key, l2Hit);
         if (now < l2Hit.freshUntil) return { status: 'HIT', page: l2Hit.page };
@@ -294,28 +322,34 @@ export class PublicPageCache {
       }
     }
 
-    /* Stampede coalescing: concurrent misses share one render. */
-    let pending = this.inFlight.get(key);
-    if (!pending) {
+    /* Stampede coalescing: concurrent misses share one render only while its epoch snapshot remains valid. */
+    let active = this.inFlight.get(key);
+    if (!active || !this.snapshotValid(appId, active.snapshot)) {
       const snapshot = this.snapshotEpochs(appId, plan);
-      pending = render()
-        .then((page) => {
-          if (page?.complete) {
-            const entry = this.makeEntry(page, plan.policy, snapshot);
+      const flight: InFlightRender = {
+        snapshot,
+        promise: (async () => {
+          const l2Snapshot = this.l2 ? await this.snapshotL2Epochs(appId, plan) : undefined;
+          const page = await render();
+          if (!page) return { page: undefined, valid: false };
+          const entry = this.makeEntry(page, plan.policy, snapshot, l2Snapshot);
+          const valid = page.complete && this.epochsValid(appId, entry);
+          if (valid) {
             this.putL1(key, entry);
             void this.writeL2(key, entry, plan.policy);
           }
-          return page;
-        })
-        .finally(() => {
-          if (this.inFlight.get(key) === pending) this.inFlight.delete(key);
-        });
-      this.inFlight.set(key, pending);
+          return { page, valid };
+        })().finally(() => {
+          if (this.inFlight.get(key) === flight) this.inFlight.delete(key);
+        }),
+      };
+      this.inFlight.set(key, flight);
+      active = flight;
     }
 
-    const page = await pending;
+    const { page, valid } = await active.promise;
     if (!page) return undefined;
-    return { status: page.complete ? 'MISS' : 'BYPASS', page };
+    return { status: page.complete && valid ? 'MISS' : 'BYPASS', page };
   }
 
   private revalidateInBackground(
@@ -327,14 +361,17 @@ export class PublicPageCache {
     if (this.revalidating.has(key)) return;
     this.revalidating.add(key);
     const snapshot = this.snapshotEpochs(appId, plan);
-    void render()
-      .then((page) => {
-        if (page?.complete) {
-          const entry = this.makeEntry(page, plan.policy, snapshot);
+    void (async () => {
+      const l2Snapshot = this.l2 ? await this.snapshotL2Epochs(appId, plan) : undefined;
+      const page = await render();
+      if (page?.complete) {
+        const entry = this.makeEntry(page, plan.policy, snapshot, l2Snapshot);
+        if (this.epochsValid(appId, entry)) {
           this.putL1(key, entry);
           void this.writeL2(key, entry, plan.policy);
         }
-      })
+      }
+    })()
       .catch(() => {
         /* Background revalidation errors keep the stale copy until expiry. */
       })
@@ -366,7 +403,7 @@ export class PublicPageCache {
     }
   }
 
-  private snapshotEpochs(appId: string, plan: PublicCachePlan) {
+  private snapshotEpochs(appId: string, plan: PublicCachePlan): LocalEpochSnapshot {
     const appEpoch = this.appEpochs.get(appId) ?? 0;
     const tableEpochs: Record<string, number> = {};
     for (const table of plan.tables) tableEpochs[table] = this.tableEpochs.get(`${appId}\0${table}`) ?? 0;
@@ -375,10 +412,22 @@ export class PublicPageCache {
     return { appEpoch, tableEpochs, tagEpochs };
   }
 
+  private snapshotValid(appId: string, snapshot: LocalEpochSnapshot): boolean {
+    if ((this.appEpochs.get(appId) ?? 0) !== snapshot.appEpoch) return false;
+    for (const [table, version] of Object.entries(snapshot.tableEpochs)) {
+      if ((this.tableEpochs.get(`${appId}\0${table}`) ?? 0) !== version) return false;
+    }
+    for (const [tag, version] of Object.entries(snapshot.tagEpochs)) {
+      if ((this.tagEpochs.get(`${appId}\0${tag}`) ?? 0) !== version) return false;
+    }
+    return true;
+  }
+
   private makeEntry(
     page: RenderedHtmlPage,
     policy: AppPublicCache,
-    snapshot: { appEpoch: number; tableEpochs: Record<string, number>; tagEpochs: Record<string, number> },
+    snapshot: LocalEpochSnapshot,
+    l2Snapshot?: L2EpochSnapshot,
   ): CacheEntry {
     const createdAt = this.now();
     const window = cacheWindowSeconds(policy);
@@ -391,18 +440,18 @@ export class PublicPageCache {
       appEpoch: snapshot.appEpoch,
       tableEpochs: snapshot.tableEpochs,
       tagEpochs: snapshot.tagEpochs,
+      ...(l2Snapshot
+        ? {
+            l2AppEpoch: l2Snapshot.appEpoch,
+            l2TableEpochs: l2Snapshot.tableEpochs,
+            l2TagEpochs: l2Snapshot.tagEpochs,
+          }
+        : {}),
     };
   }
 
   private epochsValid(appId: string, entry: CacheEntry): boolean {
-    if ((this.appEpochs.get(appId) ?? 0) !== entry.appEpoch) return false;
-    for (const [table, version] of Object.entries(entry.tableEpochs)) {
-      if ((this.tableEpochs.get(`${appId}\0${table}`) ?? 0) !== version) return false;
-    }
-    for (const [tag, version] of Object.entries(entry.tagEpochs)) {
-      if ((this.tagEpochs.get(`${appId}\0${tag}`) ?? 0) !== version) return false;
-    }
-    return true;
+    return this.snapshotValid(appId, entry);
   }
 
   private bumpApp(appId: string): void {
@@ -433,17 +482,117 @@ export class PublicPageCache {
     return `${L2_KEY_PREFIX}${createHash('sha256').update(key).digest('base64url')}`;
   }
 
-  private async readL2(key: string, appId: string, now: number): Promise<CacheEntry | undefined> {
+  private l2AppEpochKey(appId: string): string {
+    return `${L2_EPOCH_PREFIX}app:${appId}`;
+  }
+
+  private l2TableEpochKey(appId: string, table: string): string {
+    return `${L2_EPOCH_PREFIX}tbl:${appId}:${table}`;
+  }
+
+  private l2TagEpochKey(appId: string, tag: string): string {
+    return `${L2_EPOCH_PREFIX}tag:${appId}:${tag}`;
+  }
+
+  private persistL2Epochs(keys: readonly string[]): void {
+    if (!this.l2 || !keys.length) return;
+    for (const key of keys) {
+      const token = `${this.instanceId}:${++this.l2EpochSeq}:${this.now()}`;
+      this.pendingL2Epochs.set(key, token);
+      void this.l2
+        .set(key, token, L2_EPOCH_TTL_MS)
+        .catch(() => {})
+        .finally(() => {
+          if (this.pendingL2Epochs.get(key) === token) this.pendingL2Epochs.delete(key);
+        });
+    }
+  }
+
+  private async readL2Keys(keys: readonly string[]): Promise<Array<string | undefined>> {
+    if (!this.l2 || !keys.length) return [];
+    const values = this.l2.mget ? await this.l2.mget(keys) : await Promise.all(keys.map((k) => this.l2!.get(k)));
+    return keys.map((k, i) => this.pendingL2Epochs.get(k) ?? values[i]);
+  }
+
+  private async snapshotL2Epochs(appId: string, plan: PublicCachePlan): Promise<L2EpochSnapshot> {
+    const keys = [
+      this.l2AppEpochKey(appId),
+      ...plan.tables.map((table) => this.l2TableEpochKey(appId, table)),
+      ...plan.customTags.map((tag) => this.l2TagEpochKey(appId, tag)),
+    ];
+    try {
+      const vals = await this.readL2Keys(keys);
+      const appEpoch = vals[0] ?? '';
+      const tableEpochs: Record<string, string> = {};
+      plan.tables.forEach((table, i) => {
+        tableEpochs[table] = vals[1 + i] ?? '';
+      });
+      const tagEpochs: Record<string, string> = {};
+      plan.customTags.forEach((tag, i) => {
+        tagEpochs[tag] = vals[1 + plan.tables.length + i] ?? '';
+      });
+      return { appEpoch, tableEpochs, tagEpochs };
+    } catch {
+      return { appEpoch: '', tableEpochs: {}, tagEpochs: {} };
+    }
+  }
+
+  private async readL2(key: string, appId: string, plan: PublicCachePlan, now: number): Promise<CacheEntry | undefined> {
     if (!this.l2) return undefined;
     try {
-      const raw = await this.l2.get(this.l2Key(key));
+      const localBefore = this.snapshotEpochs(appId, plan);
+      const epochKeys = [
+        this.l2AppEpochKey(appId),
+        ...plan.tables.map((table) => this.l2TableEpochKey(appId, table)),
+        ...plan.customTags.map((tag) => this.l2TagEpochKey(appId, tag)),
+      ];
+      const allKeys = [this.l2Key(key), ...epochKeys];
+      const fetched = this.l2.mget ? await this.l2.mget(allKeys) : await Promise.all(allKeys.map((k) => this.l2!.get(k)));
+      const raw = fetched[0];
       if (!raw) return undefined;
       const parsed = JSON.parse(raw) as CacheEntry;
       if (!parsed?.page || typeof parsed.page.html !== 'string') return undefined;
       if (now >= parsed.staleUntil) return undefined;
-      /* Re-bind epochs to this instance's current epochs only if created after any local invalidation. */
-      if (!this.epochsValid(appId, parsed)) return undefined;
-      return parsed;
+      if (!this.snapshotValid(appId, localBefore)) return undefined;
+
+      /* Verify authoritative Valkey L2 invalidation epochs so restarted pods never resurrect stale HTML. */
+      const epochByKey = new Map<string, string>();
+      epochKeys.forEach((epochKey, i) => {
+        epochByKey.set(epochKey, this.pendingL2Epochs.get(epochKey) ?? fetched[1 + i] ?? '');
+      });
+      if ((epochByKey.get(this.l2AppEpochKey(appId)) ?? '') !== (parsed.l2AppEpoch ?? '')) return undefined;
+
+      const parsedTables = Object.keys(parsed.tableEpochs ?? {});
+      const parsedTags = Object.keys(parsed.tagEpochs ?? {});
+      const extraKeys: string[] = [];
+      for (const table of parsedTables) {
+        const k = this.l2TableEpochKey(appId, table);
+        if (!epochByKey.has(k)) extraKeys.push(k);
+      }
+      for (const tag of parsedTags) {
+        const k = this.l2TagEpochKey(appId, tag);
+        if (!epochByKey.has(k)) extraKeys.push(k);
+      }
+      if (extraKeys.length) {
+        const extraVals = await this.readL2Keys(extraKeys);
+        extraKeys.forEach((k, i) => epochByKey.set(k, extraVals[i] ?? ''));
+      }
+      for (const table of new Set([...plan.tables, ...parsedTables])) {
+        const current = epochByKey.get(this.l2TableEpochKey(appId, table)) ?? '';
+        if (current !== (parsed.l2TableEpochs?.[table] ?? '')) return undefined;
+      }
+      for (const tag of new Set([...plan.customTags, ...parsedTags])) {
+        const current = epochByKey.get(this.l2TagEpochKey(appId, tag)) ?? '';
+        if (current !== (parsed.l2TagEpochs?.[tag] ?? '')) return undefined;
+      }
+
+      /* Re-bind local epoch counters to this instance's current epochs so L1 tracks future local/pubsub bumps. */
+      return {
+        ...parsed,
+        appEpoch: localBefore.appEpoch,
+        tableEpochs: localBefore.tableEpochs,
+        tagEpochs: localBefore.tagEpochs,
+      };
     } catch {
       return undefined;
     }
@@ -474,22 +623,28 @@ export function publicPageCacheFor(registry: Registry): PublicPageCache {
   return cache;
 }
 
+function cacheForInvalidation(registry: Registry): PublicPageCache | undefined {
+  const existing = caches.get(registry);
+  if (existing) return existing;
+  return registry.cache()?.kind === 'valkey' ? publicPageCacheFor(registry) : undefined;
+}
+
 /** Notify the registry's public HTML cache that tables of an App were mutated. */
 export function invalidatePublicTables(registry: Registry | undefined, appId: string | undefined, tables: readonly string[]): void {
   if (!registry || !appId || !tables.length) return;
-  caches.get(registry)?.invalidateTables(appId, tables);
+  cacheForInvalidation(registry)?.invalidateTables(appId, tables);
 }
 
 /** Notify the registry's public HTML cache that logical custom tags of an App were invalidated. */
 export function invalidatePublicTags(registry: Registry | undefined, appId: string | undefined, tags: readonly string[]): void {
   if (!registry || !appId || !tags.length) return;
-  caches.get(registry)?.invalidateTags(appId, tags);
+  cacheForInvalidation(registry)?.invalidateTags(appId, tags);
 }
 
 /** Notify the registry's public HTML cache that an App reloaded. */
 export function invalidatePublicApp(registry: Registry | undefined, appId: string | undefined): void {
   if (!registry || !appId) return;
-  caches.get(registry)?.invalidateApp(appId);
+  cacheForInvalidation(registry)?.invalidateApp(appId);
 }
 
 /** Attach an edge CDN purge hook to the registry's public HTML cache. Returns an unsubscribe function. */

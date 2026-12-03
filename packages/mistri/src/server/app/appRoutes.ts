@@ -21,7 +21,7 @@ import { readdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { RESERVED_PATHS } from '../../shared/appAddress.js';
-import { isTenantApp, type AppDef } from '../../shared/appModel.js';
+import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
 import { parsePublicCache, type AppPublicCache, type AppPublicCacheInput } from '../../shared/appPublicCache.js';
 import type { RedirectStatus } from '../../shared/appRedirects.js';
 import type { CommandTables, SourceTables } from '../commands/commandDb.js';
@@ -141,6 +141,7 @@ export interface AppRoute {
   readonly kind: 'route' | 'webhook';
   readonly methods: readonly AppRouteMethod[];
   readonly auth: AppRouteAuth;
+  readonly role?: string;
   readonly reads: readonly string[];
   readonly commands: readonly string[];
   readonly middleware?: readonly AppMiddleware[];
@@ -166,7 +167,7 @@ export interface LoadedAppRoute {
 
 const ROUTE_METHODS = new Set<AppRouteMethod>(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const ROUTE_KEYS = new Set(['methods', 'auth', 'source', 'reads', 'commands', 'middleware', 'cache', 'timeout', 'handle']);
-const WEBHOOK_KEYS = new Set(['verify', 'source', 'reads', 'commands', 'timeout', 'handle']);
+const WEBHOOK_KEYS = new Set(['verify', 'role', 'source', 'reads', 'commands', 'timeout', 'handle']);
 const ROUTE_FILE = /^(.+)\.route\.(ts|mts|mjs|js)$/;
 const STATIC_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 const PARAM_SEGMENT = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/;
@@ -281,6 +282,8 @@ export function defineRoute<Src = string, const R extends string = string>(defin
  */
 export function defineWebhook<Src = string, const R extends string = string>(definition: {
   readonly verify: WebhookVerify;
+  /** Optional service role (`service: true` in `auth.roles`) this webhook runs under (required when an App declares multiple service roles). */
+  readonly role?: string;
   readonly source?: Src;
   readonly reads?: readonly R[];
   readonly commands?: readonly string[];
@@ -292,7 +295,7 @@ export function defineWebhook<Src = string, const R extends string = string>(def
   }
   for (const key of Object.keys(definition)) {
     if (!WEBHOOK_KEYS.has(key)) {
-      throw new TypeError(`defineWebhook has no "${key}". It takes verify, source, reads, commands, timeout and handle.`);
+      throw new TypeError(`defineWebhook has no "${key}". It takes verify, role, source, reads, commands, timeout and handle.`);
     }
   }
   let verify: WebhookVerify;
@@ -327,6 +330,13 @@ export function defineWebhook<Src = string, const R extends string = string>(def
       'defineWebhook requires "verify": either { hmac: "sha256" | "sha512", header, secret } or a verification function.',
     );
   }
+  let role: string | undefined;
+  if (definition.role !== undefined) {
+    if (typeof definition.role !== 'string' || !definition.role.trim()) {
+      throw new TypeError('defineWebhook "role" must be a non-empty role name.');
+    }
+    role = definition.role.trim();
+  }
   const reads = parseNameList(definition.reads, 'defineWebhook', 'reads');
   const commands = parseNameList(definition.commands, 'defineWebhook', 'commands');
   const timeout = parseTimeout(definition.timeout, 'defineWebhook');
@@ -337,6 +347,7 @@ export function defineWebhook<Src = string, const R extends string = string>(def
     kind: 'webhook',
     methods: Object.freeze(['POST'] as const),
     auth: 'public',
+    ...(role ? { role } : {}),
     reads: Object.freeze(reads),
     commands: Object.freeze(commands),
     verify,
@@ -461,11 +472,14 @@ export async function loadAppRoutes(
   return loaded;
 }
 
-/** Validate loaded routes against the App's views, resources, roles, and `auth.public` grants. */
-export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef, where: string): void {
+/** Validate loaded routes against the App's views, resources, roles, commands, and `auth.public` grants. */
+export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef, where: string, commandNames?: ReadonlySet<string>): void {
   if (!routes.length) return;
   if (isTenantApp(app)) {
     throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
+  }
+  if (isRowPolicyApp(app)) {
+    throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);
   }
   const viewKeys = new Set(Object.keys(app.views));
   const resources = new Set(Object.keys(app.resources ?? {}));
@@ -491,10 +505,23 @@ export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef
         );
       }
     }
-    if (typeof entry.route.auth === 'object' && declaredRoles.size > 0) {
+    if (typeof entry.route.auth === 'object') {
       for (const role of entry.route.auth.roles) {
         if (!declaredRoles.has(role)) {
           throw new Error(`[route-auth] ${at}: route names unknown role "${role}".`);
+        }
+      }
+    }
+    if (entry.route.kind === 'webhook' && entry.route.role !== undefined) {
+      const grant = Object.hasOwn(app.auth?.roles ?? {}, entry.route.role) ? app.auth!.roles![entry.route.role] : undefined;
+      if (!grant || grant.service !== true) {
+        throw new Error(`[route-auth] ${at}: webhook role "${entry.route.role}" must name a service role (service: true) in auth.roles.`);
+      }
+    }
+    if (commandNames && entry.route.commands.length) {
+      for (const command of entry.route.commands) {
+        if (!commandNames.has(command)) {
+          throw new Error(`[route-commands] ${at}: ${label} names unknown command "${command}".`);
         }
       }
     }
@@ -578,9 +605,10 @@ export function routeAuthorityFacts(routes: readonly LoadedAppRoute[] | undefine
       if (r.kind === 'webhook') {
         const verifyTag =
           typeof r.verify === 'function' ? 'verify:custom' : `verify:hmac-${r.verify!.hmac}(${r.verify!.header},${r.verify!.secret})`;
+        const role = r.role ? `, role:${r.role}` : '';
         const cmds = r.commands.length ? `, commands:${r.commands.join(',')}` : '';
         const reads = r.reads.length ? `, reads:${r.reads.join(',')}` : '';
-        return `webhook ${entry.pattern} (POST, ${verifyTag}${reads}${cmds})`;
+        return `webhook ${entry.pattern} (POST, ${verifyTag}${role}${reads}${cmds})`;
       }
       const auth = r.auth === 'public' ? 'public' : r.auth === 'signedIn' ? 'signedIn' : `roles:${r.auth.roles.join(',')}`;
       const reads = r.reads.length ? `, reads:${r.reads.join(',')}` : '';

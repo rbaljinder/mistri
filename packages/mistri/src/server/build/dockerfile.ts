@@ -17,6 +17,7 @@
  */
 import { basename, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { BUILD_ENTRY_KINDS } from '../app/appBuild.js';
+import { besideCommands } from '../app/apps.js';
 
 /** What the Dockerfile is written from: the build's own request. */
 interface DockerfileRequest {
@@ -55,14 +56,16 @@ export function appDockerfile(request: DockerfileRequest): string {
   const inImage = (path: string) => (atRoot ? `${app}/${path}` : path);
   /* A fixed place in the image, whatever --out was on the command line: nothing outside the image reads it. */
   const built = `build/${name}`;
-  const entries = BUILD_ENTRY_KINDS.filter((kind) => request[kind] !== undefined);
+  const discoveredCommands = request.commands === undefined ? besideCommands(resolve(request.app)) : undefined;
+  const effectiveRequest: DockerfileRequest = discoveredCommands ? { ...request, commands: discoveredCommands } : request;
+  const entries = BUILD_ENTRY_KINDS.filter((kind) => effectiveRequest[kind] !== undefined);
   const buildFlags = [
     `--app ${shellWord(app)}`,
-    ...(request.appEntry ? [`--app-entry ${shellWord(inImage(contextPath('--app-entry', request.appEntry)))}`] : []),
+    ...(effectiveRequest.appEntry ? [`--app-entry ${shellWord(inImage(contextPath('--app-entry', effectiveRequest.appEntry)))}`] : []),
     `--out ${built}`,
-    ...entries.map((kind) => `--${kind} ${shellWord(inImage(contextPath(`--${kind}`, request[kind]!)))}`),
+    ...entries.map((kind) => `--${kind} ${shellWord(inImage(contextPath(`--${kind}`, effectiveRequest[kind]!)))}`),
   ];
-  const config = request.config ? contextPath('--config', request.config) : undefined;
+  const config = effectiveRequest.config ? contextPath('--config', effectiveRequest.config) : undefined;
   const serveFlags = [
     '"--host", "0.0.0.0"',
     ...(config ? ['"--config", "/config/mistri.json"'] : []),
@@ -91,7 +94,7 @@ ${
 COPY . ./${app}`
     : `COPY ${app} ./${app}`
 }
-${[...new Set(entries.map((kind) => posix.dirname(contextPath(`--${kind}`, request[kind]!))))]
+${[...new Set(entries.map((kind) => posix.dirname(contextPath(`--${kind}`, effectiveRequest[kind]!))))]
   .filter((dir) => !atRoot && dir !== '.' && dir !== app && !dir.startsWith(`${app}/`))
   .map((dir) => `COPY ${dir} ./${dir}\n`)
   .join('')}RUN npx @mistriwork/mistri build ${buildFlags.join(' ')}

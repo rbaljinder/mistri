@@ -1667,10 +1667,22 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               })),
             ];
             const book = appRoutes(loaded, schema);
+            const routeBook = loaded.routes?.length
+              ? (() => {
+                  const routes = new Map(book.routes);
+                  for (const entry of loaded.routes) {
+                    const first = entry.segments[0];
+                    if (first?.kind === 'static' && !routes.has(first.value)) {
+                      routes.set(first.value, { kind: 'dashboard', view: entry.pattern });
+                    }
+                  }
+                  return { ...book, routes };
+                })()
+              : book;
             const clashes = [
               ...mountClashes(book, segmentsTakenFrom(mount, loaded.app.id)),
-              ...redirectProblems(moved, book),
-              ...rewriteProblems(rewrites, book),
+              ...redirectProblems(moved, routeBook),
+              ...rewriteProblems(rewrites, routeBook),
             ];
             const width = Math.max(...table.map((row) => row.path.length));
             routeTableSaid = table;

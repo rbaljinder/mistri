@@ -96,6 +96,7 @@ async function viewRows(
   offset?: number,
   include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec,
   passedOptionalReads?: readonly string[],
+  signal?: AbortSignal,
 ): Promise<UiRow[]> {
   const { parents, children } = splitInclude(include);
   const basePaths = show?.length ? [...show] : table.columns.map((column) => column.name);
@@ -140,6 +141,7 @@ async function viewRows(
   const got = await batchedView<Parameters<typeof rowsByPath>[1] & { included?: Readonly<Record<string, IncludedChildPayload>> }>(
     body,
     page,
+    signal,
   );
   /* A refused read (a query the language cannot parse, say) fails this read alone, and says which read it was: a
      page with several reads otherwise shows a parser's words with nothing to tell which of them they belong to. */
@@ -271,11 +273,11 @@ const pageHost: UiHost = {
       return false;
     }
   },
-  async rows(resource, { where, query, show, sort, limit, page, keys, offset, include, optionalReads }) {
+  async rows(resource, { where, query, show, sort, limit, page, keys, offset, include, optionalReads, signal }) {
     const table = tableOf(resource);
     const paths = keys && show?.length ? [...new Set([...show, ...(primaryKey(table) as string[])])] : show;
     const size = limit ?? 20;
-    const got = await viewRows(table, paths, uiRowsQuery(query, sort), size + 1, page, where, offset, include, optionalReads);
+    const got = await viewRows(table, paths, uiRowsQuery(query, sort), size + 1, page, where, offset, include, optionalReads, signal);
     return sameReads({ rows: got.slice(0, size), more: got.length > size }, got);
   },
   async record(resource, key, show, asking = {}) {
@@ -285,10 +287,21 @@ const pageHost: UiHost = {
     const where = keyed.map((column) => `${column} = ${quote(String(keyObj[column]))}`).join(' and ');
     /* The key rides beside `show`, as a read's rows carry it: the record's type says it is there. */
     const paths = show?.length ? [...new Set([...show, ...keyed])] : show;
-    const rows = await viewRows(table, paths, where, 1, asking.page, undefined, undefined, asking.include, asking.optionalReads);
+    const rows = await viewRows(
+      table,
+      paths,
+      where,
+      1,
+      asking.page,
+      undefined,
+      undefined,
+      asking.include,
+      asking.optionalReads,
+      asking.signal,
+    );
     return sameReads(rows[0], rows);
   },
-  async breakdown(resource, { by, measure, query, limit, page, where }) {
+  async breakdown(resource, { by, measure, query, limit, page, where, signal }) {
     const table = tableOf(resource);
     /* The server's breakdown reads text alone, so an object condition is written as the text it means here, beside
        the query, as `useRows` asks it. */
@@ -297,12 +310,17 @@ const pageHost: UiHost = {
     const text = uiBreakdownText(table.id, andQuery(compiled.text, query), measure, by);
     /* A page's breakdown rides with that page's other reads, under its name, so the server holds the batch to the
        page's manifest as it would the one read. */
-    const got = await batchedBreakdown<{ rows?: UiRow[] }>({ text, limit, ...(page ? { page } : {}) });
+    const got = await batchedBreakdown<{ rows?: UiRow[] }>({
+      text,
+      limit,
+      ...(page ? { page } : {}),
+      ...(signal ? { signal } : {}),
+    });
     return sameReads(got.rows ?? [], got);
   },
-  async load(page, params, loader) {
+  async load(page, params, loader, signal) {
     /* A tenant's lease answers a refusal as a reply, not a throw (tenantTransport.ts): it is the page's error either way. */
-    const got = (await pageApi(page, PAGE_LOAD_PATH, { page, params, ...(loader === undefined ? {} : { loader }) })) as {
+    const got = (await pageApi(page, PAGE_LOAD_PATH, { page, params, ...(loader === undefined ? {} : { loader }) }, signal)) as {
       data?: unknown;
       error?: unknown;
     };
@@ -434,7 +452,16 @@ const pageHost: UiHost = {
     const observer = new MutationObserver(listener);
     observer.observe(root(), {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-visual-theme', 'data-theme-preset', 'data-palette', 'data-density', 'style', 'class'],
+      attributeFilter: [
+        'data-theme',
+        'data-visual-theme',
+        'data-theme-preset',
+        'data-palette',
+        'data-theme-palette',
+        'data-density',
+        'style',
+        'class',
+      ],
     });
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     media?.addEventListener?.('change', listener);

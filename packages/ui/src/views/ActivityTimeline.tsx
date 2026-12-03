@@ -22,8 +22,11 @@ import {
   TriggerMenuItem,
   TriggerMenuList,
 } from '@ui-sdk/react/trigger-menu';
-import { type FormEvent, Fragment, type ReactNode, type Ref, useMemo, useRef, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, type Ref, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { cx, isEmptyStateSpec, toDataTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
+import { safeHref } from '../internal/safeHref.js';
 
 /** Author descriptor for an `ActivityItem` or `CommentComposer`. */
 export interface ActivityAuthor {
@@ -146,6 +149,17 @@ export function CommentComposer({
 }: CommentComposerProps) {
   const [body, setBody] = useState('');
   const controllerRef = useRef(createTriggerMenuController());
+  const formRef = useRef<HTMLFormElement>(null);
+  const setFormRef = useCallback(
+    (node: HTMLFormElement | null) => {
+      formRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLFormElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(formRef) ?? popupContainer();
 
   const triggers = useMemo<TriggerDefinition<string>[]>(
     () => [
@@ -178,8 +192,8 @@ export function CommentComposer({
   };
 
   return (
-    <form ref={ref} className={cx('nx-comment-composer', className)} onSubmit={handleFormSubmit}>
-      <TriggerMenu triggers={triggers} controller={controllerRef.current}>
+    <form ref={setFormRef} className={cx('nx-comment-composer', className)} onSubmit={handleFormSubmit}>
+      <TriggerMenu triggers={triggers} controller={controllerRef.current} container={portalContainer}>
         <TriggerMenuInput
           value={body}
           onChange={(e) => setBody(e.target.value)}
@@ -196,7 +210,14 @@ export function CommentComposer({
         />
 
         {mentionUsers.length > 0 && (
-          <TriggerMenuContent side="top" align="start" sideOffset={6} className="nx-mention-popup">
+          <TriggerMenuContent
+            side="top"
+            align="start"
+            sideOffset={6}
+            container={portalContainer}
+            data-component={componentScope}
+            className="nx-mention-popup"
+          >
             <TriggerMenuEmpty className="nx-mention-empty">No matching teammates</TriggerMenuEmpty>
             <TriggerMenuList aria-label="Mention suggestions" className="nx-mention-list">
               {mentionUsers.map((user) => (
@@ -318,8 +339,20 @@ export function ActivityTimeline({
     return submitComment?.(body);
   };
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(rootRef) ?? popupContainer();
+
   return (
-    <div ref={ref} className={cx('nx-activity-wrap', className)}>
+    <div ref={setRootRef} className={cx('nx-activity-wrap', className)}>
       <Timeline orientation="vertical" feed aria-label={ariaLabel} className="nx-activity-timeline">
         {allItems.map((item, idx) => {
           const isLast = idx === allItems.length - 1;
@@ -388,20 +421,23 @@ export function ActivityTimeline({
 
                 {item.attachments && item.attachments.length > 0 && (
                   <div className="nx-activity-attachments">
-                    {item.attachments.map((att) => (
-                      <a
-                        key={att.id}
-                        href={att.href ?? '#'}
-                        onClick={(e) => {
-                          if (!att.href) e.preventDefault();
-                        }}
-                        className="nx-activity-attachment"
-                      >
-                        <Icon name="file-text" size={14} />
-                        <span className="nx-activity-attachment-name">{att.name}</span>
-                        {att.size && <span className="nx-activity-attachment-size">{att.size}</span>}
-                      </a>
-                    ))}
+                    {item.attachments.map((att) => {
+                      const safeAttHref = safeHref(att.href);
+                      return (
+                        <a
+                          key={att.id}
+                          href={safeAttHref ?? '#'}
+                          onClick={(e) => {
+                            if (!safeAttHref) e.preventDefault();
+                          }}
+                          className="nx-activity-attachment"
+                        >
+                          <Icon name="file-text" size={14} />
+                          <span className="nx-activity-attachment-name">{att.name}</span>
+                          {att.size && <span className="nx-activity-attachment-size">{att.size}</span>}
+                        </a>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -420,11 +456,18 @@ export function ActivityTimeline({
                     </button>
                   ))}
 
-                  <Popover>
+                  <Popover container={portalContainer}>
                     <PopoverTrigger className="nx-reaction-add-btn" aria-label="Add emoji reaction">
                       <Icon name="smiley" size={13} />
                     </PopoverTrigger>
-                    <PopoverContent side="top" align="start" sideOffset={4} className="nx-reaction-picker">
+                    <PopoverContent
+                      side="top"
+                      align="start"
+                      sideOffset={4}
+                      container={portalContainer}
+                      data-component={componentScope}
+                      className="nx-reaction-picker"
+                    >
                       {QUICK_EMOJIS.map((emoji) => (
                         <button
                           key={emoji}

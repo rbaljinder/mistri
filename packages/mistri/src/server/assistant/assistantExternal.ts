@@ -11,7 +11,7 @@
  *   a signed-in viewer confirms.
  * - Inbound webhooks verify constant-time HMAC-SHA256 signatures over raw request bytes.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { DEFAULT_POLICY, request, type EgressPolicy } from '@mistriwork/engine/adapters/http/egress.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import {
@@ -22,6 +22,10 @@ import {
 
 const MAX_EXTERNAL_OUTPUT = 8_000;
 const EXTERNAL_TIMEOUT_MS = 10_000;
+const WEBHOOK_MAX_SKEW_MS = 5 * 60_000;
+const WEBHOOK_REPLAY_TTL_MS = 5 * 60_000;
+const WEBHOOK_REPLAY_MAX_ENTRIES = 4096;
+const webhookReplayCache = new Map<string, number>();
 
 /** Validate and coerce arguments against an external tool's declared `input` schema. */
 export function validateExternalToolInput(tool: AppAssistantExternalTool, raw: unknown): Record<string, string | number | boolean> {
@@ -154,15 +158,64 @@ export async function invokeExternalTool(
   };
 }
 
-/** Verify an HMAC-SHA256 webhook signature (`sha256=<hex>` or `<hex>`) in constant time. */
-export function verifyWebhookSignature(rawBody: Buffer, secret: string, headerValue: string | undefined): boolean {
+/**
+ * Verify an HMAC-SHA256 webhook signature (`sha256=<hex>` or `<hex>`) in constant time.
+ * When `timestampHeader` is present, validates freshness within `maxSkewMs` (default 5 minutes)
+ * and verifies HMAC over `${timestamp}.${rawBody}`.
+ */
+export function verifyWebhookSignature(
+  rawBody: Buffer,
+  secret: string,
+  headerValue: string | undefined,
+  options?: { timestampHeader?: string; nowMs?: number; maxSkewMs?: number },
+): boolean {
   if (!secret || !headerValue) return false;
   const trimmed = headerValue.trim();
   const hex = trimmed.toLowerCase().startsWith('sha256=') ? trimmed.slice(7).trim() : trimmed;
   if (!/^[0-9a-f]{64}$/i.test(hex)) return false;
   const given = Buffer.from(hex, 'hex');
-  const expected = createHmac('sha256', secret).update(rawBody).digest();
+  let signedPayload = rawBody;
+  if (options?.timestampHeader !== undefined) {
+    const rawTs = options.timestampHeader.trim();
+    if (!/^\d{10,13}$/.test(rawTs)) return false;
+    const parsed = Number(rawTs);
+    const tsMs = rawTs.length >= 13 ? parsed : parsed * 1000;
+    const nowMs = options.nowMs ?? Date.now();
+    const maxSkewMs = options.maxSkewMs ?? WEBHOOK_MAX_SKEW_MS;
+    if (!Number.isFinite(tsMs) || Math.abs(nowMs - tsMs) > maxSkewMs) return false;
+    signedPayload = Buffer.concat([Buffer.from(`${rawTs}.`, 'utf8'), rawBody]);
+  }
+  const expected = createHmac('sha256', secret).update(signedPayload).digest();
   return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/**
+ * Bounded replay-deduplication window for signed assistant webhooks.
+ * Returns `true` when the delivery is fresh and records it; returns `false` on replay within TTL.
+ */
+export function recordWebhookDelivery(webhookKey: string, rawBody: Buffer, sigHeader: string, nowMs = Date.now()): boolean {
+  const digest = createHash('sha256')
+    .update(webhookKey)
+    .update('\0')
+    .update(sigHeader.trim().toLowerCase())
+    .update('\0')
+    .update(rawBody)
+    .digest('hex');
+  const existing = webhookReplayCache.get(digest);
+  if (existing !== undefined && existing > nowMs) return false;
+  if (webhookReplayCache.size >= WEBHOOK_REPLAY_MAX_ENTRIES) {
+    for (const [k, exp] of webhookReplayCache) {
+      if (exp <= nowMs) webhookReplayCache.delete(k);
+    }
+    while (webhookReplayCache.size >= WEBHOOK_REPLAY_MAX_ENTRIES) {
+      const oldest = webhookReplayCache.keys().next().value;
+      if (oldest !== undefined) webhookReplayCache.delete(oldest);
+      else break;
+    }
+  }
+  webhookReplayCache.delete(digest);
+  webhookReplayCache.set(digest, nowMs + WEBHOOK_REPLAY_TTL_MS);
+  return true;
 }
 
 interface DiscoveredMcpServerResult {
@@ -175,8 +228,42 @@ interface DiscoveredMcpServerResult {
   tools: AppAssistantExternalTool[];
 }
 
+interface RawDiscoveredMcpTool {
+  readonly mcpTool: string;
+  readonly safeName: string;
+  readonly title?: string;
+  readonly description?: string;
+  readonly input?: AppAssistantExternalTool['input'];
+}
+
 const MCP_CACHE_TTL_MS = 60_000;
-const mcpDiscoveryCache = new Map<string, { expiresAt: number; tools: AppAssistantExternalTool[] }>();
+const MCP_CACHE_MAX_ENTRIES = 64;
+const mcpDiscoveryCache = new Map<string, { expiresAt: number; rawTools: readonly RawDiscoveredMcpTool[] }>();
+
+function projectMcpTools(server: AppAssistantMcpServer, rawTools: readonly RawDiscoveredMcpTool[]): AppAssistantExternalTool[] {
+  const allowSet = server.allowTools ? new Set(server.allowTools) : undefined;
+  const tools: AppAssistantExternalTool[] = [];
+  for (const item of rawTools) {
+    if (allowSet && !allowSet.has(item.mcpTool)) continue;
+    const id = `${server.id}__${item.safeName}`;
+    const label = item.title ?? `${server.label}: ${item.mcpTool}`.slice(0, 80);
+    const description = item.description ?? `Invoke ${item.mcpTool} on ${server.label}.`;
+    tools.push({
+      id,
+      label,
+      description,
+      kind: 'mcp',
+      url: server.url,
+      method: 'POST',
+      mcpTool: item.mcpTool,
+      ...(server.authHeader && server.authValue ? { authHeader: server.authHeader, authValue: server.authValue } : {}),
+      access: server.defaultAccess,
+      ...(server.roles ? { roles: server.roles } : {}),
+      ...(item.input ? { input: item.input } : {}),
+    });
+  }
+  return tools;
+}
 
 function mapMcpInputSchema(raw: unknown): AppAssistantExternalTool['input'] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -200,7 +287,8 @@ function mapMcpInputSchema(raw: unknown): AppAssistantExternalTool['input'] {
 
 /**
  * Discover tools from a declarative MCP server via Streamable HTTP JSON-RPC 2.0 `tools/list`.
- * Routes strictly through Mistri's SSRF-protected egress client and caches results briefly per endpoint.
+ * Routes strictly through Mistri's SSRF-protected egress client and caches raw tool metadata briefly per endpoint
+ * (never caching auth headers, auth values, or caller roles).
  */
 export async function discoverMcpServerTools(
   server: AppAssistantMcpServer,
@@ -208,16 +296,26 @@ export async function discoverMcpServerTools(
   options?: { forceRefresh?: boolean },
 ): Promise<DiscoveredMcpServerResult> {
   const expandedUrl = expandEnvReferences(server.url);
-  const cacheKey = `${server.id}\n${expandedUrl}\n${server.defaultAccess}\n${(server.allowTools ?? []).join(',')}`;
+  const authFingerprint =
+    server.authHeader && server.authValue
+      ? createHash('sha256')
+          .update(`${server.authHeader.toLowerCase()}\0${expandEnvReferences(server.authValue)}`)
+          .digest('hex')
+      : '';
+  const cacheKey = `${expandedUrl}\0${authFingerprint}`;
+  const now = Date.now();
   const cached = !options?.forceRefresh ? mcpDiscoveryCache.get(cacheKey) : undefined;
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > now) {
+    // Refresh LRU order.
+    mcpDiscoveryCache.delete(cacheKey);
+    mcpDiscoveryCache.set(cacheKey, cached);
     return {
       id: server.id,
       label: server.label,
       ...(server.description ? { description: server.description } : {}),
       defaultAccess: server.defaultAccess,
       ok: true,
-      tools: cached.tools,
+      tools: projectMcpTools(server, cached.rawTools),
     };
   }
   try {
@@ -267,49 +365,47 @@ export async function discoverMcpServerTools(
         tools: [],
       };
     }
-    const rawTools = Array.isArray(rpc?.result?.tools) ? rpc!.result!.tools! : [];
-    const allowSet = server.allowTools ? new Set(server.allowTools) : undefined;
-    const tools: AppAssistantExternalTool[] = [];
-    for (const item of rawTools.slice(0, 32)) {
+    const rawItems = Array.isArray(rpc?.result?.tools) ? rpc!.result!.tools! : [];
+    const rawTools: RawDiscoveredMcpTool[] = [];
+    for (const item of rawItems.slice(0, 32)) {
       if (!item || typeof item !== 'object') continue;
       const t = item as { name?: unknown; title?: unknown; description?: unknown; inputSchema?: unknown };
       if (typeof t.name !== 'string' || !t.name.trim() || t.name.length > 80) continue;
       const mcpTool = t.name.trim();
-      if (allowSet && !allowSet.has(mcpTool)) continue;
       const safeName = mcpTool
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '_')
         .slice(0, 32);
-      const id = `${server.id}__${safeName}`;
-      const label =
-        typeof t.title === 'string' && t.title.trim() ? t.title.trim().slice(0, 80) : `${server.label}: ${mcpTool}`.slice(0, 80);
-      const description =
-        typeof t.description === 'string' && t.description.trim()
-          ? t.description.trim().slice(0, 240)
-          : `Invoke ${mcpTool} on ${server.label}.`;
+      const title = typeof t.title === 'string' && t.title.trim() ? t.title.trim().slice(0, 80) : undefined;
+      const description = typeof t.description === 'string' && t.description.trim() ? t.description.trim().slice(0, 240) : undefined;
       const input = mapMcpInputSchema(t.inputSchema);
-      tools.push({
-        id,
-        label,
-        description,
-        kind: 'mcp',
-        url: server.url,
-        method: 'POST',
+      rawTools.push({
         mcpTool,
-        ...(server.authHeader && server.authValue ? { authHeader: server.authHeader, authValue: server.authValue } : {}),
-        access: server.defaultAccess,
-        ...(server.roles ? { roles: server.roles } : {}),
+        safeName,
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
         ...(input ? { input } : {}),
       });
     }
-    mcpDiscoveryCache.set(cacheKey, { expiresAt: Date.now() + MCP_CACHE_TTL_MS, tools });
+    if (mcpDiscoveryCache.size >= MCP_CACHE_MAX_ENTRIES) {
+      for (const [k, v] of mcpDiscoveryCache) {
+        if (v.expiresAt <= now) mcpDiscoveryCache.delete(k);
+      }
+      while (mcpDiscoveryCache.size >= MCP_CACHE_MAX_ENTRIES) {
+        const oldest = mcpDiscoveryCache.keys().next().value;
+        if (oldest !== undefined) mcpDiscoveryCache.delete(oldest);
+        else break;
+      }
+    }
+    mcpDiscoveryCache.delete(cacheKey);
+    mcpDiscoveryCache.set(cacheKey, { expiresAt: Date.now() + MCP_CACHE_TTL_MS, rawTools });
     return {
       id: server.id,
       label: server.label,
       ...(server.description ? { description: server.description } : {}),
       defaultAccess: server.defaultAccess,
       ok: true,
-      tools,
+      tools: projectMcpTools(server, rawTools),
     };
   } catch (err) {
     return {

@@ -21,7 +21,7 @@
  *   public shape `{ reference, receipt }`, never the input; a refusal is a fixed sentence naming a field at most.
  */
 import type { ServerResponse } from 'node:http';
-import { isPublicCommandPage, isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/app.js';
+import { isPublicCommandPage, isRowPolicyApp, isTenantApp, logicalResource, type AppDef } from '../../shared/app.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { MAX_COMMAND_BYTES } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { businessCommandHttpError, CommandBodyTooLarge } from '../commands/businessCommandHttp.js';
@@ -138,7 +138,7 @@ export async function pageCommandRoutes(ctx: RequestContext): Promise<boolean> {
       });
       const tables = [...new Set([...heard.values()].flat())];
       if (tables.length) invalidatePublicTables(registry, app.id, tables);
-      else if (command.target) invalidatePublicTables(registry, app.id, [command.target]);
+      else if (command.target) invalidatePublicTables(registry, app.id, [logicalResource(app, command.source, command.target)]);
       return answer;
     });
     send(res, 200, result);

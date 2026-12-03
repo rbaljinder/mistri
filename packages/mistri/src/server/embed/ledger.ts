@@ -13,6 +13,7 @@
  * is cleared and spent anew.
  */
 import { createHash } from 'node:crypto';
+import { sessionMarkExpiry } from '../auth/sessionPolicy.js';
 
 /** The rows this ledger owns in `verification`, and the only ones it sweeps. */
 export const SPENT_ASSERTION = 'mistri-embed-assertion';
@@ -94,33 +95,35 @@ const markId = (sessionId: string) => `embed-session-${createHash('sha256').upda
  * The mark is written before the session's cookie or bearer leaves the
  * server, so a session nobody has seen marked never gains a mark later.
  */
-export function embedSessionMarks(adapter: () => Promise<LedgerAdapter>, now: () => number = Date.now) {
+export function embedSessionMarks(adapter: () => Promise<LedgerAdapter>, now: () => number = Date.now, absoluteMs?: number) {
   let swept = 0;
   return {
-    /** Mark `sessionId` until it expires, keeping `record` (the roles the host's assertion gave it) beside the mark; throws when the store cannot say it did. */
+    /** Mark `sessionId` until its hard absolute ceiling, keeping `record` (the roles the host's assertion gave it) beside the mark; throws when the store cannot say it did. */
     async mark(sessionId: string, until: number, record?: string): Promise<void> {
       const db = await adapter();
-      if (now() - swept >= SWEEP_EVERY_MS) {
-        swept = now();
+      const currentNow = now();
+      if (currentNow - swept >= SWEEP_EVERY_MS) {
+        swept = currentNow;
         await db
           .deleteMany({
             model: 'verification',
             where: [
               { field: 'identifier', value: EMBED_SESSION },
-              { field: 'expiresAt', value: new Date(now()), operator: 'lt' },
+              { field: 'expiresAt', value: new Date(currentNow), operator: 'lt' },
             ],
           })
           .catch(() => {});
       }
+      const ceiling = sessionMarkExpiry(until, currentNow, absoluteMs, currentNow);
       await db.create({
         model: 'verification',
         data: {
           id: markId(sessionId),
           identifier: EMBED_SESSION,
           value: record ?? 'embed',
-          expiresAt: new Date(until),
-          createdAt: new Date(now()),
-          updatedAt: new Date(now()),
+          expiresAt: new Date(ceiling),
+          createdAt: new Date(currentNow),
+          updatedAt: new Date(currentNow),
         },
         forceAllowId: true,
       });

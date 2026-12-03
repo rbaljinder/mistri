@@ -20,7 +20,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { Registry } from '@mistriwork/engine/server/connections.js';
-import { loadApp, type LoadedApp } from '../app/apps.js';
+import { besideCommands, loadApp, type LoadedApp } from '../app/apps.js';
 import { AUTHORITY_LOCK, checkAuthorityLock } from '../app/authorityLock.js';
 import { serverEntry } from '../serverEntry.js';
 import { buildInputId } from './fingerprint.js';
@@ -218,7 +218,7 @@ export async function buildApp(
   }
   const entries: Partial<Record<BuildEntryKind, string>> = {};
   for (const kind of BUILD_ENTRY_KINDS) {
-    const given = request[kind];
+    const given = request[kind] ?? (kind === 'commands' ? besideCommands(appDir) : undefined);
     if (given === undefined) continue;
     const file = resolve(given);
     if (!existsSync(file) || !(await stat(file)).isFile() || !['.ts', '.mts', '.mjs', '.js'].includes(extname(file))) {
@@ -433,7 +433,7 @@ async function stagedBuild({
     const built = Object.fromEntries(Object.keys(entries).map((kind) => [kind, `server/${kind}.mjs`])) as BuildManifest['entries'];
     for (const warning of warnings) process.stderr.write(`mistri build: bundle warning: ${warning}\n`);
     say(
-      `bundle: ${bundler ? `rolldown ${bundler.version}` : 'type-stripped'} — ${[outputs.definition, ...Object.values(built)].filter(Boolean).join(', ') || 'nothing to bundle (app.json)'}`,
+      `bundle: ${bundler ? `rolldown ${bundler.version}` : 'type-stripped'} — ${[outputs.definition, ...Object.values(built), outputs.routes, outputs.middleware].filter(Boolean).join(', ') || 'nothing to bundle (app.json)'}`,
     );
 
     // 4. The compiled App, proved lossless before it is written.
@@ -491,7 +491,7 @@ async function stagedBuild({
       ...(typeof loaded.app.ui.theme?.preset === 'string' ? { theme: { preset: loaded.app.ui.theme.preset } } : {}),
       bundler: bundler
         ? { name: 'rolldown', version: bundler.version }
-        : outputs.definition || Object.keys(built).length
+        : outputs.definition || Object.keys(built).length || outputs.routes || outputs.middleware
           ? { name: 'strip-types', node: process.version }
           : { name: 'none' },
       checks: { typecheck: { status: typecheck.status, detail: typecheck.detail }, validation: 'passed', database },

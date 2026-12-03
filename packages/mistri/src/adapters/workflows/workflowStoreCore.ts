@@ -428,6 +428,8 @@ export function createWorkflowStore(
       transaction(false, async (db) => {
         if (filter.state !== undefined && !WORKFLOW_STATES.includes(filter.state)) return workflowRefuse('operator_invalid');
         if (!Number.isInteger(limit) || limit < 1 || limit > INSPECT_LIMIT) return workflowRefuse('operator_invalid');
+        if (filter.wakeBefore !== undefined && !Number.isSafeInteger(filter.wakeBefore)) return workflowRefuse('operator_invalid');
+        if (filter.updatedBefore !== undefined && !Number.isSafeInteger(filter.updatedBefore)) return workflowRefuse('operator_invalid');
         const where: string[] = [],
           params: unknown[] = [];
         if (filter.state) {
@@ -445,6 +447,14 @@ export function createWorkflowStore(
           where.push('substr(key,1,?)=?');
           params.push(filter.keyPrefix.length, filter.keyPrefix);
         }
+        if (filter.wakeBefore !== undefined) {
+          where.push('wake_at IS NOT NULL AND wake_at<=?');
+          params.push(filter.wakeBefore);
+        }
+        if (filter.updatedBefore !== undefined) {
+          where.push('updated_at<=?');
+          params.push(filter.updatedBefore);
+        }
         if (filter.afterId) {
           where.push('id>?');
           params.push(filter.afterId);
@@ -453,9 +463,10 @@ export function createWorkflowStore(
           where.push('namespace=?');
           params.push(namespace);
         }
+        const orderBy = filter.wakeBefore !== undefined ? 'wake_at,id' : filter.updatedBefore !== undefined ? 'updated_at,id' : 'id';
         return (
           await db.all(
-            `SELECT * FROM ${table(t.instance)}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id LIMIT ${limit}`,
+            `SELECT * FROM ${table(t.instance)}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderBy} LIMIT ${limit}`,
             ...params,
           )
         ).map(inspectionOf);

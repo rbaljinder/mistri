@@ -1,12 +1,13 @@
 import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
 import { profileName, type AccountProfile } from '../../shared/accountProfile.js';
+import { isActiveBan, isSessionAlive } from './sessionPolicy.js';
 
 /** The existing Better Auth APIs, not its internal adapter or user table. */
 export interface AccountProfileApi {
   getSession(input: {
     headers: Headers;
     query: { disableCookieCache: true; disableRefresh: true };
-  }): Promise<{ user?: Record<string, unknown> } | null>;
+  }): Promise<{ user?: Record<string, unknown>; session?: { expiresAt?: unknown; createdAt?: unknown } } | null>;
   listUserAccounts(input: { headers: Headers; query: { disableCookieCache: true; disableRefresh: true } }): Promise<unknown>;
   updateUser(input: {
     headers: Headers;
@@ -71,6 +72,8 @@ function readBody(req: IncomingMessage): Promise<unknown> {
  * submitted identity, forwarded cookie updates, or provider-managed edits. */
 export function createAccountProfileHandler(options: {
   appId: string;
+  basePath?: string;
+  absoluteMs?: number;
   trustedOrigins: readonly string[];
   api: AccountProfileApi;
   headers: (headers: IncomingMessage['headers']) => Headers;
@@ -79,7 +82,8 @@ export function createAccountProfileHandler(options: {
   /** An authorization server issues for the App: the profile lists the person's connected applications. */
   connectedClients?: boolean;
 }) {
-  const { appId } = options;
+  const { appId, absoluteMs } = options;
+  const profilePath = `${(options.basePath ?? '').replace(/\/+$/, '')}/api/auth/profile`;
   const origins = new Set(options.trustedOrigins.map((origin) => new URL(origin).origin));
   const session = options.api.getSession.bind(options.api);
   const accounts = options.api.listUserAccounts.bind(options.api);
@@ -98,7 +102,7 @@ export function createAccountProfileHandler(options: {
     try {
       const url = new URL(req.url ?? '', 'http://profile.invalid');
       if (
-        url.pathname !== '/api/auth/profile' ||
+        url.pathname !== profilePath ||
         url.searchParams.getAll('app').length !== 1 ||
         url.searchParams.get('app') !== appId ||
         [...url.searchParams.keys()].some((key) => key !== 'app')
@@ -141,7 +145,15 @@ export function createAccountProfileHandler(options: {
       const current = async () => {
         const got = await session({ headers: new Headers(headers), query });
         const user = got?.user;
-        if (!user || typeof user.id !== 'string' || !user.id.length) return refuse(401, 'unauthenticated', 'Sign in to view your profile.');
+        if (
+          !user ||
+          typeof user.id !== 'string' ||
+          !user.id.length ||
+          isActiveBan(user as { banned?: unknown; banExpires?: unknown }) ||
+          ((got.session !== undefined || absoluteMs !== undefined) && !isSessionAlive(got.session, absoluteMs))
+        ) {
+          return refuse(401, 'unauthenticated', 'Sign in to view your profile.');
+        }
         validateHeaderValue('x-mistri-account', user.id);
         res.setHeader('x-mistri-account', user.id);
         if (user.id !== expected) return refuse(409, 'stale_account', 'The signed-in account changed.');

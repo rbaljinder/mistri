@@ -37,6 +37,7 @@ import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 /* An agent's tool call reads through this owner too: its door is MCP, set where the session delivers (appMcpSession.ts). */
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
 import { withReadAuditSink, withReadAuditSinkPer } from '../readAuditStore.js';
+import { commandsOf } from '../stores/commandStores.js';
 
 const refuse = (code: ApiReadFailureCode = 'temporarily_unavailable'): never => {
   throw new ApiReadFailure(code);
@@ -140,7 +141,14 @@ export async function createSqliteApiReadOwner(
     else acquisitions.push(registry.lease(connection));
     const resources = await loadAppRuntimeResources(registry, app, connection);
     current();
-    const resolvedFull = app.api.auto ? resolveAutoApi(initial.app, resources.schema, { commands }) : initial.app;
+    const evidence = {
+      connectionFor: resources.connectionFor,
+      writableConnection: (id: string) => configs.has(id) && registry.configOf(id)?.writable === true,
+      transactionalConnection: (id: string) => configs.has(id) && !!commandsOf(resources.forConnection(id)).commandTransaction,
+    };
+    const resolvedFull = app.api.auto
+      ? resolveAutoApi(initial.app, resources.schema, { ...(commands ? { commands } : {}), evidence })
+      : initial.app;
     if (app.api.auto) {
       app = readApiApp(resolvedFull);
       exposesCommands = app !== resolvedFull;
@@ -288,9 +296,9 @@ export async function createSqliteApiReadOwner(
             if (!before.operations.some((id) => id.startsWith('event:'))) return refuse('forbidden');
             const page = readSqliteEventFeed(
               target.sqlite,
-              initial.app,
+              resolvedFull,
               query,
-              eventFeedAudience(initial.app, resources.schema, before),
+              eventFeedAudience(resolvedFull, resources.schema, before),
               integers,
               feedSource.sourceId,
             );
@@ -322,7 +330,7 @@ export async function createSqliteApiReadOwner(
             return buffer(credential, before, 200, body, signal);
           }
           if (asyncapi) {
-            const document = renderApiAsyncApi(initial.app, commands, { integers, scope: before.operations });
+            const document = renderApiAsyncApi(resolvedFull, commands, { integers, scope: before.operations });
             return buffer(credential, before, 200, JSON.stringify(document), signal);
           }
           if (tools) {

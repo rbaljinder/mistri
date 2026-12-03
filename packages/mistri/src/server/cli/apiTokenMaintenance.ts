@@ -103,12 +103,14 @@ export async function runApiTokenMaintenance(
        Provision, inspect and revoke never need it; revoke must still work
        after an exposure is removed. */
     const commandsFile = args.verb === 'issue' ? args.commands : undefined;
-    if (args.verb === 'issue' && apiExposesCommands(app.app.api) !== (commandsFile !== undefined))
-      return refuse(
-        commandsFile === undefined
-          ? 'this App exposes commands through its API, so issuing needs --commands <file>'
-          : 'this App exposes no commands through its API, so --commands does not apply',
-      );
+    const explicitCommands = apiExposesCommands(app.app.api);
+    const autoCommands = Boolean(app.app.api?.auto?.writes || app.app.api?.auto?.commands);
+    if (args.verb === 'issue') {
+      if (explicitCommands && commandsFile === undefined)
+        return refuse('this App exposes commands through its API, so issuing needs --commands <file>');
+      if (!explicitCommands && !autoCommands && commandsFile !== undefined)
+        return refuse('this App exposes no commands through its API, so --commands does not apply');
+    }
     /* A tenant App's token binds one tenant membership, read from its business
        store with its policy; an `all` App's never does. Its commands, when it
        exposes them, are checked against that deployment's attested ownership,

@@ -3,6 +3,7 @@ import { Icon } from '../Icon.js';
 import { Tree, TreeGroup, TreeItem, TreeItemCheckbox, type TreeItemData, TreeItemIndicator, TreeItemLabel } from '@ui-sdk/react/tree';
 import { type ReactNode, type Ref, useMemo, useState } from 'react';
 import { cx, isEmptyStateSpec, toDataTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
+import { safeHref } from '../internal/safeHref.js';
 import { EmptyState } from '../primitives/feedback.js';
 
 /** Cascading check propagation mode for `TreeView`. */
@@ -59,7 +60,7 @@ function toSdkTreeData(nodes: readonly TreeNode[]): TreeItemData[] {
     value: node.id,
     label: node.label,
     disabled: node.disabled,
-    href: node.href,
+    href: safeHref(node.href),
     children: node.children ? toSdkTreeData(node.children) : undefined,
   }));
 }
@@ -228,9 +229,11 @@ export function TreeView(props: TreeViewProps) {
           )
         ) : null;
 
+      const cleanHref = safeHref(node.href);
+
       return (
         <TreeItem key={node.id} value={node.id} branch={hasChildren} disabled={node.disabled} label={node.label} className="nx-tree-item">
-          <TreeItemLabel render={node.href ? <a href={node.href} /> : undefined} className="nx-tree-row">
+          <TreeItemLabel render={cleanHref ? <a href={cleanHref} /> : undefined} className="nx-tree-row">
             {hasChildren ? (
               <TreeItemIndicator className="nx-tree-chevron">
                 <Icon name="caret-right" size={11} weight="bold" />

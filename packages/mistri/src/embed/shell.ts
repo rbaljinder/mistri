@@ -18,7 +18,7 @@ import './embedReset.css';
 import { skeleton } from 'virtual:mistri-skeleton';
 /* After the shell's own sheets (the skeleton module imports them), so its rules come last in `mistri`. */
 import './embed.css';
-import { bind, binding, isBound, pauseNavigation, rebindNavigator, resumeNavigation, announceNavigation } from './binding.js';
+import { bind, binding, isBound, pauseNavigation, rebindNavigator, resumeNavigation, announceNavigation, unbind } from './binding.js';
 import { holdStyles } from './styles.js';
 import { currentEntry } from '@mistriwork/kit/client/core.js';
 import type { Navigator } from './navigator.js';
@@ -56,8 +56,11 @@ let shell: Shell | null = null;
 /** Why this attachment cannot have the shell, or undefined. */
 function refusal(next: Attachment): string | undefined {
   if (!shell) return undefined;
-  if (shell.app !== next.app)
-    return `@mistriwork/mistri/react draws one App per page, and "${shell.app}" is already on this one; "${next.app}" cannot join it until the first one is gone.`;
+  if (shell.app !== next.app) {
+    if (shell.attached)
+      return `@mistriwork/mistri/react draws one App per page, and "${shell.app}" is already on this one; "${next.app}" cannot join it until the first one is gone.`;
+    return undefined;
+  }
   if (shell.attached && shell.attached.slot !== next.slot)
     return `@mistriwork/mistri/react draws one mistri element at a time on a page (the App, or one surface of it), and another is already showing.`;
   return undefined;
@@ -177,6 +180,29 @@ export function attachShell(next: Attachment): () => void {
   const refused = refusal(next);
   if (refused) throw new Error(refused);
   const releaseStyles = holdStyles();
+  let disposed: Promise<void> | undefined;
+  if (shell && shell.app !== next.app) {
+    /* Switching to a different App after the previous one was parked: dispose the parked shell first. */
+    const old = shell;
+    shell = null;
+    old.frame.remove();
+    unbind();
+    disposed = old.started
+      .catch(() => {})
+      .then(() =>
+        Promise.all([
+          import('../client/liveSync.js').then((live) => live.stopLiveSync()).catch(() => {}),
+          import('@mistriwork/kit/client/components/mount.js')
+            .then(({ unmountAll, queryClient }) => {
+              unmountAll();
+              queryClient.clear();
+            })
+            .catch(() => {}),
+          import('../client/appState.js').then(({ setAppCache }) => setAppCache(null)).catch(() => {}),
+        ]),
+      )
+      .then(() => undefined);
+  }
   if (!shell) {
     const { frame, root, body, portals } = makeRoot();
     bind({
@@ -191,11 +217,13 @@ export function attachShell(next: Attachment): () => void {
     });
     carry(body, next.firstPaint);
     shell = { app: next.app, frame, root, body, started: Promise.resolve(), attached: null };
-    shell.started = boot().then(() =>
-      applyPreferences(next.preferences).catch((error: unknown) =>
-        console.error(`@mistriwork/mistri/react: ${error instanceof Error ? error.message : String(error)}`),
-      ),
-    );
+    shell.started = (disposed ?? Promise.resolve())
+      .then(() => boot())
+      .then(() =>
+        applyPreferences(next.preferences).catch((error: unknown) =>
+          console.error(`@mistriwork/mistri/react: ${error instanceof Error ? error.message : String(error)}`),
+        ),
+      );
   } else {
     const bound = binding();
     bound.address = next.address;
@@ -204,9 +232,18 @@ export function attachShell(next: Attachment): () => void {
     bound.title = next.title;
     rebindNavigator(next.navigator);
     resumeNavigation();
-    /* Re-attached: wherever the address went while it was parked, the shell goes too. */
+    /* Re-attached: wherever the address went while it was parked, the shell goes too, wearing any updated preferences. */
     void shell.started.then(() => {
-      if (shell?.attached === next) announceNavigation();
+      if (shell?.attached !== next) return;
+      announceNavigation();
+      void applyPreferences(next.preferences).catch((error: unknown) =>
+        console.error(`@mistriwork/mistri/react: ${error instanceof Error ? error.message : String(error)}`),
+      );
+      void import('../client/liveSync.js')
+        .then((live) => {
+          if (shell?.attached === next) live.resumeLiveSync();
+        })
+        .catch(() => {});
     });
   }
   const current = shell;
@@ -224,6 +261,11 @@ export function attachShell(next: Attachment): () => void {
       current.attached = null;
       current.frame.remove();
       if (isBound()) pauseNavigation();
+      void import('../client/liveSync.js')
+        .then((live) => {
+          if (shell === current && current.attached === null) live.pauseLiveSync();
+        })
+        .catch(() => {});
     }
     releaseStyles();
   };

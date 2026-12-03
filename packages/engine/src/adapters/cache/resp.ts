@@ -149,7 +149,6 @@ export class RespClient {
     this.connecting = undefined;
     if (connecting) this.fail(connecting, 'the cache connection is closed.');
     const conn = this.connection;
-    this.connection = undefined;
     if (conn) {
       if (!conn.dead) {
         try {
@@ -158,6 +157,7 @@ export class RespClient {
           /* already gone */
         }
       }
+      if (this.connection === conn) this.connection = undefined;
       this.fail(conn, 'the cache connection is closed.');
     }
   }
@@ -229,22 +229,35 @@ export class RespClient {
       (name, addresses) =>
         new CacheUnavailable(`${name} resolves only to addresses this connection may not reach (${addresses.join(', ')}).`),
     ) as never;
+    let earlyError: NodeJS.ErrnoException | undefined;
+    let onSocketError: ((error: NodeJS.ErrnoException) => void) | undefined;
     const socket = await new Promise<Socket>((resolve, reject) => {
       const timeoutMs = this.options.connectTimeoutMs ?? 2_000;
       const opened = tls ? tlsConnect({ host, port, servername: host, lookup }) : netConnect({ host, port, lookup });
+      let settled = false;
       const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         opened.destroy();
         reject(new CacheUnavailable(`${this.where} did not accept a connection within ${timeoutMs / 1000} s.`));
       }, timeoutMs);
+      opened.on('error', (error: NodeJS.ErrnoException) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(
+            error instanceof CacheUnavailable ? error : new CacheUnavailable(`${this.where}: ${error.code ?? 'the connection failed'}.`),
+          );
+          return;
+        }
+        if (onSocketError) onSocketError(error);
+        else earlyError = error;
+      });
       opened.once(tls ? 'secureConnect' : 'connect', () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         resolve(opened);
-      });
-      opened.once('error', (error: NodeJS.ErrnoException) => {
-        clearTimeout(timer);
-        reject(
-          error instanceof CacheUnavailable ? error : new CacheUnavailable(`${this.where}: ${error.code ?? 'the connection failed'}.`),
-        );
       });
     }).catch((error: CacheUnavailable) => {
       this.lastFailure = error.message;
@@ -257,11 +270,16 @@ export class RespClient {
     }
     socket.setNoDelay(true);
     const conn: RespConnection = { socket, chunks: [], buffered: 0, waiting: [], dead: false };
+    onSocketError = (error: NodeJS.ErrnoException) => this.fail(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`);
     socket.on('data', (chunk: Buffer) => this.read(conn, chunk));
-    socket.on('error', (error: NodeJS.ErrnoException) => this.fail(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`));
     socket.on('close', () => {
       this.fail(conn, `${this.where} closed the connection.`);
     });
+    if (earlyError || socket.destroyed) {
+      const message = earlyError ? `${this.where}: ${earlyError.code ?? 'the connection failed'}.` : `${this.where} closed the connection.`;
+      this.fail(conn, message);
+      throw new CacheUnavailable(message);
+    }
     /* Hold the socket privately until AUTH and SELECT finish so concurrent callers
        await `this.opening` and can never pipeline commands before authentication. */
     this.connecting = conn;
@@ -474,23 +492,36 @@ export class RespSubscriber {
         new CacheUnavailable(`${name} resolves only to addresses this connection may not reach (${addresses.join(', ')}).`),
     ) as never;
     let socket: Socket;
+    let earlyError: NodeJS.ErrnoException | undefined;
+    let onSocketError: ((error: NodeJS.ErrnoException) => void) | undefined;
     try {
       socket = await new Promise<Socket>((resolve, reject) => {
         const timeoutMs = this.options.connectTimeoutMs ?? 2_000;
         const opened = tls ? tlsConnect({ host, port, servername: host, lookup }) : netConnect({ host, port, lookup });
+        let settled = false;
         const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
           opened.destroy();
           reject(new CacheUnavailable(`${this.where} did not accept a connection within ${timeoutMs / 1000} s.`));
         }, timeoutMs);
+        opened.on('error', (error: NodeJS.ErrnoException) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(
+              error instanceof CacheUnavailable ? error : new CacheUnavailable(`${this.where}: ${error.code ?? 'the connection failed'}.`),
+            );
+            return;
+          }
+          if (onSocketError) onSocketError(error);
+          else earlyError = error;
+        });
         opened.once(tls ? 'secureConnect' : 'connect', () => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timer);
           resolve(opened);
-        });
-        opened.once('error', (error: NodeJS.ErrnoException) => {
-          clearTimeout(timer);
-          reject(
-            error instanceof CacheUnavailable ? error : new CacheUnavailable(`${this.where}: ${error.code ?? 'the connection failed'}.`),
-          );
         });
       });
     } catch (error) {
@@ -509,9 +540,16 @@ export class RespSubscriber {
     socket.unref();
     const conn: SubscriberConnection = { socket, chunks: [], buffered: 0, handshake: [], ready: false, dead: false };
     this.connection = conn;
+    onSocketError = (error: NodeJS.ErrnoException) => this.drop(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`);
     socket.on('data', (chunk: Buffer) => this.read(conn, chunk));
-    socket.on('error', (error: NodeJS.ErrnoException) => this.drop(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`));
     socket.on('close', () => this.drop(conn, `${this.where} closed the connection.`));
+    if (earlyError || socket.destroyed) {
+      this.drop(
+        conn,
+        earlyError ? `${this.where}: ${earlyError.code ?? 'the connection failed'}.` : `${this.where} closed the connection.`,
+      );
+      return;
+    }
     try {
       if (this.options.password !== undefined) {
         await this.handshakeCommand(

@@ -4,7 +4,7 @@
  * `fs.watch` the server reloads on. Split from apps.ts, which loads and
  * answers for the App; this is the part that stands beside it while it serves.
  */
-import { realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { readdirSync, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { AppHost, LoadedApp } from './apps.js';
 
@@ -45,6 +45,27 @@ function themeWatchDirs(loaded: LoadedApp): string[] {
       }
     });
   return [...new Set([...fonts, ...folders])].filter((folder) => folder !== loaded.dir);
+}
+
+/** Recursively list subdirectories under a directory (for watching nested `routes/` trees). */
+function subdirectoriesOf(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (at: string) => {
+    let entries;
+    try {
+      entries = readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
+      const child = join(at, entry.name);
+      out.push(child);
+      walk(child);
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 /**
@@ -106,6 +127,8 @@ export function loadedFiles(loaded: LoadedApp): ReadonlySet<string> | undefined 
       ...Object.values(loaded.sources),
       ...(loaded.entry ? [loaded.entry] : []),
       ...(loaded.commands ? [loaded.commands.file] : []),
+      ...(loaded.routes ?? []).map((entry) => within(entry.file)),
+      ...(loaded.middleware ? [loaded.middleware.file] : []),
       ...(loaded.pageFiles ?? []).map(within),
       ...(loaded.messageFiles ?? []).map(within),
       ...Object.values(loaded.fonts?.sources ?? {}).map(within),
@@ -189,7 +212,15 @@ export function watchApp(
     let dirs: string[];
     try {
       dirs = statSync(target).isDirectory()
-        ? [target, join(target, 'pages'), join(target, 'features'), ...extra(), ...importedDirs(read(), root)]
+        ? [
+            target,
+            join(target, 'pages'),
+            join(target, 'features'),
+            join(target, 'routes'),
+            ...subdirectoriesOf(join(target, 'routes')),
+            ...extra(),
+            ...importedDirs(read(), root),
+          ]
         : [dirname(target)];
     } catch {
       /* The target itself is gone. The last good app keeps serving; there is

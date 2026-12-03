@@ -26,9 +26,8 @@ import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
-import { SIGN_UP_MODES, TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/app.js';
-import { isRecord } from '@mistriwork/engine/shared/model.js';
-import { EMAIL_DOMAIN, isAuthProvider } from '../../shared/appAuthGrants.js';
+import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/app.js';
+import { isAuthProvider } from '../../shared/appAuthGrants.js';
 import {
   backchannelLogoutUrl,
   identityProblems,
@@ -142,18 +141,15 @@ import { scimEntriesFor, type ScimDirectoryConfig } from './scimConfig.js';
 import { scimProvisioning } from './scimDirectory.js';
 import { accountTokenRevoker } from './accountApiTokens.js';
 import { authFailureLog } from './authFailureLog.js';
-import { betterAuthSessionConfig, clampedSessionExpiry, isSessionAlive, resolveSessionPolicy } from './sessionPolicy.js';
-
-/** A name that is one plain line: trimmed, short, no control characters. A malformed one is not said at all. */
-function sayableName(name: unknown): name is string {
-  return (
-    typeof name === 'string' &&
-    name.length > 0 &&
-    name === name.trim() &&
-    Buffer.byteLength(name, 'utf8') <= 256 &&
-    !/[\p{Cc}\p{Cs}]/u.test(name)
-  );
-}
+import {
+  betterAuthSessionConfig,
+  clampedSessionExpiry,
+  isActiveBan,
+  isSessionAlive,
+  resolveSessionPolicy,
+  sayableName,
+  signUpShape,
+} from './sessionPolicy.js';
 
 /** A display name for an account made with only an email (the bootstrapped admin): its local part
  * as words, so a dashboard greets "Margaret Hollis" and not "margaret.hollis". The person can change it. */
@@ -231,6 +227,8 @@ export interface AppAuthRuntime {
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
   /** Who this request is, by its session cookie, or null. */
   session: (req: IncomingMessage) => Promise<Identity | null>;
+  /** Non-memoized, non-sliding session re-verification for long-lived streams (liveRoute.ts). */
+  freshSession?: (req: IncomingMessage) => Promise<Identity | null>;
   /** Optional for other auth implementations; tenant contexts require it and
    * never substitute the account-only session() method. */
   sessionInstance?: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
@@ -559,6 +557,21 @@ export function createSuiteAppAuth(
     proofs.set(projected, { native: proof, revision: value.revision, provider });
     return projected;
   };
+  const projectSession = async (req: IncomingMessage, fresh: boolean): Promise<Identity | null> => {
+    const proof = await instance(req);
+    if (!proof) return null;
+    const identity = await (fresh && source.freshSession ? source.freshSession(req) : source.session(req));
+    current();
+    if (synchronous) {
+      await native.observeSession(original(proof));
+      native.assertSessionCurrent(original(proof));
+    } else {
+      await native.observeSession(await originalCurrent(proof));
+      native.assertSessionCurrent(await originalCurrent(proof));
+    }
+    if (!identity || identity.id !== proof.identity.id) return denyTenant();
+    return { ...identity, role: proof.identity.role };
+  };
   const runtime: AppAuthRuntime = {
     spec,
     store: source.store,
@@ -570,21 +583,8 @@ export function createSuiteAppAuth(
       closed = true;
     },
     sessionInstance: instance,
-    session: async (req) => {
-      const proof = await instance(req);
-      if (!proof) return null;
-      const identity = await source.session(req);
-      current();
-      if (synchronous) {
-        await native.observeSession(original(proof));
-        native.assertSessionCurrent(original(proof));
-      } else {
-        await native.observeSession(await originalCurrent(proof));
-        native.assertSessionCurrent(await originalCurrent(proof));
-      }
-      if (!identity || identity.id !== proof.identity.id) return denyTenant();
-      return { ...identity, role: proof.identity.role };
-    },
+    session: (req) => projectSession(req, false),
+    freshSession: (req) => projectSession(req, true),
     handler: async (req, res) => {
       current();
       const arrived = req.url;
@@ -1242,6 +1242,7 @@ export async function createAppAuth(
         if (!used.size) return undefined;
         const evidence = new WeakMap<object, SignInEvidence>();
         let auditStore: ReturnType<typeof createAccountAuditStore> | undefined;
+        let authAdapter: (() => Promise<LedgerAdapter>) | undefined;
         const mapping = roleClaimsOf(loaded.app.auth?.roles);
         const { hooks, stepUp } = identityHooks({
           signUp: spec.signUp,
@@ -1252,6 +1253,8 @@ export async function createAppAuth(
           APIError,
           appName: loaded.app.name,
           audit: () => auditStore ?? denyTenant(),
+          adapter: () => (authAdapter ? authAdapter() : Promise.reject(new Error('Auth store adapter is not bound.'))),
+          ...(absoluteMs !== undefined ? { absoluteMs } : {}),
           ...(federatedSignIn ? { federated: federatedSignIn } : {}),
         });
         const current = () => transactions.tryGetCurrentAuthEndpointContext() ?? undefined;
@@ -1298,9 +1301,15 @@ export async function createAppAuth(
           ),
           /* What a session's roles are (identityRoles.ts sessionRoles): the ones the claims gave only through the provider's own session. */
           rolesFor: (role: string | null | undefined, opener: string | undefined) =>
-            sessionRoles(role, mapping, opener, (name) => used.get(name)?.tenant === undefined),
+            sessionRoles(role, mapping, opener, (name) => {
+              const provider = used.get(name);
+              return provider !== undefined && provider.tenant === undefined;
+            }),
           bindAudit: (store: ReturnType<typeof createAccountAuditStore>) => {
             auditStore = store;
+          },
+          bindAdapter: (getAdapter: () => Promise<LedgerAdapter>) => {
+            authAdapter = getAdapter;
           },
           plugin: {
             id: 'mistri-identity',
@@ -1525,6 +1534,8 @@ export async function createAppAuth(
     const nativeHandler = toNodeHandler(auth);
     const profileHandler = createAccountProfileHandler({
       appId: loaded.app.id,
+      basePath: under,
+      ...(absoluteMs !== undefined ? { absoluteMs } : {}),
       trustedOrigins: [...opts.trustedOrigins, opts.baseURL],
       api: auth.api,
       headers: fromNodeHeaders,
@@ -1595,13 +1606,14 @@ export async function createAppAuth(
       instants: new WeakMap<VerifiedSessionInstance, number | null>(),
       providers: new WeakMap<VerifiedSessionInstance, string>(),
     };
-    const workEmail = federation?.tenants.length ? homeRealm(federation.tenants) : undefined;
+    const workEmail = federation?.tenants.length ? homeRealm(federation.tenants, opts.trustedProxies) : undefined;
     /* Loaded only where a provider takes it (backchannelLogout.ts). */
     const logout = federation?.logout.size
       ? (await import('./backchannelLogout.js')).backchannelLogout({
           providers: federation.logout,
           context: async () => (await auth.$context) as unknown as LogoutContext,
           where: at,
+          ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
         })
       : undefined;
     const logoutPrefix = `${under}/api/auth/backchannel-logout/`;
@@ -1609,10 +1621,10 @@ export async function createAppAuth(
     let oauthDoor: { handle(req: IncomingMessage, res: ServerResponse, route: string): Promise<void> } | undefined;
     const sessionCookie = ((await auth.$context) as unknown as { authCookies: { sessionToken: { name: string } } }).authCookies.sessionToken
       .name;
-    /* Sessions a host's assertion opened (embed/ledger.ts): never a recent sign-in, whatever their age. Asked only
-       of a session young enough to be one, once per session in this process; a mark is written before its session
-       is ever handed out, so an answer, either way, holds for the session's life. Bounded as a cache is. */
-    const embedSessions = embedSessionMarks(async () => ((await auth.$context) as unknown as { adapter: LedgerAdapter }).adapter);
+    /* Sessions handed to a tenant's own host (hostHandoff.ts), and where each is pinned. */
+    const hostAdapter = async () => ((await auth.$context) as unknown as { adapter: HostAdapter }).adapter;
+    federation?.bindAdapter(hostAdapter);
+    const embedSessions = embedSessionMarks(hostAdapter, Date.now, absoluteMs);
     const openedByHost = new Map<string, boolean>();
     const hostOpened = async (sessionId: string): Promise<boolean> => {
       const known = openedByHost.get(sessionId);
@@ -1628,11 +1640,7 @@ export async function createAppAuth(
       openedByHost.set(sessionId, marked);
       return marked;
     };
-    /* Sessions handed to a tenant's own host (hostHandoff.ts), and where each is pinned. A pin is written before its
-       session's cookie is handed to anyone and never changes, so an answer, either way, holds for the session's life
-       and is kept, bounded as a cache is. A store that cannot say refuses the session, never counts it as either. */
-    const hostAdapter = async () => ((await auth.$context) as unknown as { adapter: HostAdapter }).adapter;
-    const pins = hostPins(hostAdapter);
+    const pins = hostPins(hostAdapter, Date.now, absoluteMs);
     const handoffs = hostHandoffCodes(hostAdapter);
     const pinsKnown = new Map<string, HostPin | null>();
     const pinOf = async (sessionId: string): Promise<HostPin | null> => {
@@ -1788,12 +1796,6 @@ export async function createAppAuth(
         ...(spec.signUp === 'open' && !verified ? { emailUnproven: true as const } : {}),
       };
     };
-    const activeBan = (user: { banned?: unknown; banExpires?: unknown }) => {
-      if (user.banned !== true && user.banned !== 1) return false;
-      if (user.banExpires === null || user.banExpires === undefined) return true;
-      const until = instantOf(user.banExpires);
-      return !Number.isSafeInteger(until) || until > Date.now();
-    };
     const surfaceAdmitted = new WeakMap<IncomingMessage, Identity>();
     const surfaceTokens: AppAuthRuntime['surfaceTokens'] = sessions
       ? Object.freeze({
@@ -1804,7 +1806,7 @@ export async function createAppAuth(
             const cookie = request.headers.get('cookie');
             // The session as the cookie says it, never refreshed by asking: a render must not extend anyone's sign-in.
             const got = cookie ? await sessionOf({ headers: { cookie } } as IncomingMessage, true) : null;
-            if (!got?.user || !got.session || activeBan(got.user as { banned?: unknown; banExpires?: unknown })) {
+            if (!got?.user || !got.session || isActiveBan(got.user as { banned?: unknown; banExpires?: unknown })) {
               throw new SurfaceTokenRefused(
                 'no_session',
                 'tokenFor: the request carries no signed-in session, so there is no one to mint a token for.',
@@ -1823,8 +1825,12 @@ export async function createAppAuth(
                 `tokenFor: ${loaded.app.name} has no surface "${input.surface}" for this person.`,
               );
             }
-            // Never longer than the session it stands for.
-            const expires = Math.min(Date.now() + seconds * 1000, instantOf(got.session.expiresAt));
+            // Never longer than the session it stands for (including any hard absolute lifetime ceiling).
+            const sessionExpiry = clampedSessionExpiry(instantOf(got.session.expiresAt), instantOf(got.session.createdAt), absoluteMs);
+            const expires = Math.min(Date.now() + seconds * 1000, sessionExpiry);
+            if (!Number.isSafeInteger(expires) || expires <= Date.now()) {
+              throw new SurfaceTokenRefused('no_session', 'tokenFor: this session has expired.');
+            }
             return issueSurfaceToken(secret, {
               app: loaded.app.id,
               person: identity.id,
@@ -1842,14 +1848,17 @@ export async function createAppAuth(
                role taken away ends the token before its time. */
             const db = ((await auth.$context) as unknown as { adapter: LedgerAdapter }).adapter;
             const row = await storeFailureBeneath(async () => {
-              const session = await db.findOne<{ userId?: unknown; expiresAt?: unknown }>({
+              const session = await db.findOne<{ userId?: unknown; expiresAt?: unknown; createdAt?: unknown }>({
                 model: 'session',
                 where: [{ field: 'id', value: claims.session }],
               });
-              if (!session || session.userId !== claims.person || instantOf(session.expiresAt) <= Date.now()) return undefined;
-              return db.findOne<SessionUser & { banned?: unknown }>({ model: 'user', where: [{ field: 'id', value: claims.person }] });
+              if (!session || session.userId !== claims.person || !isSessionAlive(session, absoluteMs)) return undefined;
+              return db.findOne<SessionUser & { banned?: unknown; banExpires?: unknown }>({
+                model: 'user',
+                where: [{ field: 'id', value: claims.person }],
+              });
             });
-            if (!row || row.banned === true || row.banned === 1) return undefined;
+            if (!row || isActiveBan(row)) return undefined;
             // As the cookie's own session: one pinned to a tenant's host counts there and nowhere else.
             const pin = await pinOf(claims.session).catch(() => undefined);
             if (pin === undefined || !countsHere(req, pin)) return undefined;
@@ -1860,6 +1869,13 @@ export async function createAppAuth(
           },
         })
       : undefined;
+    const resolveSession = async (req: IncomingMessage, fixed: boolean): Promise<Identity | null> => {
+      const got = await sessionOf(req, fixed);
+      if (!got?.user || isActiveBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
+      const pin = typeof got.session?.id === 'string' ? await pinOf(got.session.id).catch(() => undefined) : null;
+      if (pin === undefined || !countsHere(req, pin)) return null;
+      return identityOf(got.user as SessionUser, got.session?.id);
+    };
     const runtime: AppAuthRuntime = {
       accountProfile: true,
       ...(sessions
@@ -1923,12 +1939,7 @@ export async function createAppAuth(
           return provisioning.serve(req, res, String(req.headers[CLIENT_ADDRESS_HEADER]));
         if (embedExchange && path === `${under}/api/auth/embed/exchange`) return embedExchange.exchange(req, res);
         if (embedExchange && path === `${under}/api/auth/embed/sign-out`) return embedExchange.signOut(req, res);
-        /* Better Auth's own admin endpoints judge the role the account has
-           stored, not the effective role of the current session. A role mapped
-           from claims counts only for federated sessions (sessionRoles), and an
-           embed or surface-token session may be narrowed below the account's
-           stored admin role. Gate every native admin endpoint on the effective
-           session's App roles unconditionally, as the accounts screen does. */
+        /* Gate every native admin endpoint on the effective session's App roles unconditionally. */
         if (nativeAdminPath(path.slice(under.length)) && !rolesOf((await runtime.session(req))?.role).includes(ADMIN_ROLE)) {
           res.statusCode = 403;
           res.setHeader('content-type', 'application/json');
@@ -1936,10 +1947,6 @@ export async function createAppAuth(
           res.end(JSON.stringify({ error: 'Only an administrator manages accounts.' }));
           return;
         }
-        /* What changes an account goes through the accounts screen (accountAdministration.ts), which keeps the last
-           administrator, the App's own roles and the trail; Better Auth's own doors for the same changes, and the one for
-           signing in as somebody else, are not this App's. The answer says where the change is made: `not_found` alone
-           read as a door that was missing by mistake (a field report). */
         if (closedNativeAdminPath(path.slice(under.length))) {
           res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(
             JSON.stringify({
@@ -1954,28 +1961,25 @@ export async function createAppAuth(
         }
         return nativeHandler(req, res);
       },
-      /* Once per request: the gate asks, and so does a row policy's verifier
-         for the same request, and each ask was the session and its account
-         read again from the store. One request is one answer. */
+      /* Once per request: the gate asks, and so does a row policy's verifier for the same request. */
       session: (req) => {
-        // A surface token admitted at the door (surfaceTokens.admit) is this request's session, and only this request's.
         const surfaced = surfaceAdmitted.get(req);
         if (surfaced) return Promise.resolve({ ...surfaced });
         let asked = sessionsAsked.get(req);
-        if (!asked)
-          sessionsAsked.set(
-            req,
-            (asked = (async () => {
-              const got = await sessionOf(req, false);
-              if (!got?.user || activeBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
-              /* The same rule as `sessionInstance`; a store that cannot say is no session here. */
-              const pin = typeof got.session?.id === 'string' ? await pinOf(got.session.id).catch(() => undefined) : null;
-              if (pin === undefined || !countsHere(req, pin)) return null;
-              return identityOf(got.user as SessionUser, got.session?.id);
-            })()),
-          );
-        // A copy each time: a caller that changes what it was handed changes nothing another caller reads.
+        if (!asked) sessionsAsked.set(req, (asked = resolveSession(req, false)));
         return asked.then((identity) => identity && { ...identity });
+      },
+      freshSession: async (req) => {
+        const credential = /^Bearer (\S+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
+        if (surfaceTokens && (surfaceAdmitted.has(req) || (credential !== undefined && isSurfaceToken(credential)))) {
+          surfaceAdmitted.delete(req);
+          const admitted = await surfaceTokens.admit(req);
+          return admitted ? { ...admitted.identity } : null;
+        }
+        sessionsAsked.delete(req);
+        const identity = await resolveSession(req, true);
+        sessionsAsked.set(req, Promise.resolve(identity));
+        return identity && { ...identity };
       },
       sessionInstance: async (req) => {
         try {
@@ -1984,7 +1988,7 @@ export async function createAppAuth(
           if (closed) return denyTenant();
           if (got === null) return null;
           if (!got?.user || !got.session) return denyTenant();
-          if (activeBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
+          if (isActiveBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
           const user = got.user,
             session = got.session;
           // Native deployment admins may impersonate users in ordinary auth.
@@ -2061,6 +2065,7 @@ export async function createAppAuth(
               return Promise.resolve();
             },
             session: async () => null,
+            freshSession: async () => null,
             sessionInstance: async () => denyTenant(),
           }),
     };
@@ -2080,17 +2085,17 @@ export async function createAppAuth(
             if (!handoff) return null;
             /* The session that asked must still be there: signing out on the deployment's own host within the minute
                leaves its code nothing to open. */
-            if (!(await sessionLive(await hostAdapter(), handoff.staffSessionId, Date.now(), handoff.userId))) return null;
+            if (!(await sessionLive(await hostAdapter(), handoff.staffSessionId, Date.now(), handoff.userId, absoluteMs))) return null;
             const answer = await hostApi.mistriHostSignIn({
               body: { userId: handoff.userId },
               headers: new Headers({ 'user-agent': userAgent }),
               returnHeaders: true,
             });
             if ('refused' in answer.response) return null;
-            const { sessionId, expiresAt } = answer.response;
+            const { sessionId, expiresAt, createdAt } = answer.response;
             const pin = Object.freeze({ ...at, staffSessionId: handoff.staffSessionId });
             try {
-              await pins.pin(sessionId, pin, expiresAt);
+              await pins.pin(sessionId, pin, expiresAt, createdAt);
             } catch (error) {
               /* Never handed out unpinned: unpinned, it would be a session of the deployment's own host. */
               await hostApi.mistriHostEnd({ body: { sessionIds: [sessionId] } }).catch(() => {});
@@ -2165,6 +2170,7 @@ export async function createAppAuth(
         home: oauth.home,
         store,
         sessionInstance: runtime.sessionInstance!,
+        isEmbedSession: hostOpened,
         trustedOrigins: [...opts.trustedOrigins, opts.baseURL],
         ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
         tenancy: () => oauthTenancyOf(runtime),
@@ -2211,20 +2217,6 @@ export async function createAppAuth(
     close();
     throw error;
   }
-}
-
-/** A captured sign-up, re-read before anything trusts it: one of the two words, or just in time within the App's own providers. */
-function signUpShape(spec: AppSignIn): boolean {
-  const signUp: unknown = spec.signUp;
-  if (typeof signUp === 'string') return (SIGN_UP_MODES as readonly string[]).includes(signUp);
-  if (!isRecord(signUp)) return false;
-  const { domains = [], providers = [] } = signUp as { domains?: unknown; providers?: unknown };
-  return (
-    Array.isArray(domains) &&
-    domains.every((domain) => typeof domain === 'string' && EMAIL_DOMAIN.test(domain)) &&
-    Array.isArray(providers) &&
-    providers.every((provider) => isAuthProvider(provider) && spec.providers.includes(provider))
-  );
 }
 
 /** The slice of Better Auth's instance this file calls. */

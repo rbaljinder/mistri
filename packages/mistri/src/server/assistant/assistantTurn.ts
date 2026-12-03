@@ -403,9 +403,14 @@ async function runDelegation(
   }
   const target = resolved.agent!;
   // Subagents are strictly read/analyze/visualize: write proposals and memory mutations remain with the primary agent.
+  const readOnlyExternal = resolved.assistant.externalTools
+    ? Object.fromEntries(Object.entries(resolved.assistant.externalTools).filter(([, ext]) => ext.access !== 'write'))
+    : undefined;
   const childAssistant: AppAssistant = {
     ...resolved.assistant,
     tools: resolved.assistant.tools.filter((tool) => tool !== 'run'),
+    externalTools: readOnlyExternal && Object.keys(readOnlyExternal).length ? readOnlyExternal : undefined,
+    mcpServers: undefined,
     memory: undefined,
     limits: {
       ...resolved.assistant.limits,

@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -18,7 +19,10 @@ import {
   useState,
 } from 'react';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { viewportBox, viewportSize } from '../internal/ruler.js';
+import { safeHref } from '../internal/safeHref.js';
 import { type UiSurfaceSeam, useSurfaceSeam } from '../internal/surfaceSeam.js';
 import type { BreadcrumbItem } from '../primitives/navigation.js';
 
@@ -190,7 +194,8 @@ function SidebarNavItem({
 }) {
   const seam = useSurfaceSeam();
   const useLinkProps = seam?.useLinkProps ?? plainLinkProps;
-  const linkProps = useLinkProps(item.href, (event) => {
+  const safeItemHref = safeHref(item.href);
+  const linkProps = useLinkProps(safeItemHref, (event) => {
     if (item.disabled) {
       event.preventDefault();
       return;
@@ -215,10 +220,11 @@ function SidebarNavItem({
     </>
   );
 
-  if (item.href) {
+  if (safeItemHref) {
+    const resolvedHref = safeHref(linkProps.href) ?? safeItemHref;
     return (
       <a
-        href={linkProps.href ?? item.href}
+        href={resolvedHref}
         onClick={linkProps.onClick as ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined}
         aria-current={active ? 'page' : undefined}
         aria-disabled={item.disabled ? true : undefined}
@@ -268,6 +274,18 @@ export function Sidebar({
   className,
   ref,
 }: SidebarProps) {
+  const sidebarRef = useRef<HTMLElement>(null);
+  const setSidebarRef = useCallback(
+    (node: HTMLElement | null) => {
+      sidebarRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as { current: HTMLElement | null }).current = node;
+    },
+    [ref],
+  );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(sidebarRef) ?? popupContainer();
+
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     for (const sec of sections) {
@@ -287,11 +305,16 @@ export function Sidebar({
   );
 
   return (
-    <aside ref={ref} className={cx('nx-sidebar', className)} data-collapsed={collapsed ? '' : undefined} aria-label="Workspace navigation">
+    <aside
+      ref={setSidebarRef}
+      className={cx('nx-sidebar', className)}
+      data-collapsed={collapsed ? '' : undefined}
+      aria-label="Workspace navigation"
+    >
       {/* Workspace Switcher */}
       {activeWorkspace && (
         <div className="nx-sidebar-top">
-          <Menu>
+          <Menu container={portalContainer}>
             <MenuTrigger className="nx-workspace-trigger" aria-label={`Switch workspace (${activeWorkspace.name})`}>
               <span
                 className="nx-workspace-logo"
@@ -310,7 +333,13 @@ export function Sidebar({
               )}
             </MenuTrigger>
 
-            <MenuContent align="start" sideOffset={6} className="nx-workspace-menu">
+            <MenuContent
+              align="start"
+              sideOffset={6}
+              container={portalContainer}
+              data-component={componentScope}
+              className="nx-workspace-menu"
+            >
               <MenuGroupLabel className="nx-menu-group-label">Workspaces</MenuGroupLabel>
               {workspaces.map((ws) => {
                 const selected = ws.id === activeWorkspace.id;
@@ -444,10 +473,12 @@ export function Sidebar({
 
 function TopBarCrumbLink({ crumb }: { crumb: BreadcrumbItem }) {
   const seam = useSurfaceSeam();
-  const linkProps = seam?.useLinkProps ? seam.useLinkProps(crumb.href, crumb.onClick) : { href: crumb.href, onClick: crumb.onClick };
+  const safeCrumbHref = safeHref(crumb.href);
+  const linkProps = seam?.useLinkProps ? seam.useLinkProps(safeCrumbHref, crumb.onClick) : { href: safeCrumbHref, onClick: crumb.onClick };
+  const resolvedHref = safeHref(linkProps.href) ?? safeCrumbHref;
   return (
     <a
-      href={linkProps.href ?? crumb.href}
+      href={resolvedHref}
       className="nx-breadcrumb-link"
       onClick={linkProps.onClick as ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined}
     >
@@ -485,7 +516,7 @@ export function TopBar({ breadcrumbs = [], onToggleSidebar, sidebarCollapsed, is
                       {crumb.icon && <span className="nx-breadcrumb-icon">{crumb.icon}</span>}
                       <span>{crumb.label}</span>
                     </span>
-                  ) : crumb.href ? (
+                  ) : safeHref(crumb.href) ? (
                     <TopBarCrumbLink crumb={crumb} />
                   ) : crumb.onClick ? (
                     <button type="button" className="nx-breadcrumb-link" onClick={crumb.onClick}>
@@ -550,7 +581,7 @@ export function PageHeader(props: PageHeaderProps) {
         const clean = back.label.replace(/^back to\s+/i, '').trim() || back.label;
         const fullLabel = seam?.defaultWords?.().backTo?.(clean) ?? `Back to ${clean}`;
         return (
-          <Button variant="ghost" size="sm" href={back.href} onClick={back.onClick}>
+          <Button variant="ghost" size="sm" href={safeHref(back.href)} onClick={back.onClick}>
             {fullLabel}
           </Button>
         );
@@ -667,6 +698,8 @@ export function AppShell({
     },
     [externalRef],
   );
+  const componentScope = useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(shellRef) ?? popupContainer();
   const [isMobile, setIsMobile] = useState<boolean>(
     () => typeof window !== 'undefined' && viewportSize().width > 0 && viewportSize().width < mobileBreakpoint,
   );
@@ -716,9 +749,9 @@ export function AppShell({
 
       {/* Mobile Navigation Drawer */}
       {isMobile && (
-        <Drawer side="left" open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen}>
+        <Drawer side="left" open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen} container={portalContainer}>
           <DrawerBackdrop className="nx-shell-drawer-backdrop" />
-          <DrawerContent className="nx-shell-drawer-content">
+          <DrawerContent container={portalContainer} data-component={componentScope} className="nx-shell-drawer-content">
             <div className="nx-shell-drawer-bar">
               <DrawerTitle className="nx-sr-only">Workspace navigation</DrawerTitle>
               <DrawerClose className="nx-shell-drawer-close" aria-label="Close navigation drawer">

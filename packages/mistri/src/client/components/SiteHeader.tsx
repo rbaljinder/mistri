@@ -37,18 +37,46 @@ interface SiteHeaderProps {
   activeView?: string;
 }
 
-function linkHref(app: SiteHeaderApp, link: AppSiteLink, resolveHref?: (link: AppSiteLink) => string): string {
-  if (resolveHref) return resolveHref(link);
-  if (link.href) return link.href;
+function safeSiteHref(href: string | undefined): string | undefined {
+  if (typeof href !== 'string') return undefined;
+  const trimmed = href.trim();
+  if (!trimmed) return undefined;
+  let normalized = '';
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed.charCodeAt(i) > 0x20) normalized += trimmed[i];
+  }
+  const colon = normalized.indexOf(':');
+  if (colon !== -1) {
+    const slash = normalized.search(/[/?#]/);
+    if (slash === -1 || colon < slash) {
+      const scheme = normalized.slice(0, colon).toLowerCase();
+      if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto' && scheme !== 'tel' && scheme !== 'blob') {
+        return undefined;
+      }
+    }
+  }
+  return href;
+}
+
+const isSafeRootRelative = (href: string): boolean => href.startsWith('/') && !href.startsWith('//') && !/[\\\p{Cc}]/u.test(href);
+
+function linkHref(app: SiteHeaderApp, link: AppSiteLink, resolveHref?: (link: AppSiteLink) => string): string | undefined {
+  if (resolveHref) return safeSiteHref(resolveHref(link));
+  if (link.href) {
+    const clean = safeSiteHref(link.href);
+    if (!clean) return undefined;
+    return isSafeRootRelative(clean) ? shownUnplaced(clean) : clean;
+  }
   if (link.view && state.schema) {
     const href = hrefFor({ kind: 'view', view: link.view });
-    if (href) return href;
+    if (href) return safeSiteHref(href);
   }
   return shownUnplaced(`/${encodeURIComponent(app.id)}/${encodeURIComponent(link.view ?? '')}`);
 }
 
 function isExternalHref(href: string): boolean {
-  return !href.startsWith('/') && !href.startsWith('#');
+  if (href.startsWith('#') && !/[\\\p{Cc}]/u.test(href)) return false;
+  return !isSafeRootRelative(href);
 }
 
 function openSiteView(app: SiteHeaderApp, viewKey: string, params?: Record<string, string>) {
@@ -141,6 +169,13 @@ export function SiteHeader({ app, site, resolveHref, activeView }: SiteHeaderPro
           {links.map((link, index) => {
             const active = isViewActive(link.view, activeView);
             const href = linkHref(app, link, resolveHref);
+            if (!href) {
+              return (
+                <span key={`${link.view ?? link.href ?? index}`} className="site-link">
+                  {link.label}
+                </span>
+              );
+            }
             return (
               <a
                 key={`${link.view ?? link.href ?? index}`}

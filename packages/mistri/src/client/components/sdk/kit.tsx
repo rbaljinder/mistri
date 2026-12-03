@@ -232,6 +232,28 @@ export function Icon({
  * own. It is a card to the eye (the card's corner and lift, not a control's), which is why it says `data-slot="tile"`
  * and not a button's, so the platform's control rules leave it its own box.
  */
+/** Guard anchor `href` values against executable URL schemes (`javascript:`, `vbscript:`, `data:`). */
+function safeHref(href: string | undefined): string | undefined {
+  if (typeof href !== 'string') return undefined;
+  const trimmed = href.trim();
+  if (!trimmed) return undefined;
+  let normalized = '';
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed.charCodeAt(i) > 0x20) normalized += trimmed[i];
+  }
+  const colon = normalized.indexOf(':');
+  if (colon !== -1) {
+    const slash = normalized.search(/[/?#]/);
+    if (slash === -1 || colon < slash) {
+      const scheme = normalized.slice(0, colon).toLowerCase();
+      if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto' && scheme !== 'tel' && scheme !== 'blob') {
+        return undefined;
+      }
+    }
+  }
+  return href;
+}
+
 export function Tile({
   onClick,
   href,
@@ -252,7 +274,8 @@ export function Tile({
   className?: string;
   ref?: Ref<HTMLElement>;
 } & Omit<ComponentProps<'button'>, 'onClick' | 'children' | 'type' | 'className' | 'disabled' | 'aria-label' | 'ref'>) {
-  const follow = useFollow(href, onClick);
+  const cleanHref = safeHref(href);
+  const follow = useFollow(cleanHref, onClick);
   const classes = `kit-tile${className ? ` ${className}` : ''}`;
   const state = {
     'data-slot': 'tile',
@@ -260,14 +283,14 @@ export function Tile({
     'data-disabled': disabled ? '' : undefined,
     ...(ariaLabel !== undefined ? { 'aria-label': ariaLabel } : {}),
   };
-  if (href !== undefined && !disabled)
+  if (cleanHref !== undefined && !disabled)
     return (
       <a
         {...(rest as unknown as ComponentProps<'a'>)}
         ref={ref as Ref<HTMLAnchorElement>}
         {...state}
         className={classes}
-        href={href}
+        href={cleanHref}
         aria-current={selected ? 'true' : undefined}
         onClick={follow}
       >

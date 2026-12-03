@@ -183,13 +183,50 @@ export async function observePostgresAccountToken(
         if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
         if (result !== undefined || !live) return refuse();
       };
-      // Store-judgement queries (attest, lock table, discovery, locked bundle): failures stay opaque judgements,
-      // matching createPostgresApiTokenStore's contract (apiTokenStoreFailure.ts).
+      const isPgTransportOrTimeoutError = (error: unknown): boolean => {
+        if (error instanceof ApiTokenStoreUnavailable) return true;
+        if (!(error instanceof Error)) return false;
+        if (error.name === 'PoolBusy' || error.name === 'TransactionOutcomeUnknown') return true;
+        const { code } = error as { code?: unknown };
+        if (typeof code === 'string') {
+          if (
+            code.startsWith('08') ||
+            code.startsWith('53') ||
+            code === '57014' ||
+            code === '57P01' ||
+            code === '57P02' ||
+            code === '57P03' ||
+            code === '55P03' ||
+            code === '40001' ||
+            code === '40P01' ||
+            code === 'ECONNREFUSED' ||
+            code === 'ECONNRESET' ||
+            code === 'EPIPE' ||
+            code === 'ETIMEDOUT' ||
+            code === 'EHOSTUNREACH' ||
+            code === 'ENETUNREACH' ||
+            code === 'ENOTFOUND' ||
+            code === 'EAI_AGAIN'
+          )
+            return true;
+        }
+        return /^(?:Connection terminated|Client has encountered a connection error|Client was closed|timeout exceeded|Query read timeout|Observed PostgreSQL checkout is unavailable|Postgres connection manager is closed)/i.test(
+          error.message,
+        );
+      };
+      // Store-judgement queries (attest, lock table, discovery, locked bundle): contract/schema refusals stay opaque judgements,
+      // while transport, connection, and timeout failures surface as ApiTokenStoreUnavailable (-> 503).
       function rawQuery(sql: string, values?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
       function rawQuery(sql: { text: string; values?: unknown[]; rowMode?: string }): Promise<PgResult<unknown[]>>;
       async function rawQuery(sql: string | { text: string; values?: unknown[]; rowMode?: string }, values?: unknown[]) {
         current();
-        const result = typeof sql === 'string' ? await client.query(sql, values) : await client.query(sql);
+        let result: PgResult<Record<string, unknown>> | PgResult<unknown[]>;
+        try {
+          result = typeof sql === 'string' ? await client.query(sql, values) : await client.query(sql);
+        } catch (error) {
+          if (isPgTransportOrTimeoutError(error)) throw new ApiTokenStoreUnavailable();
+          throw error;
+        }
         current();
         return result;
       }
@@ -214,8 +251,9 @@ export async function observePostgresAccountToken(
           try {
             if (trust) await trust.through('auth', () => assertPostgresAuthStore(rawGuarded));
             else await assertPostgresAuthStore(rawGuarded);
-          } catch {
+          } catch (error) {
             trust?.forget();
+            if (error instanceof ApiTokenStoreUnavailable) throw error;
             return refuse();
           }
           current();

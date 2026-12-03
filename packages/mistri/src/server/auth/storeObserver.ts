@@ -158,7 +158,15 @@ export function postgresObserver(pool: PgQuery, reads?: AuthStoreReads): StoreOb
       if (expectedCreatedAt !== undefined && time(row.createdAt) !== expectedCreatedAt) return denyTenant();
       // Shortened sessions require fresh admission; a refresh never extends the
       // already-issued proof.
-      if (expiresAt === null || !Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= Date.now()) denyTenant();
+      const now = Date.now();
+      if (
+        expiresAt === null ||
+        !Number.isSafeInteger(expiresAt) ||
+        expiresAt < proof.expiresAt ||
+        expiresAt <= now ||
+        proof.expiresAt <= now
+      )
+        denyTenant();
     },
   };
 }
@@ -208,7 +216,8 @@ export function sqliteObserver(database: Pick<DatabaseSync, 'prepare'>): StoreOb
         return denyTenant();
       // Shortened sessions require fresh admission; a refresh never extends the
       // already-issued proof. The owning writer also checks its own deadline.
-      if (!Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= Date.now()) denyTenant();
+      const now = Date.now();
+      if (!Number.isSafeInteger(expiresAt) || expiresAt < proof.expiresAt || expiresAt <= now || proof.expiresAt <= now) denyTenant();
     },
   };
 }

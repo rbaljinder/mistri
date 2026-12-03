@@ -48,6 +48,8 @@ import {
 } from '@ui-sdk/react/listbox';
 import { Icon } from '../Icon.js';
 import { cx, isEmptyStateSpec, type ControlSize, type EmptyStateSpec } from '../internal/cx.js';
+import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
+import { popupContainer, useDialogContainer } from '../internal/popups.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 
 function optionLabelToString(label: React.ReactNode, fallback: string): string {
@@ -241,6 +243,9 @@ export function Combobox<T = string, Multiple extends boolean | undefined = fals
 
   const sections = React.useMemo(() => (options ? groupBySection(options) : []), [options]);
   const isMultiple = Boolean(multiple);
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
 
   const comboboxNode = (
     <FieldControlBridge
@@ -269,12 +274,14 @@ export function Combobox<T = string, Multiple extends boolean | undefined = fals
             disabled,
             required,
             name,
+            container: portalContainer,
           } as unknown as SdkComboboxProps<T, Multiple>)}
         >
           {children ?? (
             <>
               {isMultiple ? (
                 <SdkComboboxChips
+                  ref={anchorRef}
                   data-size={size}
                   data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}
                   data-disabled={disabled ? '' : undefined}
@@ -325,6 +332,7 @@ export function Combobox<T = string, Multiple extends boolean | undefined = fals
                 </SdkComboboxChips>
               ) : (
                 <div
+                  ref={anchorRef}
                   data-slot="input-group"
                   data-size={size}
                   data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}
@@ -353,7 +361,12 @@ export function Combobox<T = string, Multiple extends boolean | undefined = fals
                 </div>
               )}
 
-              <SdkComboboxContent sideOffset={6} className={cx('nx-combobox-content', contentClassName)}>
+              <SdkComboboxContent
+                sideOffset={6}
+                container={portalContainer}
+                data-component={componentScope}
+                className={cx('nx-combobox-content', contentClassName)}
+              >
                 <SdkComboboxList className="nx-popup-list">
                   {options
                     ? sections.map((sec, idx) =>
@@ -519,6 +532,9 @@ export function Autocomplete(props: AutocompleteProps): React.JSX.Element {
   }, [normalizedSuggestions]);
 
   const resolvedLeading = leadingIcon === false ? null : (leadingIcon ?? <Icon name="magnifying-glass" size={15} />);
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const componentScope = React.useContext(ComponentStyleScope);
+  const portalContainer = useDialogContainer(anchorRef) ?? popupContainer();
 
   const autocompleteNode = (
     <FieldControlBridge
@@ -542,10 +558,12 @@ export function Autocomplete(props: AutocompleteProps): React.JSX.Element {
           disabled={disabled}
           required={required}
           name={name}
+          container={portalContainer}
         >
           {children ?? (
             <>
               <div
+                ref={anchorRef}
                 data-slot="input-group"
                 data-size={size}
                 data-invalid={fieldAttrs['aria-invalid'] ? '' : undefined}
@@ -574,7 +592,12 @@ export function Autocomplete(props: AutocompleteProps): React.JSX.Element {
                 ) : null}
               </div>
 
-              <SdkAutocompleteContent sideOffset={6} className={cx('nx-autocomplete-content', contentClassName)}>
+              <SdkAutocompleteContent
+                sideOffset={6}
+                container={portalContainer}
+                data-component={componentScope}
+                className={cx('nx-autocomplete-content', contentClassName)}
+              >
                 <SdkAutocompleteList className="nx-popup-list">
                   {normalizedSuggestions
                     ? normalizedSuggestions.map((entry) => (

@@ -41,6 +41,7 @@ import { withIconGlyphs } from '../app/iconPayload.js';
 import { clientAddress, limitKey } from '@mistriwork/engine/server/http/rateLimit.js';
 import type { ProxyRange } from '@mistriwork/engine/server/http/trust.js';
 import { OAUTH_CODE_SECONDS, oauthRoleCeiling, type OAuthServerConfig } from '../api/oauthConfig.js';
+import { rolesOf } from '../../shared/accountAdministration.js';
 import type { VerifiedSessionInstance } from './auth.js';
 import { signInState } from './signInState.js';
 import {
@@ -199,6 +200,8 @@ export function createOAuthServer(input: {
   home: string;
   store: OAuthStore;
   sessionInstance: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
+  /** Whether a session was opened by an embed host's assertion: such sessions may not grant OAuth consent. */
+  isEmbedSession?: (sessionId: string) => Promise<boolean>;
   /** The origins a consent form may come from: this server's own. */
   trustedOrigins: readonly string[];
   trustedProxies?: readonly ProxyRange[];
@@ -272,9 +275,15 @@ export function createOAuthServer(input: {
     }
     return new URLSearchParams(text);
   };
-  const tokenable = async (subject: string): Promise<string[] | null> => {
+  const tokenable = async (subject: string, sessionRole: string | undefined): Promise<string[] | null> => {
     const person = await store(() => readAccount(subject));
-    return person ? oauthTokenRoles(grantIssuer, app.api!.roles, person.roles) : null;
+    if (!person) return null;
+    const held = new Set(rolesOf(sessionRole));
+    return oauthTokenRoles(
+      grantIssuer,
+      app.api!.roles,
+      person.roles.filter((role) => held.has(role)),
+    );
   };
   /** A tenant App's: what one membership may give, read now; null when it is not an active membership. */
   const memberRoles = async (subject: string, tenantId: string): Promise<{ membership: OAuthMembership; roles: string[] } | null> => {
@@ -465,7 +474,7 @@ export function createOAuthServer(input: {
           return choices;
         })()
       : undefined;
-    const roles = tenantApp ? [] : await tokenable(subject);
+    const roles = tenantApp ? [] : await tokenable(subject, proof.identity.role);
     const nonce = randomBytes(32).toString('base64url');
     await signInState.put('oauth-consent', nonce, { sessionId: proof.sessionId, request }, pending.expiresAt, now());
     const redirect = new URL(pending.redirectUri);
@@ -504,6 +513,15 @@ export function createOAuthServer(input: {
     }
     const proof = await signedIn(req);
     if (!proof) return page(res, 401, 'Sign in to answer this request.');
+    if (input.isEmbedSession) {
+      let embedded = true;
+      try {
+        embedded = await input.isEmbedSession(proof.sessionId);
+      } catch {
+        embedded = true;
+      }
+      if (embedded) return page(res, 403, 'Sign in directly to authorize an application.');
+    }
     const request = fields.get('request') ?? null;
     const nonce = fields.get('nonce') ?? '';
     const held = /^[A-Za-z0-9_-]{43}$/.test(nonce)
@@ -535,7 +553,7 @@ export function createOAuthServer(input: {
       if (!held) return page(res, 403, 'You are not an active member there. Start again from the application.');
       membership = held.membership;
       roles = held.roles;
-    } else roles = await tokenable(proof.identity.id);
+    } else roles = await tokenable(proof.identity.id, proof.identity.role);
     if (!roles) return page(res, 403, 'This account may not give a token.');
     if (!chosen.length || chosen.some((role) => !roles.includes(role))) {
       return page(res, 400, 'Choose at least one of the roles offered. Start again from the application.');

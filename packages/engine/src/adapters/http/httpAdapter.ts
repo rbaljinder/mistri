@@ -10,6 +10,7 @@
  * writes arrive with their own slice — and every request leaves through
  * egress.ts, which is where the network is trusted or not.
  */
+import { createHash } from 'node:crypto';
 import { Refusal } from '../../shared/refusal.js';
 import type { DatabaseSchema } from '../../shared/schema.js';
 import { compileView, type CompiledColumn } from '../../shared/view.js';
@@ -131,9 +132,15 @@ function appendFilter(query: URLSearchParams, filter: HttpFilter, values: unknow
 export class HttpAdapter implements Adapter {
   readonly dialect = 'http' as const;
   private readonly walks = new Map<string, string[]>();
+  private readonly cacheScope: string;
   private catalog?: DatabaseSchema;
 
-  constructor(private readonly connection: HttpConnection) {}
+  constructor(private readonly connection: HttpConnection) {
+    const authHash = connection.auth
+      ? createHash('sha256').update(`${connection.auth.header.toLowerCase()}\0${connection.auth.value}`).digest('hex').slice(0, 32)
+      : 'anon';
+    this.cacheScope = `${connection.base.origin}|${authHash}|`;
+  }
 
   async introspect(): Promise<DatabaseSchema> {
     return describedSchema(this.connection.description, this.connection.label);
@@ -625,7 +632,7 @@ export class HttpAdapter implements Adapter {
     if (!cache) return this.request(path, query);
     const url = new URL(path.slice(1), this.connection.base);
     url.search = query.toString();
-    const key = `${url.pathname}${url.search}`;
+    const key = `${this.cacheScope}${url.pathname}${url.search}`;
     const kept = await cache.store.get(key);
     if (kept !== undefined) {
       try {

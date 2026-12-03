@@ -4,6 +4,8 @@
  * limits, and the work-email home-realm lookup. None needs the auth instance.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { clientAddress } from '@mistriwork/engine/server/http/rateLimit.js';
+import type { ProxyRange } from '@mistriwork/engine/server/http/trust.js';
 import { domainOf } from './identityProviders.js';
 import type { FederatedProviderConfig } from './identityConfig.js';
 
@@ -86,7 +88,7 @@ function ignored(why: string): false {
  * else: not the tenant, not the issuer. A signed-out visitor who asks learns
  * whether a domain has one, which the redirect it leads to would say anyway.
  */
-export function homeRealm(tenants: readonly FederatedProviderConfig[]) {
+export function homeRealm(tenants: readonly FederatedProviderConfig[], trustedProxies?: readonly ProxyRange[]) {
   const byDomain = new Map(
     tenants.flatMap((config) => (config.domains ?? []).map((domain) => [domain, { name: config.name, kind: config.kind }] as const)),
   );
@@ -100,7 +102,7 @@ export function homeRealm(tenants: readonly FederatedProviderConfig[]) {
     };
     if (req.method !== 'POST') return send(405, { error: 'POST an email.' });
     const nowMs = Date.now();
-    const key = req.socket?.remoteAddress ?? 'unknown';
+    const key = clientAddress(req, trustedProxies ?? []);
     if (buckets.size > 4096) {
       for (const [k, v] of buckets) if (v.resetAt <= nowMs) buckets.delete(k);
     }

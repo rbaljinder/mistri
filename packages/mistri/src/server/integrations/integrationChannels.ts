@@ -119,45 +119,58 @@ interface Message {
 /** The channel's sender over a runtime: the delivery transport for its effects, and the loop that sends what quiet hours held. */
 export function channelSender(runtime: IntegrationRuntime, channel: string) {
   const integration = [...runtime.declared.use.values()].find((candidate) => candidate.channel?.name === channel);
-  const put = (row: MessageRow) => runtime.store.putMessage(row);
+  const put = (row: MessageRow, expectedLease?: number | null): Promise<void> =>
+    expectedLease !== undefined && expectedLease !== null
+      ? runtime.store.transitionHeld(row, expectedLease).then(() => undefined)
+      : runtime.store.putMessage(row);
 
   /** Send one message now, if it may go: the row it leaves, and whether the delivery is done with it. */
   async function attempt(row: MessageRow, signal: AbortSignal): Promise<'accepted' | 'rejected'> {
+    const lease = row.leaseDueAt;
     const consent = await runtime.store.consent(runtime.appId, row.tenant, channel, channelHolder(row.recipient, channel));
     if (consent?.state === 'out') {
-      await put({
-        ...row,
-        state: 'suppressed',
-        reason: 'opted_out',
-        dueAt: null,
-        at: runtime.now(),
-      });
+      await put(
+        {
+          ...row,
+          state: 'suppressed',
+          reason: 'opted_out',
+          dueAt: null,
+          at: runtime.now(),
+        },
+        lease,
+      );
       return 'accepted';
     }
     if (!integration?.channel) {
-      await put({
-        ...row,
-        state: 'failed',
-        reason: 'no integration sends on this channel',
-        dueAt: null,
-        at: runtime.now(),
-      });
+      await put(
+        {
+          ...row,
+          state: 'failed',
+          reason: 'no integration sends on this channel',
+          dueAt: null,
+          at: runtime.now(),
+        },
+        lease,
+      );
       return 'rejected';
     }
     const secrets = await runtime.secrets(row.tenant, integration.name);
     if (!secrets) {
-      await put({
-        ...row,
-        state: 'failed',
-        reason: `${integration.name} is not set up`,
-        dueAt: null,
-        at: runtime.now(),
-      });
+      await put(
+        {
+          ...row,
+          state: 'failed',
+          reason: `${integration.name} is not set up`,
+          dueAt: null,
+          at: runtime.now(),
+        },
+        lease,
+      );
       return 'rejected';
     }
     const said = await sentText(runtime.appId, row, runtime.publicLinks);
     if ('reason' in said) {
-      await put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at: runtime.now() });
+      await put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at: runtime.now() }, lease);
       return 'rejected';
     }
     const { text } = said;
@@ -173,26 +186,32 @@ export function channelSender(runtime: IntegrationRuntime, channel: string) {
         Object.freeze({ signal }),
       )) as { id?: unknown } | null;
       const id = typeof sent?.id === 'string' ? sent.id : null;
-      await put({
-        ...row,
-        state: 'sent',
-        reason: null,
-        providerId: id,
-        dueAt: null,
-        attempts: row.attempts + 1,
-        at: runtime.now(),
-      });
-      return 'accepted';
-    } catch (error) {
-      if (isBusinessCommandExecutionError(error)) {
-        await put({
+      await put(
+        {
           ...row,
-          state: 'failed',
-          reason: keptReason(error.reason ?? error.code, row.words),
+          state: 'sent',
+          reason: null,
+          providerId: id,
           dueAt: null,
           attempts: row.attempts + 1,
           at: runtime.now(),
-        });
+        },
+        lease,
+      );
+      return 'accepted';
+    } catch (error) {
+      if (isBusinessCommandExecutionError(error)) {
+        await put(
+          {
+            ...row,
+            state: 'failed',
+            reason: keptReason(error.reason ?? error.code, row.words),
+            dueAt: null,
+            attempts: row.attempts + 1,
+            at: runtime.now(),
+          },
+          lease,
+        );
         return 'rejected';
       }
       throw error;
@@ -256,26 +275,33 @@ export function channelSender(runtime: IntegrationRuntime, channel: string) {
     zone: string | undefined,
     signal: AbortSignal,
   ): Promise<'accepted' | 'rejected'> {
+    const lease = row.leaseDueAt;
     const now = runtime.now();
     const consent = await runtime.store.consent(runtime.appId, row.tenant, channel, channelHolder(row.recipient, channel));
     if (consent?.state === 'out') {
-      await put({
-        ...row,
-        state: 'suppressed',
-        reason: 'opted_out',
-        dueAt: null,
-        at: now,
-      });
+      await put(
+        {
+          ...row,
+          state: 'suppressed',
+          reason: 'opted_out',
+          dueAt: null,
+          at: now,
+        },
+        lease,
+      );
       return 'accepted';
     }
     if (!consented && consent?.state !== 'in') {
-      await put({
-        ...row,
-        state: 'suppressed',
-        reason: 'no_consent',
-        dueAt: null,
-        at: now,
-      });
+      await put(
+        {
+          ...row,
+          state: 'suppressed',
+          reason: 'no_consent',
+          dueAt: null,
+          at: now,
+        },
+        lease,
+      );
       return 'accepted';
     }
     /* Quiet hours are App logic's question, asked of its clock, which an as-of moment moves (http/clock.ts): a test
@@ -284,13 +310,16 @@ export function channelSender(runtime: IntegrationRuntime, channel: string) {
     const asOf = appTime(now).getTime();
     const due = now + (quietUntil(runtime.declared.quietHours, zone, asOf) - asOf);
     if (due > now) {
-      await put({
-        ...row,
-        state: 'held',
-        reason: 'quiet_hours',
-        dueAt: due,
-        at: now,
-      });
+      await put(
+        {
+          ...row,
+          state: 'held',
+          reason: 'quiet_hours',
+          dueAt: due,
+          at: now,
+        },
+        lease,
+      );
       return 'accepted';
     }
     return attempt(row, signal);
@@ -320,6 +349,7 @@ export function channelSender(runtime: IntegrationRuntime, channel: string) {
                 at: runtime.now(),
               }
             : { ...row, dueAt: runtime.now() + MINUTE, attempts, at: runtime.now() },
+          row.leaseDueAt,
         );
       }
     }
@@ -336,6 +366,25 @@ export const EMAIL_LIMITS = Object.freeze({
   perAppMs: 3_600_000,
 });
 
+const EMAIL_SEND_TIMEOUT_MS = 12_000;
+
+async function sendEmailWithTimeout(work: () => Promise<void>, timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sending = Promise.resolve().then(work);
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new EmailFailure('email send timed out', false)), timeoutMs);
+  });
+  try {
+    await Promise.race([sending, timedOut]);
+  } catch (error) {
+    // Prevent an unhandled rejection if the slow transport settles after timeout wins.
+    sending.catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The built-in email channel over an App's integrations store: the loop that decides and sends what its writes queued. */
 export function emailChannelSender(
   options: Readonly<{
@@ -347,16 +396,23 @@ export function emailChannelSender(
     /** How a public link in a message is said for its tenant; a message one does not say is not sent. */
     publicLinks?: PublicLinkRender;
     now?: () => number;
+    /** Optional per-message send timeout in milliseconds (defaults to 12,000 ms). */
+    sendTimeoutMs?: number;
   }>,
 ) {
   const { appId, store, transport } = options;
   const now = options.now ?? Date.now;
-  const put = (row: MessageRow) => store.putMessage(row);
+  const sendTimeoutMs = options.sendTimeoutMs ?? EMAIL_SEND_TIMEOUT_MS;
+  const put = (row: MessageRow, expectedLease?: number | null): Promise<void> =>
+    expectedLease !== undefined && expectedLease !== null
+      ? store.transitionHeld(row, expectedLease).then(() => undefined)
+      : store.putMessage(row);
 
   /** Steps 1 to 5 for one queued message. */
   async function decide(row: MessageRow): Promise<void> {
+    const lease = row.leaseDueAt;
     const at = now();
-    const suppress = (reason: string) => put({ ...row, state: 'suppressed', reason, dueAt: null, at });
+    const suppress = (reason: string) => put({ ...row, state: 'suppressed', reason, dueAt: null, at }, lease);
     const holder = channelHolder(row.recipient, EMAIL_CHANNEL);
     const consent = await store.consent(appId, row.tenant, EMAIL_CHANNEL, holder);
     if (consent?.state === 'out') return suppress('opted_out');
@@ -374,36 +430,46 @@ export function emailChannelSender(
       holder,
     });
     const said = await sentText(appId, row, options.publicLinks);
-    if ('reason' in said) return put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at });
+    if ('reason' in said) return put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at }, lease);
     const { text } = said;
     const [subject] = text.split('\n', 1);
     try {
-      await transport.send({
-        to: row.recipient,
-        subject,
-        text: `${text}\n\nTo stop these emails: ${link}\n`,
-        unsubscribe: link,
-      });
+      await sendEmailWithTimeout(
+        () =>
+          transport.send({
+            to: row.recipient,
+            subject,
+            text: `${text}\n\nTo stop these emails: ${link}\n`,
+            unsubscribe: link,
+          }),
+        sendTimeoutMs,
+      );
     } catch (error) {
       if (error instanceof EmailFailure && error.permanent)
-        return put({
-          ...row,
-          state: 'failed',
-          reason: keptReason(error.message, row.words),
-          dueAt: null,
-          attempts: row.attempts + 1,
-          at: now(),
-        });
+        return put(
+          {
+            ...row,
+            state: 'failed',
+            reason: keptReason(error.message, row.words),
+            dueAt: null,
+            attempts: row.attempts + 1,
+            at: now(),
+          },
+          lease,
+        );
       throw error;
     }
-    await put({
-      ...row,
-      state: 'sent',
-      reason: null,
-      dueAt: null,
-      attempts: row.attempts + 1,
-      at: now(),
-    });
+    await put(
+      {
+        ...row,
+        state: 'sent',
+        reason: null,
+        dueAt: null,
+        attempts: row.attempts + 1,
+        at: now(),
+      },
+      lease,
+    );
   }
 
   /** Decide what the writes queued and is due, a page at a time. True when anything was settled. */
@@ -426,6 +492,7 @@ export function emailChannelSender(
                 at: now(),
               }
             : { ...row, dueAt: now() + MINUTE, attempts, at: now() },
+          row.leaseDueAt,
         );
       }
     }

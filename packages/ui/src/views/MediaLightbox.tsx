@@ -73,6 +73,9 @@ export function FileLightbox({
   useEffect(() => {
     if (!open || safeLength <= 1) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[role="tablist"], input, textarea, select, [contenteditable="true"], pre, code')) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         setIndex(resolvedIndex - 1);
@@ -150,10 +153,12 @@ export function FileLightbox({
             </button>
           ) : null}
 
-          <button type="button" onClick={() => onDownload?.(currentItem)} className="nx-lightbox-tool-btn nx-focusable">
-            <Icon name="download-simple" size={14} weight="bold" />
-            <span>Download</span>
-          </button>
+          {onDownload ? (
+            <button type="button" onClick={() => onDownload(currentItem)} className="nx-lightbox-tool-btn nx-focusable">
+              <Icon name="download-simple" size={14} weight="bold" />
+              <span>Download</span>
+            </button>
+          ) : null}
 
           <button type="button" onClick={() => onOpenChange(false)} aria-label="Close preview" className="nx-lightbox-close nx-focusable">
             <Icon name="x" size={15} weight="bold" />

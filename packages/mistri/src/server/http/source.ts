@@ -12,6 +12,7 @@ import {
   appActionGrants,
   appDeletable,
   grantsByRole,
+  isRowPolicyApp,
   resolveAppAccess,
   withLabelTemplates,
   withRollups,
@@ -320,6 +321,9 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
         .map((page) => validatePage(schema, page))
         .filter((page) => !page.error);
     } else {
+      if (isRowPolicyApp(host.app.app)) {
+        throw new HttpError(503, 'Application policy is unavailable.');
+      }
       resources = await loadAppRuntimeResources(registry, host.app.app, target, lease);
       const app = host.app.app;
       const appInputs = declarations(app);

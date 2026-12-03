@@ -4,6 +4,8 @@ import type { Condition } from '../shared/filter.js';
 import { andQuery, parseQuery, explain, type QueryPerson } from '../shared/query.js';
 import { compileWhere } from '../shared/pageWhere.js';
 import { PathError, explainView, parseViewQuery, type ViewDef } from '../shared/view.js';
+import { backrefsTo, resolveAggregate, tryResolvePath } from '../shared/viewPaths.js';
+import { rollupReads } from '../shared/rollups.js';
 import { textToView, viewToTextWithSchema } from '../shared/viewtext.js';
 import { breakdownToText, sectionFromText, textToBreakdown } from '../shared/breakdowntext.js';
 import { explainBreakdown, type BreakdownDef } from '../shared/breakdown.js';
@@ -208,12 +210,15 @@ export async function dispatchResourceReadHttp(
   }
   if (path === '/api/query') {
     options.lastWave?.();
+    const table = String(body.table ?? '');
+    const most = queryRowsMost(schema, table, body.filter as Filter | undefined, options.rowsMost);
+    const limit = most === undefined ? body.limit : Math.min(clampLimit(body.limit), most);
     const { result, order } = await readRecords(adapter, schema, {
-      table: String(body.table ?? ''),
+      table,
       filter: body.filter as Filter | undefined,
       columns: Array.isArray(body.columns) ? (body.columns as string[]) : undefined,
       orderBy: body.orderBy as Order[] | undefined,
-      limit: body.limit,
+      limit,
       offset: body.offset,
     });
     return sendData(path, { ...result, order });
@@ -259,12 +264,12 @@ export async function dispatchResourceReadHttp(
       const asView = textToView(schema, text, { id: 'bar', name: '', now: options.now(), ...person });
       if (asView.view && !asView.errors.length) {
         const base = findTable(schema, asView.view.base);
+        const most = viewRowsMost(schema, asView.view, options.rowsMost);
+        const bounded = most === undefined ? body : { ...body, limit: Math.min(clampLimit(body.limit ?? asView.view.limit), most) };
         /* A list that names a path (`customer_id.name`) is a view, and its lanes are read the same one way. */
         if (lanes) {
           if (!base || base.union || base.derived || step || !base.columns.some((column) => column.name === lanes.by))
             return refusal(400, [`A board reads its lanes in one read only by a column of ${asView.view.base}'s own rows.`]);
-          const most = options.rowsMost?.(asView.view.base);
-          const bounded = most === undefined ? body : { ...body, limit: Math.min(clampLimit(body.limit ?? asView.view.limit), most) };
           return runViewForBar(adapter, schema, { ...asView.view, lanes }, bounded, app, 'none');
         }
         /* A union or derived CTE pages by offset: its rows have no single physical key order. */
@@ -273,8 +278,6 @@ export async function dispatchResourceReadHttp(
           const refused = tooDeep();
           if (refused) return refused;
         }
-        const most = options.rowsMost?.(asView.view.base);
-        const bounded = most === undefined ? body : { ...body, limit: Math.min(clampLimit(body.limit ?? asView.view.limit), most) };
         return runViewForBar(adapter, schema, asView.view, bounded, app, body.count === 'none' ? 'none' : 'exact', paging);
       }
     }
@@ -674,6 +677,8 @@ export async function dispatchResourceReadHttp(
     try {
       // One wave from here when no child includes follow; with includes, the last child read closes the snapshot.
       if (!parsedIncludes.specs.length) options.lastWave?.();
+      const most = viewRowsMost(schema, merged, options.rowsMost);
+      const boundedLimit = most === undefined ? body.limit : Math.min(clampLimit(body.limit ?? merged.limit), most);
       const {
         view: validated,
         result,
@@ -681,7 +686,7 @@ export async function dispatchResourceReadHttp(
         more,
         limit,
         offset,
-      } = await readView(adapter, schema, merged, { limit: body.limit, offset: body.offset }, countMode);
+      } = await readView(adapter, schema, merged, { limit: boundedLimit, offset: body.offset }, countMode);
       let included: Record<string, unknown> | undefined;
       if (parsedIncludes.specs.length) {
         const inc = await runChildIncludes(
@@ -868,4 +873,134 @@ export function normaliseView(raw: unknown): ViewDef {
       .filter((o) => o.path),
     limit: typeof v.limit === 'number' ? v.limit : undefined,
   };
+}
+
+function minRowsMost(tables: Iterable<string>, rowsMost: (table: string) => number | undefined): number | undefined {
+  let most: number | undefined;
+  for (const id of tables) {
+    const bound = rowsMost(id);
+    if (bound !== undefined) most = most === undefined ? bound : Math.min(most, bound);
+  }
+  return most;
+}
+
+function queryRowsMost(
+  schema: DatabaseSchema,
+  table: string,
+  filter: Filter | undefined,
+  rowsMost: ((table: string) => number | undefined) | undefined,
+): number | undefined {
+  if (!rowsMost) return undefined;
+  const baseId = findTable(schema, table)?.id ?? table;
+  const tables = new Set<string>([baseId]);
+  const visit = (base: string, groups: Filter['groups'] | undefined) => {
+    for (const group of groups ?? []) {
+      for (const c of group) {
+        if (c.within) {
+          const inner = findTable(schema, c.within.table);
+          if (inner) {
+            tables.add(inner.id);
+            visit(inner.id, c.within.filter?.groups);
+          }
+        }
+        if (c.any?.via) {
+          const ref = backrefsTo(schema, base).find(
+            (b) => `${b.child}.${b.fk.from.columns.join('+')}` === c.any!.via || b.name === c.any!.via,
+          );
+          if (ref) {
+            tables.add(ref.child);
+            visit(ref.child, c.any.filter?.groups);
+          }
+        }
+      }
+    }
+  };
+  visit(baseId, filter?.groups);
+  return minRowsMost(tables, rowsMost);
+}
+
+function viewRowsMost(
+  schema: DatabaseSchema,
+  view: ViewDef,
+  rowsMost: ((table: string) => number | undefined) | undefined,
+): number | undefined {
+  if (!rowsMost) return undefined;
+  const baseId = findTable(schema, view.base)?.id ?? view.base;
+  const tables = new Set<string>([baseId]);
+  const seen = new Set<string>();
+  const addPath = (base: string, text: string) => {
+    if (!text) return;
+    const { resolved } = tryResolvePath(schema, base, text);
+    if (!resolved) return;
+    for (const hop of resolved.hops) tables.add(hop.to.table);
+    tables.add(resolved.table.id);
+    if (resolved.cover) tables.add(resolved.cover.from);
+    if (resolved.tags) {
+      tables.add(resolved.tags.through);
+      tables.add(resolved.tags.to);
+    }
+    if (resolved.rollup) for (const { table } of rollupReads(resolved.rollup)) tables.add(table);
+    if (resolved.computed) {
+      const key = `${base}\u0000${text}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const on = text.includes('.') ? text.slice(0, text.lastIndexOf('.') + 1) : '';
+        for (const read of resolved.computed.reads) addPath(base, `${on}${read}`);
+      }
+    }
+  };
+  for (const col of view.columns ?? []) addPath(baseId, col.path);
+  for (const order of view.orderBy ?? []) if (!order.alias) addPath(baseId, order.path);
+  const walkFilter = (
+    base: string,
+    groups:
+      | ReadonlyArray<
+          ReadonlyArray<{
+            path?: string;
+            column?: string;
+            other?: string;
+            any?: { via: string; filter?: { groups?: ReadonlyArray<ReadonlyArray<Record<string, unknown>>> } };
+            within?: { table: string; filter?: { groups?: ReadonlyArray<ReadonlyArray<Record<string, unknown>>> } };
+          }>
+        >
+      | undefined,
+  ) => {
+    for (const group of groups ?? []) {
+      for (const c of group) {
+        if (c.within) {
+          const inner = findTable(schema, c.within.table);
+          if (inner) {
+            tables.add(inner.id);
+            walkFilter(inner.id, c.within.filter?.groups);
+          }
+        } else if (c.any?.via) {
+          const ref = backrefsTo(schema, base).find(
+            (b) => `${b.child}.${b.fk.from.columns.join('+')}` === c.any!.via || b.name === c.any!.via,
+          );
+          if (ref) {
+            tables.add(ref.child);
+            walkFilter(ref.child, c.any.filter?.groups);
+          }
+        } else {
+          if (c.path) addPath(base, c.path);
+          if (c.column) addPath(base, c.column);
+        }
+        if (c.other) addPath(base, c.other);
+      }
+    }
+  };
+  walkFilter(baseId, view.filter?.groups as never);
+  for (const rollup of Object.values(view.computed ?? {})) for (const { table } of rollupReads(rollup)) tables.add(table);
+  for (const expressed of Object.values(view.expressions ?? {}))
+    for (const read of expressed.reads) addPath(baseId, expressed.on ? `${expressed.on}.${read}` : read);
+  for (const agg of view.aggregates ?? []) {
+    try {
+      const resolved = resolveAggregate(schema, baseId, agg);
+      tables.add(resolved.child.id);
+      tables.add(resolved.parent.id);
+    } catch {
+      /* readView refuses invalid aggregates */
+    }
+  }
+  return minRowsMost(tables, rowsMost);
 }

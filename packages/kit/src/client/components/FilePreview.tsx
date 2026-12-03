@@ -16,6 +16,8 @@ import './FilePreview.css';
 import { Modal, type ModalHandle } from '@mistriwork/ui/Modal.js';
 import { Empty, Problem } from './Notes.js';
 import { formatBytes } from '../locale.js';
+import { served } from '../addressMount.js';
+import { fetchServer } from '../transport.js';
 import type { PreviewFile } from './filePreviewModel.js';
 import { say } from '../copy/record/components/FilePreview.js';
 
@@ -109,7 +111,13 @@ async function readBounded(
 }
 
 async function load(file: PreviewFile, signal: AbortSignal): Promise<Loaded> {
-  const res = await fetch(file.href, { credentials: 'same-origin', signal });
+  const prefix = served('');
+  const res = file.href.startsWith('blob:')
+    ? await fetch(file.href, { signal })
+    : await fetchServer(prefix && file.href.startsWith(`${prefix}/`) ? file.href.slice(prefix.length) : file.href, {
+        credentials: 'same-origin',
+        signal,
+      });
   if (!res.ok) return { state: 'failed', why: res.status === 404 ? say('thisFileIsNoLonger') : say('thisFileCouldNotBeRead') };
   const sized = file.kind === 'video' || file.kind === 'audio' || file.kind === 'pdf';
   const refuse = () =>
