@@ -271,6 +271,7 @@ export const loaders = defineLoaders({
 
 ## Related
 
+- [Build an App](/docs/build-an-app/): recommended architecture, folder layout, external HTTP sources, and platform patterns.
 - [Public pages](/docs/landing-pages/): `ui.site`, `preset: 'gallery'`, share cards, and sitemaps.
 - [Sample Apps](/docs/examples/#foundry): run Foundry Market locally.
 - [Commands](/docs/commands/): writing transactional commands and page loaders.

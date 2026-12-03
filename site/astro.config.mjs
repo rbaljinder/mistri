@@ -112,6 +112,7 @@ export default defineConfig({
         {
           label: 'Build',
           items: [
+            { label: 'Build an App', slug: 'docs/build-an-app' },
             { label: 'Choose a building block', slug: 'docs/choose' },
             { label: 'Conventions', slug: 'docs/conventions' },
             { label: 'Reload and restart', slug: 'docs/reload-and-restart' },
