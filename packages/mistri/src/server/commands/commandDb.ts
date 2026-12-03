@@ -1472,19 +1472,30 @@ function tableHandle(
         if (!tail) return refuse('invalid_input');
         filter = { ...compiled.filter, groups: continueGroups(compiled.filter.groups, tail) as Condition[][] };
       }
+      const extraCols = neededColumnsForInclude(table, includeSpec);
+      const orderCols = paged.map((o) => o.column);
+      const fetchCols = selectedCols ? [...new Set([...selectedCols, ...extraCols, ...orderCols])] : undefined;
       const found = await rows(
         { filter, none: compiled.none, orderBy: [], ...(compiled.view ? { view: true } : {}) },
         (size as number) + 1,
         paged,
+        [],
+        fetchCols,
       );
       const shown = found.slice(0, size as number);
       const last = shown.at(-1);
-      return found.length > shown.length && last
-        ? {
-            rows: shown,
-            next: Object.freeze(Object.fromEntries(paged.map((o) => [o.column, last[o.column] as string | number | boolean]))),
-          }
-        : { rows: shown };
+      const next =
+        found.length > shown.length && last
+          ? Object.freeze(Object.fromEntries(paged.map((o) => [o.column, last[o.column] as string | number | boolean])))
+          : undefined;
+      const hydrated = (await hydrateDbIncludes(
+        table,
+        shown,
+        includeSpec,
+        peers as Readonly<Record<string, PeerReadHandle>>,
+        selectedCols,
+      )) as UntypedRow[];
+      return next ? { rows: hydrated, next } : { rows: hydrated };
     };
     const query: Query<UntypedRow> & { [CTE_SPEC]?: () => import('@mistriwork/engine/adapters/adapter.js').CteQuerySpec } = {
       [CTE_SPEC]() {

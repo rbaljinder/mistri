@@ -125,8 +125,8 @@ export async function prepareTenantStartup(
   const discovered = commandModule ? defineCommands(commandModule.registry as NonNullable<LoadedApp['commands']>['registry']) : undefined;
   const { loaded, connections, policyFile, commandsFile, jobsFile } = captureTenantData({
     ...given,
-    // A page's loaders are code beside the commands: the data host takes them from the App itself (tenantAuthenticatedHttp.ts).
-    loaded: { ...metadata, commands: undefined, loaders: undefined, challenges: undefined },
+    // A page's loaders, challenges, and custom routes/middleware are code beside the commands: not tenant data to capture.
+    loaded: { ...metadata, commands: undefined, loaders: undefined, challenges: undefined, routes: undefined, middleware: undefined },
   }) as unknown as TenantStartupOptions;
   const app = loaded.app,
     source = homeSourceOf(app);

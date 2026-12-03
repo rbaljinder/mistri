@@ -7,6 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { Registry } from '@mistriwork/engine/server/connections.js';
 import { SqliteAdapter } from '@mistriwork/engine/adapters/sqlite.js';
+import { markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
 import { throwIfCancelled, withCancellation } from '@mistriwork/engine/adapters/statementControl.js';
 import type { AppHost, LoadedApp } from '../app/apps.js';
 import { appProblems } from '../app/apps.js';
@@ -172,9 +173,35 @@ export async function createSqliteApiReadOwner(
         ? [[connection, resources]]
         : lanes.map((lane) => [lane, laneResources(app, connection, bindings, catalogs, lane, physicals.get(lane)!)]),
     );
+    const frozenApp = captureTenantData(app) as typeof app;
+    const laneSchemas = new Map<string, DatabaseSchema>();
+    const laneCatalogs = new Map<string, ReturnType<typeof checkApiReadCatalog>>();
+    const accessCache = new Map<string, ReturnType<typeof resolveAppAccess>>();
+    const laneMeta = (lane: string, schema: DatabaseSchema) => {
+      let frozenSchema = laneSchemas.get(lane);
+      let checkedCatalog = laneCatalogs.get(lane);
+      if (!frozenSchema || !checkedCatalog) {
+        frozenSchema = captureTenantData(schema) as DatabaseSchema;
+        checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
+          typeof checkApiReadCatalog
+        >;
+        laneSchemas.set(lane, frozenSchema);
+        laneCatalogs.set(lane, checkedCatalog);
+      }
+      return { schema: frozenSchema, catalog: checkedCatalog };
+    };
+    const resolvedAccessOf = (lane: string, schema: DatabaseSchema, roles: readonly string[]) => {
+      const key = `${lane}\0${roles.join('\0')}`;
+      let access = accessCache.get(key);
+      if (!access) {
+        access = markStableGrant(resolveAppAccess(frozenApp, schema, [...roles]));
+        if (accessCache.size < 64) accessCache.set(key, access);
+      }
+      return access;
+    };
     const feedSource = eventFeedSource(resolvedFull, commands, resources, connection);
     current();
-    capability = acquireSqliteApiTokenObservation(initial.auth, app, resources.schema);
+    capability = acquireSqliteApiTokenObservation(initial.auth, frozenApp, resources.schema);
     const auth = capability;
     const cursorSecret = randomBytes(32),
       deploymentId = randomUUID();
@@ -346,24 +373,27 @@ export async function createSqliteApiReadOwner(
             return buffer(credential, before, 200, JSON.stringify({ tools: listed.tools }), signal);
           }
           failure = 'invalid_request';
+          const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, reads.schema);
           const scopedReads = () =>
             authorizeResources(
-              reads,
+              { ...reads, schema: laneSchema },
               withReadAuditSink(
-                resolveAppAccess(app, reads.schema, [...before.roles]),
+                resolvedAccessOf(lane, laneSchema, before.roles),
                 { app: app.id, tenant: '', actor: `api-token:${before.tokenId}`, roles: before.roles },
                 physical,
                 lane,
               ),
             );
           // What the call picked (`chosen.<name>`), read again under this token's own reach: never a stored pick.
-          const asked = 'query' in input ? chosenAskOf(app, reads.schema, input.query) : {};
-          const chosen = Object.keys(asked).length ? await resolveApiChosen(app, reads.schema, scopedReads().adapter, asked) : undefined;
+          const asked = 'query' in input ? chosenAskOf(frozenApp, laneSchema, input.query) : {};
+          const chosen = Object.keys(asked).length
+            ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
+            : undefined;
           const cursor =
             'query' in input
               ? createApiCursorReadView(
-                  app,
-                  reads.schema,
+                  frozenApp,
+                  laneSchema,
                   { operationId, query: input.query },
                   { integers },
                   {
@@ -374,13 +404,13 @@ export async function createSqliteApiReadOwner(
                     ttlMs: 15 * 60 * 1000,
                   },
                   new Date(),
-                  undefined,
+                  laneCatalog,
                   chosen,
                 )
               : undefined;
           const checked =
             'key' in input
-              ? createApiReadView(app, reads.schema, { operationId, query: '', key: input.key }, { integers }, new Date())
+              ? createApiReadView(frozenApp, laneSchema, { operationId, query: '', key: input.key }, { integers }, new Date(), laneCatalog)
               : {
                   stage: 'checked-read-view' as const,
                   authorization: 'pending' as const,
