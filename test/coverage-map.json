@@ -1148,6 +1148,11 @@
       "tests": [{ "file": "test/check-json.test.ts" }]
     },
     {
+      "id": "cli-flag-max-warnings",
+      "surface": ["cli: flag --max-warnings"],
+      "tests": [{ "file": "test/pre-1-0-wave-4-cli.test.ts" }]
+    },
+    {
       "id": "cli-flag-fix",
       "surface": ["cli: flag --fix"],
       "tests": [{ "file": "test/display-defaults.test.ts" }, { "file": "test/theme-tooling.test.ts" }]
