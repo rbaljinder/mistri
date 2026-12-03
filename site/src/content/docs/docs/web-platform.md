@@ -131,7 +131,7 @@ Need multiple collections on one page? Pass a named map to `rows` (`rows: { list
 
 ## Nested layouts (`pages/**/_layout.tsx`)
 
-Place `_layout.tsx` in `pages/` (or any subdirectory) exporting `defineLayout({ reads?, commands?, component })`. Layouts compose outer-to-inner around every page beneath them during both SSR and client SPA navigation, and are checked against `auth.public` when wrapping public pages:
+Place `_layout.tsx` in `pages/` (or any subdirectory) exporting `defineLayout({ reads?, optionalReads?, component })`. Layouts compose outer-to-inner around every non-`bare` free-form page beneath them during both SSR and client SPA navigation (receiving `{ children, path }`), and their `reads` are checked against `auth.public` when wrapping public pages:
 
 ```tsx title="examples/apps/foundry/pages/_layout.tsx"
 import type { ReactNode } from 'react';
