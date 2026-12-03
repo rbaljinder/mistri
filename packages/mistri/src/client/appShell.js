@@ -88,11 +88,7 @@ export async function start() {
   const hasShellPreload = Boolean(shellQuery('link[rel="modulepreload"][href*="shell-"]'));
   const isSitePage = Boolean(!hasShellPreload && shellQuery('link[rel="modulepreload"][href*="site-"]'));
   const warmsShell = Boolean(
-    requestedApp &&
-    !via &&
-    !isSitePage &&
-    landingAt?.kind !== 'sign-in' &&
-    (entersTenant || landingAt?.kind !== 'root' || hasShellPreload),
+    requestedApp && !via && !isSitePage && landingAt?.kind !== 'sign-in' && (entersTenant || landingAt?.kind !== 'root' || hasShellPreload),
   );
   const shellWarm = warmsShell
     ? Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js'), ...(entersTenant ? [import('./tenantShell.js')] : [])])

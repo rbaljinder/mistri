@@ -73,7 +73,7 @@ export interface PageLoaderViewer {
 type ReadTableOf<Name extends string> = Name extends `${infer T}.${string}` ? T : Name;
 
 /** One additional source read by a multi-source loader (`defineLoader({ sources: { carrier: ... } })`). */
-export interface PageLoaderExtraSource {
+interface PageLoaderExtraSource {
   readonly source: string;
   readonly reads: readonly string[];
   readonly derived: Readonly<Record<string, readonly string[]>>;

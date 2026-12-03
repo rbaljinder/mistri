@@ -173,7 +173,7 @@ async function serve(t: TestContext) {
 
 test('single defineLoader reads primary DB, secondary DB, and HTTP OpenAPI source in parallel', async (t) => {
   const { origin, control } = await serve(t);
-  control.identity = { id: 'u1', email: 'a@example.com', role: 'all' };
+  control.identity = { id: 'u1', who: 'a@example.com', role: 'all' };
 
   const res = await fetch(`${origin}/api/pages/load?app=deskcrm`, {
     method: 'POST',
@@ -209,7 +209,7 @@ test('multi-source loader enforces per-reader role grants and read-only guard on
   const { origin, control } = await serve(t);
 
   // Role without secondary source grants is refused
-  control.identity = { id: 'u2', email: 'b@example.com', role: 'deskOnly' };
+  control.identity = { id: 'u2', who: 'b@example.com', role: 'deskOnly' };
   const denied = await fetch(`${origin}/api/pages/load?app=deskcrm`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
@@ -218,7 +218,7 @@ test('multi-source loader enforces per-reader role grants and read-only guard on
   assert.equal(denied.status, 404);
 
   // Write attempt on secondary source handle is refused as read-only
-  control.identity = { id: 'u1', email: 'a@example.com', role: 'all' };
+  control.identity = { id: 'u1', who: 'a@example.com', role: 'all' };
   const writeAttempt = await fetch(`${origin}/api/pages/load?app=deskcrm`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },

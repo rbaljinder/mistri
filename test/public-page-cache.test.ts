@@ -24,10 +24,13 @@ import { parsePageSeo, parsePublicCache } from '../packages/mistri/src/shared/ap
 import {
   createCloudflarePurgeHook,
   hasSessionCookie,
+  invalidatePublicTags,
   PublicPageCache,
   registerPublicCachePurgeHook,
+  type CloudflarePurgeOptions,
   type PublicCacheInvalidationEvent,
   type PublicCachePlan,
+  type PublicCachePurgeHook,
 } from '../packages/mistri/src/server/http/publicPageCache.js';
 import { createApp } from './support/createApp.js';
 
@@ -575,7 +578,7 @@ test('createCloudflarePurgeHook chunks tags into batches of 30 and isolates HTTP
   const errors: Array<{ message: string; count: number }> = [];
   let attempt = 0;
 
-  const hook = createCloudflarePurgeHook({
+  const options: CloudflarePurgeOptions = {
     zoneId: 'zone_123',
     apiToken: 'cf_secret_token',
     endpoint: 'https://cf.example/client/v4/',
@@ -584,12 +587,13 @@ test('createCloudflarePurgeHook chunks tags into batches of 30 and isolates HTTP
       const headers = new Headers(init?.headers);
       const parsed = JSON.parse(String(init?.body ?? '{}')) as { tags: string[] };
       calls.push({ url: String(input), auth: headers.get('authorization'), tags: parsed.tags });
-      return new Response(JSON.stringify({ success: attempt === 1 }), { status: attempt === 1 ? 200 : 502 });
+      return new Response(JSON.stringify({ success: attempt !== 2 }), { status: attempt === 2 ? 502 : 200 });
     }) as typeof globalThis.fetch,
     onError: (err, tags) => {
       errors.push({ message: (err as Error).message, count: tags.length });
     },
-  });
+  };
+  const hook: PublicCachePurgeHook = createCloudflarePurgeHook(options);
 
   const manyTables = Array.from({ length: 35 }, (_, i) => `t${i}`);
   const registry = new Registry();
@@ -605,6 +609,11 @@ test('createCloudflarePurgeHook chunks tags into batches of 30 and isolates HTTP
     assert.equal(errors.length, 1);
     assert.match(errors[0]!.message, /HTTP 502/);
     assert.equal(errors[0]!.count, 5);
+
+    invalidatePublicTags(registry, 'shop', ['featured']);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[2]!.tags, ['mistri:shop:tag:featured']);
   } finally {
     unregister();
     await registry.closeAll();

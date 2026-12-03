@@ -1038,9 +1038,9 @@ describe('a loader reads as the reader, never writes, and ends', () => {
       loader(async (context) => ({ keys: Object.keys(context).sort(), tables: Object.keys(context.db), sql: 'sql' in context.db.ticket })),
       at,
     );
-    /* `chosen` (rc.80): the App's picks, read again under the reader, by name. A value, not a handle: nothing to write through. */
+    /* `chosen` (rc.80): the App's picks, read again under the reader, by name; `sources`: frozen read-only extra source handles. */
     assert.deepEqual(reached, {
-      keys: ['chosen', 'cte', 'db', 'now', 'params', 'signal', 'timezone', 'today', 'viewer'],
+      keys: ['chosen', 'cte', 'db', 'now', 'params', 'signal', 'sources', 'timezone', 'today', 'viewer'],
       tables: ['ticket'],
       sql: false,
     });

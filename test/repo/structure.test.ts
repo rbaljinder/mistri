@@ -535,8 +535,11 @@ const CLIENT_CROSSINGS = [
   'ListSummary',
   // The server-sent event reader, React-free: live sync's stream (liveSync.ts) reads its frames with the assistant's.
   'assistantStream',
-  // Public site chrome (`ui.site`), mounted by appChrome.js in place of TopNav for signed-out visitors.
+  // Public site chrome (`ui.site`), mounted by appChrome.js and siteSurface.js for signed-out visitors.
   'SiteHeader',
+  // Lean public site surface (`index.site.html`): siteSurface.js mounts FreePage and AppFooter without booting the full shell.
+  'AppFooter',
+  'FreePage',
 ];
 
 test('outside components/, the client crosses into it only where it was meant to', () => {

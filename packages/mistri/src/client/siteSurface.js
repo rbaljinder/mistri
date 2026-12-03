@@ -8,27 +8,74 @@
  * or public surface on demand.
  */
 import { createElement } from 'react';
-import { $, api, currentEntry, state, subscribeWalk } from '@mistriwork/kit/client/core.js';
+import { $, api, currentEntry, findTable, refsFrom, state, subscribeWalk } from '@mistriwork/kit/client/core.js';
 import { mount, unmount } from '@mistriwork/kit/client/components/mount.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
-import { dashViewKey } from '@mistriwork/kit/client/components/appRooms.js';
+import { dashViewKey, resourceOf } from '@mistriwork/kit/client/components/appRooms.js';
 import { registerIcons } from '@mistriwork/kit/client/components/Icon.js';
 import { message, setMessageScope } from '@mistriwork/kit/client/messages.js';
 import { herePath, hereSearch, shownUnplaced } from '@mistriwork/kit/client/addressMount.js';
-import { setTabTitle, shellBody, shellQuery } from '@mistriwork/kit/client/shellHost.js';
+import { onNavigate, setTabTitle, shellBody, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { installShell } from '@mistriwork/kit/client/shellMode.js';
 import { appRequestScope, setAppRequestScope } from '@mistriwork/kit/client/requestIdentity.js';
 import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { finishStartup } from '@mistriwork/kit/client/startup.js';
 import { syncHash } from '@mistriwork/kit/client/url.js';
+import { yesNoRule } from '@mistriwork/kit/client/yesNoRule.js';
+import { isFlagColumn } from '@mistriwork/engine/shared/schema.js';
 import { surfaceShell } from './surfaceShell.js';
+import { appColumnLabel } from './appLabels.js';
 import { activeApp, setAppCache } from './appState.js';
 import { applyAppTheme } from './appTheme.js';
 import { applyBrandLogo, headBrandingMark, headBrandingName } from './appBrand.js';
-import { appAddress, appStackFrom, hrefFor } from './publicAddress.js';
+import { appAddress, appStackFrom, dashboardEntry, hrefFor, listParams, needsNaturalKey, viewEntryFromAddress } from './publicAddress.js';
 import { landingRoute } from './publicRoutes.js';
 import { SiteHeader } from './components/SiteHeader.js';
 import { FreePage } from './components/FreePage.js';
+
+/**
+ * Column display formatting rule for `<Value>` and `<DescriptionList>` on public site pages.
+ * @param {string} tableId
+ * @param {string} column
+ */
+function siteColumnDress(tableId, column) {
+  const app = activeApp();
+  if (!app) return null;
+  /** @param {string} table @param {string} name */
+  const rule = (table, name) => {
+    const display = resourceOf(app, table)?.display;
+    const found = display && Object.hasOwn(display, name) ? display[name] : null;
+    if (!found) return null;
+    const col = findTable(table)?.columns.find((/** @type {{ name: string }} */ c) => c.name === name);
+    return isFlagColumn(col) ? yesNoRule(found) : found;
+  };
+  if (!column.includes('.')) return rule(tableId, column);
+  const parts = column.split('.');
+  let at = tableId;
+  for (const seg of parts.slice(0, -1)) {
+    const fk = refsFrom(at).find((f) => f.from.columns.length === 1 && f.from.columns[0] === seg);
+    if (!fk) return null;
+    at = fk.to.table;
+  }
+  return rule(at, parts[parts.length - 1]);
+}
+
+/**
+ * Resolve the walk stack for a site address, falling back to `app.home` when the visitor is at the App root.
+ * @param {import('../shared/appPayload.js').AppPayloadApp} app
+ * @param {string} routePath
+ * @param {string} search
+ */
+function resolveSiteStack(app, routePath, search) {
+  const resolved = appStackFrom(search ? `${routePath}${search}` : routePath);
+  if (!resolved) return null;
+  if (resolved.stack.length) return resolved.stack;
+  if (app.home) {
+    const homeEntry = dashboardEntry(app.home, search.replace(/^\?/, ''), true);
+    if (homeEntry) return [homeEntry];
+  }
+  return [];
+}
 
 /**
  * Resolve the public custom `definePage` view for a walk entry, or `undefined` if the entry
@@ -94,6 +141,13 @@ export async function bootPublicSite(me, appId, path) {
     ...surfaceShell,
     app: activeApp,
     inApp: () => Boolean(activeApp()),
+    recordLabel: (tableId) => activeApp()?.resources?.[tableId]?.recordLabel,
+    label: (tableId, column, contextPath) => {
+      const app = activeApp();
+      return app ? appColumnLabel(app.resources, state.schema, tableId, column, contextPath) || null : null;
+    },
+    display: siteColumnDress,
+    emptyWord: () => '—',
     format: () => {
       const ui = activeApp()?.ui;
       if (!ui) return null;
@@ -104,8 +158,8 @@ export async function bootPublicSite(me, appId, path) {
         ...(ui.clockZone ? { clockZone: ui.clockZone } : {}),
       };
     },
-    address: appAddress,
-    hrefFor,
+    addresses: { address: appAddress, stackFrom: appStackFrom, listParams, viewEntry: viewEntryFromAddress, needsNaturalKey },
+    signInHere: (id) => void import('./publicSurface.js').then((surface) => surface.signInHere(id)),
   });
 
   /** @type {import('../shared/appPayload.js').AppPayload | undefined} */
@@ -119,7 +173,7 @@ export async function bootPublicSite(me, appId, path) {
     return false;
   }
   const app = appPayload?.app;
-  if (!app || appPayload.appId !== appId || !schema) {
+  if (!app || app.id !== appId || !schema) {
     setAppRequestScope(prevScope);
     return false;
   }
@@ -133,8 +187,8 @@ export async function bootPublicSite(me, appId, path) {
   state.schema = schema;
   registerIcons(app.icons);
 
-  const initialStack = appStackFrom(path, hereSearch());
-  const initialEntry = initialStack?.at(-1);
+  const initialStack = resolveSiteStack(app, path, hereSearch());
+  const initialEntry = /** @type {import('@mistriwork/kit/client/components/pageModel.js').PageEntry | undefined} */ (initialStack?.at(-1));
   const initialMatched = publicCustomPageOf(app, initialEntry);
   if (!initialMatched) {
     /* Not a custom `definePage({ public: true })` (e.g. built-in list/record/form): fall through to full shell. */
@@ -154,7 +208,16 @@ export async function bootPublicSite(me, appId, path) {
     wornName,
     app.icons,
   );
-  await setMessageScope(app.id, app.language);
+  let commandsReady = false;
+  const ensureCommands = async (/** @type {NonNullable<ReturnType<typeof publicCustomPageOf>>['page']} */ page) => {
+    if (commandsReady || (!page.commands?.length && !page.actions?.length)) return;
+    await import('./components/sdk/commands.js');
+    commandsReady = true;
+  };
+  await Promise.all([
+    setMessageScope(app.id, { locale: app.ui?.locale, offered: app.ui?.languages, words: app.words }),
+    ensureCommands(initialMatched.page),
+  ]);
 
   state.stack = /** @type {any} */ (initialStack);
   /** @type {any} */ (state).navMode = 'replace';
@@ -162,6 +225,8 @@ export async function bootPublicSite(me, appId, path) {
   const content = $('content');
   const topnav = $('topnav');
   let handedOff = false;
+  /** @type {() => void} */
+  let stopNav = () => {};
 
   const paintCurrent = () => {
     if (handedOff) return;
@@ -171,13 +236,18 @@ export async function bootPublicSite(me, appId, path) {
       /* Visitor navigated to a built-in list/form/record room: hand off cleanly to full shell on demand. */
       handedOff = true;
       stopWalk();
-      window.removeEventListener('popstate', onPopState);
+      stopNav();
       syncHash();
       unmount(content);
       if (topnav) unmount(topnav);
       void Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js')]).then(([{ boot }, { appChrome }]) =>
         boot(me, landingRoute(herePath()), { chrome: appChrome }),
       );
+      return;
+    }
+
+    if (!commandsReady && (matched.page.commands?.length || matched.page.actions?.length)) {
+      void ensureCommands(matched.page).then(() => paintCurrent());
       return;
     }
 
@@ -225,25 +295,24 @@ export async function bootPublicSite(me, appId, path) {
     paintCurrent();
   });
 
-  const onPopState = () => {
+  stopNav = onNavigate(() => {
     if (handedOff) return;
     const nextPath = herePath();
     if (landingRoute(nextPath)?.kind === 'sign-in') {
       handedOff = true;
       stopWalk();
-      window.removeEventListener('popstate', onPopState);
+      stopNav();
       unmount(content);
       if (topnav) unmount(topnav);
       void import('./publicSurface.js').then((surface) => surface.showSignInFor(me, landingRoute(nextPath)));
       return;
     }
-    const nextStack = appStackFrom(nextPath, hereSearch());
+    const nextStack = resolveSiteStack(app, nextPath, hereSearch());
     if (nextStack?.length) {
       state.stack = /** @type {any} */ (nextStack);
       paintCurrent();
     }
-  };
-  window.addEventListener('popstate', onPopState);
+  });
 
   paintCurrent();
   await finishStartup(() => !handedOff);
