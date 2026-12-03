@@ -209,6 +209,8 @@ export function jobHandlers(
     handlers[job.id] = defineJobHandler<JobInput>({
       version: job.version,
       input: { parse: jobInput },
+      ...(job.leaseMs === undefined ? {} : { leaseMs: job.leaseMs }),
+      ...(job.timeoutMs === undefined ? {} : { timeoutMs: job.timeoutMs }),
       handle: (context, input) =>
         asBackgroundWork(async () => {
           const eventId = context.provenance.causationId;

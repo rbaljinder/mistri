@@ -234,7 +234,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 5 #2d4fd6 4 #875a00 2 #d97706 #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
+        "light": p("9 #875a00 #fbf2dc #7e5300 #b57a33 5 #2d4fd6 4 #7e5300 2 #d97706 #2557e0 #9a6cf7 #0e9a6c #0e8fb0 #e0428a"),
         "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 5 #91a8ff 4 #fbcf86 2 #c88317 #3559e6 1 #12a678 #1597b9 #e0559b")
       },
       {
@@ -1590,7 +1590,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "sky",
         "label": "Sky",
-        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 5 #61489a 4 #286492 2 #4c93c9 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #5a6381 #c04b2b 4 #286492"),
+        "light": p("9 #286492 #e8f4fe #245c88 #3f84ba 5 #61489a 4 #245c88 2 #4c93c9 #c2255c #2a55b8 #177245 #7b3fa0 #b06a00 #5a6381 #c04b2b 4 #286492"),
         "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #bfadf7 4 #b5ddff 2 #6ba8d9 #62d39a #8fb4ff #ff8fb3 1 #c89eff 1 #5ecce0 4 #8ec4f1")
       },
       {

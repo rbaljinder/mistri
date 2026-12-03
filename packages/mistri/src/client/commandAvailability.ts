@@ -206,7 +206,7 @@ export function useCommandAnswers(checks: Check[], enabled = true, surface?: obj
       if (
         event.type !== 'updated' ||
         event.action.type !== 'invalidate' ||
-        !['run', 'count', 'when'].includes(String(event.query.queryKey[0])) ||
+        !['run', 'count', 'when', 'page-plan', 'page-fields'].includes(String(event.query.queryKey[0])) ||
         queued
       )
         return;

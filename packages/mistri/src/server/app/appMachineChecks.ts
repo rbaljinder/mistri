@@ -26,6 +26,7 @@ import {
 } from '../../shared/app.js';
 import { machineProblems, machineVerbs } from '../../shared/appMachine.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { parseViewQuery } from '@mistriwork/engine/shared/view.js';
 import { appConsumesRules } from '../../shared/appConsumes.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 
@@ -260,15 +261,36 @@ export function consumesCommandWarnings(app: AppDef, schema: DatabaseSchema, com
 }
 
 /**
+ * Simple local object-literal bindings inside a handler's source: `const row = { part_id: 1, ... }` (plus property
+ * assignments `row.part_id = ...`), so `db.<table>.insert(row)` or `tx.insert({ table: '...', values: row })` is
+ * inspected the same way as an inline object literal.
+ */
+function localObjectBindings(source: string): Map<string, string> {
+  const bindings = new Map<string, string>();
+  for (const match of source.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{/g)) {
+    const name = match[1]!;
+    const open = match.index + match[0].length - 1;
+    bindings.set(name, source.slice(open, closing(source, open) + 1));
+  }
+  for (const match of source.matchAll(/\b([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*=/g)) {
+    const name = match[1]!;
+    if (!bindings.has(name)) continue;
+    bindings.set(name, `${bindings.get(name)!} { ${match[2]!}: }`);
+  }
+  return bindings;
+}
+
+/**
  * A command whose handler inserts or updates a row with a reference column set,
  * where the table that reference points at is in neither its `read` nor its
- * `write`: the run refuses it as invalid_result (the footprint rule,
- * businessCommandExecution.ts), a 500 only a run shows. Read off the handler's
- * source as the checks above are: `db.<table>.insert({ part_id: … })`, or
- * `tx.insert({ table: '…', values: { … } })`, with the column written as a key
- * of the object it passes. A call built through a variable or a computed key is
- * missed, which the run-time refusal is not, and so is a write a helper the
- * handler calls makes: the warning says so, since a clean check does not.
+ * `write`: the run refuses it (invalid_result on a plain App, or forbidden on a
+ * tenant App), only visible at runtime. Read off the handler's source as the
+ * checks above are: `db.<table>.insert({ part_id: … })`, a simple local object
+ * binding `const row = { part_id: … }; db.<table>.insert(row)`, or
+ * `tx.insert({ table: '…', values: … })`, with the column written as a key of
+ * the object it passes. A call built through a computed key or a helper the
+ * handler calls is missed, which the run-time refusal is not: the warning says
+ * so, since a clean check does not.
  */
 export function referenceReadWarnings(app: AppDef, schema: DatabaseSchema, commands: BusinessCommandRegistry | undefined): string[] {
   if (!commands) return [];
@@ -279,18 +301,29 @@ export function referenceReadWarnings(app: AppDef, schema: DatabaseSchema, comma
   const warnings = new Set<string>();
   for (const [id, command] of Object.entries(commands)) {
     const source = String(command.handle);
+    const locals = localObjectBindings(source);
     const footprint = new Set([...(command.read ?? []), ...(command.write ?? [])].map(idOf));
+    const expandLocals = (snippet: string): string => {
+      let expanded = snippet;
+      for (const [name, body] of locals) {
+        if (new RegExp(`(?<![.\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(snippet)) {
+          expanded += `\n${body}`;
+        }
+      }
+      return expanded;
+    };
     const check = (tableName: string, written: string) => {
       const table = schema.tables.find((candidate) => candidate.id === idOf(tableName));
       if (!table) return;
+      const body = expandLocals(written);
       for (const column of table.columns) {
         const to = column.references?.table;
         if (!to || footprint.has(idOf(to))) continue;
-        if (!new RegExp(`(^|[^\\w.])['"]?${column.name}['"]?\\s*(:|,|\\})`).test(written)) continue;
+        if (!new RegExp(`(^|[^\\w.])['"]?${column.name}['"]?\\s*(:|,|\\})`).test(body)) continue;
         const said = schema.tables.find((candidate) => candidate.id === idOf(to))?.name ?? to;
         warnings.add(
           `command "${id}" sets ${table.name}.${column.name}, which points at a "${said}" row, and "${said}" is not in its read [command-reference-unread]: ` +
-            `the run refuses it with 500 invalid_result → add "${said}" to read. ` +
+            `the run refuses it (invalid_result on a plain App, or forbidden on a tenant App) → add "${said}" to read. ` +
             "Only the handler's own text is read: a row a helper it calls writes is not seen here, so give read the tables its helpers point at too.",
         );
       }
@@ -304,6 +337,179 @@ export function referenceReadWarnings(app: AppDef, schema: DatabaseSchema, comma
         if (table && values !== -1) check(table, call.slice(values));
       } else if (app.resources?.[match[1]] || schema.tables.some((table) => table.id === match[1] || table.name === match[1])) {
         check(match[1], call);
+      }
+    }
+  }
+  return [...warnings];
+}
+
+/** Read a JS template literal starting at the opening backtick, returning its static quasis and end index. */
+function readTemplateLiteral(source: string, openTick: number): { quasis: string[]; end: number } | undefined {
+  if (source[openTick] !== '`') return undefined;
+  const quasis: string[] = [];
+  let current = '';
+  for (let i = openTick + 1; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === '\\' && i + 1 < source.length) {
+      current += source[i + 1]!;
+      i++;
+      continue;
+    }
+    if (ch === '`') {
+      quasis.push(current);
+      return { quasis, end: i + 1 };
+    }
+    if (ch === '$' && source[i + 1] === '{') {
+      quasis.push(current);
+      current = '';
+      // Advance past the matching `}` of the interpolated expression.
+      let depth = 1;
+      i += 2;
+      for (; i < source.length && depth > 0; i++) {
+        const c = source[i]!;
+        if (c === '"' || c === "'" || c === '`') {
+          const quote = c;
+          for (i++; i < source.length && source[i] !== quote; i++) {
+            if (source[i] === '\\') i++;
+          }
+        } else if (c === '{') {
+          depth++;
+        } else if (c === '}') {
+          depth--;
+          if (depth === 0) break;
+        }
+      }
+      continue;
+    }
+    current += ch;
+  }
+  return undefined;
+}
+
+/** Vocabulary/allowed values statically known for a column (from schema values/enum or the resource's machine states). */
+function allowedValuesFor(
+  app: AppDef,
+  resourceName: string,
+  table: DatabaseSchema['tables'][number],
+  columnName: string,
+): readonly string[] | undefined {
+  const res =
+    app.resources?.[resourceName] ?? Object.values(app.resources ?? {}).find((r) => r.physical === table.id || r.physical === table.name);
+  if (res?.machine && res.machine.column === columnName) {
+    return res.machine.states.map((s) => s.name);
+  }
+  const col = table.columns.find((c) => c.name === columnName);
+  if (col?.allowed?.length) return col.allowed;
+  return undefined;
+}
+
+/**
+ * Static check over tagged-template ``where`...` `` queries in command handlers (`db.<table>.where`...` ` or
+ * destructured `<table>.where`...` `): validates referenced column names against the table's schema and checks static
+ * literal comparisons against known vocabulary/machine values, without false positives on interpolated `${...}` values.
+ */
+export function whereTemplateWarnings(app: AppDef, schema: DatabaseSchema, commands: BusinessCommandRegistry | undefined): string[] {
+  if (!commands) return [];
+  const idOf = (name: string) => {
+    const physical = app.resources?.[name]?.physical ?? name;
+    return schema.tables.find((table) => table.id === physical || table.name === physical)?.id ?? physical;
+  };
+  const resolveTable = (name: string) => {
+    const id = idOf(name);
+    const table = schema.tables.find((candidate) => candidate.id === id || candidate.name === name);
+    return table ? { resourceName: app.resources?.[name] ? name : table.id, table } : undefined;
+  };
+  const warnings = new Set<string>();
+  for (const [id, command] of Object.entries(commands)) {
+    if (typeof command.handle !== 'function') continue;
+    const source = String(command.handle);
+    // Map destructured aliases: `const { order, invoice: inv } = db`
+    const aliases = new Map<string, string>();
+    for (const decl of source.matchAll(/\b(?:const|let|var)\s*\{([^}]+)\}\s*=\s*db\b/g)) {
+      for (const part of decl[1]!.split(',')) {
+        const [rawKey, rawAlias] = part.split(':').map((s) => s.trim());
+        const key = rawKey?.replace(/=.*/, '').trim();
+        const alias = (rawAlias ?? key)?.replace(/=.*/, '').trim();
+        if (key && alias && /^[A-Za-z_$][\w$]*$/.test(key) && /^[A-Za-z_$][\w$]*$/.test(alias)) {
+          aliases.set(alias, key);
+        }
+      }
+    }
+    const validateTemplate = (tableKey: string, quasis: string[]) => {
+      const resolved = resolveTable(tableKey);
+      if (!resolved) return;
+      const { resourceName, table } = resolved;
+      // Check static quasis: substitute each `${...}` with a type-safe placeholder when it sits on the RHS of a comparison.
+      // If `${...}` appears in a column/clause position (e.g. `${dynamicFilter}`), skip parseViewQuery to avoid false positives.
+      let reconstructed = '';
+      let hasDynamicClause = false;
+      for (let i = 0; i < quasis.length; i++) {
+        reconstructed += quasis[i]!;
+        if (i < quasis.length - 1) {
+          const before = quasis[i]!;
+          const cmp = /(?:^|[\s(])([A-Za-z_][\w.]*)\s*(?:=|!=|<>|<=|>=|<|>|~|!~|\bin\b|\bnot\s+in\b)\s*$/i.exec(before);
+          if (!cmp) {
+            hasDynamicClause = true;
+            break;
+          }
+          const colName = cmp[1]!;
+          const col = table.columns.find((c) => c.name === colName);
+          const colType = (col?.type ?? '').toUpperCase();
+          if (/\b(?:INT|INTEGER|BIGINT|SMALLINT|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL)\b/.test(colType)) {
+            reconstructed += '0';
+          } else if (/\bBOOL/.test(colType)) {
+            reconstructed += 'true';
+          } else if (/\bDATE|\bTIME|\bas date\b|\bas datetime\b/i.test(colType)) {
+            reconstructed += "'2026-01-01'";
+          } else {
+            const vocab = allowedValuesFor(app, resourceName, table, colName);
+            reconstructed += vocab?.length ? JSON.stringify(vocab[0]).replace(/^"|"$/g, "'") : "'__expr__'";
+          }
+        }
+      }
+      if (!hasDynamicClause && reconstructed.trim()) {
+        const parsed = parseViewQuery(schema, table.id, reconstructed, undefined, { columnValues: false });
+        for (const err of parsed.errors) {
+          if (/has no column|not a column|unknown column|did you mean/i.test(err.message)) {
+            warnings.add(
+              `command "${id}" where template on "${table.name}" has an invalid column reference [command-where-invalid]: ${err.message}`,
+            );
+          }
+        }
+      }
+      // Validate static literal comparisons against known vocabulary/machine values (never touching interpolated values).
+      for (const quasi of quasis) {
+        const cmpRe = /(?:^|[\s(])([A-Za-z_]\w*)\s*(=|!=)\s*(?:'([^']*)'|"([^"]*)"|([A-Za-z_][\w-]*))(?=\s|$|\))/g;
+        for (const m of quasi.matchAll(cmpRe)) {
+          const colName = m[1]!;
+          const op = m[2]!;
+          const literalVal = m[3] ?? m[4] ?? m[5];
+          if (literalVal === undefined) continue;
+          // Ignore query keywords on RHS (e.g. `null`, `empty`, `true`, `false`, `today`, `now`, `me`).
+          if (m[5] !== undefined && /^(?:null|empty|true|false|today|now|me|and|or|not|is|in)$/i.test(literalVal)) continue;
+          const allowed = allowedValuesFor(app, resourceName, table, colName);
+          if (!allowed || !allowed.length || allowed.includes(literalVal)) continue;
+          warnings.add(
+            `command "${id}" where template on "${table.name}" compares "${colName} ${op} ${literalVal}", which is not one of its allowed values (${allowed.join(', ')}) [command-where-invalid].`,
+          );
+        }
+      }
+    };
+    // Match `db.<table>.where`...` `, `db['<table>'].where`...` `, or `<alias>.where`...` ` plus chained `.where`...` `.
+    const startRe = /\b(?:db\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])|([A-Za-z_$][\w$]*))\s*\.\s*where\s*`/g;
+    for (const match of source.matchAll(startRe)) {
+      const rawName = match[1] ?? match[2] ?? (match[3] ? (aliases.get(match[3]) ?? match[3]) : undefined);
+      if (!rawName || rawName === 'db' || rawName === 'tx') continue;
+      if (!resolveTable(rawName)) continue;
+      let tick = match.index + match[0].length - 1;
+      while (tick >= 0 && source[tick] === '`') {
+        const lit = readTemplateLiteral(source, tick);
+        if (!lit) break;
+        validateTemplate(rawName, lit.quasis);
+        // Follow immediate chained `.where`...` ` calls on the same query chain.
+        const next = /^\s*\.\s*where\s*`/.exec(source.slice(lit.end));
+        if (!next) break;
+        tick = lit.end + next[0].length - 1;
       }
     }
   }

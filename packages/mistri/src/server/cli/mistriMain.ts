@@ -180,8 +180,13 @@ const start = async (): Promise<void> => {
       await import('@mistriwork/engine/server/config/profile.js');
     try {
       const applied = applyProfile(argv, { entries: dev ? ['commands', 'jobs', 'policy'] : ['commands', 'jobs', 'policy', 'entry'] });
-      /* Said before the start's own lines, where the profile decided any of it. */
-      if (fromProfile(projectContext())) for (const line of contextLines(projectContext())) console.log(line);
+      /* Said before the start's own lines, where the profile decided any of it.
+         Modes whose stdout is a protocol or exported document send startup lines to stderr. */
+      const stdoutReserved = applied.some(
+        (arg) => arg === '--export' || arg === '--app-mcp' || arg === '--scaffold-app' || arg === '--check-app',
+      );
+      if (fromProfile(projectContext()))
+        for (const line of contextLines(projectContext())) (stdoutReserved ? console.error : console.log)(line);
       return applied;
     } catch (error) {
       if (!(error instanceof ProfileRefusal)) throw error;
@@ -504,10 +509,10 @@ const start = async (): Promise<void> => {
     // Nobody asked for workers: the primary serves the start as one process and says why (workers.ts serveAlone).
     if (workers.workersDefaulted())
       await workers.serveAlone(
-        "mistri: one process: SQLite has one writer; workers need the App's data on PostgreSQL or MySQL and auth.store on PostgreSQL.",
+        "mistri: one process: SQLite has one writer; workers need the App's data on PostgreSQL and auth.store on PostgreSQL.",
       );
     console.error(
-      "mistri: --workers needs a network database; SQLite has one writer. Point the App's connections at postgres:// or mysql:// URLs and auth.store at a postgres:// URL, or run one process.",
+      "mistri: --workers needs a network database; SQLite has one writer. Point the App's connections at postgres:// URLs and auth.store at a postgres:// URL, or run one process.",
     );
     process.exit(2);
   };

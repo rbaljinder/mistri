@@ -95,7 +95,7 @@ import {
   type PostgresReadDependency,
 } from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
-import { isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
+import { coercePgNumericRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
   lendStoreHost,
@@ -794,7 +794,7 @@ export class PostgresAdapter implements Adapter {
 
     return {
       columns: columnNames,
-      rows: result.rows.map(toJsonSafe),
+      rows: coercePgNumericRows(result.rows.map(toJsonSafe), compiled.numericColumns),
       ms,
       sql: { text: compiled.text, params },
       resolved: compiled.columns,

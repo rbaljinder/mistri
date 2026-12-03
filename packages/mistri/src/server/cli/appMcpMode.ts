@@ -118,9 +118,9 @@ export async function serveAppMcp(opts: Options, registry: Registry, loadedApps:
   process.on('SIGINT', signal);
   process.on('SIGTERM', signal);
   try {
-    // A read-only session loads no command code. The command host refuses,
+    // A read-only session loads no command code unless --jobs validates declarations. The command host refuses,
     // and exits, on a registry that does not fit the App.
-    if (opts.commands !== undefined || loadedApps.some((loaded) => loaded.commands))
+    if (opts.commands !== undefined || opts.jobs !== undefined || loadedApps.some((loaded) => loaded.commands))
       hosted = await hostCommands(opts, registry, loadedApps);
     if (hosted) await bindWriteStores(registry, loadedApps);
     else for (const candidate of loadedApps) await ensureAppReadAudit(registry, { app: candidate, pages: [] });
@@ -251,6 +251,7 @@ async function serveTenantAppMcp(opts: Options, registry: Registry, loaded: Load
       connections: registry.configs(),
       policyFile: opts.policy,
       ...(opts.commands ? { commandsFile: opts.commands } : {}),
+      ...(opts.jobs ? { jobsFile: opts.jobs } : {}),
     });
     // As for any App's session: the native store only, no sessions, no secret.
     auth = await createAppAuth(loaded, {
@@ -360,7 +361,7 @@ async function serveRowPolicyAppMcp(opts: Options, registry: Registry, loadedApp
   process.on('SIGTERM', signal);
   try {
     if (!opts.policy) throw new Error("A row-policy App's --app-mcp needs its --policy <file>.");
-    if (opts.commands !== undefined || loadedApps.some((candidate) => candidate.commands))
+    if (opts.commands !== undefined || opts.jobs !== undefined || loadedApps.some((candidate) => candidate.commands))
       hosted = await hostCommands(opts, registry, loadedApps);
     if (hosted) await bindWriteStores(registry, loadedApps);
     else for (const candidate of loadedApps) await ensureAppReadAudit(registry, { app: candidate, pages: [] });

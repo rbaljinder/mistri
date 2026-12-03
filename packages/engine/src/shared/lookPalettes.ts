@@ -105,6 +105,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
     },
     looks: {
       workshop: { light: { link: '#825600' } },
+      lumen: { light: { link: '#7e5300' } },
       parlor: { light: { link: '#7b5000' } },
     },
   },
@@ -201,6 +202,9 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       signal: '#8ec4f1',
       onSignal: '#15130f',
       chart: '#6ba8d9',
+    },
+    looks: {
+      parlor: { light: { link: '#245c88' } },
     },
   },
   {

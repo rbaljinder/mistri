@@ -128,7 +128,7 @@ test.describe('Command drawer', () => {
 
     await page.getByRole('button', { name: 'Write a note', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Write a note', exact: true });
-    await expect(drawer.getByRole('status')).toContainText('Ready to submit');
+    await expect(drawer.locator('button[type="submit"]')).toBeEnabled();
     // The drawer is not an address.
     expect(page.url()).toBe(record);
     await drawer.getByLabel('Title', { exact: false }).fill('Follow-up');

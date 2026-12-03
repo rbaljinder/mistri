@@ -132,6 +132,58 @@ export default defineMessages<typeof en>('es', {
 | `mistri.form.submit` | Submit | |
 | `mistri.form.checkBox` | Check this box to continue. | |
 | `mistri.form.notAccepted` | This answer was not accepted. Check it and try again. | |
+| `mistri.form.remove` | Remove | |
+| `mistri.form.undo` | Undo | |
+| `mistri.form.typeInstead` | Type instead | |
+| `mistri.form.drawInstead` | Draw instead | |
+| `mistri.form.useSignature` | Use this signature | |
+| `mistri.form.keepingSignature` | Keeping… | |
+| `mistri.form.keepPrevious` | Keep the previous one | |
+| `mistri.form.typeYourName` | Type your full name | |
+| `mistri.form.signatureKept` | Signed | |
+| `mistri.form.signatureUnread` | The signature could not be kept. Try again. | |
+| `mistri.form.signHere` | Sign here: {label} | `{label}` |
+| `mistri.form.typedSignature` | {label}, typed | `{label}` |
+| `mistri.form.keptSignature` | {label}: the kept signature | `{label}` |
+| `mistri.form.isRequired` | {label} is required. | `{label}` |
+| `mistri.form.answerThis` | Please answer “{label}” | `{label}` |
+| `mistri.form.fillInThis` | Fill in “{label}”. | `{label}` |
+| `mistri.form.mustBeAtLeastChars` | {label} must be at least {minLength} characters. | `{label}`, `{minLength}` |
+| `mistri.form.mustBeAtMostChars` | {label} must be {maxLength} characters or fewer. | `{label}`, `{maxLength}` |
+| `mistri.form.mustBeFormat` | {label} must be {value}. | `{label}`, `{value}` |
+| `mistri.form.notInForm` | {label} is not in the form it takes. | `{label}` |
+| `mistri.form.mustBeBefore` | {label} must be before {other}. | `{label}`, `{other}` |
+| `mistri.form.mustBeLessThan` | {label} must be less than {other}. | `{label}`, `{other}` |
+| `mistri.form.mustBeAfter` | {label} must be after {other}. | `{label}`, `{other}` |
+| `mistri.form.mustBeMoreThan` | {label} must be more than {other}. | `{label}`, `{other}` |
+| `mistri.form.invalidChars` | {label} has characters a form does not take. | `{label}` |
+| `mistri.form.mustBeWholeNumber` | {label} must be a safe whole number. | `{label}` |
+| `mistri.form.tooManyDecimals` | {label} has more decimal places than the currency takes. | `{label}` |
+| `mistri.form.mustBeOnOrAfter` | {label} must be on or after {min}. | `{label}`, `{min}` |
+| `mistri.form.mustBeAtLeast` | {label} must be at least {min}. | `{label}`, `{min}` |
+| `mistri.form.mustBeOnOrBefore` | {label} must be on or before {max}. | `{label}`, `{max}` |
+| `mistri.form.mustBeAtMost` | {label} must be at most {max}. | `{label}`, `{max}` |
+| `mistri.form.chooseLabel` | Choose {label}. | `{label}` |
+| `mistri.form.choosePlaceholder` | Choose {label} | `{label}` |
+| `mistri.form.chooseOne` | Choose one | |
+| `mistri.form.chooseAlone` | Choose {label} on its own, or another. | `{label}` |
+| `mistri.form.mustBeNumber` | {label} must be a number. | `{label}` |
+| `mistri.form.mustBeYes` | {label} must be yes or no. | `{label}` |
+| `mistri.form.mustBeDate` | {label} must be a date. | `{label}` |
+| `mistri.form.mustBeDateAndTime` | {label} must be a date and time. | `{label}` |
+| `mistri.form.mustBeTime` | {label} must be a time of day. | `{label}` |
+| `mistri.form.formatEmail` | an email address | |
+| `mistri.form.formatUrl` | a web address, starting https:// | |
+| `mistri.form.formatPhone` | a phone number | |
+| `mistri.form.formatColor` | a color, such as #1d6a5a | |
+| `mistri.form.formatMember` | a member of the team | |
+| `mistri.form.formatExpected` | in the form it takes | |
+| `mistri.form.unexpectedInput` | The form has an input it does not ask for. | |
+| `mistri.form.addRow` | Add row | |
+| `mistri.form.needsAtLeastRows` | {label} needs at least {count} rows. | `{label}`, `{count}` |
+| `mistri.form.takesAtMostRows` | {label} takes at most {max} rows. | `{label}`, `{max}` |
+| `mistri.form.needsAtLeastFiles` | {label} needs at least {count} files. | `{label}`, `{count}` |
+| `mistri.form.takesAtMostFiles` | {label} takes at most {count} files. | `{label}`, `{count}` |
 | `mistri.receipt.received` | Received | |
 | `mistri.receipt.keepReference` | Keep this reference. | |
 | `mistri.receipt.another` | Fill in another | |
@@ -220,6 +272,7 @@ export default defineMessages<typeof en>('es', {
 | `mistri.link.loading` | This page is still loading. Try again in a moment. | |
 | `mistri.link.done` | Done. | |
 | `mistri.language` | Language | |
+| `mistri.skipToContent` | Skip to content | |
 
 Every sentence a public page says is one of these keys, the capability link's page (`mistri.link.*`) and the switch's name (`mistri.language`) included, and the platform ships Spanish for all of them: an App with a Spanish catalog shows a Spanish visitor the whole page in Spanish without writing one. The only exceptions are the two counted lines ("2 answers need another look"), which a single sentence cannot carry.
 

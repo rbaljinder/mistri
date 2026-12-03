@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { moduleTypeProblem, typescriptProblem } from './projectSetup.js';
 import { shippedPath } from '../shipped.js';
+import { PREVIEW_ENTRIES } from '../../shared/preview.js';
 
 const AGENT_USAGE = 'mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|all] [--force]';
 
@@ -237,6 +238,8 @@ export function staleSkillWarning(from: string, version: string = runtimeVersion
   return undefined;
 }
 
+const PREVIEW_ENTRY_SET = new Set(PREVIEW_ENTRIES.map((entry) => `@mistriwork/mistri/${entry.slice(2)}`));
+
 /**
  * The AGENTS.md block, naming each copy the project now has. An agent reads
  * this file at every start, so it is a map, not a manual: where things live,
@@ -245,6 +248,9 @@ export function staleSkillWarning(from: string, version: string = runtimeVersion
  * `mistri docs`; this block only points at them.
  */
 function agentsBlock(copies: string[]): string {
+  const formattedEntries = entryPoints()
+    .map((entry) => (PREVIEW_ENTRY_SET.has(entry) ? `\`${entry}\` (Preview)` : `\`${entry}\``))
+    .join(', ');
   return [
     BLOCK_START,
     '## mistri',
@@ -254,6 +260,7 @@ function agentsBlock(copies: string[]): string {
     `${copies.map((copy) => `\`${copy}/SKILL.md\``).join(' or ')}.`,
     '',
     'Where things live:',
+    '- Runtime: Node.js 24+ (`node:sqlite`, native TypeScript stripping).',
     '- `app.ts` and its modules: the App, from `@mistriwork/mistri/app`, typed `satisfies App`.',
     '- `mistri-schema.d.ts`: generated from the database by `check`; never edit it.',
     '- `commands.ts`, `--jobs`, `--policy` modules: server-only (`@mistriwork/mistri/commands`, `@mistriwork/mistri/policy`);',
@@ -266,19 +273,17 @@ function agentsBlock(copies: string[]): string {
     '',
     'Commands, and when:',
     '- `npx @mistriwork/mistri schema --brief`: orient; one line per table.',
-    '- `npx @mistriwork/mistri check --app . --brief`: after every edit, until it exits 0.',
-    '- `npx @mistriwork/mistri explain <code>`: a check code you do not know.',
+    '- `npx tsc --noEmit` then `npx @mistriwork/mistri check --app . --brief`: after every edit, until it exits 0.',
+    '- `npx @mistriwork/mistri explain <code>`: a check code or runtime refusal code you do not know.',
     '- `npm i -D playwright && npx playwright install --only-shell chromium`: once, before the first `shot`.',
-    '- `npx @mistriwork/mistri shot --app . <route> --text`: verify what a page shows.',
-    '- `npx @mistriwork/mistri shot --app . <route> --both`: only for a question of layout.',
-    "- `shot --click` runs the real command against the App's database: click only against a copy you may change.",
+    '- `npx @mistriwork/mistri shot --app . <route> --text`: verify what a page shows (`--both` for layout).',
+    '- `shot` runs against a throwaway copy of SQLite by default (`--live` writes to the live file).',
     '- `migrate diff` after the first migration downloads Atlas (about 40 MB); in a sandbox with no network, set `MISTRI_ATLAS=<path to Atlas v1.3.0>` or write the migration by hand.',
     '- `npx @mistriwork/mistri migrate stores up --app .`: once commands exist, server stopped; creates their journal and event store.',
+    '- Upgrading mistri: update `@mistriwork/mistri`, then `npx @mistriwork/mistri upgrade`, `npx @mistriwork/mistri agent init`, and `npx @mistriwork/mistri check --app . --brief`.',
     '',
     'Rules:',
-    `- Import only the package's entry points, ${entryPoints()
-      .map((entry) => `\`${entry}\``)
-      .join(', ')}; never mistri's \`src/\`.`,
+    `- Import only the package's entry points, ${formattedEntries}; never mistri's \`src/\`.`,
     '- Change the schema by migration (`npx @mistriwork/mistri migrate new <name> --app .`), never by hand.',
     '- Hiding is not protecting: `hidden`, `fields`, grants and row policies are; `show` and `when` are not.',
     '- Writes need `"writable": true` on the connection and `access: \'write\'` on the resource.',

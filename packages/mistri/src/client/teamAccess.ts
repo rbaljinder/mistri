@@ -156,7 +156,9 @@ export function createTeamAccess(): TeamAccess {
     return rows.flatMap((row: { id?: unknown; account?: unknown; name?: unknown; you?: unknown }) => {
       if (typeof row?.id !== 'string' || typeof row.account !== 'string') return [];
       const name = typeof row.name === 'string' ? row.name : '';
-      return [{ id: row.id, account: row.account, name, initials: initialsOf(name), email: '', role: '', you: row.you === true }];
+      return [
+        { id: row.id, account: row.account, name, initials: initialsOf(name), email: '', role: '', roles: [], you: row.you === true },
+      ];
     });
   };
 
@@ -182,6 +184,7 @@ export function createTeamAccess(): TeamAccess {
             initials: initialsOf(member.name ?? ''),
             email: member.email ?? '',
             role: member.roles[0] ?? '',
+            roles: [...member.roles],
             you: member.accountId === now.owner.accountId,
           })),
       invitations: [...now.pairs.values()].map((pair) => ({
@@ -222,23 +225,26 @@ export function createTeamAccess(): TeamAccess {
     return { validUntil: at + lifetime, redeemUntil: at + Math.min(issuer.maxRedemptionLifetimeMs, lifetime, 7 * DAY) };
   };
 
+  const changeRoles = async (memberId: string, nextRoles: readonly string[]) => {
+    const { member, admin, tenant } = memberOf(await ready(), memberId);
+    await executeAdministration(held!.owner, admin, {
+      idempotencyKey: key(),
+      intent: {
+        operation: 'replaceMembership',
+        tenantId: held!.tenantId,
+        expectedTenantVersion: tenant.version,
+        membershipId: member.membershipId,
+        expectedMembershipVersion: member.version,
+        roles: [...nextRoles],
+        validUntil: member.validUntil,
+      },
+    });
+  };
+
   return {
     read,
-    async changeRole(memberId, role) {
-      const { member, admin, tenant } = memberOf(await ready(), memberId);
-      await executeAdministration(held!.owner, admin, {
-        idempotencyKey: key(),
-        intent: {
-          operation: 'replaceMembership',
-          tenantId: held!.tenantId,
-          expectedTenantVersion: tenant.version,
-          membershipId: member.membershipId,
-          expectedMembershipVersion: member.version,
-          roles: [role],
-          validUntil: member.validUntil,
-        },
-      });
-    },
+    changeRole: (memberId, role) => changeRoles(memberId, [role]),
+    changeRoles,
     async remove(memberId) {
       const { member, admin, tenant } = memberOf(await ready(), memberId);
       await executeAdministration(held!.owner, admin, {

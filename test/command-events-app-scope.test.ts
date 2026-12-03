@@ -443,6 +443,6 @@ test('an App-scope route delivers App-scope facts; a tenant route never takes th
   const tenant = eventDeliveryFixture(t, eventDeliveryPolicy(1, 'tenant'));
   await tenant.seed('app-receipt', eventDeliveryPolicy(1, 'app').routes[0]);
   const other = tenant.open();
-  assert.deepEqual(await other.discover(), { scanned: 1, scheduled: 0, pressure: false });
+  assert.deepEqual(await other.discover(), { scanned: 0, scheduled: 0, pressure: false });
   assert.equal(await other.claim(1_000), undefined);
 });

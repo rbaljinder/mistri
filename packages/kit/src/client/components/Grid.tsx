@@ -58,6 +58,8 @@ import { SumsAway, TotalsRow, TotalValue, totalWords, type AwaySum } from './Gri
 import { ListSubtitles } from './listSubtitles.js';
 import { datesAmong, dressFor, leadTonePath, subtitlePath, type DisplayRule } from './valueModel.js';
 import { currencyPath } from '@mistriwork/engine/shared/money.js';
+import { LABEL_SEGMENT } from '@mistriwork/engine/shared/recordLabel.js';
+import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { dueOpen } from './dueOpen.js';
 import { formatNumber } from '../locale.js';
 import { sortDirection } from '../clauses.js';
@@ -578,6 +580,15 @@ export function Grid({
       ),
     [table, state.schema, recordLabel, asked, plans, referenceLabels],
   );
+  const headCaption = (name: string): string => {
+    const resolved = labels?.[name] ?? columnLabel(table?.id, name);
+    if (resolved) return String(resolved);
+    if (name === LABEL_SEGMENT) {
+      const noun = table ? shell().app()?.resources[table.id]?.noun : undefined;
+      return noun ? headingOf(recordNoun(noun, table!.name)) : say('common.name');
+    }
+    return name;
+  };
   const sizeHints = useMemo(
     () =>
       asked.map((name) => {
@@ -587,7 +598,7 @@ export function Grid({
           displayOf(name),
           rows.map((row) => row[name]),
         );
-        const label = String(labels?.[name] ?? columnLabel(table?.id, name) ?? name);
+        const label = headCaption(name);
         const headText = byName.get(name)?.primaryKey && !shell().inApp() ? `${label} ${say('common.key')}` : label;
         const headMeasure = headFace ? textMeasure(headFace.font) : undefined;
         const headSet = (text: string) => headMeasure!(headFace!.upper ? text.toUpperCase() : text) + headFace!.tracking * text.length;
@@ -973,6 +984,7 @@ export function Grid({
   /* Read on every paint, as the cells always read them — an App's display
      rules can change under the grid — and kept while they are equal. */
   const folded = folds && kept ? asked.filter((_, index) => !kept[index]) : [];
+  const dropped = dropColumns && kept ? asked.filter((_, index) => !kept[index]) : [];
   /* Under the row's name, unless that column is a short key ("AC-105"): a line folded into it wraps word by word and
      reads as part of the key. Then the widest column of plain words (not a state's chip), else the name after all. */
   const foldsInto = (() => {
@@ -989,9 +1001,7 @@ export function Grid({
   })();
   /* The totalled columns among the folded: their sums are said in the footer's caption and each group's head. */
   const sumsAway: AwaySum[] = totals
-    ? folded
-        .filter((name) => Object.hasOwn(totals, name))
-        .map((name) => ({ name, head: String(labels?.[name] ?? columnLabel(table?.id, name) ?? name) }))
+    ? folded.filter((name) => Object.hasOwn(totals, name)).map((name) => ({ name, head: headCaption(name) }))
     : [];
   const columnValuesKey = `${ordered.join(',')}\u0000${folded.join(',')}`;
   const columnValues = useMemo(
@@ -1026,7 +1036,7 @@ export function Grid({
           ? {
               more: folded.map((other) => ({
                 name: other,
-                head: String(labels?.[other] ?? columnLabel(table?.id, other) ?? other),
+                head: headCaption(other),
                 meta: byName.get(other),
                 plan: plans.get(other)!,
                 display: datesAmong(columnDisplay(table?.id, other) as DisplayRule | null, columnValues.get(other) ?? []),
@@ -1102,10 +1112,17 @@ export function Grid({
   }
 
   const inApp = shell().inApp();
+  const droppedTip = dropped.length > 0 ? say('moreColumnsHidden', { columns: dropped.map(headCaption).join(', ') }) : undefined;
+  const droppedBadge =
+    dropped.length > 0 ? (
+      <span className="grid-dropped-cols rows" title={droppedTip} aria-label={droppedTip}>
+        +{dropped.length}
+      </span>
+    ) : null;
   const header = (name: string, index: number) => {
     const meta = byName.get(name);
     const plan = plans.get(name)!;
-    const headLabel = labels?.[name] ?? columnLabel(table?.id, name) ?? name;
+    const headLabel = headCaption(name);
     /* The width this head's column is actually drawn at: its fitted width
        in a fitted grid, its dragged width in a scrolled one once it has
        one — a scrolled column with no dragged width is drawn by its
@@ -1248,6 +1265,7 @@ export function Grid({
               <span className="th-filter-icon" aria-hidden="true" />
             </button>
           )}
+          {!trailing && index === ordered.length - 1 && droppedBadge}
         </span>
         {/* The column's width, on its trailing edge: dragged with a
             pointer, stepped with arrow keys, restored with a double-click
@@ -1378,6 +1396,7 @@ export function Grid({
             {ordered.map((name, index) => header(name, index))}
             {trailing && (
               <th className="row-trail">
+                {droppedBadge}
                 <span className="visually-hidden">{say('actions')}</span>
               </th>
             )}

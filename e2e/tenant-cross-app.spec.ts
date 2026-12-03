@@ -375,7 +375,7 @@ for (const kind of ['ignition', 'thread'] as const)
         await expect(page.getByRole('button', { name: 'Delete…', exact: true })).toHaveCount(0);
         await page.getByRole('button', { name: app.model.action, exact: true }).click();
         const form = page.getByRole('dialog', { name: app.model.action, exact: true });
-        await expect(form.getByRole('status')).toContainText('Ready to submit');
+        await expect(form.locator('button[type="submit"]')).toBeEnabled();
         const input = form.getByRole('textbox', { name: /^Body/ });
         await input.fill(body);
         await form.getByRole('button', { name: app.model.action, exact: true }).click();

@@ -489,6 +489,10 @@ function setup(url: string, control: string) {
             }),
           ),
       }),
+    /** Resets in-process public-form and claim rate limits on this test host between test cases. */
+    resetLimits: async (): Promise<void> => {
+      await ask(TEST_CONTROL_PATHS.resetLimits, {});
+    },
   };
 }
 /** Starts the actual suite CLI, including shared login and App grants. */

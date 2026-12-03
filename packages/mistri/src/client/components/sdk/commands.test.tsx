@@ -560,11 +560,11 @@ test("twenty buttons over an action with a `when` ask its condition once and the
       ))}
     </>,
   );
-  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Escalate 1\b/ })).not.toBeDisabled());
-  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Escalate 20\b/ })).toBeDisabled());
-  expect(screen.getByRole('button', { name: /^Escalate 3\b/ })).toBeDisabled();
-  expect(screen.getByRole('button', { name: /^Escalate 10\b/ })).not.toBeDisabled();
-  expect(screen.getByRole('button', { name: /^Escalate 11\b/ })).toBeDisabled();
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Escalate 1\b/ })).not.toHaveAttribute('aria-disabled', 'true'));
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Escalate 20\b/ })).toHaveAttribute('aria-disabled', 'true'));
+  expect(screen.getByRole('button', { name: /^Escalate 3\b/ })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: /^Escalate 10\b/ })).not.toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: /^Escalate 11\b/ })).toHaveAttribute('aria-disabled', 'true');
   const paths = calls.map((call) => call.path);
   expect(paths.filter((path) => path === '/api/run')).toHaveLength(1);
   expect(paths.filter((path) => path === '/api/commands/availability')).toHaveLength(1);

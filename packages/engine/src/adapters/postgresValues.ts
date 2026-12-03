@@ -92,3 +92,66 @@ export function toJsonSafe(row: Record<string, unknown>): Record<string, unknown
   }
   return out ?? row;
 }
+
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const PG_INTEGER_TEXT = /^-?\d+$/;
+const PG_DECIMAL_TEXT = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Coerce a PostgreSQL bigint or numeric value for a view numeric rollup or
+ * computed number column into a finite JavaScript number, preserving null and
+ * leaving integers outside the safe IEEE-754 range as text rather than rounding.
+ */
+export function coercePgNumericValue(value: unknown): unknown {
+  if (value === null || value === undefined || typeof value === 'number') return value;
+  if (typeof value === 'bigint') {
+    return value >= MIN_SAFE_BIGINT && value <= MAX_SAFE_BIGINT ? Number(value) : value.toString();
+  }
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (!trimmed) return value;
+  if (PG_INTEGER_TEXT.test(trimmed)) {
+    const whole = BigInt(trimmed);
+    return whole >= MIN_SAFE_BIGINT && whole <= MAX_SAFE_BIGINT ? Number(trimmed) : value;
+  }
+  if (PG_DECIMAL_TEXT.test(trimmed)) {
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : value;
+  }
+  return value;
+}
+
+/**
+ * Coerce numeric rollup and computed number columns in PostgreSQL view rows.
+ * Returns the original array untouched when no row needs coercion so sealed
+ * snapshot row arrays keep their trusted metadata.
+ */
+export function coercePgNumericRows(
+  rows: Record<string, unknown>[],
+  numericColumns: readonly string[] | undefined,
+): Record<string, unknown>[] {
+  if (!numericColumns?.length || !rows.length) return rows;
+  let changed: Record<string, unknown>[] | undefined;
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!;
+    let nextRow: Record<string, unknown> | undefined;
+    for (let i = 0; i < numericColumns.length; i++) {
+      const col = numericColumns[i]!;
+      if (!Object.hasOwn(row, col)) continue;
+      const before = row[col];
+      if (typeof before !== 'string' && typeof before !== 'bigint') continue;
+      const after = coercePgNumericValue(before);
+      if (after === before) continue;
+      nextRow ??= { ...row };
+      nextRow[col] = after;
+    }
+    if (nextRow) {
+      changed ??= rows.slice(0, r);
+      changed.push(nextRow);
+    } else if (changed) {
+      changed.push(row);
+    }
+  }
+  return changed ?? rows;
+}

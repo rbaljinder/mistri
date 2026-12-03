@@ -139,6 +139,14 @@ export async function runApiTokenMaintenance(
       );
     if (args.verb === 'issue' && 'scope' in args && args.scope && !Object.hasOwn(app.app.api?.scopes ?? {}, args.scope.name))
       return refuse(`--scope names "${args.scope.name}", which is not one of this App's api.scopes`);
+    if (args.verb === 'issue' && !('service' in args) && app.app.api) {
+      const allowed = app.app.api.roles ?? [];
+      const outside = args.roles.filter((role) => !allowed.includes(role));
+      if (outside.length)
+        return refuse(
+          `--role names ${outside.map((role) => `"${role}"`).join(', ')}, which ${outside.length === 1 ? 'is' : 'are'} not in this App's api.roles (${allowed.join(', ') || 'none'})`,
+        );
+    }
     let evidence: TokenCommandEvidence | undefined;
     const capture = (captured: TokenCommandEvidence) => {
       evidence = captured;

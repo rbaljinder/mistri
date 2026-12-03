@@ -1108,3 +1108,11 @@ export async function pruneAnalyticsEvents(where: AnalyticsLocation, request: Re
   return pruneStoredAnalyticsEvents(where.url, { binding: where.binding, before: request.before });
 }
 export type { AnalyticsFunnel, FunnelResult };
+export {
+  registerReadAuditStreamSink,
+  createBatchedNdjsonAuditSink,
+  type ReadAuditStreamEvent,
+  type ReadAuditStreamListener,
+  type BatchedNdjsonAuditSinkOptions,
+  type BatchedNdjsonAuditSink,
+} from './readAuditStream.js';

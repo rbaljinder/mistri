@@ -76,6 +76,8 @@ export function queryTouches(
     case 'picker':
     case 'picker-labels':
       return query[1] === connection && query[2] === table;
+    case 'command-availability':
+      return query[4] === connection && is(query[10]);
     default:
       return false;
   }
@@ -212,8 +214,10 @@ export function refreshRecordInPlace(
       ask((query) => query.queryKey[0] === 'page-fields' && query.queryKey[2] === record.table && sameKey(query.queryKey[3], record.key)),
     );
   /* With the lists' invalidation above, in the same moment: the verbs' availability follows both as one
-     (commandAvailability.ts), and waits for the compose that answers it. */
+     (commandAvailability.ts), and waits for the compose that answers it. Explicitly invalidate command-availability
+     as well so pages with no `when` or list reads still refresh transition buttons after consecutive transitions. */
   asking.push(ask((query) => query.queryKey[0] === 'when' && query.queryKey[1] === record.table));
+  asking.push(ask((query) => query.queryKey[0] === 'command-availability'));
   /* Every section's read asks again, as the remount did: the write may have
      added a history entry, a timeline row, a flow step or a related row. They
      are marked now and asked once the page's compose is back, which brings

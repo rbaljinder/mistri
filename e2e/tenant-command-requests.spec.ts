@@ -21,7 +21,7 @@ function requests(page: Page, reads?: string[], bodies?: string[]) {
   const asked: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
-    if (!path.includes('/api/') || path.includes('/api/tenant/context/')) return;
+    if (!path.includes('/api/') || path.endsWith('/api/live') || path.includes('/api/tenant/context/')) return;
     const at = path.replace(/^.*\/api\//, '/api/');
     asked.push(at);
     /* Reads asked in one moment travel as one request (tenantTransport.ts `batched`): each is still a read asked. */
@@ -97,7 +97,7 @@ test.describe('one tenant command on a record page', () => {
 
     await page.getByRole('button', { name: app.assignment.action, exact: true }).click();
     const form = page.getByRole('dialog', { name: app.assignment.action, exact: true });
-    await expect(form.getByRole('status')).toContainText('Ready to submit');
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
     await form.getByRole('combobox', { name: 'Reviewer (required)', exact: true }).fill('Northstar reviewer');
     await page.getByRole('option', { name: 'Northstar reviewer', exact: true }).click();
     await form.getByRole('textbox', { name: /^Assignment reason/ }).fill('Counted');

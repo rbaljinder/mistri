@@ -128,9 +128,13 @@ describe('the job store on PostgreSQL', { skip: liveSkip('postgres', LIVE) }, ()
     assert.deepEqual(results.map((result) => result.migrated).sort(), [false, true]);
     assert.deepEqual(await migratePostgresJobStore(url, policy()), { version: 1, migrated: false });
     await host();
-    // The same namespace with other bounds is refused, racing or not; nothing is changed.
+    // Mutable policy bounds update in place; immutable store identity changes are refused.
+    assert.deepEqual(await migratePostgresJobStore(url, policy({ maxAttempts: 5 })), { version: 1, migrated: false });
     await assert.rejects(
-      Promise.all([migratePostgresJobStore(url, policy({ maxAttempts: 5 })), migratePostgresJobStore(url, policy({ maxAttempts: 5 }))]),
+      Promise.all([
+        migratePostgresJobStore(url, policy({ maxInputBytes: 2_048 })),
+        migratePostgresJobStore(url, policy({ maxInputBytes: 2_048 })),
+      ]),
       JobStoreUnavailable,
     );
     // Another namespace is another App's store beside this one.

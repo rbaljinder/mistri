@@ -623,7 +623,7 @@ for (const { dialect, skip } of ENGINES)
           {
             tenant_id: 'north',
             number: 3,
-            note: 'ineligible_state: The card on file was declined.',
+            note: 'command_refused: The card on file was declined.',
           },
         ],
       );

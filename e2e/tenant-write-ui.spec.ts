@@ -99,7 +99,7 @@ test.describe('private tenant membership-driven write UI', () => {
   const commandForm = async (page: Page) => {
     await page.getByRole('button', { name: 'Advance item', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'Advance item', exact: true });
-    await expect(form.getByRole('status')).toContainText('Ready to submit');
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
     await form.getByLabel('Reason', { exact: false }).fill('North desk review');
     return form;
   };

@@ -3,6 +3,7 @@
  * reply that carries (or withholds) an owner's assertion. Nothing here knows a route; tenantHttp.ts decides
  * what is asked, and this decides how it is spoken, so a request is refused or answered the same way everywhere.
  */
+import { createHash } from 'node:crypto';
 import { isProxy } from 'node:util/types';
 import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
@@ -165,6 +166,38 @@ export function send(req: IncomingMessage, res: ServerResponse, status: number, 
        which is what an HTTP client and a load balancer retry on. */
     ...(status === 503 ? { 'retry-after': String(poolBusyRetryAfterSeconds(cause)) } : {}),
     ...ownership,
+  });
+}
+/**
+ * Send a JSON reply with a strong content+owner ETag and honor `If-None-Match`
+ * with a bodiless `304 Not Modified`, preserving `cache-control: no-store` and
+ * all tenant ownership headers.
+ */
+export function sendWithEtag(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  value: unknown,
+  ownership: Record<string, string> = {},
+): void {
+  const json = replyJson(value);
+  if (res.destroyed || res.writableEnded) return;
+  const etag = `"${createHash('sha256').update(JSON.stringify(ownership)).update('\0').update(json).digest('base64url').slice(0, 27)}"`;
+  const baseHeaders = {
+    'cache-control': 'no-store',
+    etag,
+    'x-content-type-options': 'nosniff',
+    ...ownership,
+  };
+  const asked = req.headers['if-none-match'];
+  if (status === 200 && typeof asked === 'string' && asked.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) {
+    res.writeHead(304, baseHeaders);
+    res.end();
+    return;
+  }
+  sendCompressed(req, res, status, json, {
+    ...baseHeaders,
+    'content-type': 'application/json; charset=utf-8',
   });
 }
 export function sendResource<Path extends ResourceHttpPath>(

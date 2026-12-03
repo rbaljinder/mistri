@@ -63,7 +63,7 @@ export function withTenantReadAudit<T extends AuditedAccess>(
  * App, never the person's context. A command that reads nothing audited is handed nothing.
  */
 export function tenantCommandReadAudit(
-  authorization: { readonly audited?: unknown },
+  authorization: { readonly audited?: { readonly policies?: CommandReadAudit['policies'] } },
   sink: Pick<ReadAuditSink, 'app' | 'tenant' | 'actor' | 'roles' | 'membership' | 'scope'>,
   connection: string,
   append: (row: ReadAuditRow, delivery?: 'sync' | 'outbox') => Promise<void>,
@@ -80,6 +80,7 @@ export function tenantCommandReadAudit(
         ...(sink.scope ? { scope: sink.scope } : {}),
         append: (row, _connection, delivery) => append(row, delivery),
       }),
+      ...(authorization.audited.policies ? { policies: authorization.audited.policies } : {}),
       connectionOf: () => connection,
     }),
   };

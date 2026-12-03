@@ -141,8 +141,9 @@ describe('a command on one row', () => {
   test("is held where the row's state does not allow it", async () => {
     const available = (key: Readonly<Record<string, unknown>>) => key.id !== 4;
     renderPage(desk, { data: BOOKINGS, viewer: SIGNED_IN, commands: { checkIn: { label: 'Check in', available } } });
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Check in Kai Moss' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Check in Morgan Lee' })).not.toBeDisabled();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Check in Kai Moss' })).toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.getByRole('button', { name: 'Check in Kai Moss' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check in Morgan Lee' })).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   test('with `unavailable="hide"` a verb the row does not allow is not drawn at all', async () => {

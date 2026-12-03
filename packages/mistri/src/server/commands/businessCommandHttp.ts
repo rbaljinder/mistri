@@ -74,7 +74,7 @@ export function businessCommandHttpError(error: unknown, statusOnly = false) {
               ? 400
               : safe.code === 'invalid_result'
                 ? 500
-                : safe.code === 'consumes_refused' || safe.code === 'out_of_scope'
+                : safe.code === 'consumes_refused' || safe.code === 'out_of_scope' || safe.code === 'command_refused'
                   ? 422
                   : [
                         'stale_account',

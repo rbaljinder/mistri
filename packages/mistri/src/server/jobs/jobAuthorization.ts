@@ -56,6 +56,7 @@ export function createJobAuthorizer(
     if (!app || app.id !== appId || !roles || serviceRoleRefusal(app, roles) || !appCommandGrants(app, roles).has(job.command.id))
       return null;
     // Within the attempt's own deadline, which the runner keeps below the lease.
-    return { audience: 'mistri.jobs', job: job.id, version: job.version, appId, expiresAt: options.now() + attemptTimeoutMs };
+    const timeout = job.timeoutMs ?? attemptTimeoutMs;
+    return { audience: 'mistri.jobs', job: job.id, version: job.version, appId, expiresAt: options.now() + timeout };
   };
 }

@@ -302,7 +302,7 @@ export async function answerAssistant(
     if (!get && req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const body = get ? {} : await readJson(req, 16 * 1024);
     if (!get && Object.keys(body).some((key) => !SAID[path]?.includes(key))) throw new HttpError(400, 'Invalid assistant request.');
-    const scope = await scopeOf(get ? url.searchParams.get('app') : body.app);
+    const scope = await scopeOf(get ? url.searchParams.get('app') : (body.app ?? url.searchParams.get('app')));
     const { app, owner, store, loop } = scope;
     const assistant = app.assistant!;
     if (path === '/api/assistant') {

@@ -329,10 +329,13 @@ export async function readPreparedRecord(
     }),
   );
   checkCancelled();
+  if (value !== null && value !== undefined && (typeof value !== 'object' || Array.isArray(value))) {
+    throw new BusinessCommandExecutionError('invalid_result');
+  }
   const given: Record<string, unknown> = { ...started, ...(value ?? {}) };
   // A field this record is not asked starts as nothing, whatever `initial` says of it.
   for (const name of withheld) delete given[name];
-  return { expectedVersion, initial: servedInitial(command, given), ...choices, ...asked };
+  return { expectedVersion, initial: servedInitial(command, options.commandId, given), ...choices, ...asked };
 }
 
 /* Whether each column a path names past the target's own is one the actor reads: the next hop's reference and
@@ -384,11 +387,33 @@ async function startingValues(
   return started;
 }
 
-/* Served only as the declaration can hold it: the same checks a submission meets, nothing required. */
-function servedInitial(command: AnyBusinessCommand, given: Record<string, unknown>): Record<string, unknown> {
+/* Each field from initial() validated on its own: invalid or undeclared fields are dropped with a warning so the form
+   still opens with valid prefills rather than failing 500 invalid_result. */
+function servedInitial(command: AnyBusinessCommand, commandId: string, given: Record<string, unknown>): Record<string, unknown> {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) {
+    throw new BusinessCommandExecutionError('invalid_result');
+  }
+  const fieldsByName = new Map(command.fields.map((field) => [field.name, field]));
+  const kept: Record<string, unknown> = {};
+  for (const [name, raw] of Object.entries(given)) {
+    if (raw === undefined) continue;
+    const field = fieldsByName.get(name);
+    if (!field) {
+      console.warn(`[mistri] initial() for command "${commandId}" returned undeclared field "${name}"; dropping it.`);
+      continue;
+    }
+    try {
+      const detached = JSON.parse(canonicalCommandJson({ [name]: raw })) as unknown;
+      const { below: _below, above: _above, ...alone } = field as typeof field & { below?: string; above?: string };
+      const validated = readCommandInput([alone as typeof field], detached, { partial: true, wire: true });
+      Object.assign(kept, validated);
+    } catch (error) {
+      const reason = error instanceof Error && error.message ? error.message : 'value failed field validation';
+      console.warn(`[mistri] initial() for command "${commandId}" returned invalid value for field "${name}" (${reason}); dropping it.`);
+    }
+  }
   try {
-    const detached = JSON.parse(canonicalCommandJson(given)) as unknown;
-    return JSON.parse(canonicalCommandJson(readCommandInput(command.fields, detached, { partial: true, wire: true })));
+    return JSON.parse(canonicalCommandJson(kept));
   } catch {
     throw new BusinessCommandExecutionError('invalid_result');
   }
@@ -466,7 +491,10 @@ async function readPreparedStart(
     }),
   );
   if (signal.aborted) throw new BusinessCommandExecutionError('cancelled');
+  if (value !== null && value !== undefined && (typeof value !== 'object' || Array.isArray(value))) {
+    throw new BusinessCommandExecutionError('invalid_result');
+  }
   const given: Record<string, unknown> = { ...started, ...(value ?? {}) };
   for (const name of withheld) delete given[name];
-  return { expectedVersion: 0, initial: servedInitial(command, given), ...asked };
+  return { expectedVersion: 0, initial: servedInitial(command, options.commandId, given), ...asked };
 }

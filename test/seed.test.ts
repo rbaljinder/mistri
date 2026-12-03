@@ -481,7 +481,7 @@ describe('tablewalk seed, uniqueness by type', () => {
   });
 
   test('a database error in a table says which table', async () => {
-    const { adapter } = oneToOne("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL CHECK (title = 'never'));");
+    const { adapter } = oneToOne('CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL CHECK (length(title) < 0));');
     try {
       await assert.rejects(seedDatabase(adapter, await adapter.introspect(), { rows: 2, seed: 1, today: TODAY }), (error: unknown) => {
         assert.ok(error instanceof SeedRefusal);

@@ -706,10 +706,10 @@ export async function openPostgresEventDeliveryStore(
     if (changed.rowCount !== 1) return deliveryFail();
   };
   /* A batch is its receipt row's, and this App's when the row is: the journal is shared by every App on the database.
-     Receipts of commands that declare no events (event_count IS NULL and not subscribed by any route) are skipped so
-     idle scheduled jobs do not write zero-event receipt rows to every delivery destination. */
-  const subscribed = [...new Set(policy.routes.map((route) => route.commandId))];
-  const unseen = `b.app_id = $4 AND (b.event_count IS NOT NULL OR b.command_id = ANY($5::text[])) AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
+     Receipts outside subscribed routes or with zero emitted events (event_count = 0) are skipped so idle scheduled jobs
+     do not write zero-event receipt rows to every delivery destination. */
+  const routeKeys = policy.routes.map((route) => `${route.scope === 'app' ? '0' : '1'}:${route.commandId}@${route.commandVersion}`);
+  const unseen = `b.app_id = $4 AND ((CASE WHEN b.tenant_id = '' THEN '0' ELSE '1' END) || ':' || b.command_id || '@' || b.command_version) = ANY($5::text[]) AND (b.event_count IS NULL OR b.event_count > 0) AND NOT EXISTS (SELECT 1 FROM ${q(t.delivery)} seen WHERE seen.kind = 'receipt' AND seen.destination_id = $2 AND seen.receipt_id = b.id)`;
 
   const store: EventDeliveryStore = {
     policy,
@@ -735,7 +735,7 @@ export async function openPostgresEventDeliveryStore(
           client,
           `SELECT b.id AS receipt_id FROM ${q(journal.receipt)} b WHERE b.xact_id >= $1::xid8 AND ${unseen}
         ORDER BY b.xact_id, b.id LIMIT $3`,
-          [cursor, destination, limits.scanBatch, policy.source.appId, subscribed],
+          [cursor, destination, limits.scanBatch, policy.source.appId, routeKeys],
         );
         let scanned = 0,
           scheduled = 0,
@@ -743,6 +743,7 @@ export async function openPostgresEventDeliveryStore(
         for (const candidate of candidates) {
           const receiptId = candidate.receipt_id as string;
           const events = await readPostgresEventDeliveryReceipt(client, policy, receiptId);
+          if (!events.length) continue;
           const existing = await read(
             client,
             `SELECT event_id, ordinal FROM ${q(t.delivery)}
@@ -784,7 +785,7 @@ export async function openPostgresEventDeliveryStore(
             await client.query(
               `SELECT GREATEST($3::xid8, LEAST($1::xid8, COALESCE((SELECT min(b.xact_id) FROM ${q(journal.receipt)} b WHERE b.xact_id >= $3::xid8 AND ${unseen}),
                 $1::xid8)))::text AS xact`,
-              [horizon, destination, cursor, policy.source.appId, subscribed],
+              [horizon, destination, cursor, policy.source.appId, routeKeys],
             )
           ).rows[0].xact,
         );

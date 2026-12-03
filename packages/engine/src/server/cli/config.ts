@@ -115,6 +115,7 @@ export async function readStartupConfig(
   opts: Options,
   registry: Registry,
   given: ConfigSections | (() => Promise<ConfigSections>),
+  options?: { throwOnError?: boolean },
 ): Promise<StartupConfig> {
   const read: StartupConfig = { views: [], queries: [], pages: [], layouts: [], apps: [], appEnv: {} };
   if (opts.noConfig) return read;
@@ -249,6 +250,7 @@ export async function readStartupConfig(
   } catch (err) {
     // A config that exists but is wrong is reported, never skipped:
     // silently ignoring a file someone wrote is worse than refusing.
+    if (options?.throwOnError) throw err;
     console.error(`Config error: ${startupReport(err)}`);
     if (opts.embedded) throw err;
     process.exit(1);

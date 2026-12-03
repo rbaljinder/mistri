@@ -20,4 +20,9 @@ export const say = defineMessages({
   oneIneligible: 'One selected record cannot take this action now. The request is all or nothing, so it would refuse the whole request.',
   manyIneligible:
     '{count} selected records cannot take this action now. The request is all or nothing, so any one of them would refuse the whole request.',
+  finalConfirmBody: 'This change is final and cannot be undone.',
+  discardTitle: 'Discard what you typed?',
+  discardBody: 'Your entries have not been submitted and will be lost.',
+  discardConfirm: 'Discard',
+  keepEditing: 'Keep editing',
 });

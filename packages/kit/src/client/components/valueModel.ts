@@ -583,13 +583,19 @@ function tonedDay(rule: DisplayRule, value: unknown, text: string): string | und
   return said === text ? undefined : said;
 }
 
+const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * A stored day or moment in the reader's words, as a date column says it: Postgres hands back an ISO wire format,
- * precise and unreadable. A midnight is the day it is, the original kept in the title; a midnight with a zone is an
- * instant, not a day, as the grid reads it (columns.js). An App says a near day from today, the rest as the date,
- * and the whole of it on hover, as its grid does.
+ * precise and unreadable. Plain DATE values render as absolute dates rather than relative day counts; timestamps
+ * in App mode say near days from today with the full timestamp on hover.
  */
-function daySaid(text: string): { text: string; title: string | undefined } {
+function daySaid(text: string, type = ''): { text: string; title: string | undefined } {
+  const trimmed = text.trim();
+  if (PLAIN_DAY.test(trimmed) || /^date$/i.test(type.trim())) {
+    const shown = formatDate(trimmed);
+    return { text: shown, title: shown === trimmed ? undefined : trimmed };
+  }
   const midnight = /[ T]00:00(:00(\.0+)?)?$/.test(text);
   const near = shellBody().classList.contains('app-mode') ? sayNearDay(text, !midnight) : null;
   if (near) return { text: near.text, title: near.title };
@@ -735,7 +741,7 @@ export function sayValue(col: ColumnMeta | undefined, value: unknown): Said {
           });
     return { kind: 'number', text: shown, title: shown === text ? undefined : text };
   }
-  if (plan.kind === 'date' || /date|time/.test(type)) return { kind: 'date', ...daySaid(text) };
+  if (plan.kind === 'date' || /date|time/.test(type)) return { kind: 'date', ...daySaid(text, type) };
   /* Long text gets its own block; a value with a space is prose, one
      without is a token. */
   /* An unbroken run of key or ciphertext characters — base64, hex, a token

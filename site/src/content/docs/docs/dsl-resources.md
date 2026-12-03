@@ -414,7 +414,16 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.actions.*.asks` | array | Stable | The command's inputs this action's form asks, when not every one: only these are drawn; the rest a page sends, or take their default, or wait on their when. One required with no default and no when is refused (command-asks). |
 | `resources.*.actions.*.bulk` | boolean | Stable | May run on a selection, App-wide: a list offers it for its selection. A fixed update is one ordinary write per selected record, with results per record; a command with `targets: 'many'` takes `true` and runs the whole selection as one atomic request; a one-record command takes `'each'` and runs once per selected record, opening its form once when it draws inputs. One of `each`. |
 | `resources.*.actions.*.command` | string | Stable | A command, by its name in the App's commands module (defineCommands). The server fills in its input, target and version from the registration; mistri-commands.d.ts types the names. Used in `examples/apps/lintel/app.ts`. |
-| `resources.*.actions.*.confirm` | boolean | Stable | Ask before writing. A command that asks nothing runs on one click unless it confirms; a command with inputs asks them in its form, which is its confirmation, and is refused one. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.actions.*.confirm` | boolean \| object | Stable | Ask before writing. Pass true for default confirmation copy, or { title?, body?, yes? } for custom confirmation text. A command that asks nothing runs on one click unless it confirms; a command with inputs asks them in its form, which is its confirmation, and is refused one. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.actions.*.confirm.body` | string \| object | Stable |  |
+| `resources.*.actions.*.confirm.body.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.actions.*.confirm.body.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.actions.*.confirm.title` | string \| object | Stable |  |
+| `resources.*.actions.*.confirm.title.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.actions.*.confirm.title.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.actions.*.confirm.yes` | string \| object | Stable |  |
+| `resources.*.actions.*.confirm.yes.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.actions.*.confirm.yes.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.actions.*.given` | array | Stable | A command action's inputs its page supplies (useCommand(name).open(record, { step })): its form does not draw them. A required one with no default needs header: false and no bulk. |
 | `resources.*.actions.*.header` | boolean | Stable | false keeps the button out of the record's action bar and its menu, for a verb the App runs from its own place: a custom component through useCommand, a queue's selection, a board's lane. Still granted, judged and run as before; a record header that names it is refused. Default `true`. |
 | `resources.*.actions.*.inputs` | object | Stable | A command action's input drawn by the App's own input component (kind 'input'), in its form. An input in a group is named by its path (trade.vin), and in a repeating group stands in every row. |
@@ -744,7 +753,16 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.machine.states.*.final.freeze` |  | Stable |  One of `true`. |
 | `resources.*.machine.states.*.on` | object | Stable |  Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.machine.states.*.on.*.bulk` | boolean | Stable |  |
-| `resources.*.machine.states.*.on.*.confirm` | boolean | Stable | Ask before the move writes. A command verb that asks nothing asks first too; one with inputs asks them in its form, which is its confirmation, and is refused one. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.machine.states.*.on.*.confirm` | boolean \| object | Stable | Ask before the move writes. Pass true for default confirmation copy, or { title?, body?, yes? } for custom confirmation text. A command verb that asks nothing asks first too; one with inputs asks them in its form, which is its confirmation, and is refused one. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.machine.states.*.on.*.confirm.body` | string \| object | Stable |  |
+| `resources.*.machine.states.*.on.*.confirm.body.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.machine.states.*.on.*.confirm.body.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.machine.states.*.on.*.confirm.title` | string \| object | Stable |  |
+| `resources.*.machine.states.*.on.*.confirm.title.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.machine.states.*.on.*.confirm.title.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.machine.states.*.on.*.confirm.yes` | string \| object | Stable |  |
+| `resources.*.machine.states.*.on.*.confirm.yes.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
+| `resources.*.machine.states.*.on.*.confirm.yes.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.machine.states.*.on.*.label` | string | Stable | The button's words; {to} says the state it leads to. A command verb may say itself differently from different states. |
 | `resources.*.machine.states.*.on.*.reason` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.machine.states.*.on.*.set` | object | Stable |  Used in `examples/apps/tick/app.ts`. |

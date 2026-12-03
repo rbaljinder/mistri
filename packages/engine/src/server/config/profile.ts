@@ -285,8 +285,9 @@ export function contextLines(
 ): string[] {
   if (!context) return [];
   more = conventionEntries(context, more);
+  const configName = context.config ? shown(context.config.path) : 'mistri.json';
   const where = context.config
-    ? `${shown(context.config.path)} (${{ flag: '--config', app: 'beside the App', cwd: 'the working directory', user: "the person's own" }[context.config.from]})`
+    ? `${configName} (${{ flag: '--config', app: 'beside the App', cwd: 'the working directory', user: "the person's own" }[context.config.from]})`
     : 'no config file';
   const lines = [`Context: ${where}`];
   const row = (key: string, path: string | undefined, from: string) => lines.push(`  ${key.padEnd(9)} ${(path ?? '—').padEnd(13)} ${from}`);
@@ -294,7 +295,11 @@ export function contextLines(
     row(
       'app',
       shown(context.app.path),
-      context.app.from === 'profile' ? 'mistri.json' : context.app.from === 'cwd' ? 'the working directory' : over(context, 'dir', 'flag'),
+      context.app.from === 'profile'
+        ? configName
+        : context.app.from === 'cwd'
+          ? 'the working directory'
+          : over(context, 'dir', 'flag', configName),
     );
   for (const entry of ['commands', 'jobs', 'policy', 'entry'] as const) {
     const own = context.entries[entry] ?? more[entry];
@@ -303,14 +308,18 @@ export function contextLines(
       if (entry !== 'entry') row(entry, undefined, 'not named');
       continue;
     }
-    row(entry, shown(own.path), own.from === 'profile' ? 'mistri.json' : own.from === 'flag' ? over(context, entry, 'flag') : own.from);
+    row(
+      entry,
+      shown(own.path),
+      own.from === 'profile' ? configName : own.from === 'flag' ? over(context, entry, 'flag', configName) : own.from,
+    );
   }
   return lines;
 }
 
-function over(context: ProjectContext, key: ProfileEntry | 'dir', from: string): string {
+function over(context: ProjectContext, key: ProfileEntry | 'dir', from: string, configName: string): string {
   const said = context.over[key];
-  return said !== undefined ? `${from}, over mistri.json's ${shown(said)}` : from;
+  return said !== undefined ? `${from}, over ${configName}'s ${shown(said)}` : from;
 }
 
 /** The context as `--json` carries it: `{ config, app, entries: { commands|jobs|policy|entry: { path, from } | null } }`. */

@@ -2,6 +2,7 @@
 import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
+  openLabel: 'Open {label}',
   openReference: 'Open {label} ({table} {key})',
   openTableKey: 'Open {table} {key}',
   findOnAMap: 'Find on a map',

@@ -15,7 +15,7 @@ import {
 } from '../../shared/app.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import type { AppLinkDef } from '../../shared/appLinks.js';
-import { FILE_MAX_BYTES_DEFAULT, isTenantApp, type AppFileDef } from '../../shared/appModel.js';
+import { FILE_MAX_BYTES_DEFAULT, isTenantApp, readAuditPolicyOf, type AppFileDef } from '../../shared/appModel.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { TENANT_FILE_MOST } from '@mistriwork/engine/server/http/reply.js';
@@ -131,6 +131,7 @@ interface CommandAuditedTable {
 export interface CommandAudited {
   readonly tables: ReadonlyMap<string, CommandAuditedTable>;
   readonly lookups: ReadonlyMap<string, ReadonlyMap<string, CommandAuditedTable>>;
+  readonly policies?: ReadonlyMap<string, import('../../shared/appModel.js').ReadAuditPolicy>;
 }
 
 /** A file resource a command writes: the columns its `file` names, the table, and the cap a new row's bytes meet. */
@@ -721,10 +722,13 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
   const conflicts: string[] = [];
   /* The tables whose reads are audited, by table id to the resource's name, as shared/appAccess.ts withAudited finds them. */
   const auditedIds = new Map<string, string>();
+  const auditedPolicies = new Map<string, import('../../shared/appModel.js').ReadAuditPolicy>();
   for (const [name, resource] of Object.entries(app.resources ?? {})) {
     if (!resource.audit?.reads) continue;
     const table = findTable(schema, name) ?? tableNamed(schema, name);
     if (table) auditedIds.set(table.id, name);
+    const policy = readAuditPolicyOf(resource.audit.reads);
+    if (policy) auditedPolicies.set(name, policy);
   }
   const auditedTable = (logicalName: string): CommandAuditedTable | undefined => {
     const table = auditedIds.size ? findTable(schema, logicalName) : undefined;
@@ -1029,7 +1033,13 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
           if (found) auditedLookups.set(source, (auditedLookups.get(source) ?? new Map()).set(local, found));
         }
       const audited: CommandAudited | undefined =
-        auditedTables.size || auditedLookups.size ? Object.freeze({ tables: auditedTables, lookups: auditedLookups }) : undefined;
+        auditedTables.size || auditedLookups.size
+          ? Object.freeze({
+              tables: auditedTables,
+              lookups: auditedLookups,
+              ...(auditedPolicies.size ? { policies: auditedPolicies } : {}),
+            })
+          : undefined;
       /* A file resource it writes takes bytes only as an upload would: in its content column, within its cap. */
       const files = new Map<string, CommandFileRule>();
       /* Every file resource it reads or writes, the same rule: what `readFile` hands over is held to the cap a new

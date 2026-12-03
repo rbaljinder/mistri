@@ -117,6 +117,25 @@ export function captureJobPolicy(input: JobPolicyInput): JobPolicy {
   }
 }
 
+/**
+ * Whether a persisted job-store binding belongs to the same immutable store
+ * identity (`namespace`, `maxInputBytes`, `maxInFlight`). Mutable runtime
+ * scheduling bounds (`leaseMs`, `maxAttempts`, `backoffMs`) may be updated on
+ * an existing store without forcing a new namespace.
+ */
+export function sameJobStoreIdentity(storedBindingJson: unknown, policy: JobPolicy): boolean {
+  if (typeof storedBindingJson !== 'string') return false;
+  try {
+    const parsed = JSON.parse(storedBindingJson) as JobPolicyInput;
+    const stored = captureJobPolicy(parsed);
+    return (
+      stored.namespace === policy.namespace && stored.maxInputBytes === policy.maxInputBytes && stored.maxInFlight === policy.maxInFlight
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Who asked for the work. Recorded for the handler and for causation; it is
  * never authority. Every attempt asks the injected authorizer again. */
 export interface JobProvenance {

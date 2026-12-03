@@ -78,6 +78,9 @@ import { fixCommandLabels, fixRepeatedQueries, fixRestated } from './checkFix.js
 import { commandRestatedWarnings } from '../commands/commandRestated.js';
 import { checkedRoutes, indexStep, problem, queryStep, servedFactsOf, shown, type Status, type Step } from './checkSteps.js';
 import { previewFieldsUsed, previewKeysUsed } from '../../shared/preview.js';
+import { whereTemplateWarnings } from '../app/appMachineChecks.js';
+import { appPreviewImports, jobLeaseIntegrationWarnings } from './checkExtras.js';
+import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import { unpreparedCommands } from '../app/appCommandOfferChecks.js';
 import { hint, parseTsc, readableTypeErrors, shorten, typecheckApp } from './typecheck.js';
@@ -143,7 +146,7 @@ const CHECK_EXIT = {
 } as const;
 
 const CHECK_USAGE =
-  'mistri check [--app <dir>] [--app-entry <file>] [<db> | --db <target> | --config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>] [--routes [--mount <app>=<path>] [--base-path <path>]] [--design] [--fix] [--fail-on-design-warning] [--defaults] [--no-index-check] [--no-query-check] [--warnings] [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]] [--schema-file [<schema.sql>] [--dev-url <url>]] [--deploy [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]';
+  'mistri check [--app <dir>] [--app-entry <file>] [<db> | --db <target> | --config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>] [--routes [--mount <app>=<path>] [--base-path <path>]] [--design] [--fix] [--fail-on-design-warning] [--defaults] [--no-index-check] [--no-query-check] [--warnings] [--max-warnings <n>] [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]] [--schema-file [<schema.sql>] [--dev-url <url>]] [--deploy [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]';
 
 /** The one JSON document `--json` prints (schema/check.schema.json). */
 interface CheckReport {
@@ -396,12 +399,13 @@ function profiledJson(context: NonNullable<CheckReport['context']>): boolean {
 /** The context on one line, for `--brief`: `context: mistri.json · app . (mistri.json) · jobs jobs.ts (mistri.json) …`. */
 function contextLine(context: NonNullable<CheckReport['context']>): string {
   const at = (path: string) => shown(path);
-  const parts = [context.config ? at(context.config.path) : 'no config file'];
-  if (context.app) parts.push(`app ${at(context.app.path)} (${context.app.from === 'profile' ? 'mistri.json' : context.app.from})`);
+  const configName = context.config ? at(context.config.path) : 'mistri.json';
+  const parts = [context.config ? configName : 'no config file'];
+  if (context.app) parts.push(`app ${at(context.app.path)} (${context.app.from === 'profile' ? configName : context.app.from})`);
   for (const [key, entry] of Object.entries(context.entries))
     if (entry)
       parts.push(
-        `${key} ${at(entry.path)} (${entry.from === 'profile' ? 'mistri.json' : entry.from}${entry.over ? `, over ${at(entry.over)}` : ''})`,
+        `${key} ${at(entry.path)} (${entry.from === 'profile' ? configName : entry.from}${entry.over ? `, over ${at(entry.over)}` : ''})`,
       );
   return `context: ${parts.join(' · ')}`;
 }
@@ -535,8 +539,10 @@ export function briefLines(report: { problems: CheckProblem[]; context?: CheckRe
   }
   let collapsed = 0;
   let kinds = 0;
+  let singles = 0;
   for (const [key, group] of groups) {
     if (group.length === 1) {
+      singles++;
       lines.push(said(group[0]!, ' (warning)'));
       continue;
     }
@@ -545,7 +551,16 @@ export function briefLines(report: { problems: CheckProblem[]; context?: CheckRe
     const table = key.split('\u0000')[1];
     lines.push(said(group[0]!, ` (warning ×${group.length}${table ? ` on ${table}` : ''}, first shown)`));
   }
-  if (collapsed) lines.push(`${collapsed} warnings in ${kinds} groups, one example each; --warnings lists every one`);
+  if (collapsed) {
+    const groupWord = kinds === 1 ? 'group' : 'groups';
+    if (singles > 0) {
+      lines.push(
+        `${collapsed + singles} warnings (${collapsed} in ${kinds} ${groupWord}, one example each, plus ${singles} shown individually); --warnings lists every one`,
+      );
+    } else {
+      lines.push(`${collapsed} warnings in ${kinds} ${groupWord}, one example each; --warnings lists every one`);
+    }
+  }
   if (report.problems.some((found) => found.severity !== 'info' && ICON_LIST_TAIL.test(found.message.replace(/\s*\n\s*/g, ' '))))
     lines.push(iconListLine());
   /* Info is not a problem, but an author should hear once which Preview features the App leans on: the one info
@@ -571,6 +586,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
   let defaults = false;
   let failOnDesignWarning = false;
   let showWarnings = false;
+  let maxWarnings: number | undefined;
   let indexCheck = true;
   let queryCheck = true;
   let pending = false;
@@ -597,6 +613,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           '  with --design it also deletes each rule the `restated` warnings name: one the platform infers anyway, and names each query the `repeated-query` warnings find as a segment, first, so every step after it says what is left.\n' +
           '--fail-on-design-warning includes design checks and fails with exit 4 when they report warnings.\n' +
           '--warnings lists every warning in full; without it they are one line a kind after the errors (a failing App was buried under ~60 of them).\n' +
+          '--max-warnings <n> exits non-zero (exit 4) when the total warning count exceeds <n>.\n' +
           "--defaults prints every rule the platform infers for each resource (mistri docs conventions), the layout each page is drawn in and what its default aside draws, and whether the App's own wins.\n" +
           '--no-index-check skips the indexes step: on PostgreSQL, the foreign keys, default sorts, fixed filters, ownership columns and searches the App reads by that no index leads with (index-missing, with the CREATE INDEX that adds it; tables under 10,000 rows are counted in one line, and --warnings lists those too).\n' +
           "--no-query-check skips the queries step: the database EXPLAINs each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups) and says the ones it refuses (query-invalid, with the page:section); nothing is run, and PostgreSQL plans them in a READ ONLY transaction.\n" +
@@ -627,6 +644,15 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     }
     if (argv[i] === '--warnings') {
       showWarnings = true;
+      continue;
+    }
+    if (argv[i] === '--max-warnings') {
+      const given = argv[++i];
+      if (given === undefined || !/^\d+$/.test(given)) {
+        console.error(`mistri check: --max-warnings takes a non-negative integer, like 0 or 5. ${CHECK_USAGE}`);
+        return CHECK_EXIT.couldNotCheck;
+      }
+      maxWarnings = Number(given);
       continue;
     }
     if (argv[i] === '--no-index-check') {
@@ -879,7 +905,13 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
   const log = console.log;
   console.log = () => {};
   try {
-    const config = await readStartupConfig(opts, registry, CONFIG_SECTIONS);
+    let config: Awaited<ReturnType<typeof readStartupConfig>>;
+    try {
+      config = await readStartupConfig(opts, registry, CONFIG_SECTIONS, { throwOnError: true });
+    } catch (error) {
+      console.error(`Config error: ${startupReport(error)}`);
+      return CHECK_EXIT.couldNotCheck;
+    }
     /* A config beside the App may list it — that is where its environment is
        written (`apps[].env`) — but not another App, which would be checked
        beside this one. */
@@ -1279,7 +1311,11 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       );
     };
     /* The Preview features the App uses (packages/mistri/src/shared/preview.ts): said once, as information; the check still passes. */
-    const preview = loaded ? [...previewKeysUsed(loaded.app), ...previewFieldsUsed(loaded.commands?.registry)] : [];
+    const previewSchema = loaded ? (await catalogOf(loaded)).schema : undefined;
+    const previewImports = loaded ? await appPreviewImports(loaded, appDir, [opts.commands, opts.jobs, opts.policy]) : [];
+    const preview = loaded
+      ? [...new Set([...previewKeysUsed(loaded.app, previewSchema), ...previewFieldsUsed(loaded.commands?.registry), ...previewImports])]
+      : [];
     const previewFinding = preview.length
       ? problem(
           'validation',
@@ -1302,6 +1338,20 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           'info',
         )
       : undefined;
+    const auditRetentionWarning =
+      audited.length && loaded!.app.retention?.reads === undefined
+        ? problem(
+            'validation',
+            'read-audit-retention-unset',
+            `Resources (${audited.join(', ')}) enable audit.reads, but retention.reads is not set; read-audit rows will grow without pruning.`,
+            {
+              file: shown(loaded!.path),
+              path: 'retention.reads',
+              fix: 'Set retention.reads (for example, retention: { reads: 90 }) in app.ts.',
+            },
+            'warning',
+          )
+        : undefined;
     /* The verbs that run at one click: a command that asks nothing ran behind a dialog before 1.0, and an upgrader
        heard it from no one (a field report). Information, since one click is what such a verb is for. */
     const oneClick = loaded
@@ -1321,8 +1371,29 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     /* A theme's value past its range refuses the load as the definition is read, so the App did not load and the
        sentence arrives as the load's: it is the themes step's finding, in its own words and place, not an `invalid-app`. */
     const refused = checked.code !== 0 && !tenantWaits;
+    const dedupePageNavProblems = (items: CheckProblem[]): CheckProblem[] => {
+      const seen = new Set<string>();
+      return items.filter((item) => {
+        if (item.code !== 'page-nav') return true;
+        if (seen.has(item.message)) return false;
+        seen.add(item.message);
+        return true;
+      });
+    };
+    const dedupePageNavLines = (items: string[]): string[] => {
+      const seen = new Set<string>();
+      return items.filter((line) => {
+        if (!line.includes('[page-nav]')) return true;
+        const key = line.replace(/^\S+ {2}/, '').replace(/^warning: /, '');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
     const failure = refused
-      ? [...verdict.filter((_, i) => i !== Math.max(head, 0)), ...stderr].flatMap((line) => found(line, true) ?? [])
+      ? dedupePageNavProblems(
+          [...verdict.filter((_, i) => (head >= 0 ? i !== head : true)), ...stderr].flatMap((line) => found(line, true) ?? []),
+        )
       : [];
     const ranged = failure.filter((found) => found.code === 'theme-range');
     const rangeProblems = ranged.map((found) => {
@@ -1359,18 +1430,26 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         problems: rangeProblems,
       });
     }
+    const firstFailureError = failure.find((entry) => entry.severity === 'error' && entry.code !== 'theme-range')?.message;
+    const failedDetail = head >= 0 ? verdict[head] : (firstFailureError ?? stderr[0] ?? verdict[0] ?? 'the App did not load');
     steps.push(
       tenantWaits
         ? {
             /* The authority lock is judged after enrollment, so it is judged here. */
             name: 'validation',
             status: lockFinding ? 'failed' : 'passed',
-            detail: 'judged up to its stores, which are attested as its tenants are enrolled and are not made yet',
-            lines: lockFinding ? [lockFinding.message] : [],
+            detail: lockFinding
+              ? lockFinding.message
+              : 'judged up to its stores, which are attested as its tenants are enrolled and are not made yet',
+            lines: [
+              ...(lockFinding ? [lockFinding.message] : []),
+              ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+            ],
             problems: [
               ...(lockFinding ? [lockFinding] : []),
               ...(previewFinding ? [previewFinding] : []),
               ...(auditFinding ? [auditFinding] : []),
+              ...(auditRetentionWarning ? [auditRetentionWarning] : []),
               ...(oneClickFinding ? [oneClickFinding] : []),
             ],
           }
@@ -1379,11 +1458,16 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               name: 'validation',
               status: 'passed',
               detail: verdict[said] ?? 'ok',
-              lines: [...verdict.filter((_, i) => i !== said), ...notes],
+              lines: dedupePageNavLines([
+                ...verdict.filter((_, i) => i !== said),
+                ...notes,
+                ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+              ]),
               problems: [
-                ...[...verdict.filter((_, i) => i !== said), ...stderr].flatMap((line) => found(line, false) ?? []),
+                ...dedupePageNavProblems([...verdict.filter((_, i) => i !== said), ...stderr].flatMap((line) => found(line, false) ?? [])),
                 ...(previewFinding ? [previewFinding] : []),
                 ...(auditFinding ? [auditFinding] : []),
+                ...(auditRetentionWarning ? [auditRetentionWarning] : []),
                 ...(oneClickFinding ? [oneClickFinding] : []),
               ],
             }
@@ -1397,15 +1481,27 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             : {
                 name: 'validation',
                 status: 'failed',
-                detail: verdict[Math.max(head, 0)] ?? 'the App did not load',
-                lines: [
-                  ...verdict.filter((_, i) => i !== Math.max(head, 0)).map(located),
+                detail: failedDetail,
+                lines: dedupePageNavLines([
+                  ...verdict.filter((_, i) => (head >= 0 ? i !== head : verdict[i] !== failedDetail)).map(located),
                   ...notes.filter((line) => !ranged.some((found) => line.includes(found.message))),
                   ...(lockFinding ? [lockFinding.message] : []),
+                  ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+                ]),
+                problems: [
+                  ...failure.filter((found) => found.code !== 'theme-range'),
+                  ...(lockFinding ? [lockFinding] : []),
+                  ...(auditRetentionWarning ? [auditRetentionWarning] : []),
                 ],
-                problems: [...failure.filter((found) => found.code !== 'theme-range'), ...(lockFinding ? [lockFinding] : [])],
               },
     );
+
+    const markFailed = (step: Step, firstError: string) => {
+      if (step.status !== 'failed') {
+        step.status = 'failed';
+        if (step.detail === 'ok' || VERDICT.test(step.detail)) step.detail = firstError;
+      }
+    };
 
     /* The agent skill a project copied in (`mistri agent init`) stamped by an older mistri: a warning so a package bump
        never breaks `mistri check` or `mistri migrate up`, while still pointing to the one-command update. */
@@ -1431,6 +1527,27 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         judged.problems = [
           ...(judged.problems ?? []),
           problem('validation', 'dev-script-not-dev', devScript, { fix: 'mistri dev --app <dir>' }, 'warning'),
+        ];
+      }
+    }
+
+    /* A jobs module whose store.leaseMs yields an attempt timeout below the built-in integration call timeout. */
+    const leaseWarnings = await jobLeaseIntegrationWarnings(opts.jobs);
+    if (leaseWarnings.length) {
+      const judged = steps.findLast((step) => step.name === 'validation');
+      if (judged) {
+        judged.lines = [...judged.lines, ...leaseWarnings.map((said) => `warning: ${said}`)];
+        judged.problems = [
+          ...(judged.problems ?? []),
+          ...leaseWarnings.map((said) =>
+            problem(
+              'validation',
+              'job-lease-below-integration-budget',
+              said,
+              opts.jobs ? { file: shown(opts.jobs) } : undefined,
+              'warning',
+            ),
+          ),
         ];
       }
     }
@@ -1469,12 +1586,18 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         const found = unreadable.map((said) => problem('validation', 'command-reads-unreadable', said));
         judged.lines = [...judged.lines, ...unreadable.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...found];
-        judged.status = 'failed';
+        markFailed(judged, unreadable[0]);
       }
       const moneyUnits = schema ? moneyUnitWarnings(loaded.app, loaded.commands.registry, schema) : [];
       if (judged && moneyUnits.length) {
         const found = moneyUnits.map((said) => problem('validation', 'money-unit-mismatch', said, undefined, 'warning'));
         judged.lines = [...judged.lines, ...moneyUnits.map((said) => `warning: ${said}`)];
+        judged.problems = [...(judged.problems ?? []), ...found];
+      }
+      const whereBad = schema ? whereTemplateWarnings(loaded.app, schema, loaded.commands.registry) : [];
+      if (judged && whereBad.length) {
+        const found = whereBad.map((said) => problem('validation', 'command-where-invalid', said, undefined, 'warning'));
+        judged.lines = [...judged.lines, ...whereBad.map((said) => `warning: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...found];
       }
     }
@@ -1487,7 +1610,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       if (judged && removing.length) {
         judged.lines = [...judged.lines, ...removing.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...removing.map((said) => problem('validation', 'public-command-remove', said))];
-        judged.status = 'failed';
+        markFailed(judged, removing[0]);
       }
     }
 
@@ -1497,7 +1620,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       if (judged && badFiles.length) {
         judged.lines = [...judged.lines, ...badFiles.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...badFiles.map((said) => problem('validation', 'row-policy-command-files', said))];
-        judged.status = 'failed';
+        markFailed(judged, badFiles[0]);
       }
     }
 
@@ -1509,7 +1632,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       if (judged && unlinkable.length) {
         judged.lines = [...judged.lines, ...unlinkable.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...unlinkable.map((said) => problem('validation', 'public-link-not-public', said))];
-        judged.status = 'failed';
+        markFailed(judged, unlinkable[0]);
       }
     }
 
@@ -1522,7 +1645,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       if (judged && unrecordable.length) {
         judged.lines = [...judged.lines, ...unrecordable.map((said) => `error: ${said}`)];
         judged.problems = [...(judged.problems ?? []), ...unrecordable.map((said) => problem('validation', 'read-audit-query', said))];
-        judged.status = 'failed';
+        markFailed(judged, unrecordable[0]);
       }
     }
 
@@ -1537,7 +1660,8 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           ...(judged.problems ?? []),
           ...specFindings.map((found) => problem('validation', found.code, found.message, { fix: found.fix }, found.severity)),
         ];
-        if (specFindings.some((found) => found.severity === 'error')) judged.status = 'failed';
+        const firstSpecError = specFindings.find((found) => found.severity === 'error');
+        if (firstSpecError) markFailed(judged, firstSpecError.message);
       }
     }
 
@@ -1932,10 +2056,21 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     if (notLoaded) write(`  not loaded: ${notLoaded.message}`);
     /* A step that failed says the exit code; stores that are only pending say theirs when nothing failed. */
     const failed = steps.find((step) => step.status === 'failed') ?? steps.find((step) => step.status === 'pending');
+    const warningCount = steps.flatMap((step) => step.problems ?? []).filter((entry) => entry.severity === 'warning').length;
+    const tooManyWarnings = maxWarnings !== undefined && warningCount > maxWarnings;
+    const maxWarningsFinding = tooManyWarnings
+      ? problem(
+          'validation',
+          'max-warnings',
+          `Check reported ${warningCount} warning${warningCount === 1 ? '' : 's'}, exceeding --max-warnings ${maxWarnings}.`,
+          { fix: 'Resolve warnings or raise --max-warnings.' },
+          'error',
+        )
+      : undefined;
+    if (maxWarningsFinding) write(`  max-warnings: ${maxWarningsFinding.message}`);
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    const code = !failed
-      ? CHECK_EXIT.passed
-      : failed.name === 'stores'
+    const code = failed
+      ? failed.name === 'stores'
         ? CHECK_EXIT.stores
         : failed.name === 'pending'
           ? CHECK_EXIT.pending
@@ -1947,7 +2082,10 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                 ? CHECK_EXIT.components
                 : failed.name === 'deploy'
                   ? CHECK_EXIT.deploy
-                  : CHECK_EXIT.validation;
+                  : CHECK_EXIT.validation
+      : tooManyWarnings
+        ? CHECK_EXIT.validation
+        : CHECK_EXIT.passed;
     const passed = steps.filter((step) => step.status === 'passed').length;
     write(
       failed
@@ -1959,7 +2097,9 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               ? `${steps.some((step) => step.status === 'failed') ? ', and ' : ''}stores pending`
               : ''
           } (${passed} of ${steps.length} passed) in ${seconds}s. Exit ${code}.`
-        : `Checked in ${seconds}s: ${passed} of ${steps.length} steps passed${passed < steps.length ? ', the rest skipped as said' : ''}.`,
+        : tooManyWarnings
+          ? `max-warnings failed (${warningCount} > ${maxWarnings}) in ${seconds}s. Exit ${code}.`
+          : `Checked in ${seconds}s: ${passed} of ${steps.length} steps passed${passed < steps.length ? ', the rest skipped as said' : ''}.`,
     );
     /* A failed step that found nothing it could place still fails with one problem: its verdict. */
     const problems = [
@@ -1974,13 +2114,14 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               ),
             ],
       ),
+      ...(maxWarningsFinding ? [maxWarningsFinding] : []),
       ...(notLoaded ? [notLoaded] : []),
     ];
     emit?.({
       version: 1,
       app: named ? { id: named.app.id, name: named.app.name } : null,
       dir: shown(appDir),
-      ok: !failed,
+      ok: !failed && !tooManyWarnings,
       exit: code,
       seconds: Number(seconds),
       steps: steps.map((step) => ({

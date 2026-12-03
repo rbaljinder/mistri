@@ -48,7 +48,7 @@ export type ComputedUnit = ComputedSpan['unit'];
 export type ComputedNode =
   | { k: 'path'; path: string }
   | { k: 'number'; value: number }
-  | { k: 'text'; value: string }
+  | { k: 'text'; value: string; bare?: true }
   | { k: 'bool'; value: boolean }
   /* The constants, as authored; folded to literals where the catalog is served. */
   | { k: 'today' }
@@ -224,11 +224,9 @@ export function computedKind(node: ComputedNode, kindOf: (path: string) => Value
       }
       case 'call': {
         const kinds = n.args.map(kind);
-        /* Text only: a number or a day said as text is written differently by each engine (3.0, 3), so joining one
-           would answer differently on SQLite and PostgreSQL. */
         if (n.fn === 'concat') {
-          const other = kinds.find((each) => each !== 'text');
-          if (other) throw new Error(`concat(…) joins text, and has a ${other}.`);
+          const other = kinds.find((each) => each !== 'text' && each !== 'number' && each !== 'boolean');
+          if (other) throw new Error(`concat(…) joins text, numbers or booleans, and has a ${other}.`);
           return 'text';
         }
         if (n.fn === 'round' || n.fn === 'abs') {
@@ -421,7 +419,19 @@ export function compileComputed(
         if (n.fn === 'abs') return `ABS(${args[0]})`;
         if (n.fn === 'coalesce') return `COALESCE(${args.join(', ')})`;
         /* A part with no value reads as empty, which the dialect's own `||` would not (a null swallows the whole). */
-        if (n.fn === 'concat') return style.concat(args.map((arg) => `COALESCE(${arg}, '')`));
+        if (n.fn === 'concat') {
+          return style.concat(
+            n.args.map((node, index) => {
+              const arg = args[index]!;
+              const argKind = kindAt(node);
+              if (argKind === 'text') return `COALESCE(${arg}, '')`;
+              if (argKind === 'boolean' && dialect === 'sqlite') {
+                return `(CASE WHEN (${arg}) IS NULL THEN '' WHEN ${truthy(node)} THEN 'true' ELSE 'false' END)`;
+              }
+              return `COALESCE(CAST(${arg} AS TEXT), '')`;
+            }),
+          );
+        }
         if (n.fn === 'round') {
           const places = args[1] ?? '0';
           /* A half rounds away from zero, of the figure as written: 1.005 is 1.01. PostgreSQL rounds a numeric so (a

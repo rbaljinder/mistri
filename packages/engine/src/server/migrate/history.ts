@@ -268,5 +268,33 @@ export function plan(files: readonly MigrationFile[], history: History): Plan {
       if (!applied || applied.checksum !== file.checksum) pending.push(file);
     }
   }
+  /* Warn when sequential integer migration versions skip numbers (e.g. V6 -> V8 skipping V7): once V8 is applied,
+     adding V7 later is rejected as out-of-order unless renamed past V8. Only simple integer versions (< 100000) are
+     checked so date/timestamp versions (e.g. V20260401) never trigger false-positive gap warnings. */
+  const sequentialInt = (version: string | undefined): number | undefined => {
+    if (version === undefined || !/^\d+$/.test(version)) return undefined;
+    const n = Number(version);
+    return Number.isSafeInteger(n) && n > 0 && n < 100_000 ? n : undefined;
+  };
+  let prevInt = sequentialInt(highestApplied ?? baseline);
+  const pendingVersioned = pending
+    .filter((file) => file.kind === 'versioned' && file.version !== undefined)
+    .sort((a, b) => compareVersions(a.version!, b.version!));
+  for (const file of pendingVersioned) {
+    const currInt = sequentialInt(file.version);
+    if (currInt === undefined) {
+      prevInt = undefined;
+      continue;
+    }
+    if (prevInt !== undefined && currInt - prevInt > 1) {
+      const firstMissing = prevInt + 1;
+      const lastMissing = currInt - 1;
+      const skipped = firstMissing === lastMissing ? `V${firstMissing}` : `V${firstMissing}–V${lastMissing}`;
+      notes.push(
+        `version gap before ${file.script} (V${prevInt} -> V${currInt}, skipping ${skipped}): once V${currInt} is applied, adding V${firstMissing} later will be rejected as out-of-order unless renamed past V${currInt}.`,
+      );
+    }
+    prevInt = currInt;
+  }
   return { history, pending, problems, notes };
 }

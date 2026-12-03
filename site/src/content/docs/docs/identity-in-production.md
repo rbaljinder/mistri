@@ -106,6 +106,7 @@ most removals need no sign-out.
 | Take the grant from a service principal a job runs as | Nothing is held open | The next attempt: every attempt is authorized again, and a revoked one fails `not_authorized` without running the handler |
 | A host app's session (`"kind": "embed"`) | On the App's own origin, an ordinary session; from another origin, a bearer good for an hour. `POST /api/auth/embed/sign-out` ends it | When your session ends and you call it, or after the hour |
 | Sign out | The App locks and clears at once | At once |
+| Session timeout (`auth.session: { idle, absolute }`) | Expires after `idle` without activity (`5 minutes` to `90 days`) or `absolute` since sign-in (`5 minutes` to `365 days`, at least `idle`) | Next request after expiry |
 
 Two limits are worth knowing before you promise anyone "immediately":
 

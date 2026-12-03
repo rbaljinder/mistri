@@ -151,12 +151,15 @@ function leased(
     if (unleased(url.pathname)) return session.request(path, options);
     url.searchParams.delete('app');
     url.searchParams.set('app', appId);
-    // A visit names both the realm it acts in and the tenant it entered, as the dealer bar's requests do.
-    const selected: Record<string, string> =
-      lease.realm === 'support' ? { realm: 'support', tenant: lease.tenantId } : selector(lease.tenantId);
-    for (const [key, value] of Object.entries(selected)) url.searchParams.set(key, value);
+    const isAssistant = url.pathname === '/api/assistant' || url.pathname.startsWith('/api/assistant/');
+    if (!isAssistant) {
+      // A visit names both the realm it acts in and the tenant it entered, as the dealer bar's requests do.
+      const selected: Record<string, string> =
+        lease.realm === 'support' ? { realm: 'support', tenant: lease.tenantId } : selector(lease.tenantId);
+      for (const [key, value] of Object.entries(selected)) url.searchParams.set(key, value);
+    }
     const json =
-      options.json && typeof options.json === 'object' && !Array.isArray(options.json)
+      !isAssistant && options.json && typeof options.json === 'object' && !Array.isArray(options.json)
         ? Object.fromEntries(Object.entries(options.json).filter(([key]) => key !== 'app'))
         : options.json;
     const headers = new Headers(options.headers);

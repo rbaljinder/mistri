@@ -1,6 +1,6 @@
 /** Independent HTTP sessions and named authorization assertions. */
 import assert from 'node:assert/strict';
-import { appRequests } from './appRequests.js';
+import { appRequests, type TestCommandMap, type TestRow, type TestRowMap } from './appRequests.js';
 
 export interface TestRequest extends Omit<RequestInit, 'body'> {
   json?: unknown;
@@ -8,7 +8,10 @@ export interface TestRequest extends Omit<RequestInit, 'body'> {
 }
 /** A separate client is a separate browser session. Redirects stay explicit. `app` names the App on a server that
     serves several (a suite); `base` is where it is mounted there, or the `--base-path` it is served under. */
-export function createTestClient(origin: string, options: { app?: string; base?: string } = {}) {
+export function createTestClient<
+  TRows extends TestRowMap = Record<string, TestRow>,
+  TCommands extends TestCommandMap = Record<string, { input?: Record<string, unknown>; output?: unknown }>,
+>(origin: string, options: { app?: string; base?: string } = {}) {
   const base = new URL(origin);
   /* Every call goes under the mount, its API and sign-in as much as its pages: an App served under a base path answers
      nowhere else, and the client sent /api/… and /api/auth/… to the root (a field report). A path already under it,
@@ -73,7 +76,7 @@ export function createTestClient(origin: string, options: { app?: string; base?:
     }
     return response;
   }
-  const app = appRequests((path, init) => request(path, init), options);
+  const app = appRequests<TRows, TCommands>((path, init) => request(path, init), options);
   return {
     request,
     ...app,
@@ -106,7 +109,10 @@ export function createTestClient(origin: string, options: { app?: string; base?:
     },
   };
 }
-export type TestClient = ReturnType<typeof createTestClient>;
+export type TestClient<
+  TRows extends TestRowMap = Record<string, TestRow>,
+  TCommands extends TestCommandMap = Record<string, { input?: Record<string, unknown>; output?: unknown }>,
+> = ReturnType<typeof createTestClient<TRows, TCommands>>;
 export interface AuthorizationCase {
   name: string;
   client: TestClient;

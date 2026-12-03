@@ -20,7 +20,7 @@
  * runs.
  */
 import type { AppRealm } from '../../shared/appModel.js';
-import { appForRealm } from '../../shared/appTenancy.js';
+import { appForRealm, appRealms } from '../../shared/appTenancy.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { appProblems, type LoadedApp } from '../app/apps.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
@@ -50,10 +50,16 @@ export function tenantAuthoringProblems(
     : loaded.app.auth?.tenancy?.platform !== undefined
       ? ['tenant', 'platform']
       : ['tenant'];
+  const ownership = appRealms(loaded.app);
   const problems: TenantAuthoringProblem[] = [];
   const said = new Set<string>();
   for (const realm of realms) {
     const projected = appForRealm(loaded.app, loaded.pages, realm);
+    const crossRealmMachines = new Set(
+      Object.keys(loaded.app.resources ?? {}).filter(
+        (name) => loaded.app.resources?.[name]?.machine !== undefined && ownership.resource(name) !== realm,
+      ),
+    );
     // Only the platform realm's reads see a platform-only source's tables.
     const schema =
       realm === 'platform' ? withPlatformSources(tenantAuthoringSchema(owned, 'platform'), platformSources) : tenantAuthoringSchema(owned);
@@ -61,6 +67,15 @@ export function tenantAuthoringProblems(
     // served catalog: it deliberately turns an unavailable name into the
     // opaque false sentinel, which would hide an author's misspelling here.
     for (const problem of appProblems({ ...loaded, app: projected.app, pages: [...projected.pages] }, schema)) {
+      if (
+        crossRealmMachines.size > 0 &&
+        (problem.includes('[machine-unreachable]') || problem.includes('[machine-dead-end]')) &&
+        [...crossRealmMachines].some(
+          (name) => problem.startsWith(`resources "${name}", machine:`) || problem.includes(`: resources "${name}", machine:`),
+        )
+      ) {
+        continue;
+      }
       // One declaration judged in both realms says its line once, in the first
       // realm that found it: the author has one thing to fix, not two.
       if (said.has(problem)) continue;

@@ -421,7 +421,14 @@ async function runCommand(
   }
   if (parsedInput === undefined && action.confirm && !options.review) {
     const titleLabel = options.label || action.label;
-    if (!(await confirmFor({ title: `${titleLabel}?`, body: say('confirmBody', { label: titleLabel }), confirmLabel: titleLabel })))
+    const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+    if (
+      !(await confirmFor({
+        title: confirmCopy?.title ?? `${titleLabel}?`,
+        body: confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : say('confirmBody', { label: titleLabel })),
+        confirmLabel: confirmCopy?.yes ?? action.submitLabel ?? titleLabel,
+      }))
+    )
       return { status: 'closed' };
   }
   const owner = ownerFor(action, key);
@@ -844,8 +851,17 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
     const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
     if (action.reason && !reason) return refuse(say('asksAReason', { label }), options.quiet);
     if (!(await matches(record))) return refuse(say('isNotAvailableOnThisRecord', { label }), options.quiet);
-    if (action.confirm && !(await confirmFor({ title: `${label}?`, body: say('confirmBody', { label }), confirmLabel: label })))
-      return { status: 'closed' };
+    if (action.confirm) {
+      const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+      if (
+        !(await confirmFor({
+          title: confirmCopy?.title ?? `${label}?`,
+          body: confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : say('confirmBody', { label })),
+          confirmLabel: confirmCopy?.yes ?? action.submitLabel ?? label,
+        }))
+      )
+        return { status: 'closed' };
+    }
     const opened = sessionIdentity();
     const values = action.reason ? { ...action.set, [action.reason]: reason } : action.set;
     const expected = expectedValues(table, action.set, record as Record<string, unknown>);

@@ -164,7 +164,7 @@ export function parseComputed(text: string, isColumn: (path: string) => boolean)
             !isColumn(valueAt.v) &&
             next.t === 'op' &&
             (next.v === ',' || next.v === ')')
-            ? (take(), { k: 'text', value: valueAt.v })
+            ? (take(), { k: 'text', value: valueAt.v, bare: true })
             : additive(),
         );
         if (peek().t === 'op' && peek().v === ',') {
@@ -192,7 +192,7 @@ export function parseComputed(text: string, isColumn: (path: string) => boolean)
         !valueAt.v.includes('.') &&
         !isColumn(valueAt.v) &&
         (list[p + 1].t === 'end' || list[p + 1].t === 'word' || (list[p + 1].t === 'op' && list[p + 1].v === ')'))
-          ? (take(), { k: 'text', value: valueAt.v } as ComputedNode)
+          ? (take(), { k: 'text', value: valueAt.v, bare: true } as ComputedNode)
           : additive();
       if (op.v === '=' && right.k === 'path' && /^null$/i.test(right.path))
         throw new ComputedError('"= null" is never true; say "is empty".', valueAt.at);
@@ -238,6 +238,15 @@ export function parseComputed(text: string, isColumn: (path: string) => boolean)
     }
     if (token.t === 'word') {
       const lower = token.v.toLowerCase();
+      /* `column(name)`: an explicit column or reference path, even when the name matches a keyword or unit. */
+      if (lower === 'column' && peek().t === 'op' && peek().v === '(') {
+        take();
+        const target = peek();
+        if (target.t !== 'word') throw new ComputedError('column(…) names a column: column(name).', target.at);
+        take();
+        expect(')');
+        return { k: 'path', path: target.v };
+      }
       /* `round(total, 2)`: a function's name is a word followed by "(", which no column or value ever is. */
       if (peek().t === 'op' && peek().v === '(') {
         if (!isFunction(lower))

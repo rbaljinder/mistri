@@ -16,7 +16,7 @@ async function open(page: Page, app: Fixture) {
   await page.getByRole('button', { name: 'Assign reviewer', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Assign reviewer', exact: true });
   await expect(form).toBeVisible();
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   return form;
 }
 async function fill(page: Page) {
@@ -108,7 +108,7 @@ test.describe('Command-desk assignment', () => {
     const form = await open(page, app);
     await form.getByRole('button', { name: 'Assign reviewer', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(form.getByRole('status')).toContainText('Reviewer is required');
+    await expect(form).toContainText('Reviewer is required');
     await fill(page);
     await form.getByRole('button', { name: 'Assign reviewer', exact: true }).focus();
     await page.keyboard.press('Enter');

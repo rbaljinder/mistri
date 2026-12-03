@@ -1237,7 +1237,11 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
                 type="text"
                 className="applist-filter"
                 defaultValue={refinement}
-                placeholder={naming ? say('contains', { naming }) : say('filterRecords')}
+                placeholder={
+                  naming
+                    ? say('contains', { naming: naming === LABEL_SEGMENT ? captionOf(naming).toLocaleLowerCase() : naming })
+                    : say('filterRecords')
+                }
                 aria-label={say('filter', { caption })}
                 /* The form has no submit button and, beside the search box, two
                fields, so Enter submits by hand rather than by implicit submission. */

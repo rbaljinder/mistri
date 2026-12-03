@@ -97,6 +97,9 @@ export function watchedDirs(host: AppHost): string[] {
 
 /* What a write to a database leaves in a directory: the file, and SQLite's journals beside it. */
 const DATABASE_FILE = /(?:\.(?:db|db3|sqlite|sqlite3)|-(?:wal|shm|journal))$/i;
+/* Test directories and test/spec files edited during development should not trigger App reloads or restarts. */
+const TEST_DIRS = new Set(['tests', '__tests__']);
+const TEST_FILE = /\.(?:test|spec)\.[^./\\]+$/i;
 /* Code can be imported by anything the loader runs (the commands module, a component), so any module file is a change. */
 const CODE_FILE = /\.[cm]?[jt]sx?$/i;
 /* What the loader reads without importing: stylesheets, JSON, the authority lock, a theme's fonts, the App's pictures.
@@ -161,6 +164,14 @@ function importedDirs(read: ReadonlySet<string> | undefined, root: string): stri
   return [...new Set([...read].flatMap((file) => placed(dirname(file)) ?? []))].slice(0, 256);
 }
 
+/** Whether a file path under `root` is a test file or lives inside a `tests/` or `__tests__/` directory. */
+function isTestWatchPath(file: string, root: string): boolean {
+  const name = basename(file);
+  if (TEST_FILE.test(name)) return true;
+  const rel = relative(root, file);
+  return rel.split(/[\\/]/).some((part) => TEST_DIRS.has(part));
+}
+
 /**
  * Whether a write to `file` can change what the App loads. A log, a database's journal, an editor's swap file and
  * a JSON the App's own process writes beside its source are not: reloading for them told every open page the App
@@ -169,10 +180,11 @@ function importedDirs(read: ReadonlySet<string> | undefined, root: string): stri
  * followed), and a data file in a folder of the App's own — a new `pages/` entry, a font, a stylesheet — but not
  * one loose in its root, which is read only when the manifest says so, and is then in `read`.
  */
-function movesApp(file: string, root: string, read: ReadonlySet<string> | undefined): boolean {
+export function movesApp(file: string, root: string, read: ReadonlySet<string> | undefined): boolean {
   const name = basename(file);
   if (DATABASE_FILE.test(name)) return false;
   if (read?.has(file) || read?.has(real(file))) return true;
+  if (isTestWatchPath(file, root)) return false;
   if (CODE_FILE.test(name)) return true;
   if (name === 'authority.lock' || name === 'mistri.json') return true;
   /* A name with no type is a folder made or taken away (its files are the ones that matter, and a removed one may have

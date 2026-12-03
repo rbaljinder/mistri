@@ -201,8 +201,11 @@ function Sheet({
     return <p className="doc-broken">{(record.error as Error | null)?.message ?? reply?.errors?.[0]?.message}</p>;
   if (!row || (conditions.length && !matched.data)) return null;
   const drawn = shown.filter(({ section }) => !section.when || matched.data!.has(section.when));
+  const runningTitle = number ? `${paper.label} ${number}` : paper.label;
+  const cssRunning = JSON.stringify(runningTitle).replace(/</g, '\\3c ');
   return (
     <>
+      <style data-doc-running-head="">{`@page { @top-left { content: ${cssRunning}; font: 500 8pt system-ui, sans-serif; color: #52525b; } @top-right { content: counter(page) " / " counter(pages); font: 500 8pt system-ui, sans-serif; color: #52525b; } } @page :first { @top-left { content: none; } @top-right { content: none; } }`}</style>
       <Letterhead paper={paper} number={number} />
       <div className="doc-body">
         {rowsOf(drawn).map((line, i) => (
@@ -337,6 +340,11 @@ function Letterhead({ paper, number }: { paper: PageDocument; number?: string })
 const CITY = /(^|_)(city|town|locality)$/i;
 const REGION = /(^|_)(state|region|province)$/i;
 const POSTAL = /(^|_)(zip|zip_code|postcode|postal|postal_code)$/i;
+const lastSegment = (path: string) => path.split('.').pop() ?? path;
+const prefixOf = (path: string) => {
+  const dot = path.lastIndexOf('.');
+  return dot < 0 ? '' : path.slice(0, dot);
+};
 
 /** The record's own fields, as paper says the presentation the section asks. */
 function PaperFields({ section, base, row, labels }: { section: Fields; base: TableMeta; row: Row; labels: Map<string, string> }) {
@@ -363,23 +371,31 @@ function PaperFields({ section, base, row, labels }: { section: Fields; base: Ta
   const shown = paths.filter(filled);
   switch (section.presentation) {
     case 'facts': {
-      /* An address block: each value a line of its own, a city, its region and code one line together. */
-      const city = shown.find((path) => CITY.test(path));
-      const joined = city ? shown.filter((path) => REGION.test(path) || POSTAL.test(path)) : [];
+      /* An address block: each value a line of its own; city, region and postal sharing a dot-prefix sit on one line. */
+      const companions = new Map<string, { region?: string; postal?: string }>();
+      const joined = new Set<string>();
+      for (const path of shown) {
+        if (!CITY.test(lastSegment(path))) continue;
+        const prefix = prefixOf(path);
+        const region = shown.find((part) => !joined.has(part) && prefixOf(part) === prefix && REGION.test(lastSegment(part)));
+        const postal = shown.find((part) => !joined.has(part) && prefixOf(part) === prefix && POSTAL.test(lastSegment(part)));
+        if (region) joined.add(region);
+        if (postal) joined.add(postal);
+        companions.set(path, { region, postal });
+      }
       const lines: ReactNode[] = [];
       for (const path of shown) {
-        if (joined.includes(path)) continue;
-        if (path !== city) {
+        if (joined.has(path)) continue;
+        const grouped = companions.get(path);
+        if (!grouped) {
           lines.push(<span key={path}>{said(path)}</span>);
           continue;
         }
-        const region = joined.find((part) => REGION.test(part));
-        const postal = joined.find((part) => POSTAL.test(part));
         lines.push(
           <span key={path}>
             {said(path)}
-            {region && <>, {said(region)}</>}
-            {postal && <> {said(postal)}</>}
+            {grouped.region && <>, {said(grouped.region)}</>}
+            {grouped.postal && <> {said(grouped.postal)}</>}
           </span>,
         );
       }

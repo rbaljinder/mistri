@@ -172,7 +172,17 @@ import { flagHttpRequest } from '../flags/httpRuntime.js';
 import { APP_FLAG_VALUES_PATH } from '../../shared/appFlagValues.js';
 import { carriesBearer } from '../embed/crossOrigin.js';
 import { timedPart, timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
-import { exposed, invalid, ownerHeaders, body, sendResource, tenantHttpHeader, tenantHttpBinding, send } from './tenantWire.js';
+import {
+  exposed,
+  invalid,
+  ownerHeaders,
+  body,
+  sendResource,
+  tenantHttpHeader,
+  tenantHttpBinding,
+  send,
+  sendWithEtag,
+} from './tenantWire.js';
 export { tenantHttpBinding, tenantHttpHeader, send } from './tenantWire.js';
 import { readAdapter, together, type ReadContext } from './tenantReadAdapter.js';
 
@@ -1742,7 +1752,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               { ...entering.found, ...(entering.whoami ? { whoami: entering.whoami } : {}), entered: { context: booted.context, boot } },
               ownerHeaders(booted.context),
             );
-          return send(req, res, 200, boot, ownerHeaders(booted.context));
+          return sendWithEtag(req, res, 200, boot, ownerHeaders(booted.context));
         }
         let composeVerbs: Promise<unknown> | undefined;
         const onChecks =
@@ -1787,6 +1797,9 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           }
           assertActive();
           if (req.aborted || res.destroyed) return denyTenant();
+        }
+        if (!failure && result.value.status === 200 && (path === '/api/app' || path === '/api/pages' || path === '/api/schema')) {
+          return sendWithEtag(req, res, 200, value, ownerHeaders(result.context));
         }
         return send(
           req,

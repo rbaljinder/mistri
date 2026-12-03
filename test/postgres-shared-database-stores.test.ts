@@ -89,7 +89,8 @@ test(
     });
     assert.deepEqual(await migratePostgresJobStore(owned.url, policy('lender')), { version: 1, migrated: true });
     assert.deepEqual(await migratePostgresJobStore(owned.url, policy('leads', 5)), { version: 1, migrated: true });
-    await assert.rejects(migratePostgresJobStore(owned.url, policy('lender', 5)), JobStoreUnavailable);
+    assert.deepEqual(await migratePostgresJobStore(owned.url, policy('lender', 5)), { version: 1, migrated: false });
+    await assert.rejects(migratePostgresJobStore(owned.url, { ...policy('lender', 5), maxInputBytes: 2_048 }), JobStoreUnavailable);
   },
 );
 

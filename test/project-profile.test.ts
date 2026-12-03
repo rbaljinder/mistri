@@ -38,7 +38,7 @@ test('a profile beside the App is found from the folder above, and its jobs are 
   assert.equal(up.code, 0, up.said);
   assert.match(up.stdout, /Changed: 1 migration, 5 stores\./);
   assert.match(up.stdout, /Context: app\/mistri\.json \(beside the App\)/);
-  assert.match(up.stdout, /jobs\s+app\/jobs\.mjs\s+mistri\.json/);
+  assert.match(up.stdout, /jobs\s+app\/jobs\.mjs\s+app\/mistri\.json/);
 
   const run = mistri(['check', '--app', 'app', '--json'], dir, quiet(dir));
   assert.equal(run.code, 0, run.said);

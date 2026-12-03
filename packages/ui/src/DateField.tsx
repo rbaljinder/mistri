@@ -89,11 +89,17 @@ export interface DateFieldWords {
 
 /** How a locale writes a numeric date: the order of its parts and its separator ("MM/DD/YYYY" in en-US). */
 function dateMask(locale: string | undefined): { order: string[]; sep: string; hint: string } {
+  const region = /[-_]([A-Z]{2})(?:[-_]|$)/i.exec(locale ?? '')?.[1]?.toUpperCase();
+  const maskLocale = region === 'US' ? 'en-US' : locale;
   let parts: Intl.DateTimeFormatPart[];
   try {
-    parts = dateFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC', calendar: 'gregory' }).formatToParts(
-      Date.UTC(2006, 10, 22),
-    );
+    parts = dateFormat(maskLocale, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      timeZone: 'UTC',
+      calendar: 'gregory',
+    }).formatToParts(Date.UTC(2006, 10, 22));
   } catch {
     parts = [];
   }

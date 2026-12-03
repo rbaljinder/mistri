@@ -25,6 +25,7 @@ import { AiReasoning } from '@mistriwork/ui/views/AiReasoning.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { RefJump, Value } from '@mistriwork/kit/client/components/Value.js';
 import { referenceProjection } from '@mistriwork/engine/shared/referenceModel.js';
+import { LABEL_SEGMENT } from '@mistriwork/engine/shared/recordLabel.js';
 import type { DashboardDef } from '@mistriwork/kit/client/components/dashboardModel.js';
 import { say } from '../copy/shell/components/AssistantPanelBlocks.js';
 
@@ -368,7 +369,7 @@ export function Block({
           <dl className="peekpanel-fields">
             {entries.map(([key, value]) => (
               <div className="field" key={key}>
-                <dt>{humanName(key)}</dt>
+                <dt>{key === LABEL_SEGMENT ? say('common.name') : humanName(key)}</dt>
                 <dd>
                   {typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
                     ? String(value)
@@ -578,7 +579,7 @@ function RecordCard({ block, onFollow }: { block: Extract<AssistantBlock, { kind
       <dl className="peekpanel-fields">
         {fields.map(([name, value]) => (
           <div className="field" key={name}>
-            <dt>{columnLabel(block.table, name) ?? humanName(name)}</dt>
+            <dt>{columnLabel(block.table, name) ?? (name === LABEL_SEGMENT ? say('common.name') : humanName(name))}</dt>
             <dd title={typeof value === 'string' && !columns.find((column) => column.name === name)?.references ? value : undefined}>
               <CardValue
                 column={columns.find((column) => column.name === name)}

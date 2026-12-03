@@ -144,6 +144,7 @@
   padding: 0 var(--space-3h) var(--space-3); text-align: left; vertical-align: bottom;
   color: var(--doc-faint); font-size: calc(10.5px * var(--type-k)); font-weight: 600; letter-spacing: var(--track-caps); text-transform: uppercase;
   border-bottom: 2px solid var(--doc-ink);
+  overflow-wrap: normal; word-break: normal; hyphens: none;
 }
 .doc-table td { padding: 9px var(--space-3h); vertical-align: top; border-bottom: 1px solid var(--doc-rule); }
 .doc-table :is(th, td):first-child { padding-left: 0; }
@@ -208,7 +209,8 @@
      nowrap figures and codes pushing the table wider than the paper. Fixed layout holds it to the sheet; the
      words column takes what the others leave, and every cell may break rather than overflow. */
   .doc-table { table-layout: fixed; }
-  .doc-table :is(th, td) { overflow-wrap: anywhere; }
+  .doc-table td { overflow-wrap: anywhere; }
+  .doc-table th { overflow-wrap: normal; word-break: normal; hyphens: none; }
   .doc-table .is-figure, .doc-table .is-fit { white-space: normal; width: 13%; }
   .doc-table .is-fit { padding-right: var(--space-3); }
   .doc-table .is-words { width: auto; }

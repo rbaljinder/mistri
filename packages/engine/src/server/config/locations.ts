@@ -10,6 +10,6 @@ import { configFileName, product } from '../product.js';
 
 export function configLocations(explicit?: string, env: NodeJS.ProcessEnv = process.env): string[] {
   if (explicit) return [explicit];
-  const xdg = env.XDG_CONFIG_HOME || join(homedir(), '.config');
+  const xdg = env.XDG_CONFIG_HOME || (env.HOME ? join(env.HOME, '.config') : join(homedir(), '.config'));
   return [join(process.cwd(), configFileName()), join(process.cwd(), `.${configFileName()}`), join(xdg, product(), 'connections.json')];
 }

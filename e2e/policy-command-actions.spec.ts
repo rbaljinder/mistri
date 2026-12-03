@@ -13,7 +13,7 @@ async function open(page: Page, app: Fixture) {
   await page.goto(`${app.origin}/@application~1`);
   await page.getByRole('button', { name: 'Assign reviewer', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Assign reviewer', exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   return form;
 }
 function stored(app: Fixture) {

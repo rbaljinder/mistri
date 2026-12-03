@@ -12,6 +12,8 @@ export interface TeamMember {
   readonly email: string;
   /** Empty in a `'names'` read, as `email` is. */
   readonly role: string;
+  /** Every role held by the member (`[]` in a `'names'` read). */
+  readonly roles: readonly string[];
   readonly you: boolean;
 }
 /** Which list a team read is: the administration's (a manager's), the members' names (any member's), or neither. */
@@ -44,6 +46,7 @@ export interface TeamAccess {
   read(): Promise<TeamRead>;
   invite(email: string, role: string): Promise<TeamHandoff>;
   changeRole(memberId: string, role: string): Promise<void>;
+  changeRoles(memberId: string, roles: readonly string[]): Promise<void>;
   remove(memberId: string): Promise<void>;
   reissue(invitationId: string): Promise<TeamHandoff>;
   cancel(invitationId: string): Promise<void>;
@@ -57,6 +60,7 @@ export const noTeamAccess: TeamAccess = {
   read: async () => EMPTY_TEAM,
   invite: noTeam,
   changeRole: noTeam,
+  changeRoles: noTeam,
   remove: noTeam,
   reissue: noTeam,
   cancel: noTeam,

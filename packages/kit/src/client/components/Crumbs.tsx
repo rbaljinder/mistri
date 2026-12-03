@@ -15,12 +15,18 @@ import { Fragment } from 'react';
 import { backTo, findTable } from '../core.js';
 import { shell } from '../shellMode.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
+import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { appCrumbLabel, appListFor, splitOf } from './appListModel.js';
 import { dashboardAt, formAt } from './appRooms.js';
 import { useWalk, type WalkEntry } from './walk.js';
 import { say } from '../copy/shell/components/Crumbs.js';
 import { Icon } from './Icon.js';
 import { useMessageLanguage } from './useMessageLanguage.js';
+
+function declaredNoun(tableId: string): string | undefined {
+  const noun = shell().app()?.resources[tableId]?.noun;
+  return noun ? headingOf(recordNoun(noun, tableId)) : undefined;
+}
 
 /** What a crumb is called: the app's word for a list, a record's name, a page's. */
 function nameOf(entry: WalkEntry): string {
@@ -38,7 +44,12 @@ function nameOf(entry: WalkEntry): string {
         : null;
     return app ?? entry.query ?? '';
   }
-  return entry.label ?? (entry.table && shell().inApp() ? humanName(entry.table) : entry.table) ?? entry.pageId ?? '…';
+  return (
+    entry.label ??
+    (entry.table && shell().inApp() ? (declaredNoun(entry.table) ?? humanName(entry.table)) : entry.table) ??
+    entry.pageId ??
+    '…'
+  );
 }
 
 /* A split's selected record is its list's selection: the list and the row
@@ -170,6 +181,7 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
         const tableWord = entry.table
           ? shell().inApp()
             ? appCrumbLabel({ table: entry.table, query: '', view: entry.view }) ||
+              declaredNoun(entry.table) ||
               humanName((findTable(entry.table) as { name?: string } | undefined)?.name ?? entry.table) ||
               entry.table
             : entry.table

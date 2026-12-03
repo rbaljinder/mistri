@@ -8,12 +8,12 @@
  */
 import type { ReadAuditRow } from '../adapters/readAudit/readAudit.js';
 
-interface ReadAuditStreamEvent {
+export interface ReadAuditStreamEvent {
   readonly row: ReadAuditRow;
   readonly connection: string;
 }
 
-type ReadAuditStreamListener = (event: ReadAuditStreamEvent) => void;
+export type ReadAuditStreamListener = (event: ReadAuditStreamEvent) => void;
 
 const listeners = new Set<ReadAuditStreamListener>();
 
@@ -38,7 +38,7 @@ export function emitReadAuditRow(row: ReadAuditRow, connection: string): void {
   }
 }
 
-interface BatchedNdjsonAuditSinkOptions {
+export interface BatchedNdjsonAuditSinkOptions {
   /** Deliver one NDJSON batch (`count` newline-terminated JSON records) to a SIEM/log collector. */
   readonly deliver: (ndjson: string, count: number) => Promise<void> | void;
   /** Maximum records per delivered batch. Default: 100. */
@@ -51,7 +51,7 @@ interface BatchedNdjsonAuditSinkOptions {
   readonly onError?: (error: unknown, droppedCount: number) => void;
 }
 
-interface BatchedNdjsonAuditSink {
+export interface BatchedNdjsonAuditSink {
   readonly listener: ReadAuditStreamListener;
   flush(): Promise<void>;
   close(): Promise<void>;

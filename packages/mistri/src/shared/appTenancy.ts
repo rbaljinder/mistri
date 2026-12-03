@@ -196,11 +196,26 @@ export function appSurfaceForRealm(app: AppDef, pages: readonly PageDef[], realm
  * condition the App serves (G164). None of them grants a row: a rollup still counts only what the reader's scope
  * holds.
  */
-function vocabulary(resource: ResourceDef): Pick<ResourceDef, 'segments' | 'computed' | 'rollups'> {
+function vocabulary(resource: ResourceDef): Pick<ResourceDef, 'segments' | 'computed' | 'rollups' | 'machine'> {
   return {
     ...(resource.segments === undefined ? {} : { segments: resource.segments }),
     ...(resource.computed === undefined ? {} : { computed: resource.computed }),
     ...(resource.rollups === undefined ? {} : { rollups: resource.rollups }),
+    ...(resource.machine === undefined
+      ? {}
+      : {
+          machine: {
+            column: resource.machine.column,
+            states: resource.machine.states.map(({ name, label, final, freeze }) => ({
+              name,
+              label,
+              ...(final ? { final } : {}),
+              ...(freeze ? { freeze } : {}),
+            })),
+            edges: [],
+            ...(resource.machine.groups ? { groups: resource.machine.groups } : {}),
+          },
+        }),
   };
 }
 
@@ -215,9 +230,9 @@ export function appForRealm(app: AppDef, pages: readonly PageDef[], realm: AppRe
     const owner = realms.resource(name);
     const actions = (resource.actions ?? []).filter((action) => actionRealm(action, owner) === realm);
     if (owner === realm) return resource.actions === undefined ? resource : { ...resource, actions };
-    /* Kept for the words its rows are read by alone, too: the other realm's list of these rows names its segments
-       as tabs, and shows and filters by its computed columns and rollups. */
-    const words = vocabulary(resource);
+    /* Kept for the words its rows are read by alone, too: the platform realm's list of tenant rows names its segments
+       as tabs, filters by its machine groups, and shows and filters by its computed columns and rollups. */
+    const words = realm === 'platform' ? vocabulary(resource) : {};
     if (!actions.length && !Object.keys(words).length) return undefined;
     return {
       ...(resource.physical === undefined ? {} : { physical: resource.physical }),

@@ -157,7 +157,7 @@ test.describe('tenant renewal preserves mounted work', () => {
     await expect(modal).toBeVisible();
     await modal.getByRole('button', { name: 'Advance item', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'Advance item', exact: true });
-    await expect(form.getByRole('status')).toContainText('Ready to submit');
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
     await form.getByLabel('Reason', { exact: false }).fill('Native modal command');
     await form.getByRole('button', { name: 'Advance item', exact: true }).click();
     await expect(form.getByRole('status')).toHaveAttribute('data-phase', 'success');
@@ -243,7 +243,7 @@ test.describe('tenant renewal preserves mounted work', () => {
     await page.getByRole('row').filter({ hasText: 'North item' }).click();
     await page.getByRole('button', { name: 'Advance item', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'Advance item', exact: true });
-    await expect(form.getByRole('status')).toContainText('Ready to submit');
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
     const reason = form.getByLabel('Reason', { exact: false });
     await reason.fill('Preserved review reason');
     await remember(page);

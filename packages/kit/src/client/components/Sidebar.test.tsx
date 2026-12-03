@@ -368,9 +368,14 @@ test('nested groups fold in the model and DOM, while filter, rail and active roo
     document.body.classList.add('sidebar-hidden');
     document.dispatchEvent(new Event('mistri:sidebar-fold'));
   });
+  expect(host.querySelector('button[data-table="invoice"]')).toBeNull();
+  expect(tableRows(sidebarItems('')).map((row) => row.table)).toEqual(['customer']);
+  const railToggle = host.querySelectorAll<HTMLButtonElement>('button.nav-group-fold.nav-group-rail')[1];
+  expect(railToggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(railToggle);
   expect(host.querySelector('button[data-table="invoice"]')).not.toBeNull();
-  expect(tableRows(sidebarItems('')).map((row) => row.table)).toEqual(['customer', 'invoice']);
-  expect(host.querySelector('.nav-group-fold')).toBeNull();
+  await user.click(railToggle);
+  expect(host.querySelector('button[data-table="invoice"]')).toBeNull();
   act(() => {
     document.body.classList.remove('sidebar-hidden');
     document.dispatchEvent(new Event('mistri:sidebar-fold'));

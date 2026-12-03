@@ -16,6 +16,7 @@ import { pathEqualityFilter } from '../resourceRequests.js';
 import { canEditRow, pendingCount, sameRow, stagedVersion, subscribeStaged } from '../write.js';
 import type { AppAction } from '@mistriwork/engine/schema/model.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
+import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { factWord, HEADER_FACTS_SHOWN } from '@mistriwork/engine/shared/appCards.js';
 import type { ColumnMeta, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { shell } from '../shellMode.js';
@@ -90,10 +91,14 @@ export function PageHead({
   const [pinned, setPinned] = useState(() => isPinned(page.id) as boolean);
   const suggested = { id: `suggested:${page.base}`, name: `${page.base} (default)`, source: 'suggested' };
   const items = [...others, ...(others.some((p) => p.id === suggested.id) ? [] : [suggested])].filter((p) => p.id !== page.id);
-  const sayPage = (p: { name: string; source: string }) => (p.source === 'suggested' ? spoken(p.name) : p.name);
+  const declaredNoun = shell().inApp() ? shell().app()?.resources[base.id]?.noun : undefined;
+  const sayPage = (p: { name: string; source: string }) =>
+    p.source === 'suggested' ? (declaredNoun ? headingOf(recordNoun(declaredNoun, base.name)) : spoken(p.name)) : p.name;
   /* A record that is gone has no name any more: the one the link carried is the last it was known by, and
      as the page's heading it says the record exists. The crumb trail keeps it, as where the reader came from. */
-  const label = gone ? recordNotFound(spoken(base.name)) : (entry.label ?? (key ? rootLabel(key) : ''));
+  const label = gone
+    ? recordNotFound(declaredNoun ? recordNoun(declaredNoun, base.name) : spoken(base.name))
+    : (entry.label ?? (key ? rootLabel(key) : ''));
   const phone = useMediaQuery(PHONE_QUERY);
   /* A record page's verbs stand at the end of the crumb bar, as a list's New
      does: the bar stays at the top of the pane however long the page, so the

@@ -22,6 +22,7 @@
  */
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -1006,7 +1007,16 @@ export function localAuthStore(
 ): { store: string; kept: 'named' | 'dev' | 'start'; env: NodeJS.ProcessEnv } {
   if (loaded.app.auth?.store) return { store: appAuthStore(loaded, env), kept: 'named', env };
   const dir = loaded.dir ?? dirname(loaded.path);
-  const dev = { ...env, XDG_CONFIG_HOME: devConfigHome(dir) };
+  const devHome = devConfigHome(dir);
+  let osHome: string | undefined;
+  try {
+    osHome = userInfo().homedir;
+  } catch {
+    osHome = undefined;
+  }
+  const explicitHome = Boolean(env.HOME && osHome && resolve(env.HOME) !== resolve(osHome));
+  if (explicitHome) return { store: appAuthStore(loaded, env), kept: 'start', env };
+  const dev = { ...env, XDG_CONFIG_HOME: devHome };
   const devStore = appAuthStore(loaded, dev);
   if (
     env.NODE_ENV !== 'production' &&

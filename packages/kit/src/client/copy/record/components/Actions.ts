@@ -23,4 +23,5 @@ export const say = defineMessages({
   linksAreKept: 'Keep links',
   linksRevoked: { one: 'Revoked {count} link.', other: 'Revoked {count} links.' },
   linksWereNotRevoked: 'The links were not revoked.',
+  finalConfirmBody: 'This change is final and cannot be undone.',
 });

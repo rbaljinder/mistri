@@ -3,6 +3,7 @@ import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   moreTags: '+{count}',
+  moreColumnsHidden: 'More columns: {columns}',
   total: 'Total',
   noRowsMatch: 'No rows match.',
   thisTableIsEmpty: 'This table is empty.',

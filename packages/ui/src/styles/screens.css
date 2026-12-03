@@ -17,16 +17,15 @@
     --answer-max: 240px;
   }
   [data-slot='field'][data-answer='datetime'] {
-    --answer-max: 280px;
+    --answer-max: 340px;
   }
   [data-slot='field'][data-answer] > :is(input, [data-slot='field-box'], [data-slot='field-with-action'], [data-slot='date-field'], [data-slot='dropdown']) {
     max-inline-size: var(--answer-max);
   }
 
-  /* A hint and a problem stand at a reading measure, not the width of a wide room (a field report: one line of 150
-     characters). */
+  /* A hint and a problem stand at a reading measure, not the width of a wide room. */
   :is([data-slot='field-description'], [data-slot='field-error']) {
-    max-width: 70ch;
+    max-width: 56ch;
   }
 
   /* A finger needs 44px (WCAG 2.5.5) whatever height a theme draws, through the density's zoom: under any coarse
@@ -43,6 +42,7 @@
       [data-slot='autocomplete-input']:not([data-slot='input-group'] *),
       [data-slot='choice'],
       [data-slot='check-cards-card'],
+      .nx-item-row[data-interactive],
       [data-slot='button']:not([data-size='sm'], [data-slot='field-box'] > *)
     ) {
       min-height: calc(44px / var(--density-zoom, 1));

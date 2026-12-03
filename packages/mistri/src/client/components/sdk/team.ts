@@ -22,6 +22,7 @@ interface UiTeam {
   /** Invite by email into a role; the one-time `token` is what the invitee is handed, where the server returned one. */
   invite(email: string, role: string): Promise<TeamHandoff>;
   changeRole(memberId: string, role: string): Promise<void>;
+  changeRoles(memberId: string, roles: readonly string[]): Promise<void>;
   remove(memberId: string): Promise<void>;
   /** A new invitation in place of a pending one; its one-time `token` is handed over like `invite`'s. */
   reissue(invitationId: string): Promise<TeamHandoff>;
@@ -55,6 +56,7 @@ export function useTeam(): UiTeam {
     error: query.error,
     invite: (email, role) => act(() => host.team.invite(email, role)),
     changeRole: (memberId, role) => act(() => host.team.changeRole(memberId, role)),
+    changeRoles: (memberId, roles) => act(() => host.team.changeRoles(memberId, roles)),
     remove: (memberId) => act(() => host.team.remove(memberId)),
     reissue: (invitationId) => act(() => host.team.reissue(invitationId)),
     cancel: (invitationId) => act(() => host.team.cancel(invitationId)),

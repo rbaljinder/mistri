@@ -48,6 +48,7 @@ import {
 import { clampLimit, clampOffset, countStatement, LANE_ROW } from './reads.js';
 import {
   aggregateInput,
+  columnKind,
   declaredOrder,
   findTable,
   type ColumnMeta,
@@ -174,6 +175,8 @@ interface CompiledView {
   columns: CompiledColumn[];
   joins: CompiledJoin[];
   limit: number;
+  /** Output column names for numeric rollups, view aggregates, and numeric computed columns. */
+  numericColumns?: readonly string[];
 }
 
 /**
@@ -402,6 +405,7 @@ export function compileView(
     params,
     columns: found.compiled.columns.map((column) => ({ ...column })),
     joins: found.compiled.joins.map((join) => ({ ...join })),
+    ...(found.compiled.numericColumns ? { numericColumns: [...found.compiled.numericColumns] } : {}),
   };
 }
 
@@ -436,6 +440,7 @@ function compileViewFresh(
   const seen = new Map<string, number>();
   const columns: CompiledColumn[] = [];
   const select: string[] = [];
+  const numericColumns: string[] = [];
 
   for (const col of wanted) {
     const resolved = resolve(col.path);
@@ -448,6 +453,18 @@ function compileViewFresh(
     const count = seen.get(name) ?? 0;
     seen.set(name, count + 1);
     if (count) name = `${name}_${count + 1}`;
+
+    if (
+      (resolved.rollup &&
+        !resolved.rollup.through &&
+        (resolved.rollup.fn === 'count' ||
+          resolved.rollup.fn === 'sum' ||
+          resolved.rollup.fn === 'avg' ||
+          columnKind(resolved.column.type) === 'number')) ||
+      resolved.computed?.type === 'number'
+    ) {
+      numericColumns.push(name);
+    }
 
     columns.push({
       path: resolved.path,
@@ -511,6 +528,15 @@ function compileViewFresh(
     const count = seen.get(name) ?? 0;
     seen.set(name, count + 1);
     if (count) name = `${name}_${count + 1}`;
+
+    if (
+      resolved.aggregate.fn === 'count' ||
+      resolved.aggregate.fn === 'sum' ||
+      resolved.aggregate.fn === 'avg' ||
+      (resolved.column && columnKind(resolved.column.type) === 'number')
+    ) {
+      numericColumns.push(name);
+    }
 
     select.push(
       `(SELECT ${expression} FROM ${relations.table(resolved.child.id)} ${style.quote(childAlias)}` +
@@ -625,6 +651,7 @@ function compileViewFresh(
       columns,
       joins: plan.joins,
       limit,
+      ...(numericColumns.length ? { numericColumns } : {}),
     };
   }
   /* The other side of a column comparison is a path like any other: resolved
@@ -650,6 +677,7 @@ function compileViewFresh(
     columns,
     joins: plan.joins,
     limit,
+    ...(numericColumns.length ? { numericColumns } : {}),
   };
 }
 

@@ -62,7 +62,7 @@ import {
 import { parseIcon, type AppIconName } from '@mistriwork/engine/shared/appIcons.js';
 import { maskQuoted } from '@mistriwork/engine/shared/maskQuoted.js';
 import { commandFieldsDeep, isRegisteredCommand, parseAsks, parseCommandReference, recordColumnsIn, registeredCommand } from './command.js';
-import { machineActions, parseMachine } from './appMachine.js';
+import { machineActions, parseActionConfirm, parseMachine } from './appMachine.js';
 import { parseResourceAt } from './appAt.js';
 import { parseResourcePlacement, parseSourceSharding } from './appSharding.js';
 import { ROLLUP_FNS, type RollupFn } from '@mistriwork/engine/shared/rollups.js';
@@ -1830,7 +1830,7 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
         'inputs',
         'given',
         'asks',
-        ...(derived ? ['labels', 'move'] : []),
+        ...(derived ? ['labels', 'move', 'final'] : []),
       ],
       here,
       { enter: LATER.T8 },
@@ -1842,14 +1842,15 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
     if (a.submitLabel !== undefined && (typeof a.submitLabel !== 'string' || !a.submitLabel.trim() || a.submitLabel.trim().length > 60))
       throw new Error(`${here} has a "submitLabel" that is not text of at most 60 characters.`);
     const submitLabel = a.submitLabel === undefined ? {} : { submitLabel: (a.submitLabel as string).trim() };
+    const finalFlag = derived && a.final === true ? { final: true as const } : {};
     if (a.command !== undefined) {
       if (Object.hasOwn(a, 'set')) throw new Error(`${here} cannot combine a command with set.`);
       if (Object.hasOwn(a, 'reason')) throw new Error(`${here} asks a reason, which a command collects through its own input.`);
       const command = parseCommandReference(a.command, here);
       /* A command that asks nothing runs on one click; `confirm` asks first. One with inputs asks them in its form,
          which is already the question, so a confirmation there would be asked twice. */
-      if (a.confirm !== undefined && typeof a.confirm !== 'boolean') throw new Error(`${here} has a "confirm" that is not true or false.`);
-      if (a.confirm === true && command.input.length)
+      const confirm = parseActionConfirm(a.confirm, here);
+      if (confirm && command.input.length)
         throw new Error(
           `${here} confirms, but its command "${command.id}" asks for input in its form, which is already the confirmation; leave "confirm" out.`,
         );
@@ -1932,7 +1933,8 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
         ...(labels ? { labels } : {}),
         ...(move ? { move } : {}),
         ...(a.bulk === undefined ? {} : { bulk: a.bulk as boolean | 'each' }),
-        ...(a.confirm === true ? { confirm: true } : {}),
+        ...(confirm ? { confirm } : {}),
+        ...finalFlag,
         ...header,
         ...(inputs ? { inputs } : {}),
         ...(given ? { given } : {}),
@@ -1973,7 +1975,7 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
     if (a.when !== undefined && (typeof a.when !== 'string' || !a.when.trim())) {
       throw new Error(`${here} has a "when" that is not a condition like "status = new".`);
     }
-    if (a.confirm !== undefined && typeof a.confirm !== 'boolean') throw new Error(`${here} has a "confirm" that is not true or false.`);
+    const confirm = parseActionConfirm(a.confirm, here);
     if (a.bulk !== undefined && typeof a.bulk !== 'boolean') throw new Error(`${here} has a "bulk" that is not true or false.`);
     if (a.reason !== undefined && (typeof a.reason !== 'string' || !a.reason.trim() || a.reason.includes('.'))) {
       throw new Error(`${here} has a "reason" that is not a column of the resource.`);
@@ -1986,7 +1988,8 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
       ...submitLabel,
       set: set as NonNullable<AppAction['set']>,
       ...(a.when === undefined ? {} : { when: (a.when as string).trim() }),
-      ...(a.confirm === undefined ? {} : { confirm: a.confirm as boolean }),
+      ...(confirm === undefined ? {} : { confirm }),
+      ...finalFlag,
       ...(a.bulk === undefined ? {} : { bulk: a.bulk as boolean }),
       ...header,
       ...(a.reason === undefined ? {} : { reason: (a.reason as string).trim() }),

@@ -433,9 +433,9 @@ for (const { dialect, skip } of TENANT_DIALECTS)
       });
       const seen = await reads.runView(def);
       assert.deepEqual(seen.rows, [
-        { id: 1, owner: 'Visible', country: 'USA', notes: big(1) },
-        { id: 2, owner: null, country: 'Canada', notes: big(0) },
-        { id: 6, owner: null, country: 'USA', notes: big(0) },
+        { id: 1, owner: 'Visible', country: 'USA', notes: 1 },
+        { id: 2, owner: null, country: 'Canada', notes: 0 },
+        { id: 6, owner: null, country: 'USA', notes: 0 },
       ]);
       assert.ok(seen.joins.every((join) => ['item', 'person', 'country', 'note'].includes(join.table)));
       assert.equal(await reads.countView(def), 3);

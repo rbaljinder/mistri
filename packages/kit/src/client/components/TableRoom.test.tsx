@@ -159,8 +159,9 @@ test('rows that came, or a question to fix, title nothing: the room keeps the na
 // A field report from the user's own App: in an App with no roles the refusal named a role no one could hold.
 test('an App with no roles never blames a role for a list it does not show', async () => {
   request.mockResolvedValue({ errors: [{ message: 'No table called "invoice".', at: 0 }] });
-  render(wrap(<TableRoom entry={entry} chrome={false} />));
-  expect(await screen.findByText('This page is not available.')).toBeInTheDocument();
+  const { container } = render(wrap(<TableRoom entry={entry} chrome={false} />));
+  expect(await screen.findByText('This page does not exist.')).toBeInTheDocument();
+  expect(container.querySelector('[data-mistri-state="not-found"]')).not.toBeNull();
   expect(screen.queryByText(/your role/)).not.toBeInTheDocument();
 });
 

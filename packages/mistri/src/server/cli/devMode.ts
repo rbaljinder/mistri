@@ -504,6 +504,7 @@ async function tenantAccounts(opts: Options, loaded: LoadedApp, dev: DevFile, fi
   const declared = (app.auth?.roles ?? {}) as Record<string, { realm?: string; service?: boolean }>;
   const roles = Object.keys(declared).filter((role) => !declared[role].service);
   if (!roles.length || !loaded.dir) return;
+  console.log('mistri dev: provisioning dev accounts and memberships...');
   const local = await import('../tenant/tenantLocalAccess.js');
   const access = await local.tenantLocalAccess(loaded, registry, opts.policy);
   const profiled = await local.profileTenants(loaded, registry, DEV_TENANTS + 1);
@@ -555,17 +556,32 @@ async function tenantAccounts(opts: Options, loaded: LoadedApp, dev: DevFile, fi
     save();
   }
   const platform = (role: string) => declared[role].realm === 'platform';
-  for (const role of roles)
-    for (const tenantId of platform(role) ? ['@platform'] : tenants) {
-      await local.ensureLocalTenant(access, tenantId, 'mistri-dev');
-      await local.grantLocalMembership(access, {
+  const platformRoles = roles.filter(platform);
+  const tenantRoles = roles.filter((role) => !platform(role));
+  await local.ensureLocalTenants(
+    access,
+    [...(platformRoles.length ? ['@platform'] : []), ...(tenantRoles.length ? tenants : [])],
+    'mistri-dev',
+  );
+  if (platformRoles.length) {
+    await local.grantLocalMemberships(access, {
+      tenantId: '@platform',
+      grants: platformRoles.map((role) => ({ accountId: accounts[role], roles: [role] })),
+      days: DEV_MEMBERSHIP_DAYS,
+      operator: 'mistri-dev',
+    });
+  }
+  if (tenantRoles.length) {
+    const tenantGrants = tenantRoles.map((role) => ({ accountId: accounts[role], roles: [role] }));
+    for (const tenantId of tenants) {
+      await local.grantLocalMemberships(access, {
         tenantId,
-        accountId: accounts[role],
-        roles: [role],
+        grants: tenantGrants,
         days: DEV_MEMBERSHIP_DAYS,
         operator: 'mistri-dev',
       });
     }
+  }
   const label = (app.auth?.tenancy?.label ?? 'tenant').toLowerCase();
   const width = Math.max(...roles.map((role) => role.length));
   console.log(`mistri dev: sign in to ${app.name} as any role — throwaway accounts, local and for development only:`);
@@ -590,6 +606,7 @@ async function accounts(opts: Options, loadedApps: LoadedApp[], dev: DevFile, fi
   const withRoles = loadedApps.filter((loaded) => loaded.app.auth);
   if (!withRoles.length) return;
   const { origin, base } = await ready(opts);
+  console.log('mistri dev: provisioning dev accounts...');
   const { createTestClient } = await import('../testing/client.js');
   const rolesOf = (loaded: LoadedApp) => ['admin', ...Object.keys(loaded.app.auth?.roles ?? {}).filter((role) => role !== 'admin')];
   /* Each password is kept before its account is made with it, so a start cut short never leaves an account no one can sign in to. */

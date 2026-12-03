@@ -135,7 +135,7 @@ async function prepare(page: Page, app: Fixture, mode: Mode, id: string, version
   expect(await response.json()).toMatchObject({ expectedVersion: version });
   expect(response.request().postDataJSON()).toEqual({ command: app.inventory[mode], commandVersion: 1, key: { id } });
   const form = page.getByRole('dialog', { name: action(app, mode), exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   return form;
 }
 
@@ -365,7 +365,7 @@ test.describe('Ignition tenant inventory browser proof', () => {
       const before = stored(app),
         form = await prepare(page, app, 'reserve', app.inventoryRows.north.vehicle, 0);
       await form.getByRole('button', { name: app.inventory.reserveAction, exact: true }).click();
-      await expect(form.getByRole('status')).toContainText('Lead is required');
+      await expect(form).toContainText('Lead is required');
       const picker = form.getByRole('combobox', { name: 'Lead (required)', exact: true });
       for (const search of ['Riverview', 'private']) {
         const searched = page.waitForResponse(

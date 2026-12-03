@@ -96,6 +96,54 @@ function withJsonMembers(node: ComputedNode, schema: DatabaseSchema, table: Tabl
   return walk(node);
 }
 
+/**
+ * Refuse bare-word comparison literals (like `status = opne`) when the compared
+ * column declares an allowed vocabulary or state machine and the word is not
+ * one of its values. Quoted literals (`status = 'opne'`) are left untouched.
+ */
+function unknownBareWordProblem(
+  node: ComputedNode,
+  schema: DatabaseSchema,
+  table: TableMeta,
+  machine: { readonly column: string; readonly states: readonly { readonly name: string }[] } | undefined,
+): string | undefined {
+  const walk = (n: ComputedNode): string | undefined => {
+    switch (n.k) {
+      case 'op': {
+        if ((n.op === '=' || n.op === '!=') && n.left.k === 'path' && n.right.k === 'text' && n.right.bare) {
+          const { resolved } = tryResolvePath(schema, table.id, n.left.path);
+          if (resolved) {
+            const allowed =
+              resolved.column.allowed && resolved.column.allowed.length > 0
+                ? resolved.column.allowed
+                : resolved.hops.length === 0 && machine?.column === resolved.column.name
+                  ? machine.states.map((state) => state.name)
+                  : undefined;
+            if (allowed && allowed.length > 0 && !allowed.includes(n.right.value)) {
+              return `"${n.right.value}" is not a column or an allowed value of "${n.left.path}" (${allowed.join(', ')}). Quote literal text in single quotes if you meant text.`;
+            }
+          }
+        }
+        return walk(n.left) ?? walk(n.right);
+      }
+      case 'call':
+        for (const arg of n.args) {
+          const found = walk(arg);
+          if (found) return found;
+        }
+        return undefined;
+      case 'not':
+      case 'neg':
+      case 'empty':
+      case 'span':
+        return walk(n.of);
+      default:
+        return undefined;
+    }
+  };
+  return walk(node);
+}
+
 export function appComputedRules(
   app: AppDef,
   schema: DatabaseSchema,
@@ -157,6 +205,11 @@ export function appComputedRules(
           `${here} is declared ${declared.type === 'text' ? 'text' : `a ${declared.type}`}, and "${declared.value}" is ${kind === 'span' ? 'a span of days' : kind === 'text' ? 'text' : `a ${kind}`}. ` +
             (kind === 'span' ? 'A computed column is a yes-or-no, a number, a date or text.' : `Declare it computed.${kind}(…).`),
         );
+        continue;
+      }
+      const bareProblem = unknownBareWordProblem(parsed, schema, table, resource.machine);
+      if (bareProblem) {
+        problems.push(`${here}: ${bareProblem}`);
         continue;
       }
       served[key] = { type: declared.type, expr: parsed, reads: [...kinds.keys()] };

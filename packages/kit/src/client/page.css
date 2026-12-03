@@ -213,13 +213,7 @@
   .page-section .table-wrap :is(th, td):where(:not([data-slot])):first-child {
     padding-left: 0;
   }
-  /* A section's table scrolls sideways only; it grows to its rows. `overflow-x: auto` alone makes it a vertical scroller
-   too, and a sliver of vertical overflow (a row a pixel taller in another font, Lumen's card) let it take a wheel
-   turned over it and keep it, so the record stopped short of its end (e2e/scrolling.spec.ts, on an iPad). */
-  .page-section .table-wrap {
-    max-height: 28rem;
-    overflow-y: auto;
-  }
+  /* A section's table scrolls sideways only; it grows to its rows above its pager without trapping vertical scroll. */
 
   /* No box.
  

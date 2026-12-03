@@ -178,6 +178,13 @@ export function testControlFrom(
     });
   }
 
+  /** Reset in-process public-form and claim rate-limit buckets for test isolation. */
+  async function resetLimits() {
+    const { resetPublicFormLimits } = await import('@mistriwork/engine/server/http/rateLimit.js');
+    resetPublicFormLimits();
+    return { reset: true };
+  }
+
   return {
     async handle(req, res, url) {
       if (url.pathname === TEST_CONTROL_PATHS.service && authorized(req)) {
@@ -200,7 +207,9 @@ export function testControlFrom(
               ? membership
               : url.pathname === TEST_CONTROL_PATHS.readAudit
                 ? readAudit
-                : undefined;
+                : url.pathname === TEST_CONTROL_PATHS.resetLimits
+                  ? resetLimits
+                  : undefined;
       if (!route || !authorized(req)) return false;
       if (req.method !== 'POST') {
         send(res, 405, { error: 'POST' });

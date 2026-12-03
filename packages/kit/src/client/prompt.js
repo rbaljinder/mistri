@@ -12,9 +12,10 @@
  */
 import { createElement } from 'react';
 import { mount, unmount } from './components/mount.js';
-import { ConfirmDialog, PromptDialog, RangeDialog } from './components/Prompt.js';
 import { say } from './copy/shell/prompt.js';
 import { portalRoot } from './shellHost.js';
+
+const loadPrompt = () => import('./components/Prompt.js');
 
 /** Mount a dialog component on the body and resolve with its one answer. */
 export function ask(Dialog, props) {
@@ -44,7 +45,7 @@ export function ask(Dialog, props) {
  * @param {Omit<import('./components/Prompt.js').PromptProps, 'onDone'>} options
  * @returns {Promise<string | null>}
  */
-export function promptFor({
+export async function promptFor({
   title,
   label,
   value = '',
@@ -54,6 +55,7 @@ export function promptFor({
   type = 'text',
   multiline = false,
 }) {
+  const { PromptDialog } = await loadPrompt();
   return /** @type {Promise<string | null>} */ (
     ask(PromptDialog, { title, label, value, hint, confirmLabel, placeholder, type, multiline })
   );
@@ -67,13 +69,15 @@ export function promptFor({
  * @param {Omit<import('./components/Prompt.js').RangeProps, 'onDone'>} options
  * @returns {Promise<{from: string, to: string}|null>}
  */
-export function promptForRange({ title, fromLabel, toLabel, hint, type = 'text', placeholder }) {
+export async function promptForRange({ title, fromLabel, toLabel, hint, type = 'text', placeholder }) {
+  const { RangeDialog } = await loadPrompt();
   return ask(RangeDialog, { title, fromLabel, toLabel, hint, type, placeholder });
 }
 
 /** A yes-or-no with the consequence spelled out. Resolves true only on the confirming button.
  * @param {Omit<import('./components/Prompt.js').ConfirmProps, 'onDone'>} options
  */
-export function confirmFor({ title, body, confirmLabel = 'OK' }) {
+export async function confirmFor({ title, body, confirmLabel = 'OK' }) {
+  const { ConfirmDialog } = await loadPrompt();
   return ask(ConfirmDialog, { title, body, confirmLabel });
 }

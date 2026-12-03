@@ -47,7 +47,16 @@ type DevMessage = { mistriDev: 'ready' | 'retiring' | 'released' | 'connection' 
 const devMessage = (message: unknown): DevMessage['mistriDev'] | undefined =>
   typeof message === 'object' && message !== null && 'mistriDev' in message ? (message as DevMessage).mistriDev : undefined;
 
-const SKIPPED = new Set(['.mistri', 'node_modules', '.git']);
+const SKIPPED = new Set(['.mistri', 'node_modules', '.git', 'tests', '__tests__']);
+const TEST_FILE = /\.(?:test|spec)\.[^./\\]+$/i;
+
+/** Whether a relative path under an App root should be ignored by dev watchers (build/meta dirs and test files). */
+export function isDevIgnoredPath(filename: string): boolean {
+  const parts = filename.split(/[\\/]/);
+  if (parts.some((part) => SKIPPED.has(part))) return true;
+  const name = basename(filename);
+  return GENERATED_TYPE_FILES.has(name) || TEST_FILE.test(name);
+}
 
 /** Calls `changed` (debounced) when anything under `root` or one of `files` is saved; returns what stops watching. */
 export function watchForSave(root: string, files: readonly (string | undefined)[], changed: () => void, debounceMs = 200): () => void {
@@ -60,9 +69,7 @@ export function watchForSave(root: string, files: readonly (string | undefined)[
   try {
     watchers.push(
       watch(resolve(root), { recursive: true }, (_event, filename) => {
-        if (filename !== null && SKIPPED.has(filename.split(/[\\/]/)[0])) return;
-        // The types `mistri check` writes are not a save (formatterConfig.ts).
-        if (filename !== null && GENERATED_TYPE_FILES.has(basename(filename))) return;
+        if (filename !== null && isDevIgnoredPath(filename)) return;
         ping();
       }),
     );

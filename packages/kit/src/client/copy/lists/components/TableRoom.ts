@@ -5,7 +5,6 @@ export const say = defineMessages({
   fixTheQueryAbove: 'Fix the query above to see results.',
   notAvailableToYou: 'Your account does not open this {thing}.',
   goHome: 'Go to your home page',
-  notAvailableHere: 'This {thing} is not available.',
   notAvailable: 'Not available',
   pageNotFound: 'Page not found',
   pageNotFoundDetail: 'This page does not exist.',

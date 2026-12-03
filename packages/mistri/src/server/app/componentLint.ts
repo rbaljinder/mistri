@@ -318,10 +318,16 @@ export const NATIVE_CONTROLS: Readonly<Record<string, string>> = {
   dl: 'DescriptionList from @mistriwork/mistri/page',
 };
 const NATIVE_CONTROL = /<(input|textarea|select|dl)(?=[\s/>])/g;
-function nativeControls(line: string): string[] {
-  const found: string[] = [];
-  for (const match of line.matchAll(NATIVE_CONTROL)) {
-    const before = line.slice(0, match.index);
+/**
+ * Scan the full comment-stripped source across newlines so multi-line JSX elements (`<input\n  type="text" />`) produce
+ * the exact same finding and line number as single-line JSX (`<input type="text" />`), skipping occurrences inside string
+ * or template literals.
+ */
+function nativeControlsIn(text: string): Array<{ tag: string; line: number }> {
+  const found: Array<{ tag: string; line: number }> = [];
+  for (const match of text.matchAll(NATIVE_CONTROL)) {
+    const lineStart = text.lastIndexOf('\n', match.index - 1) + 1;
+    const before = text.slice(lineStart, match.index);
     let open: string | null = null;
     for (let i = 0; i < before.length; i++) {
       const c = before[i]!;
@@ -330,7 +336,7 @@ function nativeControls(line: string): string[] {
         else if (c === open) open = null;
       } else if ((c === "'" || c === '"' || c === '`') && OPENS_STRING.test(before.slice(0, i))) open = c;
     }
-    if (!open) found.push(match[1]!);
+    if (!open) found.push({ tag: match[1]!, line: text.slice(0, match.index).split('\n').length });
   }
   return found;
 }
@@ -855,6 +861,13 @@ export async function lintComponents(
           line,
           "a literal color no look can dress; use a token — var(--accent), var(--ink-muted) — or useToken('--accent') for an SVG attribute",
         );
+      if (pages.has(id))
+        for (const { tag, line } of nativeControlsIn(text))
+          warn(
+            line,
+            `[component-native-control] <${tag}> written by hand on a page: the look dresses Mistri's primitives; ` +
+              `draw ${NATIVE_CONTROLS[tag]}`,
+          );
       text.split('\n').forEach((line, i) => {
         for (const [pattern, message] of SCRIPT_PROBLEMS)
           if (pattern.test(line)) problems.push({ component: id, file, line: i + 1, text: message });
@@ -865,13 +878,6 @@ export async function lintComponents(
             `[component-role] role="${role}" written by hand: its keys, focus and states are a primitive's work; ` +
               `draw ${HAND_ROLES[role]}`,
           );
-        if (pages.has(id))
-          for (const tag of nativeControls(line))
-            warn(
-              i + 1,
-              `[component-native-control] <${tag}> written by hand on a page: the look dresses Mistri's primitives; ` +
-                `draw ${NATIVE_CONTROLS[tag]}`,
-            );
         /* Motion said in a style prop is motion all the same. */
         const motion = /\b(transition|animation)(Duration)?\s*:\s*['"`]([^'"`]+)/.exec(line);
         if (motion) {

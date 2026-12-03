@@ -229,10 +229,32 @@ test("initial reading beyond the command's footprint is forbidden", async (t) =>
   f.untouched();
 });
 
-for (const mode of ['undeclared', 'mistyped'] as const) {
-  test(`initial values the declaration cannot hold are invalid_result: ${mode}`, async (t) => {
-    const f = await fixture(t, mode);
-    await assert.rejects(f.prepare({}), refused('invalid_result'));
-    f.untouched();
-  });
-}
+test('initial drops undeclared fields with a warning while keeping valid prefills', async (t) => {
+  const f = await fixture(t, 'undeclared');
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+  try {
+    const prepared = await f.prepare({});
+    assert.deepEqual(prepared, { expectedVersion: 7, initial: { assignee: 'Original' } });
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.ok(warnings.some((line) => line.includes('assign') && line.includes('reviewer')));
+  f.untouched();
+});
+
+test('initial drops mistyped fields with a warning instead of failing 500', async (t) => {
+  const f = await fixture(t, 'mistyped');
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+  try {
+    const prepared = await f.prepare({});
+    assert.deepEqual(prepared, { expectedVersion: 7, initial: {} });
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.ok(warnings.some((line) => line.includes('assign') && line.includes('assignee')));
+  f.untouched();
+});

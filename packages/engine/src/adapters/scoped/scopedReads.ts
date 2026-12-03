@@ -30,6 +30,7 @@ import { readExactly, summed } from '../../shared/decimals.js';
 import { RequestFault } from '../../shared/refusal.js';
 import { asksComputed, withComputedWhere } from '../../shared/computedWhere.js';
 import { storedTextOf, storedTextSelect } from './storedText.js';
+import { coercePgNumericRows } from '../postgresValues.js';
 
 interface CapturedPlainCost {
   readonly nodes: number;
@@ -146,7 +147,7 @@ export function createScopedReads(
   input: RowScope,
   style: SqlStyle,
   /** Execution formatting only: it never changes the compiled statement or scope. */
-  execute: (statement: SqlFragment, hint?: { binary?: true }) => Promise<QueryResult>,
+  execute: (statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }) => Promise<QueryResult>,
   /** A scoped write's own guards: a condition may compare as a foreign key does (`Condition.equality`). Never an App's reads. */
   references = false,
 ): ScopedReads {
@@ -312,8 +313,10 @@ export function createScopedReads(
     },
     async runView(view, offset = 0) {
       const compiled = compileView(schema, snapshotScopedData(view), style, offset, scope, schema);
-      const result = await execute(compiled);
-      return { ...result, columns: compiled.columns.map((column) => column.name), resolved: compiled.columns, joins: compiled.joins };
+      const numericColumns = style.dialect === 'postgres' ? compiled.numericColumns : undefined;
+      const result = await execute(compiled, numericColumns?.length ? { numericColumns } : undefined);
+      const rows = numericColumns?.length ? coercePgNumericRows(result.rows, numericColumns) : result.rows;
+      return { ...result, rows, columns: compiled.columns.map((column) => column.name), resolved: compiled.columns, joins: compiled.joins };
     },
     async countView(view, limit) {
       return counted(compileViewCount(schema, snapshotScopedData(view), style, scope, limit, schema));

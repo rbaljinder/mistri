@@ -20,7 +20,7 @@ async function checkoutForm(page: Page, sample: Sample, borrower: string) {
   await page.goto(`${sample.origin}/@equipment~camera`);
   await page.getByRole('button', { name: 'Check out', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Check out', exact: true });
-  await expect(form.getByRole('status')).toContainText('Ready to submit');
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
   await form.getByRole('combobox', { name: 'Borrower (required)', exact: true }).fill(borrower);
   await page.getByRole('option', { name: borrower, exact: true }).click();
   await form.getByRole('textbox', { name: 'Due on (required)', exact: true }).fill(tomorrow());

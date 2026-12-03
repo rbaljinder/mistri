@@ -185,7 +185,7 @@ describe('explain', () => {
     assert.deepEqual(nearestCodes('unknown-colum', ['unknown-column', 'route-clash', 'unknown-view']).slice(0, 1), ['unknown-column']);
     const ran = await run(['explain', 'unknown-colum']);
     assert.equal(ran.code, 1);
-    assert.match(ran.err, /"unknown-colum" is not a check code\. Nearest: unknown-column/);
+    assert.match(ran.err, /"unknown-colum" is not a check code or runtime refusal code\. Nearest: unknown-column/);
     const ok = await run(['explain', 'route-clash']);
     assert.equal(ok.code, 0, ok.err);
     assert.match(ok.out, /Give one of them a `path`/);

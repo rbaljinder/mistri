@@ -1769,7 +1769,14 @@ function tableHandle(
     }
     const expected: Record<string, Value> = {};
     for (const column of Object.keys(values)) {
-      if (!Object.hasOwn(row, column)) throw new Error(`${name}: update needs the row as read; it has no "${column}".`);
+      if (!Object.hasOwn(row, column))
+        throw new BusinessCommandExecutionError(
+          'invalid_input',
+          'not_applied',
+          undefined,
+          undefined,
+          `${name}: update needs the row as read; it has no "${column}".`,
+        );
       if (table.meta.columns.some((meta) => meta.name === column && isJsonType(meta.type))) continue;
       expected[column] = ((row as Record<string, unknown>)[column] ?? null) as Value;
     }

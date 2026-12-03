@@ -63,7 +63,7 @@ function NotYours({ thing, tableName, onStand }: { thing: string; tableName?: st
   const servedApp = shell().app() as { assistantUnavailable?: 'unconfigured'; allRoutesVisible?: true } | null;
   const visitor = shell().publicVisitor();
   const unconfiguredAssistant = !visitor && tableName === 'assistant' && servedApp?.assistantUnavailable === 'unconfigured';
-  const notFound = !visitor && !unconfiguredAssistant && Boolean(servedApp?.allRoutesVisible);
+  const notFound = !visitor && !unconfiguredAssistant && (Boolean(servedApp?.allRoutesVisible) || !appKeepsRoles());
   const noun = { thing };
   /* The room around it named itself from the address before the answer came ("No-such-page"), which is no name: while
      the state stands it gives the room's head its own (`onStand`), and the pane bar's trail (`mistri:room-title`). */
@@ -78,12 +78,12 @@ function NotYours({ thing, tableName, onStand }: { thing: string; tableName?: st
   }, [title]); // eslint-disable-line react-hooks/exhaustive-deps
   // An App with no roles has none to blame: the list is simply not one this address names.
   if (!visitor) {
-    const stateKind = unconfiguredAssistant ? 'unconfigured' : notFound || !appKeepsRoles() ? 'not-found' : 'refused';
+    const stateKind = unconfiguredAssistant ? 'unconfigured' : notFound ? 'not-found' : 'refused';
     const text = unconfiguredAssistant
       ? say('assistantNotConfigured')
       : notFound
         ? say('pageNotFoundDetail')
-        : say(appKeepsRoles() ? 'notAvailableToYou' : 'notAvailableHere', noun);
+        : say('notAvailableToYou', noun);
     return (
       <Refused
         room

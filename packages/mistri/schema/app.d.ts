@@ -24,11 +24,11 @@
  * `defineApp` infers as `const` fit; the value itself is plain data.
  */
 
-import type { Action, ActionSetValue, AppUpdateAction, CommandAction } from './command.js';
+import type { Action, ActionConfirm, ActionSetValue, AppUpdateAction, CommandAction } from './command.js';
 /* Query-language strings checked against the table a helper names (query.d.ts). */
 import type { GroupBy, MetricGuard, QueryGuard, ResourceGuard, RollupColumn, RowsGuard, SectionsGuard, SourceGuard, QueryTable } from './query.js';
 export type {
-  Action, ActionSetValue, AppAction, AppCommandAction, AppCommandChoice, AppCommandReference, AppCommandField, AppFormCommandReference, AppUpdateAction, AppFlagGate,
+  Action, ActionConfirm, ActionSetValue, AppAction, AppCommandAction, AppCommandChoice, AppCommandReference, AppCommandField, AppFormCommandReference, AppUpdateAction, AppFlagGate,
   CommandAction,
 } from './command.js';
 import type { AppLinkAction, AppMessageRef, AppTarget, AutoValue, CustomMeasure, FormDefault, RelatedCreate, StaticAppTarget, ViewTo } from '@mistriwork/engine/schema/model.js';
@@ -64,9 +64,9 @@ export interface MachineVerb<State extends string = string, Column extends strin
   reason?: Column;
   /** A condition beyond the state, in the query language over the record's columns: offered only where it holds. */
   when?: string;
-  /** Ask before the move writes. A command verb that asks nothing asks first too; one with inputs asks them in its
-      form, which is its confirmation, and is refused one. */
-  confirm?: boolean;
+  /** Ask before the move writes: `true`, or custom `{ title?, body?, yes? }` copy. A command verb that asks nothing
+      asks first too; one with inputs asks them in its form, which is its confirmation, and is refused one. */
+  confirm?: boolean | ActionConfirm<string | AppMessageRef>;
   /** A queue offers the verb for a selection too, as well as on one record. */
   bulk?: boolean;
 }
