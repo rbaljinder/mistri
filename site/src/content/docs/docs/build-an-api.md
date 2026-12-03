@@ -6,7 +6,7 @@ description: 'Start an App that is only an API: expose reads and writes, issue a
 Start an App that is only an API: expose reads and writes, issue a scoped token, follow its events and export its contracts.
 
 ```sh
-npx @mistriwork/mistri@next new --api "Field Notes"
+npx @mistriwork/mistri new --api "Field Notes"
 cd field-notes && npx @mistriwork/mistri check --app . --config mistri.json
 ```
 

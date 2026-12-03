@@ -36,7 +36,7 @@ assembly of libraries:
 
 ---
 
-## Where the gap is today (at `1.0.0-rc.99`)
+## Historical baseline (before Phases 1–4)
 
 mistri already ships strong primitives for public Apps (demonstrated by
 `examples/apps/foundry`): `ui.site`, `definePage({ public: true })`, first-paint
