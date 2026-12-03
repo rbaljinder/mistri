@@ -1017,21 +1017,6 @@
       "tests": [{ "file": "test/api-read-startup-options.test.ts" }, { "file": "test/app-api-network.test.ts" }]
     },
     { "id": "cli-flag-api", "surface": ["cli: flag --api"], "tests": [{ "file": "test/new-api.test.ts" }] },
-    {
-      "id": "cli-flag-api-integers",
-      "surface": ["cli: flag --api-integers"],
-      "tests": [{ "file": "test/api-read-startup-options.test.ts" }, { "file": "test/command-contracts.test.ts" }]
-    },
-    {
-      "id": "cli-flag-api-reads",
-      "surface": ["cli: flag --api-reads"],
-      "tests": [{ "file": "test/api-read-startup-options.test.ts" }, { "file": "test/app-api-row-policy.test.ts" }]
-    },
-    {
-      "id": "cli-flag-api-requests-per-minute",
-      "surface": ["cli: flag --api-requests-per-minute"],
-      "tests": [{ "file": "test/api-read-startup-options.test.ts" }, { "file": "test/app-api-row-policy.test.ts" }]
-    },
     { "id": "cli-flag-api-token-env", "surface": ["cli: flag --api-token-env"], "tests": [{ "file": "test/http-openapi-boot.test.ts" }] },
     { "id": "cli-flag-api-url", "surface": ["cli: flag --api-url"], "tests": [{ "file": "test/http-openapi-boot.test.ts" }] },
     {

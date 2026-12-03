@@ -59,8 +59,8 @@ export interface SuiteConfiguration {
     policy?: string;
     jobs?: string;
     environment: NodeJS.ProcessEnv;
-    /** The App's local read API (`--api-reads` for serve): its integers and its arrival budget. */
-    api?: { integers: 'decimal-string' | 'number'; requestsPerMinute: number };
+    /** Opt in to serving the App's declared local API (`api` block in the App). */
+    api?: true;
   }>;
 }
 
@@ -76,15 +76,10 @@ function text(value: unknown, where: string): string {
   return value;
 }
 
-/** serve's `--api-integers` and `--api-requests-per-minute`, both required, by the same rules (startupOptions.ts). */
-function apiOf(value: unknown, where: string): { integers: 'decimal-string' | 'number'; requestsPerMinute: number } {
-  const api = record(value, ['integers', 'requestsPerMinute'], where);
-  if (api.integers !== 'decimal-string' && api.integers !== 'number')
-    throw new Error(`${where} needs "integers": "decimal-string" or "number".`);
-  const rate = api.requestsPerMinute;
-  if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < 1 || rate > 1_000_000)
-    throw new Error(`${where} needs "requestsPerMinute" from 1 to 1000000.`);
-  return { integers: api.integers, requestsPerMinute: rate };
+/** Suite opt-in to serving an App's declared local API (whose integers and requestsPerMinute live in the App). */
+function apiOf(value: unknown, where: string): true {
+  if (value !== true) throw new Error(`${where} must be true.`);
+  return true;
 }
 
 /** `identity.landing`: an ordered list, each rule an App and what the account

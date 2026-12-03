@@ -52,10 +52,6 @@ export interface Options {
   tools: string;
   /** Print the schema in this format and exit: md, mermaid, or json. */
   export?: string;
-  /** Required for local OpenAPI export; no implicit integer wire policy. */
-  apiIntegers?: string;
-  apiReads?: boolean;
-  apiRequestsPerMinute?: string;
   /** Speak one App's API as MCP tools on stdio; the token comes from the environment. */
   appMcp?: boolean;
   /** Report on the shape and exit: text or json. */
@@ -214,18 +210,9 @@ export function parseArgs(argv: string[]): Options {
     else if (arg === '--drain-delay') opts.drainDelay = argv[++i] ?? '';
     else if (arg === '--workers') opts.workers = argv[++i] ?? '';
     else if (arg === '--shutdown-grace') opts.shutdownGrace = argv[++i] ?? '';
-    else if (arg === '--api-integers') {
-      if (opts.apiIntegers !== undefined) opts.unknown = '--api-integers (may be supplied only once)';
-      else opts.apiIntegers = argv[++i] ?? '';
-    } else if (arg === '--api-reads') {
-      if (opts.apiReads !== undefined) opts.unknown = '--api-reads (may be supplied only once)';
-      else opts.apiReads = true;
-    } else if (arg === '--app-mcp') {
+    else if (arg === '--app-mcp') {
       if (opts.appMcp !== undefined) opts.unknown = '--app-mcp (may be supplied only once)';
       else opts.appMcp = true;
-    } else if (arg === '--api-requests-per-minute') {
-      if (opts.apiRequestsPerMinute !== undefined) opts.unknown = '--api-requests-per-minute (may be supplied only once)';
-      else opts.apiRequestsPerMinute = argv[++i] ?? '';
     } else if (arg === '--config') opts.config = argv[++i] ?? '';
     else if (arg === '--no-config') opts.noConfig = true;
     else if (arg === '--no-live') opts.noLive = true;

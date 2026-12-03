@@ -90,7 +90,7 @@ Lets a person signed in to an App give an agent a token of their own, through th
 { "name": "agents", "kind": "oauth", "apps": ["lintel"], "roles": ["sales"] }
 ```
 
-`apps` names the Apps it issues for; `roles` caps what a token may carry (absent: the App's `api.roles`); `redirectHosts` limits where a client may send people back. In a tenant App each token is one membership's, never a platform-realm role's. It needs `--api-reads`, a provisioned token store and an https address, and is not served in a suite. What a client sees: [the App API](/docs/app-api/#oauth-for-agents).
+`apps` names the Apps it issues for; `roles` caps what a token may carry (absent: the App's `api.roles`); `redirectHosts` limits where a client may send people back. In a tenant App each token is one membership's, never a platform-realm role's. It needs an `api` declaration, a provisioned token store and an https address, and is not served in a suite. What a client sees: [the App API](/docs/app-api/#oauth-for-agents).
 
 ## Common mistakes
 

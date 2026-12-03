@@ -38,6 +38,8 @@ function fixture() {
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         views: ['people'],
         resources: {
           person: {

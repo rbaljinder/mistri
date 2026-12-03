@@ -125,7 +125,7 @@ const BROKEN = {
     "    computed: { late: { type: 'boolean', value: 'due_on < today and not finished' } } } },",
     "  views: { tasks: listView('Tasks', 'task', { filters: ['complted'] }) },",
     "  pages: { task: page('task', [header({ status: 'completed', destructive: ['drop'] }), fields(['name']), custom('Loud', loud)]) },",
-    "  home: 'tasks', auth: { roles: { reader: { label: 'Reader', read: true, write: true } } }, api: { version: 1, roles: ['reader'], resources: { task: { fields: ['id'] } } },",
+    "  home: 'tasks', auth: { roles: { reader: { label: 'Reader', read: true, write: true } } }, api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { task: { fields: ['id'] } } },",
     '} satisfies App);',
     '',
   ].join('\n'),

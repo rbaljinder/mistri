@@ -81,6 +81,8 @@ export function writeShopApp(
       api: {
         version: 1,
         roles: ['operator', 'editor', 'auditor', ...(options.appendOnly ? ['clerk'] : [])],
+        integers: 'decimal-string',
+        requestsPerMinute: 1000,
         resources: {
           item: { fields: ['id', 'revision', 'name', 'note'], sorts: ['id'], create: true, update: true, delete: true },
           ticket: { fields: ['id', 'revision', 'name'], sorts: ['id'] },
@@ -201,11 +203,7 @@ export async function shelfThroughApi(
   assert.deepEqual({ ...(await read('SELECT name, note FROM item WHERE id = 1')) }, { name: 'One', note: 'first' });
 
   // App MCP: the same update and delete, as tools.
-  const mcp = startAppMcp(
-    t,
-    ['--app-mcp', '--api-integers', 'decimal-string', '--config', f.config, '--app', f.appDir, '--commands', f.commands],
-    mcpEnv(token),
-  );
+  const mcp = startAppMcp(t, ['--app-mcp', '--config', f.config, '--app', f.appDir, '--commands', f.commands], mcpEnv(token));
   const tools = (await mcp.request('tools/list')).result.tools as { name: string }[];
   const tool = (prefix: string) => {
     const found = tools.find((each) => each.name.startsWith(prefix));

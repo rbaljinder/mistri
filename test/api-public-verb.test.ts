@@ -44,7 +44,14 @@ const desk = (store: string) => ({
   home: 'inquiries',
   nav: ['inquiries'],
   auth: { store, roles: { operator: { read: true } } },
-  api: { version: 1, roles: ['operator'], resources: { inquiry: { fields: ['id', 'note'] } }, commands: [ASK] },
+  api: {
+    version: 1,
+    roles: ['operator'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    resources: { inquiry: { fields: ['id', 'note'] } },
+    commands: [ASK],
+  },
 });
 
 async function deskFixture(t: TestContext, engine: Engine) {

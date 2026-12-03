@@ -175,6 +175,36 @@ export async function startSample(
     }
   };
   try {
+    if (name === 'depot') {
+      const { randomUUID } = await import('node:crypto');
+      const { loadApp } = await import('../../packages/mistri/src/server/app/apps.js');
+      const { createAppAuth } = await import('../../packages/mistri/src/server/auth/auth.js');
+      const { captureAuthStoreExclusion } = await import('../../packages/mistri/src/server/auth/sqliteStoreIdentity.js');
+      const { provisionSqliteApiTokenStore } = await import('../../packages/mistri/src/server/auth/provisionSqliteApiTokenStore.js');
+      const saved = ['XDG_CONFIG_HOME', 'BETTER_AUTH_SECRET', 'MISTRI_AUTH_ADMIN_EMAIL', 'MISTRI_AUTH_ADMIN_PASSWORD'].map(
+        (key) => [key, process.env[key]] as const,
+      );
+      process.env.XDG_CONFIG_HOME = join(directory, 'xdg');
+      process.env.BETTER_AUTH_SECRET = 'disposable-forecourt-browser-secret-at-least-thirty-two-characters';
+      process.env.MISTRI_AUTH_ADMIN_EMAIL = account.email;
+      process.env.MISTRI_AUTH_ADMIN_PASSWORD = account.password;
+      try {
+        const loaded = await loadApp(appDirectory, { commands });
+        const auth = await createAppAuth(loaded, { baseURL: 'http://127.0.0.1:1', trustedOrigins: ['http://127.0.0.1:1'] });
+        const store = auth.store;
+        auth.close();
+        provisionSqliteApiTokenStore(store, {
+          appId: loaded.app.id,
+          storeId: randomUUID(),
+          exclusions: [captureAuthStoreExclusion(db)],
+        });
+      } finally {
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    }
     const port = await withFreePort(async (port) => {
       const started = spawn(
         process.execPath,

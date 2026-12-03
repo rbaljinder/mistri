@@ -32,7 +32,7 @@ const app = parseTestApp(
     views: { items: { kind: 'list', from: 'item' } },
     home: 'items',
     auth: { roles: { reader: { read: true } } },
-    api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id'] } } },
+    api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
   },
   'PG observation fixture',
 );
@@ -139,6 +139,8 @@ test(
           {
             version: 1,
             roles: ['reader'],
+            integers: 'decimal-string',
+            requestsPerMinute: 600,
             resources: { item: { fields: ['id'] } },
             commands: [{ id: 'bump', version: 1, target: 'item', input: {} }],
           },

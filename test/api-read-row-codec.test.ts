@@ -40,7 +40,13 @@ function fixture(dialect: Dialect = 'postgres', valueType = 'text') {
       auth: { roles: { reader: { read: true } } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['reader'], resources: { item: { fields, sorts: ['id'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields, sorts: ['id'] } },
+      },
     },
     'fixture',
   );
@@ -329,7 +335,13 @@ test('the check refuses a column the API cannot say, and a filter or sort by an 
         auth: { roles: { reader: { read: true } } },
         views: { items: { kind: 'list', from: 'item' } },
         home: 'items',
-        api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'amount'], sorts: ['id'], ...resource } } },
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'amount'], sorts: ['id'], ...resource } },
+        },
       },
       'fixture',
     );

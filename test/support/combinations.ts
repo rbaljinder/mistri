@@ -134,7 +134,15 @@ export const auth = (store: string, grants: Record<string, unknown> = { read: tr
 
 /** The `api` block: the App's own versioned read exposure. */
 export const apiReads = (): Part => ({
-  root: { api: { version: 1, roles: ['operator'], resources: { item: { fields: ['id', 'name', 'status', 'version'], sorts: ['id'] } } } },
+  root: {
+    api: {
+      version: 1,
+      roles: ['operator'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      resources: { item: { fields: ['id', 'name', 'status', 'version'], sorts: ['id'] } },
+    },
+  },
 });
 
 /** A targeted command and its registry, loaded by `--commands`. */
@@ -158,7 +166,7 @@ export default defineCommands({ touch: defineCommand({ source: 'business', targe
 /** The registered command exposed by name through the `api` block: the seam
     `api.commands` × composition broke on. */
 export const apiTouchCommand = (): Part => ({
-  root: { api: { version: 1, roles: ['operator'], commands: ['touch'] } },
+  root: { api: { version: 1, roles: ['operator'], integers: 'decimal-string', requestsPerMinute: 600, commands: ['touch'] } },
 });
 
 /** The command as the App refers to it: a named action on the record, the
@@ -178,15 +186,17 @@ export const inFeature = (id: string, part: Part): Part => {
   const inside = Object.fromEntries(Object.entries(root).filter(([key]) => FEATURE_KEYS.includes(key)));
   const outside = Object.fromEntries(Object.entries(root).filter(([key]) => !FEATURE_KEYS.includes(key)));
   // A feature exposes through the App's `api`; it never opens one. So the
-  // version and the roles stay at the root and only the exposure moves,
+  // root-owned API settings stay at the root and only the exposure moves,
   // which is the shape the loader requires and the shape the defect had.
-  const api = inside.api as { version?: number; roles?: string[] } | undefined;
+  const api = inside.api as { version?: number; roles?: string[]; integers?: string; requestsPerMinute?: number } | undefined;
   if (api) {
-    const { version, roles, ...exposure } = api;
+    const { version, roles, integers, requestsPerMinute, ...exposure } = api;
     inside.api = exposure;
     outside.api = mergeRoots((outside.api as Record<string, unknown>) ?? {}, {
       ...(version === undefined ? {} : { version }),
       ...(roles === undefined ? {} : { roles }),
+      ...(integers === undefined ? {} : { integers }),
+      ...(requestsPerMinute === undefined ? {} : { requestsPerMinute }),
     });
   }
   return { ...part, root: { ...outside, features: [{ id, ...inside }] } };
@@ -479,7 +489,7 @@ export const tallyCommand = (): Part => ({
     // An untargeted command is exposed where a signed-in form already runs it.
     views: { tally: { kind: 'form', label: 'Tally', command: 'tally' } },
     nav: ['tally'],
-    api: { version: 1, roles: ['operator'], commands: ['tally'] },
+    api: { version: 1, roles: ['operator'], integers: 'decimal-string', requestsPerMinute: 600, commands: ['tally'] },
   },
   files: {
     /* Beside the manifest, where the token CLI's provision (which takes no --commands) finds the module the App's

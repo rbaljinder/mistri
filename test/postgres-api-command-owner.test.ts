@@ -161,6 +161,8 @@ test(
         {
           version: 1,
           roles: ['operator'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
           resources: { item: { fields: ['id', 'version'] } },
           commands: [{ id: 'change', version: 1, target: 'item', input: {} }],
         },

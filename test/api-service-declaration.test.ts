@@ -10,7 +10,13 @@ import { validationCode } from '../packages/mistri/src/server/build/checkProblem
 import { parseTestApp } from './support/commandCatalog.js';
 
 const roles = ['staff', 'device_bridge'];
-const base = { version: 1, roles: ['staff'], resources: { reading: { fields: ['id', 'value'] } } };
+const base = {
+  version: 1,
+  roles: ['staff'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
+  resources: { reading: { fields: ['id', 'value'] } },
+};
 const parse = (service: unknown) => parseAppApi({ ...base, service }, roles, 'fixture.api');
 const codes = (problems: readonly string[]) => problems.map(validationCode);
 

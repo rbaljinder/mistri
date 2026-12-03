@@ -74,7 +74,7 @@ Accounts are invited. The administrator adds them and sets their roles under **M
 
 ## The API
 
-A storefront or a carrier's system reaches Depot with a manager's token: `api.ts` exposes products, stock levels and pick lists to read, a supplier's contact details to update (a generic write, `update-supplier`), the dock's `shipList`, and the event feed of `order.shipped`. The seed provisions the event store `shipList` writes into. Issue a token and serve it as [App API](../../../../site/src/content/docs/docs/app-api.md) says, with `--commands test/fixtures/apps/depot/commands.ts --api-reads`. Then `GET /api/apps/depot/v1/$events` lists every shipment since the cursor you last read. `test/depot-api.test.ts` ships a pick list and reads the event back.
+A storefront or a carrier's system reaches Depot with a manager's token: `api.ts` exposes products, stock levels and pick lists to read, a supplier's contact details to update (a generic write, `update-supplier`), the dock's `shipList`, and the event feed of `order.shipped`. The seed provisions the event store `shipList` writes into. Issue a token and serve it as [App API](../../../../site/src/content/docs/docs/app-api.md) says, with `--commands test/fixtures/apps/depot/commands.ts`. Then `GET /api/apps/depot/v1/$events` lists every shipment since the cursor you last read. `test/depot-api.test.ts` ships a pick list and reads the event back.
 
 ## Tests
 

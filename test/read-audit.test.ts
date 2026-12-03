@@ -964,7 +964,13 @@ test('the App API says which reads are audited, and that one it cannot record an
       auth: { roles: { reader: { read: true } } },
       home: 'people',
       views: { people: { kind: 'list', from: 'person' }, teams: { kind: 'list', from: 'team' } },
-      api: { version: 1, roles: ['reader'], resources: { person: { fields: ['id', 'name'] }, team: { fields: ['id', 'name'] } } },
+      api: {
+        version: 1,
+        roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { person: { fields: ['id', 'name'] }, team: { fields: ['id', 'name'] } },
+      },
     },
     'openapi',
   );

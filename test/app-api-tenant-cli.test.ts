@@ -408,19 +408,7 @@ for (const { dialect, skip } of [
       // App MCP, beside the HTTP host: the same token, the same membership.
       const mcp = startAppMcp(
         t,
-        [
-          '--app-mcp',
-          '--api-integers',
-          'decimal-string',
-          '--config',
-          f.config,
-          '--app',
-          f.appDir,
-          '--policy',
-          f.policy,
-          '--commands',
-          f.commands,
-        ],
+        ['--app-mcp', '--config', f.config, '--app', f.appDir, '--policy', f.policy, '--commands', f.commands],
         mcpEnv(alice.token),
       );
       await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
@@ -662,6 +650,8 @@ test("a tenant App served from a build reports that build's id on /readyz", { ti
 const SCOPED_API = {
   version: 1,
   roles: ['member'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: { item: { fields: ['id', 'version', 'name'], sorts: ['id'] } },
   commands: ['touch', 'stock'],
   scopes: { item: { key: 'item', rows: { item: 'id' } } },
@@ -783,6 +773,8 @@ for (const { dialect, skip } of [
 const HOP_API = {
   version: 1,
   roles: ['member'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: {
     item: { fields: ['id', 'version', 'name'], sorts: ['id'] },
     note: { fields: ['id', 'item_id', 'body'], sorts: ['id'] },
@@ -854,6 +846,8 @@ for (const { dialect, skip } of [
 const SERVICE_API = {
   version: 1,
   roles: ['member'],
+  integers: 'decimal-string',
+  requestsPerMinute: 600,
   resources: {
     item: { fields: ['id', 'version', 'name'], sorts: ['id'] },
     note: { fields: ['id', 'item_id', 'body'], sorts: ['id'] },

@@ -356,18 +356,7 @@ test(
     assert.equal((await feed(f.tokens.auditor, '?limit=201')).status, 400);
     assert.equal((await feed(f.tokens.auditor, '?since=1')).status, 400);
     // The operator's whole document, without a server: the same feed channel.
-    const exported = await runCli([
-      '--app',
-      f.appDir,
-      '--config',
-      f.config,
-      '--commands',
-      f.commands,
-      '--export',
-      'asyncapi',
-      '--api-integers',
-      'number',
-    ]);
+    const exported = await runCli(['--app', f.appDir, '--config', f.config, '--commands', f.commands, '--export', 'asyncapi']);
     assert.equal(exported.code, 0, exported.err);
     assert.deepEqual(Object.keys(JSON.parse(exported.out).components.messages).sort(), ['event.ticket.renamed', 'event.vault.flagged']);
     // AsyncAPI: a token's document names the feed events it may read, and no webhook or inbound endpoint.

@@ -118,30 +118,65 @@ test('read route parser recognizes $openapi.yaml and $docs without affecting $op
 });
 
 test('parseAppApi, composeAppApi and apiAuthorityFacts handle explorer and auto safely', () => {
-  const plain = parseAppApi({ version: 1, roles: ['reader'] }, ['reader'])!;
+  const plain = parseAppApi({ version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 }, ['reader'])!;
   assert.equal(plain.explorer, undefined);
   assert.equal(plain.auto, undefined);
 
-  const enabled = parseAppApi({ version: 1, roles: ['reader'], explorer: true, auto: true }, ['reader'])!;
+  const enabled = parseAppApi(
+    { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, explorer: true, auto: true },
+    ['reader'],
+  )!;
   assert.equal(enabled.explorer, true);
   assert.deepEqual(enabled.auto, { resources: true, writes: true, views: true, commands: true, events: true, exclude: [] });
 
-  const custom = parseAppApi({ version: 1, roles: ['reader'], explorer: false, auto: { writes: false, exclude: ['secret_log'] } }, [
-    'reader',
-  ])!;
+  const custom = parseAppApi(
+    {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      explorer: false,
+      auto: { writes: false, exclude: ['secret_log'] },
+    },
+    ['reader'],
+  )!;
   assert.equal(custom.explorer, undefined);
   assert.deepEqual(custom.auto, { resources: true, writes: false, views: true, commands: true, events: true, exclude: ['secret_log'] });
 
-  const disabled = parseAppApi({ version: 1, roles: ['reader'], auto: false }, ['reader'])!;
+  const disabled = parseAppApi({ version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, auto: false }, [
+    'reader',
+  ])!;
   assert.equal(disabled.auto, undefined);
 
-  assert.throws(() => parseAppApi({ version: 1, roles: ['reader'], explorer: 'yes' }, ['reader']), /explorer/);
-  assert.throws(() => parseAppApi({ version: 1, roles: ['reader'], auto: { writes: 'no' } }, ['reader']), /writes/);
   assert.throws(
-    () => composeAppApi({ version: 1, roles: ['reader'] }, [{ id: 'f', api: { explorer: true } }], ['reader']),
+    () => parseAppApi({ version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, explorer: 'yes' }, ['reader']),
+    /explorer/,
+  );
+  assert.throws(
+    () =>
+      parseAppApi({ version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, auto: { writes: 'no' } }, [
+        'reader',
+      ]),
+    /writes/,
+  );
+  assert.throws(
+    () =>
+      composeAppApi(
+        { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 },
+        [{ id: 'f', api: { explorer: true } }],
+        ['reader'],
+      ),
     /root App only/,
   );
-  assert.throws(() => composeAppApi({ version: 1, roles: ['reader'] }, [{ id: 'f', api: { auto: true } }], ['reader']), /root App only/);
+  assert.throws(
+    () =>
+      composeAppApi(
+        { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 },
+        [{ id: 'f', api: { auto: true } }],
+        ['reader'],
+      ),
+    /root App only/,
+  );
 
   const factsPlain = apiAuthorityFacts(plain, {}).map((f) => f.fact);
   assert.ok(!factsPlain.some((f) => f.includes('explorer') || f.includes('auto')));
@@ -175,6 +210,8 @@ test('deriveAutoApi exposes readable resources, honors role ceilings, hidden col
       api: {
         version: 1,
         roles: ['operator', 'auditor'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         auto: { exclude: ['audit_log'] },
       },
     },
@@ -324,6 +361,8 @@ async function startAutoApiServer(t: TestContext, opts: { explorer: boolean; pub
         api: {
           version: 1,
           roles: ['operator', 'auditor'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
           auto: true,
           publicSpec: opts.publicSpec,
           ...(opts.explorer ? { explorer: true } : {}),
@@ -619,7 +658,7 @@ test('hardening: YAML depth/doc-marker/Accept bounds, Explorer U+2028 escaping, 
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
       auth: { roles: { reader: { read: ['file_pk', 'item'] } } },
-      api: { version: 1, roles: ['reader'], auto: { exclude: ['items'] } },
+      api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, auto: { exclude: ['items'] } },
     },
     'pkguard.json',
   );

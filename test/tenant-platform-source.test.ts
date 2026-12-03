@@ -292,16 +292,29 @@ test('DSL: a platform-only source is refused with what it needs', () => {
       'lending.ts',
     );
   assert.equal(
-    exposing({ version: 1, roles: ['staff'], resources: { lead: { fields: ['id', 'name'] } } }).api?.version,
+    exposing({
+      version: 1,
+      roles: ['staff'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      resources: { lead: { fields: ['id', 'name'] } },
+    }).api?.version,
     1,
     'an App with a platform-only source still serves its own resources',
   );
   assert.throws(
-    () => exposing({ version: 1, roles: ['staff'], resources: { 'applicants.applicant': { fields: ['id'] } } }),
+    () =>
+      exposing({
+        version: 1,
+        roles: ['staff'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { 'applicants.applicant': { fields: ['id'] } },
+      }),
     /api\.resources\.applicants\.applicant names "applicants\.applicant", which belongs to the platform-only source "applicants"/,
   );
   assert.throws(
-    () => exposing({ version: 1, roles: ['staff'], views: ['applicants'] }),
+    () => exposing({ version: 1, roles: ['staff'], integers: 'decimal-string', requestsPerMinute: 600, views: ['applicants'] }),
     /api\.views\.applicants names "applicants\.applicant", which belongs to the platform-only source "applicants"/,
   );
   // Nor the platform realm's own view or command, even over the App's own
@@ -317,12 +330,18 @@ test('DSL: a platform-only source is refused with what it needs', () => {
       'lending.ts',
     );
   assert.equal(
-    withPlatformView({ version: 1, roles: ['staff'], resources: { lead: { fields: ['id', 'name'] } } }).api?.version,
+    withPlatformView({
+      version: 1,
+      roles: ['staff'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      resources: { lead: { fields: ['id', 'name'] } },
+    }).api?.version,
     1,
     'the platform realm may keep its own view; only exposing it is refused',
   );
   assert.throws(
-    () => withPlatformView({ version: 1, roles: ['staff'], views: ['audit'] }),
+    () => withPlatformView({ version: 1, roles: ['staff'], integers: 'decimal-string', requestsPerMinute: 600, views: ['audit'] }),
     /api\.views\.audit exposes a platform-realm view, which an API token cannot be served/,
   );
   /* And a view that says nothing itself, placed in the platform's group — the
@@ -339,7 +358,7 @@ test('DSL: a platform-only source is refused with what it needs', () => {
       'lending.ts',
     );
   assert.throws(
-    () => placedInPlatformGroup({ version: 1, roles: ['staff'], views: ['audit'] }),
+    () => placedInPlatformGroup({ version: 1, roles: ['staff'], integers: 'decimal-string', requestsPerMinute: 600, views: ['audit'] }),
     /api\.views\.audit exposes a platform-realm view, which an API token cannot be served/,
   );
   assert.throws(
@@ -347,6 +366,8 @@ test('DSL: a platform-only source is refused with what it needs', () => {
       exposing({
         version: 1,
         roles: ['staff'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { lead: { fields: ['id', 'name'] } },
         commands: [{ id: 'approve', version: 1, target: 'lead', input: {}, realm: 'platform' }],
       }),

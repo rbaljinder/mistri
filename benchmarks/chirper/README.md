@@ -1,6 +1,6 @@
 # Chirper API Benchmark Suite
 
-Reproducible head-to-head benchmark comparing **Mistri** (`--api-reads` and `/api/view/run`) against minimal equivalent **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** apps on an identical live PostgreSQL 16 workload.
+Reproducible head-to-head benchmark comparing **Mistri** (App API and `/api/view/run`) against minimal equivalent **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** apps on an identical live PostgreSQL 16 workload.
 
 Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://github.com/laravel/laravel-framework-benchmarking-2026) (`k6/benchmark.js`).
 
@@ -25,13 +25,13 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
 | **Fastify 5 + `pg`** *(raw Node ceiling)* | None (bare route) | 402 ms | 2.60 / 5.55 / 11.43 ms | 7.1% | 97.9 MiB | **1,023.7 RPS** | 95,491 | 225.2 MiB |
 | **TanStack Start + Nitro + `pg`** | None (bare route) | 273 ms | 3.47 / 7.98 / 23.25 ms | 9.4% | 127.3 MiB | **929.6 RPS** | 88,488 | 348.3 MiB |
 | **Laravel Rust** *(ORM `.paginate(50)`)* | None (bare route) | < 50 ms | 2.59 / 4.76 / 6.96 ms | 5.4% | 26.7 MiB | **740.3 RPS** | 76,354 | 90.0 MiB |
-| **Mistri `--api-reads` (default 30s cache)** | **Bearer + RBAC + HMAC + OpenAPI** | 2,058 ms | **4.40 / 11.20 / 26.02 ms** | **13.9%** | 303.9 MiB | **509.9 RPS** | **57,640** | 445.5 MiB |
+| **Mistri App API (default 30s cache)** | **Bearer + RBAC + HMAC + OpenAPI** | 2,058 ms | **4.40 / 11.20 / 26.02 ms** | **13.9%** | 303.9 MiB | **509.9 RPS** | **57,640** | 445.5 MiB |
 | **Next.js 16 + `pg`** *(App Router)* | None (bare route) | 841 ms | 6.25 / 16.87 / 27.57 ms | 15.3% | 262.4 MiB | **463.1 RPS** | 55,571 | 429.1 MiB |
 | **Mistri `/api/view/run`** | Dynamic view planner | 641 ms | 5.99 / 14.27 / 20.78 ms | 15.1% | 264.3 MiB | **356.9 RPS*** | 17,228* | 428.3 MiB |
 
 ### Methodology Notes (Apples-to-Apples Transparency)
 
-- **What Mistri `--api-reads` includes out of the box:** Every request enforces bearer-token authentication, RBAC role & column projection authorization, AES-256-GCM authenticated keyset cursor sealing/verification, schema-drift protection, and OpenAPI wire codec validation. The Fastify, TanStack Start, Next.js, and Laravel Rust apps in this suite are bare unauthenticated route handlers with none of those layers.
+- **What Mistri App API includes out of the box:** Every request enforces bearer-token authentication, RBAC role & column projection authorization, AES-256-GCM authenticated keyset cursor sealing/verification, schema-drift protection, and OpenAPI wire codec validation. The Fastify, TanStack Start, Next.js, and Laravel Rust apps in this suite are bare unauthenticated route handlers with none of those layers.
 - **Why Fastify & TanStack Start exceed Laravel Rust on peak RPS here:** Laravel Rust's ORM (`Chirp::query().with(Chirp::author).order_by(Chirp::id.desc()).paginate(50)`) executes 3 SQL queries per feed page (`COUNT(*)`, `chirps`, and eager-loaded `authors`), whereas the Node reference apps and Mistri execute a single `JOIN` query with keyset pagination. Even with 3× SQL queries, Laravel Rust uses 4–10× less RAM and the lowest CPU.
 - **\*Mistri `/api/view/run` overload shedding:** Peaks at `~441 RPS` in the next window before its built-in concurrency limiter sheds excess load with fast `503`s to keep tail latency bounded (`p99 161 ms` vs `1,606 ms` under unbounded queuing).
 
@@ -56,7 +56,7 @@ until docker exec chirper-pg pg_isready -U bench -d chirper >/dev/null 2>&1; do 
 docker exec -i chirper-pg psql -U bench -d chirper < benchmarks/chirper/schema.sql
 ```
 
-### 2. Run Mistri (`--api-reads`)
+### 2. Run Mistri (App API)
 
 ```bash
 node --conditions=mistri-built benchmarks/chirper/setup-mistri.mjs
@@ -66,7 +66,7 @@ MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-
   taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
   --app benchmarks/chirper/mistri/app \
   --config benchmarks/chirper/mistri/mistri.json \
-  --port 43340 --api-reads --api-integers number --api-requests-per-minute 1000000 &
+  --port 43340 &
 PID=$!
 
 ./benchmarks/chirper/run-one.sh mistri-api mistri-api http://127.0.0.1:43340 "$PID" steady 50 50 45s "$TOKEN" identity

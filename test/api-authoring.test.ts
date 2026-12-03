@@ -28,6 +28,8 @@ const validate = ajv.compile({ $ref: 'app.schema.json#/$defs/apiDraft' });
 const base = () => ({
   version: 1,
   roles: ['reader'],
+  integers: 'decimal-string' as const,
+  requestsPerMinute: 600,
   resources: { lead: expose(['id', 'status'], { filters: ['status'], sorts: ['id'] }) },
 });
 
@@ -67,6 +69,11 @@ test('draft schema and runtime take generic writes as true only, refuse actions,
   }
   for (const raw of [
     { ...base(), version: 0 },
+    { ...base(), integers: undefined },
+    { ...base(), integers: 'rounded' },
+    { ...base(), requestsPerMinute: undefined },
+    { ...base(), requestsPerMinute: 0 },
+    { ...base(), requestsPerMinute: 1_000_001 },
     { ...base(), publicSpec: 'true' },
     { ...base(), roles: [] },
     { ...base(), description: ' ' },
@@ -115,7 +122,14 @@ test('active read metadata is accepted by App schema and runtime without enablin
   const feature = { ...app, features: [{ id: 'extra', api: { resources: { lead: expose(['id']) } } }] };
   assert.equal(validateApp(feature), true, JSON.stringify(validateApp.errors));
   assert.ok(parseTestApp(feature, 'reads').api);
-  for (const [key, value] of Object.entries({ version: 1, roles: ['reader'], publicSpec: false, description: 'Root only' })) {
+  for (const [key, value] of Object.entries({
+    version: 1,
+    roles: ['reader'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    publicSpec: false,
+    description: 'Root only',
+  })) {
     const invalid = { ...app, features: [{ id: 'extra', api: { [key]: value } }] };
     assert.equal(validateApp(invalid), false, key);
   }
@@ -134,33 +148,77 @@ function authoringTypes() {
   defineApp({
     ...root,
     features: [contributed],
-    api: { version: 1, roles: ['reader'], views: ['leads', { view: 'archive', label: 'Archive' }], resources: { lead: expose(['id']) } },
+    api: {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      views: ['leads', { view: 'archive', label: 'Archive' }],
+      resources: { lead: expose(['id']) },
+    },
   });
   // @ts-expect-error API role must be declared by the root
-  defineApp({ ...root, api: { version: 1, roles: ['missing'] } });
+  defineApp({ ...root, api: { version: 1, roles: ['missing'], integers: 'decimal-string', requestsPerMinute: 600 } });
   // @ts-expect-error API views must be list views, not dashboards
-  defineApp({ ...root, api: { version: 1, roles: ['reader'], views: ['dashboard'] } });
-  // @ts-expect-error wrapped API view references are checked too
-  defineApp({ ...root, api: { version: 1, roles: ['reader'], views: [{ view: 'missing' }] } });
-  // @ts-expect-error exposure resources must have root declarations
-  defineApp({ ...root, api: { version: 1, roles: ['reader'], resources: { missing: expose(['id']) } } });
+  defineApp({ ...root, api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600, views: ['dashboard'] } });
+  defineApp({
+    ...root,
+    api: {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      // @ts-expect-error wrapped API view references are checked too
+      views: [{ view: 'missing' }],
+    },
+  });
+  defineApp({
+    ...root,
+    api: {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      // @ts-expect-error exposure resources must have root declarations
+      resources: { missing: expose(['id']) },
+    },
+  });
   const badFeature = defineFeature({ id: 'wrong', api: { views: ['missing'] } });
-  // @ts-expect-error feature API references are checked where all contributors are known
-  defineApp({ ...root, features: [badFeature], api: { version: 1, roles: ['reader'] } });
+  defineApp({
+    ...root,
+    // @ts-expect-error feature API references are checked where all contributors are known
+    features: [badFeature],
+    api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 },
+  });
   // @ts-expect-error generic feature inference must not admit root API knobs
   defineFeature({ id: 'wrong', api: { views: ['leads'], roles: ['reader'] } });
   // @ts-expect-error feature version is root-owned even when equal
   defineFeature({ id: 'wrong', api: { views: ['leads'], version: 1 } });
+  // @ts-expect-error feature integer wire format is root-owned
+  defineFeature({ id: 'wrong', api: { views: ['leads'], integers: 'decimal-string' } });
+  // @ts-expect-error feature rate limit is root-owned
+  defineFeature({ id: 'wrong', api: { views: ['leads'], requestsPerMinute: 600 } });
   // @ts-expect-error feature public specification visibility is root-owned
   defineFeature({ id: 'wrong', api: { views: ['leads'], publicSpec: false } });
   // @ts-expect-error root documentation belongs to the root API block
   defineFeature({ id: 'wrong', api: { views: ['leads'], description: 'Root docs' } });
   const unbound = defineFeature({ id: 'wrong', resources: { missing: {} }, api: { resources: { missing: expose(['id']) } } });
   // @ts-expect-error a feature cannot supply its own missing root resource declaration
-  defineApp({ ...root, features: [unbound], api: { version: 1, roles: ['reader'] } });
-  // @ts-expect-error direct features are checked as well as defineFeature results
-  defineApp({ ...root, features: [{ id: 'wrong', api: { views: ['leads'], version: 1 } }], api: { version: 1, roles: ['reader'] } });
-  const wide: ApiConfig = { version: 1, roles: ['runtime'], views: ['runtime'], resources: { runtime: expose(['id']) } };
+  defineApp({ ...root, features: [unbound], api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 } });
+  defineApp({
+    ...root,
+    // @ts-expect-error direct features are checked as well as defineFeature results
+    features: [{ id: 'wrong', api: { views: ['leads'], version: 1 } }],
+    api: { version: 1, roles: ['reader'], integers: 'decimal-string', requestsPerMinute: 600 },
+  });
+  const wide: ApiConfig = {
+    version: 1,
+    roles: ['runtime'],
+    integers: 'decimal-string',
+    requestsPerMinute: 600,
+    views: ['runtime'],
+    resources: { runtime: expose(['id']) },
+  };
   defineApp({ ...root, api: wide });
   const wideFeature: ApiFeatureConfig = { views: ['runtime'], resources: { runtime: expose(['id']) } };
   defineApp({ ...root, features: [defineFeature({ id: 'wide', api: wideFeature })], api: wide });
@@ -204,6 +262,8 @@ function schemaAuthoringTypes() {
     api: {
       version: 1,
       roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { lead: expose(['id', 'status', 'owner_id.name'], { filters: ['status'], sorts: ['id'] }) },
     },
   } satisfies TypedAppConfig<Tables>;

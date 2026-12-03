@@ -32,7 +32,13 @@ const app = parseAppConfig(
     auth: { roles: { reader: { read: true } } },
     home: 'people',
     views: { people: { kind: 'list', from: 'person' } },
-    api: { version: 1, roles: ['reader'], resources: { person: { fields: ['id', 'rank', 'name'], sorts: ['rank'] } } },
+    api: {
+      version: 1,
+      roles: ['reader'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
+      resources: { person: { fields: ['id', 'rank', 'name'], sorts: ['rank'] } },
+    },
   },
   'test',
 );

@@ -67,11 +67,6 @@ export async function serveApi(
       '127.0.0.1',
       '--port',
       String(port),
-      '--api-reads',
-      '--api-integers',
-      'decimal-string',
-      '--api-requests-per-minute',
-      '1000',
     ]),
     { cwd: ROOT, env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'] },
   );
@@ -208,6 +203,8 @@ export function writeLedgerApp(
       api: {
         version: 1,
         roles: ['operator'],
+        integers: 'decimal-string',
+        requestsPerMinute: 1000,
         resources: {
           item: {
             fields: ['id', 'version', 'name', ...(options.rank ? ['rank'] : [])],
@@ -344,6 +341,8 @@ export function writeDepotApp(
       api: options.api ?? {
         version: 1,
         roles: ['member'],
+        integers: 'decimal-string',
+        requestsPerMinute: 1000,
         resources: { item: { fields: running ? ['id', 'version', 'name'] : ['id', 'name'], sorts: ['id'] } },
         ...(running ? { commands: names } : {}),
         ...(options.choose ? { views: ['mine'] } : {}),

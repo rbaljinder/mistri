@@ -4599,7 +4599,7 @@ type FeatureRefs<C, F> = {
   flags?: FlagRefs<F>;
   audiences?: AudienceRefs<C, F>;
   experiments?: ExperimentRefs<C, F>;
-  api?: ApiRefs<C, F> & { version?: never; roles?: never; publicSpec?: never; network?: never; description?: never; service?: never };
+  api?: ApiRefs<C, F> & { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never };
   views?: { [I in Keys<ViewsOf<F>>]: ViewRefs<C, ViewsOf<F>[I]> };
   pages?: { [I in Keys<PagesOf<F>>]: PageRefs<C, PagesOf<F>[I]> };
   auth?: { roles?: { [R in Keys<RolesOf<F>>]: RoleRefs<C, RolesOf<F>[R]> } };
@@ -4661,7 +4661,7 @@ export declare function defineApp<const C extends AppConfig>(app: C & AppRefs<C>
 /* What a feature can check alone: its fragment, and that it says nothing that is the App's. Its
    embeds, selectors, calls to action, pages and home are checked by defineApp, where every feature is known. */
 type FeatureLocalRefs<F> = {
-  api?: { version?: never; roles?: never; publicSpec?: never; network?: never; description?: never; service?: never };
+  api?: { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never };
   /* Its resources' conditions are read against their tables here, where the feature is whole; the App's check does not read them again. */
   resources?: { [T in Keys<ResourcesOf<F>>]?: ResourceGuard<T, ResourcesOf<F>[T]> };
   nav?: FragmentRefs<F>;
@@ -4705,6 +4705,10 @@ export interface ApiAutoConfig {
 export interface DraftApiConfig {
   version: number;
   roles: readonly string[];
+  /** Wire format for 64-bit integers in API, OpenAPI, AsyncAPI, and MCP payloads: 'decimal-string' or 'number'. */
+  integers: 'decimal-string' | 'number';
+  /** Per-token arrival budget (requests per minute, 1 to 1000000), counted in this process. */
+  requestsPerMinute: number;
   /** Serve the OpenAPI document at `…/$openapi` without a token: every declared operation, without roles or
       standing queries. Absent or false, each token reads its own narrowed document. */
   publicSpec?: boolean;

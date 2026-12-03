@@ -43,6 +43,8 @@ function fixture() {
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { item: { fields, filters: fields.filter((name) => name !== 'hidden'), sorts: ['id'] } },
       },
     },

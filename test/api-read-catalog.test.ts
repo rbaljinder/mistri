@@ -45,6 +45,8 @@ function exposure(extra: Record<string, unknown> = {}) {
     {
       version: 1,
       roles: ['reader', 'limited'],
+      integers: 'decimal-string',
+      requestsPerMinute: 600,
       resources: { lead: { fields: ['id', 'status', 'owner_id.name', 'amount'], filters: ['status'], sorts: ['id'] } },
       ...extra,
     },

@@ -459,6 +459,8 @@ const apiApp = (store: string, table?: string) =>
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         resources: { orderEvents: { fields: ['id', 'note', 'correlation_id', 'correlation_id.title'], filters: ['note'], sorts: ['id'] } },
         views: ['order-events'],
       },

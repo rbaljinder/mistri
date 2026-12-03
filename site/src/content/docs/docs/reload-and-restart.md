@@ -55,7 +55,7 @@ is answered by the new start. One that waits 30 seconds (a save that did not loa
 starting again", with `Retry-After`. An open stream, such as a page's live updates, ends with the old start and
 reconnects. A second `mistri dev` on the same App directory refuses, naming the first one's pid and port.
 
-With `--api-reads` the App API is restart-only: a save retires its reads until the server restarts. An App with
+An App that declares `api` is restart-only for its API routes: a save retires its reads until the server restarts. An App with
 an authority.lock starts only when the lock agrees with what it grants, so accept a reviewed change with
 `mistri check --app <dir> --write-authority` before restarting.
 

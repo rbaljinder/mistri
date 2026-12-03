@@ -11,6 +11,8 @@ import { expose } from '@mistriwork/mistri/app';
 api: {
   version: 1,
   roles: ['operator'],
+  integers: 'decimal-string',
+  requestsPerMinute: 120,
   resources: { item: expose(['id', 'revision', 'name'], { filters: ['name'], sorts: ['id'] }) },
   views: ['open-items'],
   commands: ['change'],
@@ -19,8 +21,9 @@ api: {
 
 <!-- no sample: no sample App declares an api block; build-an-api starts one. -->
 
-Nothing is served until you ask for it, and only on loopback unless the App
-and the operator both choose the network. It works on SQLite and PostgreSQL.
+Declaring `api` in an App serves its API routes automatically, on loopback
+unless the App (`network: true`) and the operator both choose the network. It
+works on SQLite and PostgreSQL.
 
 ## Declare what the API exposes
 
@@ -28,6 +31,8 @@ and the operator both choose the network. It works on SQLite and PostgreSQL.
 | --- | --- |
 | `version` | The API version, in every route (`/v1`). |
 | `roles` | The App roles a token may carry. Never more than they already grant. |
+| `integers` | Wire representation for 64-bit integers: `'decimal-string'` or `'number'`. Required; no default. |
+| `requestsPerMinute` | Per-token rate budget (`1` to `1000000`), counted in this process. Required; no default. |
 | `resources` | `expose(fields, { filters?, sorts?, create?, update?, delete? })` per resource: exact columns; new database columns are never added. `create`, `update` and `delete` are generic writes, off by default: commands named `create-<resource>`, `update-<resource>` and `delete-<resource>` on the routes below, held to the token's roles' own editor rules (field ceilings, validation, transitions, stamps). |
 | `views` | List views served as filtered reads. |
 | `events` | Command events the feed serves (`task.completed`); each is a token operation, `event:<name>`. Apps whose roles read all rows only. |
@@ -114,12 +119,12 @@ Scopes are for Apps whose rows are already limited: a row-policy App
 
 ```sh
 mistri --app ./ledger --config ./mistri.json --commands ./ledger/commands.ts \
-  --host 127.0.0.1 --port 4111 \
-  --api-reads --api-integers decimal-string --api-requests-per-minute 120
+  --host 127.0.0.1 --port 4111
 ```
 
-`--api-integers` (`decimal-string` or `number`) and the request budget have no
-defaults. Leave out `--commands` when the App exposes none. Routes live under
+`api.integers` (`decimal-string` or `number`) and `api.requestsPerMinute` are
+declared in the App with no defaults. Leave out `--commands` when the App
+exposes none. Routes live under
 `/api/apps/<app-id>/v<version>`:
 
 | Request | Does |
@@ -152,7 +157,7 @@ Refusals are problem details with a `code` and an `outcome` (`not_applied`, or
 
 ### Rate limits
 
-`--api-requests-per-minute` is each token's budget, and a valid token is
+`api.requestsPerMinute` is each token's budget, and a valid token is
 judged by it alone. Requests without a token, and tokens the server refuses,
 spend a second budget per client address (at most 60 a minute); over it they
 wait. Over either, the answer is `429` with `Retry-After`. The counts live in
@@ -162,12 +167,11 @@ the process: a restart or a second process starts afresh.
 
 Set `network: true` in the App's `api`, then listen beyond loopback: another
 `--host`, an `--allowed-host`, or `--trust-proxy` for the proxy in front.
-Either alone is refused at startup.
+Listening beyond loopback without `api.network: true` is refused at startup.
 
 ```sh
 mistri --app ./ledger --config ./mistri.json --host 0.0.0.0 --port 4111 \
-  --allowed-host api.example.com --trust-proxy 10.0.0.5 \
-  --api-reads --api-integers decimal-string --api-requests-per-minute 120
+  --allowed-host api.example.com --trust-proxy 10.0.0.5
 ```
 
 Only scoped bearer tokens are accepted, and only for the `Host` you allow.
@@ -185,7 +189,7 @@ and a retry under the same key replays its receipt. The token comes from `MISTRI
 ```sh
 claude mcp add ledger -e MISTRI_API_TOKEN=<token> -- \
   mistri --app /srv/ledger --config /srv/mistri.json \
-  --commands /srv/ledger/commands.ts --app-mcp --api-integers decimal-string
+  --commands /srv/ledger/commands.ts --app-mcp
 ```
 
 Give it a token issued for this use alone, with the fewest operations and a
@@ -256,7 +260,7 @@ to and, with `--jobs`, the signed inbound endpoints.
 
 ```sh
 mistri --app ./ledger --config ./mistri.json --commands ./ledger/commands.ts \
-  --export openapi --api-integers decimal-string > current-api.json
+  --export openapi > current-api.json
 mistri compare-openapi previous-api.json current-api.json
 ```
 
@@ -327,7 +331,7 @@ mistri api-token issue --app ./depot --config ./depot.json --store-id <uuid> \
   --label "North API" --expires-at 2026-10-01T00:00:00Z
 ```
 
-Serve it with `--policy` beside `--api-reads` or `--app-mcp`. The token reads
+Serve it with `--policy` (or with `--app-mcp` for stdio MCP). The token reads
 and runs only that tenant's rows; a changed membership or suspended tenant is
 refused on the next call. Platform-realm views, commands and sources cannot be
 exposed. A tenant token has no receipt recovery: retry with the same

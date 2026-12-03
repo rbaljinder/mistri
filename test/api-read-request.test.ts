@@ -17,6 +17,8 @@ const app = () =>
       api: {
         version: 1,
         roles: ['reader'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
         views: ['people'],
         resources: {
           person: { fields: ['id', 'name', 'rank'], filters: ['id', 'rank'], sorts: ['rank'] },

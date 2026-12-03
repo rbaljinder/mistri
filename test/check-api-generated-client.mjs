@@ -36,7 +36,13 @@ try {
         auth: { roles: { reader: { read: true } } },
         resources: { item: {} },
         views: { items: { kind: 'list', from: 'item' } },
-        api: { version: 1, roles: ['reader'], resources: { item: { fields: ['id', 'name'], filters: ['name'], sorts: ['id'] } } },
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'name'], filters: ['name'], sorts: ['id'] } },
+        },
       },
       'generated-client',
     );

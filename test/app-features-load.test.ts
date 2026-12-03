@@ -97,7 +97,14 @@ describe('the loader and authority.lock', () => {
     const dir = write('api-commands', {
       ...manifest(),
       nav: ['leads', { feature: 'inventory' }],
-      api: { version: 1, roles: ['clerk'], resources: { lead: { fields: ['id', 'name'] } }, commands: ['change'] },
+      api: {
+        version: 1,
+        roles: ['clerk'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { lead: { fields: ['id', 'name'] } },
+        commands: ['change'],
+      },
       features: [
         {
           id: 'inventory',

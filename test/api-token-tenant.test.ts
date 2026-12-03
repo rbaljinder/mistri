@@ -98,7 +98,7 @@ test('an all App refuses a token bound to a tenant membership', () => {
       auth: { roles: { member: { read: true } } },
       views: { items: { kind: 'list', from: 'item' } },
       home: 'items',
-      api: { version: 1, roles: ['member'], resources: { item: { fields: ['id'] } } },
+      api: { version: 1, roles: ['member'], integers: 'decimal-string', requestsPerMinute: 600, resources: { item: { fields: ['id'] } } },
     },
     'test',
   );
@@ -242,7 +242,15 @@ test(
   { timeout: 120000 },
   async (t) => {
     const f = await depot(t);
-    for (const api of [{ version: 1, roles: ['member'], resources: { item: { fields: ['id', 'tenant_id'] } } }]) {
+    for (const api of [
+      {
+        version: 1,
+        roles: ['member'],
+        integers: 'decimal-string',
+        requestsPerMinute: 600,
+        resources: { item: { fields: ['id', 'tenant_id'] } },
+      },
+    ]) {
       const app = JSON.parse(await import('node:fs').then((fs) => fs.readFileSync(join(f.appDir, 'app.json'), 'utf8')));
       writeFileSync(join(f.appDir, 'app.json'), JSON.stringify({ ...app, api }));
       writeFileSync(join(f.appDir, 'authority.lock'), (await loadApp(f.appDir, { lock: 'report' })).authority!.report);
