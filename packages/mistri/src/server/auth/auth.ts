@@ -1073,8 +1073,15 @@ export async function createAppAuth(
   // needs the manifest and paths, never the handlers; inspect descriptors
   // before separating them so an accessor cannot run during capture.
   const metadata = tenantOptions(loaded, LOADED_APP_KEYS);
-  /* A page's loaders and the App's human checks are code beside the commands: authentication needs none of them. */
-  loaded = captureTenantData({ ...metadata, commands: undefined, loaders: undefined, challenges: undefined }) as unknown as LoadedApp;
+  /* A page's loaders, the App's human checks, and custom server routes/middleware are code beside the commands: authentication needs none of them. */
+  loaded = captureTenantData({
+    ...metadata,
+    commands: undefined,
+    loaders: undefined,
+    challenges: undefined,
+    routes: undefined,
+    middleware: undefined,
+  }) as unknown as LoadedApp;
   /* The transport is trusted server code, not evidence: held apart from what
      is captured. Taken off the options without invoking an accessor, as
      captureTenantData reads the rest; spreading the options first ran a

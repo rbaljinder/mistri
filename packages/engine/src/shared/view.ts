@@ -135,7 +135,7 @@ function viewConditions(view: ViewDef): Filter | undefined {
           group.map((c): Condition => ({
             column: c.path,
             op: c.op,
-            value: c.value,
+            ...(c.value === undefined ? {} : { value: c.value }),
             ...(c.collation === undefined ? {} : { collation: c.collation }),
             ...(c.other === undefined ? {} : { other: c.other }),
             ...(c.any === undefined ? {} : { any: c.any }),
@@ -929,7 +929,11 @@ export function parseViewQuery(
         group.map(
           (c): ViewCondition =>
             anys.get(c.column) ??
-            (c.other === undefined ? { path: c.column, op: c.op, value: c.value } : { path: c.column, op: c.op, other: c.other }),
+            (c.other !== undefined
+              ? { path: c.column, op: c.op, other: c.other }
+              : c.value === undefined
+                ? { path: c.column, op: c.op }
+                : { path: c.column, op: c.op, value: c.value }),
         ),
       ),
     },
@@ -1057,7 +1061,11 @@ function anyRowsOf(
       filter = {
         groups: parsed.filter.groups.map((group) =>
           group.map((c): Condition =>
-            c.other === undefined ? { column: c.path, op: c.op, value: c.value } : { column: c.path, op: c.op, other: c.other },
+            c.other !== undefined
+              ? { column: c.path, op: c.op, other: c.other }
+              : c.value === undefined
+                ? { column: c.path, op: c.op }
+                : { column: c.path, op: c.op, value: c.value },
           ),
         ),
       };

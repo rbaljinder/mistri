@@ -70,6 +70,27 @@ export function observeSqliteTenantAccountToken(
   );
 }
 
+const readCatalogCache = new WeakMap<AppDef, WeakMap<DatabaseSchema, ReadonlyArray<ReturnType<typeof scopeOperation>>>>();
+function cachedReadScopeOperations(app: AppDef, schema: DatabaseSchema) {
+  if (!Object.isFrozen(app) || !Object.isFrozen(schema)) {
+    assertAppApiContext(app);
+    return apiReadTokenCatalog(app.api!, app, schema).operations.map((operation) => scopeOperation(operation));
+  }
+  let bySchema = readCatalogCache.get(app);
+  if (!bySchema) {
+    bySchema = new WeakMap();
+    readCatalogCache.set(app, bySchema);
+  }
+  let ops = bySchema.get(schema);
+  if (!ops) {
+    assertAppApiContext(app);
+    const catalog = apiReadTokenCatalog(app.api!, app, schema);
+    ops = Object.freeze(catalog.operations.map((operation) => Object.freeze(scopeOperation(operation))));
+    bySchema.set(schema, ops);
+  }
+  return ops;
+}
+
 function observeAccountToken(
   db: DatabaseSync,
   input: { app: AppDef; schema?: DatabaseSchema; storeId: string; assertCurrent: () => void; oauth?: OAuthCeiling },
@@ -95,8 +116,8 @@ function observeAccountToken(
     // A tenant catalog serves a tenant App's token only, and never beside the
     // ordinary command evidence: its commands are already in its catalog.
     if (tenant ? commands !== undefined || app.auth?.rows !== 'tenant' : app.auth?.rows === 'tenant') return refuse();
-    if (!commands && !tenant) assertAppApiContext(app);
-    const catalog = tenant ?? commands ?? apiReadTokenCatalog(app.api, app, schema!);
+    const precomputedOps = !tenant && !commands ? cachedReadScopeOperations(app, schema!) : undefined;
+    const catalog = tenant ?? commands;
     const id = apiTokenSecretId(rawCredential);
     // Reading a row is not wrapped: a row that will not decode is a judgement
     // about what is stored, not proof the store is down, and the two cannot be
@@ -124,7 +145,7 @@ function observeAccountToken(
     const parent = parentId === undefined ? undefined : store.lookup(parentId);
     active();
     const rowScope = observedRowScope(stored.record, app, parent?.record, now);
-    const operations = catalog.operations.map((operation) => scopeOperation(operation));
+    const operations = precomputedOps ?? catalog!.operations.map((operation) => scopeOperation(operation));
     const bound = service
       ? narrowTenantServiceTokenScope(record, app, { appId: app.id, subject: stored.record.subject }, operations, now)
       : tenant

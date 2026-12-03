@@ -352,6 +352,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       commands: undefined,
       loaders: undefined,
       challenges: undefined,
+      routes: undefined,
+      middleware: undefined,
     }) as unknown as LoadedApp;
     tenantIdentifier(loaded.path, 32768);
     tenantRecord(loaded.app);
