@@ -188,6 +188,13 @@ export interface DashboardDef {
     public?: true;
     /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner. */
     layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
+    /** Declarative single-record (+ parent/child includes) binding resolved by SSR and CustomPageBody. */
+    recordQuery?: {
+      readonly from: string;
+      readonly param: string;
+      readonly show?: readonly string[];
+      readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+    };
     /** A record's tab (pages/<list view>/[id]/<tab>.page.tsx): drawn in that record's tab strip, never as a room. */
     record?: ServedRecordTab;
   };

@@ -119,6 +119,7 @@ export default defineConfig({
             { label: 'Plug in a control kit', slug: 'docs/control-kits' },
             { label: 'Build on the behaviors', slug: 'docs/behaviors' },
             { label: 'Page recipes', slug: 'docs/page-recipes' },
+            { label: 'SSR, ISR, routes and middleware', slug: 'docs/web-platform' },
             { label: 'The general path', slug: 'docs/general-path' },
             { label: 'Mount in your server', slug: 'docs/mount-in-your-server' },
             { label: 'Embed in a React app', slug: 'docs/embed-in-a-react-app' },

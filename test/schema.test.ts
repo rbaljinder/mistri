@@ -152,6 +152,9 @@ function usedKeys(node: unknown, into = new Set<string>()): Set<string> {
         'on',
         // A resource's timers: `at` is keyed by the date column each one waits for.
         'at',
+        // `ui.redirects` and `ui.rewrites` are keyed by authored in-App paths (`/shop/*`, `/collection`).
+        'redirects',
+        'rewrites',
       ].includes(key)
     ) {
       for (const inner of Object.values(value)) usedKeys(inner, into);

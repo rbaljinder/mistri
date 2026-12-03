@@ -98,7 +98,40 @@ Install & build each reference app in its subdirectory, start it pinned to CPU 0
 ./benchmarks/chirper/run-one.sh fastify laravel-rust http://127.0.0.1:43330 "$PID" ramp 50 2500 120s "" identity
 ```
 
-### 4. Clean up
+### 4. Run SSR / ISR HTML Benchmark (`bench-ssr.js`)
+
+Compare full HTML SSR/ISR rendering (`70%` latest-50 feed HTML + `30%` single chirp detail HTML with dynamic metadata) across **Mistri** (`benchmarks/chirper/mistri-ssr`), **Next.js 16** (`/feed` & `/chirps/[id]` with `revalidate = 30`), and **TanStack Start** (`/feed` & `/chirps/$id`):
+
+```bash
+# Mistri public SSR + built-in 30s ISR cache + lean site JS bundle
+MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long \
+  taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
+  --app benchmarks/chirper/mistri-ssr/app \
+  --config benchmarks/chirper/mistri-ssr/mistri.json \
+  --port 43341 &
+PID=$!
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh mistri-ssr mistri-ssr http://127.0.0.1:43341 "$PID" steady 50 50 45s "" identity
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh mistri-ssr mistri-ssr http://127.0.0.1:43341 "$PID" ramp 50 2500 120s "" identity
+kill -INT "$PID"
+
+# Next.js 16 App Router ISR (revalidate = 30)
+(cd benchmarks/chirper/nextjs && npm install && npm run build && \
+  NODE_ENV=production taskset -c 0 node ./node_modules/next/dist/bin/next start -H 127.0.0.1 -p 43310) &
+PID=$!
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh nextjs-ssr nextjs-ssr http://127.0.0.1:43310 "$PID" steady 50 50 45s "" identity
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh nextjs-ssr nextjs-ssr http://127.0.0.1:43310 "$PID" ramp 50 2500 120s "" identity
+kill -INT "$PID"
+
+# TanStack Start (Nitro SSR)
+(cd benchmarks/chirper/tanstack-start && npm install && npm run build && \
+  NODE_ENV=production PORT=43320 HOST=127.0.0.1 taskset -c 0 node .output/server/index.mjs) &
+PID=$!
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh tanstack-ssr tanstack-ssr http://127.0.0.1:43320 "$PID" steady 50 50 45s "" identity
+BENCH_SCRIPT=bench-ssr.js ./benchmarks/chirper/run-one.sh tanstack-ssr tanstack-ssr http://127.0.0.1:43320 "$PID" ramp 50 2500 120s "" identity
+kill -INT "$PID"
+```
+
+### 5. Clean up
 
 ```bash
 docker rm -f chirper-pg

@@ -33,6 +33,8 @@ else
   K6_CMD=("$K6")
 fi
 
+BENCH_SCRIPT="${BENCH_SCRIPT:-bench.js}"
+
 "${K6_CMD[@]}" run \
   -e BASE_URL="$BASE_URL" \
   -e TARGET="$TARGET" \
@@ -43,7 +45,7 @@ fi
   -e DURATION="$DURATION" \
   -e ENCODING="$ENCODING" \
   --out "json=${OUTDIR}/samples.json.gz" \
-  "${SCRIPT_DIR}/bench.js" \
+  "${SCRIPT_DIR}/${BENCH_SCRIPT}" \
   > "$OUTDIR/k6-summary.txt" 2>&1 || true
 
 kill "$MON_PID" 2>/dev/null || true

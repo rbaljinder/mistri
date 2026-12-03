@@ -405,6 +405,13 @@ export interface UiPageFrame {
   loaderParams?: Readonly<Record<string, readonly string[]>>;
   /** Nested layout component IDs wrapping this page outer-to-inner (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`). */
   layouts?: readonly string[];
+  /** Declarative single-record (+ parent/child includes) binding (`definePage({ record })`). */
+  recordQuery?: {
+    readonly from: string;
+    readonly param: string;
+    readonly show?: readonly string[];
+    readonly include?: ViewIncludeSpec;
+  };
   /**
    * The record a page is a tab of (`pages/accounts/[id]/map.page.tsx`): its resource and key, what `useRecordKey` gives.
    * A test's frame (`renderPage(page, { record })`) knows no file and so no resource: any the page reads is answered.

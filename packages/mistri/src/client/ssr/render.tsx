@@ -241,17 +241,45 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         });
         const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
 
-        /* Preload the page's primary loader result (`data` prop) if declared. */
-        const initialData = input.page.loader
-          ? await host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined)
-          : undefined;
+        /* Preload the page's primary loader result (`data` prop) and/or declarative `record` binding in parallel. */
+        const recQuery = input.page.recordQuery;
+        const resolveRecordKey = (): string | number | undefined => {
+          if (!recQuery) return undefined;
+          const raw = input.place[recQuery.param];
+          if (raw === undefined || raw === '') return undefined;
+          const table = input.schema.tables.find((t) => t.id === recQuery.from || t.name === recQuery.from);
+          const pkCol = table?.columns.find((c) => c.primaryKey);
+          const numericPk = pkCol ? /int|num|dec|real|float|double/i.test(pkCol.type) : false;
+          if (numericPk) {
+            const head = raw.split('-')[0] ?? '';
+            const n = Number(head);
+            return Number.isInteger(n) && n > 0 ? n : undefined;
+          }
+          return raw;
+        };
+        const recordKey = resolveRecordKey();
+        const [initialData, initialRecord] = await Promise.all([
+          input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
+          recQuery && recordKey !== undefined
+            ? host
+                .record(recQuery.from, recordKey, recQuery.show, {
+                  page: input.viewKey,
+                  ...(recQuery.include ? { include: recQuery.include } : {}),
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
-        /* TanStack-Start-style co-located dynamic SEO: reuse the loader's data with zero duplicate DB reads. */
+        /* Co-located dynamic SEO: reuse the loader's `data` and/or declarative `record` with zero duplicate DB reads. */
         const seoFn = (PageComponent as { definition?: { seo?: unknown } }).definition?.seo;
         if (typeof seoFn === 'function' && !input.signedIn && input.onSeo) {
           try {
-            const rawSeo = seoFn({ data: initialData ?? null, params: input.place });
+            const rawSeo = seoFn({
+              data: initialData ?? null,
+              ...(recQuery ? { record: initialRecord ?? null } : {}),
+              params: input.place,
+            });
             if (rawSeo !== undefined && rawSeo !== null) {
               input.onSeo(parsePageSeo(rawSeo, input.viewKey));
             }
@@ -277,7 +305,12 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
 
         const noopRefresh = () => {};
-        const pageProps = { data: initialData ?? null, props: {}, refresh: noopRefresh };
+        const pageProps = {
+          data: initialData ?? null,
+          ...(recQuery ? { record: initialRecord ?? null } : {}),
+          props: {},
+          refresh: noopRefresh,
+        };
         const componentId = input.dashboard.sections[0]?.component?.id;
         let renderedPage: ReactNode = componentId
           ? createElement(

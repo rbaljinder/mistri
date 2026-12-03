@@ -886,9 +886,19 @@ interface AppPageManifest {
   render?: import('./appPublicCache.js').PageRenderMode;
   /** Nested layouts (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`) wrapping this page outer-to-inner (Preview). */
   layouts?: import('@mistriwork/engine/shared/appComponents.js').ComponentDecl[];
+  /** Declarative single-record (+ joined parent/child includes) binding resolved during SSR and client navigation (Preview). */
+  recordQuery?: AppPageRecordQuery;
   /** A record's tab (`pages/accounts/[id]/map.page.tsx`): the list view whose records it is under, their table, and its word
       after the record's address (`/compass/accounts/13/map`). Such a page has no address or menu entry of its own. */
   record?: AppPageRecord;
+}
+
+/** Declarative single-record binding (`definePage({ record: { from, param?, show?, include? } })`). */
+export interface AppPageRecordQuery {
+  readonly from: string;
+  readonly param: string;
+  readonly show?: readonly string[];
+  readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
 }
 
 /** Where a page that is a record's tab is drawn. */

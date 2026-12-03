@@ -13,7 +13,7 @@ import {
   Text,
   useFormat,
   useHref,
-  useMessage,
+  useMessages,
   Value,
 } from '@mistriwork/mistri/page';
 
@@ -23,6 +23,17 @@ const page = definePage({
   public: true,
   head: false,
   reads: ['listing', 'listing_photo'],
+  cache: { fresh: '2 minutes', stale: '10 minutes', tags: ['foundry:door'] },
+  seo: {
+    title: 'Foundry Market — Curated Vintage Design & Objects',
+    description: 'Curated mid-century cameras, studio audio, lighting, and furniture vetted by our in-house curators.',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Store',
+      name: 'Foundry Market',
+      description: 'Curated vintage marketplace for mid-century cameras, audio, lighting, and furniture.',
+    },
+  },
   component: DoorPage,
 });
 export default page;
@@ -32,6 +43,7 @@ const CATEGORIES = ['Cameras', 'Furniture', 'Audio', 'Lighting'] as const;
 function DoorPage(): ReactNode {
   const fmt = useFormat();
   const href = useHref();
+  const t = useMessages('door');
   const { data } = page.useRows('listing', {
     query: 'status = live',
     show: ['id', 'title', 'maker', 'category', 'year_made', 'condition', 'city', 'price_cents', 'was_price_cents'],
@@ -40,19 +52,6 @@ function DoorPage(): ReactNode {
   });
   const rows = data ?? [];
   const lead = rows[0];
-
-  const eyebrow = useMessage('door.eyebrow');
-  const headline = useMessage('door.headline');
-  const leadCopy = useMessage('door.lead');
-  const exploreLabel = useMessage('door.explore');
-  const sellLabel = useMessage('door.sell');
-  const browseByCategory = useMessage('door.browseByCategory');
-  const freshEyebrow = useMessage('door.freshEyebrow');
-  const freshHeading = useMessage('door.freshHeading');
-  const filterAll = useMessage('door.filterAll', { count: rows.length });
-  const leadMonthly = useMessage('door.monthlyEstimate', {
-    amount: lead ? fmt.money(Math.round(lead.price_cents / 12), { minor: true, round: true }) : '',
-  });
 
   return (
     <Stack gap="section">
@@ -71,7 +70,7 @@ function DoorPage(): ReactNode {
               eyebrow={`${lead.maker} · ${lead.year_made}`}
               title={lead.title}
               value={<Value resource="listing" column="price_cents" value={lead.price_cents} row={lead} />}
-              note={leadMonthly}
+              note={t('monthlyEstimate', { amount: fmt.money(Math.round(lead.price_cents / 12), { minor: true, round: true }) })}
               meta={lead.city}
               priority
             />
@@ -79,18 +78,18 @@ function DoorPage(): ReactNode {
         }
       >
         <Stack gap="field" justify="center">
-          <Eyebrow>{eyebrow}</Eyebrow>
-          <Heading level={1}>{headline}</Heading>
-          <Text muted>{leadCopy}</Text>
+          <Eyebrow>{t('eyebrow')}</Eyebrow>
+          <Heading level={1}>{t('headline')}</Heading>
+          <Text muted>{t('lead')}</Text>
           <Row gap="field">
             <ButtonLink href={href.page('browse')} variant="primary">
-              {exploreLabel}
+              {t('explore')}
             </ButtonLink>
             <ButtonLink href="/form/consign" variant="secondary">
-              {sellLabel}
+              {t('sell')}
             </ButtonLink>
           </Row>
-          <Row gap="tight" ariaLabel={browseByCategory}>
+          <Row gap="tight" ariaLabel={t('browseByCategory')}>
             {CATEGORIES.map((cat) => (
               <ButtonLink key={cat} href={href.page('browse', { q: `category = "${cat}"` })} variant="secondary" size="sm">
                 {cat}
@@ -103,13 +102,13 @@ function DoorPage(): ReactNode {
       <Stack gap="field">
         <Row justify="between" align="end">
           <Stack gap="tight">
-            <Eyebrow>{freshEyebrow}</Eyebrow>
+            <Eyebrow>{t('freshEyebrow')}</Eyebrow>
             <Heading level={2} size="xl">
-              {freshHeading}
+              {t('freshHeading')}
             </Heading>
           </Stack>
           <ButtonLink href={href.page('browse')} variant="ghost" size="sm">
-            {filterAll}
+            {t('filterAll', { count: rows.length })}
           </ButtonLink>
         </Row>
 

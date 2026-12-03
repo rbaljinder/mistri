@@ -128,9 +128,10 @@ export function Panel({
   );
 }
 
-/** What a page's component is drawn with: its loader's result, and the props the platform placed it with. */
-export interface PageProps<D = unknown> {
+/** What a page's component is drawn with: its loader's result, declarative record, and the props the platform placed it with. */
+export interface PageProps<D = unknown, Rec = unknown> {
   data: D;
+  record?: Rec;
   props: Readonly<Record<string, unknown>>;
 }
 
@@ -155,6 +156,7 @@ const FIELDS = [
   'cache',
   'seo',
   'render',
+  'record',
 ];
 
 /** The keys `defineSurface` takes: a free-form page's, but what only something drawn by mistri has (server/app/appSurfaces.ts). */

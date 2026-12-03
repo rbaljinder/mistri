@@ -11,18 +11,47 @@ import type { PageLoader } from '../commands/pageLoaders.js';
  * table's resource declares. An undeclared or unknown one is named here, where the author can fix it, not found by a
  * request. Whether this reader is served it (a field grant) is the run's to say.
  */
-function checkDerivedReads(app: AppDef, loader: PageLoader, name: string, at: string): void {
-  for (const [table, names] of Object.entries(loader.derived ?? {})) {
-    const resource = app.resources?.[loader.source ? logicalResource(app, loader.source, table) : table];
+function checkDerivedEntries(
+  app: AppDef,
+  source: string | undefined,
+  derived: Readonly<Record<string, readonly string[]>> | undefined,
+  name: string,
+  at: string,
+): void {
+  for (const [table, names] of Object.entries(derived ?? {})) {
+    const qualified = source ? logicalResource(app, source, table) : table;
+    const resource = app.resources?.[qualified];
     const known = [...Object.keys(resource?.computed ?? {}), ...Object.keys(resource?.rollups ?? {})];
     const stray = names.find((each) => !known.includes(each));
     if (stray !== undefined) {
       throw new Error(
-        `[page-loader] ${at}: its loader "${name}" reads "${table}.${stray}", which is no computed column or rollup of "${table}"` +
+        `[page-loader] ${at}: its loader "${name}" reads "${table}.${stray}", which is no computed column or rollup of "${qualified}"` +
           `${known.length ? ` (it has ${known.join(', ')})` : ''}. List only the ones the App declares.`,
       );
     }
   }
+}
+
+function checkDerivedReads(app: AppDef, loader: PageLoader, name: string, at: string): void {
+  checkDerivedEntries(app, loader.source, loader.derived, name, at);
+  for (const extra of Object.values(loader.sources ?? {})) {
+    checkDerivedEntries(app, extra.source, extra.derived, name, at);
+  }
+}
+
+/** Every logical resource a loader reads across its primary source and any extra `sources`, excluding elevated primary reads. */
+function loaderLogicalReads(app: AppDef, loader: PageLoader, includeElevated = false): string[] {
+  const out: string[] = [];
+  for (const table of loader.reads) {
+    if (!includeElevated && loader.elevate?.read.includes(table)) continue;
+    out.push(loader.source ? logicalResource(app, loader.source, table) : table);
+  }
+  for (const extra of Object.values(loader.sources ?? {})) {
+    for (const table of extra.reads) {
+      out.push(logicalResource(app, extra.source, table));
+    }
+  }
+  return out;
 }
 
 /**
@@ -109,7 +138,7 @@ export function checkPageLoaders(app: AppDef, loaders: Readonly<Record<string, P
         );
       }
       /* A table the loader elevates is read under the App's authority, not the page's reader's: no part of the page's reads. */
-      const stray = loader.reads.find((resource) => !view.page!.reads.includes(resource) && !loader.elevate?.read.includes(resource));
+      const stray = loaderLogicalReads(app, loader).find((resource) => !view.page!.reads.includes(resource));
       if (stray) {
         throw new Error(
           `[page-loader] ${at}: its loader "${name}" reads "${stray}", which the page does not declare in its reads. A loader reads what its page reads` +
@@ -143,7 +172,7 @@ export function checkPageLoaders(app: AppDef, loaders: Readonly<Record<string, P
       );
     }
     checkElevation(app, loader, name, at, { surface: true });
-    const stray = loader.reads.find((resource) => !surface.reads.includes(resource));
+    const stray = loaderLogicalReads(app, loader, true).find((resource) => !surface.reads.includes(resource));
     if (stray) {
       throw new Error(
         `[page-loader] ${at}: its loader "${name}" reads "${stray}", which the surface does not declare in its reads. A loader reads what its surface reads.`,

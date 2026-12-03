@@ -115,6 +115,7 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
 export const BUDGET = {
   mistri: {
     public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 520_000, br: 67_300 } },
+    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 520_000, br: 67_300 } },
     app: { script: { raw: 1_701_000, br: 464_000 }, style: { raw: 523_000, br: 67_300 } },
   },
 };
@@ -308,6 +309,7 @@ export function embedRequires(embed = dirname(EMBED)) {
     page names its own (vite.config.ts PAGES): an App's preloads the shell with the App's chrome. */
 export const SURFACES = {
   public: { bin: 'mistri', page: 'index.public.html', chunks: [] },
+  site: { bin: 'mistri', page: 'index.site.html', chunks: [] },
   app: { bin: 'mistri', page: 'index.html', chunks: [] },
 };
 /** A surface's ceilings: its binary's. */

@@ -71,6 +71,7 @@ const PAGE_KEYS = [
   'seo',
   'dynamicSeo',
   'render',
+  'recordQuery',
 ];
 /** The keys `defineLayout` takes, beside `component`. */
 const LAYOUT_KEYS = ['reads', 'optionalReads'];
@@ -401,6 +402,11 @@ export function placePages(
       extraOptionalReads.length > 0
         ? [...new Set([...(Array.isArray(fields.optionalReads) ? (fields.optionalReads as unknown[]) : []), ...extraOptionalReads])]
         : fields.optionalReads;
+    if (page.record && fields.recordQuery !== undefined) {
+      throw new Error(
+        `[page-file] ${at} is a record's tab (pages/<view>/[id]/<tab>.page.tsx) and cannot also declare definePage({ record }).`,
+      );
+    }
     views[page.key] = {
       kind: 'page',
       label: fields.label,
@@ -426,6 +432,7 @@ export function placePages(
         'seo',
         'dynamicSeo',
         'render',
+        'recordQuery',
       ]),
       ...(mergedReads !== undefined ? { reads: mergedReads } : {}),
       ...(mergedOptionalReads !== undefined ? { optionalReads: mergedOptionalReads } : {}),
@@ -516,6 +523,10 @@ function standIn(module: HostModule): string {
   if (typeof fields.seo === 'function') {
     delete fields.seo;
     fields.dynamicSeo = true;
+  }
+  if (fields.record !== undefined) {
+    fields.recordQuery = fields.record;
+    delete fields.record;
   }
   return { [Symbol.for(${JSON.stringify(FIELDS)})]: fields, component };
 }`,

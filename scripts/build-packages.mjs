@@ -146,6 +146,7 @@ const expected = [
   'packages/cloudflare/dist/hostCertificates.d.ts',
   'packages/mistri/dist/client/index.html',
   'packages/mistri/dist/client/index.public.html',
+  'packages/mistri/dist/client/index.site.html',
   'packages/mistri/dist/ssr/render.js',
   'packages/mistri/dist/ui/index.js',
   'packages/mistri/dist/observe/observe/index.html',

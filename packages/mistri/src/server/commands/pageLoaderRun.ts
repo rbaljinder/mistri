@@ -63,6 +63,8 @@ export async function runPageLoader(options: {
   schema: DatabaseSchema;
   /** A declared resource's table in `schema` (logicalResource for a qualified source). */
   logical?: (local: string) => string;
+  /** Resolve a table on an extra named source (`loader.sources`) to its logical name in `schema`. */
+  logicalFor?: (source: string, local: string) => string;
   params: Readonly<Record<string, string | undefined>>;
   viewer: PageLoaderViewer;
   /** The instant the page is loaded at. */
@@ -299,6 +301,128 @@ export async function runPageLoader(options: {
     ...(options.chosen ? { chosen: options.chosen } : {}),
   });
   const db = Object.freeze(Object.fromEntries(Object.entries(handles).map(([name, handle]) => [name, readOnly(handle)])));
+  /* Additional declared sources (`defineLoader({ sources: { carrier: ... } })`): each gets its own read-only
+     CommandTables over the same reader, schema, revocation gate, and timeout — supporting both secondary databases
+     and `"kind": "http"` OpenAPI sources in a single loader. */
+  const extraSourcesObj: Record<string, Record<string, ReadTable<UntypedRow>>> = Object.create(null);
+  const resolveExtra = options.logicalFor ?? ((source: string, local: string) => `${source}.${local}`);
+  for (const [alias, extra] of Object.entries(loader.sources ?? {})) {
+    const extraIdOf = (local: string) => tableNamed(options.schema, resolveExtra(extra.source, local))?.id;
+    const extraFound = extra.reads.every((name) => extraIdOf(name) !== undefined)
+      ? commandCatalog(options.schema, extra.reads, (name) => extraIdOf(name)!)
+      : undefined;
+    const extraCatalog = extraFound && zonedCatalog(extraFound, options.timezone);
+    if (!extraCatalog) {
+      throw new PageLoaderRefused(403, 'page_undeclared', `The loader "${options.name}" reads what this reader cannot.`);
+    }
+    const extraChild = (local: string): string => {
+      const id = extraIdOf(local);
+      if (id === undefined)
+        throw new PageLoaderRefused(403, 'page_undeclared', `The loader "${options.name}" reads what this reader cannot.`);
+      return id;
+    };
+    const extraTx = Object.freeze({
+      query: async (request: Parameters<Adapter['query']>[0]) => {
+        if (!open) throw revoked();
+        const result = await reader.query({
+          ...request,
+          table: extraIdOf(request.table)!,
+          ...(request.filter ? { filter: renamedAnyRows(request.filter, extraChild) } : {}),
+        });
+        if (!open) throw revoked();
+        return result;
+      },
+      count: async (table: string, filter?: Parameters<Adapter['count']>[1]) => {
+        if (!open) throw revoked();
+        if (!reader.count)
+          throw new PageLoaderRefused(403, 'loader_refused', `The loader "${options.name}" cannot count "${extra.source}.${table}" here.`);
+        const result = await reader.count(extraIdOf(table)!, filter ? renamedAnyRows(filter, extraChild) : undefined);
+        if (!open) throw revoked();
+        return result;
+      },
+      ...(reader.aggregate
+        ? {
+            aggregate: async (request: Parameters<NonNullable<Adapter['aggregate']>>[0]) => {
+              if (!open) throw revoked();
+              const result = await reader.aggregate!({ ...request, table: extraIdOf(request.table)! });
+              if (!open) throw revoked();
+              return result;
+            },
+          }
+        : {}),
+    });
+    const extraReadDerived: NonNullable<Parameters<typeof createCommandDb>[0]['readDerived']> = async (request) => {
+      if (!open) throw revoked();
+      const base = extraIdOf(request.table)!;
+      const meta = tableNamed(options.schema, resolveExtra(extra.source, request.table))!;
+      const served = (each: string) => Object.hasOwn(meta.rollups ?? {}, each) || Object.hasOwn(meta.computed ?? {}, each);
+      const stray = request.names.find((each) => !served(each) || meta.columns.some((column) => column.name === each));
+      if (stray !== undefined) {
+        throw new PageLoaderRefused(
+          403,
+          'loader_refused',
+          `The loader "${options.name}" asks for "${stray}" of ${extra.source}.${request.table}, which is not a computed column or rollup this reader is served.`,
+        );
+      }
+      const view: ViewDef = {
+        id: `loader:${options.name}:${alias}`,
+        name: `${options.name}:${alias}`,
+        base,
+        columns: [...meta.columns.map((column) => column.name), ...request.names].map((path) => ({ path })),
+        ...viewFilterOf(request.filter),
+        ...(request.orderBy.length
+          ? { orderBy: request.orderBy.map((order) => ({ path: order.column, direction: order.direction })) }
+          : {}),
+        limit: request.limit,
+      };
+      try {
+        const read = await readView(reader as unknown as ResourceReader, options.schema, view, { limit: request.limit }, 'none');
+        if (!open) throw revoked();
+        return { rows: read.result.rows as never };
+      } catch (error) {
+        if (error instanceof ResourceReadError && error.status !== 501)
+          throw new PageLoaderRefused(403, 'loader_refused', `The loader "${options.name}": ${error.message}`);
+        throw error;
+      }
+    };
+    const extraCountDerived: NonNullable<Parameters<typeof createCommandDb>[0]['countDerived']> = async (request) => {
+      if (!open) throw revoked();
+      const base = extraIdOf(request.table)!;
+      const meta = tableNamed(options.schema, resolveExtra(extra.source, request.table))!;
+      const view: ViewDef = {
+        id: `loader:${options.name}:${alias}`,
+        name: `${options.name}:${alias}`,
+        base,
+        columns: [{ path: meta.columns[0]!.name }],
+        ...viewFilterOf(request.filter),
+      };
+      try {
+        const counted = await readViewCount(reader as unknown as ResourceReader, options.schema, view, undefined, { exact: true });
+        if (!open) throw revoked();
+        return counted.count;
+      } catch (error) {
+        if (error instanceof ResourceReadError && error.status !== 501)
+          throw new PageLoaderRefused(403, 'loader_refused', `The loader "${options.name}": ${error.message}`);
+        throw error;
+      }
+    };
+    const extraHasDerived = Boolean(extra.derived && Object.keys(extra.derived).length);
+    const extraHandles = createCommandDb({
+      tx: extraTx,
+      catalog: extraCatalog,
+      read: extra.reads,
+      write: [],
+      now: () => options.now,
+      ...(extraHasDerived ? { derived: extra.derived } : {}),
+      ...(extraHasDerived || typeof reader.runView === 'function' ? { readDerived: extraReadDerived } : {}),
+      ...(typeof reader.countView === 'function' ? { countDerived: extraCountDerived } : {}),
+      ...(options.chosen ? { chosen: options.chosen } : {}),
+    });
+    extraSourcesObj[alias] = Object.freeze(
+      Object.fromEntries(Object.entries(extraHandles).map(([name, handle]) => [name, readOnly(handle)])),
+    );
+  }
+  const sources = Object.freeze(extraSourcesObj);
   let timer: NodeJS.Timeout | undefined;
   const timeUp = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -315,6 +439,7 @@ export async function runPageLoader(options: {
           loader.load(
             Object.freeze({
               db: db as never,
+              sources: sources as never,
               cte: cteOf(handles),
               params: Object.freeze({ ...options.params }),
               viewer: options.viewer,

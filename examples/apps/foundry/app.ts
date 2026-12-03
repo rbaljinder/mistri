@@ -14,6 +14,7 @@ export default defineApp<App>({
     providers: ['email'],
     public: {
       read: ['listing', 'listing_photo', 'seller'],
+      cache: { fresh: '2 minutes', stale: '10 minutes', tags: ['foundry'] },
     },
     roles: {
       curator: {
@@ -135,6 +136,12 @@ export default defineApp<App>({
           { label: msg('site.footerConsign'), href: '/form/consign' },
         ],
       },
+    },
+    redirects: {
+      '/shop/*': { to: '/browse', status: 301 },
+    },
+    rewrites: {
+      '/collection': '/browse',
     },
   },
 });

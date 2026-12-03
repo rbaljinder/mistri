@@ -84,12 +84,11 @@ export async function start() {
      leaves without waiting on the full tenantShell UI chunk; when a returning tab already holds a tenant context,
      the shell and chrome chunks also start evaluating in parallel while /api/tenant/enter is in flight. */
   const entersTenant = Boolean(requestedApp && !via && landingAt?.kind !== 'sign-in' && shellQuery('meta[name="mistri-tenant-enters"]'));
-  /* Overlap shell + chrome chunk evaluation with the initial /api/tenant/enter or /api/whoami RTT without fetching shell on public/sign-in pages. */
+  /* Overlap shell + chrome chunk evaluation with the initial /api/tenant/enter or /api/whoami RTT without fetching shell on public/sign-in/site pages. */
+  const hasShellPreload = Boolean(shellQuery('link[rel="modulepreload"][href*="shell-"]'));
+  const isSitePage = Boolean(!hasShellPreload && shellQuery('link[rel="modulepreload"][href*="site-"]'));
   const warmsShell = Boolean(
-    requestedApp &&
-    !via &&
-    landingAt?.kind !== 'sign-in' &&
-    (entersTenant || landingAt?.kind !== 'root' || shellQuery('link[rel="modulepreload"][href*="shell"]')),
+    requestedApp && !via && !isSitePage && landingAt?.kind !== 'sign-in' && (entersTenant || landingAt?.kind !== 'root' || hasShellPreload),
   );
   const shellWarm = warmsShell
     ? Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js'), ...(entersTenant ? [import('./tenantShell.js')] : [])])
@@ -153,6 +152,13 @@ export async function start() {
   if (landingAt?.kind === 'sign-in' && me.signedIn && me.headless === true) {
     (await import('./headlessLanding.js')).landHeadless();
     return;
+  }
+  /* Signed-out visitor on a public App's custom `definePage({ public: true })`: boot the lean `site` surface so
+     storefronts, directories, and portals never download the staff shell (`app.js`, `appnav.js`). Non-custom rooms
+     (built-in lists/forms/landings) never enter this branch in production because the server sends `index.html`. */
+  if (isSitePage && !me.signedIn && me.public === true && requestedApp && landingAt?.kind !== 'sign-in') {
+    const handled = await (await import('./siteSurface.js')).bootPublicSite(me, requestedApp, path);
+    if (handled) return;
   }
   /* The kit's shell and the App's chrome, two chunks the page preloads together (vite.config.ts, `surfaces`). */
   const [{ boot }, { appChrome }] = await (shellWarm ?? Promise.all([import('@mistriwork/kit/client/app.js'), import('./appnav.js')]));

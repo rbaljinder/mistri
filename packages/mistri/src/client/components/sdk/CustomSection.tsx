@@ -17,6 +17,7 @@
 import { ComponentStyleScope, UiSurfaceSeamContext } from '@mistriwork/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { api, primaryKey, state } from '@mistriwork/kit/client/core.js';
 import { appNow, formatTimezone } from '@mistriwork/kit/client/locale.js';
 import { zonedNow } from '../../../shared/appZone.js';
@@ -53,7 +54,7 @@ type SectionComponentProps =
       /** That window's bounds, as its reads compared against them: `start` in it, `end` the first moment after. */
       window?: { start: string; end: string };
     }
-  | { props: Record<string, unknown>; data: unknown; refresh: () => void };
+  | { props: Record<string, unknown>; data: unknown; record?: UiRow | null; refresh: () => void };
 
 /* One loader per build of a component (componentKey.ts), kept for the page's
    life: a part that has arrived draws at once on its next mount, one that
@@ -259,6 +260,23 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   const place = pageLoadPlace(frame, frame.loader);
   const componentId = section.component?.id;
   const layoutIds = frame.layouts;
+  const rec = frame.recordQuery;
+  const rawRecordParam = rec ? frame.get(rec.param) : undefined;
+  const recordKey = useMemo(() => {
+    if (!rec || rawRecordParam === undefined || rawRecordParam === '') return undefined;
+    const activeSchema = host.schema ?? state.schema;
+    const table = activeSchema ? tableNamed(activeSchema, rec.from) : undefined;
+    const pkCol = table ? primaryKey(table)[0] : undefined;
+    const colMeta = pkCol ? table?.columns.find((c) => c.name === pkCol) : undefined;
+    const numericPk = colMeta ? /int|num|dec|real|float|double/i.test(colMeta.type) : false;
+    if (numericPk) {
+      const head = rawRecordParam.split('-')[0] ?? '';
+      const n = Number(head);
+      if (Number.isInteger(n) && n > 0) return n;
+      return undefined;
+    }
+    return rawRecordParam;
+  }, [host.schema, rec, rawRecordParam]);
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
     if (componentId) void loadComponent(componentId).catch(() => {});
@@ -270,17 +288,53 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     enabled: frame.loader !== undefined,
     placeholderData: keepPreviousData,
   });
+  const boundRecord = useQuery({
+    queryKey: [
+      'mistri-page-record',
+      ...host.scope,
+      frame.view,
+      rec?.from ?? '',
+      recordKey ?? null,
+      rec?.show ?? null,
+      rec?.include ?? null,
+    ],
+    queryFn: async () => {
+      if (!rec || recordKey === undefined) return null;
+      return (
+        (await host.record(rec.from, recordKey, rec.show, {
+          page: frame.view,
+          ...(rec.include ? { include: rec.include } : {}),
+        })) ?? null
+      );
+    },
+    enabled: rec !== undefined && recordKey !== undefined,
+    placeholderData: keepPreviousData,
+  });
   if (!section.component) return null;
   if (frame.loader !== undefined) {
     if (loaded.isError) return <Problem text={loaded.error.message} retry={() => void loaded.refetch()} />;
     if (loaded.data === undefined)
       return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
   }
+  if (rec !== undefined && recordKey !== undefined) {
+    if (boundRecord.isError) return <Problem text={boundRecord.error.message} retry={() => void boundRecord.refetch()} />;
+    if (boundRecord.data === undefined)
+      return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
+  }
+  const refresh = () => {
+    if (frame.loader !== undefined) void loaded.refetch();
+    if (rec !== undefined && recordKey !== undefined) void boundRecord.refetch();
+  };
   let body: ReactNode = (
     <CustomBody
       id={section.component.id}
       className="custom-room"
-      given={{ props: section.props ?? {}, data: loaded.data ?? null, refresh: () => void loaded.refetch() }}
+      given={{
+        props: section.props ?? {},
+        data: loaded.data ?? null,
+        ...(rec ? { record: recordKey !== undefined ? (boundRecord.data ?? null) : null } : {}),
+        refresh,
+      }}
     />
   );
   if (layoutIds?.length) {

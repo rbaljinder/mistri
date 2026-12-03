@@ -72,10 +72,41 @@ export interface PageLoaderViewer {
 /** A `reads` entry's table: `'invoice.balance'` is the `invoice` table's, a plain name its own. */
 type ReadTableOf<Name extends string> = Name extends `${infer T}.${string}` ? T : Name;
 
+/** One additional source read by a multi-source loader (`defineLoader({ sources: { carrier: ... } })`). */
+interface PageLoaderExtraSource {
+  readonly source: string;
+  readonly reads: readonly string[];
+  readonly derived: Readonly<Record<string, readonly string[]>>;
+}
+
+/** Input shape for one entry of `defineLoader({ sources })`: either bare table names (source name = key) or `{ source, reads }`. */
+type ExtraSourceInput =
+  | readonly string[]
+  | {
+      readonly source: unknown;
+      readonly reads: readonly string[];
+    };
+
+/** Typed `sources` object handed to a multi-source loader's `load({ db, sources })`. */
+type ExtraSourcesDb<Extras extends Record<string, ExtraSourceInput>> = {
+  readonly [K in keyof Extras]: Extras[K] extends { readonly source: infer S; readonly reads: infer ER extends readonly string[] }
+    ? CommandTables<SourceTables<S, string>, ReadTableOf<ER[number]>, never>
+    : Extras[K] extends readonly (infer ER extends string)[]
+      ? CommandTables<SourceTables<K & string, string>, ReadTableOf<ER>, never>
+      : never;
+};
+
 /** What a loader's `load` is handed. */
-export interface PageLoaderContext<Src = string, R extends string = string, P extends string = string> {
+export interface PageLoaderContext<
+  Src = string,
+  R extends string = string,
+  P extends string = string,
+  Extras extends Record<string, ExtraSourceInput> = Record<never, never>,
+> {
   /** The tables it declared, read-only, as this reader may read them. */
   readonly db: CommandTables<SourceTables<Src, string>, R, never>;
+  /** Additional declared sources (other databases or `"kind": "http"` APIs), read-only, under the same reader and timeout. */
+  readonly sources: ExtraSourcesDb<Extras>;
   /** Execute a scoped multi-stage SQL CTE (`WITH ... AS (...) SELECT ...`) over declared tables. */
   readonly cte: CteRunner;
   /** The page's address parameters, as the address says them now: the ones the loader says it reads (`params`),
@@ -103,6 +134,8 @@ export interface PageLoader<Result = unknown, Src = string, R extends string = s
   readonly reads: readonly R[];
   /** The computed columns and rollups it may ask for with `.with`, by table. */
   readonly derived: Readonly<Record<string, readonly string[]>>;
+  /** Additional sources (other databases or HTTP APIs) read beside the primary `source`/`reads`. */
+  readonly sources?: Readonly<Record<string, PageLoaderExtraSource>>;
   /** Tables of `reads` read under the App's own authority, not the reader's (`defineLoader({ elevate })`). */
   readonly elevate?: { readonly read: readonly string[] };
   readonly source?: string;
@@ -111,18 +144,86 @@ export interface PageLoader<Result = unknown, Src = string, R extends string = s
   readonly params?: readonly string[];
   /** Milliseconds. */
   readonly timeout: number;
-  readonly load: (context: PageLoaderContext<Src, R>) => Result | Promise<Result>;
+  readonly load: (context: PageLoaderContext<Src, R, string, Record<string, ExtraSourceInput>>) => Result | Promise<Result>;
 }
 
 const made = new WeakSet<object>();
-const LOADER_KEYS = new Set(['reads', 'elevate', 'source', 'params', 'timeout', 'load']);
+const LOADER_MARK = Symbol.for('mistri.pageLoader');
+const isMade = (value: unknown): boolean =>
+  Boolean(value && typeof value === 'object' && (made.has(value) || (value as Record<symbol, unknown>)[LOADER_MARK] === true));
+const LOADER_KEYS = new Set(['reads', 'elevate', 'source', 'sources', 'params', 'timeout', 'load']);
+const EXTRA_SOURCE_KEYS = new Set(['source', 'reads']);
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+function parseReadList(raw: unknown, label: string): { tables: Set<string>; derived: Record<string, string[]> } {
+  if (!Array.isArray(raw) || raw.some((name) => typeof name !== 'string' || !name)) {
+    throw new TypeError(`${label} are the resources it reads: reads: ['pick_list'], or reads: [] for none.`);
+  }
+  const tables = new Set<string>();
+  const derived: Record<string, string[]> = Object.create(null);
+  for (const entry of raw as string[]) if (!entry.includes('.')) tables.add(entry);
+  for (const entry of raw as string[]) {
+    const dot = entry.lastIndexOf('.');
+    if (dot < 0) continue;
+    const table = entry.slice(0, dot);
+    const name = entry.slice(dot + 1);
+    if (!tables.has(table) || !name)
+      throw new TypeError(`${label} name "${entry}", a computed column or rollup of "${table}": list "${table}" in reads too.`);
+    (derived[table] ??= []).push(name);
+  }
+  return { tables, derived };
+}
+
+function freezeDerived(derived: Record<string, string[]>): Readonly<Record<string, readonly string[]>> {
+  return Object.freeze(Object.fromEntries(Object.entries(derived).map(([table, names]) => [table, Object.freeze([...new Set(names)])])));
+}
+
+function parseExtraSources(raw: unknown): Readonly<Record<string, PageLoaderExtraSource>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TypeError("A loader's sources must be an object mapping source aliases to reads: sources: { carrier: ['shipments'] }.");
+  }
+  const out: Record<string, PageLoaderExtraSource> = Object.create(null);
+  for (const [alias, spec] of Object.entries(raw)) {
+    if (!NAME.test(alias)) {
+      throw new TypeError(`A loader's source alias "${alias}" must be a word of letters, digits and underscores.`);
+    }
+    let srcName: string | undefined;
+    let readsRaw: unknown;
+    if (Array.isArray(spec)) {
+      srcName = alias;
+      readsRaw = spec;
+    } else if (spec && typeof spec === 'object') {
+      for (const k of Object.keys(spec)) {
+        if (!EXTRA_SOURCE_KEYS.has(k))
+          throw new TypeError(`A loader's sources.${alias} has unknown option "${k}". It takes source and reads.`);
+      }
+      const entry = spec as { source?: unknown; reads?: unknown };
+      srcName = entry.source === undefined ? alias : sourceName(entry.source);
+      if (!srcName) throw new TypeError(`A loader's sources.${alias}.source must be a defineSource() handle or source name.`);
+      readsRaw = entry.reads;
+    } else {
+      throw new TypeError(`A loader's sources.${alias} must be a list of table names or { source, reads }: { carrier: ['shipments'] }.`);
+    }
+    const { tables, derived } = parseReadList(readsRaw, `A loader's sources.${alias}.reads`);
+    if (!tables.size) {
+      throw new TypeError(`A loader's sources.${alias} names no table: list at least one table, or remove "${alias}".`);
+    }
+    out[alias] = Object.freeze({
+      source: srcName,
+      reads: Object.freeze([...tables]),
+      derived: freezeDerived(derived),
+    });
+  }
+  return Object.keys(out).length ? Object.freeze(out) : undefined;
+}
 
 /**
  * A page's loader: the resources it reads (each one the page reads too; none,
  * `reads: []`, for a loader that hands the page only what the server knows), an
  * optional timeout (`'2 seconds'`, at most ten), and `load`, which reads
- * through `db` and returns what the page's component is handed as `data`.
+ * through `db` (and any additional `sources` — other databases or `"kind": "http"` APIs)
+ * and returns what the page's component is handed as `data`.
  *
  * `params: ['office', 'day']` says which of the page's address parameters it
  * reads. The page then runs it again only when one of those moves, and not
@@ -142,8 +243,12 @@ export function defineLoader<
   const R extends readonly ((keyof SourceTables<Src, string> & string) | `${keyof SourceTables<Src, string> & string}.${string}`)[] =
     readonly (keyof SourceTables<Src, string> & string)[],
   const P extends readonly string[] = readonly string[],
+  const Extras extends Record<string, ExtraSourceInput> = Record<never, never>,
 >(definition: {
   readonly reads: R;
+  /** Additional sources (other databases or `"kind": "http"` OpenAPI sources) read in parallel beside `db`:
+      `sources: { carrier: { source: carrier, reads: ['shipments'] } }` or shorthand `sources: { carrier: ['shipments'] }`. */
+  readonly sources?: Extras;
   /** Tables of `reads` read under the App's own authority, not the reader's: `elevate: { read: ['rate_card'] }`.
       A role offered the page need not read them; what `load` reads there reaches the reader only as what it returns.
       Refused where a command's is: under `auth.rows: 'policy'`, on a public page and on a surface.
@@ -152,15 +257,10 @@ export function defineLoader<
   readonly source?: Src;
   readonly params?: P;
   readonly timeout?: `${number} second` | `${number} seconds`;
-  readonly load: (context: PageLoaderContext<Src, ReadTableOf<R[number]>, P[number]>) => Result | Promise<Result>;
+  readonly load: (context: PageLoaderContext<Src, ReadTableOf<R[number]>, P[number], Extras>) => Result | Promise<Result>;
 }): PageLoader<Awaited<Result>, Src, ReadTableOf<R[number]>> {
   if (!definition || typeof definition !== 'object') throw new TypeError('defineLoader takes { reads, load }.');
   for (const key of Object.keys(definition)) if (!LOADER_KEYS.has(key)) throw new TypeError(`defineLoader has no "${key}".`);
-  const reads = definition.reads as unknown;
-  /* `reads: []` reads nothing: a page's configuration (a program's name, its limits, words its brand uses) handed from
-     the server's own settings. Its `db` holds no table; everything else bounds it as any loader. */
-  if (!Array.isArray(reads) || reads.some((name) => typeof name !== 'string' || !name))
-    throw new TypeError("A loader's reads are the resources it reads: reads: ['pick_list'], or reads: [] for none.");
   if (typeof definition.load !== 'function') throw new TypeError("A loader's load is the function that reads for the page.");
   const timeout = definition.timeout === undefined ? LOADER_TIMEOUT_DEFAULT : parseDuration(definition.timeout);
   if (timeout === undefined || timeout < 1000 || timeout > LOADER_TIMEOUT_MOST)
@@ -177,25 +277,15 @@ export function defineLoader<
   if (definition.source !== undefined && !source) throw new TypeError("A loader's source is a defineSource() handle or its name.");
   /* `'invoice.balance'` asks for the computed column or rollup `balance` of `invoice` through `.with`: the table is
      among the reads too, so what a loader may read is one list a person can see. */
-  const tables = new Set<string>();
-  const derived: Record<string, string[]> = Object.create(null);
-  for (const entry of reads as string[]) if (!entry.includes('.')) tables.add(entry);
-  for (const entry of reads as string[]) {
-    const dot = entry.lastIndexOf('.');
-    if (dot < 0) continue;
-    const table = entry.slice(0, dot);
-    const name = entry.slice(dot + 1);
-    if (!tables.has(table) || !name)
-      throw new TypeError(`A loader's reads name "${entry}", a computed column or rollup of "${table}": list "${table}" in reads too.`);
-    (derived[table] ??= []).push(name);
-  }
+  const { tables, derived } = parseReadList(definition.reads as unknown, "A loader's reads");
+  const sources = parseExtraSources(definition.sources);
   const elevate = Object.hasOwn(definition, 'elevate') ? elevateOption(definition.elevate, tables, derived) : undefined;
   const loader = Object.freeze({
+    [LOADER_MARK]: true,
     reads: Object.freeze([...tables]),
     ...(elevate ? { elevate } : {}),
-    derived: Object.freeze(
-      Object.fromEntries(Object.entries(derived).map(([table, names]) => [table, Object.freeze([...new Set(names)])])),
-    ),
+    derived: freezeDerived(derived),
+    ...(sources ? { sources } : {}),
     ...(source ? { source } : {}),
     ...(params === undefined ? {} : { params: Object.freeze([...(params as string[])]) }),
     timeout,
@@ -241,8 +331,7 @@ export function defineLoaders<const L extends Record<string, Pick<PageLoader, 'r
   const out: Record<string, PageLoader> = Object.create(null);
   for (const [name, loader] of Object.entries(loaders)) {
     if (!NAME.test(name)) throw new TypeError(`The loader "${name}": a loader's name is a word of letters, digits and underscores.`);
-    if (!loader || typeof loader !== 'object' || !made.has(loader))
-      throw new TypeError(`The loader "${name}" must be made with defineLoader.`);
+    if (!isMade(loader)) throw new TypeError(`The loader "${name}" must be made with defineLoader.`);
     out[name] = loader as unknown as PageLoader;
   }
   return Object.freeze(out) as unknown as Readonly<L>;
@@ -252,7 +341,7 @@ export function defineLoaders<const L extends Record<string, Pick<PageLoader, 'r
 export function pageLoadersOf(module: Record<string, unknown>, file: string): Readonly<Record<string, PageLoader>> | undefined {
   const loaders = module.loaders;
   if (loaders === undefined) return undefined;
-  if (!loaders || typeof loaders !== 'object' || !Object.values(loaders).every((loader) => made.has(loader as object))) {
+  if (!loaders || typeof loaders !== 'object' || !Object.values(loaders).every((loader) => isMade(loader))) {
     throw new TypeError(
       `The commands module "${file}" exports "loaders" that defineLoaders did not make: export const loaders = defineLoaders({ … }).`,
     );

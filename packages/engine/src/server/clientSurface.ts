@@ -27,7 +27,7 @@ import { effectiveThemeDefinition, themePreset } from '../shared/themePresets.js
 import { resolveTheme, type ThemeAudiences } from '../shared/themeResolve.js';
 import { faceRules, headingFace, uiFace } from '../shared/themeFaces.js';
 
-type ClientSurface = 'shell' | 'public' | 'workbench';
+type ClientSurface = 'shell' | 'public' | 'site' | 'workbench';
 
 /**
  * An App's `ui` as far as the look its page wears goes (the App framework's
@@ -43,13 +43,14 @@ interface LookChoice {
 export const SURFACE_PAGES: Readonly<Record<ClientSurface, string>> = {
   shell: 'index.html',
   public: 'index.public.html',
+  site: 'index.site.html',
   workbench: 'index.workbench.html',
 };
 
 /** A public form (`/{app}/form/{id}`, its `/status` and `/claim`), the landing for anyone (`/{app}/welcome`) or the staff door (`/{app}/sign-in`). */
 const PUBLIC = /^\/[^/@~]+\/(?:form\/[a-z0-9][a-z0-9-]{0,63}(?:\/(?:status|claim))?|welcome|sign-in)\/?$/;
 
-export function surfaceFor(pathname: string): Exclude<ClientSurface, 'workbench'> {
+export function surfaceFor(pathname: string): Exclude<ClientSurface, 'workbench' | 'site'> {
   return PUBLIC.test(pathname) ? 'public' : 'shell';
 }
 

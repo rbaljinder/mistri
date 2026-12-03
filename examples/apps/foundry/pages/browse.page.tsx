@@ -13,7 +13,7 @@ import {
   Text,
   useFormat,
   useHref,
-  useMessage,
+  useMessages,
   Value,
 } from '@mistriwork/mistri/page';
 
@@ -24,6 +24,16 @@ const page = definePage({
   head: false,
   reads: ['listing', 'listing_photo'],
   params: { q: 'text' },
+  cache: { fresh: '1 minute', stale: '5 minutes', tags: ['foundry:browse'] },
+  seo: {
+    title: 'Collection — Foundry Market',
+    description: 'Browse live curated vintage cameras, audio, lighting, and furniture.',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'Foundry Market Collection',
+    },
+  },
   component: BrowsePage,
 });
 export default page;
@@ -31,18 +41,14 @@ export default page;
 function BrowsePage(): ReactNode {
   const fmt = useFormat();
   const href = useHref();
-  const eyebrow = useMessage('browse.eyebrow');
-  const heading = useMessage('browse.heading');
-  const sortPriceAsc = useMessage('browse.sortPriceAsc');
-  const sortPriceDesc = useMessage('browse.sortPriceDesc');
-  const sortYearAsc = useMessage('browse.sortYearAsc');
+  const t = useMessages('browse');
 
   return (
     <Stack gap="section">
       <Stack gap="tight">
-        <Eyebrow>{eyebrow}</Eyebrow>
+        <Eyebrow>{t('eyebrow')}</Eyebrow>
         <Heading level={1} size="2xl">
-          {heading}
+          {t('heading')}
         </Heading>
       </Stack>
 
@@ -52,53 +58,15 @@ function BrowsePage(): ReactNode {
         param="q"
         filters={['category', 'condition', 'city', 'price_cents']}
         sorts={[
-          { label: sortPriceAsc, sort: 'price_cents asc' },
-          { label: sortPriceDesc, sort: 'price_cents desc' },
-          { label: sortYearAsc, sort: 'year_made asc' },
+          { label: t('sortPriceAsc'), sort: 'price_cents asc' },
+          { label: t('sortPriceDesc'), sort: 'price_cents desc' },
+          { label: t('sortYearAsc'), sort: 'year_made asc' },
         ]}
         sort="price_cents asc"
       >
-        {({ query, sort }) => <CollectionGrid query={query} sort={sort} fmt={fmt} href={href} />}
+        {({ query, sort }) => <CollectionGrid query={query} sort={sort} fmt={fmt} href={href} t={t} />}
       </ListFilters>
     </Stack>
-  );
-}
-
-function CollectionCard({
-  row,
-  fmt,
-  href,
-}: {
-  row: {
-    readonly id: number;
-    readonly title: string;
-    readonly maker: string;
-    readonly category: string;
-    readonly year_made: number;
-    readonly condition: string;
-    readonly city: string;
-    readonly price_cents: number;
-    readonly cover?: string | null;
-  };
-  fmt: ReturnType<typeof useFormat>;
-  href: ReturnType<typeof useHref>;
-}): ReactNode {
-  const monthlyNote = useMessage('browse.monthly', {
-    amount: fmt.money(Math.round(row.price_cents / 12), { minor: true, round: true }),
-  });
-  return (
-    <MediaCard
-      href={href.page('item', { id: String(row.id) })}
-      media={row.cover}
-      alt={row.title}
-      aspect="3/2"
-      badge={row.condition}
-      eyebrow={`${row.maker} · ${row.year_made} · ${row.category}`}
-      title={row.title}
-      value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
-      note={monthlyNote}
-      meta={row.city}
-    />
   );
 }
 
@@ -107,11 +75,13 @@ function CollectionGrid({
   sort,
   fmt,
   href,
+  t,
 }: {
   query: string | undefined;
   sort: string | undefined;
   fmt: ReturnType<typeof useFormat>;
   href: ReturnType<typeof useHref>;
+  t: ReturnType<typeof useMessages<'browse'>>;
 }): ReactNode {
   const result = page.useRows('listing', {
     query,
@@ -120,20 +90,29 @@ function CollectionGrid({
     limit: 24,
   });
   const rows = result.data ?? [];
-  const showingCount = useMessage('browse.showingCount', { count: rows.length });
-  const emptyTitle = useMessage('browse.emptyTitle');
-  const emptyDescription = useMessage('browse.emptyDescription');
 
   return (
     <Stack gap="field">
       <Text size="sm" muted>
-        {showingCount}
+        {t('showingCount', { count: rows.length })}
       </Text>
-      <Loaded query={result} empty={<EmptyState title={emptyTitle} description={emptyDescription} />}>
+      <Loaded query={result} empty={<EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />}>
         {() => (
           <Cluster min="18rem" gap="field">
             {rows.map((row) => (
-              <CollectionCard key={row.id} row={row} fmt={fmt} href={href} />
+              <MediaCard
+                key={row.id}
+                href={href.page('item', { id: String(row.id) })}
+                media={row.cover}
+                alt={row.title}
+                aspect="3/2"
+                badge={row.condition}
+                eyebrow={`${row.maker} · ${row.year_made} · ${row.category}`}
+                title={row.title}
+                value={<Value resource="listing" column="price_cents" value={row.price_cents} row={row} />}
+                note={t('monthly', { amount: fmt.money(Math.round(row.price_cents / 12), { minor: true, round: true }) })}
+                meta={row.city}
+              />
             ))}
           </Cluster>
         )}

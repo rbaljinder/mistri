@@ -813,9 +813,18 @@ async function serveShell(ctx: RequestContext): Promise<void> {
     !placedFormPage && !staticHtml && !dynamicSeo && !cachePlan && customPageCtx
       ? publicPaneStream(ctx.path, mount, worn, customPageCtx)
       : undefined;
+  const siteSurface = Boolean(
+    !staticAsset &&
+    ctx.identity.id === undefined &&
+    !observerMounted() &&
+    !placedFormPage &&
+    matchedView?.page?.public === true &&
+    !staticHtml,
+  );
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),
+    ...(siteSurface ? { surface: 'site' as const } : {}),
     ...(dynamicSeo ? { dynamicSeo: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),
     ...shellHead,

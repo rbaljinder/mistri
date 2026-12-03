@@ -13,6 +13,11 @@ A curated vintage marketplace (cameras, mid-century furniture, analog hi-fi, and
 - **Server-backed filters on a custom page (`<ListFilters>`)**: `pages/browse.page.tsx` mounts Mistri's faceted `<ListFilters>` rail beside a custom card grid, synced with the URL and the header search bar.
 - **Cards opening a custom page (`open: { page: 'item', param: 'id' }`)**: the built-in `catalog` cards view routes visitors straight to `pages/item.page.tsx` while keeping the record page for staff curators.
 - **Atomic single-record claim & unified public machine verb**: `reserveListing` in `commands.ts` is declared once (`public: true, targets: 'one'`) and guards the `live -> reserved` transition atomically with `db.listing.claim()`.
+- **Public HTML ISR cache with automatic invalidation**: `auth.public.cache` and per-page `cache: { fresh, stale, tags }` use Mistri's Duration grammar (`'2 minutes'`, `'10 minutes'`) with strong ETags, `s-maxage`, `stale-while-revalidate`, and instant cache invalidation when a curator or buyer mutates `listing`.
+- **Single-file VDP with declarative `record` binding & co-located dynamic SEO**: `pages/item.page.tsx` binds `record: { from: 'listing', param: 'id', show: [...], include: { seller: { via: 'seller_id', show: [...] } } }` and a dynamic `seo({ record })` function that emits per-listing `<title>`, `og:image`, meta description, and Schema.org `Product` + `Offer` + `Organization` JSON-LD with zero `commands.ts` loader boilerplate and zero duplicate DB fetches; `door.page.tsx` and `browse.page.tsx` emit `Store` and `CollectionPage` JSON-LD.
+- **Nested layout (`pages/_layout.tsx`)**: wraps all custom storefront pages across SSR and client SPA transitions.
+- **Custom RSS 2.0 XML route (`routes/feed.xml.route.ts`)**: read-only, schema-typed `defineRoute` serving `/feed.xml` with Duration caching.
+- **Env-aware middleware (`middleware.ts`), redirects & rewrites**: dynamic `defineMiddleware` stamps `X-Foundry-Edition` (configurable via `FOUNDRY_EDITION` / `FOUNDRY_DISABLE_HEADERS`), `ui.redirects` maps `/shop/*` (`301` → `/browse`), and `ui.rewrites` aliases `/collection` → `/browse`.
 
 ## Run it
 
@@ -27,4 +32,4 @@ MISTRI_AUTH_ADMIN_PASSWORD="foundry-curator-password" \
 npx @mistriwork/mistri --config /tmp/foundry.db.json --app examples/apps/foundry
 ```
 
-Open `/` for the public marketplace door, `/browse` for faceted search, `/item?id=1` for the Leica M3 studio gallery & 48-hour atomic hold, `/catalog` for built-in cards routing into `/item`, and `/sign-in` for the curator desk.
+Open `/` for the cached public marketplace door, `/browse` (or `/collection`) for faceted search, `/item?id=1` for the Leica M3 studio gallery, dynamic `Product` JSON-LD & 48-hour atomic hold, `/feed.xml` for the RSS 2.0 catalog feed, `/catalog` for built-in cards routing into `/item`, and `/sign-in` for the curator desk.

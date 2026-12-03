@@ -30,6 +30,7 @@ export default defineConfig(
       index: [resolve(CLIENT, 'appShell.js')],
       surfaces: {
         public: [resolve(CLIENT, 'publicSurface.js')],
+        site: [resolve(CLIENT, 'siteSurface.js')],
         shell: [kitModule('app.js'), resolve(CLIENT, 'appnav.js')],
         tenant: [resolve(CLIENT, 'tenantShell.js')],
       },
@@ -48,8 +49,13 @@ export default defineConfig(
           with: ['public'],
         },
       },
-      /* An App's page preloads the shell with the App's chrome, a public one its own surface and the guest part. */
-      pages: { [SURFACE_PAGES.shell]: ['shell'], [SURFACE_PAGES.public]: ['public', 'guest'] },
+      /* An App's page preloads the shell with the App's chrome, a public form/landing its own surface and guest,
+         and a signed-out custom `definePage({ public: true })` preloads only the lean `site` surface. */
+      pages: {
+        [SURFACE_PAGES.shell]: ['shell', 'site'],
+        [SURFACE_PAGES.public]: ['public', 'guest'],
+        [SURFACE_PAGES.site]: ['site'],
+      },
     },
   }),
 );
