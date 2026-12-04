@@ -470,7 +470,9 @@ export async function startServing(
        answered with an error. An App with no connection of its own keeps the
        warning, since it may be served over several (appCeilingWarnings). */
     stopCdnPurge = configurePublicCachePurgeFromEnv(registry, process.env, (error, tags) => {
-      console.error(`mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`);
+      console.error(
+        `mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`,
+      );
     });
     for (const host of serving.apps) {
       const app = host.app;

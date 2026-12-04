@@ -270,10 +270,7 @@ describe('deployFindings', () => {
   test('CDN purge env vars reject partial Cloudflare config and insecure remote webhook URLs', () => {
     assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CLOUDFLARE_ZONE_ID: 'z1' } }))), ['error deploy-cdn-purge']);
     assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CLOUDFLARE_API_TOKEN: 't1' } }))), ['error deploy-cdn-purge']);
-    assert.deepEqual(
-      deployFindings(input({ env: { MISTRI_CLOUDFLARE_ZONE_ID: 'z1', MISTRI_CLOUDFLARE_API_TOKEN: 't1' } })),
-      [],
-    );
+    assert.deepEqual(deployFindings(input({ env: { MISTRI_CLOUDFLARE_ZONE_ID: 'z1', MISTRI_CLOUDFLARE_API_TOKEN: 't1' } })), []);
     assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CDN_PURGE_URL: 'http://cdn.example/purge' } }))), [
       'error deploy-cdn-purge',
     ]);
@@ -424,10 +421,17 @@ describe('mistri check --deploy', () => {
 });
 
 describe('multiInstanceStartupRefusals and replicaCount', () => {
+  const authBase: NonNullable<DeployInput['app']['auth']> = {
+    rows: 'all',
+    providers: ['email'],
+    signUp: 'invite',
+    defaultRole: 'user',
+  };
+
   test('never refuses single-instance deployments even under NODE_ENV=production', () => {
     const sqliteInput = input({
       connections: [{ id: 'main', name: 'main', url: './app.db' }],
-      app: { id: 'a', connection: 'main', auth: {} },
+      app: { id: 'a', connection: 'main', auth: { ...authBase } },
       cache: false,
       replicas: 1,
       env: { NODE_ENV: 'production' },
@@ -443,7 +447,7 @@ describe('multiInstanceStartupRefusals and replicaCount', () => {
         app: {
           id: 'a',
           connection: 'main',
-          auth: {},
+          auth: { ...authBase },
           views: { lobby: { kind: 'page', page: { public: true, commands: ['enrol'] } } as never },
         },
         analytics: { store: './analytics.db' },
@@ -467,8 +471,8 @@ describe('multiInstanceStartupRefusals and replicaCount', () => {
         app: {
           id: 'a',
           connection: 'main',
-          auth: { store: 'postgres://u:p@db.example/auth' },
-          views: { intake: { kind: 'form', from: 'lead', command: 'submitLead', public: true } as never },
+          auth: { ...authBase, store: 'postgres://u:p@db.example/auth' },
+          views: { lobby: { kind: 'page', page: { public: true, commands: ['enrol'] } } as never },
         },
         analytics: { store: 'postgres://u:p@db.example/analytics' },
         cache: true,
@@ -488,4 +492,3 @@ describe('multiInstanceStartupRefusals and replicaCount', () => {
     assert.match(String(replicaCount({ replicas: 'many' })), /1 to 1000/);
   });
 });
-

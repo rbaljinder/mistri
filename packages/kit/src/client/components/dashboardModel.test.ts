@@ -224,4 +224,3 @@ test('a money display rule with round: true rounds fractional amounts to major u
   expect(sayer(section, undefined, { card: true })(67_917)).toBe('$679');
   expect(sayer(section, undefined, { card: true })(67_980)).toBe('$680');
 });
-

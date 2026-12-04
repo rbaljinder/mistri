@@ -533,8 +533,15 @@ const start = async (): Promise<void> => {
      for single-instance starts (even under NODE_ENV=production). */
   const refuseUnsafeMultiInstance = async (): Promise<void> => {
     if (opts.checkApp || opts.embedded || declaredReplicas <= 1) return;
-    const { multiInstanceStartupRefusals } = await import('../build/checkDeploy.js');
-    const hasCache = registry.cache()?.kind === 'valkey' || Boolean(config.services?.some((service) => service.kind === 'cache'));
+    const [{ multiInstanceStartupRefusals }, { loadConfig }, { CONFIG_SECTIONS }] = await Promise.all([
+      import('../build/checkDeploy.js'),
+      import('@mistriwork/engine/server/connections.js'),
+      import('../serviceConnections.js'),
+    ]);
+    const hasCache = registry.cache()?.kind === 'valkey';
+    const analytics = config.configPath
+      ? (await loadConfig(config.configPath, CONFIG_SECTIONS).catch(() => undefined))?.analytics
+      : undefined;
     const refusals = loadedApps.flatMap((loaded) =>
       multiInstanceStartupRefusals({
         app: loaded.app,
@@ -542,7 +549,7 @@ const start = async (): Promise<void> => {
         activeId: registry.active ?? undefined,
         cache: hasCache,
         replicas: declaredReplicas,
-        analytics: config.analytics,
+        ...(analytics ? { analytics } : {}),
         env: process.env,
       }).map((finding) => ({ app: loaded.app.id, finding })),
     );

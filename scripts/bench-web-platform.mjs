@@ -88,7 +88,7 @@ export function extractAssetPaths(html) {
 }
 
 /** Summarize cold MISS and warm HIT samples for a single route. */
-export function summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotliKb, builtAssets = true, vitals }) {
+export function summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotliKb, builtAssets = true, vitals = undefined }) {
   const warmTtfbs = warmRuns.map((r) => r.ttfbMs);
   const warmTotals = warmRuns.map((r) => r.serverTotalMs).filter((v) => typeof v === 'number');
   const warmDbFlights = warmRuns.reduce((max, r) => Math.max(max, r.dbFlights ?? 0), 0);
@@ -240,19 +240,19 @@ async function measureBrowserVitals(origin, route) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     await page.addInitScript(() => {
-      window.__mistriVitals = { lcp: 0, cls: 0 };
+      globalThis.__mistriVitals = { lcp: 0, cls: 0 };
       new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) window.__mistriVitals.lcp = entry.startTime;
+        for (const entry of list.getEntries()) globalThis.__mistriVitals.lcp = entry.startTime;
       }).observe({ type: 'largest-contentful-paint', buffered: true });
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          if (!entry.hadRecentInput) window.__mistriVitals.cls += entry.value;
+          if (!entry.hadRecentInput) globalThis.__mistriVitals.cls += entry.value;
         }
       }).observe({ type: 'layout-shift', buffered: true });
     });
     await page.goto(`${origin}${route}`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(150);
-    const vitals = await page.evaluate(() => window.__mistriVitals);
+    const vitals = await page.evaluate(() => globalThis.__mistriVitals);
     return { lcpMs: round1(vitals.lcp), cls: Math.round(vitals.cls * 1000) / 1000 };
   } finally {
     await browser.close();
@@ -335,7 +335,11 @@ function parseCliArgs(argv) {
     const arg = argv[i];
     if (arg === '--app') opts.app = argv[++i];
     else if (arg === '--seed') opts.seed = argv[++i];
-    else if (arg === '--routes') opts.routes = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    else if (arg === '--routes')
+      opts.routes = argv[++i]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     else if (arg === '--runs') opts.runs = Math.max(1, Number(argv[++i] ?? 5));
     else if (arg === '--browser') opts.browser = true;
     else if (arg === '--compare') opts.compare = argv[++i];
@@ -435,7 +439,7 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch((error) => {
-    console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+    console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
     process.exit(1);
   });
 }

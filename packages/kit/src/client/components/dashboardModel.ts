@@ -23,6 +23,7 @@ interface DisplayRule {
   currency?: string;
   minor?: true;
   whole?: true;
+  round?: true;
   /** Each row says its own currency in this column (`currency: { column }`). */
   currencyColumn?: string;
 }
