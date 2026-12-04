@@ -29,7 +29,7 @@
   [data-theme-style] .nx-table-th {
     color: var(--nx-th-ink, var(--ink-muted));
     font-family: var(--nx-label-face, var(--nx-th-face));
-    font-weight: var(--nx-label-weight, var(--nx-th-weight, 600));
+    font-weight: var(--nx-label-weight, var(--nx-th-weight, 500));
   }
   /* A head that sorts is a button, which the kit sets in its own face and case: it says its head's. */
   [data-theme-style] .nx-table-sort-btn {

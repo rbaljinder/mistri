@@ -81,7 +81,12 @@ RUN mkdir -p /templates \
 RUN npm prune --omit=dev \
  && rm -rf node_modules/create-mistri node_modules/@mistriwork \
  && node -e "import('./scripts/install-packages.mjs').then((m) => m.installPackages('/src/node_modules'))"
-RUN find node_modules/@mistriwork -name '*.map' -delete
+RUN find node_modules/@mistriwork -name '*.map' -delete \
+ && rm -rf node_modules/@mistriwork/mistri/dist/embed \
+           node_modules/@mistriwork/mistri/dist/ui \
+           node_modules/@mistriwork/mistri/dist/docs \
+           node_modules/@mistriwork/mistri/examples \
+           node_modules/@mistriwork/mistri/skills
 
 # ---------------------------------------------------------------------------
 # Runtime

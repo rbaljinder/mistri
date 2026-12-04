@@ -400,7 +400,14 @@ export function appMenuShell() {
   const placement = site || isPublicVisitor() ? 'top' : shellPlacement(app);
   const mobileDrawer = Boolean(app && rooms && !noMenu && !site && placement !== 'top' && compactAppNavigation.matches);
   const topMode = Boolean(app && rooms && (placement === 'top' || noMenu) && !mobileDrawer);
+  const siteConfig = site ? app?.ui.site : undefined;
   shellBody().classList.toggle('app-site', site);
+  shellBody().classList.toggle('app-site-hide-name', Boolean(siteConfig && siteConfig.showName === false));
+  if (siteConfig?.maxWidth) {
+    shellBody().style.setProperty('--site-max-width', siteConfig.maxWidth === 'none' ? '100%' : siteConfig.maxWidth);
+  } else {
+    shellBody().style.removeProperty('--site-max-width');
+  }
   shellBody().classList.toggle('app-hide-menu', appMode && noMenu);
   /* The App's own public is given no search across every table (kit audience.ts): a list they may search has its own box. */
   shellBody().classList.toggle('app-hide-search', appMode && (!headerSearchShown(app?.ui.shell?.search) || personFacing()));

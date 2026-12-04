@@ -30,7 +30,7 @@ import {
 import { snapshotRowScope, type RowScope } from '../../shared/rowScope.js';
 import { describedSchema, type HttpDescription } from './httpDescription.js';
 import type { HttpColumn, HttpFilter, HttpResource } from './openapi.js';
-import { HttpSourceError, send, type EgressPolicy, type EgressReply } from './egress.js';
+import { HttpSourceError, request as sendRequest, send, type EgressPolicy, type EgressReply } from './egress.js';
 import type { CacheStore } from '../cache/cacheStore.js';
 
 /** Resolves the signed-in caller's delegated OIDC bearer token for an outbound HTTP source read. */
@@ -189,11 +189,34 @@ export class HttpAdapter implements Adapter {
     return describedSchema(this.connection.description, this.connection.label);
   }
 
-  /* No API in the description reports a total, and counting by walking every
-     page would spend someone else's rate budget to answer a question nobody
-     asked; lists page by "is there another row" instead. */
-  async count(table: string): Promise<number> {
-    throw new Refusal(`${table} comes from an API that reports no totals, so it cannot be counted.`);
+  /* When the description declares a `total` JSON Pointer, ask the API for a single-row page and read the total;
+     otherwise refuse rather than walking every page of someone else's API. */
+  async count(table: string, filter?: Filter): Promise<number> {
+    const resource = this.resource(table);
+    if (!resource.total) {
+      throw new Refusal(`${table} comes from an API that reports no totals, so it cannot be counted.`);
+    }
+    const conditions = this.conditions(resource, filter);
+    const payload = await this.fetchListPayload(resource, conditions, undefined, 1, 0);
+    const raw = at(payload, resource.total);
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
+      throw new HttpSourceError('shape', `${resource.list} did not answer a numeric total at ${resource.total}.`);
+    }
+    return Math.trunc(raw);
+  }
+
+  /** Read declared facet buckets from a single list/search response using `resource.facets` JSON Pointers. */
+  async facets(table: string, filter?: Filter): Promise<Record<string, unknown>> {
+    const resource = this.resource(table);
+    if (!resource.facets || !Object.keys(resource.facets).length) return {};
+    const conditions = this.conditions(resource, filter);
+    const payload = await this.fetchListPayload(resource, conditions, undefined, 1, 0);
+    const out: Record<string, unknown> = {};
+    for (const [column, ptr] of Object.entries(resource.facets)) {
+      const value = at(payload, ptr);
+      if (value !== undefined) out[column] = value;
+    }
+    return out;
   }
 
   async close(): Promise<void> {}
@@ -205,7 +228,7 @@ export class HttpAdapter implements Adapter {
      scope that names conditions for an API resource is refused, a resource the
      scope leaves out (or denies) is refused, and a whole grant reads as the
      unscoped adapter does — a view's one-step lookups included, which need
-     their targets granted whole as well. Counting refuses as `count` does. */
+     their targets granted whole as well. Counting uses `resource.total` when declared. */
   async scopeReads(input: RowScope): Promise<ScopedReads> {
     this.catalog ??= describedSchema(this.connection.description, this.connection.label);
     const scope = snapshotRowScope(this.catalog, input);
@@ -225,10 +248,6 @@ export class HttpAdapter implements Adapter {
         if (fk) whole(fk.to.table);
       }
     };
-    const uncounted = (table: string): never => {
-      whole(table);
-      throw new Refusal(`${table} comes from an API that reports no totals, so it cannot be counted.`);
-    };
     const noBreakdown = (base: string): never => {
       whole(base);
       throw new Refusal(`${base} comes from an API, so it cannot be summarized.`);
@@ -238,12 +257,23 @@ export class HttpAdapter implements Adapter {
         whole(request.table);
         return this.query(request);
       },
-      count: async (table: string) => uncounted(table),
+      count: async (table: string, filter?: Filter) => {
+        whole(table);
+        return this.count(table, filter);
+      },
       runView: async (view: ViewDef, offset?: number) => {
         viewReach(view);
         return this.runView(view, offset);
       },
-      countView: async (view: ViewDef) => uncounted(view.base),
+      countView: async (view: ViewDef) => {
+        viewReach(view);
+        const filter: Filter | undefined = view.filter
+          ? {
+              groups: view.filter.groups.map((group) => group.map((cond) => ({ column: cond.path, op: cond.op, value: cond.value }))),
+            }
+          : undefined;
+        return this.count(view.base, filter);
+      },
       runBreakdown: async (breakdown: { base: string }) => noBreakdown(breakdown.base),
       countBreakdown: async (breakdown: { base: string }) => noBreakdown(breakdown.base),
     });
@@ -269,7 +299,12 @@ export class HttpAdapter implements Adapter {
     }
     return {
       resource: resource.name,
-      list: { path: resource.list, params, ...(paging.kind === 'cursor' ? { next: paging.next } : {}) },
+      list: {
+        ...(resource.method === 'POST' ? { method: 'POST' as const } : {}),
+        path: resource.list,
+        params,
+        ...(paging.kind === 'cursor' ? { next: paging.next } : {}),
+      },
       item: { path: resource.item, key: resource.key },
     };
   }
@@ -287,6 +322,8 @@ export class HttpAdapter implements Adapter {
     const started = performance.now();
     const resource = this.resource(table);
     const query = new URLSearchParams();
+    const isPost = kind === 'list' && resource.method === 'POST';
+    const body: Record<string, unknown> = {};
     let path: string;
     if (kind === 'item') {
       const stray = Object.keys(params).find((name) => name !== resource.key);
@@ -310,21 +347,35 @@ export class HttpAdapter implements Adapter {
         if (['offset', 'limit', 'page', 'size'].includes(param.kind) && !/^\d+$/.test(value)) {
           throw new Refusal(`"${name}" takes a whole number, not "${value}".`);
         }
-        if (filter?.serialization === 'csv') appendFilter(query, filter, param.many ? raw.split(',') : [raw]);
-        else if (param.many)
+        if (isPost) {
+          if (['offset', 'limit', 'page', 'size'].includes(param.kind)) {
+            body[name] = Number(value);
+          } else if (param.many) {
+            body[name] = value
+              .split(',')
+              .map((part) => part.trim())
+              .filter(Boolean);
+          } else {
+            body[name] = value;
+          }
+        } else if (filter?.serialization === 'csv') {
+          appendFilter(query, filter, param.many ? raw.split(',') : [raw]);
+        } else if (param.many) {
           for (const each of value
             .split(',')
             .map((part) => part.trim())
             .filter(Boolean))
             query.append(name, each);
-        else query.set(name, value);
+        } else {
+          query.set(name, value);
+        }
       }
       path = resource.list;
     }
-    const reply = await this.request(path, query);
+    const reply = isPost ? await this.requestPost(path, body) : await this.request(path, query);
     const answered = reply.status >= 200 && reply.status <= 299;
     return {
-      request: { method: 'GET', path, query: query.toString() },
+      request: isPost ? { method: 'POST', path, query: '', body } : { method: 'GET', path, query: query.toString() },
       status: reply.status,
       ...(answered ? { json: reply.json } : {}),
       ms: Math.round(performance.now() - started),
@@ -487,11 +538,23 @@ export class HttpAdapter implements Adapter {
       const rows = found === undefined ? [] : [this.row(resource, found, columns)];
       return this.result(columns, rows, started, path, new URLSearchParams());
     }
+    const sort = this.sort(resource, request.orderBy);
+    if (resource.method === 'POST') {
+      const body = this.buildPostBody(resource, conditions, sort);
+      const { rows } = await this.pagePost(resource, body, request.limit, request.offset);
+      return this.result(
+        columns,
+        rows.map((row) => this.row(resource, row, columns)),
+        started,
+        resource.list,
+        new URLSearchParams(),
+        'POST',
+      );
+    }
     const query = new URLSearchParams();
     for (const condition of conditions) {
       appendFilter(query, resource.filters[condition.column], Array.isArray(condition.value) ? condition.value : [condition.value]);
     }
-    const sort = this.sort(resource, request.orderBy);
     if (sort !== undefined) query.set(resource.sort!.param, sort);
     const { rows, sent } = await this.page(resource, query, request.limit, request.offset);
     return this.result(
@@ -584,6 +647,114 @@ export class HttpAdapter implements Adapter {
         { columns: [column] },
       );
     return value;
+  }
+
+  private buildPostBody(resource: HttpResource, conditions: Condition[], sort: string | undefined): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    for (const condition of conditions) {
+      const filter = resource.filters[condition.column];
+      if (!filter) continue;
+      body[filter.param] = condition.op === 'in' ? condition.value : condition.value;
+    }
+    if (sort !== undefined && resource.sort) body[resource.sort.param] = sort;
+    return body;
+  }
+
+  private async fetchListPayload(
+    resource: HttpResource,
+    conditions: Condition[],
+    sort: string | undefined,
+    limit: number,
+    offset: number,
+  ): Promise<unknown> {
+    if (resource.method === 'POST') {
+      const body = this.buildPostBody(resource, conditions, sort);
+      const paging = resource.paging;
+      if (paging.kind === 'offset') {
+        body[paging.offset] = offset;
+        body[paging.limit] = limit;
+      } else if (paging.kind === 'page') {
+        body[paging.page] = Math.floor(offset / Math.max(1, limit)) + 1;
+        body[paging.size] = limit;
+      } else if (paging.kind === 'cursor' && paging.limit) {
+        body[paging.limit] = limit;
+      }
+      return this.post(resource.list, body);
+    }
+    const query = new URLSearchParams();
+    for (const condition of conditions) {
+      appendFilter(query, resource.filters[condition.column], Array.isArray(condition.value) ? condition.value : [condition.value]);
+    }
+    if (sort !== undefined && resource.sort) query.set(resource.sort.param, sort);
+    const paging = resource.paging;
+    if (paging.kind === 'offset') {
+      query.set(paging.offset, String(offset));
+      query.set(paging.limit, String(limit));
+    } else if (paging.kind === 'page') {
+      query.set(paging.page, String(Math.floor(offset / Math.max(1, limit)) + 1));
+      query.set(paging.size, String(limit));
+    } else if (paging.kind === 'cursor' && paging.limit) {
+      query.set(paging.limit, String(limit));
+    }
+    return this.get(resource.list, query);
+  }
+
+  private async pagePost(resource: HttpResource, body: Record<string, unknown>, limit: number, offset: number): Promise<{ rows: Json[] }> {
+    const paging = resource.paging;
+    switch (paging.kind) {
+      case 'none':
+        return { rows: this.rows(resource, await this.post(resource.list, body)).slice(offset, offset + limit) };
+      case 'offset':
+        return {
+          rows: this.rows(resource, await this.post(resource.list, { ...body, [paging.offset]: offset, [paging.limit]: limit })).slice(
+            0,
+            limit,
+          ),
+        };
+      case 'page': {
+        if (offset % limit)
+          throw new Refusal(`${resource.name} is paged in whole pages of ${limit}; row ${offset + 1} does not start one.`);
+        return {
+          rows: this.rows(
+            resource,
+            await this.post(resource.list, { ...body, [paging.page]: offset / limit + 1, [paging.size]: limit }),
+          ).slice(0, limit),
+        };
+      }
+      case 'cursor': {
+        if (offset % limit)
+          throw new Refusal(`${resource.name} is paged in whole pages of ${limit}; row ${offset + 1} does not start one.`);
+        const base = paging.limit ? { ...body, [paging.limit]: limit } : { ...body };
+        const target = offset / limit;
+        const perUser = this.activeForwardMode() !== undefined;
+        const walkKey = `POST:${resource.name}#${this.bodyDigest(base)}`;
+        const walk = perUser ? [''] : (this.walks.get(walkKey) ?? ['']);
+        let index = Math.min(target, walk.length - 1);
+        for (let requests = 0; index < target; requests++) {
+          if (requests >= MAX_REQUESTS_PER_READ) {
+            throw new Refusal(
+              `${resource.name} is paged by cursor, and page ${target + 1} is more than ${MAX_REQUESTS_PER_READ} requests away. Filter the list to reach it.`,
+            );
+          }
+          const reqBody = walk[index] ? { ...base, [paging.param]: walk[index] } : base;
+          const next = at(await this.post(resource.list, reqBody), paging.next);
+          if (typeof next !== 'string' || !next) return { rows: [] };
+          walk[++index] = next;
+        }
+        if (!perUser) this.remember(walkKey, walk);
+        const finalBody = walk[target] ? { ...base, [paging.param]: walk[target] } : base;
+        return { rows: this.rows(resource, await this.post(resource.list, finalBody)).slice(0, limit) };
+      }
+    }
+  }
+
+  private bodyDigest(body: Record<string, unknown>): string {
+    const canonical = JSON.stringify(
+      Object.keys(body)
+        .sort()
+        .map((key) => [key, body[key]]),
+    );
+    return createHash('sha256').update(canonical).digest('hex').slice(0, 32);
   }
 
   private async page(
@@ -697,6 +868,25 @@ export class HttpAdapter implements Adapter {
     return reply;
   }
 
+  private async cachedPost(path: string, body: Record<string, unknown>): Promise<EgressReply> {
+    if (this.activeForwardMode() !== undefined) return this.requestPost(path, body);
+    const cache = this.connection.cache;
+    if (!cache) return this.requestPost(path, body);
+    const url = new URL(path.slice(1), this.connection.base);
+    const key = `${this.cacheScope}POST:${url.pathname}#${this.bodyDigest(body)}`;
+    const kept = await cache.store.get(key);
+    if (kept !== undefined) {
+      try {
+        return { status: 200, json: JSON.parse(kept) };
+      } catch {
+        /* fetch it again */
+      }
+    }
+    const reply = await this.requestPost(path, body);
+    if (reply.status >= 200 && reply.status <= 299) await cache.store.set(key, JSON.stringify(reply.json), cache.ttlMs);
+    return reply;
+  }
+
   private async get(path: string, query: URLSearchParams, missing = false): Promise<unknown> {
     const reply = await this.cachedRequest(path, query);
     if (reply.status === 404 && missing) return undefined;
@@ -705,14 +895,15 @@ export class HttpAdapter implements Adapter {
     return reply.json;
   }
 
-  /* The one place a request is built: under the base URL, with the credential
-     as its one header, and sent through egress. Reads and the explorer's
-     operations both come through here, so neither can send what the other
-     would not. */
-  private async request(path: string, query: URLSearchParams): Promise<EgressReply> {
-    const url = new URL(path.slice(1), this.connection.base);
-    url.search = query.toString();
-    const headers: Record<string, string> = { accept: 'application/json' };
+  private async post(path: string, body: Record<string, unknown>): Promise<unknown> {
+    const reply = await this.cachedPost(path, body);
+    if (reply.status < 200 || reply.status > 299)
+      throw new HttpSourceError('status', `POST ${path} answered ${reply.status}.`, reply.status, reply.retryAfterMs, reply.errorClaim);
+    return reply.json;
+  }
+
+  private async authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+    const headers: Record<string, string> = { accept: 'application/json', ...extra };
     const forward = this.activeForwardMode();
     if (forward !== undefined) {
       const provider = typeof forward === 'string' ? forward : undefined;
@@ -725,18 +916,42 @@ export class HttpAdapter implements Adapter {
     } else if (this.connection.auth) {
       headers[this.connection.auth.header] = this.connection.auth.value;
     }
+    return headers;
+  }
+
+  /* The one place a request is built: under the base URL, with the credential
+     as its one header, and sent through egress. Reads and the explorer's
+     operations both come through here, so neither can send what the other
+     would not. */
+  private async request(path: string, query: URLSearchParams): Promise<EgressReply> {
+    const url = new URL(path.slice(1), this.connection.base);
+    url.search = query.toString();
+    const headers = await this.authHeaders();
     return send(url, headers, this.connection.policy);
+  }
+
+  private async requestPost(path: string, body: Record<string, unknown>): Promise<EgressReply> {
+    const url = new URL(path.slice(1), this.connection.base);
+    const headers = await this.authHeaders({ 'content-type': 'application/json' });
+    return sendRequest(url, { method: 'POST', headers, body }, this.connection.policy);
   }
 
   /* What ran, in the place a database shows its SQL: the method, the path and
      the query string — never a header, which is where the credential is. */
-  private result(columns: string[], rows: Json[], started: number, path: string, query: URLSearchParams): QueryResult {
+  private result(
+    columns: string[],
+    rows: Json[],
+    started: number,
+    path: string,
+    query: URLSearchParams,
+    method: 'GET' | 'POST' = 'GET',
+  ): QueryResult {
     const search = query.toString();
     return {
       columns,
       rows,
       ms: Math.round(performance.now() - started),
-      sql: { text: `GET ${path}${search ? `?${search}` : ''}`, params: [] },
+      sql: { text: `${method} ${path}${search ? `?${search}` : ''}`, params: [] },
     };
   }
 }

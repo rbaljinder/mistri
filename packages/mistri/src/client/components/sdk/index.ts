@@ -60,7 +60,7 @@ export {
 } from '@mistriwork/ui/primitives.js';
 export { BreakdownList, MiniBars, Sparkline } from '@mistriwork/ui/charts.js';
 export { SplitView } from '@mistriwork/ui/views.js';
-export { Columns, Icon, Loaded, Table, Tile, Value } from './kit.js';
+export { Columns, Icon, Link, Loaded, Table, Tile, Value } from './kit.js';
 export {
   useAction,
   useAnalytics,

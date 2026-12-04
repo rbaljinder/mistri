@@ -18,7 +18,6 @@ import { installSurfaceSeam } from '@mistriwork/ui';
 import * as ui from './index.js';
 import * as page from './page.js';
 import { mistriSurfaceSeam } from './seam.js';
-import { toastDone } from '../commandResult.js';
 import './kit.css';
 import {
   columnDisplay,
@@ -59,7 +58,7 @@ import {
   type UiRow,
 } from './context.js';
 import type { ResolvedBranding } from '../../../shared/branding.js';
-import { createTeamAccess } from '../../teamAccess.js';
+import type { TeamAccess } from '../../teamTypes.js';
 import { createAccountProfileAccess } from '../../accountProfileAccess.js';
 import { createReadAuditAccess } from '../../readAuditAccess.js';
 import { rowsByPath } from './rows.js';
@@ -75,6 +74,20 @@ import { createPageAppFlags } from '../../appFlags.js';
 import { pageAnalyticsBeacon } from '../../analyticsBeacon.js';
 import { navFollow, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { tenantQualified } from '../../tenantAddress.js';
+
+function lazyTeamAccess(): TeamAccess {
+  let loaded: Promise<TeamAccess> | undefined;
+  const load = () => (loaded ??= import('../../teamAccess.js').then((m) => m.createTeamAccess()));
+  return {
+    read: () => load().then((t) => t.read()),
+    invite: (email, role) => load().then((t) => t.invite(email, role)),
+    changeRole: (memberId, role) => load().then((t) => t.changeRole(memberId, role)),
+    changeRoles: (memberId, roles) => load().then((t) => t.changeRoles(memberId, roles)),
+    remove: (memberId) => load().then((t) => t.remove(memberId)),
+    reissue: (invitationId) => load().then((t) => t.reissue(invitationId)),
+    cancel: (invitationId) => load().then((t) => t.cancel(invitationId)),
+  };
+}
 
 function tableOf(resource: string): TableMeta {
   const table = state.schema ? (tableNamed(state.schema, resource) as TableMeta | undefined) : undefined;
@@ -444,7 +457,7 @@ const pageHost: UiHost = {
   look,
   deployment,
   branding,
-  team: createTeamAccess(),
+  team: lazyTeamAccess(),
   accountProfile: createAccountProfileAccess(),
   reads: createReadAuditAccess(),
   token: (name) => getComputedStyle(root()).getPropertyValue(name).trim(),
@@ -473,7 +486,13 @@ const pageHost: UiHost = {
   get app() {
     return pageBridge.inAppMode();
   },
-  announce: (text, tone, options) => (tone === 'ok' && options?.output !== undefined ? toastDone(text, options.output) : toast(text, tone)),
+  announce: (text, tone, options) => {
+    if (tone === 'ok' && options?.output !== undefined) {
+      void import('../commandResult.js').then(({ toastDone }) => toastDone(text, options.output));
+      return;
+    }
+    toast(text, tone);
+  },
   rowTitle(resource, row) {
     const table = state.schema ? (tableNamed(state.schema, resource) as TableMeta | undefined) : undefined;
     return table ? (rowLabel(table, row) as string) : undefined;

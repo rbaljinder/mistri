@@ -25,6 +25,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
     /** Primary is the one filled action; secondary the outlined rest; ghost a word in the link ink; danger what cannot be taken back. */
     variant?: ButtonVariant;
     size?: ButtonSize;
+    /** Corner shape (`'pill'` rounds ends to a full pill across every look). */
+    shape?: ControlShape;
     /** Working: pressed once already. Says so and refuses another press, keeping the focus. */
     loading?: boolean;
     /** What the button says while loading ("Saving…"); its own words otherwise. */
@@ -50,11 +52,13 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
     children?: ReactNode;
     ref?: Ref<HTMLButtonElement>;
 }
-declare function DefaultButton({ variant, size, loading, loadingLabel, leadingIcon, trailingIcon, shortcut, block, iconOnly, type, disabled, focusableWhenDisabled, ariaLabel, href, target, rel, download, className, onClick, children, ref, ...rest }: ButtonProps): import("react").JSX.Element;
+declare function DefaultButton({ variant, size, shape, loading, loadingLabel, leadingIcon, trailingIcon, shortcut, block, iconOnly, type, disabled, focusableWhenDisabled, ariaLabel, href, target, rel, download, className, onClick, children, ref, ...rest }: ButtonProps): import("react").JSX.Element;
 /** Props for the `ButtonLink` component. */
 export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'onChange' | 'aria-label' | 'inlist'> {
     variant?: ButtonVariant;
     size?: ButtonSize;
+    /** Corner shape (`'pill'` rounds ends to a full pill across every look). */
+    shape?: ControlShape;
     leadingIcon?: ReactNode;
     trailingIcon?: ReactNode;
     shortcut?: string;
@@ -67,7 +71,7 @@ export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorEle
 /** A link dressed as a button: it goes somewhere (a download, another page) rather than doing something here, so it
     is an anchor and nothing more, wearing the button's part for its look. A held one (`disabled` or `aria-disabled`)
     says so in the part's own state attribute, so it is drawn as a held button and refuses to go. */
-declare function DefaultButtonLink({ variant, size, leadingIcon, trailingIcon, shortcut, block, iconOnly, disabled, ariaLabel, href, onClick, children, ...rest }: ButtonLinkProps): import("react").JSX.Element;
+declare function DefaultButtonLink({ variant, size, shape, leadingIcon, trailingIcon, shortcut, block, iconOnly, disabled, ariaLabel, href, onClick, children, ...rest }: ButtonLinkProps): import("react").JSX.Element;
 /** Interactive action button with variants, sizes, loading focus retention, and optional link routing. */
 export declare const Button: typeof DefaultButton;
 /** Anchor element styled with canonical `Button` variants, sizes, and affixes. */
@@ -106,7 +110,7 @@ export interface SegmentedControlProps<T extends string = string> {
 /** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
 export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
-/** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`) accepted by form primitives. */
+/** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
     label?: React.ReactNode;
     hint?: React.ReactNode;
@@ -115,6 +119,8 @@ export interface FieldFrameProps {
     problem?: React.ReactNode;
     optional?: React.ReactNode | boolean;
     required?: boolean;
+    /** Reserve vertical room for an inline error message even when no error is shown, preventing layout shift. */
+    reserve?: boolean;
     labelTrailing?: React.ReactNode;
 }
 /**
@@ -420,6 +426,8 @@ export interface TextFieldProps extends FieldFrame {
     autoComplete?: string;
     placeholder?: string;
     name?: string;
+    /** Corner shape (`'pill'` rounds the text box to a full pill across every look). */
+    shape?: ControlShape;
     disabled?: boolean;
     readOnly?: boolean;
     ref?: Ref<HTMLInputElement>;
@@ -461,6 +469,8 @@ export interface TextInputProps extends CleanElementProps<'input', 'size' | 'pre
     defaultValue?: string;
     onValueChange?: (value: string) => void;
     size?: ControlSize;
+    /** Corner shape (`'pill'` rounds the input to a full pill across every look). */
+    shape?: ControlShape;
     leadingIcon?: React.ReactNode;
     trailingIcon?: React.ReactNode;
     prefix?: React.ReactNode;
@@ -619,6 +629,8 @@ interface DropdownBase {
     readOnly?: boolean;
     /** Control height scale matching Button and Input. */
     size?: ControlSize;
+    /** Corner shape (`'pill'` rounds the trigger to a full pill across every look). */
+    shape?: ControlShape;
     /** Wrapper class name on the `[data-slot="dropdown"]` container. */
     className?: string;
     /** A class on the shown value — a page title that is also a picker. */
@@ -669,6 +681,8 @@ interface BaseSelectFrame<T extends string = string> extends Omit<FieldFrame, 'l
     placeholder?: string;
     disabled?: boolean;
     size?: ControlSize;
+    /** Corner shape (`'pill'` rounds the trigger to a full pill across every look). */
+    shape?: ControlShape;
     ariaLabel?: string;
     'aria-labelledby'?: string;
     triggerClassName?: string;

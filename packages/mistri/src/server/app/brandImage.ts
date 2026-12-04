@@ -10,8 +10,8 @@
  */
 import { createHash } from 'node:crypto';
 
-/** A logo is a mark, not a photograph: 256 KiB holds a crisp 2x raster; an SVG mark is a few KiB. */
-const LOGO_MOST = { raster: 256 * 1024, svg: 64 * 1024 } as const;
+/** A logo is a mark, not a photograph: 256 KiB holds a crisp 2x raster or detailed brand wordmark SVG. */
+const LOGO_MOST = { raster: 256 * 1024, svg: 256 * 1024 } as const;
 
 type LogoType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'image/svg+xml' | 'image/x-icon';
 
@@ -53,6 +53,7 @@ export function admitFavicon(bytes: Buffer): AdmittedLogo {
     if (bytes.length > FAVICON_MOST) throw new LogoRefused('This icon is larger than 64 KB. A 64-pixel PNG is plenty.');
     return { type: kind, bytes, hash: digest(bytes) };
   }
+  if (bytes.length > FAVICON_MOST) throw new LogoRefused('A tab icon is a PNG, an ICO or an SVG (up to 64 KB).');
   try {
     return admitLogo(bytes);
   } catch (error) {
@@ -71,7 +72,7 @@ export function admitLogo(bytes: Buffer): AdmittedLogo {
     return { type: raster, bytes, hash: digest(bytes) };
   }
   if (bytes.length > LOGO_MOST.svg)
-    throw new LogoRefused('This logo is not a PNG, JPEG, WebP or GIF, and is too large to be an SVG mark (64 KB).');
+    throw new LogoRefused('This logo is not a PNG, JPEG, WebP or GIF, and is too large to be an SVG mark (256 KB).');
   const text = bytes.toString('utf8');
   if (!/<svg[\s>]/i.test(text)) throw new LogoRefused('This file is not a PNG, JPEG, WebP, GIF or SVG image.');
   const clean = Buffer.from(sanitizeSvg(text), 'utf8');

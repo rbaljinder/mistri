@@ -342,9 +342,11 @@ type TextKeyed<N, R> = N extends R
         ? true
         : false
   : false;
-type ParamsDeclared = readonly Lowercase<string>[] | { readonly [name: string]: ParamKind };
-/* An address's parameters are lower case (the server refuses others): a declared name that is not says so where it is written. */
-type LowercaseNames<PD> = PD extends readonly string[] ? unknown : { readonly [N in keyof PD]: N extends Lowercase<N & string> ? ParamKind : never };
+type ParamsDeclared = readonly string[] | { readonly [name: string]: ParamKind };
+/* An address's parameters start with a lowercase letter (camelCase and snake_case are both accepted). */
+type LowercaseNames<PD> = PD extends readonly string[]
+  ? unknown
+  : { readonly [N in keyof PD]: N extends `${infer Head}${string}` ? (Head extends Lowercase<Head> ? ParamKind : never) : ParamKind };
 type ParamNames<PD> = PD extends readonly (infer Name extends string)[] ? Name : Extract<keyof PD, string>;
 type ParamKinds<PD> = PD extends readonly string[]
   ? { readonly [N in PD[number]]: 'text' }
@@ -933,6 +935,26 @@ export declare function useHref(): {
   page(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 };
 
+/**
+ * First-class SPA link: renders a semantic `<a href>` pointing to a declared `page`, `view`, `home`, or raw `href`
+ * and intercepts plain left-clicks for in-place SPA navigation while preserving cmd/ctrl/middle-click, open-in-new-tab,
+ * and server-rendered hrefs. With the generated types, `page` and `view` check against the App's declared paths and views.
+ */
+export declare function Link(
+  props: {
+    page?: PagePathName;
+    view?: ViewKeyName;
+    home?: boolean;
+    href?: string;
+    params?: Readonly<Record<string, string | number | undefined>>;
+    slug?: string;
+    ariaLabel?: string;
+    children?: ReactTypes.ReactNode;
+    className?: string;
+    ref?: ReactTypes.Ref<HTMLAnchorElement>;
+  } & Omit<ReactTypes.ComponentProps<'a'>, 'href' | 'children' | 'className' | 'aria-label' | 'ref'>,
+): ReactTypes.ReactElement;
+
 /** Rows of one of the page's reads, typed by what `show` names; `page.useRows` is this hook held to the page's `reads`. */
 export declare function useRows<T extends ResourceName, const S extends readonly ColumnPath<T>[] = readonly [], const Inc extends PageIncludeSpec = never>(
   resource: T,
@@ -1402,11 +1424,14 @@ export interface LayoutDefinition {
 
 /**
  * Define a nested layout (`pages/_layout.tsx` or `pages/<dir>/_layout.tsx`) that wraps every non-`bare`
- * free-form page in its directory subtree outer-to-inner. Optional `reads` merge into wrapped pages' manifests
- * so roles, `auth.public`, and `authority.lock` enforce everything the layout reads. @preview
+ * free-form page in its directory subtree outer-to-inner (or also `layout: 'bare'` pages when `bare: true`).
+ * Optional `reads` merge into wrapped pages' manifests so roles, `auth.public`, and `authority.lock` enforce
+ * everything the layout reads. @preview
  */
 export declare function defineLayout(definition: {
   readonly reads?: readonly ResourceName[];
   readonly optionalReads?: readonly ResourceName[];
+  /** Set `true` to also wrap `layout: 'bare'` pages in this layout's subtree (e.g. a custom branded header/footer). */
+  readonly bare?: boolean;
   readonly component: (props: LayoutProps) => ReactTypes.ReactNode;
 }): LayoutDefinition;

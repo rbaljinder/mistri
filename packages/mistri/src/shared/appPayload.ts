@@ -156,7 +156,10 @@ export interface AppPayloadApp extends ServedApp<ResolvedListView | AppDashboard
     Record<import('@mistriwork/engine/shared/appIcons.js').AppIconName, import('@mistriwork/engine/shared/iconGlyphs.js').IconGlyph>
   >;
   /** Where each custom component is served, by id: its module and its stylesheet (packages/mistri/src/server/app/appComponents.ts). */
-  components?: Record<string, { kind: import('@mistriwork/engine/shared/appComponents.js').ComponentKind; href: string; css?: string }>;
+  components?: Record<
+    string,
+    { kind: import('@mistriwork/engine/shared/appComponents.js').ComponentKind; href: string; css?: string; sharedCss?: readonly string[] }
+  >;
   /** The App's catalog (`messages/<locale>.ts`) in this reader's words, each message parsed: what a custom
       component's `useMessage` says. Sent only beside `components`, and only by an App with catalogs. */
   messages?: Readonly<Record<string, readonly unknown[]>>;

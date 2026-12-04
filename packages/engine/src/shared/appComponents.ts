@@ -517,7 +517,7 @@ interface PageDecl {
 /** The most address parameters one page keeps, and the most loaders it names. A filter bar of a dozen fields is a real page; the address stays well inside a URL's length at 24 short names. */
 const MAX_PAGE_PARAMS = 24;
 const MAX_PAGE_LOADERS = 8;
-const PARAM = /^[a-z][a-z0-9_]{0,31}$/;
+const PARAM = /^[a-z][a-zA-Z0-9_]{0,31}$/;
 const LOADER = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /* A parameter's kind is how the page reads its text back (sdk/page.tsx): the address always holds text. */

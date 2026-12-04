@@ -11,7 +11,7 @@ import {
   PasswordInputToggle as SdkPasswordInputToggle,
 } from '@ui-sdk/react/password-input';
 import { Icon } from '../Icon.js';
-import { cx, type ControlSize, type Tone } from '../internal/cx.js';
+import { cx, type ControlShape, type ControlSize, type Tone } from '../internal/cx.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 
 export type { FieldFrameProps };
@@ -46,6 +46,8 @@ export interface TextInputProps extends Omit<CleanElementProps<'input'>, 'size' 
   defaultValue?: string;
   onValueChange?: (value: string) => void;
   size?: ControlSize;
+  /** Corner shape (`'pill'` rounds the input to a full pill across every look). */
+  shape?: ControlShape;
   leadingIcon?: React.ReactNode;
   trailingIcon?: React.ReactNode;
   prefix?: React.ReactNode;
@@ -76,12 +78,14 @@ function InputRoot(props: TextInputProps): React.JSX.Element | null {
     problem,
     optional,
     required,
+    reserve,
     labelTrailing,
     fieldClassName,
     value,
     defaultValue,
     onValueChange,
     size = 'md',
+    shape,
     leadingIcon,
     trailingIcon,
     prefix,
@@ -106,6 +110,7 @@ function InputRoot(props: TextInputProps): React.JSX.Element | null {
   const showClear = clearable && !disabled && !rest.readOnly;
   const hasDecorations =
     Boolean(leadingIcon) || Boolean(trailingIcon) || prefix !== undefined || suffix !== undefined || clearable || Boolean(shortcut);
+  const pill = shape === 'pill' ? 'pill' : undefined;
 
   const sdkInputEl = (
     <SdkInput
@@ -119,6 +124,7 @@ function InputRoot(props: TextInputProps): React.JSX.Element | null {
       required={required}
       disabled={disabled}
       data-size={size}
+      data-shape={!hasDecorations ? pill : undefined}
       data-invalid={!hasDecorations && isInvalid ? '' : undefined}
       data-monospace={monospace ? '' : undefined}
       aria-invalid={isInvalid ? true : rest['aria-invalid']}
@@ -131,6 +137,7 @@ function InputRoot(props: TextInputProps): React.JSX.Element | null {
   ) : (
     <SdkInputGroup
       data-size={size}
+      data-shape={pill}
       data-invalid={isInvalid ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
       className={cx('nx-input-group', groupClassName)}
@@ -172,6 +179,7 @@ function InputRoot(props: TextInputProps): React.JSX.Element | null {
     error: resolvedError,
     optional,
     required,
+    reserve,
     labelTrailing,
     name,
     disabled,

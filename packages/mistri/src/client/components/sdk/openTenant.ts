@@ -13,7 +13,6 @@ import type {
   AdministrationOpenTenantResult,
   AdministrationSession,
 } from '../../../shared/tenantAdministration.js';
-import { openAdministration, openTenant } from '../../tenantAdministration.js';
 import type { UiCommandRef } from './context.js';
 import { useCommand } from './hooks.js';
 import { say } from '../../copy/components/components/sdk/openTenant.js';
@@ -69,6 +68,7 @@ export function useOpenTenant(ref: UiCommandRef): UiOpenTenant {
         // The record the profile command made, where it says one; else its receipt, which the attempt names.
         const made = (ran.output as { id?: unknown } | undefined)?.id;
         const profile = typeof made === 'string' || typeof made === 'number' ? String(made) : attempt;
+        const { openAdministration, openTenant } = await import('../../tenantAdministration.js');
         const owner = captureAccountIdentity();
         const held = session.current;
         const admin =

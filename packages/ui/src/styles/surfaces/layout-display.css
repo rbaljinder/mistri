@@ -1198,5 +1198,84 @@
     color: var(--ink-muted);
     white-space: nowrap;
   }
+
+  /* SplitLayout (sticky side rail + main content + mobile drawer bar) */
+  .nx-split-layout {
+    display: grid;
+    grid-template-columns: minmax(0, var(--split-side-width, 17.5rem)) minmax(0, 1fr);
+    gap: var(--split-gap, var(--space-6));
+    align-items: start;
+  }
+
+  .nx-split-layout[data-side-position='end'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--split-side-width, 17.5rem));
+  }
+
+  .nx-split-layout[data-side-position='end'] > .nx-split-layout-main {
+    order: 0;
+  }
+
+  .nx-split-layout[data-side-position='end'] > .nx-split-layout-side {
+    order: 1;
+  }
+
+  .nx-split-layout-main {
+    min-width: 0;
+  }
+
+  .nx-split-layout-side {
+    min-width: 0;
+  }
+
+  .nx-split-layout[data-sticky] > .nx-split-layout-side {
+    position: sticky;
+    top: var(--split-sticky-offset, 1.5rem);
+    max-height: calc(100dvh - var(--split-sticky-offset, 1.5rem) - 1.5rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .nx-split-layout-drawer-bar {
+    display: none;
+  }
+
+  .nx-split-layout-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    margin-inline-start: var(--space-1h);
+    padding-inline: var(--space-1h);
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  @media (max-width: 860px) {
+    .nx-split-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nx-split-layout[data-sticky] > .nx-split-layout-side {
+      position: static;
+      max-height: none;
+      overflow-y: visible;
+    }
+
+    .nx-split-layout[data-has-drawer] > .nx-split-layout-side {
+      display: none;
+    }
+
+    .nx-split-layout[data-has-drawer] > .nx-split-layout-drawer-bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+  }
 }
 }

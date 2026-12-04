@@ -21,13 +21,16 @@ import {
   Fragment,
   isValidElement,
   useId,
+  useState,
   type CSSProperties,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
   type Ref,
 } from 'react';
+import { Button } from '../Button.js';
 import { Carousel, type CarouselProps, type CarouselSlide } from '../Carousel.js';
+import { Drawer } from '../Drawer.js';
 import { cx, toKitTone, type Tone } from '../internal/cx.js';
 import { InCardContext, useInCard } from '../internal/surfaceSeam.js';
 import { Resizable, type ResizablePanel, type ResizableProps } from '../Resizable.js';
@@ -294,6 +297,101 @@ export function Beside({
         <div className="kit-beside-main nx-beside-main">{children}</div>
         <div className="kit-beside-rail nx-beside-rail">{rail}</div>
       </div>
+    </div>
+  );
+}
+
+/** Props for the `SplitLayout` responsive two-column catalog/filter layout with sticky side rail and optional mobile drawer. */
+export interface SplitLayoutProps extends CleanElementProps<'div'> {
+  /** Side rail content (typically filters, facet controls, or a summary panel). */
+  side: ReactNode;
+  /** Edge the side rail sits on (`'start'` default for a left filter rail, `'end'` for a right summary rail). */
+  sidePosition?: 'start' | 'end';
+  /** Desktop width of the side rail (default `'17.5rem'`, i.e. 280px). */
+  sideWidth?: string;
+  /** Pin the side rail while scrolling the main column on desktop (default `true`). */
+  stickySide?: boolean;
+  /** Top offset when `stickySide` is enabled (default `'1.5rem'`). */
+  stickyOffset?: string;
+  /** Gap between the side rail and main column (default `'lg'`). */
+  gap?: LayoutGap;
+  /** When set, collapses the side rail into a slide-in `<Drawer>` on narrow viewports with a pill trigger carrying this label. */
+  drawerLabel?: string;
+  /** Title shown in the mobile drawer header (defaults to `drawerLabel`). */
+  drawerTitle?: string;
+  /** Optional active-filter count badge shown on the mobile drawer trigger button. */
+  drawerCount?: number;
+  /** Controlled open state for the mobile drawer (optional; uncontrolled by default). */
+  drawerOpen?: boolean;
+  /** Called when the mobile drawer opens or closes. */
+  onDrawerOpenChange?: (open: boolean) => void;
+}
+
+/** Responsive two-column split layout with a sticky desktop side rail and optional mobile `<Drawer>` toggle. */
+export function SplitLayout({
+  side,
+  sidePosition = 'start',
+  sideWidth = '17.5rem',
+  stickySide = true,
+  stickyOffset = '1.5rem',
+  gap = 'lg',
+  drawerLabel,
+  drawerTitle,
+  drawerCount,
+  drawerOpen,
+  onDrawerOpenChange,
+  ariaLabel,
+  className,
+  style,
+  children,
+  ref,
+  ...props
+}: SplitLayoutProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = drawerOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (drawerOpen === undefined) setInternalOpen(next);
+    onDrawerOpenChange?.(next);
+  };
+  const hasDrawer = Boolean(drawerLabel);
+
+  return (
+    <div
+      ref={ref}
+      aria-label={ariaLabel}
+      data-slot="split-layout"
+      data-side-position={sidePosition}
+      data-sticky={stickySide ? '' : undefined}
+      data-has-drawer={hasDrawer ? '' : undefined}
+      className={cx('nx-split-layout', className)}
+      style={
+        {
+          '--split-side-width': sideWidth,
+          '--split-sticky-offset': stickyOffset,
+          '--split-gap': GAP_TOKEN[gap],
+          ...style,
+        } as CSSProperties
+      }
+      {...props}
+    >
+      {hasDrawer ? (
+        <div className="nx-split-layout-drawer-bar">
+          <Button variant="secondary" size="sm" shape="pill" leadingIcon={<Icon name="sliders" size={14} />} onClick={() => setOpen(true)}>
+            {drawerLabel}
+            {drawerCount !== undefined && drawerCount > 0 ? <span className="nx-split-layout-count">{drawerCount}</span> : null}
+          </Button>
+          <Drawer
+            open={open}
+            onOpenChange={(next) => setOpen(next)}
+            side={sidePosition === 'end' ? 'right' : 'left'}
+            title={drawerTitle ?? drawerLabel ?? ''}
+          >
+            {side}
+          </Drawer>
+        </div>
+      ) : null}
+      <aside className="nx-split-layout-side">{side}</aside>
+      <div className="nx-split-layout-main">{children}</div>
     </div>
   );
 }

@@ -838,7 +838,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     ? matchedView?.page?.layout === 'bare'
       ? 'app-mode app-topnav app-hide-search app-hide-menu-search page-bare'
       : served?.ui?.site
-        ? 'app-mode app-topnav app-hide-search app-hide-menu-search app-site'
+        ? `app-mode app-topnav app-hide-search app-hide-menu-search app-site${served.ui.site.showName === false ? ' app-site-hide-name' : ''}`
         : 'app-mode app-topnav app-hide-search app-hide-menu-search'
     : undefined;
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
@@ -1279,7 +1279,8 @@ function matchPagePattern(pattern: string, segments: readonly string[], hasRecor
   const catchAll = pat[pat.length - 1]!.startsWith('*');
   const hasParam = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*'));
   if (catchAll) {
-    if (segments.length < pat.length) return false;
+    const minLen = pat.length >= 2 ? pat.length - 1 : pat.length;
+    if (segments.length < minLen) return false;
   } else if (hasRecord && !hasParam) {
     if (segments.length !== pat.length && segments.length !== pat.length + 1) return false;
   } else if (segments.length !== pat.length) {
@@ -1308,8 +1309,8 @@ function pageAssetFor(
   viewKey?: string,
 ):
   | {
-      pageAsset?: { id: string; js: string; css?: string };
-      layoutAssets?: Array<{ id: string; js: string; css?: string }>;
+      pageAsset?: { id: string; js: string; css?: string; sharedCss?: readonly string[] };
+      layoutAssets?: Array<{ id: string; js: string; css?: string; sharedCss?: readonly string[] }>;
     }
   | undefined {
   if (!components) return undefined;
@@ -1355,7 +1356,7 @@ function pageAssetFor(
     .map((decl) =>
       decl.id && (!allowedIds || allowedIds.has(decl.id)) ? pageAssetHref(served.id, components, decl.id, outwardFn) : undefined,
     )
-    .filter((asset): asset is { id: string; js: string; css?: string } => asset !== undefined);
+    .filter((asset): asset is { id: string; js: string; css?: string; sharedCss?: readonly string[] } => asset !== undefined);
   return {
     ...(pageAsset ? { pageAsset } : {}),
     ...(layoutAssets.length ? { layoutAssets } : {}),

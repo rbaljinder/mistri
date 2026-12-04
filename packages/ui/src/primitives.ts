@@ -1,7 +1,7 @@
 /**
  * UI SDK primitives, structured pickers, and operational editors.
  */
-export type { ControlSize, EmptyStateSpec, Tone } from './internal/cx.js';
+export type { ControlShape, ControlSize, EmptyStateSpec, Tone } from './internal/cx.js';
 export * from './primitives/actions.js';
 export * from './primitives/inputs.js';
 export * from './primitives/numericAndTokenInputs.js';

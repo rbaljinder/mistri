@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Field as SdkField, FieldDescription, FieldError, FieldLabel, useFieldControl, type FieldState } from '@ui-sdk/react/field';
 import { cx } from '../internal/cx.js';
 
-/** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`) accepted by form primitives. */
+/** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
   label?: React.ReactNode;
   hint?: React.ReactNode;
@@ -12,6 +12,8 @@ export interface FieldFrameProps {
   problem?: React.ReactNode;
   optional?: React.ReactNode | boolean;
   required?: boolean;
+  /** Reserve vertical room for an inline error message even when no error is shown, preventing layout shift. */
+  reserve?: boolean;
   labelTrailing?: React.ReactNode;
 }
 
@@ -30,6 +32,7 @@ function FieldShell({
   problem,
   optional,
   required,
+  reserve,
   labelTrailing,
   orientation = 'vertical',
   invalid,
@@ -42,7 +45,12 @@ function FieldShell({
   const resolvedInvalid = invalid ?? (hasError ? true : undefined);
   const resolvedHint = hint ?? description;
   const isShorthand =
-    label !== undefined || resolvedHint !== undefined || hasError || optional !== undefined || labelTrailing !== undefined;
+    label !== undefined ||
+    resolvedHint !== undefined ||
+    hasError ||
+    optional !== undefined ||
+    labelTrailing !== undefined ||
+    reserve === true;
 
   const resolvedClassName =
     typeof className === 'function' ? (state: FieldState) => cx('nx-field', className(state)) : cx('nx-field', className);
@@ -88,7 +96,13 @@ function FieldShell({
                   {resolvedHint !== undefined && resolvedHint !== null ? (
                     <FieldDescription className="nx-field-hint">{resolvedHint}</FieldDescription>
                   ) : null}
-                  {hasError ? <FieldError className="nx-field-error">{resolvedError}</FieldError> : null}
+                  {hasError ? (
+                    <FieldError className="nx-field-error">{resolvedError}</FieldError>
+                  ) : reserve ? (
+                    <span className="nx-field-error nx-field-error-reserve" aria-hidden="true">
+                      {'\u00A0'}
+                    </span>
+                  ) : null}
                 </div>
               </>
             );
@@ -108,7 +122,8 @@ export function wrapWithField(
     fieldClassName?: string;
   },
 ): React.JSX.Element {
-  const { label, hint, description, error, problem, optional, required, labelTrailing, name, disabled, invalid, fieldClassName } = frame;
+  const { label, hint, description, error, problem, optional, required, reserve, labelTrailing, name, disabled, invalid, fieldClassName } =
+    frame;
   const resolvedError = problem ?? error;
 
   const hasFrame =
@@ -117,6 +132,7 @@ export function wrapWithField(
     description !== undefined ||
     (resolvedError !== undefined && resolvedError !== null && resolvedError !== false && resolvedError !== '') ||
     optional !== undefined ||
+    reserve === true ||
     labelTrailing !== undefined;
 
   if (!hasFrame) {
@@ -134,6 +150,7 @@ export function wrapWithField(
       error={resolvedError}
       optional={optional}
       required={required}
+      reserve={reserve}
       labelTrailing={labelTrailing}
       className={fieldClassName}
     >

@@ -526,7 +526,7 @@
     color: var(--nx-th-ink, var(--ink-muted));
     font-family: var(--nx-label-face, var(--nx-th-face, inherit));
     font-size: var(--nx-label-size, var(--nx-th-size, var(--text-sm)));
-    font-weight: var(--nx-label-weight, var(--nx-th-weight, 600));
+    font-weight: var(--nx-label-weight, var(--nx-th-weight, 500));
     letter-spacing: var(--nx-label-track, var(--nx-th-track, -0.004em));
     text-transform: var(--nx-label-case, none);
     white-space: nowrap;

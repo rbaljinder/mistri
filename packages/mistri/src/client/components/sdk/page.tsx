@@ -189,12 +189,12 @@ export interface LayoutDefinition {
   readonly definition: Readonly<Record<string, unknown>>;
 }
 
-const LAYOUT_FIELDS = ['reads', 'optionalReads'];
+const LAYOUT_FIELDS = ['reads', 'optionalReads', 'bare'];
 
 /**
  * A nested layout (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`): wraps every non-bare free-form page
- * inside its folder outer-to-inner. Optional `reads` merge into each wrapped page's manifest so roles,
- * `auth.public`, and `authority.lock` enforce what the layout reads.
+ * inside its folder outer-to-inner (and `layout: 'bare'` pages too when `bare: true`). Optional `reads`
+ * merge into each wrapped page's manifest so roles, `auth.public`, and `authority.lock` enforce what the layout reads.
  */
 export function defineLayout(definition: Record<string, unknown> & { component: ComponentType<LayoutProps> }): LayoutDefinition {
   if (!definition || typeof definition !== 'object' || typeof definition.component !== 'function')

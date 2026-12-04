@@ -8,7 +8,7 @@ export const say = defineMessages({
   name: 'Name',
   nameHint: 'What your people see in the bar, the tab and email.',
   logo: 'Logo',
-  logoHint: 'PNG, JPEG, WebP or GIF up to 256 KB, or an SVG up to 64 KB with its text as outlines. Drawn 96 by 24 pixels.',
+  logoHint: 'PNG, JPEG, WebP or GIF up to 256 KB, or an SVG up to 256 KB with its text as outlines. Drawn 96 by 24 pixels.',
   chooseLogo: 'Choose a file',
   removeLogo: 'Remove',
   noLogo: 'No logo: the name stands alone.',

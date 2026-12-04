@@ -543,6 +543,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `ui.csp` | object | Stable | The origins the page opens beside the App's own for its custom components, recorded in authority.lock. |
 | `ui.csp.connect` | array | Stable | Origins its custom components may send requests to or open a WebSocket to (https://api.example.com, wss://live.example.com): the page's connect-src. |
 | `ui.csp.images` | array | Stable | Origins its custom components may load pictures from, beside its own: the page's img-src. Once an App serves components, pictures come only from its own origin and these. |
+| `ui.csp.imgSrc` | array | Stable | Additional img-src origins (e.g. external image CDNs) merged with images and attested in authority.lock. |
 
 ## `ui.currency`
 
@@ -711,10 +712,13 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `ui.site.links[].href` | string | Stable | External URL (https://, mailto:, tel:) or root-relative path. |
 | `ui.site.links[].label` | string | Stable |  |
 | `ui.site.links[].view` | string | Stable | Public view or custom page key inside this App. Used in `examples/apps/lintel/app.ts`. |
+| `ui.site.maxWidth` | string | Stable | Shared max width for the public site header and public pages (default 1220px, or none for full width). |
+| `ui.site.navAlign` | `"start"` · `"center"` | Stable | Desktop alignment of primary site navigation links in the header (default start). One of `center`, `start`. |
 | `ui.site.search` | object | Stable | Header search box submitting to a public list view or search page. Used in `examples/apps/tick/app.ts`. |
 | `ui.site.search.param` | string | Stable |  |
 | `ui.site.search.placeholder` | string | Stable |  |
 | `ui.site.search.view` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `ui.site.showName` | boolean | Stable | Whether to visually display the App name text beside the logo mark in the public site header (default true). |
 | `ui.site.signIn` | `"header"` · `"footer"` · `false` | Stable | Where to place the Sign in link for staff/members: in the header, in the footer, or hidden (default footer). One of `footer`, `header`, `false`. |
 
 ## `ui.theme`

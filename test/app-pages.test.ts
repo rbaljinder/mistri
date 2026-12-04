@@ -1103,8 +1103,8 @@ describe('a loader reads as the reader, never writes, and ends', () => {
       (error: { code?: string }) => error.code === 'loader_too_large',
     );
     assert.throws(
-      () => defineLoader({ reads: ['ticket'], timeout: '30 seconds' as never, load: () => null }),
-      /between '1 second' and '10 seconds'/,
+      () => defineLoader({ reads: ['ticket'], timeout: '60 seconds' as never, load: () => null }),
+      /between '1 second' and '30 seconds'/,
     );
   });
 

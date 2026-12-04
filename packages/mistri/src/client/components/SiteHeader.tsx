@@ -163,7 +163,7 @@ export function SiteHeader({ app, site, resolveHref, activeView }: SiteHeaderPro
   const searchLabel = search?.placeholder ?? say('searchSite');
 
   return (
-    <div className="site-header">
+    <div className="site-header" data-nav-align={site.navAlign ?? 'start'}>
       {links.length > 0 && (
         <nav className="site-nav" aria-label={say('siteNavigation')}>
           {links.map((link, index) => {

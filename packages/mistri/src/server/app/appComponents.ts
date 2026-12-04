@@ -40,6 +40,8 @@ interface CompiledComponent {
   kind: ComponentKind;
   js: string;
   css?: string;
+  /** Shared stylesheets deduplicated across multiple components (loaded before `css`). */
+  sharedCss?: string[];
   /** Relative to the App directory: what `mistri check` lints. */
   sources: string[];
 }
@@ -283,6 +285,11 @@ function wrapCss(id: string, css: string): string {
   return `@layer app {\n@scope ([data-component="${id}"]) {\n${css.trim()}\n}\n}\n`;
 }
 
+function wrapSharedCss(ids: readonly string[], css: string): string {
+  const scope = ids.length === 1 ? `[data-component="${ids[0]}"]` : `:is(${ids.map((id) => `[data-component="${id}"]`).join(', ')})`;
+  return `@layer app {\n@scope (${scope}) {\n${css.trim()}\n}\n}\n`;
+}
+
 /**
  * One page module compiled as a component is, for the server to read its
  * definition under stand-ins (appPages.ts); undefined without rolldown. It
@@ -294,10 +301,16 @@ export async function compilePageModule(dir: string, decl: ComponentDecl): Promi
   return bundler ? (await compileOne(bundler, dir, decl, false)).code : undefined;
 }
 
+interface CompiledCssUnit {
+  readonly key: string;
+  readonly css: string;
+}
+
 interface CompiledOutput {
   code: string;
   map: string;
   css: string;
+  cssUnits: readonly CompiledCssUnit[];
   sources: string[];
 }
 interface CachedCompile {
@@ -488,9 +501,13 @@ async function compileOne(
     chunks.push(raw.slice(last));
     return chunks.join('');
   };
-  const cssParts: string[] = [];
-  for (const id of cssFiles) cssParts.push(await readCss(id));
-  const css = cssParts.filter(Boolean).join('\n');
+  const cssUnits: CompiledCssUnit[] = [];
+  for (const id of cssFiles) {
+    const resolvedKey = real(id);
+    const unitCss = (await readCss(id)).trim();
+    if (unitCss) cssUnits.push({ key: resolvedKey, css: unitCss });
+  }
+  const css = cssUnits.map((unit) => unit.css).join('\n');
   /* The compiled code already brings an entry's stylesheet where it imports that entry or a higher one; the import
      is added only for what the component's own CSS asked for beyond that. */
   const imported = Math.max(
@@ -503,7 +520,7 @@ async function compileOne(
   const own = (id: string) => isAbsolute(id) && inside(real(id), root) && !installed(id);
   const ownFiles = [...new Set([...modules.filter(own), ...cssFiles.filter(own), ...[...extraCss].filter(own)])].map((id) => real(id));
   const sources = ownFiles.map((id) => relative(root, id).split(sep).join('/')).sort();
-  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', css, sources };
+  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', css, cssUnits, sources };
   if (cacheKey) {
     const tracked = ownFiles.includes(file) ? ownFiles : [file, ...ownFiles];
     const stamps: Array<readonly [string, string]> = [];
@@ -554,14 +571,52 @@ export async function compileComponents(
   const entries: Record<string, CompiledComponent> = {};
   const files: Record<string, string> = {};
   const hostVer = hostVersion();
+
+  /* Deduplicate CSS files imported by >= 2 components into individual hashed `shared-<hash>.css` chunks
+     scoped to `:is([data-component="id1"], [data-component="id2"])`, avoiding N-times duplication across pages. */
+  const cssUsage = new Map<string, { css: string; ids: string[] }>();
+  for (let i = 0; i < ordered.length; i++) {
+    const id = ordered[i]!.id;
+    const seen = new Set<string>();
+    for (const unit of compiled[i]!.cssUnits) {
+      if (seen.has(unit.key)) continue;
+      seen.add(unit.key);
+      const bucket = cssUsage.get(unit.key);
+      if (bucket) bucket.ids.push(id);
+      else cssUsage.set(unit.key, { css: unit.css, ids: [id] });
+    }
+  }
+  const sharedFileByKey = new Map<string, string>();
+  for (const [key, bucket] of cssUsage) {
+    if (bucket.ids.length < 2) continue;
+    const wrapped = wrapSharedCss(bucket.ids, bucket.css);
+    const sharedHash = createHash('sha256').update(wrapped).digest('hex').slice(0, 12);
+    const sharedFile = `shared-${sharedHash}.css`;
+    files[sharedFile] = wrapped;
+    sharedFileByKey.set(key, sharedFile);
+  }
+
   for (let i = 0; i < ordered.length; i++) {
     const decl = ordered[i]!;
     const built = compiled[i]!;
+    const sharedCss: string[] = [];
+    const ownCssParts: string[] = [];
+    for (const unit of built.cssUnits) {
+      const sharedFile = sharedFileByKey.get(unit.key);
+      if (sharedFile) {
+        if (!sharedCss.includes(sharedFile)) sharedCss.push(sharedFile);
+      } else {
+        ownCssParts.push(unit.css);
+      }
+    }
+    const ownCss = ownCssParts.join('\n').trim();
     /* The host version is in the name because the code is served with its host paths written, and those name it. */
     const hash = createHash('sha256')
       .update(built.code)
       .update('\0')
-      .update(built.css)
+      .update(ownCss)
+      .update('\0')
+      .update(sharedCss.join(','))
       .update('\0')
       .update(hostVer)
       .digest('hex')
@@ -569,8 +624,14 @@ export async function compileComponents(
     const name = `${decl.id}-${hash}`;
     files[`${name}.js`] = `${built.code.trimEnd()}\n//# sourceMappingURL=${name}.js.map\n`;
     if (built.map) files[`${name}.js.map`] = JSON.stringify({ ...JSON.parse(built.map), file: `${name}.js` });
-    if (built.css.trim()) files[`${name}.css`] = wrapCss(decl.id, built.css);
-    entries[decl.id] = { kind: decl.kind, js: `${name}.js`, ...(built.css.trim() ? { css: `${name}.css` } : {}), sources: built.sources };
+    if (ownCss) files[`${name}.css`] = wrapCss(decl.id, ownCss);
+    entries[decl.id] = {
+      kind: decl.kind,
+      js: `${name}.js`,
+      ...(ownCss ? { css: `${name}.css` } : {}),
+      ...(sharedCss.length ? { sharedCss } : {}),
+      sources: built.sources,
+    };
   }
   return { entries, files };
 }
@@ -648,24 +709,34 @@ export function pageAssetHref(
   compiled: CompiledComponents | undefined,
   id: string,
   outward: (inside: string) => string,
-): { id: string; js: string; css?: string } | undefined {
+): { id: string; js: string; css?: string; sharedCss?: readonly string[] } | undefined {
   const entry = compiled && Object.hasOwn(compiled.entries, id) ? compiled.entries[id] : undefined;
   if (!entry) return undefined;
   const at = (file: string) => outward(`/${encodeURIComponent(appId)}/${COMPONENTS_SEGMENT}/${file}`);
-  return { id, js: at(entry.js), ...(entry.css ? { css: at(entry.css) } : {}) };
+  return {
+    id,
+    js: at(entry.js),
+    ...(entry.css ? { css: at(entry.css) } : {}),
+    ...(entry.sharedCss?.length ? { sharedCss: entry.sharedCss.map(at) } : {}),
+  };
 }
 
 /** Where each component is served, for the App payload: `/{app}/_components/<file>`, the inside address the page says where its App is mounted (client addressMount.js). */
 export function componentHrefs(
   appId: string,
   compiled: CompiledComponents | undefined,
-): Record<string, { kind: ComponentKind; href: string; css?: string }> | undefined {
+): Record<string, { kind: ComponentKind; href: string; css?: string; sharedCss?: readonly string[] }> | undefined {
   if (!compiled) return undefined;
   const at = (file: string) => `/${encodeURIComponent(appId)}/${COMPONENTS_SEGMENT}/${file}`;
   return Object.fromEntries(
     Object.entries(compiled.entries).map(([id, entry]) => [
       id,
-      { kind: entry.kind, href: at(entry.js), ...(entry.css ? { css: at(entry.css) } : {}) },
+      {
+        kind: entry.kind,
+        href: at(entry.js),
+        ...(entry.css ? { css: at(entry.css) } : {}),
+        ...(entry.sharedCss?.length ? { sharedCss: entry.sharedCss.map(at) } : {}),
+      },
     ]),
   );
 }

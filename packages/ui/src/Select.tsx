@@ -7,7 +7,7 @@ import { useFieldControl } from '@ui-sdk/react/field';
 import { useId, type ReactNode, type Ref } from 'react';
 import { Dropdown, MultiDropdown, type DropdownChange, type DropdownItem } from './Dropdown.js';
 import type { FieldFrame } from './fieldFrame.js';
-import type { ControlSize } from './internal/cx.js';
+import type { ControlShape, ControlSize } from './internal/cx.js';
 import { Frame } from './internal/Frame.js';
 import { slotted } from './internal/uiKitContext.js';
 
@@ -25,6 +25,8 @@ interface BaseSelectFrame<T extends string = string> extends Omit<FieldFrame, 'l
   placeholder?: string;
   disabled?: boolean;
   size?: ControlSize;
+  /** Corner shape (`'pill'` rounds the trigger to a full pill across every look). */
+  shape?: ControlShape;
   ariaLabel?: string;
   'aria-labelledby'?: string;
   triggerClassName?: string;
@@ -105,6 +107,7 @@ function DefaultSelect<T extends string = string>(props: SelectProps<T>): ReactN
               placeholder={props.placeholder}
               disabled={props.disabled}
               size={props.size}
+              shape={props.shape}
             />
           );
         }}
@@ -129,6 +132,7 @@ function DefaultSelect<T extends string = string>(props: SelectProps<T>): ReactN
             placeholder={props.placeholder}
             disabled={props.disabled}
             size={props.size}
+            shape={props.shape}
           />
         )}
       </Wired>
@@ -170,6 +174,7 @@ function DefaultMultiSelect<T extends string = string>(props: MultiSelectProps<T
               placeholder={props.placeholder}
               disabled={props.disabled}
               size={props.size}
+              shape={props.shape}
             />
           );
         }}
@@ -194,6 +199,7 @@ function DefaultMultiSelect<T extends string = string>(props: MultiSelectProps<T
             placeholder={props.placeholder}
             disabled={props.disabled}
             size={props.size}
+            shape={props.shape}
           />
         )}
       </Wired>

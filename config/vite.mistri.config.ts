@@ -38,7 +38,9 @@ export default defineConfig(
       /* What a signed-out visit draws first and an App's shell draws only on demand: the form surface (a home that
          is a form, the form room), the visitor's language (a landing home) and the sign-in request (the account
          menu, a form dialog). They are neither surface's, or the shell's on-demand part would fetch the whole
-         public chunk to use one of them. */
+         public chunk to use one of them.
+         Likewise, `sdk` holds the small shared primitives both `shell` and custom pages (`host.tsx`) import so a
+         cold public `site` custom page never downloads the 726 KB staff `shell` chunk just to render a value or image. */
       parts: {
         guest: {
           roots: [
@@ -48,11 +50,28 @@ export default defineConfig(
           ],
           with: ['public'],
         },
+        sdk: {
+          roots: [
+            resolve(HERE, 'packages/ui/src/internal/ComponentStyleScope.ts'),
+            resolve(HERE, 'packages/ui/src/DropMenu.tsx'),
+            kitModule('breakdownBatch.ts'),
+            kitModule('fileSource.ts'),
+            kitModule('components/Dressed.tsx'),
+            kitModule('components/CopyValue.tsx'),
+            resolve(HERE, 'packages/engine/src/shared/moneyEntry.ts'),
+            resolve(CLIENT, 'components/SplitListDetail.tsx'),
+            resolve(CLIENT, 'components/assistantDoor.ts'),
+            resolve(CLIENT, 'commandAvailability.ts'),
+            resolve(CLIENT, 'commandReviews.ts'),
+            resolve(CLIENT, 'components/commandStepCheck.ts'),
+          ],
+          with: ['shell'],
+        },
       },
       /* An App's page preloads the shell with the App's chrome, a public form/landing its own surface and guest,
          and a signed-out custom `definePage({ public: true })` preloads only the lean `site` surface. */
       pages: {
-        [SURFACE_PAGES.shell]: ['shell', 'site'],
+        [SURFACE_PAGES.shell]: ['shell', 'site', 'sdk'],
         [SURFACE_PAGES.public]: ['public', 'guest'],
         [SURFACE_PAGES.site]: ['site'],
       },

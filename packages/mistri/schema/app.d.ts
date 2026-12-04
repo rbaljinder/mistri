@@ -3708,6 +3708,12 @@ export interface AppUi {
     search?: { view: string; param?: string; placeholder?: string | AppMessageRef };
     cta?: { view: string; label: string | AppMessageRef } | { href: string; label: string | AppMessageRef };
     signIn?: 'header' | 'footer' | false;
+    /** Horizontal alignment of the site header nav links on desktop (`'start'` default, or `'center'`). */
+    navAlign?: 'start' | 'center';
+    /** Whether to display the App name text beside the brand mark in the site header (default `true`; set `false` for wordmark logos). */
+    showName?: boolean;
+    /** Shared max width for the public site header and public pages (default `'1220px'`, e.g. `'1440px'`, `'80rem'`, or `'none'`). */
+    maxWidth?: string;
     footer?: {
       text?: string | AppMessageRef;
       links?: readonly ({ view: string; label: string | AppMessageRef } | { href: string; label: string | AppMessageRef })[];
@@ -3781,6 +3787,8 @@ export interface AppUi {
     /** Origins they may load pictures from, beside the App's own: the page's `img-src`. Once an App serves components,
         pictures come only from its own origin and these. */
     images?: readonly string[];
+    /** Alias for `images` (`img-src` origins for external CDNs, e.g. `['https://cdn.example.com']`). Merged with `images` and attested in `authority.lock`. */
+    imgSrc?: readonly string[];
   };
 }
 
@@ -4614,7 +4622,12 @@ type FeatureChecked<C, F> = F extends unknown ? F & FeatureRefs<C, F> : never;
 
 /* A preset is a built-in theme or one the App registers in `ui.customThemes`; the
    runtime refuses anything else at load, so the editor refuses it first. */
-type CustomThemeIds<C> = C extends { ui: { customThemes: readonly (infer T)[] } } ? T extends { id: infer I extends string } ? I : never : never;
+type CustomThemeIds<C> =
+  C extends { ui?: { customThemes?: readonly (infer T)[] } }
+    ? T extends { id: infer I extends string }
+      ? I
+      : never
+    : never;
 type ThemeRefs<C> = { theme?: C extends { ui: { theme: { kind: 'fromRecord' } } }
   ? { from: IdsIn<Contributed<C, 'resources'>> }
   : { preset?: import('@mistriwork/engine/schema/theme.js').ThemeBase | CustomThemeIds<C>; for?: ThemeForRefs<C> } };

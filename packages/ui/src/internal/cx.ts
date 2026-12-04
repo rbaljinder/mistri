@@ -7,6 +7,9 @@ export type Tone = 'neutral' | 'info' | 'good' | 'warning' | 'critical' | 'accen
 /** Control size shared across buttons, fields, pickers, switches, and meters. */
 export type ControlSize = 'xs' | 'sm' | 'md' | 'lg';
 
+/** Control corner shape shared across buttons, selects, and text inputs (`'pill'` overrides the active theme's corner radius). */
+export type ControlShape = 'default' | 'pill';
+
 /** Structured empty-state content shared across lists, tables, pickers, and views. */
 export interface EmptyStateSpec {
   title: ReactNode;

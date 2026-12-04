@@ -6,6 +6,7 @@
 import { Input } from '@ui-sdk/react/input';
 import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import type { FieldFrame } from './fieldFrame.js';
+import type { ControlShape } from './internal/cx.js';
 import { digits, maskNamed, masks, type Mask, type MaskName } from './masks.js';
 import { changeDetails, type ChangeDetails } from './changeDetails.js';
 import { Frame } from './internal/Frame.js';
@@ -41,6 +42,8 @@ export interface TextFieldProps extends FieldFrame {
   autoComplete?: string;
   placeholder?: string;
   name?: string;
+  /** Corner shape (`'pill'` rounds the text box to a full pill across every look). */
+  shape?: ControlShape;
   disabled?: boolean;
   readOnly?: boolean;
   ref?: Ref<HTMLInputElement>;
@@ -50,9 +53,10 @@ export interface TextFieldProps extends FieldFrame {
 
 function DefaultTextField(props: TextFieldProps): ReactNode {
   const targetRef = props.ref ?? (props as { inputRef?: Ref<HTMLInputElement> }).inputRef;
+  const pill = props.shape === 'pill' ? 'pill' : undefined;
   return (
     <Frame {...props}>
-      <div data-slot="field-box" data-has-mark={props.valid === undefined ? undefined : ''}>
+      <div data-slot="field-box" data-shape={pill} data-has-mark={props.valid === undefined ? undefined : ''}>
         <Input
           id={props.id}
           ref={targetRef}
@@ -64,6 +68,7 @@ function DefaultTextField(props: TextFieldProps): ReactNode {
           placeholder={props.placeholder}
           disabled={props.disabled}
           readOnly={props.readOnly}
+          data-shape={pill}
           aria-required={props.required || undefined}
           onChange={(event) => {
             const info = changeDetails('input-change', event);

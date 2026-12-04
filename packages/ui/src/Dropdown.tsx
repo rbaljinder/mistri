@@ -26,7 +26,7 @@ import {
 } from '@ui-sdk/react/select';
 import { useFieldControl } from '@ui-sdk/react/field';
 import type { ChangeDetails } from './changeDetails.js';
-import { toDataTone, type ControlSize, type Tone } from './internal/cx.js';
+import { toDataTone, type ControlShape, type ControlSize, type Tone } from './internal/cx.js';
 import { popupContainer, useDialogContainer } from './internal/popups.js';
 import { useSurfaceSeam } from './internal/surfaceSeam.js';
 import { told } from './internal/told.js';
@@ -79,6 +79,8 @@ interface DropdownBase {
   readOnly?: boolean;
   /** Control height scale matching Button and Input. */
   size?: ControlSize;
+  /** Corner shape (`'pill'` rounds the trigger to a full pill across every look). */
+  shape?: ControlShape;
   /** Wrapper class name on the `[data-slot="dropdown"]` container. */
   className?: string;
   /** A class on the shown value — a page title that is also a picker. */
@@ -202,6 +204,7 @@ function DropdownList(props: DropdownInput) {
       ref={triggerRef}
       className={props.buttonClassName}
       data-size={props.size && props.size !== 'md' ? props.size : undefined}
+      data-shape={props.shape === 'pill' ? 'pill' : undefined}
       aria-label={props.ariaLabelledBy || fieldLabelledBy ? undefined : effectiveAriaLabel}
       aria-labelledby={effectiveLabelledBy}
       aria-describedby={described}

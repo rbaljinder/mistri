@@ -727,7 +727,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const visitorFiles = new Set([
       ...Object.entries(loaded.components?.entries ?? {})
         .filter(([id]) => visitorComponents.has(id))
-        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : [])]),
+        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]),
       // The control kit draws the sign-in screen too.
       ...(kit ? [kit.js, ...(kit.css ? [kit.css] : [])] : []),
     ]);

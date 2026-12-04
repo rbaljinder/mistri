@@ -48,6 +48,8 @@ export type HttpPaging =
 export interface HttpResource {
   /** The collection's own word (`contacts`), used as the table's name. */
   name: string;
+  /** HTTP method for the list/search endpoint (default `'GET'`; `'POST'` sends filters/search/sort/paging in a JSON body). */
+  method?: 'GET' | 'POST';
   /** The list and item paths, as the document writes them. */
   list: string;
   item: string;
@@ -55,6 +57,10 @@ export interface HttpResource {
   key: string;
   /** JSON Pointer (RFC 6901) to the rows in a list response; '' when the response is the array itself. */
   rows: string;
+  /** Optional JSON Pointer (RFC 6901) to the integer total count in a list response (e.g. `"/total"`). */
+  total?: string;
+  /** Optional map of column name to JSON Pointer (RFC 6901) for facet counts in a list response. */
+  facets?: Record<string, string>;
   columns: HttpColumn[];
   filters: Record<string, HttpFilter>;
   search?: string;
@@ -352,19 +358,46 @@ function sameRow(resolve: Resolve, a: unknown, b: unknown): boolean {
   );
 }
 
-function readResource(resolve: Resolve, path: string, pathItem: Json, itemPath: string, itemItem: Json): HttpResource {
-  const segment = path.slice(path.lastIndexOf('/') + 1);
+const TOTAL_KEYS = ['total', 'totalCount', 'total_count', 'count', 'totalHits', 'hits'] as const;
+
+function bodyParameters(resolve: Resolve, operation: Json): Array<{ name: string; schema: Json; csv: boolean; fields?: unknown }> {
+  const reqBody = resolve(operation.requestBody);
+  if (!isObject(reqBody) || !isObject(reqBody.content)) return [];
+  const jsonContent = resolve((reqBody.content as Json)['application/json']);
+  if (!isObject(jsonContent)) return [];
+  const schema = resolve(jsonContent.schema);
+  if (!isObject(schema) || !isObject(schema.properties)) return [];
+  const out: Array<{ name: string; schema: Json; csv: boolean; fields?: unknown }> = [];
+  for (const [name, rawProp] of Object.entries(schema.properties as Json)) {
+    const resolved = resolve(rawProp);
+    if (!isObject(resolved)) continue;
+    out.push({ name, schema: resolved, csv: false, fields: resolved['x-mistri-sort-fields'] });
+  }
+  return out;
+}
+
+function readResource(
+  resolve: Resolve,
+  path: string,
+  pathItem: Json,
+  itemPath: string,
+  itemItem: Json,
+  method: 'GET' | 'POST' = 'GET',
+  resourceName?: string,
+): HttpResource {
+  const segment = resourceName ?? path.slice(path.lastIndexOf('/') + 1);
   if (!NAME.test(segment)) throw new Skip(`"${segment}" is not a usable resource name`);
-  const list = pathItem.get as Json,
-    item = itemItem.get as Json;
+  const list = (method === 'POST' ? pathItem.post : pathItem.get) as Json;
+  const item = itemItem.get as Json;
   const listSchema = successSchema(resolve, list),
     itemSchema = successSchema(resolve, item);
   if (listSchema === undefined) throw new Skip("the list's success response has no JSON schema");
   if (itemSchema === undefined) throw new Skip(`GET ${itemPath} has no JSON success response`);
   const { rows, items, body } = listRows(resolve, listSchema);
-  if (!sameRow(resolve, items, itemSchema)) throw new Skip(`GET ${path} and GET ${itemPath} answer different row shapes`);
+  if (!sameRow(resolve, items, itemSchema)) throw new Skip(`${method} ${path} and GET ${itemPath} answer different row shapes`);
   const shape = rowShape(resolve, items);
-  const key = itemPath.slice(path.length + 2, -1);
+  const keyMatch = /\{([^{}/]+)\}$/.exec(itemPath);
+  const key = keyMatch ? keyMatch[1] : itemPath.slice(path.length + 2, -1);
   const keyParameter = parameters(resolve, itemItem, item).find((parameter) => parameter.in === 'path' && parameter.name === key);
   if (keyParameter && (typesOf(keyParameter.schema).includes('object') || isObject(keyParameter.schema.properties))) {
     throw new Skip(`the item's path parameter {${key}} is a composite object key, which is not supported`);
@@ -375,7 +408,8 @@ function readResource(resolve: Resolve, path: string, pathItem: Json, itemPath: 
     .map((each) => (each.name === key ? { ...each, nullable: false } : each));
   if (columns.find((each) => each.name === key)?.type === 'json') throw new Skip(`the key "${key}" is a document, not a value`);
 
-  const query = parameters(resolve, pathItem, list).filter((parameter) => parameter.in === 'query');
+  const query =
+    method === 'POST' ? bodyParameters(resolve, list) : parameters(resolve, pathItem, list).filter((parameter) => parameter.in === 'query');
   const byName = new Map(query.map((parameter) => [parameter.name, parameter]));
   const first = (names: readonly string[]) => names.find((name) => byName.has(name));
   const used = new Set<string>();
@@ -450,13 +484,25 @@ function readResource(resolve: Resolve, path: string, pathItem: Json, itemPath: 
       ...(array && parameter.csv ? { serialization: 'csv' as const } : {}),
     };
   }
+  let total: string | undefined;
+  if (body && isObject(body.properties)) {
+    const totalProp = TOTAL_KEYS.find((name) => {
+      const prop = resolve((body.properties as Json)[name]);
+      if (!isObject(prop)) return false;
+      const t = typesOf(prop);
+      return t.includes('integer') || t.includes('number');
+    });
+    if (totalProp) total = `/${pointer(totalProp)}`;
+  }
   const comment = typeof list.summary === 'string' && list.summary ? list.summary : undefined;
   return {
     name: segment,
+    ...(method === 'POST' ? { method: 'POST' as const } : {}),
     list: path,
     item: itemPath,
     key,
     rows,
+    ...(total ? { total } : {}),
     columns,
     filters,
     ...(search ? { search } : {}),
@@ -517,6 +563,14 @@ export function readOpenApi(document: unknown): HttpCatalog {
       return undefined;
     }
   };
+  const withPost = (path: string): Json | undefined => {
+    try {
+      const pathItem = resolve(paths[path]);
+      return isObject(pathItem) && isObject(pathItem.post) ? pathItem : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   const resources: HttpResource[] = [];
   const skipped: HttpSkip[] = [];
@@ -539,6 +593,34 @@ export function readOpenApi(document: unknown): HttpCatalog {
     } catch (error) {
       if (!(error instanceof Skip)) throw error;
       skipped.push({ operation: `GET ${path}`, reason: error.message });
+    }
+  }
+  /* Also discover POST search/query list operations (e.g. POST /listings/search + GET /listings/{id})
+     when no GET collection already claimed that resource. */
+  for (const path of keys) {
+    if (path.includes('{')) continue;
+    const pathItem = withPost(path);
+    if (!pathItem) continue;
+    const searchBase = /^(\/.+)\/(?:search|query)$/.exec(path)?.[1];
+    const candidatePrefix = searchBase ?? path;
+    const itemPath = keys.find(
+      (candidate) =>
+        !claimed.has(candidate) &&
+        candidate.startsWith(`${candidatePrefix}/{`) &&
+        /^\{[^{}/]+\}$/.test(candidate.slice(candidatePrefix.length + 1)) &&
+        withGet(candidate),
+    );
+    if (!itemPath) continue;
+    const inferredName = candidatePrefix.slice(candidatePrefix.lastIndexOf('/') + 1);
+    if (names.has(inferredName)) continue;
+    try {
+      const resource = readResource(resolve, path, pathItem, itemPath, withGet(itemPath)!, 'POST', inferredName);
+      claimed.add(itemPath);
+      names.add(resource.name);
+      resources.push(resource);
+    } catch (error) {
+      if (!(error instanceof Skip)) throw error;
+      if (searchBase) skipped.push({ operation: `POST ${path}`, reason: error.message });
     }
   }
   for (const path of keys) {

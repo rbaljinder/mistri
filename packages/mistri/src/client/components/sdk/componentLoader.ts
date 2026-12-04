@@ -21,6 +21,7 @@ interface Served {
   kind: 'section' | 'value';
   href: string;
   css?: string;
+  sharedCss?: readonly string[];
 }
 
 const modules = new Map<string, Promise<ComponentType<never>>>();
@@ -35,9 +36,10 @@ function served(id: string): Served | undefined {
   return entry && { kind: entry.kind, ...reached(entry) };
 }
 
-const reached = (entry: { href: string; css?: string }) => ({
+const reached = (entry: { href: string; css?: string; sharedCss?: readonly string[] }) => ({
   href: appFile(entry.href),
   ...(entry.css ? { css: appFile(entry.css) } : {}),
+  ...(entry.sharedCss?.length ? { sharedCss: entry.sharedCss.map(appFile) } : {}),
 });
 
 /** Link a component stylesheet once and resolve when it loads (or fails / times out) so holds wait for CSS too. */
@@ -123,16 +125,25 @@ async function afterTenantContext(id: string): Promise<void> {
  * The component `id` from where `entry` says it is served (its inside address, `/{app}/_components/…`): what a public
  * form's page loads its input components by, from the form's own payload, having no App payload (sdk/publicInputs.ts).
  */
-export function loadServedComponent(id: string, given: { href: string; css?: string } | undefined): Promise<ComponentType<never>> {
+export function loadServedComponent(
+  id: string,
+  given: { href: string; css?: string; sharedCss?: readonly string[] } | undefined,
+): Promise<ComponentType<never>> {
   return loadEntry(id, given && reached(given));
 }
 
-function loadEntry(id: string, entry: { href: string; css?: string } | undefined): Promise<ComponentType<never>> {
+function loadEntry(
+  id: string,
+  entry: { href: string; css?: string; sharedCss?: readonly string[] } | undefined,
+): Promise<ComponentType<never>> {
   if (!entry) return Promise.reject(new Error(say('theAppServesNoComponent', { id })));
   let loading = modules.get(entry.href);
   if (!loading) {
     const settled = beginWork();
-    const cssReady = entry.css ? linkStylesheet(entry.css, id) : Promise.resolve();
+    const cssPromises: Promise<void>[] = [];
+    for (const sharedHref of entry.sharedCss ?? []) cssPromises.push(linkStylesheet(sharedHref, 'shared'));
+    if (entry.css) cssPromises.push(linkStylesheet(entry.css, id));
+    const cssReady = cssPromises.length ? Promise.all(cssPromises).then(() => undefined) : Promise.resolve();
     const jsReady = (import(/* @vite-ignore */ entry.href) as Promise<{ default?: unknown }>).then((module) => {
       const part = module.default;
       if (typeof part !== 'function' && (typeof part !== 'object' || part === null))

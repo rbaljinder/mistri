@@ -179,7 +179,7 @@ function publicVisitorFiles(host: AppHost): ReadonlySet<string> {
     files = new Set([
       ...Object.entries(compiled.entries)
         .filter(([id]) => ids.has(id))
-        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : [])]),
+        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]),
       /* The control kit draws the sign-in screen and a public form as it draws every other page, before anyone signs in. */
       ...(compiled.kit ? [compiled.kit.js, ...(compiled.kit.css ? [compiled.kit.css] : [])] : []),
     ]);

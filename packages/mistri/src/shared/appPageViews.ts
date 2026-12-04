@@ -278,7 +278,7 @@ export function parsePageView(
 }
 
 const PAGE_PATH_SEGMENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const PAGE_PATH_PARAM = /^[a-z][a-z0-9_]{0,31}$/;
+const PAGE_PATH_PARAM = /^[a-z][a-zA-Z0-9_]{0,31}$/;
 const MAX_PAGE_PATH_SEGMENTS = 16;
 
 /**

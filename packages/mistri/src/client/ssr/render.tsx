@@ -448,7 +448,12 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                   { value: {} },
                   createElement(
                     'div',
-                    { className: `page-body free-page-body${bare ? ' is-bare' : ''}` },
+                    {
+                      className: `page-body free-page-body${bare ? ' is-bare' : ''}`,
+                      ...(site?.maxWidth
+                        ? { style: { '--site-max-width': site.maxWidth === 'none' ? '100%' : site.maxWidth } as React.CSSProperties }
+                        : {}),
+                    },
                     site
                       ? createElement(
                           'header',

@@ -282,10 +282,15 @@ export const COMPONENTS_INDEX = 'components/components.json';
 const KIT_INDEX = '#uiKit';
 
 /** The index a build writes: each component's kind and served files, without the sources a watcher needs. */
-export function componentsIndex(compiled: CompiledComponents): Record<string, { kind: string; js: string; css?: string }> {
+export function componentsIndex(
+  compiled: CompiledComponents,
+): Record<string, { kind: string; js: string; css?: string; sharedCss?: string[] }> {
   const { kit } = compiled;
   return Object.fromEntries([
-    ...Object.entries(compiled.entries).map(([id, { kind, js, css }]) => [id, { kind, js, ...(css ? { css } : {}) }]),
+    ...Object.entries(compiled.entries).map(([id, { kind, js, css, sharedCss }]) => [
+      id,
+      { kind, js, ...(css ? { css } : {}), ...(sharedCss?.length ? { sharedCss } : {}) },
+    ]),
     ...(kit ? [[KIT_INDEX, { kind: 'kit', js: kit.js, ...(kit.css ? { css: kit.css } : {}) }]] : []),
   ]);
 }
@@ -293,20 +298,28 @@ export function componentsIndex(compiled: CompiledComponents): Record<string, { 
 async function readBuiltComponents(dir: string, index: string): Promise<CompiledComponents> {
   const listed = JSON.parse(await readFile(join(dir, index), 'utf8')) as Record<
     string,
-    { kind: 'section' | 'value' | 'kit'; js: string; css?: string }
+    { kind: 'section' | 'value' | 'kit'; js: string; css?: string; sharedCss?: string[] }
   >;
   const files: Record<string, string> = {};
   const entries: CompiledComponents['entries'] = {};
   let kit: CompiledComponents['kit'];
   const folder = join(dir, 'components');
   for (const [id, entry] of Object.entries(listed)) {
-    for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : [])]) {
+    for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]) {
+      if (Object.hasOwn(files, file)) continue;
       const text = await readFile(join(folder, file), 'utf8').catch(() => undefined);
       if (text === undefined && !file.endsWith('.map')) throw new Error(`${dir}: components/${file} is missing. ${rebuild}`);
       if (text !== undefined) files[file] = text;
     }
     if (entry.kind === 'kit') kit = { js: entry.js, ...(entry.css ? { css: entry.css } : {}), sources: [] };
-    else entries[id] = { kind: entry.kind, js: entry.js, ...(entry.css ? { css: entry.css } : {}), sources: [] };
+    else
+      entries[id] = {
+        kind: entry.kind,
+        js: entry.js,
+        ...(entry.css ? { css: entry.css } : {}),
+        ...(entry.sharedCss?.length ? { sharedCss: entry.sharedCss } : {}),
+        sources: [],
+      };
   }
   return { entries, files, ...(kit ? { kit } : {}) };
 }

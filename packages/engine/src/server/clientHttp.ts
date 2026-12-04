@@ -109,10 +109,14 @@ interface ShellEgress {
 /** The egress of the Apps a server serves, from their `ui`, whether each serves components, and the origin of the
     human check widget its public forms draw (the App framework's commands/challenges.ts), if any. */
 export function shellEgress(
-  apps: ReadonlyArray<{ ui: { csp?: { connect?: readonly string[]; images?: readonly string[] } }; components: boolean; widget?: string }>,
+  apps: ReadonlyArray<{
+    ui: { csp?: { connect?: readonly string[]; images?: readonly string[]; imgSrc?: readonly string[] } };
+    components: boolean;
+    widget?: string;
+  }>,
 ): ShellEgress | undefined {
   const connect = [...new Set(apps.flatMap((app) => app.ui.csp?.connect ?? []))].sort();
-  const images = [...new Set(apps.flatMap((app) => app.ui.csp?.images ?? []))].sort();
+  const images = [...new Set(apps.flatMap((app) => [...(app.ui.csp?.images ?? []), ...(app.ui.csp?.imgSrc ?? [])]))].sort();
   const narrowImages = apps.some((app) => app.components);
   const widgets = [...new Set(apps.flatMap((app) => (app.widget ? [new URL(app.widget).origin] : [])))].sort();
   return connect.length || images.length || narrowImages || widgets.length
@@ -265,9 +269,9 @@ export interface ShellTitle {
    */
   uiKit?: { js: string; css?: string };
   /** A custom `definePage`'s compiled module and stylesheet, preloaded in `<head>` so first paint arrives styled and without a JS waterfall. */
-  pageAsset?: { id: string; js: string; css?: string };
+  pageAsset?: { id: string; js: string; css?: string; sharedCss?: readonly string[] };
   /** Compiled nested layout assets (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), preloaded outer-to-inner in `<head>`. */
-  layoutAssets?: ReadonlyArray<{ id: string; js: string; css?: string }>;
+  layoutAssets?: ReadonlyArray<{ id: string; js: string; css?: string; sharedCss?: readonly string[] }>;
   /** The App declared `ui.microphone`: its pages may ask for the microphone, from this origin alone (`pagePermissions`). */
   microphone?: true;
   /** The scheme that look says (clientSurface.ts lookSchemeFor), said in the page so it is dark from its first paint. */
@@ -584,6 +588,18 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
         `  <link rel="modulepreload" crossorigin href="${escapeHtml(kit.js)}">\n${css}` +
         `  <meta name="mistri-ui-kit" content="${escapeHtml(kit.js)}"${kit.css ? ` data-css="${escapeHtml(kit.css)}"` : ''}>\n  </head>`,
     );
+  }
+  if ((head!.layoutAssets?.length || head!.pageAsset) && !head!.workbench) {
+    const sharedSeen = new Set<string>();
+    const sharedLinks: string[] = [];
+    for (const asset of [...(head!.layoutAssets ?? []), ...(head!.pageAsset ? [head!.pageAsset] : [])]) {
+      for (const href of asset.sharedCss ?? []) {
+        if (sharedSeen.has(href)) continue;
+        sharedSeen.add(href);
+        sharedLinks.push(`  <link rel="stylesheet" href="${escapeHtml(href)}" data-component-css="shared">\n`);
+      }
+    }
+    if (sharedLinks.length) out = out.replace(/<\/head>/i, () => `${sharedLinks.join('')}  </head>`);
   }
   if (head!.layoutAssets?.length && !head!.workbench) {
     const tags = head!.layoutAssets
