@@ -1,55 +1,57 @@
 /* What the shell draws before the chip's own code is here (DecisionChip.css comes with it, on demand): a record
    field's held suggestion, in the chip's muted ink, and a list cell's mark. */
-.decision-chip-held {
-  color: var(--ink-muted);
-}
-/* A list cell's mark: the suggestion's words, muted, after a small glyph — on the cell's one line. */
-.decision-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  color: var(--ink-muted);
-}
-.decision-mark-glyph {
-  flex: none;
-  color: var(--ink-subtle);
-}
-.decision-mark-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A phone's summary fact: the empty mark keeps its box from the first paint, and a waiting suggestion's glyph is laid
-   over it, so the fact's wrapping line is the width it was (decisionMarks.tsx). */
-.decision-fact {
-  position: relative;
-  display: inline-block;
-}
-.decision-fact.is-marked > .null {
-  visibility: hidden;
-}
-.decision-fact-mark {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-}
-/* A record field a decision answers (decisionAdornment.tsx): on a phone a caption keeps a value beside it only where
-   the value fits whole (structure.css), and a suggestion trailing the value is placed there late, so this value
-   takes the line under its caption from the first paint, and the suggestion that comes has the line beside it. */
-@media (max-width: 760px) {
-  dl.page-properties > .page-field:not(.page-field-wide):has(> dd > .decision-slot) > dd {
-    flex-basis: 100%;
+@layer components {
+  .decision-chip-held {
+    color: var(--ink-muted);
   }
-}
-/* In a record's head the suggestion stands on its fact's value line (page.css), and is the line's height: its Accept
-   is a button, whose box hung under the value's and grew the head a pixel as it came. */
-.page-head-facts .decision-slot {
-  display: inline-flex;
-  height: 1lh;
-}
-/* The head has no caption-beside-value line to reserve, so a fact's empty mark of a suggestion to come is not drawn. */
-.page-head-facts .decision-slot:empty {
-  display: none;
+  /* A list cell's mark: the suggestion's words, muted, after a small glyph — on the cell's one line. */
+  .decision-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    color: var(--ink-muted);
+  }
+  .decision-mark-glyph {
+    flex: none;
+    color: var(--ink-subtle);
+  }
+  .decision-mark-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A phone's summary fact: the empty mark keeps its box from the first paint, and a waiting suggestion's glyph is laid
+     over it, so the fact's wrapping line is the width it was (decisionMarks.tsx). */
+  .decision-fact {
+    position: relative;
+    display: inline-block;
+  }
+  .decision-fact.is-marked > .null {
+    visibility: hidden;
+  }
+  .decision-fact-mark {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+  }
+  /* A record field a decision answers (decisionAdornment.tsx): on a phone a caption keeps a value beside it only where
+     the value fits whole (structure.css), and a suggestion trailing the value is placed there late, so this value
+     takes the line under its caption from the first paint, and the suggestion that comes has the line beside it. */
+  @media (max-width: 760px) {
+    dl.page-properties > .page-field:not(.page-field-wide):has(> dd > .decision-slot) > dd {
+      flex-basis: 100%;
+    }
+  }
+  /* In a record's head the suggestion stands on its fact's value line (page.css), and is the line's height: its Accept
+     is a button, whose box hung under the value's and grew the head a pixel as it came. */
+  .page-head-facts .decision-slot {
+    display: inline-flex;
+    height: 1lh;
+  }
+  /* The head has no caption-beside-value line to reserve, so a fact's empty mark of a suggestion to come is not drawn. */
+  .page-head-facts .decision-slot:empty {
+    display: none;
+  }
 }

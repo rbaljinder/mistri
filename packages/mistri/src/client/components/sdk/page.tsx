@@ -128,13 +128,17 @@ export function Panel({
   );
 }
 
-/** What a page's component is drawn with: its loader's result, declarative record/rows, address params, and the props the platform placed it with. */
+/** What a page's component is drawn with: its loader's result, declarative record/rows, address params, fetch state, and the props the platform placed it with. */
 export interface PageProps<D = unknown, Rec = unknown, Rows = readonly Record<string, unknown>[]> {
   data: D;
   record?: Rec;
   rows?: Rows;
   params: Readonly<Record<string, string | undefined>>;
   props: Readonly<Record<string, unknown>>;
+  /** True while the page's loader, record, or rows query is fetching (including background refetches on param changes). */
+  isFetching?: boolean;
+  /** True while displaying kept previous data (`keepPreviousData`) ahead of a newly requested param/filter change settling. */
+  isPlaceholderData?: boolean;
 }
 
 const FIELDS = [
@@ -161,6 +165,7 @@ const FIELDS = [
   'render',
   'record',
   'rows',
+  'loading',
 ];
 
 /** The keys `defineSurface` takes: a free-form page's, but what only something drawn by mistri has (server/app/appSurfaces.ts). */

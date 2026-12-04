@@ -17,7 +17,8 @@
     font-size: var(--text-sm);
   }
 
-  [data-slot='field']:has(> [data-slot='field-reserve'], > div > [data-slot='field-reserve']) [data-slot='field-error'] {
+  [data-slot='field']:has(> [data-slot='field-reserve'], > div > [data-slot='field-reserve']) [data-slot='field-error'],
+  [data-slot='field-error'][data-reserve] {
     min-height: 1.5em;
   }
 
@@ -29,8 +30,14 @@
       padding-inline: var(--m-space-3h);
     }
 
-    &[data-has-mark] [data-slot='input'] {
+    &[data-has-mark]:not(:has(> :is(button, [data-slot='button']))) [data-slot='input'] {
       padding-inline-end: 2rem;
+    }
+
+    &:has(> :is(button, [data-slot='button'])) > [data-slot='field-mark'] {
+      position: static;
+      flex: none;
+      margin-inline-end: var(--m-space-1);
     }
 
     & > :is(button, [data-slot='button']) {
@@ -98,9 +105,19 @@
     line-height: 1.5;
   }
 
-  [data-slot='button'][data-busy] {
+  [data-slot='switch'][data-busy] {
     cursor: progress;
-    opacity: 0.72;
+    opacity: 0.6;
+  }
+
+  [data-slot='switch'][data-size='sm'] {
+    width: 2rem;
+    height: 1.125rem;
+  }
+
+  [data-slot='switch'][data-size='lg'] {
+    width: 2.75rem;
+    height: 1.625rem;
   }
 
   [data-slot='switch-row'] {
@@ -108,6 +125,11 @@
     align-items: center;
     gap: 0.625rem;
     min-width: 0;
+
+    &[data-control-position='end'] {
+      justify-content: space-between;
+      width: 100%;
+    }
 
     &:has([data-slot='switch-description']) {
       align-items: flex-start;
@@ -140,6 +162,42 @@
     font-weight: 650;
     letter-spacing: var(--m-track-title);
     font-variant-numeric: tabular-nums;
+  }
+
+  [data-slot='slider-input-wrap'] {
+    display: flex;
+    align-items: center;
+    gap: var(--m-space-1h);
+    min-height: var(--form-control-h, var(--control-h));
+    padding-inline: var(--m-space-3);
+    border: var(--control-border-w, 1px) solid var(--field-edge, var(--m-line-strong));
+    border-radius: var(--field-radius, var(--m-radius));
+    background: var(--field-fill, var(--m-surface));
+
+    &:focus-within {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
+      outline-offset: -1px;
+      border-color: var(--focus, var(--m-accent));
+    }
+  }
+
+  [data-slot='slider-affix'] {
+    color: var(--m-ink-muted);
+    font-size: var(--m-text);
+    user-select: none;
+    flex: none;
+  }
+
+  [data-slot='slider-input'] {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--m-ink);
+    font: 400 var(--m-text)/1.4 var(--m-sans);
+    font-variant-numeric: tabular-nums;
+    padding-block: var(--m-space-1h);
+    outline: none;
   }
 
   /* The cards of a choice, whichever group holds them. A radio covers its card; a checkbox stands at its end. */

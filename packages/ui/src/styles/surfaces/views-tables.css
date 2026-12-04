@@ -201,6 +201,16 @@
     }
   }
 
+  :root[data-look-filters='solid'] .nx-filter-add-btn {
+    border-style: solid;
+    border-color: var(--line-control, var(--line-strong));
+    background: var(--surface);
+  }
+
+  :root[data-look-filters='quiet'] .nx-filter-add-btn {
+    border-color: transparent;
+  }
+
   .nx-filter-popover {
     width: 14.5rem;
     padding: 0;
@@ -925,7 +935,6 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line-strong);
     background: var(--surface);
-    backdrop-filter: blur(0px);
     box-shadow: var(--shadow-pop);
   }
 

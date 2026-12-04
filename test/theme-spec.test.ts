@@ -193,7 +193,7 @@ const WORN: Record<string, Record<string, string>> = {
     tabs: 'pill',
     windows: 'lifted',
     stat: 'panel',
-    section: 'card',
+    section: 'panel',
     fields: 'card',
     table: 'card',
     status: 'pill',
@@ -240,9 +240,9 @@ const WORN: Record<string, Record<string, string>> = {
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
-  lumen: { elevation: 'raised', title: '22px' },
+  lumen: { elevation: 'raised', title: '26px' },
   mono: { elevation: 'flat', title: '30px' },
-  sage: { elevation: 'soft' },
+  sage: { elevation: 'soft', title: '28px' },
   ledger: { elevation: 'flat', title: '26px' },
   atelier: { elevation: 'flat', title: '30px' },
   graphite: { elevation: 'hairline' },

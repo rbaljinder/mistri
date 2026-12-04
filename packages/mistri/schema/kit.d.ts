@@ -455,6 +455,32 @@ export declare const MoneyField: typeof DefaultMoneyField;
 export type LabelProps = CleanElementProps<'label'>;
 /** Accessible `<label>` element styled for form controls. */
 export declare function Label({ ariaLabel, className, ...rest }: LabelProps): React.ReactElement | null;
+/** Props for the `Input` single-line text control. */
+export interface TextInputProps extends CleanElementProps<'input', 'size' | 'prefix' | 'value' | 'defaultValue'>, FieldFrameProps {
+    value?: string;
+    defaultValue?: string;
+    onValueChange?: (value: string) => void;
+    size?: ControlSize;
+    leadingIcon?: React.ReactNode;
+    trailingIcon?: React.ReactNode;
+    prefix?: React.ReactNode;
+    suffix?: React.ReactNode;
+    clearable?: boolean;
+    clearLabel?: string;
+    shortcut?: string;
+    invalid?: boolean;
+    monospace?: boolean;
+    groupClassName?: string;
+    fieldClassName?: string;
+}
+declare function InputGroupPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
+declare function InputClearPart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
+declare function InputRoot(props: TextInputProps): React.JSX.Element | null;
+/** Single-line text input supporting adornments, clear button, keyboard shortcut badge, and field framing. */
+export declare const Input: typeof InputRoot & {
+    Group: typeof InputGroupPart;
+    Clear: typeof InputClearPart;
+};
 /** Option descriptor for `ChoiceCards`. */
 export interface ChoiceOption {
     value: string;
@@ -565,6 +591,7 @@ export declare const Consent: typeof DefaultConsent;
 export interface DropdownItem {
     value: string;
     label: string;
+    icon?: ReactNode;
     detail?: string;
     badge?: string;
     disabled?: boolean;
@@ -590,6 +617,8 @@ interface DropdownBase {
     onOpenChange?: (open: boolean, details: ChangeDetails<'trigger-press' | 'outside-press' | 'escape-key' | 'window-resize' | 'item-press' | 'focus-out' | 'list-navigation' | 'cancel-open' | 'implicit'>) => void;
     disabled?: boolean;
     readOnly?: boolean;
+    /** Control height scale matching Button and Input. */
+    size?: ControlSize;
     /** Wrapper class name on the `[data-slot="dropdown"]` container. */
     className?: string;
     /** A class on the shown value — a page title that is also a picker. */
@@ -677,11 +706,17 @@ export interface SliderProps extends FieldFrame {
     /** ISO currency code for `format="money"`, as `FormattedValue` and `LineItemsEditor` take theirs. Defaults to `'USD'`. */
     currency?: string;
     locale?: string;
+    /** Render a synced editable text input above the slider track instead of a static readout. */
+    editable?: boolean;
+    /** Leading adornment inside the editable box (auto currency symbol when `format="money"`). */
+    prefix?: ReactNode;
+    /** Trailing adornment inside the editable box (auto `'%'` when `format="percent"`). */
+    suffix?: ReactNode;
     disabled?: boolean;
     ref?: Ref<HTMLInputElement>;
 }
 declare function DefaultSlider(props: SliderProps): ReactNode;
-/** Framed numeric range slider with live readout and labelled min/max bounds. */
+/** Framed numeric range slider with live readout (or synced editable input) and labelled min/max bounds. */
 export declare const Slider: typeof DefaultSlider;
 /** Props for the `Switch` toggle control. */
 export interface SwitchProps {

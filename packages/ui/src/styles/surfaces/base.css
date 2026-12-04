@@ -354,10 +354,15 @@
   .nx-spinner {
     width: 0.9375rem;
     height: 0.9375rem;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     border: 1.75px solid currentColor;
     border-right-color: transparent;
     flex-shrink: 0;
+  }
+
+  :where([class^='nx-'], [class*=' nx-']):is(button, a[href], [role='button'], [role='tab'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: var(--focus-width, 2px) solid var(--focus, var(--accent));
+    outline-offset: 2px;
   }
 
   @media (prefers-reduced-motion: no-preference) {

@@ -29,6 +29,7 @@ import { appColumnLabel } from './appLabels.js';
 import { activeApp, setAppCache } from './appState.js';
 import { applyAppTheme } from './appTheme.js';
 import { applyBrandLogo, headBrandingMark, headBrandingName } from './appBrand.js';
+import { applyHeaderShell } from './appHeader.js';
 import { appAddress, appStackFrom, dashboardEntry, hrefFor, listParams, needsNaturalKey, viewEntryFromAddress } from './publicAddress.js';
 import { landingRoute } from './publicRoutes.js';
 import { SiteHeader } from './components/SiteHeader.js';
@@ -280,7 +281,9 @@ export async function bootPublicSite(me, appId, path) {
   let stopNav = () => {};
 
   const clearSiteChrome = () => {
-    shellBody().classList.remove('app-site-mode', 'app-top-nav', 'page-bare');
+    shellBody().classList.remove('app-site', 'app-topnav', 'app-hide-search', 'app-hide-menu-search', 'app-custom-gutter', 'page-bare');
+    const header = shellQuery('.topbar');
+    if (header instanceof HTMLElement) applyHeaderShell(header, content, undefined);
   };
 
   /** @param {string} routePath @param {boolean} syncAddress */
@@ -313,13 +316,17 @@ export async function bootPublicSite(me, appId, path) {
     }
 
     const bare = matched.dashboard.layout === 'bare';
+    const hasSite = Boolean(app.ui?.site);
     const body = shellBody();
-    body.classList.add('app-mode', 'app-site-mode');
-    body.classList.toggle('app-top-nav', Boolean(app.ui?.site && !bare));
+    body.classList.add('app-mode', 'app-topnav', 'app-hide-search', 'app-hide-menu-search');
+    body.classList.toggle('app-site', hasSite);
+    body.classList.toggle('app-custom-gutter', app.ui?.shell?.gutter !== undefined);
     body.classList.toggle('page-bare', bare);
+    const header = shellQuery('.topbar');
+    if (header instanceof HTMLElement) applyHeaderShell(header, content, app.ui?.shell);
 
     if (topnav) {
-      const showSiteHeader = Boolean(app.ui?.site && !bare);
+      const showSiteHeader = hasSite && !bare;
       topnav.hidden = !showSiteHeader;
       if (showSiteHeader && app.ui?.site) {
         mount(topnav, createElement(SiteHeader, { app, site: app.ui.site }));

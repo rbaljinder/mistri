@@ -846,6 +846,13 @@ export declare function definePage<
         | undefined);
   /** Render mode: `'stream'` (default SSR + Suspense for public and signed-in), `'static'` (zero-JS public SSR), or `'client'` (SPA-only opt-out; Preview). */
   render?: 'stream' | 'static' | 'client';
+  /** Optional loading fallback drawn inside any wrapping `_layout.tsx` while the page's initial loader, record, or rows query settles. */
+  loading?: (ctx: {
+    readonly params: PageParamsProp<
+      PathParamNames<RoutePath>,
+      ParamNames<PD> | PathParamNames<RoutePath> | ([RecFrom] extends [never] ? never : RecParam)
+    >;
+  }) => ReactTypes.ReactNode;
   component: (
     props: LoaderPageProps<L> & {
       readonly params: PageParamsProp<

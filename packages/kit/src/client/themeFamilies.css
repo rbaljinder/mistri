@@ -204,6 +204,27 @@
   --shadow-modal: 0 16px 48px rgb(0 0 0 / 0.16);
   /* The lift a field, a quiet button and the pressed window take: a hairline's worth. */
   --shadow-control: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-edge: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme-style]:not([data-theme='light']) {
+    --shadow-pop: 0 8px 24px var(--scrim), var(--shadow-edge);
+    --shadow-panel: 0 12px 36px var(--scrim), var(--shadow-edge);
+    --shadow-modal: 0 24px 64px var(--scrim), 0 8px 24px var(--scrim), var(--shadow-edge);
+    --shadow-control: 0 1px 2px var(--scrim-light);
+  }
+}
+:root[data-theme-style][data-theme='dark'] {
+  --shadow-pop: 0 8px 24px var(--scrim), var(--shadow-edge);
+  --shadow-panel: 0 12px 36px var(--scrim), var(--shadow-edge);
+  --shadow-modal: 0 24px 64px var(--scrim), 0 8px 24px var(--scrim), var(--shadow-edge);
+  --shadow-control: 0 1px 2px var(--scrim-light);
+}
+/* Sentence-case record eyebrows: applies to every look whose label role is not uppercase or small-caps
+   (Workshop, Parlor, custom themes) rather than only when workshopLook.css is loaded. */
+:root:root[data-type-label]:not([data-type-label~='upper'], [data-type-label~='small-caps']) .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) {
+  text-transform: none;
+  letter-spacing: 0;
 }
 :root[data-theme-style] .app-mode .content { background: var(--ground); }
 :root[data-theme-style] .app-mode .topbar { border-bottom: 1px solid var(--nav-line); }
@@ -394,11 +415,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
   @media (prefers-color-scheme: dark) {
     :root:root:is([data-look-card]:not([data-look-card='look']), [data-look-float]:not([data-look-float='look'])):not([data-theme='light']) {
-      --shadow-ink: var(--ground);
+      --shadow-ink: var(--scrim);
     }
   }
   :root:root:is([data-look-card]:not([data-look-card='look']), [data-look-float]:not([data-look-float='look']))[data-theme='dark'] {
-    --shadow-ink: var(--ground);
+    --shadow-ink: var(--scrim);
   }
   :root:root[data-look-elevation][data-look-float='none'] {
     --shadow-pop: none;
@@ -1295,6 +1316,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     grid-template-columns: max-content minmax(0, 1fr);
     align-content: start;
     column-gap: var(--space-5);
+    container-type: inline-size;
   }
   :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > * {
     grid-column: 1 / -1;
@@ -1313,6 +1335,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     align-self: center;
     justify-self: end;
     width: 100%;
+    min-width: 56px;
     max-width: 112px;
     height: 28px;
     margin: 0;
@@ -1322,12 +1345,27 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     display: block;
     height: 28px;
   }
-  /* Half a phone's row is too narrow for a figure and a trend side by side: there the trend is under the figure, at
-     the tile's width, and the pair of a row stand as tall as each other. */
+  /* Narrow cards (e.g. a 4-up strip with a currency figure or a phone half-row) drop the sparkline below the figure
+     at full width so bars never squash to a sliver. */
+  @container (max-width: 16rem) {
+    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
+      grid-row: 3;
+      grid-column: 1 / -1;
+      min-width: 0;
+      max-width: none;
+      justify-self: stretch;
+      height: 20px;
+      margin-top: var(--space-1);
+    }
+    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host .spark {
+      height: 20px;
+    }
+  }
   @media (max-width: 700px) {
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
       grid-row: 3;
       grid-column: 1 / -1;
+      min-width: 0;
       max-width: none;
       justify-self: stretch;
       height: 20px;

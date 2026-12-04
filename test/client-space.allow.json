@@ -107,7 +107,7 @@
     "space 26px": 1
   },
   "packages/kit/src/client/lumenLook.css": {
-    "font-size calc(15px * var(--type-k))": 3,
+    "font-size calc(15px * var(--type-k))": 2,
     "font-size calc(18px * var(--type-k))": 2,
     "font-size calc(24px * var(--type-k))": 4,
     "font-size calc(32px * var(--type-k))": 1,

@@ -3800,7 +3800,6 @@
       padding-inline: var(--space-4h);
     }
   }
-}
 
 /* A key beside the verb it runs: quiet, mono, the width of one glyph so the button does not move when it arrives. */
 .key-hint {
@@ -3983,4 +3982,5 @@
 /* A group's goal beside its figure (G76): "64% of $20,000 target", quieter than the figure it measures. */
 .pbd-goal {
   color: var(--ink-subtle);
+}
 }

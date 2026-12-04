@@ -2,8 +2,9 @@
    layout rules) — a clean outline at the form edge (`--field-edge`, the look's control edge where it reads quietly), no
    fill, and the house ring replacing the edge while the reader is in it, the border clear under it so the two never
    draw a double line. The words, the editor's toolbar and the Send button all live inside that one box, Send at its
-   bottom-right corner; nothing inside draws an edge of its own. Unlayered, because the look's field dress
-   (visualThemes.css, formDress.css) would otherwise give the bare textarea back its own box. */
+   bottom-right corner; nothing inside draws an edge of its own. Placed in `structure` so look/theme field dress never
+   gives the bare inner textarea back a double box. */
+@layer structure {
 .timeline-box {
   display: flex;
   flex-direction: column;
@@ -16,7 +17,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .timeline-box { transition: border-color var(--t-hover) var(--ease-out); }
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .timeline-box:hover:not(:focus-within) {
     border-color: color-mix(in oklab, var(--field-edge, var(--line-control)) 70%, var(--ink));
   }
@@ -59,4 +60,5 @@
 /* Templates at the foot's start, Send at its end, inside the box under the words. */
 .timeline-box .timeline-composer-foot {
   padding: var(--space-2) var(--space-2h) var(--space-2h);
+}
 }

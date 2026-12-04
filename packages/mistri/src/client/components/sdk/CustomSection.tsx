@@ -63,6 +63,8 @@ type SectionComponentProps =
       record?: UiRow | null;
       rows?: readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>;
       refresh: () => void;
+      isFetching: boolean;
+      isPlaceholderData: boolean;
     };
 
 /* One loader per build of a component (componentKey.ts), kept for the page's
@@ -314,6 +316,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
   const [pageDef, setPageDef] = useState<{
     seo?: unknown;
     rows?: RuntimeRowsEntry | Readonly<Record<string, RuntimeRowsEntry>>;
+    loading?: (ctx: { params: Readonly<Record<string, string | undefined>> }) => ReactNode;
   }>();
   const pageSeo = pageDef?.seo;
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
@@ -544,19 +547,54 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
         : rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isError
           ? boundRows
           : undefined;
-  if (failedQuery) return <Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />;
+  const wrapLayouts = (content: ReactNode): ReactNode => {
+    let wrapped = content;
+    if (layoutIds?.length) {
+      for (let i = layoutIds.length - 1; i >= 0; i--) {
+        const id = layoutIds[i]!;
+        wrapped = (
+          <LayoutBody key={id} id={id} path={frame.view}>
+            {wrapped}
+          </LayoutBody>
+        );
+      }
+    }
+    return wrapped;
+  };
+  if (failedQuery) return wrapLayouts(<Problem text={failedQuery.error.message} retry={() => void failedQuery.refetch()} />);
   if (
     (frame.loader !== undefined && loaded.data === undefined) ||
     (rec !== undefined && recordLookup !== undefined && boundRecord.data === undefined) ||
     rowsPending
-  )
-    return <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />;
+  ) {
+    const pendingContent =
+      typeof pageDef?.loading === 'function' ? (
+        <div className="custom-room" data-component={section.component.id} role="status" aria-busy="true">
+          <UiSurfaceSeamContext.Provider value={mistriSurfaceSeam}>
+            <ComponentStyleScope.Provider value={section.component.id}>
+              {pageDef.loading({ params: fullPlace })}
+            </ComponentStyleScope.Provider>
+          </UiSurfaceSeamContext.Provider>
+        </div>
+      ) : (
+        <div className="sk-bar" style={{ minBlockSize: 'var(--space-8)' }} role="status" aria-label={say('common.loading')} />
+      );
+    return wrapLayouts(pendingContent);
+  }
   const refresh = () => {
     if (frame.loader !== undefined) void loaded.refetch();
     if (rec !== undefined && recordLookup !== undefined) void boundRecord.refetch();
     if (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped) void boundRows.refetch();
   };
-  let body: ReactNode = (
+  const isFetching =
+    (frame.loader !== undefined && loaded.isFetching) ||
+    (rec !== undefined && recordLookup !== undefined && boundRecord.isFetching) ||
+    (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isFetching);
+  const isPlaceholderData =
+    (frame.loader !== undefined && loaded.isPlaceholderData) ||
+    (rec !== undefined && recordLookup !== undefined && boundRecord.isPlaceholderData) ||
+    (rowsPlan !== null && !rowsPlan.waiting && !rowsPlan.allSkipped && boundRows.isPlaceholderData);
+  return wrapLayouts(
     <CustomBody
       id={section.component.id}
       className="custom-room"
@@ -567,20 +605,11 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
         ...(rec ? { record: recordLookup !== undefined ? (boundRecord.data ?? null) : null } : {}),
         ...(rowsSpec ? { rows: resolvedRows ?? emptyRows } : {}),
         refresh,
+        isFetching,
+        isPlaceholderData,
       }}
-    />
+    />,
   );
-  if (layoutIds?.length) {
-    for (let i = layoutIds.length - 1; i >= 0; i--) {
-      const id = layoutIds[i]!;
-      body = (
-        <LayoutBody key={id} id={id} path={frame.view}>
-          {body}
-        </LayoutBody>
-      );
-    }
-  }
-  return body;
 }
 
 /** The ops-board clock, as the dashboard's own sections keep it. */

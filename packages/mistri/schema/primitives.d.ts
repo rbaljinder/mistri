@@ -1,9 +1,9 @@
 /** `@mistriwork/mistri/primitives`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, HTMLAttributes, KeyboardEventHandler, MouseEvent, ReactNode, Ref, RefObject } from 'react';
-import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Modal, type Slot, type SpaceScale, type Tone } from './kit.js';
+import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, type Slot, type SpaceScale, type Tone } from './kit.js';
 
-export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
+export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
 /** Props for the `IconButton` square icon-only action button. */
 export interface IconButtonProps extends Omit<ButtonProps, 'leadingIcon' | 'trailingIcon' | 'shortcut' | 'loadingLabel' | 'block' | 'children' | 'data-icon-only' | 'iconOnly' | 'ariaLabel'> {
     /** Required accessible name for the icon-only button. */
@@ -126,32 +126,6 @@ interface ResolvedFieldControlAttrs {
     'aria-describedby'?: string;
     'aria-invalid'?: boolean;
 }
-/** Props for the `Input` single-line text control. */
-export interface TextInputProps extends CleanElementProps<'input', 'size' | 'prefix' | 'value' | 'defaultValue'>, FieldFrameProps {
-    value?: string;
-    defaultValue?: string;
-    onValueChange?: (value: string) => void;
-    size?: ControlSize;
-    leadingIcon?: React.ReactNode;
-    trailingIcon?: React.ReactNode;
-    prefix?: React.ReactNode;
-    suffix?: React.ReactNode;
-    clearable?: boolean;
-    clearLabel?: string;
-    shortcut?: string;
-    invalid?: boolean;
-    monospace?: boolean;
-    groupClassName?: string;
-    fieldClassName?: string;
-}
-declare function InputGroupPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
-declare function InputClearPart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
-declare function InputRoot(props: TextInputProps): React.JSX.Element | null;
-/** Single-line text input supporting adornments, clear button, keyboard shortcut badge, and field framing. */
-export declare const Input: typeof InputRoot & {
-    Group: typeof InputGroupPart;
-    Clear: typeof InputClearPart;
-};
 /** Props for the `PasswordInput` visibility-toggleable secret field. */
 export interface PasswordInputProps extends FieldFrameProps {
     id?: string;
@@ -391,7 +365,7 @@ export declare const FileDropzone: typeof FileDropzoneRoot & {
     Item: typeof FileDropzoneItemPart;
     ItemRemove: typeof FileDropzoneItemRemovePart;
 };
-/** Single and multi-value selection controls: checkboxes, radio groups, choice cards, selects, switches, and ratings. */
+/** Single and multi-value selection controls: checkboxes, radio groups, choice cards, selects, switches, range sliders, and ratings. */
 /** Single option item for `CheckboxGroup`. */
 export interface CheckboxOption<T extends string = string> {
     value: T;
@@ -484,6 +458,47 @@ export declare const Rating: typeof RatingRoot & {
     Root: typeof RatingRoot;
     Item: typeof RatingItemPart;
 };
+/** Props for the dual-thumb `RangeSlider` range control. */
+export interface RangeSliderProps extends CleanElementProps<'div', 'defaultValue' | 'prefix'>, FieldFrameProps {
+    /** Controlled `[min, max]` tuple. */
+    value?: readonly [number, number];
+    /** Uncontrolled starting `[min, max]` tuple (defaults to `[min, max]`). */
+    defaultValue?: readonly [number, number];
+    /** Fires on every thumb drag step or committed input edit with `[low, high]`. */
+    onValueChange?: (value: [number, number]) => void;
+    /** Fires when thumb dragging ends or an input edit commits. */
+    onValueCommit?: (value: [number, number]) => void;
+    min: number;
+    max: number;
+    step?: number;
+    /** Minimum steps enforced between low and high thumbs (default `0`). */
+    minStepsBetweenThumbs?: number;
+    /** Built-in numeric format preset (`'number' | 'money' | 'percent'`). */
+    format?: 'number' | 'money' | 'percent';
+    /** ISO currency code for `format="money"` (defaults to `'USD'`). */
+    currency?: string;
+    locale?: string;
+    /** Custom bound/value formatter overriding `format`. */
+    formatValue?: (n: number) => string;
+    /** Leading adornment inside the editable boxes (auto currency symbol when `format="money"`). */
+    prefix?: React.ReactNode;
+    /** Trailing adornment inside the editable boxes (auto `'%'` when `format="percent"`). */
+    suffix?: React.ReactNode;
+    /** Render synced editable min/max text boxes above the track (defaults to `true`). */
+    inputs?: boolean;
+    /** Render formatted `min` and `max` end labels below the track (defaults to `true`). */
+    showBounds?: boolean;
+    /** Accessible label for the minimum thumb and input (defaults to `'Minimum'`). */
+    minLabel?: string;
+    /** Accessible label for the maximum thumb and input (defaults to `'Maximum'`). */
+    maxLabel?: string;
+    name?: string;
+    disabled?: boolean;
+    readOnly?: boolean;
+    fieldClassName?: string;
+}
+/** Dual-thumb numeric range slider with optional synced editable min/max inputs and formatted end labels. */
+export declare function RangeSlider(props: RangeSliderProps): React.JSX.Element;
 /** Searchable single/multi-value Combobox, free-text Autocomplete, and inline keyboard Listbox primitives. */
 /** Single selectable option item for `Combobox`. */
 export interface ComboboxOption<T = string> {

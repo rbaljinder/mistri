@@ -98,13 +98,6 @@
    placeholder's quiet ink, as an empty text box does, and its caret is drawn at the text's size — the tool's small
    caret, beside a field this tall, read as a stray mark. */
 :is(.form-page, .command-form, .insert-form-app) [data-slot='select-value']:is([data-placeholder], .is-empty) { color: var(--ink-subtle); }
-/* The caret is the chrome's own caret-down (chromeIcons.ts, regular weight) at 16px in the muted ink, drawn as the
-   date's calendar is: a glyph "▾" read as a speck beside a 36px box at any size the text allowed. */
-:is(.form-page, .command-form, .insert-form-app) [data-slot='select-trigger']::after {
-  width: 16px; height: 16px; font-size: 0; background-color: var(--ink-muted);
-  --caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
-  -webkit-mask: var(--caret) center / 16px no-repeat; mask: var(--caret) center / 16px no-repeat;
-}
 /* A label asks in the ink at 13px and the strong weight, the help under it in the muted ink a size down: a form is
    scanned by its questions, and at the answer's own size and weight a filled form read as one column of words in
    which a label could not be told from what was typed under it. The drawer's labels say it as a dialog's do. The

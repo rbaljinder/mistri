@@ -99,6 +99,24 @@ vi.mock('./componentLoader.js', async () => {
   function RecordProbe(props: { record?: Record<string, unknown> | null }) {
     return <p>{`rec:${props.record ? JSON.stringify(props.record) : 'none'}`}</p>;
   }
+  function ShellLayout(props: { children?: React.ReactNode; path?: string }) {
+    return (
+      <div data-testid="shell-layout" data-path={props.path}>
+        <header>Persistent layout</header>
+        {props.children}
+      </div>
+    );
+  }
+  const LoadingFetchPage = Object.assign(
+    function LoadingFetchPage(props: { data: { page: string }; isFetching?: boolean; isPlaceholderData?: boolean }) {
+      return <p>{`page:${props.data.page} fetching:${String(props.isFetching)} stale:${String(props.isPlaceholderData)}`}</p>;
+    },
+    {
+      definition: {
+        loading: ({ params }: { params: Record<string, string | undefined> }) => <p>{`skeleton:${params.page ?? '1'}`}</p>,
+      },
+    },
+  );
   const parts: Record<string, unknown> = {
     breaching: Breaching,
     summary: Summary,
@@ -107,6 +125,8 @@ vi.mock('./componentLoader.js', async () => {
     showroomMap: ShowroomMap,
     narrowLoaderPage: NarrowLoaderPage,
     recordProbe: RecordProbe,
+    shellLayout: ShellLayout,
+    loadingFetchPage: LoadingFetchPage,
   };
   return { loadComponent: (id: string) => Promise.resolve(parts[id] ?? Authoring) };
 });
@@ -548,4 +568,57 @@ test('recordQuery supports natural-keyed tables, zero IDs, strict numeric slug p
   drawRecord('item', '1e3-bogus');
   expect(await screen.findByText('rec:none')).toBeInTheDocument();
   expect(recordFn).not.toHaveBeenCalled();
+});
+
+test('CustomPageBody keeps nested layouts mounted during initial load, renders definePage({ loading }), and passes isFetching/isPlaceholderData on refetch', async () => {
+  let resolveFirst!: (val: { page: string }) => void;
+  let resolveSecond!: (val: { page: string }) => void;
+  const loadFn = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise<{ page: string }>((r) => (resolveFirst = r)))
+    .mockImplementationOnce(() => new Promise<{ page: string }>((r) => (resolveSecond = r)));
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const renderPage = (pageNum: string) => (
+    <QueryClientProvider client={client}>
+      <UiHostContext.Provider value={{ scope: ['loading-probe'], load: loadFn } as never}>
+        <CustomPageBody
+          frame={
+            {
+              view: 'catalog',
+              label: 'Catalog',
+              reads: [],
+              commands: [],
+              params: ['page'],
+              loader: 'catalogLoader',
+              layouts: ['shellLayout'],
+              get: (name: string) => (name === 'page' ? pageNum : undefined),
+              set: vi.fn(),
+            } as never
+          }
+          section={{ kind: 'custom', component: { id: 'loadingFetchPage' } } as never}
+        />
+      </UiHostContext.Provider>
+    </QueryClientProvider>
+  );
+
+  const view = render(renderPage('1'));
+
+  // While initial loader is pending, the nested layout stays mounted and custom loading slot renders inside it.
+  expect(await screen.findByText('Persistent layout')).toBeInTheDocument();
+  expect(await screen.findByText('skeleton:1')).toBeInTheDocument();
+
+  // Resolve initial load -> page renders with settled flags.
+  resolveFirst({ page: '1' });
+  expect(await screen.findByText('page:1 fetching:false stale:false')).toBeInTheDocument();
+  expect(screen.getByText('Persistent layout')).toBeInTheDocument();
+
+  // Change query param -> keepPreviousData holds page 1 while passing isFetching=true, isPlaceholderData=true.
+  view.rerender(renderPage('2'));
+  expect(await screen.findByText('page:1 fetching:true stale:true')).toBeInTheDocument();
+  expect(screen.getByText('Persistent layout')).toBeInTheDocument();
+
+  // Resolve second load -> page 2 settles cleanly.
+  resolveSecond({ page: '2' });
+  expect(await screen.findByText('page:2 fetching:false stale:false')).toBeInTheDocument();
 });

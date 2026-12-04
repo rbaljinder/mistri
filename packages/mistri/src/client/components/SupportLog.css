@@ -5,11 +5,11 @@
    against the 4px gap inside one, not more boxes. */
 [data-slot='dialog-content'][data-kind='modal'].support-log { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
   padding: 22px; font-family: var(--sans); background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .support-log > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3h); }
 .support-log h2 { margin: 0; font-size: calc(18px * var(--type-k)); }
 .support-log .note { padding: 0; color: var(--ink-muted); line-height: 1.5; }
-.support-log [role="alert"] { color: var(--status-warning); }
+.support-log [role="alert"] { color: var(--status-critical); }
 
 .support-log-visits { list-style: none; padding: 0; margin: 20px 0 0; }
 .support-log-visit { padding: var(--space-5) 0; border-top: 1px solid var(--line); }
@@ -28,4 +28,8 @@
 .support-log-changes dd { margin: 0; overflow-wrap: anywhere; }
 .support-log-changes s { color: var(--ink-muted); }
 .support-log-withheld { color: var(--ink-muted); font-size: var(--text-sm); margin-top: var(--space-2h); }
+@media (max-width: 760px) {
+  [data-slot='dialog-content'][data-kind='modal'].support-log { padding: var(--space-5); }
+  .support-log-changes dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+}
 }

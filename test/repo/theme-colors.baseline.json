@@ -36,13 +36,6 @@
   },
   {
     "file": "packages/kit/src/client/style.css",
-    "context": ".palette-backdrop",
-    "property": "background",
-    "value": "rgb(0 0 0 / 0.28)",
-    "reason": "backdrop"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
     "context": ".table-wrap[data-more]",
     "property": "-webkit-mask-image",
     "value": "linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent)",
@@ -54,13 +47,6 @@
     "property": "mask-image",
     "value": "linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent)",
     "reason": "mask-alpha"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
-    "context": "[data-slot='dialog-backdrop'][data-for='confirm']",
-    "property": "background",
-    "value": "rgb(0 0 0 / 0.45)",
-    "reason": "backdrop"
   },
   {
     "file": "packages/kit/src/client/style.css",
@@ -96,13 +82,6 @@
     "property": "box-shadow",
     "value": "-8px 0 24px rgb(0 0 0 / 0.10)",
     "reason": "shadow"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
-    "context": ".ask-backdrop",
-    "property": "background",
-    "value": "rgb(0 0 0 / 0.28)",
-    "reason": "backdrop"
   },
   {
     "file": "packages/kit/src/client/style.css",
@@ -1268,9 +1247,9 @@
   },
   {
     "file": "packages/ui/src/styles/m-tokens.css",
-    "context": ":root, body, [data-theme]:not(:root)",
+    "context": ":root, [data-theme]:not(:root)",
     "property": "--m-shadow-control",
-    "value": "0 1px 1px light-dark(rgb(23 23 26 / 0.05), rgb(0 0 0 / 0.3))",
+    "value": "var(--shadow-control, 0 1px 1px light-dark(rgb(23 23 26 / 0.05), rgb(0 0 0 / 0.3)))",
     "reason": "shadow"
   },
   {

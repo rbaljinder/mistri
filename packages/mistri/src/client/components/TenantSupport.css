@@ -23,7 +23,7 @@
 
 [data-slot='dialog-content'][data-kind='modal'].enter-dealer,[data-slot='dialog-content'][data-kind='modal'].support-ended { width: min(34rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto;
   box-sizing: border-box; padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .enter-dealer h2, .support-ended h2 { margin: 0 0 var(--space-4); font-size: calc(18px * var(--type-k)); }
 .enter-dealer .note, .support-ended p { margin: 0 0 20px; color: var(--ink-muted); line-height: 1.5; overflow-wrap: anywhere; }
 .enter-dealer fieldset { min-width: 0; margin: 0 0 var(--field-gap); padding: 0; border: 0; }
@@ -33,7 +33,7 @@
 .enter-dealer-field { display: grid; gap: var(--space-3); margin-bottom: var(--space-3); }
 .enter-dealer-field > span { color: var(--ink-muted); font-size: var(--text-sm); }
 .enter-dealer-field input { width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; padding: var(--space-3) var(--space-3); font: inherit;
-  color: var(--ink); background: var(--surface); border: 1px solid var(--line-control); border-radius: var(--radius); }
+  color: var(--ink); background: var(--field-fill, var(--surface)); border: 1px solid var(--line-control); border-radius: var(--radius); }
 .enter-dealer-field input:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .enter-dealer-sign-in { margin: 20px 0; padding-top: 20px; border-top: 1px solid var(--line); }
 .enter-dealer-problem, .enter-dealer [role="alert"], .support-ended [role="alert"] { margin: var(--space-2h) 0 0; color: var(--status-critical); }

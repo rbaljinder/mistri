@@ -6,9 +6,11 @@
   .console-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2h); min-width: 0; }
   .console-chip { min-height: 28px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-muted); font: 500 var(--text-sm)/1 var(--sans); cursor: pointer; }
   @media (prefers-reduced-motion: no-preference) {
-    .console-chip { transition: color var(--t-hover, 120ms) ease, background-color var(--t-hover, 120ms) ease, border-color var(--t-hover, 120ms) ease; }
+    .console-chip { transition: color var(--t-hover, 120ms) var(--ease-out), background-color var(--t-hover, 120ms) var(--ease-out), border-color var(--t-hover, 120ms) var(--ease-out); }
   }
-  .console-chip:hover { color: var(--ink); border-color: var(--line-strong); }
+  @media (hover: hover) {
+    .console-chip:hover { color: var(--ink); border-color: var(--line-strong); }
+  }
   .console-chip[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
   .console-chip:focus-visible, .console-switch:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
   .console-search { display: inline-flex; align-items: center; gap: var(--space-2h); margin-inline-start: auto; min-width: 9rem; flex: 1 1 9rem; max-inline-size: 16rem; padding: 0 var(--space-2) 0 var(--space-3h); border: 1px solid var(--line-control, var(--line)); border-radius: var(--radius); background: var(--surface); }
@@ -26,7 +28,7 @@
   .console-switch { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 28px; padding: 0; border: 0; background: none; color: var(--ink); font: 500 var(--text-sm)/1 var(--sans); cursor: pointer; }
   .console-switch::before { content: ''; inline-size: 28px; block-size: 16px; flex: none; border-radius: 999px; background: var(--line-strong); background-image: radial-gradient(circle at 8px 50%, var(--ground) 0 5px, transparent 5.5px); }
   @media (prefers-reduced-motion: no-preference) {
-    .console-switch::before { transition: background-color var(--t-hover, 120ms) ease, background-position var(--t-hover, 120ms) ease; }
+    .console-switch::before { transition: background-color var(--t-hover, 120ms) var(--ease-out), background-position var(--t-hover, 120ms) var(--ease-out); }
   }
   .console-switch[aria-checked='true']::before { background-color: var(--status-good); background-position: 12px 0; }
   .console-confirm td { height: auto; padding-block: var(--space-3h); background: var(--raised); }
@@ -55,7 +57,9 @@
   .console-context { color: var(--ink-muted); font-size: var(--text-base); white-space: nowrap; }
   .console-head-end { display: inline-flex; align-items: center; gap: var(--space-2h); margin-inline-start: auto; flex: none; }
   .console-jump { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 30px; min-inline-size: 13rem; padding: 0 var(--space-2h) 0 var(--space-3h); border: 1px solid var(--line-control, var(--line)); border-radius: var(--radius); background: var(--surface); color: var(--ink-muted); font: var(--text-base)/1 var(--sans); cursor: pointer; }
-  .console-jump:hover { border-color: var(--line-strong); color: var(--ink); }
+  @media (hover: hover) {
+    .console-jump:hover { border-color: var(--line-strong); color: var(--ink); }
+  }
   .console-jump:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
   .console-jump-word { flex: 1; text-align: start; }
   .console-jump kbd { padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: min(4px, var(--radius)); background: var(--raised); color: var(--ink-muted); font: 500 var(--text-xs)/1 var(--sans); }
@@ -105,9 +109,11 @@
   /* Tables: rows under the 2px rule in the ink, hairlines between them, full width; a wide one scrolls in its own box. */
   .console-scroll { overflow-x: auto; min-width: 0; }
   .console-table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
-  .console-table th { padding: var(--space-3) var(--space-3h); text-align: start; color: var(--ink-muted); font-size: var(--text-sm); font-weight: 600; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+  .console-table th { padding: var(--space-3) var(--space-3h); text-align: start; color: var(--ink-muted); font-size: var(--text-sm); font-weight: 600; border-bottom: 2px solid var(--rules-head, var(--ink)); white-space: nowrap; }
   .console-table td { padding: var(--space-3h); border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .console-table tbody tr:hover td { background: var(--raised); }
+  @media (hover: hover) {
+    .console-table tbody tr:hover td { background: var(--raised); }
+  }
   .console-table tr[aria-selected='true'] td { background: var(--chosen, var(--accent-soft)); }
   .console-table .console-check { inline-size: 28px; padding-inline: var(--space-3h) 0; }
   .console-check input { margin: 0; vertical-align: middle; }
@@ -118,7 +124,9 @@
   .console-faint { color: var(--ink-subtle, var(--ink-muted)); }
   .console-strong { font-weight: 600; }
   .console-open { padding: 0; border: 0; background: none; color: var(--link, var(--accent)); font: inherit; font-weight: 600; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
-  .console-open:hover { text-decoration: underline; }
+  @media (hover: hover) {
+    .console-open:hover { text-decoration: underline; }
+  }
   .console-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* With a row open the list keeps the larger share, and its secondary columns give way. */
   .console-split.split-list-detail[data-selected='true'] { grid-template-columns: minmax(18rem, 1.35fr) minmax(20rem, 1fr); }
@@ -160,7 +168,9 @@
   /* An event opened: the way back, its name in the code face, its kind. */
   .console-event-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); }
   .console-back { padding: 0; border: 0; background: none; color: var(--link, var(--accent)); font: inherit; font-size: var(--text-base); cursor: pointer; }
-  .console-back:hover { text-decoration: underline; }
+  @media (hover: hover) {
+    .console-back:hover { text-decoration: underline; }
+  }
   .console-event-name { font: 600 var(--text-lg)/1.3 var(--code); overflow-wrap: anywhere; }
   /* A funnel's step carries its share as the breakdown's bar under its words, and what dropped away in the danger ink. */
   .console-funnel-steps .dash-step-card { grid-template-columns: auto minmax(0, 1fr); }
@@ -172,8 +182,14 @@
   .console-scope-choice { display: grid; gap: var(--space-3h); }
   .console-scope-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-3h); }
   .console-scope-card { display: grid; gap: var(--space-2); inline-size: 100%; padding: var(--space-4) var(--space-4h); border: 1px solid var(--line); border-radius: var(--radius-panel, var(--radius)); background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
-  .console-scope-card:hover { border-color: var(--line-strong); }
+  @media (hover: hover) {
+    .console-scope-card:hover { border-color: var(--line-strong); }
+  }
   .console-scope-card:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .console-chip, .console-switch, .console-jump, .console-refresh[data-slot='button'] { min-height: 44px; }
+    .console-refresh[data-slot='button'] { min-inline-size: 44px; }
+  }
   /* The flag list: the key in the code face, state per scope, the share as a short bar. */
   .console-flag-key { font-family: var(--code, var(--mono)); font-weight: 500; font-size: var(--text-base); color: var(--ink); }
   .console-flag-key:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; border-radius: min(2px, var(--radius)); }

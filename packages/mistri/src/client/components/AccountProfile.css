@@ -1,6 +1,6 @@
 /* A component's own rules, brought with it: after the base, before any look (style.css names the order). */
 @layer components {
-[data-slot='dialog-content'][data-kind='modal'].account-profile { width: min(30rem, calc(100vw - 28px)); box-sizing: border-box; padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+[data-slot='dialog-content'][data-kind='modal'].account-profile { width: min(30rem, calc(100vw - 28px)); box-sizing: border-box; padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .account-profile > header, .account-profile footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4h); }
 .account-profile h2 { margin: 0; font-size: calc(18px * var(--type-k)); }
 .account-profile .note { color: var(--ink-muted); line-height: 1.5; margin: var(--space-5) 0 var(--space-6); padding: 0; }
@@ -22,5 +22,9 @@
 .account-profile-client { overflow-wrap: anywhere; }
 .account-profile-client-roles, .account-profile-clients-none { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
 .account-profile button:disabled { opacity: 0.5; cursor: not-allowed; }
-.account-profile > [role="alert"] { color: var(--status-warning); }
+.account-profile > [role="alert"] { color: var(--status-critical); }
+@media (max-width: 760px) {
+  [data-slot='dialog-content'][data-kind='modal'].account-profile { padding: var(--space-5); }
+  .account-profile-clients li { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+}
 }

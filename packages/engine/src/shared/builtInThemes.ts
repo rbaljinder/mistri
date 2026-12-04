@@ -348,17 +348,17 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "type": {
       "roles": {
         "title": {
-          "size": "22px",
+          "size": "26px",
           "weight": 600,
           "tracking": "-0.022em"
         },
         "heading": {
-          "size": "19px",
+          "size": "21px",
           "weight": 600,
           "tracking": "-0.018em"
         },
         "section": {
-          "size": "14px",
+          "size": "15px",
           "weight": 600,
           "tracking": "-0.01em"
         },
@@ -368,7 +368,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
           ]
         },
         "figure": {
-          "size": "24px",
+          "size": "26px",
           "weight": 600,
           "tracking": "-0.025em",
           "features": [
@@ -670,7 +670,29 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "type": {
       "roles": {
         "title": {
+          "size": "28px",
+          "weight": 600,
+          "tracking": "-0.02em"
+        },
+        "heading": {
+          "size": "22px",
+          "weight": 600,
+          "tracking": "-0.015em"
+        },
+        "section": {
+          "size": "16px",
           "weight": 600
+        },
+        "label": {
+          "weight": 500
+        },
+        "figure": {
+          "size": "28px",
+          "weight": 600,
+          "tracking": "-0.02em",
+          "features": [
+            "tnum"
+          ]
         }
       }
     },
@@ -772,9 +794,9 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "defaultPalette": "emerald",
     "fonts": {
       "ui": "Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "data": "'IBM Plex Mono', ui-monospace, Menlo, monospace",
+      "data": "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace",
       "heading": "Inter, \"Inter Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "figures": "'IBM Plex Mono', ui-monospace, Menlo, monospace"
+      "figures": "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace"
     },
     "radius": {
       "control": "2px",
@@ -1635,7 +1657,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
       "ui": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
       "data": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
       "heading": "Gabarito, \"Gabarito Fallback\", Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "code": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "code": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
       "figures": "Onest, \"Onest Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
     },
     "radius": {
@@ -1650,7 +1672,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
       "tabs": "pill",
       "windows": "lifted",
       "stat": "panel",
-      "section": "card",
+      "section": "panel",
       "fields": "card",
       "table": "card",
       "status": "pill",

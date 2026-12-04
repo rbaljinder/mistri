@@ -4,12 +4,12 @@
 /* One box, hairlines inside, as the support log: a token is a row, the form a section after a rule. */
 [data-slot='dialog-content'][data-kind='modal'].api-tokens { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
   padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .api-tokens > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3h); }
 .api-tokens h2 { margin: 0; font-size: calc(18px * var(--type-k)); }
 .api-tokens h3 { margin: 0 0 var(--space-3h); font-size: var(--text-md); }
 .api-tokens .note { margin: var(--space-2h) 0 0; color: var(--ink-muted); line-height: 1.5; }
-.api-tokens [role="alert"] { color: var(--status-warning); }
+.api-tokens [role="alert"] { color: var(--status-critical); }
 .api-tokens-scroll { overflow-x: auto; margin-top: var(--space-5); }
 .api-tokens table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
 .api-tokens th { text-align: left; font-weight: 600; color: var(--ink-muted); padding: var(--space-2h) var(--space-3h) var(--space-2h) 0; border-bottom: 1px solid var(--line); }
@@ -26,4 +26,8 @@
 .api-tokens-secret p { margin: 0; }
 .api-tokens-secret div { display: flex; gap: var(--space-3); align-items: center; }
 .api-tokens-secret input { flex: 1; min-width: 0; font-family: var(--mono); }
+@media (max-width: 760px) {
+  [data-slot='dialog-content'][data-kind='modal'].api-tokens { padding: var(--space-5); }
+  .api-tokens-secret div { flex-direction: column; align-items: stretch; }
+}
 }

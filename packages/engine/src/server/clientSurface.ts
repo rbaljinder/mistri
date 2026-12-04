@@ -131,13 +131,13 @@ function wornTheme(ui: LookChoice | undefined, audience: Audience = {}) {
     ledgerLook.css), and the files preloaded: Barlow's regular and its condensed bold, which every Workshop page
     draws; its semibold comes when a line asks for it. */
 const SHEET_FACES: Readonly<Record<string, { families: readonly string[]; file: RegExp; data?: true }>> = {
-  barlow: { families: ['Barlow', 'Barlow Semi Condensed'], file: /^assets\/barlow-(?:400|semi-condensed-700)-[\w-]+\.woff2$/ },
+  barlow: { families: ['Barlow', 'Barlow Semi Condensed'], file: /^assets\/barlow-(?:400|600|semi-condensed-700)-[\w-]+\.woff2$/ },
   inter: { families: ['Inter'], file: /^assets\/inter-latin-[\w-]+\.woff2$/ },
   manrope: { families: ['Manrope'], file: /^assets\/manrope-latin-[\w-]+\.woff2$/ },
   gabarito: { families: ['Gabarito'], file: /^assets\/gabarito-latin-[\w-]+\.woff2$/ },
   onest: { families: ['Onest'], file: /^assets\/onest-latin-[\w-]+\.woff2$/ },
   geistmono: { families: ['Geist Mono'], data: true, file: /^assets\/geist-mono-latin-[\w-]+\.woff2$/ },
-  ledger: { families: ['IBM Plex Mono'], data: true, file: /^assets\/ibm-plex-mono-400-[\w-]+\.woff2$/ },
+  ledger: { families: ['IBM Plex Mono'], data: true, file: /^assets\/ibm-plex-mono-(?:400|500)-[\w-]+\.woff2$/ },
 };
 
 /**
@@ -161,9 +161,9 @@ function kitFaces(theme: ThemeDefinition | undefined): readonly string[] {
       ?.trim()
       .replace(/^["']|["']$/g, '');
   const leads = new Set([first(theme.fonts?.ui), first(theme.fonts?.heading)]);
-  const dataLead = first(theme.fonts?.data);
+  const dataLeads = new Set([first(theme.fonts?.data), first(theme.fonts?.code)]);
   return recipeAttributes(theme).sheets.filter((sheet) =>
-    SHEET_FACES[sheet]?.families.some((family) => leads.has(family) || (SHEET_FACES[sheet]?.data && dataLead === family)),
+    SHEET_FACES[sheet]?.families.some((family) => leads.has(family) || (SHEET_FACES[sheet]?.data && dataLeads.has(family))),
   );
 }
 

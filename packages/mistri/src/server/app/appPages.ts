@@ -530,8 +530,9 @@ function standIn(module: HostModule): string {
       `export const ${others.map((name) => `${name} = inert`).join(', ')};`,
       `export function definePage(definition) {
   if (!definition || typeof definition !== 'object') throw new Error('definePage takes the page: definePage({ label, reads, component }).');
-  const { component, ...fields } = definition;
+  const { component, loading, ...fields } = definition;
   if (typeof component !== 'function') throw new Error('definePage has no "component": the function that draws the page.');
+  if (loading !== undefined && typeof loading !== 'function') throw new Error('definePage "loading" must be a function.');
   if (typeof fields.seo === 'function') {
     delete fields.seo;
     fields.dynamicSeo = true;

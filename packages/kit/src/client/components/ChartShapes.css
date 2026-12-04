@@ -91,7 +91,7 @@
     background: color-mix(in srgb, var(--chart-1, var(--accent)) var(--heat), var(--surface));
   }
   .chart-heat-cell.is-active {
-    outline: 2px solid var(--ink);
+    outline: var(--focus-width, 2px) solid var(--focus);
     outline-offset: -1px;
   }
   .chart-heat-foot {

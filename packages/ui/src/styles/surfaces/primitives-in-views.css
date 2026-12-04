@@ -4,7 +4,7 @@
    own dress in `components`. */
 @layer m-surfaces {
 @layer views {
-  .nx-calendar-header {
+  .nx-calendar .nx-calendar-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -15,7 +15,7 @@
     background: var(--raised);
   }
 
-  .nx-calendar-weekday {
+  .nx-calendar .nx-calendar-weekday {
     padding: var(--space-2h) var(--space-3h);
     font-size: var(--text-xs);
     font-weight: 600;
@@ -195,17 +195,17 @@
     }
 
     /* CalendarView: prevent title/nav overlap and fit 7 columns inside 390px */
-    .nx-calendar-header {
+    .nx-calendar .nx-calendar-header {
       flex-direction: column;
       align-items: stretch;
       gap: var(--space-2);
       padding: var(--space-2h) var(--space-3h);
     }
-    .nx-calendar-nav {
+    .nx-calendar .nx-calendar-nav {
       gap: var(--space-1);
       flex-shrink: 0;
     }
-    .nx-calendar-weekday {
+    .nx-calendar .nx-calendar-weekday {
       padding-inline: var(--space-1);
       font-size: var(--text-xs);
       text-align: center;

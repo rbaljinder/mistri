@@ -110,3 +110,9 @@ test('a projected record name is not labeled as a natural-key code', () => {
   expect(appColumnLabel({}, data, 'line_item', 'product_sku.name')).toBe('Product');
   expect(appColumnLabel({}, data, 'line_item', 'product_sku')).toBe('Product SKU');
 });
+
+test('computed $label paths never leak raw $label text', () => {
+  expect(label('$label')).toBe('Name');
+  expect(label('customer_id.$label')).toBe('Customer');
+  expect(appColumnLabel({ work_order: { labels: { $label: 'Home' } } }, schema, 'work_order', '$label')).toBe('Home');
+});

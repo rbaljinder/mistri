@@ -106,7 +106,7 @@ Each part's treatment in each look, as `mistri theme show <look>` prints it. A t
 | `tabs` | `rule` | `underline` | `inverted` | `tint` | `rule` | `rule` | `lifted` | `pill` | `rule` | `pill` | `rule` |
 | `windows` | `segmented` | `lifted` | `segmented` | `tint` | `segmented` | `tint` | `segmented` | `lifted` | `lifted` | `lifted` | `segmented` |
 | `stat` | `divided` | `icon` | `framed` | `panel` | `divided` | `plain` | `panel` | `bento` | `plain` | `panel` | `divided` |
-| `section` | `open` | `card` | `open` | `panel` | `panel` | `open` | `card` | `panel` | `panel` | `card` | `card` |
+| `section` | `open` | `card` | `open` | `panel` | `panel` | `open` | `card` | `panel` | `panel` | `panel` | `card` |
 | `fields` | `open` | `card` | `open` | `panel` | `panel` | `rail` | `card` | `panel` | `panel` | `card` | `card` |
 | `table` | `open` | `card` | `open` | `hairline` | `banded` | `open` | `card` | `rows` | `open` | `card` | `card` |
 | `status` | `dot` | `pill-dot` | `dot` | `pill` | `quiet` | `quiet` | `pill-dot` | `pill` | `pill` | `pill` | `dot` |
@@ -134,11 +134,11 @@ The type roles each look says (`type.roles`, [Theme recipes](/docs/theme-recipes
 
 | Role | Workshop | Lumen | Mono | Sage | Ledger | Atelier | Graphite | Bloom | Gallery | Parlor | Signal |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `title` | condensed, 28px, 700 | 22px, 600, -0.022em | 30px, 700 | 600 | 26px, 600, -0.01em | serif, 30px, 400, -0.01em | 600, -0.015em | 30px, 700, -0.02em | serif, 34px, 500, -0.02em | Gabarito, 34px, 700, -0.02em | Geist Mono, 34px, 400, -0.03em |
-| `heading` | condensed, 23px, 700 | 19px, 600, -0.018em | | | 20px, 600, -0.018em | serif, 26px, 400, -0.01em | | | serif, 26px, 500, -0.015em | Gabarito, 26px, 700, -0.015em | Geist Mono, 21px, 400, -0.025em |
-| `section` | 15px, 600 | 14px, 600, -0.01em | | | `data`, 12px, 500, `upper` | 12px, 600, `upper`, 0.09em | `mono`, 12px, 600, `upper` | 16px, 600, -0.01em | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em | Geist Mono, 14px, 500, -0.01em |
-| `label` | 12px, 600 | | `mono`, `upper` | | `data`, 500, `upper` | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | | 12.5px, 500 | `code`, 11.5px, 500, `upper`, 0.06em |
-| `figure` | condensed, 38px, 700, `tnum` | 24px, 600, -0.025em, `tnum` | `mono`, 700 | | `data`, 30px, 500, `tnum` | serif, 34px, 400, -0.01em, `lnum` | `mono`, 500, `tnum` | 32px, 700, -0.03em | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` | Geist Mono, 30px, 400, -0.03em, `tnum` |
+| `title` | condensed, 28px, 700 | 26px, 600, -0.022em | 30px, 700 | 28px, 600, -0.02em | 26px, 600, -0.01em | serif, 30px, 400, -0.01em | 600, -0.015em | 30px, 700, -0.02em | serif, 34px, 500, -0.02em | Gabarito, 34px, 700, -0.02em | Geist Mono, 34px, 400, -0.03em |
+| `heading` | condensed, 23px, 700 | 21px, 600, -0.018em | | 22px, 600, -0.015em | 20px, 600, -0.018em | serif, 26px, 400, -0.01em | | | serif, 26px, 500, -0.015em | Gabarito, 26px, 700, -0.015em | Geist Mono, 21px, 400, -0.025em |
+| `section` | 15px, 600 | 15px, 600, -0.01em | | 16px, 600 | `data`, 12px, 500, `upper` | 12px, 600, `upper`, 0.09em | `mono`, 12px, 600, `upper` | 16px, 600, -0.01em | 12px, 600, `upper`, 0.08em | 17px, 600, -0.01em | Geist Mono, 14px, 500, -0.01em |
+| `label` | 12px, 600 | | `mono`, `upper` | 500 | `data`, 500, `upper` | `small-caps`, 0.05em | `mono`, 11px, 500, `upper` | | | 12.5px, 500 | `code`, 11.5px, 500, `upper`, 0.06em |
+| `figure` | condensed, 38px, 700, `tnum` | 26px, 600, -0.025em, `tnum` | `mono`, 700 | 28px, 600, -0.02em, `tnum` | `data`, 30px, 500, `tnum` | serif, 34px, 400, -0.01em, `lnum` | `mono`, 500, `tnum` | 32px, 700, -0.03em | serif, 34px, 500, -0.015em, `lnum` | Gabarito, 32px, 700, -0.025em, `tnum` | Geist Mono, 30px, 400, -0.03em, `tnum` |
 | `nav` | 500 | | `mono`, `upper` | | 400 | | | | | 500 | `code`, 400 |
 
 ## When to use it, and when not

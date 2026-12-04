@@ -98,7 +98,13 @@
 .split-list-detail-body .page-head-top { display: none; }
 .split-list-detail-body .page-head.has-record { grid-template-columns: minmax(0, 1fr); }
 .split-list-detail-body .page-head.has-record > :is(.root-bar, .page-head-actions) { grid-column: 1 / -1; }
-.split-list-detail-body .page-head.has-record > .page-head-actions { margin-left: 0; justify-content: flex-start; }
+.split-list-detail-body .page-head.has-record > .page-head-actions { margin-left: 0; margin-top: var(--space-3); justify-content: flex-start; }
+:root[data-type-label]:not([data-type-label~='upper'], [data-type-label~='small-caps']) .split-list-detail-title {
+  font-family: var(--sans);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ink-muted);
+}
 
 /* The record being left, held over the pane until the next one settles
    (SplitDetailPane.tsx, recordPicture.ts). */

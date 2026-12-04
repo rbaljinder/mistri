@@ -115,8 +115,8 @@ body.public-form-mode .public-sign-in { margin-left: auto; flex: none; }
 .form-page[data-style='intake'] { padding-top: var(--space-5); }
 /* The form's description is the first step's alone, between its title and its first field. */
 .form-page[data-style='intake'] .form-page-description { margin: 0 0 var(--field-gap); }
-}
 /* A group's answers on a review, a line each by its label (ReviewValue.tsx). */
 .review-lines { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 /* A reference's second line on a review, beside its name: what tells two records of one name apart (CommandReference.tsx). */
 .review-detail { color: var(--ink-muted); }
+}

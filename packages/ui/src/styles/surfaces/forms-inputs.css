@@ -137,6 +137,7 @@
       max-width: calc(100vw - 2rem);
       border-radius: var(--radius-card);
       border-color: var(--line-strong);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
       box-shadow: var(--shadow-panel);
       backdrop-filter: blur(12px);
     }
@@ -966,6 +967,131 @@
     font-family: var(--code);
     font-size: var(--text-sm);
     font-weight: 500;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* RangeSlider (dual-thumb range with synced editable min/max inputs) */
+  .nx-range-slider {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: 100%;
+
+    &[data-disabled] {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+  }
+
+  .nx-range-slider-inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .nx-range-slider-box {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1h);
+    min-height: var(--form-control-h, var(--control-h));
+    padding-inline: var(--space-3);
+    border: var(--control-border-w, 1px) solid var(--field-edge, var(--line-control, var(--line-strong)));
+    border-radius: var(--field-radius, var(--radius));
+    background: var(--field-fill, var(--surface));
+    transition: border-color var(--t-hover) var(--ease-out);
+
+    &:focus-within {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--accent));
+      outline-offset: -1px;
+      border-color: var(--focus, var(--accent));
+    }
+  }
+
+  .nx-range-slider-affix {
+    color: var(--ink-muted);
+    font-size: var(--text-base);
+    user-select: none;
+    flex: none;
+  }
+
+  .nx-range-slider-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 var(--text-base)/1.4 var(--sans);
+    font-variant-numeric: tabular-nums;
+    padding-block: var(--space-1h);
+    outline: none;
+  }
+
+  .nx-range-slider-sep {
+    color: var(--ink-muted);
+    font-size: var(--text-base);
+    user-select: none;
+  }
+
+  .nx-range-slider-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nx-range-slider-control {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 1.5rem;
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .nx-range-slider-track {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 22%, var(--line));
+  }
+
+  .nx-range-slider-indicator {
+    position: absolute;
+    inset-block: 0;
+    border-radius: inherit;
+    background: var(--accent);
+  }
+
+  .nx-range-slider-thumb {
+    position: absolute;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: var(--shadow-control);
+    cursor: grab;
+    transition: transform var(--t-press) var(--ease-out);
+
+    &:active {
+      cursor: grabbing;
+      transform: scale(1.08);
+    }
+
+    &:has(:focus-visible) {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--accent));
+      outline-offset: 2px;
+    }
+  }
+
+  .nx-range-slider-ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--text-sm);
     color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
   }

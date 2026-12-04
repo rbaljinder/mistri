@@ -160,10 +160,10 @@
     }
   }
 
-  /* A key: a hard edge under it, which goes when it is pressed. The edge is the ink on a light ground; on a dark one
-     the ink is near white and the edge would be the brightest line on the page, so it is the strong rule there. */
+  /* A key: a crisp tactile edge under the primary verb, which settles when pressed. Secondary buttons keep a clean
+     hardware outline rather than repeating hard drop edges across dense boards and forms. */
   @scope ([data-look-buttons='keyed']) to ([data-custom-theme], [data-look-buttons]) {
-    [data-slot='button']:not([data-variant='quiet'], [data-variant='bare']) {
+    [data-slot='button'][data-variant='solid'] {
       border-radius: calc(var(--m-radius) - 2px);
       box-shadow: 0 2px 0 light-dark(var(--m-ink), var(--m-line-strong));
       translate: 0 -1px;

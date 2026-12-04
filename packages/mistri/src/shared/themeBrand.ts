@@ -12,7 +12,7 @@ import { linear, oklab } from '@mistriwork/engine/shared/chartSeparation.js';
 import type { ThemeDefinition, ThemePalette } from '@mistriwork/engine/schema/theme.js';
 
 /** The looks whose neutrals take the brand's hue. */
-const TINTED = new Set(['lumen', 'sage', 'bloom']);
+const TINTED = new Set(['lumen', 'sage', 'bloom', 'gallery', 'parlor']);
 
 /** The neutrals that turn. The working surface and the ink stay the look's: a white page under black words is what
     the tint is seen against. */

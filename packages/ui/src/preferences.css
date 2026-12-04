@@ -13,6 +13,8 @@
     --line-control: var(--ink) !important;
     --field-edge: var(--ink) !important;
     --focus: var(--ink) !important;
+    --nav-muted: color-mix(in srgb, var(--nav-ink) 88%, var(--nav-ground)) !important;
+    --nav-line: color-mix(in srgb, var(--nav-ink) 45%, var(--nav-ground)) !important;
   }
 }
 @media (prefers-reduced-transparency: reduce) {

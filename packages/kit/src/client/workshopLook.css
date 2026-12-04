@@ -10,13 +10,19 @@
      a list's New and a dashboard's action are, re-pointed as a form's one action is (features.css): a button reads
      `--accent`, which an App's own `ui.theme.accent` is worn over, so a record's first action was the App's blue
      with paper words beside an orange New. */
-  :root[data-look-buttons='keyed'] .app-mode [data-slot='button'][data-variant='solid'] {
+  :root[data-look-buttons='keyed'] .app-mode :is([data-slot='button'][data-variant='solid'], button.ghost.applist-new) {
     --accent: var(--primary);
     --on-accent: var(--on-primary);
-    border: 1px solid var(--ink);
+    --shadow-control: 0 2px 0 light-dark(var(--ink), var(--line-strong));
+    border: 1px solid light-dark(var(--ink), var(--line-strong));
+    box-shadow: var(--shadow-control);
+  }
+  :root[data-look-buttons='keyed'] .app-mode :is([data-slot='button'][data-variant='solid'], button.ghost.applist-new):active {
+    box-shadow: none;
+    translate: 0 1px;
   }
   :root[data-look-buttons='keyed'] .app-mode [data-slot='button']:not([data-variant]) {
-    border-color: var(--ink);
+    border-color: var(--line-strong);
   }
   /* The slot menu: the current entry is a block, and beside it a 3px marker of the menu's accent — under it in the top
      bar, at its leading edge in the side menu — parted from the block by 2px of the menu's ground, so the marker
@@ -62,21 +68,10 @@
     outline: 2px solid currentcolor;
     outline-offset: -4px;
   }
-  /* The App's name over the slot menu, the one word in capitals: the brand's stamp, in the condensed bold the
-     look's titles wear (visualThemes.css). Said here, with the menu it heads, because a built-in look says nothing
-     through the parts (test/theme-parts.test.ts) and this sheet is already in; a theme that wears the slot and wants
-     its name as written says `parts.logo.case: 'none'`, which the parts layer draws over this one. */
-  :root[data-look-nav='slot'] .app-mode .brand-name {
+  /* Workshop's brand stamp: uppercase only when paired with Workshop's keyed look so Graphite and Signal keep their
+     brand casing intact. A theme that wants its name as written sets `parts.logo.case: 'none'`. */
+  :root[data-look-nav='slot'][data-look-buttons='keyed'] .app-mode .brand-name {
     text-transform: uppercase;
     letter-spacing: 0.02em;
-  }
-  /* Capitals are the brand's here (docs/design.md, Workshop's exceptions): the kind over a record's name ("Lease") is
-     a label like a section's or a tab's, in sentence case, not "LEASE". The shared look rule sets it in tracked
-     capitals; this takes that back where the worn theme's label role is in sentence case, as Workshop's is (and a
-     theme on its base inherits). Keyed on the role, not the family's name, which no selector reads
-     (test/theme-recipes.test.ts): a theme that wears a Workshop recipe and no label of its own keeps the capitals. */
-  :root:root[data-type-label]:not([data-type-label~='upper'], [data-type-label~='small-caps']) .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) {
-    text-transform: none;
-    letter-spacing: 0;
   }
 }
