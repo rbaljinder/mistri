@@ -64,7 +64,7 @@ import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/app.js';
 import { resolveHome, type HomePrincipal } from '../../shared/appHome.js';
 import type { AppHost } from '../app/apps.js';
-import { catalogLocales, requestLocale, unvaryOnLanguage } from '../app/readerLocale.js';
+import { askedLocale, catalogLocales, requestLocale, unvaryOnLanguage } from '../app/readerLocale.js';
 import type { ConfigLayout } from '@mistriwork/engine/shared/recordview.js';
 import { accountOf } from '../app/appStamps.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
@@ -789,7 +789,13 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const consenting = ctx.url.searchParams.has('authorize');
   if (consenting) res.setHeader('x-frame-options', 'DENY');
   const multiLocale = served ? catalogLocales(served).length > 1 : false;
-  const resolvedLocale = served ? requestLocale(served, { visitor: ctx.identity.id === undefined, req }) : undefined;
+  const resolvedLocale = served
+    ? requestLocale(served, {
+        visitor: ctx.identity.id === undefined,
+        req,
+        asked: ctx.identity.id === undefined || /^\/[^/]+\/form\/[^/]+$/.test(ctx.path) ? askedLocale(req) : null,
+      })
+    : undefined;
   const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
   const matchedView =
     served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)

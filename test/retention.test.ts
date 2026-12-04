@@ -62,13 +62,17 @@ describe('the retention declaration', () => {
   });
 
   test('defaults are two years, two years, thirty days, and forever for reads; forever is no window', () => {
-    assert.deepEqual(retentionMs(), { history: 730 * DAY, commands: 730 * DAY, attempts: 30 * DAY, reads: null });
-    assert.deepEqual(retentionMs({ history: 'forever', attempts: '1 week', reads: '6 years' }), {
+    assert.deepEqual(retentionMs(undefined, NOW), { history: 730 * DAY, commands: 730 * DAY, attempts: 30 * DAY, reads: null });
+    /* Six calendar years back from 2026-10-25 is 2020-10-25 (includes 2024 leap day: 6 * 365 + 1 days). */
+    assert.deepEqual(retentionMs({ history: 'forever', attempts: '1 week', reads: '6 years' }, NOW), {
       history: null,
       commands: 730 * DAY,
       attempts: 7 * DAY,
-      reads: 6 * 365 * DAY,
+      reads: NOW - Date.UTC(2020, 9, 25),
     });
+    /* Leap-day origin clamps Feb 29 to Feb 28 in non-leap target years. */
+    const leapNow = Date.UTC(2028, 1, 29, 12, 0, 0);
+    assert.equal(retentionMs({ reads: '6 years' }, leapNow).reads, leapNow - Date.UTC(2022, 1, 28, 12, 0, 0));
   });
 
   test('is checked with the rest of the App', () => {

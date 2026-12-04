@@ -387,3 +387,23 @@ test('a date and a time is shown, hinted and read in the locale the date alone i
   await user.type(input, '2026-10-03 14:00');
   expect(seen.at(-1)).toBe('2026-10-03 14:00');
 });
+
+test('DateField renders framed with label, hint, and problem without requiring id, words, or calendarIcon', () => {
+  render(
+    <Drawn
+      label="Preferred date"
+      hint="Weekdays only"
+      problem="Pick a future date"
+      required
+      value="2026-10-12"
+      locale="en-US"
+      onValueChange={() => {}}
+    />,
+  );
+  const input = screen.getByRole('textbox', { name: 'Preferred date' });
+  expect(input).toHaveValue('10/12/2026');
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText('Weekdays only')).toBeInTheDocument();
+  expect(screen.getByText('Pick a future date')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Choose date/i })).toBeInTheDocument();
+});

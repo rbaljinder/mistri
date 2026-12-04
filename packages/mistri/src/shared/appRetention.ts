@@ -26,7 +26,6 @@ type RetentionSpan = string;
 export type AppRetention = Readonly<Partial<Record<RetentionWindow, RetentionSpan>>>;
 
 const FOREVER = 'forever';
-const YEAR_MS = 365 * 86_400_000;
 /** What a window is when the App does not name it. `reads` defaults to `'forever'` so existing read audits are never pruned unless declared. */
 const RETENTION_DEFAULTS: Readonly<Record<RetentionWindow, RetentionSpan>> = Object.freeze({
   history: '730 days',
@@ -35,11 +34,37 @@ const RETENTION_DEFAULTS: Readonly<Record<RetentionWindow, RetentionSpan>> = Obj
   reads: FOREVER,
 });
 
-function parseRetentionDuration(value: unknown): number | undefined {
+function parseYears(value: unknown): number | undefined {
+  const match = typeof value === 'string' ? /^\s*(\d{1,9})\s+years?\s*$/.exec(value) : null;
+  if (!match) return undefined;
+  const n = Number(match[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+/** Exact millisecond span from `now` back `years` UTC calendar years (clamping Feb 29 to Feb 28 on non-leap years). */
+function calendarYearsMs(years: number, now: number): number {
+  const current = new Date(now);
+  const targetYear = current.getUTCFullYear() - years;
+  const month = current.getUTCMonth();
+  const maxDay = new Date(Date.UTC(targetYear, month + 1, 0)).getUTCDate();
+  const day = Math.min(current.getUTCDate(), maxDay);
+  const cutoff = Date.UTC(
+    targetYear,
+    month,
+    day,
+    current.getUTCHours(),
+    current.getUTCMinutes(),
+    current.getUTCSeconds(),
+    current.getUTCMilliseconds(),
+  );
+  return Math.max(0, now - cutoff);
+}
+
+function parseRetentionDuration(value: unknown, now = Date.now()): number | undefined {
   const base = parseDuration(value);
   if (base !== undefined) return base;
-  const years = typeof value === 'string' ? /^\s*(\d{1,9})\s+years?\s*$/.exec(value) : null;
-  return years ? Number(years[1]) * YEAR_MS : undefined;
+  const years = parseYears(value);
+  return years !== undefined ? calendarYearsMs(years, now) : undefined;
 }
 
 /** A declared `retention`, checked: the windows it names, each a duration above zero or `'forever'`. */
@@ -62,11 +87,11 @@ export function parseAppRetention(raw: unknown, where: string): AppRetention {
   return Object.freeze(out);
 }
 
-/** The windows in milliseconds, defaults applied; null keeps for ever. */
-export function retentionMs(declared?: AppRetention): Readonly<Record<RetentionWindow, number | null>> {
+/** The windows in milliseconds relative to `now`, defaults applied; null keeps for ever. */
+export function retentionMs(declared?: AppRetention, now = Date.now()): Readonly<Record<RetentionWindow, number | null>> {
   const ms = (key: RetentionWindow): number | null => {
     const span = declared?.[key] ?? RETENTION_DEFAULTS[key];
-    return span === FOREVER ? null : parseRetentionDuration(span)!;
+    return span === FOREVER ? null : parseRetentionDuration(span, now)!;
   };
   return Object.freeze({ history: ms('history'), commands: ms('commands'), attempts: ms('attempts'), reads: ms('reads') });
 }

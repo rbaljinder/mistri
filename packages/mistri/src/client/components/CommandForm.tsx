@@ -8,6 +8,7 @@ import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AppCommandAction } from '../../shared/app.js';
+import { interpolateConfirm } from '../../shared/appMachine.js';
 import { api, go, rowView, state } from '@mistriwork/kit/client/core.js';
 import { commandOperations, type CommandOperation, type CommandOwner } from '../commandState.js';
 import { countedLabel, prepareBulkCommand, type PreparedTarget } from '@mistriwork/kit/client/bulkActions.js';
@@ -131,10 +132,16 @@ export function CommandForm({
   onApplied,
   aside,
   proposal,
+  verbLabel,
+  row,
 }: {
   action: AppCommandAction;
   owner: CommandOwner;
   label: string;
+  /** Caller-supplied button label overriding the verb's default title and submit label (e.g. `<CommandButton label="Decline">`). */
+  verbLabel?: string;
+  /** Target row values for `{column}` interpolation in `confirm.title` / `confirm.body`. */
+  row?: Readonly<Record<string, unknown>>;
   /** Starting values a custom component handed over (useCommand's `open`), over the blank form and before the command's own. */
   initial?: Readonly<Record<string, unknown>>;
   /** Opened by a component's `open`, which holds this form and resolves it: the record's action bar must not draw its
@@ -450,11 +457,16 @@ export function CommandForm({
   const count = say('common.records2', { count: listed.length });
   /* The verb follows the selection as it narrows: a group of two says so. A label the App's messages count
      (useBulkSelection.tsx ActionLabel) is not counted as English counts; the form's count line says how many. */
-  const verb = many && noun && !(action as { counted?: unknown }).counted ? countedLabel(action.label, listed.length, noun) : action.label;
+  const baseLabel = verbLabel || action.label;
+  const verb = many && noun && !(action as { counted?: unknown }).counted ? countedLabel(baseLabel, listed.length, noun) : baseLabel;
   const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
-  const dialogTitle = confirmCopy?.title ?? verb;
-  const confirmBody = confirmCopy?.body ?? (action.confirm && action.final ? say('finalConfirmBody') : undefined);
-  const submitLabel = confirmCopy?.yes ?? action.submitLabel ?? verb;
+  const dialogTitle = confirmCopy?.title ? interpolateConfirm(confirmCopy.title, row) : verb;
+  const confirmBody = confirmCopy?.body
+    ? interpolateConfirm(confirmCopy.body, row)
+    : action.confirm && action.final
+      ? say('finalConfirmBody')
+      : undefined;
+  const submitLabel = confirmCopy?.yes ?? (verbLabel || action.submitLabel || verb);
   const noticed = Boolean(changedElsewhere && !operation && !problem);
   /* The one record it changed, linked when the person is not already on it: a row's action from a list, say. On the
      record itself the page is what changed, and a link to it would lead nowhere. */
@@ -658,7 +670,7 @@ export function CommandForm({
           </Button>
         ) : (
           <Button variant="secondary" disabled={locked} onClick={requestClose}>
-            {success ? say('common.done') : dismissLabel(dialogTitle)}
+            {success ? say('common.done') : dismissLabel(dialogTitle, submitLabel)}
           </Button>
         )}
         {unknown && !untracked ? (

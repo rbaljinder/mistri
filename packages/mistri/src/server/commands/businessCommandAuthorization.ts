@@ -15,7 +15,7 @@ import {
 } from '../../shared/app.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import type { AppLinkDef } from '../../shared/appLinks.js';
-import { FILE_MAX_BYTES_DEFAULT, isTenantApp, readAuditPolicyOf, type AppFileDef } from '../../shared/appModel.js';
+import { FILE_MAX_BYTES_DEFAULT, frozenCondition, isTenantApp, readAuditPolicyOf, type AppFileDef } from '../../shared/appModel.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { TENANT_FILE_MOST } from '@mistriwork/engine/server/http/reply.js';
@@ -284,10 +284,11 @@ function commandMachine(
   const frozenWhen = new Map<string, { text: string; said: string }>();
   for (const local of new Set([...command.write, command.target])) {
     const resource = app.resources?.[logical(local)];
-    if (resource?.frozen === undefined) continue;
+    const frozenText = frozenCondition(resource?.frozen);
+    if (frozenText === undefined) continue;
     frozenWhen.set(local, {
-      text: resource.frozen,
-      said: frozenWhenWords(resource, schema.tables.find((table) => table.id === logical(local))?.name ?? logical(local)),
+      text: frozenText,
+      said: frozenWhenWords(resource!, schema.tables.find((table) => table.id === logical(local))?.name ?? logical(local)),
     });
   }
   if (!tables.size && !edges.length && !timed.length && !frozenWhen.size) return undefined;

@@ -5,7 +5,12 @@
  */
 import { isWriteConflict } from '@mistriwork/engine/adapters/adapter.js';
 import { isSnapshotConflict } from '@mistriwork/engine/adapters/snapshotRead.js';
-import { referencedBeneath, ScopeRefusal } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
+import {
+  isSeenUniqueConflict,
+  referencedBeneath,
+  ScopeRefusal,
+  UniqueScopeRefusal,
+} from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
 import { lockTimedOut } from '@mistriwork/engine/adapters/writeLanes.js';
 import { constraintColumns, dataException, writeFailureKind } from '@mistriwork/engine/server/constraints.js';
 import { recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
@@ -91,6 +96,9 @@ export function rethrowCommandFailure(options: {
       new BusinessCommandExecutionError('ineligible_state', outcome, undefined, undefined, referenced.message),
       cause,
     );
+  /* A unique constraint refused under a row scope: value-free and field-free 409 `duplicate_record` so callers do not
+     get a misleading 403 "command not available" while hidden rows and column names stay undisclosed. */
+  if (cause instanceof UniqueScopeRefusal) throw recordRefusalCause(new BusinessCommandExecutionError('duplicate_record', outcome), cause);
   if (cause instanceof ScopeRefusal) throw recordRefusalCause(new BusinessCommandExecutionError('forbidden', outcome), cause);
   if (cause instanceof CommandInputError) throw new BusinessCommandExecutionError('invalid_input', outcome, cause.field);
   /* A write a narrowed resource's query does not allow (appNarrowedWrites.ts): the record's state, said in its own
@@ -128,9 +136,10 @@ export function rethrowCommandFailure(options: {
   if (outcome === 'not_applied' && lockTimedOut(cause))
     throw recordRefusalCause(new BusinessCommandExecutionError('row_locked', outcome), cause);
   const rawConstraint = writeFailureKind(cause);
-  /* On scoped runs, unique and reference constraints can probe rows outside the caller's visibility scope;
-     keep those value-free while still surfacing input-only check, required, and data-exception failures. */
-  const constraint = scoped && (rawConstraint === 'reference' || rawConstraint === 'unique') ? undefined : rawConstraint;
+  /* On scoped runs, raw unique and reference constraints can probe rows outside the caller's visibility scope;
+     allow unique only when scopedTransaction already proved the conflicting row is in-scope (uniqueConflictSeen). */
+  const constraint =
+    scoped && (rawConstraint === 'reference' || (rawConstraint === 'unique' && !isSeenUniqueConflict(cause))) ? undefined : rawConstraint;
   if (constraint) {
     /* The column the engine named, when it is one of the command's own inputs: the form marks that field, as a
        record write's does (appErrors.ts). A column the input does not carry names nothing the reader typed. */

@@ -140,16 +140,18 @@
 /* The lines: rows under a 2px rule in the ink, hairlines between them, no boxes, no bands. */
 .doc-table { width: 100%; border-collapse: collapse; }
 .doc-table thead { display: table-header-group; }
+.doc-table :is(th, td) { overflow: visible; text-overflow: clip; }
 .doc-table th {
   padding: 0 var(--space-3h) var(--space-3); text-align: left; vertical-align: bottom;
   color: var(--doc-faint); font-size: calc(10.5px * var(--type-k)); font-weight: 600; letter-spacing: var(--track-caps); text-transform: uppercase;
   border-bottom: 2px solid var(--doc-ink);
-  overflow-wrap: normal; word-break: normal; hyphens: none;
+  white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none;
 }
 .doc-table td { padding: 9px var(--space-3h); vertical-align: top; border-bottom: 1px solid var(--doc-rule); }
 .doc-table :is(th, td):first-child { padding-left: 0; }
 .doc-table :is(th, td):last-child { padding-right: 0; }
 .doc-table .is-figure { text-align: right; white-space: nowrap; width: 1%; }
+.doc-table th.is-figure { white-space: normal; }
 .doc-table .is-fit { white-space: nowrap; width: 1%; padding-right: 28px; }
 .doc-table .is-figure + .is-figure { padding-left: 20px; }
 .doc-table tr { break-inside: avoid; }
@@ -205,14 +207,16 @@
   .doc-room { display: block; }
   .doc-sheet { max-width: none; min-height: 0; padding: 0; border: 0; font-size: 10pt; }
   .doc-letterhead { flex-direction: row; }
-  /* A related list is as wide as its columns on screen, and a sheet is not: six columns ran past the margin, their
-     nowrap figures and codes pushing the table wider than the paper. Fixed layout holds it to the sheet; the
-     words column takes what the others leave, and every cell may break rather than overflow. */
-  .doc-table { table-layout: fixed; }
+  /* Hold printed tables inside the sheet while sizing figure columns to their content so currency values never
+     split mid-figure and two-word headers wrap on spaces rather than clipping with an ellipsis. */
+  .doc-table { table-layout: auto; width: 100%; }
+  .doc-table :is(th, td) { overflow: visible; text-overflow: clip; }
   .doc-table td { overflow-wrap: anywhere; }
-  .doc-table th { overflow-wrap: normal; word-break: normal; hyphens: none; }
-  .doc-table .is-figure, .doc-table .is-fit { white-space: normal; width: 13%; }
-  .doc-table .is-fit { padding-right: var(--space-3); }
+  .doc-table th { white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
+  .doc-table td.is-figure { white-space: nowrap; overflow-wrap: normal; word-break: normal; width: 1%; }
+  .doc-table th.is-figure { white-space: normal; width: 1%; }
+  .doc-table .is-figure + .is-figure { padding-left: var(--space-3); }
+  .doc-table .is-fit { white-space: normal; width: auto; padding-right: var(--space-3); }
   .doc-table .is-words { width: auto; }
   /* Many columns: tighter type and padding, so a figure keeps to its column. */
   .doc-table[data-wide] :is(th, td) { padding-inline: var(--space-2); font-size: 8.5pt; }

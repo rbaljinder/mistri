@@ -903,9 +903,28 @@ const DROP_THE_BRANDING =
 /** Opened at `path` as shot opens it: the server's pinned clock, the tenant chosen where one must be, settled. The answer's status. */
 export async function openShot(page: Page, origin: string, path: string, choice?: string): Promise<number | undefined> {
   /* A clock the server was pinned to (MISTRI_CLOCK, http/clock.ts) is the page's too, so "in 3 days" in a
-     docs picture says what the server meant, on any day it is taken. */
+     docs picture says what the server meant, on any day it is taken. When entering a tenant under a pinned
+     clock, the server intentionally issues lease `expiresAt` in real wall-clock time; keep the browser's
+     pinned clock from rejecting that live lease by aligning the response's `expiresAt` to the pinned clock. */
   const pinned = process.env.MISTRI_CLOCK ? new Date(process.env.MISTRI_CLOCK) : undefined;
-  if (pinned && !Number.isNaN(pinned.getTime())) await page.clock.setFixedTime(pinned);
+  const pinnedMs = pinned && !Number.isNaN(pinned.getTime()) ? pinned.getTime() : undefined;
+  if (pinnedMs !== undefined) {
+    if (choice) {
+      await page.route('**/api/tenant/{enter,contexts}', async (route) => {
+        const res = await route.fetch();
+        const type = res.headers()['content-type'] ?? '';
+        if (!type.includes('application/json')) return route.fulfill({ response: res });
+        try {
+          const body = (await res.json()) as Record<string, unknown>;
+          if (typeof body.expiresAt === 'number') body.expiresAt = pinnedMs + 15 * 60_000;
+          return route.fulfill({ response: res, json: body });
+        } catch {
+          return route.fulfill({ response: res });
+        }
+      });
+    }
+    await page.clock.setFixedTime(pinned!);
+  }
   const answer = await page.goto(`${origin}${path}`, { waitUntil: 'load', timeout: 60_000 });
   await quiet(page);
   /* A tenant App asks which context a tab opens in, as a person makes the

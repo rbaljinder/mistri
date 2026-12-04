@@ -8,7 +8,7 @@
  */
 import { Button } from '@ui-sdk/react/button';
 import { FieldControl } from '@ui-sdk/react/field';
-import { useEffect, useRef, type ChangeEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type Ref } from 'react';
 import { changeDetails, type ChangeDetails } from './changeDetails.js';
 import type { FieldFrame } from './fieldFrame.js';
 import { Frame } from './internal/Frame.js';
@@ -50,10 +50,11 @@ function DefaultFileField(props: FileFieldProps): ReactNode {
   const seam = useSurfaceSeam();
   const seamWords = seam?.defaultWords?.();
   const own = useRef<HTMLInputElement | null>(null);
+  const [pickSeq, setPickSeq] = useState(0);
   const cleared = props.multiple ? props.value.length === 0 : props.value === null;
   useEffect(() => {
     if (cleared && own.current && own.current.value !== '') own.current.value = '';
-  }, [cleared]);
+  }, [cleared, pickSeq]);
   const chosen = props.value;
   const names = Array.isArray(chosen) ? chosen.map((file) => file.name) : chosen ? [(chosen as File).name] : [];
   const said = names.join(', ');
@@ -88,6 +89,7 @@ function DefaultFileField(props: FileFieldProps): ReactNode {
               props.onValueChange?.(first, details);
               legacy?.(first, details);
             }
+            setPickSeq((n) => n + 1);
           }}
         />
         <Button

@@ -57,6 +57,40 @@ export function parseActionConfirm(raw: unknown, place: string): boolean | Machi
   return Object.keys(out).length ? out : true;
 }
 
+const CONFIRM_PLACEHOLDER = /\{([^{}]+)\}/g;
+
+/** Extract `{column}` placeholders from a confirm title or body, flagging unclosed braces. */
+export function confirmTemplateColumns(text: string): { columns: string[]; unclosed?: boolean } {
+  const columns: string[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(CONFIRM_PLACEHOLDER)) {
+    const before = text.slice(cursor, match.index);
+    if (before.includes('{') || before.includes('}')) return { columns, unclosed: true };
+    const col = match[1]!.trim();
+    if (!col) return { columns, unclosed: true };
+    columns.push(col);
+    cursor = match.index + match[0].length;
+  }
+  const tail = text.slice(cursor);
+  if (tail.includes('{') || tail.includes('}')) return { columns, unclosed: true };
+  return { columns };
+}
+
+/** Interpolate `{column}` placeholders in confirm `title` or `body` against the target row. */
+export function interpolateConfirm(text: string, row?: Readonly<Record<string, unknown>>): string {
+  if (!text.includes('{')) return text;
+  return text
+    .replace(CONFIRM_PLACEHOLDER, (_, raw: string) => {
+      const col = raw.trim();
+      const val = row && Object.hasOwn(row, col) ? row[col] : undefined;
+      if (val === null || val === undefined) return '';
+      return String(val);
+    })
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([?.!,;:])/g, '$1')
+    .trim();
+}
+
 /** A fixed verb's extras, as authored: `set` keeps its stamps (`now`, `me`) for the action's parser. */
 interface MachineFixed {
   set: Record<string, unknown>;

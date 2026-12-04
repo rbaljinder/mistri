@@ -150,7 +150,8 @@ function goHome() {
   invalidateNavigation();
   state.stack = [];
   state.page = 0;
-  $('query').value = '';
+  const queryInput = $('query');
+  if (queryInput) queryInput.value = '';
   render();
 }
 
@@ -174,8 +175,10 @@ async function clearSurface(me) {
   state.stack = [];
   state.canWrite = false;
   state.page = 0;
-  $('query').value = '';
-  $('table-filter').value = '';
+  const queryInput = $('query');
+  if (queryInput) queryInput.value = '';
+  const filterInput = $('table-filter');
+  if (filterInput) filterInput.value = '';
   unmountAll(shellQuery('.account-host'));
   forgetPages();
   setKnownPages([]);

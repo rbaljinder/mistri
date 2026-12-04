@@ -1,9 +1,9 @@
 /** `@mistriwork/mistri/primitives`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, HTMLAttributes, KeyboardEventHandler, MouseEvent, ReactNode, Ref, RefObject } from 'react';
-import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, Drawer, type EmptyStateSpec, type FieldFrameProps, Input, type LayoutGap, Modal, type Slot, type SpaceScale, type Tone } from './kit.js';
+import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, type Slot, type SpaceScale, type Tone } from './kit.js';
 
-export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
+export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, Chip, type ChipProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, SplitLayout, type SplitLayoutProps, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
 /** Props for the `IconButton` square icon-only action button. */
 export interface IconButtonProps extends Omit<ButtonProps, 'leadingIcon' | 'trailingIcon' | 'shortcut' | 'loadingLabel' | 'block' | 'children' | 'data-icon-only' | 'iconOnly' | 'ariaLabel'> {
     /** Required accessible name for the icon-only button. */
@@ -118,31 +118,6 @@ export interface BulkActionBarProps extends CleanElementProps<'div'> {
 }
 /** Contextual action bar shown when one or more collection items are selected. */
 export declare function BulkActionBar({ floating, open, selectedCount, label, onClearSelection, clearLabel, ariaLabel, className, children, ...rest }: BulkActionBarProps): React.JSX.Element | null;
-/** Props for the interactive `Chip` filter/tag control. */
-export interface ChipProps {
-    children: React.ReactNode;
-    /** Whether the chip is toggled on / active. */
-    selected?: boolean;
-    /** Called when a toggleable chip is clicked with the next selected state. */
-    onSelectedChange?: (selected: boolean) => void;
-    /** Direct click handler when using the chip as an action trigger. */
-    onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
-    /** When provided, renders a trailing remove button to dismiss the active filter/tag. */
-    onRemove?: () => void;
-    /** Accessible label for the trailing remove button (defaults to `'Remove'`). */
-    removeLabel?: string;
-    leadingIcon?: React.ReactNode;
-    /** Optional trailing count pill (e.g. matching facet count). */
-    count?: number | string;
-    tone?: Tone;
-    size?: 'sm' | 'md';
-    disabled?: boolean;
-    ariaLabel?: string;
-    className?: string;
-    ref?: React.Ref<HTMLButtonElement>;
-}
-/** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
-export declare function Chip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
 /** Resolved accessibility attributes bridged from an enclosing `<Field>`. */
 interface ResolvedFieldControlAttrs {
     id?: string;
@@ -1240,33 +1215,6 @@ export interface ContainerProps extends CleanElementProps<'div'> {
 }
 /** Centered max-width page or section container. */
 export declare function Container({ size, padded, ariaLabel, className, ...props }: ContainerProps): import("react").JSX.Element;
-/** Props for the `SplitLayout` responsive two-column catalog/filter layout with sticky side rail and optional mobile drawer. */
-export interface SplitLayoutProps extends CleanElementProps<'div'> {
-    /** Side rail content (typically filters, facet controls, or a summary panel). */
-    side: ReactNode;
-    /** Edge the side rail sits on (`'start'` default for a left filter rail, `'end'` for a right summary rail). */
-    sidePosition?: 'start' | 'end';
-    /** Desktop width of the side rail (default `'17.5rem'`, i.e. 280px). */
-    sideWidth?: string;
-    /** Pin the side rail while scrolling the main column on desktop (default `true`). */
-    stickySide?: boolean;
-    /** Top offset when `stickySide` is enabled (default `'1.5rem'`). */
-    stickyOffset?: string;
-    /** Gap between the side rail and main column (default `'lg'`). */
-    gap?: LayoutGap;
-    /** When set, collapses the side rail into a slide-in `<Drawer>` on narrow viewports with a pill trigger carrying this label. */
-    drawerLabel?: string;
-    /** Title shown in the mobile drawer header (defaults to `drawerLabel`). */
-    drawerTitle?: string;
-    /** Optional active-filter count badge shown on the mobile drawer trigger button. */
-    drawerCount?: number;
-    /** Controlled open state for the mobile drawer (optional; uncontrolled by default). */
-    drawerOpen?: boolean;
-    /** Called when the mobile drawer opens or closes. */
-    onDrawerOpenChange?: (open: boolean) => void;
-}
-/** Responsive two-column split layout with a sticky desktop side rail and optional mobile `<Drawer>` toggle. */
-export declare function SplitLayout({ side, sidePosition, sideWidth, stickySide, stickyOffset, gap, drawerLabel, drawerTitle, drawerCount, drawerOpen, onDrawerOpenChange, ariaLabel, className, style, children, ref, ...props }: SplitLayoutProps): import("react").JSX.Element;
 /** Props for the `Separator` horizontal or vertical rule. */
 export interface SeparatorProps {
     orientation?: 'horizontal' | 'vertical';

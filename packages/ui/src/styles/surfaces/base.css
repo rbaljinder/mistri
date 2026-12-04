@@ -9,8 +9,8 @@
     box-sizing: border-box;
   }
 
-  :is([class^="nx-"], [class*=" nx-"]):is(button, input, select, textarea),
-  :is([class^="nx-"], [class*=" nx-"]) :is(button, input, select, textarea) {
+  :is([class^="nx-"], [class*=" nx-"]):is(button, input, select, textarea):not([data-slot]),
+  :is([class^="nx-"], [class*=" nx-"]) :is(button, input, select, textarea):not([data-slot]) {
     font: inherit;
   }
 
@@ -181,7 +181,7 @@
   }
 
   /* === Badges, Status Dots & Kbd === */
-  .nx-badge {
+  .nx-badge:not([data-slot="badge"]) {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);

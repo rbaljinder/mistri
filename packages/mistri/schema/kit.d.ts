@@ -110,6 +110,31 @@ export declare const Button: typeof DefaultButton;
 /** Anchor element styled with canonical `Button` variants, sizes, and affixes. */
 export declare const ButtonLink: typeof DefaultButtonLink;
 export type CleanElementProps<T extends keyof React.JSX.IntrinsicElements, K extends PropertyKey = never> = Omit<React.ComponentProps<T>, 'onChange' | 'aria-label' | 'inlist' | K> & { ariaLabel?: string };
+/** Props for the interactive `Chip` filter/tag control. */
+export interface ChipProps {
+    children: React.ReactNode;
+    /** Whether the chip is toggled on / active. */
+    selected?: boolean;
+    /** Called when a toggleable chip is clicked with the next selected state. */
+    onSelectedChange?: (selected: boolean) => void;
+    /** Direct click handler when using the chip as an action trigger. */
+    onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+    /** When provided, renders a trailing remove button to dismiss the active filter/tag. */
+    onRemove?: () => void;
+    /** Accessible label for the trailing remove button (defaults to `'Remove'`). */
+    removeLabel?: string;
+    leadingIcon?: React.ReactNode;
+    /** Optional trailing count pill (e.g. matching facet count). */
+    count?: number | string;
+    tone?: Tone;
+    size?: 'sm' | 'md';
+    disabled?: boolean;
+    ariaLabel?: string;
+    className?: string;
+    ref?: React.Ref<HTMLButtonElement>;
+}
+/** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
+export declare function Chip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
 /** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
@@ -859,11 +884,11 @@ export interface DateFieldWords {
     time?: (label?: string) => string;
 }
 /** Props for the `DateField` ISO date and wall-clock date-time picker control. */
-export interface DateFieldProps {
-    id: string;
-    words: DateFieldWords;
+export interface DateFieldProps extends Partial<FieldFrame> {
+    id?: string;
+    words?: DateFieldWords;
     /** Drawn in the calendar button. */
-    calendarIcon: ReactNode;
+    calendarIcon?: ReactNode;
     value: string;
     /** Typed text is preserved, including an incomplete date; callers validate on commit. `day-press` is a day (or Clear,
         or Today) chosen in the calendar. */
@@ -1374,6 +1399,33 @@ export interface ScrollAreaProps {
 declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, className, ref }: ScrollAreaProps): import("react").JSX.Element;
 /** Bounded scroll container with custom scrollbars and keyboard-focusable overflow viewport. */
 export declare const ScrollArea: typeof DefaultScrollArea;
+/** Props for the `SplitLayout` responsive two-column catalog/filter layout with sticky side rail and optional mobile drawer. */
+export interface SplitLayoutProps extends CleanElementProps<'div'> {
+    /** Side rail content (typically filters, facet controls, or a summary panel). */
+    side: ReactNode;
+    /** Edge the side rail sits on (`'start'` default for a left filter rail, `'end'` for a right summary rail). */
+    sidePosition?: 'start' | 'end';
+    /** Desktop width of the side rail (default `'17.5rem'`, i.e. 280px). */
+    sideWidth?: string;
+    /** Pin the side rail while scrolling the main column on desktop (default `true`). */
+    stickySide?: boolean;
+    /** Top offset when `stickySide` is enabled (default `'1.5rem'`). */
+    stickyOffset?: string;
+    /** Gap between the side rail and main column (default `'lg'`). */
+    gap?: LayoutGap;
+    /** When set, collapses the side rail into a slide-in `<Drawer>` on narrow viewports with a pill trigger carrying this label. */
+    drawerLabel?: string;
+    /** Title shown in the mobile drawer header (defaults to `drawerLabel`). */
+    drawerTitle?: string;
+    /** Optional active-filter count badge shown on the mobile drawer trigger button. */
+    drawerCount?: number;
+    /** Controlled open state for the mobile drawer (optional; uncontrolled by default). */
+    drawerOpen?: boolean;
+    /** Called when the mobile drawer opens or closes. */
+    onDrawerOpenChange?: (open: boolean) => void;
+}
+/** Responsive two-column split layout with a sticky desktop side rail and optional mobile `<Drawer>` toggle. */
+export declare function SplitLayout({ side, sidePosition, sideWidth, stickySide, stickyOffset, gap, drawerLabel, drawerTitle, drawerCount, drawerOpen, onDrawerOpenChange, ariaLabel, className, style, children, ref, ...props }: SplitLayoutProps): import("react").JSX.Element;
 /** Props for the `Pagination` page navigation bar. */
 export interface PaginationProps {
     /** The current page, 1-based. */

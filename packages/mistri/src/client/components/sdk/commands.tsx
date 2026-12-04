@@ -24,6 +24,7 @@
  */
 import { createElement, type ReactNode } from 'react';
 import type { AppCommandAction } from '../../../shared/app.js';
+import { interpolateConfirm } from '../../../shared/appMachine.js';
 import type { AppUpdateAction } from '../../../shared/appModel.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import type { AppCommandField, AppFormCommandReference } from '../../../shared/command.js';
@@ -274,6 +275,7 @@ export function openForm(
   input: Readonly<Record<string, unknown>> | undefined,
   options: UiCommandOptions = {},
   extra: ProposalFormProps = {},
+  row?: Readonly<Record<string, unknown>>,
 ): Promise<UiCommandOutcome> {
   return new Promise((resolve) => {
     const host = document.createElement('div');
@@ -309,7 +311,9 @@ export function openForm(
       createElement(CommandForm, {
         action,
         owner: ownerFor(action, key),
-        label: options.label ?? '',
+        label: options.recordLabel ?? '',
+        ...(options.label ? { verbLabel: options.label } : {}),
+        ...(row ? { row } : {}),
         initial: input,
         headless: true,
         ...restExtra,
@@ -406,17 +410,20 @@ async function runCommand(
   input: Readonly<Record<string, unknown>> | undefined,
   options: UiCommandOptions,
   parsedInput?: Readonly<Record<string, unknown>>,
+  row?: Readonly<Record<string, unknown>>,
 ): Promise<UiCommandOutcome> {
   const fields = action.command.input;
   const judging = readyToJudge(fields);
   if (judging) await judging;
   let values: Record<string, unknown>;
   if (parsedInput !== undefined) values = { ...parsedInput };
-  else {
+  else if (input === undefined && fields.length > 0) {
+    return openForm(action, key, input, options, undefined, row);
+  } else {
     try {
       values = commandInput(fields, prefilledCommandValues(fields, input ?? {}));
     } catch {
-      return openForm(action, key, input, options);
+      return openForm(action, key, input, options, undefined, row);
     }
   }
   if (parsedInput === undefined && action.confirm && !options.review) {
@@ -424,9 +431,13 @@ async function runCommand(
     const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
     if (
       !(await confirmFor({
-        title: confirmCopy?.title ?? `${titleLabel}?`,
-        body: confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : say('confirmBody', { label: titleLabel })),
-        confirmLabel: confirmCopy?.yes ?? action.submitLabel ?? titleLabel,
+        title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, row) : `${titleLabel}?`,
+        body: confirmCopy?.body
+          ? interpolateConfirm(confirmCopy.body, row)
+          : action.final
+            ? say('finalConfirmBody')
+            : say('confirmBody', { label: titleLabel }),
+        confirmLabel: confirmCopy?.yes ?? (options.label || action.submitLabel || titleLabel),
       }))
     )
       return { status: 'closed' };
@@ -769,8 +780,10 @@ export function commandHandle(ref: UiCommandRef, page?: string): UiCommandHandle
         return false;
       }
     },
-    run: (record, input, options = {}) => (granted ? runCommand(action!, keyFor(action!, record), input, options) : refuse(options)),
-    open: (record, input, options = {}) => (granted ? openForm(action!, keyFor(action!, record), input, options) : refuse(options)),
+    run: (record, input, options = {}) =>
+      granted ? runCommand(action!, keyFor(action!, record), input, options, undefined, record) : refuse(options),
+    open: (record, input, options = {}) =>
+      granted ? openForm(action!, keyFor(action!, record), input, options, undefined, record) : refuse(options),
     prepare: async (record, input) => {
       if (!granted)
         return {
@@ -852,12 +865,17 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
     if (action.reason && !reason) return refuse(say('asksAReason', { label }), options.quiet);
     if (!(await matches(record))) return refuse(say('isNotAvailableOnThisRecord', { label }), options.quiet);
     if (action.confirm) {
+      const titleLabel = options.label || label;
       const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
       if (
         !(await confirmFor({
-          title: confirmCopy?.title ?? `${label}?`,
-          body: confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : say('confirmBody', { label })),
-          confirmLabel: confirmCopy?.yes ?? action.submitLabel ?? label,
+          title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, record) : `${titleLabel}?`,
+          body: confirmCopy?.body
+            ? interpolateConfirm(confirmCopy.body, record)
+            : action.final
+              ? say('finalConfirmBody')
+              : say('confirmBody', { label: titleLabel }),
+          confirmLabel: confirmCopy?.yes ?? (options.label || action.submitLabel || titleLabel),
         }))
       )
         return { status: 'closed' };

@@ -150,3 +150,24 @@ test('several chosen files are named together', async () => {
   await user.upload(screen.getByLabelText('Exports'), [new File(['1'], 'a.csv'), new File(['2'], 'b.csv')]);
   expect(container.querySelector('[data-slot="file-field-names"]')).toHaveTextContent('a.csv, b.csv');
 });
+
+test('controlled value={null} and value={[]} clear the native input after each pick so the same file can be re-picked', async () => {
+  const user = userEvent.setup();
+  const singlePicked: string[] = [];
+  const { unmount } = render(<FileField label="Upload" value={null} onValueChange={(file) => file && singlePicked.push(file.name)} />);
+  const singleInput = screen.getByLabelText<HTMLInputElement>('Upload');
+  const file = new File(['hello'], 'report.csv', { type: 'text/csv' });
+  await user.upload(singleInput, file);
+  expect(singleInput.value).toBe('');
+  await user.upload(singleInput, file);
+  expect(singlePicked).toEqual(['report.csv', 'report.csv']);
+  unmount();
+
+  const multiPicked: string[][] = [];
+  render(<FileField label="Attachments" multiple value={[]} onValueChange={(files) => multiPicked.push(files.map((f) => f.name))} />);
+  const multiInput = screen.getByLabelText<HTMLInputElement>('Attachments');
+  await user.upload(multiInput, file);
+  expect(multiInput.value).toBe('');
+  await user.upload(multiInput, file);
+  expect(multiPicked).toEqual([['report.csv'], ['report.csv']]);
+});

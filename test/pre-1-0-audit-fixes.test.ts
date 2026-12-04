@@ -542,3 +542,84 @@ test('P0-9: rcChangelog preserves 1.0.0 and 1.x release headings and drops pre-1
   assert.ok(rcOut.includes('## 1.0.0-rc.89'));
   assert.equal(rcOut.includes('## 0.9.0'), false);
 });
+
+test('tablesReached traverses computed columns over rollups and dotted paths', async () => {
+  const { tablesReached } = await import('../packages/mistri/src/server/http/tablesReached.js');
+  const schema = {
+    dialect: 'sqlite' as const,
+    label: 'desk',
+    readAt: '',
+    foreignKeys: [
+      { from: { table: 'invoice', columns: ['customer_id'] }, to: { table: 'customer', columns: ['id'] } },
+      { from: { table: 'line_item', columns: ['invoice_id'] }, to: { table: 'invoice', columns: ['id'] } },
+      { from: { table: 'line_item', columns: ['product_id'] }, to: { table: 'product', columns: ['id'] } },
+    ],
+    tables: [
+      {
+        id: 'customer',
+        name: 'customer',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'tier', type: 'TEXT', primaryKey: false, nullable: false },
+        ],
+      },
+      {
+        id: 'product',
+        name: 'product',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'taxable', type: 'INTEGER', primaryKey: false, nullable: false },
+        ],
+      },
+      {
+        id: 'line_item',
+        name: 'line_item',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'invoice_id', type: 'INTEGER', primaryKey: false, nullable: false },
+          { name: 'product_id', type: 'INTEGER', primaryKey: false, nullable: false },
+          { name: 'amount', type: 'INTEGER', primaryKey: false, nullable: false },
+        ],
+      },
+      {
+        id: 'invoice',
+        name: 'invoice',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'customer_id', type: 'INTEGER', primaryKey: false, nullable: false },
+        ],
+        rollups: {
+          taxable_total: {
+            via: 'line_item.invoice_id',
+            op: 'sum' as const,
+            expression: { expr: 'amount', reads: ['amount', 'product_id.taxable'] },
+          },
+        },
+        computed: {
+          vip_taxable: {
+            type: 'boolean' as const,
+            expr: 'taxable_total > 0 and customer_id.tier = vip',
+            reads: ['taxable_total', 'customer_id.tier'],
+          },
+        },
+      },
+    ],
+  };
+  const reached = new Set(
+    tablesReached(schema as never, '/api/view/run', {
+      view: { base: 'invoice', columns: [{ path: 'id' }, { path: 'vip_taxable' }] },
+    }) ?? [],
+  );
+  assert.ok(reached.has('invoice'));
+  assert.ok(reached.has('customer'), 'computed column reading customer_id.tier reaches customer');
+  assert.ok(reached.has('line_item'), 'computed column reading rollup reaches child table');
+  assert.ok(reached.has('product'), 'rollup where reading product_id.taxable reaches product');
+});

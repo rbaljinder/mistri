@@ -140,6 +140,7 @@ export function Empty({
   className = '',
   mark = 'tray',
   room,
+  state,
 }: {
   text: ReactNode;
   detail?: ReactNode;
@@ -149,6 +150,8 @@ export function Empty({
   mark?: 'tray' | null;
   /** The block is the whole room's answer, and stands in its middle. */
   room?: boolean;
+  /** Optional machine-readable page state (`not-found`, `refused`, `unconfigured`) stamped on `data-mistri-state`. */
+  state?: 'not-found' | 'refused' | 'unconfigured';
 }) {
   return (
     <StateBlock
@@ -157,6 +160,7 @@ export function Empty({
       detail={detail}
       action={action}
       room={room}
+      state={state}
       className={`empty-note${className ? ` ${className}` : ''}`}
     />
   );

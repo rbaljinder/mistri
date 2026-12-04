@@ -174,7 +174,7 @@ export function uniqueConflictSeen(
  */
 export const uniqueRefusal = (table: Pick<TableMeta, 'id'>, columns: readonly string[] | undefined): ScopeRefusal =>
   recordRefusalCause(
-    new ScopeRefusal('This operation is not available in the current row scope.'),
+    new UniqueScopeRefusal('This operation is not available in the current row scope.'),
     `A unique rule on "${table.id}"${columns ? ` (${columns.map((column) => JSON.stringify(column)).join(', ')})` : ''} refused the write, and the row it conflicts with may be outside the principal's rows.`,
   );
 
@@ -369,6 +369,12 @@ export function sameTables(scope: Readonly<Record<string, unknown>>, bound: Read
  * table it cannot bound. Its own class so the executor can say it as forbidden rather than as a while (503); the
  * words stay value-free, the reason recorded beneath them for the owner. */
 export class ScopeRefusal extends Refusal {}
+/** A unique-constraint refusal under a row scope where the conflicting row may lie outside the principal's scope. */
+export class UniqueScopeRefusal extends ScopeRefusal {}
+const seenUniqueConflicts = new WeakSet<object>();
+/** Whether `scopedTransaction` already proved a raw unique-constraint error conflicts only with an in-scope row. */
+export const isSeenUniqueConflict = (error: unknown): boolean =>
+  error !== null && typeof error === 'object' && seenUniqueConflicts.has(error);
 const refuse = (reason?: string): never => {
   throw recordRefusalCause(new ScopeRefusal('This operation is not available in the current row scope.'), reason);
 };
@@ -993,6 +999,7 @@ export function createScopedTransaction(
         const sqlite = typeof (error as { errcode?: unknown }).errcode === 'number';
         if (!columns || !rows.every((row) => uniqueConflictSeen(rule, columns, row, sqlite)))
           throw namingConstraint(uniqueRefusal(table, columns), error);
+        if (error !== null && typeof error === 'object') seenUniqueConflicts.add(error);
       }
       throw error;
     });

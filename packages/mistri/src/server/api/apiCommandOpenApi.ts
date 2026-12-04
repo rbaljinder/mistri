@@ -4,7 +4,7 @@
  * schemas, the read key codec, the receipt projections and the problem tables.
  * Rendering enables no route. Untargeted commands are refused, as the envelope
  * contract refuses them, never advertised without a route behind them. */
-import type { AppDef } from '../../shared/appModel.js';
+import { frozenCondition, type AppDef } from '../../shared/appModel.js';
 import { apiSeveralSources } from '../../shared/appApi.js';
 import { BULK_LIMIT } from '../../shared/command.js';
 import { primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -52,9 +52,9 @@ function frozenNote(app: AppDef, resource: string): { description: string } | Re
           `A ${resource} in ${states.join(', ')} is frozen: its machine declared the state final with freeze, so this is refused as ineligible_state, whoever asks.`,
         ]
       : []),
-    ...(declared?.frozen !== undefined
+    ...(frozenCondition(declared?.frozen) !== undefined
       ? [
-          `A ${resource} where ${declared.frozen} is frozen: this, and every other update, delete or command on it, is refused with 409 and code "frozen", whoever asks. The condition is judged of the stored row; creating records is not affected.`,
+          `A ${resource} where ${frozenCondition(declared?.frozen)} is frozen: this, and every other update, delete or command on it, is refused with 409 and code "frozen", whoever asks. The condition is judged of the stored row; creating records is not affected.`,
         ]
       : []),
   ];

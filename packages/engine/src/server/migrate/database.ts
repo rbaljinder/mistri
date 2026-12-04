@@ -213,6 +213,7 @@ type PgClientClass = new (options: unknown) => {
 export function splitPostgres(sql: string): string[] {
   const out: string[] = [];
   let start = 0;
+  let hasCode = false;
   let i = 0;
   const n = sql.length;
   while (i < n) {
@@ -237,6 +238,7 @@ export function splitPostgres(sql: string): string[] {
       continue;
     }
     if (c === "'" || c === '"') {
+      hasCode = true;
       const escaped = c === "'" && /[eE]/.test(sql[i - 1] ?? '') && !/\w/.test(sql[i - 2] ?? '');
       i++;
       while (i < n) {
@@ -259,19 +261,28 @@ export function splitPostgres(sql: string): string[] {
     if (c === '$') {
       const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
       if (tag && !/\w/.test(sql[i - 1] ?? '')) {
+        hasCode = true;
         const end = sql.indexOf(tag[0], i + tag[0].length);
         i = end < 0 ? n : end + tag[0].length;
         continue;
       }
     }
     if (c === ';') {
-      out.push(sql.slice(start, i));
+      if (hasCode) {
+        const stmt = sql.slice(start, i).trim();
+        if (stmt) out.push(stmt);
+      }
       start = i + 1;
+      hasCode = false;
+      i++;
+      continue;
     }
+    if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r' && c !== '\f' && c !== '\v') hasCode = true;
     i++;
   }
-  out.push(sql.slice(start));
-  return out
-    .map((statement) => statement.trim())
-    .filter((statement) => statement && !/^(--[^\n]*\n?|\/\*[\s\S]*?\*\/|\s)*$/.test(statement));
+  if (hasCode) {
+    const tail = sql.slice(start).trim();
+    if (tail) out.push(tail);
+  }
+  return out;
 }

@@ -82,11 +82,13 @@ import {
   withCommandCatalog,
   type CommandCatalog,
 } from './command.js';
-import { machinePath, machineStates } from './appMachine.js';
+import { confirmTemplateColumns, machinePath, machineStates } from './appMachine.js';
 import { atWhenFilter } from './appAtWhen.js';
 import type { AppUpdateAction } from './command.js';
 import {
   DEFAULT_WINDOWS,
+  frozenCondition,
+  frozenMessage,
   grantsByRole,
   isFormView,
   noteRestated,
@@ -821,12 +823,12 @@ function computedInputs(value: string, table: TableMeta): string[] {
   }
 }
 
-/** What a write to a row a resource's `frozen` condition matches is told: it names the resource and the condition, never a value. */
+/** What a write to a row a resource's `frozen` condition matches is told: custom `message` when given, otherwise a clean sentence naming only the resource noun — never raw column names or conditions. */
 export function frozenWhenWords(
   resource: Partial<Pick<NonNullable<AppDef['resources']>[string], 'noun' | 'frozen'>>,
   tableName: string,
 ): string {
-  return `This ${recordNoun(resource.noun, tableName)} is frozen (${resource.frozen}); it cannot be changed.`;
+  return frozenMessage(resource.frozen) ?? `This ${recordNoun(resource.noun, tableName)} is frozen and cannot be changed.`;
 }
 
 /** One resource's machine, as a generic write meets it (appTransitions.ts), resolved against the catalog. */
@@ -877,16 +879,17 @@ export function appTransitionRules(app: AppDef, schema: DatabaseSchema): { rules
     /* The rows it freezes: a condition over the table's own columns, read as a `when` is, so a column it lacks or a
        sentence that is no condition is the App's to fix before it starts. */
     let frozenWhen: { text: string; said: string } | undefined;
-    if (resource.frozen !== undefined) {
-      const parsed = parseQuery(`${table.id} ${resource.frozen}`, { schema, columnValues: true, me: ANYONE });
+    const frozenText = frozenCondition(resource.frozen);
+    if (frozenText !== undefined) {
+      const parsed = parseQuery(`${table.id} ${frozenText}`, { schema, columnValues: true, me: ANYONE });
       if (parsed.errors.length || !parsed.query || !parsed.query.filter.groups.length) {
         const error = parsed.errors[0];
         problems.push(
-          `resources "${name}": frozen "${resource.frozen}": ${error ? saidAt(error, `${table.id} ${resource.frozen}`, table.id.length + 1) : 'it says no conditions.'}`,
+          `resources "${name}": frozen "${frozenText}": ${error ? saidAt(error, `${table.id} ${frozenText}`, table.id.length + 1) : 'it says no conditions.'}`,
         );
       } else if (parsed.query.columns.length || parsed.query.orderBy.length || parsed.query.limit !== undefined) {
-        problems.push(`resources "${name}": frozen "${resource.frozen}" says conditions only, with no columns, order or limit.`);
-      } else frozenWhen = { text: resource.frozen, said: frozenWhenWords(resource, table.name) };
+        problems.push(`resources "${name}": frozen "${frozenText}" says conditions only, with no columns, order or limit.`);
+      } else frozenWhen = { text: frozenText, said: frozenWhenWords(resource, table.name) };
     }
     if (!machine) {
       if (frozenWhen !== undefined)
@@ -1983,6 +1986,23 @@ export function resolveResources(app: AppDef, schema: DatabaseSchema): { resourc
         problem = `action "${action.id}": "${table.name}" has no column "${action.reason}" for its reason.`;
         break;
       }
+      if (typeof action.confirm === 'object') {
+        for (const field of ['title', 'body'] as const) {
+          const text = action.confirm[field];
+          if (typeof text !== 'string') continue;
+          const parsed = confirmTemplateColumns(text);
+          if (parsed.unclosed) {
+            problem = `action "${action.id}", confirm.${field}: unclosed or empty "{…}" placeholder.`;
+            break;
+          }
+          const missing = parsed.columns.filter((col) => !has(col) && !table.computed?.[col] && !table.rollups?.[col]);
+          if (missing.length) {
+            problem = `action "${action.id}", confirm.${field}: "${table.name}" has no column ${missing.map((c) => `"${c}"`).join(', ')}.`;
+            break;
+          }
+        }
+        if (problem) break;
+      }
       /* Read as a tab's query is, where a rollup and a computed column are names like a column's: the browser asks
          an action's `when` as a list asks its tab, and a command judges its own (commandWhen.ts). */
       /* A command action's own part first, so a problem is pointed at in the words its author wrote. */
@@ -2108,7 +2128,7 @@ export function resolveResources(app: AppDef, schema: DatabaseSchema): { resourc
       ...(tagRules.has(table.id) ? { tags: tagRules.get(table.id) } : {}),
       ...(resource.photos ? { photos: resource.photos } : {}),
       ...(resource.favorite ? { favorite: true as const } : {}),
-      ...(resource.frozen === undefined ? {} : { frozen: resource.frozen }),
+      ...(frozenCondition(resource.frozen) === undefined ? {} : { frozen: frozenCondition(resource.frozen) }),
       ...(resource.noun ? { noun: resource.noun } : {}),
       ...(resource.settings ? { settings: resource.settings } : {}),
       ...(resource.import && !importIssue

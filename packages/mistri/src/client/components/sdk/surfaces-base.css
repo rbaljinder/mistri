@@ -5,8 +5,8 @@
 @import '@mistriwork/ui/styles/surfaces/base.css' layer(surfaces);
 
 @layer base {
-  :where([class^='nx-'], [class*=' nx-']):is(button, input, select, textarea),
-  :where([class^='nx-'], [class*=' nx-']) :where(button, input, select, textarea) {
+  :where([class^='nx-'], [class*=' nx-']):is(button, input, select, textarea):not([data-slot]),
+  :where([class^='nx-'], [class*=' nx-']) :where(button, input, select, textarea):not([data-slot]) {
     font: inherit;
   }
 }

@@ -312,7 +312,7 @@ function handRoles(line: string): string[] {
    label association, dark mode, touch targets) rather than bare browser controls. Scoped to pages so a custom field
    input widget can still wrap an HTML element when it needs to. */
 export const NATIVE_CONTROLS: Readonly<Record<string, string>> = {
-  input: 'TextField (or Checkbox / Switch / FileField) from @mistriwork/mistri/page',
+  input: 'TextField (or DateField / Checkbox / Switch / FileField) from @mistriwork/mistri/page',
   textarea: 'TextArea from @mistriwork/mistri/page',
   select: 'Select (or Dropdown) from @mistriwork/mistri/page',
   dl: 'DescriptionList from @mistriwork/mistri/page',

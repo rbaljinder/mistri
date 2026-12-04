@@ -23,6 +23,7 @@ export function RecordGone({ base, spoken, className }: { base: TableMeta; spoke
   return (
     <Empty
       room
+      state="not-found"
       className={className}
       text={say('common.thatIsNoLonger', { spoken: name })}
       action={

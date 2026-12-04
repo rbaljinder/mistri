@@ -84,7 +84,6 @@ export declare function DateNav(props: {
 export {
   Avatar,
   CheckCards,
-  DateField,
   Drawer,
   Modal,
   PageHeader,
@@ -96,7 +95,6 @@ export {
   type AvatarSize,
   type CheckCard,
   type CheckCardsProps,
-  type DateFieldProps,
   type DrawerProps,
   type DrawerSide,
   type ModalHandle,

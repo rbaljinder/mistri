@@ -909,11 +909,11 @@ export interface AppResource<Column extends string = string, Page extends string
   delete?: boolean;
   /** true puts a star on this resource's records, so a reader can keep them in Favorites. */
   favorite?: boolean;
-  /** Rows that take no change: a condition in the query language, judged against the stored row
-      (`frozen: 'status = closed'`, `frozen: 'status in (closed, void) and locked_at is not empty'`). A row it matches is
+  /** Rows that take no change: a condition in the query language (`frozen: 'status = closed'`) or
+      `{ when, message? }` with custom refusal wording, judged against the stored row. A row it matches is
       refused every update, delete and command on every door (409 `frozen`) and drawn read-only; creating rows is
       unaffected, and a condition that names no column of the table is a definition error. */
-  frozen?: string;
+  frozen?: string | { readonly when: string; readonly message?: string };
   /** A settings record: the resource holds one row (a company profile, payroll settings), opened from the
       reader's settings — the account menu — under these words, 1 to 60 characters: `settings: 'Company profile'`.
       Its page and its grants are the resource's own; the first row by key is the one opened. */

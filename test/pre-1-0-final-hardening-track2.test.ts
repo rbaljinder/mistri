@@ -361,6 +361,14 @@ describe('Finding #7: commandFailure scoped constraint & PG 22xxx classification
     const pg22001 = Object.assign(new Error('value too long'), { code: '22001', severity: 'ERROR' });
     assert.equal(callRethrow(pg22001, true).code, 'invalid_input');
   });
+
+  test('classifies UniqueScopeRefusal on scoped runs as duplicate_record without leaking column names or values', async () => {
+    const { UniqueScopeRefusal } = await import('../packages/engine/src/adapters/scoped/scopedTransaction.js');
+    const conflict = callRethrow(new UniqueScopeRefusal('duplicate value'), true);
+    assert.equal(conflict.code, 'duplicate_record');
+    assert.equal(conflict.field, undefined);
+    assert.equal(conflict.message, 'A record with this value already exists.');
+  });
 });
 
 describe('Finding #8: commandDb write methods omit undefined values while preserving claim where check', () => {

@@ -35,6 +35,7 @@ export interface UiSurfaceSeam {
     noFileChosen?: string;
     empty?: string;
     backTo?: (label: string) => string;
+    dateField?: import('../DateField.js').DateFieldWords;
   };
   formatPreset?: (value: number, preset: 'number' | 'money' | 'percent', locale?: string) => string;
   defaultPageHeaderLevel?: 1 | 2;

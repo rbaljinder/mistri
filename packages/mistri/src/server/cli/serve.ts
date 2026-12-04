@@ -557,7 +557,7 @@ export async function startServing(
         console.log(
           `mistri: "${host.app.app.name}" signs people in (${auth.spec.providers.join(', ')}; sessions in ${auth.store}${chosen ? `, from ${chosen}` : ''})`,
         );
-        if (serving.testControl && serving.apiReads?.engine === 'sqlite') {
+        if ((serving.testControl || opts.dev) && serving.apiReads?.engine === 'sqlite') {
           const { DatabaseSync } = await import('node:sqlite');
           const { randomUUID } = await import('node:crypto');
           const { SQLITE_API_TOKEN_TABLES } = await import('../../adapters/auth/sqliteApiTokenLayout.js');

@@ -111,8 +111,11 @@ const table = (
 });
 const bytes = (name: string, limit: number) => `CHECK ((octet_length(${name}) <= ${limit}))`;
 
-/* What the DDL above reads back as, pinned so the attestation is of this layout. */
-const LAYOUT: readonly PostgresRelationDescription[] = [
+const PREVIOUS_READ_ROUTES: readonly string[] = READ_ROUTES.filter((route) => route !== 'link');
+const routeCheck = (routeList: readonly string[]) =>
+  `CHECK ((route = ANY (ARRAY[${routeList.map((route) => `'${route}'::text`).join(', ')}])))`;
+
+const layoutFor = (routeList: readonly string[]): readonly PostgresRelationDescription[] => [
   table(
     log,
     [
@@ -147,7 +150,7 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       bytes('membership', READ_AUDIT_LIMITS.membership),
       bytes('scope', READ_AUDIT_LIMITS.scope),
       "CHECK (((command IS NULL) <> (route = 'command'::text)))",
-      `CHECK ((route = ANY (ARRAY[${READ_ROUTES.map((route) => `'${route}'::text`).join(', ')}])))`,
+      routeCheck(routeList),
       'CHECK ((row_count >= 0))',
       'PRIMARY KEY (id)',
     ],
@@ -161,14 +164,21 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
   ),
 ];
 
+/* What the DDL above reads back as, pinned so the attestation is of this layout. */
+const LAYOUT: readonly PostgresRelationDescription[] = layoutFor(READ_ROUTES);
+const PREVIOUS_LAYOUT: readonly PostgresRelationDescription[] = layoutFor(PREVIOUS_READ_ROUTES);
+
 const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
+
+const readAuditRelations = async (client: PgQuery): Promise<PostgresRelationDescription[]> =>
+  (await describePostgresRelations(client, READ_AUDIT_PREFIX)).filter(
+    (relation) => !(relation.kind === 'S' && relation.schema === runtimeSchema('postgres') && relation.name === `${log}_id_seq`),
+  );
 
 /** Whether the reserved relations and `store_meta` row are exactly this version's layout, rules included. */
 export async function postgresReadAuditReady(client: PgQuery): Promise<boolean> {
   try {
-    const actual = (await describePostgresRelations(client, READ_AUDIT_PREFIX)).filter(
-      (relation) => !(relation.kind === 'S' && relation.schema === runtimeSchema('postgres') && relation.name === `${log}_id_seq`),
-    );
+    const actual = await readAuditRelations(client);
     if (canonical(actual) !== canonical(LAYOUT)) return false;
     const row = await postgresStoreMetaReady(client, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
     return row !== null && row.bindingJson === null && !row.immutable;
@@ -178,13 +188,15 @@ export async function postgresReadAuditReady(client: PgQuery): Promise<boolean> 
 }
 
 /** Explicit maintenance, under the shared migration lock: creates this version
- * where no store exists, changes nothing where it does, refuses anything else. */
+ * where no store exists, upgrades an exact prior v1 route constraint in place,
+ * changes nothing where it already matches, and refuses anything else. */
 export async function provisionPostgresReadAudit(url: string): Promise<{ version: typeof READ_AUDIT_VERSION; provisioned: boolean }> {
   if (typeof url !== 'string' || !/^postgres(ql)?:\/\//i.test(url))
     throw new Refusal('Read audit provisioning requires a postgres:// URL.');
   return withPostgresMaintenanceTransaction(url, async (client) => {
     let provisioned = false;
-    if (!(await describePostgresRelations(client, READ_AUDIT_PREFIX)).length) {
+    const existing = await describePostgresRelations(client, READ_AUDIT_PREFIX);
+    if (!existing.length) {
       for (const ddl of definitions) await client.query(ddl);
       try {
         await ensurePostgresStoreMeta(client, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
@@ -192,6 +204,28 @@ export async function provisionPostgresReadAudit(url: string): Promise<{ version
         throw new ReadAuditUnavailable(await layoutMessage(client));
       }
       provisioned = true;
+    } else {
+      const actual = existing.filter(
+        (relation) => !(relation.kind === 'S' && relation.schema === runtimeSchema('postgres') && relation.name === `${log}_id_seq`),
+      );
+      const meta = await postgresStoreMetaReady(client, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
+      if (canonical(actual) === canonical(PREVIOUS_LAYOUT) && meta !== null && meta.bindingJson === null && !meta.immutable) {
+        const { rows } = await client.query(
+          `SELECT c.conname
+           FROM pg_catalog.pg_constraint c
+           JOIN pg_catalog.pg_class r ON r.oid = c.conrelid
+           JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+           WHERE n.nspname = $1 AND r.relname = $2 AND c.contype = 'c' AND pg_catalog.pg_get_constraintdef(c.oid) = $3`,
+          [runtimeSchema('postgres'), log, routeCheck(PREVIOUS_READ_ROUTES)],
+        );
+        if (rows.length === 1) {
+          const conname = String((rows[0] as { conname: unknown }).conname).replace(/"/g, '""');
+          await client.query(
+            `ALTER TABLE ${q(log)} DROP CONSTRAINT "${conname}", ADD CONSTRAINT "${conname}" CHECK (route IN (${routes}))`,
+          );
+          provisioned = true;
+        }
+      }
     }
     if (!(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));
     return { version: READ_AUDIT_VERSION, provisioned };
