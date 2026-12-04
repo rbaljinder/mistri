@@ -1,6 +1,6 @@
 /**
  * A tenant App's public forms ask the App's human check (`auth.challenge`), as an ordinary App's do, on SQLite and on
- * PostgreSQL, against the local Turnstile stand-in (packs/challenge-turnstile): the form's GET draws the widget and
+ * PostgreSQL, against the local Turnstile stand-in (@mistriwork/challenge-turnstile): the form's GET draws the widget and
  * says nothing of the verifier; a submission without a token, with a wrong one or with one already spent is refused
  * 403 before its body is read, and nothing is written in any dealer; a saved form's step asks it too; a filled decoy
  * behind a good token is answered as accepted and written nowhere. The budgets come in the ordinary host's order:
@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
 import { PUBLIC_FORM_SUBMIT_TOTAL, publicFormLimiter, resetPublicFormLimits } from '../packages/engine/src/server/http/rateLimit.js';
 import { BODY_HOLD_MS } from '../packages/mistri/src/server/commands/businessCommandHttp.js';
-import { turnstile, turnstileStub, type TurnstileStub } from '../packs/challenge-turnstile/src/index.js';
+import { turnstile, turnstileStub, type TurnstileStub } from '@mistriwork/challenge-turnstile';
 import { dropDedicatedPostgresDatabase, TENANT_DIALECTS } from './support/tenantDialects.js';
 import { NORTH, NORTH_HOST, openTenantPublicForms, publicFormsDatabase, SOUTH, UNKNOWN, via } from './support/tenantPublicForms.js';
 import { MAX_COMMAND_BYTES } from '@mistriwork/engine/adapters/commands/canonicalJson.js';

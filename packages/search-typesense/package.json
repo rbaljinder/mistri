@@ -1,0 +1,51 @@
+{
+  "name": "@mistriwork/search-typesense",
+  "version": "1.1.0",
+  "description": "Typesense search provider pack for mistri Apps, over core's egress with SSRF protection and zero extra SDK dependencies.",
+  "keywords": [
+    "mistri",
+    "search",
+    "typesense",
+    "full-text-search"
+  ],
+  "homepage": "https://mistriwork.dev",
+  "bugs": {
+    "url": "https://github.com/rbaljinder/mistri/issues"
+  },
+  "license": "MIT",
+  "author": "Baljinder Randhawa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rbaljinder/mistri.git",
+    "directory": "packages/search-typesense"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "mistri-built": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-packages.mjs",
+    "prepack": "node ../../scripts/pack-manifest.mjs strip",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore"
+  },
+  "dependencies": {
+    "@mistriwork/engine": "1.1.0"
+  },
+  "peerDependencies": {
+    "@mistriwork/mistri": "1.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

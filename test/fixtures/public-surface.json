@@ -6309,6 +6309,16 @@
         "entry @mistriwork/search-postgres"
       ]
     },
+    "package @mistriwork/search-typesense": {
+      "preview": [
+        "entry @mistriwork/search-typesense"
+      ]
+    },
+    "package @mistriwork/challenge-turnstile": {
+      "preview": [
+        "entry @mistriwork/challenge-turnstile"
+      ]
+    },
     "package @mistriwork/kit": {
       "preview": [
         "entry @mistriwork/kit",

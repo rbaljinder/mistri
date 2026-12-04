@@ -12,7 +12,9 @@
     "create-mistri": { "dir": "packages/create-mistri", "layer": "mistri" },
     "@mistriwork/cloudflare": { "dir": "packages/cloudflare", "layer": "cloudflare" },
     "@mistriwork/search-sqlite": { "dir": "packages/search-sqlite", "layer": "search" },
-    "@mistriwork/search-postgres": { "dir": "packages/search-postgres", "layer": "search" }
+    "@mistriwork/search-postgres": { "dir": "packages/search-postgres", "layer": "search" },
+    "@mistriwork/search-typesense": { "dir": "packages/search-typesense", "layer": "search" },
+    "@mistriwork/challenge-turnstile": { "dir": "packages/challenge-turnstile", "layer": "challenge" }
   },
   "entries": {
     "@mistriwork/mistri": { "layer": "mistri", "source": "packages/mistri/src/server/index.ts", "types": null },
@@ -166,6 +168,16 @@
       "layer": "search",
       "source": "packages/search-postgres/src/index.ts",
       "types": "packages/search-postgres/src/index.ts"
+    },
+    "@mistriwork/search-typesense": {
+      "layer": "search",
+      "source": "packages/search-typesense/src/index.ts",
+      "types": "packages/search-typesense/src/index.ts"
+    },
+    "@mistriwork/challenge-turnstile": {
+      "layer": "challenge",
+      "source": "packages/challenge-turnstile/src/index.ts",
+      "types": "packages/challenge-turnstile/src/index.ts"
     },
     "@mistriwork/kit": {
       "layer": "kit",

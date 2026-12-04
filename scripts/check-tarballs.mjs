@@ -95,6 +95,8 @@ const need = {
   '@mistriwork/cloudflare': [...common, 'dist/index.js', 'dist/index.d.ts', 'dist/hostCertificates.js', 'dist/hostCertificates.d.ts'],
   '@mistriwork/search-sqlite': [...common, 'dist/index.js', 'dist/index.d.ts'],
   '@mistriwork/search-postgres': [...common, 'dist/index.js', 'dist/index.d.ts'],
+  '@mistriwork/search-typesense': [...common, 'dist/index.js', 'dist/index.d.ts'],
+  '@mistriwork/challenge-turnstile': [...common, 'dist/index.js', 'dist/index.d.ts'],
 };
 let failed = false;
 for (const [name, files] of Object.entries(packs)) {

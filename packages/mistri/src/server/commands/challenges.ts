@@ -1,6 +1,6 @@
 /**
  * The human check a public door asks (`auth.challenge`): the seam a CAPTCHA-style provider plugs into, and nothing of
- * any provider's own. Core never calls a provider; a pack does (packs/challenge-turnstile), and the App wires it in
+ * any provider's own. Core never calls a provider; a pack does (`@mistriwork/challenge-turnstile`), and the App wires it in
  * its commands module beside its commands and loaders:
  *
  *   import { defineChallenges } from '@mistriwork/mistri/commands';
@@ -49,7 +49,7 @@ function checkWidget(name: string, widget: unknown): HumanCheck['widget'] {
   } catch {
     url = undefined;
   }
-  /* https, or this machine's own http: a provider's local stand-in in a test (packs/challenge-turnstile/src/stub.ts). */
+  /* https, or this machine's own http: a provider's local stand-in in a test (packages/challenge-turnstile/src/stub.ts). */
   const loopback = url?.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   if (!url || (url.protocol !== 'https:' && !loopback))
     throw new TypeError(`The challenge "${name}": its widget's script is an https:// address.`);

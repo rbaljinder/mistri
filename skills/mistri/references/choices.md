@@ -97,9 +97,8 @@ is shown, not what is served.
   [lintel/views.ts:42](../../../examples/apps/lintel/views.ts#L42).
 - **A human check before it goes live**: `auth: { challenge: 'verifyHuman' }`
   naming a `challenges` export of the commands module
-  (`defineChallenges` from `@mistriwork/mistri/commands`); the in-repo Turnstile pack
-  (`packs/challenge-turnstile`, unpublished until post-1.0) is one reference
-  provider, with `turnstileStub()` as its stand-in in tests. It guards every public
+  (`defineChallenges` from `@mistriwork/mistri/commands`); `@mistriwork/challenge-turnstile`
+  is a Turnstile reference provider, with `turnstileStub()` as its stand-in in tests. It guards every public
   submit, saved step and public page's command; a missing token is 403
   `challenge_failed`, and its secret is the deployment's (`mistri docs integrations`).
 - **A choice from a table on a public form** (`field.choice({ from })`) needs

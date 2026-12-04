@@ -17,7 +17,7 @@
 #      suite, Web Vitals). The check is on the SHA, so "it passed earlier" is
 #      only accepted when earlier was this commit.
 #
-# This repository publishes the six framework packages and no container image:
+# This repository publishes the workspace packages under packages/ and no container image:
 # an App ships its own (`mistri build --dockerfile`), and the database
 # browser's image is built in its own repository
 # (https://github.com/rbaljinder/tablewalk).

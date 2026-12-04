@@ -50,6 +50,8 @@ export const CARRIED = {
   cloudflare: EVERY,
   'search-sqlite': EVERY,
   'search-postgres': EVERY,
+  'search-typesense': EVERY,
+  'challenge-turnstile': EVERY,
 };
 
 /** What the repository's changelog becomes in a tarball: stable 1.x+ sections once 1.0.0 ships (or 1.0.0-rc.* before GA), then a link to all of it. */

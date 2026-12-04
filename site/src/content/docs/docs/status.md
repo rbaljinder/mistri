@@ -23,7 +23,7 @@ enforced on the server as documented, but its shape may change in any 1.x releas
 outside the compatibility promise; `mistri check` lists the Preview features
 an App uses, as information. These stay Preview: feature flags,
 audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite Console, behavior
-analytics (`inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`), SCIM, the Gantt presentation, a resource's `search` (with `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, and `@mistriwork/mistri/search`), an App's installable PWA (`ui.pwa`, [installable PWAs](/docs/pwa/)), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, control kits (`uiKit`), `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate, `roundTrips` and `replay` in the testing entry, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`), and the diagnostic CLI commands `mistri doctor`, `mistri policy explain`, and `mistri diff`. Also Preview, because they were added late and no more than one sample App uses them: narrowed resources (`resources.<t>.query`), JSON-member `computed` text columns, link-card `opens` (`[kind=current].opens`), fields-section `empty` (`[kind=fields].empty`), headline `subtitle` (`[kind=headline].subtitle`), reactions on a timeline, a value's `copy`, `timezone`, `whole` and `round`, the `address` format, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`, the crumb bar's `home` and `top`, the command inputs `field.time`, `field.reference({ tree })`, `as: 'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), and the embed router adapters. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML,
+analytics (`inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`), SCIM, the Gantt presentation, a resource's `search` (with `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`, and `@mistriwork/mistri/search`), `@mistriwork/challenge-turnstile`, an App's installable PWA (`ui.pwa`, [installable PWAs](/docs/pwa/)), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, control kits (`uiKit`), `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate, `roundTrips` and `replay` in the testing entry, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`), and the diagnostic CLI commands `mistri doctor`, `mistri policy explain`, and `mistri diff`. Also Preview, because they were added late and no more than one sample App uses them: narrowed resources (`resources.<t>.query`), JSON-member `computed` text columns, link-card `opens` (`[kind=current].opens`), fields-section `empty` (`[kind=fields].empty`), headline `subtitle` (`[kind=headline].subtitle`), reactions on a timeline, a value's `copy`, `timezone`, `whole` and `round`, the `address` format, a metric's `figure`, a list's `group` and `summary`, a calendar's `span`, a reference's `tree`, the crumb bar's `home` and `top`, the command inputs `field.time`, `field.reference({ tree })`, `as: 'rating'`, `'scan'` and `'color'`, the command aggregates (`count`, `sum`, `avg`, `min`, `max`, `period`), and the embed router adapters. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML,
 flows and machines, core `assistant()`, public custom sites, web platform primitives (`defineLayout`, `auth.public.cache`, `ui.rewrites`, `ui.redirects`, `defineRoute`, `defineWebhook`, `defineMiddleware`), `@mistriwork/ui`, joined data and CTEs, `@mistriwork/mistri/react/headless`, integrations and durable workflows are
 stable.
 
@@ -44,7 +44,7 @@ stable.
 | Joined data (`include` on reads and queries, `.select()`/`getMany`/`by`, SQL CTEs via `ctx.cte`, `defineQuery`/`derived`), nested `defineMessages` | Stable |
 | Editing, autosave, lists edited in place (`editable`) and **Set field…** | Stable |
 | Files and attachments (`file`), tags (`tags`), CSV import (`import`) | Stable |
-| A resource's `search` and `mistri --reindex`: pluggable search packs `@mistriwork/search-sqlite` (SQLite FTS5, no external engine) and `@mistriwork/search-postgres` (Postgres tsvector + GIN in your deployment's own database) via `@mistriwork/mistri/search` or `createHandler({ search })`, plus the built-in `memory` provider | Preview |
+| A resource's `search` and `mistri --reindex`: pluggable search packs `@mistriwork/search-sqlite` (SQLite FTS5, no external engine), `@mistriwork/search-postgres` (Postgres tsvector + GIN in your deployment's own database), and `@mistriwork/search-typesense` (Typesense over core egress) via `@mistriwork/mistri/search` or `createHandler({ search })`, plus the built-in `memory` provider | Preview |
 | An installable PWA (`ui.pwa`): the App's manifest, worker, painted icons and offline page for failed navigations — installable plus shell-offline, not offline data | Preview |
 | Resource `validation`, transitions (`machine`) and an action's `reason` | Stable |
 | A machine state's `after` and a resource's `at` timers, which run through the jobs, and a machine's service-only moves (`by`) | Stable |
@@ -130,6 +130,8 @@ stable.
 | `@mistriwork/ui` | The React primitives both are drawn with, usable [on their own](/docs/mistri-ui/) | Stable |
 | `@mistriwork/search-sqlite` | SQLite FTS5 search provider pack over Node's built-in `node:sqlite` | Preview |
 | `@mistriwork/search-postgres` | PostgreSQL `tsvector` + GIN search provider pack over `pg` | Preview |
+| `@mistriwork/search-typesense` | Typesense search provider pack over core egress | Preview |
+| `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack for public doors (`auth.challenge`) | Preview |
 | `@mistriwork/cloudflare` and `mistri deploy` | Deploy orchestration for Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate | Preview |
 | `@mistriwork/engine`, `@mistriwork/kit` | The engine and the shared client both install; internal, with no promise to an App's author | Internal |
 
@@ -165,7 +167,8 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/views`, `/charts`, `/primitives` | Bundled composite views, SVG charts and operational controls for custom pages | Preview |
 | `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Preview |
 | `@mistriwork/ui` (the root and each component path, `style.css`) | The [primitives](/docs/mistri-ui/) | Stable |
-| `@mistriwork/search-sqlite`, `@mistriwork/search-postgres` | SQLite FTS5 and PostgreSQL `tsvector` search provider packs | Preview |
+| `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Preview |
+| `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Preview |
 | `@mistriwork/cloudflare` | The target `mistri deploy` rolls on Cloudflare Containers | Preview |
 | `create-mistri` (a command, no import path) | The project scaffold | Preview |
 | `@mistriwork/engine/*`, `@mistriwork/kit/*` | What the Apps and the database browser share | Internal: no promise |
@@ -254,7 +257,7 @@ steady for an hour). Next up in the 1.x line:
 
 1. **Deploy proof on Google Cloud Run and AWS ECS.** Both are designed, not
    proven.
-2. **Search packs** (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, and Typesense) and promoting Preview features as they gather field mileage.
+2. **Promoting Preview features** (including search packs `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`, and `@mistriwork/challenge-turnstile`) as they gather field mileage.
 
 ### Not planned
 

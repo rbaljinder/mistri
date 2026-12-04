@@ -1,0 +1,50 @@
+{
+  "name": "@mistriwork/challenge-turnstile",
+  "version": "1.1.0",
+  "description": "Cloudflare Turnstile human-check pack for mistri Apps' public doors (auth.challenge), with a local test stub and zero extra dependencies.",
+  "keywords": [
+    "mistri",
+    "turnstile",
+    "cloudflare",
+    "captcha",
+    "challenge",
+    "human-check"
+  ],
+  "homepage": "https://mistriwork.dev",
+  "bugs": {
+    "url": "https://github.com/rbaljinder/mistri/issues"
+  },
+  "license": "MIT",
+  "author": "Baljinder Randhawa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rbaljinder/mistri.git",
+    "directory": "packages/challenge-turnstile"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "mistri-built": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-packages.mjs",
+    "prepack": "node ../../scripts/pack-manifest.mjs strip",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore"
+  },
+  "peerDependencies": {
+    "@mistriwork/mistri": "1.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -66,6 +66,6 @@
       "@mistriwork/mistri/search": ["./packages/mistri/src/server/search.ts"]
     }
   },
-  "include": ["packages/*/src", "test", "packs"],
+  "include": ["packages/*/src", "test"],
   "exclude": ["test/fixtures/apps"]
 }

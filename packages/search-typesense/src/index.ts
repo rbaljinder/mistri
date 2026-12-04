@@ -9,14 +9,12 @@
  *   { "name": "search", "url": "https://search.internal:8108",
  *     "auth": { "apiKey": "${TYPESENSE_API_KEY}" }, "collectionPrefix": "acme" }
  *
- * and checked by `typesenseConnectionOf` the same way. Unpublished until
- * after 1.0: it reaches into core by path, and the seam it plugs into is
- * internal until then.
+ * and checked by `typesenseConnectionOf` the same way.
  */
-import { expandEnvReferences } from '../../../packages/engine/src/server/auth/credentials.js';
-import { egressPolicyOf } from '../../../packages/engine/src/server/cacheService.js';
-import { SHARED_SERVICE_KEYS, checkServiceKeys } from '../../../packages/engine/src/server/configSections.js';
-import type { SearchProvider } from '../../../packages/mistri/src/server/app/searchProvider.js';
+import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
+import { egressPolicyOf } from '@mistriwork/engine/server/cacheService.js';
+import { SHARED_SERVICE_KEYS, checkServiceKeys } from '@mistriwork/engine/server/configSections.js';
+import type { SearchProvider } from '@mistriwork/mistri/search';
 import { TypesenseClient } from './typesenseClient.js';
 
 export { TypesenseClient } from './typesenseClient.js';
@@ -96,7 +94,7 @@ function openTypesense(connection: TypesenseConnectionConfig): TypesenseClient {
 }
 
 /** The provider core plugs in (`plugSearch(registry, typesenseSearch([...]))`): each connection by its name. */
-export function typesenseSearch(connections: readonly TypesenseConnectionConfig[]): SearchProvider {
+export function typesenseSearch(connections: readonly TypesenseConnectionConfig[]): SearchProvider & { close(): void } {
   const names = connections.map((connection) => connection.name);
   const twice = names.find((name, i) => names.indexOf(name) !== i);
   if (twice) throw new Error(`A search connection named "${twice}" is already configured.`);
@@ -110,6 +108,9 @@ export function typesenseSearch(connections: readonly TypesenseConnectionConfig[
       const client = openTypesense(connection);
       opened.set(name, client);
       return client;
+    },
+    close() {
+      opened.clear();
     },
   };
 }

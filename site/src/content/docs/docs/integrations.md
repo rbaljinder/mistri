@@ -259,9 +259,8 @@ Provision from `@mistriwork/mistri/maintenance`: `provisionStores` with the App 
 ## A human check
 
 `@mistriwork/challenge-turnstile` makes Cloudflare Turnstile the check that public
-doors ask (`auth.challenge`). It is unpublished until after 1.0, so take it
-from the repository's `packs/challenge-turnstile`. Core ships only the seam,
-`defineChallenges`, and never calls a provider.
+doors ask (`auth.challenge`). Core ships only the seam, `defineChallenges`, and
+never calls a provider.
 
 ```ts title="commands.ts"
 import { defineChallenges } from '@mistriwork/mistri/commands';

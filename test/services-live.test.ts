@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { DEFAULT_POLICY } from '../packages/engine/src/adapters/http/egress.js';
 import { ValkeyCacheStore } from '../packages/engine/src/adapters/cache/cacheStore.js';
 import { RespClient } from '../packages/engine/src/adapters/cache/resp.js';
-import { TypesenseClient } from '../packs/search-typesense/src/index.js';
+import { TypesenseClient } from '@mistriwork/search-typesense';
 import { cacheAddress } from '../packages/mistri/src/server/serviceConnections.js';
 import { FixedWindowLimiter, SharedWindowLimiter } from '../packages/engine/src/server/http/rateLimit.js';
 import { liveSkip } from './live.js';

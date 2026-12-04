@@ -25,7 +25,9 @@
     "../packages/ui/src",
     "../packages/cloudflare/src",
     "../packages/search-sqlite/src",
-    "../packages/search-postgres/src"
+    "../packages/search-postgres/src",
+    "../packages/search-typesense/src",
+    "../packages/challenge-turnstile/src"
   ],
   "exclude": [
     "../packages/*/src/client",
