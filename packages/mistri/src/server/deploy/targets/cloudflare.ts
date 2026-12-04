@@ -7,7 +7,7 @@
  */
 import { readWorker } from '../config.js';
 import { initFiles } from '../init.js';
-import { rollTo } from '../run.js';
+import { rollTo } from '../probe.js';
 import type { DeployConfig, DeployFlags, DeployRunner } from '../types.js';
 import type { DeployTargetAdapter, TargetDescriptor, TargetInitRequest, TargetPlanCheck } from './types.js';
 
