@@ -935,26 +935,6 @@ export declare function useHref(): {
   page(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
 };
 
-/**
- * First-class SPA link: renders a semantic `<a href>` pointing to a declared `page`, `view`, `home`, or raw `href`
- * and intercepts plain left-clicks for in-place SPA navigation while preserving cmd/ctrl/middle-click, open-in-new-tab,
- * and server-rendered hrefs. With the generated types, `page` and `view` check against the App's declared paths and views.
- */
-export declare function Link(
-  props: {
-    page?: PagePathName;
-    view?: ViewKeyName;
-    home?: boolean;
-    href?: string;
-    params?: Readonly<Record<string, string | number | undefined>>;
-    slug?: string;
-    ariaLabel?: string;
-    children?: ReactTypes.ReactNode;
-    className?: string;
-    ref?: ReactTypes.Ref<HTMLAnchorElement>;
-  } & Omit<ReactTypes.ComponentProps<'a'>, 'href' | 'children' | 'className' | 'aria-label' | 'ref'>,
-): ReactTypes.ReactElement;
-
 /** Rows of one of the page's reads, typed by what `show` names; `page.useRows` is this hook held to the page's `reads`. */
 export declare function useRows<T extends ResourceName, const S extends readonly ColumnPath<T>[] = readonly [], const Inc extends PageIncludeSpec = never>(
   resource: T,

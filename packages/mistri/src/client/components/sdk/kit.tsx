@@ -286,7 +286,7 @@ export function Link({
   children?: ReactNode;
   className?: string;
   ref?: Ref<HTMLAnchorElement>;
-} & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className' | 'aria-label' | 'ref'>) {
+} & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className' | 'aria-label' | 'ref' | 'onChange'>) {
   const host = useHostIfAny();
   const stringParams = params
     ? Object.fromEntries(
