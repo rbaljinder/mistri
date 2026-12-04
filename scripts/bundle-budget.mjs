@@ -113,17 +113,18 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    Query 5.108): public script measured 862,748 / 239,609 and App script 1,651,172 / 450,652; set ~3% above. Both
    first-paint stylesheets held.
 
-   Moved for 1.1.0 UI/UX polish: first-paint reader preference overrides (`@mistriwork/ui/preferences.css` with
-   high-contrast nav tokens so read-only pages respect `prefers-contrast: more` and `prefers-reduced-transparency`),
-   token-only dark-mode elevation shadows (`themeFamilies.css`), container-query sparkline drop on narrow stat cards,
-   `@mistriwork/ui` slot dress (`button-icon`, `button-shortcut`, `option-icon`, docked drawers, fitted tabs, Switch
-   sizes/busy/end, reserved field errors), and `SiteHeader` surface rules. Measured: site style 67,366 br (+66 over
-   67,300) and app style 67,648 br (+348 over 67,300); set ~3% above. Public style and all raw/script targets held. */
+   Moved for 1.1.0 UI/UX polish & Wave A–C: first-paint reader preference overrides (`@mistriwork/ui/preferences.css`
+   with high-contrast nav tokens), token-only dark-mode elevation shadows (`themeFamilies.css`), container-query
+   sparkline drop on narrow stat cards, `@mistriwork/ui` slot dress, `SiteHeader` surface rules (`navAlign`, `showName`,
+   `maxWidth`), and splitting `parts.sdk` out of `shell` (like rc.65's `parts.guest`) so cold public custom pages never
+   download the 662 KB staff `shell` chunk. Measured: site style 66.1 KB br, app style 66.4 KB br, app script 456.5 KB
+   br (+3.4 KB over 453.1 KB from compressing `sdk` and `shell` as separate files); set ~3% above. Public and site
+   script targets held (site script has 3.9% room). */
 export const BUDGET = {
   mistri: {
     public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 520_000, br: 67_300 } },
     site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 520_000, br: 69_400 } },
-    app: { script: { raw: 1_701_000, br: 464_000 }, style: { raw: 523_000, br: 69_700 } },
+    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 523_000, br: 69_700 } },
   },
 };
 
@@ -205,10 +206,12 @@ export function localeSizes(client = CLIENTS.mistri) {
    primitives 212,501 / 24,538 and views 392,274 / 43,208: about 3,000 raw and 460 brotli for the charts, 8,400 and
    1,180 for the primitives, 15,500 and 2,280 for the whole. Each ceiling is that measure and the same 3%.
    Raised for @ui-sdk/core 0.1.0-beta.23's updated surface stylesheet plus @ui-sdk/react/segmented-control: primitives
-   measured 223,691 / 25,377 and views 409,074 / 44,860; set about 3% above. Charts held. */
+   measured 223,691 / 25,377 and views 409,074 / 44,860; set about 3% above. Charts held.
+   Raised for 1.1.0 storefront controls (`RangeSlider`, `Slider editable`, `Chip`, `SplitLayout`, `shape="pill"`,
+   reserved field error slots): primitives measured 230,900 / 26,200; set ~3% above. Charts and views held. */
 export const ON_DEMAND_STYLE_BUDGET = {
   charts: { raw: 32_200, br: 5_030 },
-  primitives: { raw: 230_500, br: 26_150 },
+  primitives: { raw: 238_000, br: 27_000 },
   views: { raw: 421_500, br: 46_200 },
 };
 

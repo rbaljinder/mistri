@@ -65,8 +65,11 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
    Forecourt's public landing to 525.2 KB; app moved about 0.5% above.
    Moved with bundle-budget.mjs's targets for the dependency refresh (@ui-sdk/core and @ui-sdk/react 0.1.0-beta.2 ->
    0.1.0-beta.23, React 19.3, TanStack Query 5.108): measured cold 314.0 KB the staff sign-in, 542.4 KB Forecourt's
-   public landing (533.0 KB its list), 651.1 KB Tick's list; set about 3% above. */
-const FIRST_PAINT_WIRE_KB = { public: 324, app: 559, workshop: 671 };
+   public landing (533.0 KB its list), 651.1 KB Tick's list; set about 3% above.
+   Moved with bundle-budget.mjs's 1.1.0 targets (UI/UX polish stylesheets + splitting `parts.sdk` out of `shell` so
+   cold public custom pages never download the 662 KB staff shell): measured cold 317.2 KB the staff sign-in (held),
+   562.6 KB Forecourt's public landing (553.0 KB its list), 675.4 KB Tick's list; set about 3% above. */
+const FIRST_PAINT_WIRE_KB = { public: 324, app: 579, workshop: 696 };
 const NEVER = {
   public: ['/assets/shell', '/assets/chrome', '/assets/tenant'],
   app: ['/assets/tenant', '/assets/public'],
