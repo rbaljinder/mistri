@@ -1089,7 +1089,6 @@ export interface ResourceDef {
    * (`"kind = order"`): one table read as several resources, each its own list, record page and reverse list. A
    * table may be bound again only with a query. A filter, never a grant: the table's row policy still applies, and a
    * row outside it is no record of this resource. A write through it stays inside it (appNarrowed.ts).
-   * @preview
    */
   query?: string;
   /** The named source the resource lives in; absent for an App without `sources`. */

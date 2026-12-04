@@ -217,3 +217,11 @@ test('empty avg, min, max, and median measures render an em-dash without appendi
   const saySum = sayer({ kind: 'metric', title: 'Total', table: 'ticket', measure: 'sum amount' } as Section, null, { card: true });
   expect(saySum(null)).toBe('0');
 });
+
+test('a money display rule with round: true rounds fractional amounts to major units on dashboard metrics', () => {
+  installShell({ display: () => ({ format: 'money', minor: true, currency: 'USD', round: true }) });
+  const section = { kind: 'metric', title: 'Est monthly', table: 'quote', measure: 'sum monthly_cents' } as Section;
+  expect(sayer(section, undefined, { card: true })(67_917)).toBe('$679');
+  expect(sayer(section, undefined, { card: true })(67_980)).toBe('$680');
+});
+

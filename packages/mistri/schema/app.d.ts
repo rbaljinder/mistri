@@ -521,7 +521,7 @@ export interface AppFormField<Field extends string = string> {
   /** A reference: offer its records as the hierarchy one of their columns makes — `{ tree: 'parent_id' }`, the
       referenced table's column naming each record's parent. The picker opens on the records with no parent, reads a
       branch's children as it is opened, says the chosen record's path (Hardware › Laptops › Batteries), and typing
-      searches every level, each match said with its path. @preview */
+      searches every level, each match said with its path. */
   tree?: string;
 }
 
@@ -555,7 +555,7 @@ export interface AppDisplayRule {
       qr: the value as a QR code to scan — an asset tag, a link — always dark on light with its quiet zone, sized to fit; the value is its accessible name and tooltip, not printed under it; the text in a list.
       address: a postal address, one part per line as typed, drawn on its lines as a link that opens a map search
       for it beside the App; nothing is fetched to draw it, and a list says it on one line. A New form asks it in a
-      box of several lines. (`address` is @preview.)
+      box of several lines.
       These draw the value their own way, and take no currency, unit, tone (but a rating), bar, icons or values. */
   format?:
     | 'money'
@@ -586,7 +586,7 @@ export interface AppDisplayRule {
       A rule with a `component` takes no face, the component sets its own; `masked: true` takes none either. */
   face?: 'data' | 'ui' | 'code';
   /** With format "date" or "datetime": the IANA zone a moment is said in, over the App's `ui.timezone`:
-      `paid_at: { format: 'datetime', timezone: 'America/New_York' }`. A stored date alone never shifts. @preview */
+      `paid_at: { format: 'datetime', timezone: 'America/New_York' }`. A stored date alone never shifts. */
   timezone?: string;
   /** With format "rating": the stars of its scale, 3 to 10 (5 when unsaid). The value is a whole number of
       them, edited by picking a star. */
@@ -607,7 +607,7 @@ export interface AppDisplayRule {
   /** A copy button beside the value on a record — a tracking number, an account number, a code to paste
       elsewhere: `tracking_number: { copy: true }`. It copies the stored value and says so in a toast; it waits for
       a pointer or keyboard focus at a desk and stays on touch. Not with `masked: true` or `signature`, and a value a
-      `masked` prefix hides is not copied. @preview */
+      `masked` prefix hides is not copied. */
   copy?: true;
   /** What a missing value is said as where the dash would stand, in a list's cell, a record's field and a value drawn
       alone: `resolved_at: { empty: 'Open' }`, `last_seen: { empty: 'Never' }`. The stored null still sorts, filters and
@@ -643,10 +643,10 @@ export interface AppDisplayRule {
   /** For "money": a whole amount is said without its minor digits — "$24,495", not "$24,495.00" — for a listing where
       cents are noise, a car's price: `price: { format: 'money', whole: true }`. An amount that has cents still shows them
       ("$24,495.50"): the option never hides money. Every screen, a document and the server-drawn public page say it so;
-      a CSV export stays exact. @preview */
+      a CSV export stays exact. */
   whole?: true;
   /** For "money": round to whole major units — "$679" for 679.17 — for estimated figures such as a monthly payment:
-      `est_monthly: { format: 'money', minor: true, round: true }`. Use `whole: true` when cents should only drop if zero. @preview */
+      `est_monthly: { format: 'money', minor: true, round: true }`. Use `whole: true` when cents should only drop if zero. */
   round?: true;
   /** With "number", "money" or no format on a numeric column: the unit said after the figure — "mi", "kg", "/mo" (a leading slash joins
       without a space: "$242/mo"). At most 12 characters. */
@@ -882,8 +882,7 @@ export interface AppResource<Column extends string = string, Page extends string
   /** The conditions every read of this resource stands on, in the query language: how one table is bound as
       several resources (`orderEvents: { physical: 'audit_event', query: 'kind = order' }`). A filter, never a grant:
       row policies still apply. Fixed conditions on the table's own columns only; a write through it stays inside
-      them (an insert takes its equalities, an update may not move a row out), and a table is bound again only with one.
-      @preview */
+      them (an insert takes its equalities, an update may not move a row out), and a table is bound again only with one. */
   query?: string;
   /** The App's ceiling for this resource. An App serves only the resources
       it declares, signed in or not, and a declared one reads; say `'write'` for
@@ -1569,7 +1568,7 @@ export interface AppCalendarList<Column extends string = string, OneHop extends 
   /** What one page shows. 'month' (the default): the days of a month. 'week' or 'day': a time grid, the hours down
       the side and each record placed by its start and `end`, records that overlap side by side, a line at the
       present moment; a record is dragged to another time or day, Alt and an arrow moving it half an hour or a day.
-      Both read timestamp columns (`date`, and `end` where given). A phone reads the week or the day as an agenda. @preview */
+      Both read timestamp columns (`date`, and `end` where given). A phone reads the week or the day as an agenda. */
   span?: 'month' | 'week' | 'day';
   /** A local text column or one-hop reference label path, like `employee_id.name`. Absent, the record's name. */
   primary?: OneHop;
@@ -1841,7 +1840,7 @@ export interface AppListView<Table extends string = string, Column extends strin
       `summary: [metric('Vacant', { query: 'available' }), metric('Asking rent', { measure: 'sum market_rent' })]`. A
       metric that names no resource counts the list's own; one that names another (`metric('Balance due', 'lease',
       { measure: 'sum balance' })`) reads it as a dashboard would. A `target` draws the meter and says the share. No
-      `over`: a list has no window to pick, so the period is said in the metric's `query`. @preview */
+      `over`: a list has no window to pick, so the period is said in the metric's `query`. */
   summary?: readonly MetricDashSection[];
   /** One of the resource's own columns whose values group the rows: `group: 'stage'`. The grid reads its rows in that
       column's order, each group under a head that says the value, how many rows it holds and, where the view has
@@ -1849,7 +1848,7 @@ export interface AppListView<Table extends string = string, Column extends strin
       breakdown over everything the list's conditions match, not the page, so a group a page divides is counted whole.
       Within a group the rows keep the list's own order; a reader's sort of the grouped column turns the groups around.
       A grid only, and not beside a hand `order`, which ranks the whole list. (A record page's related list groups with
-      an object, `group: { by }`, as it pages its groups and reads facts of the record each one is.) @preview */
+      an object, `group: { by }`, as it pages its groups and reads facts of the record each one is.) */
   group?: Column;
   /** Row height: 'comfortable' (default) or 'compact', for a list read as a ledger. A reader's zoom still applies. A grid only
       (a split's list is one). */
@@ -1962,7 +1961,7 @@ export interface MetricDashSection extends DashTableSection, DashFigureWords {
       "$28,123.45", a balance read to the cent — `'compact'` from a thousand, "$28.1K", for a revenue card
       glanced at beside its trend — or `'whole'`, rounded to the currency's major unit at any size, "$28,123",
       for a six-figure sum that would wrap in a narrow card with its cents. Its change and its goal follow it;
-      the card's title and what a screen reader hears are exact either way. @preview */
+      the card's title and what a screen reader hears are exact either way. */
   figure?: 'exact' | 'compact' | 'whole';
   /** A goal for the measure: a meter under the number, and the share reached said beside it. A number, or a goal
       read from data in the metric's own words — `{ from: 'quota', query: 'period = this quarter', measure: 'sum amount' }`;
@@ -2936,14 +2935,13 @@ export interface TimelineSection extends SectionCommon {
   side?: string;
   /** Reactions under each entry, a quiet row of kinds with their counts — a forum's Like and Thanks under each post:
       `reactions: { from: 'reaction', kinds: ['like', 'thanks'], command: 'reactToPost' }`. Counted in one read per page,
-      the reader's own pressed; pressing one runs the App's own command on the entry, under the reader's grants. @preview */
+      the reader's own pressed; pressing one runs the App's own command on the entry, under the reader's grants. */
   reactions?: TimelineReactions;
 }
 
 /**
  * A timeline's reactions: rows of `from`, one per person, per kind, per entry. The three columns are inferred where
  * `from` has exactly one candidate for each; with none or several, the check refuses and names the key to add.
- * @preview
  */
 export interface TimelineReactions {
   /** The table whose rows are the reactions. */
@@ -3578,7 +3576,7 @@ export interface AppShell {
       (a list, a dashboard, a form, a page) draws its own heading row and no bar, and the bar appears once the walk
       goes deeper (a record, a related list, a record's tab), starting at the first room's name. `top: true` draws it
       above those first rooms too, and `home: true` starts it with the home mark. `true` is both, the whole trail
-      everywhere; `false` never draws it. `top` and `home` are @preview. */
+      everywhere; `false` never draws it. */
   breadcrumbs?: boolean | { top?: boolean; home?: boolean };
   /** false keeps each room's heading for a screen reader only, and drops a list's empty chip row and count. Default true. */
   heading?: boolean;
@@ -4894,8 +4892,7 @@ export declare const computed: {
   date<const V extends string>(value: V): { type: 'date'; value: V };
   /** A computed text: a member of a JSON column, read as text, display only (`computed.text('filters_json.make')`,
       `computed.text('payload.customer.city')`). `mistri check` proves the column is json or jsonb; it cannot know
-      the member is there, and a row without it shows nothing.
-      @preview */
+      the member is there, and a row without it shows nothing. */
   text<const V extends string>(value: V): { type: 'text'; value: V };
 };
 

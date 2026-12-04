@@ -331,7 +331,7 @@ test('previewKeysUsed ignores synthesized assistant defaults and field.files / f
   const fields = previewFieldsUsed({
     uploadDoc: { input: { doc: field.files('attachment'), sig: field.signature('signature_file'), when: field.time() } },
   });
-  assert.deepEqual(fields, ['field.time']);
+  assert.deepEqual(fields, []);
 });
 
 test('eventDeliveryStore.discover skips 0-event receipts of non-subscribed commands', async (t) => {

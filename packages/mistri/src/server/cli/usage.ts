@@ -978,25 +978,26 @@ Comparing exported App API documents:
   Findings remain visible after a version increase. This is not a general
   OpenAPI compatibility proof, and it does not enable API routes.
 
-Checking deployment and environment readiness (Preview):
+Checking deployment and environment readiness:
 
   mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
 
-  Audits Node runtime, security secrets, connection pool sizing against
-  --pg-max-connections (default 100), and optional live PostgreSQL/Valkey
-  connectivity (--live). Exit 0: healthy (or warnings only); 1: one or more
-  failures; 2: invalid arguments.
+  Audits Node runtime, security secrets, PostgreSQL connection pool sizing against
+  --pg-max-connections (default 100), and optional live Valkey connectivity and
+  eviction-policy checks (--live). Exit 0: healthy (or warnings only); 1: one or
+  more failures; 2: invalid arguments.
 
-Explaining access policy offline (Preview):
+Explaining access policy offline:
 
-  mistri policy explain [--app <dir|file>] [--role <role>] [--table <table>]
-                  [--column <col>] [--command <name>] [--json]
+  mistri policy explain [--app <dir|file>] [--config <file>] [--db <url>]
+                  [--role <role>] [--table <table>] [--column <col>]
+                  [--command <name>] [--json]
 
   Explains why a role can or cannot read/write a resource or column, or run a
   command, without starting a server. Exit 0: allowed or summary; 1: denied for
   the named target; 2: invalid arguments or load error.
 
-Comparing two App manifests (Preview):
+Comparing two App manifests:
 
   mistri diff <previous-app> <current-app> [--fail-on-breaking] [--json]
 

@@ -468,18 +468,18 @@ mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <fil
                               expose(...); no server.
 
 mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
-                              (Preview) audit Node runtime, security secrets,
-                              pool sizing, and optional live Valkey/PostgreSQL
-                              readiness. Exit 0: healthy; 1: failures; 2: bad args.
+                              audit Node runtime, security secrets, PostgreSQL
+                              pool sizing, and optional live Valkey checks.
+                              Exit 0: healthy; 1: failures; 2: bad args.
 
-mistri policy explain [--app <dir|file>] [--role <role>] [--table <table>]
+mistri policy explain [--app <dir|file>] [--config <file>] [--db <url>] [--role <role>] [--table <table>]
                 [--column <col>] [--command <name>] [--json]
-                              (Preview) explain offline why a role can or cannot
+                              explain offline why a role can or cannot
                               read/write a resource or column, or run a command.
                               Exit 0: allowed or summary; 1: denied; 2: error.
 
 mistri diff <previous-app> <current-app> [--fail-on-breaking] [--json]
-                              (Preview) compare two App manifests or directories
+                              compare two App manifests or directories
                               and report breaking vs additive changes. Exit 0: ok;
                               1: breaking with --fail-on-breaking; 2: bad input.
 

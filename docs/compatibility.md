@@ -77,17 +77,19 @@ At 1.0 some features stay preview, and the status page and
 `packages/mistri/src/shared/preview.ts` name them in full: feature flags,
 audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
 Console, behavior analytics, SCIM, the Gantt presentation, a resource's
-`search` (its packs ship after 1.0), `ui.pwa`, `@mistriwork/ui`, control kits
-(`uiKit`), `@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
+`search` (with `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+`@mistriwork/search-typesense`, and `@mistriwork/mistri/search`),
+`@mistriwork/challenge-turnstile`, `ui.pwa`, control kits (`uiKit`),
+`@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
 `@mistriwork/mistri/agents`, extended assistant keys and
 `useAssistantContext`, horizontal PostgreSQL sharding, the embed router
 adapters (`@mistriwork/mistri/react/next`, `/react-router`,
-`/tanstack-router`), `mistri deploy` / `@mistriwork/cloudflare`, `mistri doctor`
-/ `policy explain` / `diff`, `roundTrips` / `replay`, row-policy triggers, and
-late single-sample DSL/command additions. The release promotes mounting in a
-host's server, sign-in from a host app, embedding in a React app (including
+`/tanstack-router`), `mistri deploy` / `@mistriwork/cloudflare`, `replay`, and
+row-policy triggers. The release promotes mounting in a host's server, sign-in
+from a host app, embedding in a React app (including
 `@mistriwork/mistri/react/headless`), public custom sites, joined data and
-CTEs, free-form pages and read replicas. Everything else the status page lists
+CTEs, free-form pages, read replicas, `mistri doctor` / `policy explain` /
+`diff`, `roundTrips`, command aggregates, and everyday App DSL options. Everything else the status page lists
 is covered. The database browser and its MCP server are promised in their own
 repository (https://github.com/rbaljinder/tablewalk). The preview features stay
 outside the promise until a release promotes them, and so does any feature

@@ -71,17 +71,13 @@ describe('the public surface', () => {
     assert.deepEqual(
       previewKeysUsed({
         views: {
+          plan: { table: 'task', presentation: { kind: 'gantt', start: 'starts_on', end: 'ends_on', primary: 'name' } },
           deals: { table: 'deal', group: 'stage', presentation: { kind: 'calendar', span: 'week' } },
           home: { sections: [{ kind: 'metric', measure: 'count', figure: 'compact' }] },
         },
-        resources: { deal: { display: { amount: { format: 'money', whole: true }, site: { format: 'url' } } } },
+        resources: { deal: { display: { amount: { format: 'money', whole: true, round: true }, site: { format: 'url' } } } },
       }),
-      [
-        'views.*[kind=list].group',
-        'views.deals[kind=list].presentation[kind=calendar].span',
-        'views.home[kind=dashboard].sections[][kind=metric].figure',
-        'resources.*.display.*.whole',
-      ],
+      ['views.plan[kind=list].presentation[kind=gantt]'],
     );
     /* Every Preview rule is read off a path the inventory names, so each key the inventory marks Preview is found. */
     const marked = Object.entries((readInventory() as Inventory).sections.dsl).filter(
@@ -104,20 +100,22 @@ describe('the public surface', () => {
     }
   });
 
-  test('a Preview command input is found on the commands a registry holds, in a group too', () => {
+  test('graduated command inputs and everyday DSL/CLI items are Stable in the inventory', () => {
     const input = {
       stars: field.number({ as: 'rating' }),
       note: field.text(),
-      sign: field.group({ at: field.time(), plate: field.text({ as: 'scan' }) }),
+      sign: field.group({ at: field.time(), plate: field.text({ as: 'scan' }), swatch: field.text({ as: 'color' }) }),
     };
-    assert.deepEqual(previewFieldsUsed({ rate: { input }, none: { input: { n: field.number({ max: 5 }) } } }), [
-      'field.number.as = "rating"',
-      'field.text.as = "scan"',
-      'field.time',
-    ]);
+    assert.deepEqual(previewFieldsUsed({ rate: { input }, none: { input: { n: field.number({ max: 5 }) } } }), []);
     assert.deepEqual(previewFieldsUsed(undefined), []);
-    const names = Object.keys((readInventory() as Inventory).sections.package).filter((name) => name.startsWith('./commands: field.'));
+    const inv = readInventory() as Inventory;
+    const names = Object.keys(inv.sections.package).filter((name) => name.startsWith('./commands: field.'));
     assert.ok(names.includes('./commands: field.files') && names.includes('./commands: field.text'), 'the field kinds are inventoried');
+    assert.equal(inv.sections.cli['command doctor'], 'public');
+    assert.equal(inv.sections.cli['command policy'], 'public');
+    assert.equal(inv.sections.cli['command diff'], 'public');
+    assert.equal(inv.sections.package['./testing: roundTrips'], 'public');
+    assert.equal(inv.sections.package['./commands: count'], 'public');
   });
 
   test("an App's preview root keys say @preview where an editor shows them", () => {

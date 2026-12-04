@@ -4,7 +4,7 @@
  * release; docs/status.md says so beside each, and a root key carries `@preview` in packages/mistri/schema/app.d.ts. A feature
  * leaves the list when it graduates, and the inventory is regenerated in the same commit.
  */
-import { isJsonType, tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { authoredAssistantKeys } from './appAssistant.js';
 import { servedViewKind } from './appDestinations.js';
 
@@ -19,22 +19,6 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^auth\.roles\.[^.]+\.(flags|experiments)(\.|\[|$)/,
   /^auth\.roles\.[^.]+\.operations\[\] = "analytics"$/,
   /\[kind=gantt\]/,
-  /\[kind=current\]\.opens$/, // rc.16: a card over a link table opens its far record
-  /\[kind=timeline\]\.reactions(\.|$)/, // rc.15: reactions on a conversation, one sample at most
-  /^resources\.[^.]+\.display\.[^.]+\.(copy|timezone)( = true)?$/, // a value's copy button; the zone a date is read in
-  /^resources\.[^.]+\.display\.[^.]+\.format = "address"$/,
-  /* Two money knobs that overlap `ui: MoneyFormat`: one money vocabulary is chosen after 1.0. */
-  /^resources\.[^.]+\.display\.[^.]+\.(whole|round)( = true)?$/,
-  /\[kind=metric\]\.figure( = .*)?$/,
-  /\[kind=fields\]\.empty( = .*)?$/, // rc.16: a block of fields leaves out what the record does not have
-  /\[kind=headline\]\.subtitle( = .*)?$/, // rc.16: a headline's second line, read from a column of the record
-  /^views\.[^.]+\[kind=list\]\.group$/, // rows grouped under a heading
-  /^views\.[^.]+\[kind=list\]\.summary(\[|\.|$)/, // a list's summary: a dashboard's metrics in a strip over its tabs
-  /\[kind=calendar\]\.span( = .*)?$/, // a calendar's day, week or month
-  /^resources\.[^.]+\.form\.fields\.[^.]+\.tree$/, // a reference offered as the hierarchy its parent column makes
-  /^ui\.shell\.breadcrumbs\.(home|top)$/,
-  /^resources\.[^.]+\.query( = .*)?$/, // rc.16: one table bound as several resources, each on fixed conditions (appNarrowed.ts)
-  /^resources\.[^.]+\.computed\.[^.]+(\[type=text\]|\.type = "text")$/, // rc.16: a JSON column's member as text, display only
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
@@ -105,75 +89,30 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './ui: useAssistantContext',
   './ui: useFlags',
   './ui: useVisitor',
-  './testing: roundTrips',
-  './app: TimelineReactions',
   /* An App's control kit (`uiKit`): the slots are @mistriwork/ui's primitives, Preview as they are. */
   './page: defineUiKit',
   './page: SlotName',
   './page: SlotProps',
   './page: UiKit',
   './page: UiKitSlots',
-  /* The command aggregates (rc.11): `db.<t>.group(…)` and its types. `RowQuery`, which types the older `where()`, stays. */
-  './commands: count',
-  './commands: sum',
-  './commands: avg',
-  './commands: min',
-  './commands: max',
-  './commands: period',
-  './commands: Aggregated',
-  './commands: Boundary',
-  './commands: GroupBy',
-  './commands: Grouped',
-  './commands: GroupKey',
-  './commands: GroupRow',
-  './commands: Measure',
-  './commands: Measures',
-  './commands: MeasureWord',
-  './commands: Page',
-  './commands: Period',
 ];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */
 export const PREVIEW_CLI: readonly string[] = [
   'flag --reindex',
-  'flag --no-query-check', // the queries step of `mistri check`, new in rc.16
-  'flag --errors', // `mistri observe --errors`: new in rc.16, one field report's use
-  'flag --pg-max-connections', // `mistri doctor`: new in rc.95
-  'flag --live', // `mistri doctor`: new in rc.95
-  'flag --role', // `mistri policy explain`: new in rc.95
-  'flag --table', // `mistri policy explain`: new in rc.95
-  'flag --column', // `mistri policy explain`: new in rc.95
-  'flag --command', // `mistri policy explain`: new in rc.95
-  'flag --fail-on-breaking', // `mistri diff`: new in rc.95
   'command flags',
   'command experiments',
   'command analytics',
   'command suite',
   'command deploy', // the Cloudflare roll (`@mistriwork/cloudflare` is Preview with it): one target, proven on one field deployment
-  'command doctor', // new in rc.95
-  'command policy', // new in rc.95
-  'command diff', // new in rc.95
 ];
 
 /** Check codes that are Preview: the finding follows a Preview feature (docs/status.md), so it is as free to change. */
-export const PREVIEW_CODES: readonly string[] = [
-  'command-trigger',
-  'narrowed-overlap',
-  'trigger-double-write',
-  'trigger-lock',
-  'trigger-unknown',
-  'query-invalid',
-];
+export const PREVIEW_CODES: readonly string[] = ['command-trigger', 'trigger-double-write', 'trigger-lock', 'trigger-unknown'];
 
 /** Command inputs that are Preview, as the inventory names them under `./commands`: a `field` member, or one option of
  * one (`field.number.as = "rating"`). `mistri check` reads them off the loaded commands. */
-export const PREVIEW_COMMAND_FIELDS: readonly string[] = [
-  'field.time',
-  'field.number.as = "rating"',
-  'field.text.as = "scan"',
-  'field.text.as = "color"',
-  'field.reference.tree',
-];
+export const PREVIEW_COMMAND_FIELDS: readonly string[] = [];
 
 /** A value the walk below can descend into: a plain object or an array (not a class instance, a function or a date). */
 const container = (value: unknown): value is Record<string, unknown> | unknown[] => {
@@ -222,35 +161,11 @@ function isDefaultAssistantValue(assistant: Record<string, unknown>, key: string
   return false;
 }
 
-/** Whether a `computed` text definition reads a JSON column's member (`col.key`) rather than plain text operations. */
-function isJsonMemberTextComputed(resourceName: string, computedDef: Record<string, unknown>, schema?: DatabaseSchema): boolean {
-  const expr =
-    typeof computedDef.value === 'string'
-      ? computedDef.value
-      : typeof computedDef.expression === 'string'
-        ? computedDef.expression
-        : typeof computedDef.expr === 'string'
-          ? computedDef.expr
-          : undefined;
-  if (expr === undefined) return true;
-  // Strip single- and double-quoted string literals before scanning for dotted member paths.
-  const stripped = expr.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, ' ');
-  const roots = [...stripped.matchAll(/\b([A-Za-z_]\w*)\.[A-Za-z_]\w*\b/g)].map((m) => m[1]!);
-  if (!roots.length) return false;
-  if (!schema) return true;
-  const table = tableNamed(schema, resourceName);
-  if (!table) return true;
-  return roots.some((root) => {
-    const col = table.columns.find((c) => c.name === root);
-    return col !== undefined && isJsonType(col.type);
-  });
-}
-
 /** The Preview keys an App uses, in the order its config writes them: what `check` lists in its `preview-feature` finding. Each config
- * value is named in the inventory's grammar (`views.<id>[kind=list].presentation[kind=calendar].span = "week"`; a
+ * value is named in the inventory's grammar (`views.<id>[kind=list].presentation[kind=gantt]`; a
  * section's or presentation's `kind` stands in brackets, as the inventory writes it) and tested against
  * PREVIEW_PATHS, so a nested key is found where the rules name it, and a new rule needs no code here. */
-export function previewKeysUsed(app: unknown, schema?: DatabaseSchema): string[] {
+export function previewKeysUsed(app: unknown, _schema?: DatabaseSchema): string[] {
   const found = new Set<string>();
   const seen = new WeakSet<object>();
   /* A feature slice restates root keys, so `features[].flags` is as Preview as `flags`. */
@@ -281,13 +196,6 @@ export function previewKeysUsed(app: unknown, schema?: DatabaseSchema): string[]
     const implied = !tag && /^views\.[^.]+$/.test(name) ? servedViewKind(value)?.replace('public form', 'form') : undefined;
     const here = tag ? `${path}[${tag}=${value[tag]}]` : implied ? `${path}[kind=${implied}]` : path;
     const bareHere = bare(here);
-    const computedText = /^resources\.([^.]+)\.computed\.[^.]+\[type=text\]$/.exec(bareHere);
-    if (computedText) {
-      if (isJsonMemberTextComputed(computedText[1]!, value, schema)) {
-        found.add(generalize(bareHere));
-      }
-      return;
-    }
     if ((tag || implied) && path && hit(bareHere)) return void found.add(generalize(bareHere));
     const authored = name === 'assistant' ? authoredAssistantKeys(value) : undefined;
     for (const [key, child] of Object.entries(value)) {
