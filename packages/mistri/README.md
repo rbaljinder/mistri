@@ -266,6 +266,11 @@ mistri diff <previous-app> <current-app>
                               only: a SQLite start is one process unless asked.
                               1 turns it off; mistri dev is always one. Or set
                               MISTRI_WORKERS
+      --replicas <n>          expected instance count behind a load balancer
+                              (default 1, 1 to 1000). When > 1, startup refuses
+                              SQLite stores, missing MISTRI_FORM_KEY on public
+                              command pages, and missing Valkey "cache" service.
+                              Or set MISTRI_REPLICAS
       --host <addr>           interface to bind (default 127.0.0.1)
       --allowed-host <name>   also answer for this Host header; repeatable
       --trust-proxy <address|CIDR>

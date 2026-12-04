@@ -414,6 +414,34 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
   return found;
 }
 
+const MULTI_INSTANCE_REFUSAL_CODES = new Set([
+  'deploy-sqlite-source',
+  'deploy-sqlite-auth-store',
+  'deploy-default-auth-store',
+  'deploy-sqlite-analytics-store',
+  'deploy-form-key',
+  'deploy-per-process-limits',
+]);
+
+/**
+ * Multi-instance fail-fast startup refusals (docs/deploy-targets.md, G1).
+ *
+ * Returns `[]` whenever `replicas <= 1` so single-container SQLite deployments
+ * (including those with `NODE_ENV=production`) continue to start unchanged.
+ * When `replicas > 1` is declared explicitly via `--replicas` or `MISTRI_REPLICAS`,
+ * refuses startup if any data/auth/analytics store is SQLite, if a public command
+ * page lacks a shared `MISTRI_FORM_KEY`, or if no shared Valkey `"cache"` service
+ * is configured for rate limits and lockouts.
+ */
+export function multiInstanceStartupRefusals(
+  input: Pick<DeployInput, 'app' | 'connections' | 'activeId' | 'cache' | 'replicas' | 'analytics' | 'env'>,
+): DeployFinding[] {
+  if ((input.replicas ?? 1) <= 1) return [];
+  return deployFindings(input)
+    .filter((finding) => MULTI_INSTANCE_REFUSAL_CODES.has(finding.code))
+    .map((finding) => ({ ...finding, severity: 'error' as const }));
+}
+
 /** The processes the deployment runs: each replica's workers (`--replicas` × `--workers`). */
 const processCount = (input: Pick<DeployInput, 'replicas' | 'workers'>): number => (input.replicas ?? 1) * (input.workers ?? 1);
 

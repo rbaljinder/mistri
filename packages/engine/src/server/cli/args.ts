@@ -148,6 +148,10 @@ export interface Options {
   shutdownGrace?: string;
   /** `--workers` as written: how many processes serve one start, or `auto` for one per core. Checked by workerCount. */
   workers?: string;
+  /** `--replicas` (or MISTRI_REPLICAS) as written: expected instance count for multi-instance fail-fast startup guards. Checked by replicaCount. */
+  replicas?: string;
+  /** True when `--replicas` was passed explicitly on the command line (so `mistri dev` ignores ambient MISTRI_REPLICAS but honors explicit `--replicas`). */
+  replicasFromFlag?: boolean;
   /**
    * Not a flag: set by `createHandler` (embed/handler.ts), whose server
    * runs inside somebody else's process. A startup refusal throws instead of
@@ -209,7 +213,10 @@ export function parseArgs(argv: string[]): Options {
     else if (arg === '--pooler') opts.pooler = argv[++i] ?? '';
     else if (arg === '--drain-delay') opts.drainDelay = argv[++i] ?? '';
     else if (arg === '--workers') opts.workers = argv[++i] ?? '';
-    else if (arg === '--shutdown-grace') opts.shutdownGrace = argv[++i] ?? '';
+    else if (arg === '--replicas') {
+      opts.replicas = argv[++i] ?? '';
+      opts.replicasFromFlag = true;
+    } else if (arg === '--shutdown-grace') opts.shutdownGrace = argv[++i] ?? '';
     else if (arg === '--app-mcp') {
       if (opts.appMcp !== undefined) opts.unknown = '--app-mcp (may be supplied only once)';
       else opts.appMcp = true;
@@ -323,6 +330,8 @@ export function parseArgs(argv: string[]): Options {
   if (opts.shutdownGrace === undefined && productEnv('SHUTDOWN_GRACE')?.trim()) opts.shutdownGrace = productEnv('SHUTDOWN_GRACE')!.trim();
   // How many cores the host gives the server is the deployment's, as its pool is.
   if (opts.workers === undefined && productEnv('WORKERS')?.trim()) opts.workers = productEnv('WORKERS')!.trim();
+  // Expected instance count behind a load balancer: used for multi-instance fail-fast startup guards.
+  if (opts.replicas === undefined && productEnv('REPLICAS')?.trim()) opts.replicas = productEnv('REPLICAS')!.trim();
   // Where the proxy serves it is the deployment's, as the host names are.
   if (opts.basePath === undefined && productEnv('BASE_PATH')?.trim()) opts.basePath = productEnv('BASE_PATH')!.trim();
   return opts;
@@ -452,6 +461,21 @@ export function workerCount(opts: Pick<Options, 'workers'>, cores: number = avai
   const given = /^\d+$/.test(opts.workers) ? Number(opts.workers) : Number.NaN;
   if (!(given >= 1 && given <= MAX_WORKERS))
     return `--workers takes a whole number from 1 to ${MAX_WORKERS} or "auto"; "${opts.workers}" is not one. It comes from the flag or ${envName('WORKERS')}.`;
+  return given;
+}
+
+/** Upper bound on `--replicas` / `MISTRI_REPLICAS` accepted at startup. */
+export const MAX_REPLICAS = 1000;
+
+/**
+ * How many instances `--replicas` (or `MISTRI_REPLICAS`) declares behind a load balancer,
+ * or an error sentence if the value is invalid. Defaults to `1` when absent.
+ */
+export function replicaCount(opts: Pick<Options, 'replicas'>): number | string {
+  if (opts.replicas === undefined) return 1;
+  const given = /^\d+$/.test(opts.replicas) ? Number(opts.replicas) : Number.NaN;
+  if (!(given >= 1 && given <= MAX_REPLICAS))
+    return `--replicas takes a whole number from 1 to ${MAX_REPLICAS}; "${opts.replicas}" is not one. It comes from the flag or ${envName('REPLICAS')}.`;
   return given;
 }
 
