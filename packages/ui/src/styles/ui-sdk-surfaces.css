@@ -1,5 +1,5 @@
 /* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.23, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
-   lazy-surface parts (accordion, alert-dialog, collapsible, color-picker, combobox, command, date-picker, file-input, image-cropper, label, listbox, menubar, meter, navigation-menu, number-input, otp-input, password-input, rating, segmented-control, separator, time-input, timeline, toast, toggle, token-input, toolbar, tree, trigger-menu, waterfall) not already carried in styles/ui-sdk.css.
+   lazy-surface parts (accordion, alert-dialog, collapsible, color-picker, combobox, command, date-picker, file-input, image-cropper, label, listbox, menubar, meter, navigation-menu, number-input, otp-input, password-input, rating, segmented-control, separator, slider, time-input, timeline, toast, toggle, token-input, toolbar, tree, trigger-menu, waterfall) not already carried in styles/ui-sdk.css.
    Written by scripts/ui-sdk-css.mjs: edit that, not this. */
 @layer ui-sdk {
 
@@ -404,12 +404,68 @@
     outline-color: var(--focus, var(--ui-ring-border));
   }
 
+  [data-slot="slider"] {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--ui-spacing) * 2);
+    width: 100%;
+    min-width: 12rem;
+  }
+
   :is(
+    [data-slot="slider-value"],
     [data-slot="meter-value"]
   ) {
     color: var(--ui-muted-foreground);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
+  }
+
+  [data-slot="slider-control"] {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 1.25rem;
+    touch-action: none;
+
+    &[data-orientation="vertical"] {
+      justify-content: center;
+      width: 1.25rem;
+      height: 10rem;
+    }
+  }
+
+  [data-slot="slider-track"] {
+    width: 100%;
+    height: 0.25rem;
+    border-radius: calc(var(--ui-radius) / 2);
+    background: var(--ui-muted);
+
+    &[data-orientation="vertical"] {
+      width: 0.25rem;
+      height: 100%;
+    }
+  }
+
+  [data-slot="slider-indicator"] {
+    border-radius: inherit;
+    background: var(--ui-primary);
+  }
+
+  [data-slot="slider-thumb"] {
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--ui-primary);
+    border-radius: 999px;
+    background: var(--ui-background);
+
+    &:has(:focus-visible) {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--ui-ring-border));
+    }
+
+    &[data-disabled] {
+      opacity: 0.5;
+    }
   }
 
   :is([data-slot="progress"], [data-slot="meter"]) {
@@ -2249,6 +2305,7 @@
         [data-slot="file-input-item-remove"],
         [data-slot="token-input-token-remove"],
         [data-slot="toast-close"],
+        [data-slot="slider-thumb"],
         [data-slot="color-picker-area-thumb"],
         [data-slot="color-picker-slider-thumb"],
         :not(label, [data-slot="label"])
@@ -2276,6 +2333,7 @@
       [data-slot="file-input-item-remove"],
       [data-slot="token-input-token-remove"],
       [data-slot="toast-close"],
+      [data-slot="slider-thumb"],
       [data-slot="color-picker-area-thumb"],
       [data-slot="color-picker-slider-thumb"],
       :not(label, [data-slot="label"])
