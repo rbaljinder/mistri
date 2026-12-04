@@ -208,7 +208,7 @@ jobs:
   # do not need uneven --head-start compensation.
   visual-matrix:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

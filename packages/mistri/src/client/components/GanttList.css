@@ -3,7 +3,7 @@
 .gantt { min-width: 0; }
 /* As tall as its rows: the room's pane is the one thing that scrolls (docs/design.md, Standing layout rules). Capped
    at 32rem it cut its last row in half over an empty pane and was a second scroll bar inside the first. */
-.gantt-chart { display: grid; min-width: 0; overflow-x: auto; padding: var(--space-2) 0 var(--space-3); }
+.gantt-chart { display: grid; min-width: 0; overflow-x: clip; padding: var(--space-2) 0 var(--space-3); }
 .gantt-ruler, .gantt-row { display: grid; grid-template-columns: minmax(96px, 22%) minmax(0, 1fr); align-items: center; gap: var(--space-4); }
 .gantt-ruler { height: 40px; border-bottom: 1px solid var(--line); overflow: hidden; }
 .gantt-row { min-height: calc(var(--lanes, 1) * 28px + 6px); border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
@@ -41,8 +41,8 @@
   .gantt-bar::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 }
 @media (max-width: 720px) {
-  .gantt-ruler, .gantt-row { min-width: 36rem; gap: var(--space-3); }
-  .gantt-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-sm); line-height: 1.25; padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); }
+  .gantt-ruler, .gantt-row { gap: var(--space-3); }
+  .gantt-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-sm); line-height: 1.25; padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); }
 }
 .gantt-note { margin: var(--space-3) var(--space-4); font: var(--text-sm) var(--sans); color: var(--ink-muted); }
 }
