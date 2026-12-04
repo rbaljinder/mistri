@@ -730,4 +730,3 @@ test('configurePublicCachePurgeFromEnv fails fast on partial Cloudflare env and 
     await registry.closeAll();
   }
 });
-

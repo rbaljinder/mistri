@@ -419,7 +419,8 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
     found.push({
       code: 'deploy-cdn-purge',
       severity: 'error',
-      message: 'Only one of MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN is set; startup refuses partial Cloudflare purge configuration.',
+      message:
+        'Only one of MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN is set; startup refuses partial Cloudflare purge configuration.',
       fix: 'Set both MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN in the secret store, or unset both.',
     });
   }

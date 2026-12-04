@@ -465,7 +465,7 @@ export function workerCount(opts: Pick<Options, 'workers'>, cores: number = avai
 }
 
 /** Upper bound on `--replicas` / `MISTRI_REPLICAS` accepted at startup. */
-export const MAX_REPLICAS = 1000;
+const MAX_REPLICAS = 1000;
 
 /**
  * How many instances `--replicas` (or `MISTRI_REPLICAS`) declares behind a load balancer,
