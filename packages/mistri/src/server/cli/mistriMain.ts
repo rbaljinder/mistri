@@ -157,7 +157,7 @@ const start = async (): Promise<void> => {
   }
   /* Past the commands, a start: what it needs is loaded now, and not for a command above. */
   const [
-    { availableCores, CHECK_VALIDATION, coreSourceSaid, parseArgs, workerCount },
+    { availableCores, CHECK_VALIDATION, coreSourceSaid, parseArgs, replicaCount, workerCount },
     { configureWriteOrder },
     { apiReadStartupOptions, appMcpStartupOptions, readAppMcpToken },
   ] = await Promise.all([
@@ -284,6 +284,18 @@ const start = async (): Promise<void> => {
       workerTotal = counted;
       workerReason = opts.workers === undefined || opts.workers === 'auto' ? coreSourceSaid(cores) : 'as asked';
     }
+  }
+  /* `--replicas` / MISTRI_REPLICAS (docs/deploy-targets.md, G1): expected instance count behind a balancer.
+     `mistri dev` ignores an ambient MISTRI_REPLICAS from a shared .env unless `--replicas` was typed explicitly. */
+  let declaredReplicas = 1;
+  if (!(dev || opts.dev) || opts.replicasFromFlag) {
+    const countedReplicas = replicaCount(opts);
+    if (typeof countedReplicas === 'string') {
+      console.error(`mistri: ${countedReplicas}`);
+      process.exitCode = 2;
+      return;
+    }
+    declaredReplicas = countedReplicas;
   }
   /* The database browser's modes, before anything is read: they open a database with no App, which is the
      database browser's to do. */
@@ -516,6 +528,33 @@ const start = async (): Promise<void> => {
     );
     process.exit(2);
   };
+  /* Multi-instance fail-fast guard (docs/deploy-targets.md, G1): refuses SQLite stores, missing MISTRI_FORM_KEY on
+     public command pages, or missing Valkey cache service when --replicas > 1 / MISTRI_REPLICAS > 1. Never triggers
+     for single-instance starts (even under NODE_ENV=production). */
+  const refuseUnsafeMultiInstance = async (): Promise<void> => {
+    if (opts.checkApp || opts.embedded || declaredReplicas <= 1) return;
+    const { multiInstanceStartupRefusals } = await import('../build/checkDeploy.js');
+    const hasCache = registry.cache()?.kind === 'valkey' || Boolean(config.services?.some((service) => service.kind === 'cache'));
+    const refusals = loadedApps.flatMap((loaded) =>
+      multiInstanceStartupRefusals({
+        app: loaded.app,
+        connections: registry.configs(),
+        activeId: registry.active ?? undefined,
+        cache: hasCache,
+        replicas: declaredReplicas,
+        analytics: config.analytics,
+        env: process.env,
+      }).map((finding) => ({ app: loaded.app.id, finding })),
+    );
+    if (!refusals.length) return;
+    await registry.closeAll();
+    console.error(`mistri: refusing to start with ${declaredReplicas} replicas (unsafe multi-instance configuration):`);
+    for (const { app, finding } of refusals) {
+      console.error(`  [${finding.code}] (${app}) ${finding.message}`);
+      console.error(`    fix: ${finding.fix}`);
+    }
+    process.exit(2);
+  };
   try {
     if (loadedApps.some((loaded) => loaded.build)) latency.refuseForBuild();
     /* App logic's clock as of another moment (http/clock.ts), once the Apps are read: a date alone is midnight in
@@ -634,6 +673,7 @@ const start = async (): Promise<void> => {
     }
     // `mistri dev`: once it answers, a sign-in per role, each a member where it works (cli/devMode.ts).
     await refuseSqliteWorkers();
+    await refuseUnsafeMultiInstance();
     dev?.serving(opts, loadedApps, registry);
     await serveTenantApp(opts, registry, config, apps, Boolean(nonPolicyMode));
     return;
@@ -874,6 +914,7 @@ const start = async (): Promise<void> => {
     }
   }
   await refuseSqliteWorkers();
+  await refuseUnsafeMultiInstance();
   const { hostCommands } = await import('./commandHost.js');
   const hosted = await hostCommands(opts, registry, loadedApps);
 

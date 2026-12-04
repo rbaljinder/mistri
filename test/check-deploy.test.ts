@@ -12,7 +12,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { deployFindings, type DeployInput } from '../packages/mistri/src/server/build/checkDeploy.js';
+import { deployFindings, multiInstanceStartupRefusals, type DeployInput } from '../packages/mistri/src/server/build/checkDeploy.js';
+import { parseArgs, replicaCount } from '../packages/engine/src/server/cli/args.js';
 
 const secret = 'x'.repeat(40);
 const postgres = { id: 'main', name: 'main', url: 'postgres://u:p@db.example/app' };
@@ -387,4 +388,91 @@ describe('mistri check --deploy', () => {
     assert.ok(crProblems.includes('deploy-trust-proxy'), crProblems.join(','));
     assert.ok(crProblems.includes('deploy-shutdown-budget'), crProblems.join(','));
   });
+
+  test('startup refuses --replicas > 1 and MISTRI_REPLICAS > 1 on SQLite / missing cache, and validates invalid counts', async () => {
+    const flag = await run(['--app', dir, '--config', config, '--replicas', '2', '--workers', '1', '--port', '0']);
+    assert.equal(flag.code, 2, flag.out + flag.err);
+    assert.match(flag.err, /refusing to start with 2 replicas/);
+    assert.match(flag.err, /deploy-sqlite-source/);
+    assert.match(flag.err, /deploy-per-process-limits/);
+
+    const envRun = await run(['--app', dir, '--config', config, '--workers', '1', '--port', '0'], {
+      MISTRI_REPLICAS: '3',
+      NODE_ENV: 'production',
+    });
+    assert.equal(envRun.code, 2, envRun.out + envRun.err);
+    assert.match(envRun.err, /refusing to start with 3 replicas/);
+    assert.match(envRun.err, /deploy-sqlite-source/);
+
+    const bad = await run(['--app', dir, '--config', config, '--replicas', '0']);
+    assert.equal(bad.code, 2, bad.out + bad.err);
+    assert.match(bad.err, /--replicas takes a whole number from 1 to 1000/);
+  });
 });
+
+describe('multiInstanceStartupRefusals and replicaCount', () => {
+  test('never refuses single-instance deployments even under NODE_ENV=production', () => {
+    const sqliteInput = input({
+      connections: [{ id: 'main', name: 'main', url: './app.db' }],
+      app: { id: 'a', connection: 'main', auth: {} },
+      cache: false,
+      replicas: 1,
+      env: { NODE_ENV: 'production' },
+    });
+    assert.deepEqual(multiInstanceStartupRefusals(sqliteInput), []);
+    assert.deepEqual(multiInstanceStartupRefusals({ ...sqliteInput, replicas: undefined }), []);
+  });
+
+  test('refuses SQLite stores, missing MISTRI_FORM_KEY on public forms, and missing cache when replicas > 1', () => {
+    const refusals = multiInstanceStartupRefusals(
+      input({
+        connections: [{ id: 'main', name: 'main', url: './app.db' }],
+        app: {
+          id: 'a',
+          connection: 'main',
+          auth: {},
+          views: { lobby: { kind: 'page', page: { public: true, commands: ['enrol'] } } as never },
+        },
+        analytics: { store: './analytics.db' },
+        cache: false,
+        replicas: 2,
+        env: {},
+      }),
+    );
+    const codes = new Set(refusals.map((r) => r.code));
+    assert.ok(codes.has('deploy-sqlite-source'));
+    assert.ok(codes.has('deploy-default-auth-store'));
+    assert.ok(codes.has('deploy-sqlite-analytics-store'));
+    assert.ok(codes.has('deploy-form-key'));
+    assert.ok(codes.has('deploy-per-process-limits'));
+    assert.ok(refusals.every((r) => r.severity === 'error'));
+  });
+
+  test('accepts PostgreSQL + Valkey cache + MISTRI_FORM_KEY with replicas > 1', () => {
+    const refusals = multiInstanceStartupRefusals(
+      input({
+        app: {
+          id: 'a',
+          connection: 'main',
+          auth: { store: 'postgres://u:p@db.example/auth' },
+          views: { intake: { kind: 'form', from: 'lead', command: 'submitLead', public: true } as never },
+        },
+        analytics: { store: 'postgres://u:p@db.example/analytics' },
+        cache: true,
+        replicas: 4,
+        env: { BETTER_AUTH_SECRET: secret, MISTRI_FORM_KEY: secret },
+      }),
+    );
+    assert.deepEqual(refusals, []);
+  });
+
+  test('replicaCount parses valid integers and rejects out-of-range values', () => {
+    assert.equal(replicaCount({}), 1);
+    assert.equal(replicaCount(parseArgs(['--replicas', '3'])), 3);
+    assert.equal(parseArgs(['--replicas', '3']).replicasFromFlag, true);
+    assert.match(String(replicaCount({ replicas: '0' })), /1 to 1000/);
+    assert.match(String(replicaCount({ replicas: '1001' })), /1 to 1000/);
+    assert.match(String(replicaCount({ replicas: 'many' })), /1 to 1000/);
+  });
+});
+

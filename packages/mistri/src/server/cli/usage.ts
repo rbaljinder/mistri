@@ -170,6 +170,13 @@ Options:
                       faster page. PostgreSQL only: a SQLite start
                       is one process unless asked. 1 turns it off; mistri dev
                       is always one. Or set MISTRI_WORKERS.
+      --replicas <n>  Expected instance count behind a load balancer (default
+                      1, 1 to 1000). When > 1, startup refuses SQLite stores,
+                      missing MISTRI_FORM_KEY on public command pages, and
+                      missing Valkey "cache" service. Single-instance SQLite
+                      starts unchanged even under NODE_ENV=production. Or set
+                      MISTRI_REPLICAS (ignored by mistri dev unless --replicas
+                      is passed).
       --config <path> Read connections from this file, and the cache,
                       search, webhook, email (smtps://, smtp:// or log:)
                       and OAuth services beside them; the paths in it are
