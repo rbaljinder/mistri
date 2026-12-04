@@ -1482,6 +1482,24 @@
         { "file": "test/joined-data-and-cte.test.ts" },
         { "file": "packages/mistri/src/client/components/sdk/customSite.test.tsx" }
       ]
+    },
+    {
+      "id": "cli-flag-target",
+      "surface": ["cli: flag --target"],
+      "tests": [
+        { "file": "test/check-deploy.test.ts" },
+        { "file": "test/deploy-cloudrun.test.ts" },
+        { "file": "test/deploy-ecs.test.ts" }
+      ]
+    },
+    {
+      "id": "package-export-search",
+      "surface": ["package: export ./search"],
+      "tests": [
+        { "file": "test/search-packs-integration.test.ts" },
+        { "file": "test/search-sqlite.test.ts" },
+        { "file": "test/search-postgres.test.ts" }
+      ]
     }
   ],
   "unmapped": ["cli: flag --ahead", "cli: flag --operator", "cli: flag --rate", "cli: flag --samples"]

@@ -6,7 +6,8 @@
  * Migrations only go forward, so it refuses when a contract migration was applied after the target: the older code
  * would run on a schema that no longer has what it reads.
  */
-import { seen, smoke } from './run.js';
+import { seen } from './probe.js';
+import { smoke } from './run.js';
 import { readConfig } from './config.js';
 import { adapterFor } from './targets/index.js';
 import type { DeployFlags, DeployRow, DeployRunner } from './types.js';

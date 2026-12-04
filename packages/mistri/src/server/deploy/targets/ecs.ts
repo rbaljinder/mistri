@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { CONFIG_FILE, secureOrLocal } from '../config.js';
 import { slugName, targetEnvNeeds } from '../init.js';
-import { seen } from '../run.js';
+import { seen } from '../probe.js';
 import type { DeployConfig, DeployRunner } from '../types.js';
 import type { DeployTargetAdapter, TargetDescriptor, TargetInitRequest, TargetPlanCheck } from './types.js';
 
