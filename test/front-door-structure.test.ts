@@ -19,6 +19,8 @@ const NOT_A_DOOR: Record<string, string> = {
   'packages/engine/src/server/http/frontDoor.ts': 'the door itself',
   'packages/mistri/src/server/virtualization/service.ts':
     'a test double of an outside service (virtual services), answering the App as that service would; nobody signs in to it',
+  'packages/challenge-turnstile/src/stub.ts':
+    'an opt-in loopback test double of Turnstile siteverify for offline tests; never serves an App or user requests',
 };
 
 function sources(dir: string): string[] {
