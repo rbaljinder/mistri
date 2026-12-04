@@ -988,7 +988,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "fonts": {
       "ui": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
       "data": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "heading": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif",
+      "heading": "Newsreader, \"Newsreader Fallback\", \"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",
       "figures": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
     },
     "radius": {
@@ -1487,7 +1487,7 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
     "fonts": {
       "ui": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
       "data": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "heading": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif",
+      "heading": "Newsreader, \"Newsreader Fallback\", \"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",
       "figures": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
     },
     "radius": {

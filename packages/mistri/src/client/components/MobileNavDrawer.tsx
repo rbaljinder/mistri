@@ -75,7 +75,7 @@ function MobileDrawerContents({
               </button>
             ) : null}
             <button ref={close} type="button" className="mobile-nav-close" aria-label={message('navigation.closeMenu')} onClick={onClose}>
-              ×
+              <Icon name="x" size={16} />
             </button>
           </span>
         </header>
@@ -118,7 +118,7 @@ function AccountRows({ onClose }: { onClose: () => void }) {
       {account && (
         <li>
           <button type="button" onClick={press(account)}>
-            <Icon name="lock" className="nav-icon" />
+            <Icon name="user" className="nav-icon" />
             <span className="nav-label">{say('account')}</span>
           </button>
         </li>

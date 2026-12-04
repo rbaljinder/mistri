@@ -273,6 +273,10 @@
       "mistri-built": "./dist/client/components/Sidebar.js",
       "default": "./src/client/components/Sidebar.tsx"
     },
+    "./client/components/Skeleton.js": {
+      "mistri-built": "./dist/client/components/Skeleton.js",
+      "default": "./src/client/components/Skeleton.tsx"
+    },
     "./client/components/TableRoom.js": {
       "mistri-built": "./dist/client/components/TableRoom.js",
       "default": "./src/client/components/TableRoom.tsx"
@@ -629,6 +633,10 @@
       "mistri-built": "./dist/client/fonts/manrope-latin.woff2",
       "default": "./src/client/fonts/manrope-latin.woff2"
     },
+    "./client/fonts/newsreader-latin.woff2": {
+      "mistri-built": "./dist/client/fonts/newsreader-latin.woff2",
+      "default": "./src/client/fonts/newsreader-latin.woff2"
+    },
     "./client/fonts/onest-latin.woff2": {
       "mistri-built": "./dist/client/fonts/onest-latin.woff2",
       "default": "./src/client/fonts/onest-latin.woff2"
@@ -828,6 +836,10 @@
     "./client/visualTheme.js": {
       "mistri-built": "./dist/client/visualTheme.js",
       "default": "./src/client/visualTheme.ts"
+    },
+    "./client/workbenchBase.css": {
+      "mistri-built": "./dist/client/workbenchBase.css",
+      "default": "./src/client/workbenchBase.css"
     },
     "./client/workbenchLook.css": {
       "mistri-built": "./dist/client/workbenchLook.css",

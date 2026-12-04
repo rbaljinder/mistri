@@ -22,6 +22,8 @@ import { primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js'
 import type { AppGanttList } from '@mistriwork/engine/shared/listPresentations.js';
 import { listPresentationColumns } from '@mistriwork/engine/shared/appListColumns.js';
 import { namedCell } from '@mistriwork/kit/client/components/listColumn.js';
+import { Empty, Problem } from '@mistriwork/kit/client/components/Notes.js';
+import { Delayed, GridSkeleton } from '@mistriwork/kit/client/components/Skeleton.js';
 import type { ModalRecord } from './RecordModal.js';
 import type { TableEntry } from '@mistriwork/kit/client/components/TableView.js';
 import { say as sayCopy } from '../copy/lists/components/GanttList.js';
@@ -266,9 +268,16 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
     move();
   };
 
-  if (answer.isError) return <p className="gantt-note">{(answer.error as Error).message}</p>;
-  if (!answer.data) return <div className="gantt" aria-busy="true" />;
-  if (!bars.length) return <p className="gantt-note">{sayCopy('nothingHere')}</p>;
+  if (answer.isError) return <Problem text={(answer.error as Error).message} />;
+  if (!answer.data)
+    return (
+      <div className="gantt" aria-busy="true">
+        <Delayed>
+          <GridSkeleton columns={4} rows={5} />
+        </Delayed>
+      </div>
+    );
+  if (!bars.length) return <Empty text={sayCopy('nothingHere')} />;
   const all = ticksOf(from, to);
   const step = all[0]?.month ? monthStep(width, all.length) : 1;
   const ticks = all.filter((tick) => !tick.month || tick.index % step === 0);
@@ -290,6 +299,9 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
                 {(tick.month ? monthName : weekName).format(tick.day * DAY)}
               </span>
             ))}
+            {now >= from && now <= to && (
+              <span className="gantt-today-head" style={{ insetInlineStart: at(now + 0.5) }} aria-hidden="true" />
+            )}
           </span>
         </div>
         {groups.map((group) => (
@@ -337,7 +349,13 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
                       disabled={!interactive}
                       onFocus={() => setActive(bar.id)}
                       onClick={() => void openRecord(table.id, bar.key, bar.title, 'push', { records })}
-                    ></button>
+                    >
+                      {!bar.mark && (
+                        <span className="gantt-bar-label" aria-hidden="true">
+                          {bar.title}
+                        </span>
+                      )}
+                    </button>
                   ))}
                 </span>
               </div>

@@ -8,7 +8,7 @@
 .account-profile-field > span { color: var(--ink); font-size: var(--text-base); font-weight: 500; }
 .account-profile-field > p { margin: 0; overflow-wrap: anywhere; }
 /* Under the profile form, set off by a rule: the same dialog, a different request. */
-.account-profile-email { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.account-profile-email { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
 .account-profile-email .note { margin: 0 0 var(--space-4h); font-size: var(--text-base); }
 /* The last field's 20px and this make the actions' 24px (style.css, .form-actions). */
 .account-profile footer.form-actions { justify-content: flex-end; margin-top: var(--space-2); }

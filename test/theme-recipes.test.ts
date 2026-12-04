@@ -232,6 +232,8 @@ test('a face the kit ships is a sheet of its own: a theme set in it brings the f
   assert.ok(recipeAttributes(themePreset('parlor')!).sheets.includes('gabarito'));
   assert.ok(recipeAttributes(themePreset('signal')!).sheets.includes('inter'));
   assert.ok(recipeAttributes(themePreset('signal')!).sheets.includes('geistmono'));
+  assert.ok(recipeAttributes(themePreset('atelier')!).sheets.includes('newsreader'));
+  assert.ok(recipeAttributes(themePreset('gallery')!).sheets.includes('newsreader'));
   // And each face sheet exists, declaring the family its stack names.
   assert.match(readFileSync(at('interFace.css'), 'utf8'), /font-family: Inter;/);
   assert.match(readFileSync(at('barlowFace.css'), 'utf8'), /font-family: Barlow;/);
@@ -239,6 +241,7 @@ test('a face the kit ships is a sheet of its own: a theme set in it brings the f
   assert.match(readFileSync(at('gabaritoFace.css'), 'utf8'), /font-family: Gabarito;/);
   assert.match(readFileSync(at('onestFace.css'), 'utf8'), /font-family: Onest;/);
   assert.match(readFileSync(at('geistmonoFace.css'), 'utf8'), /font-family: 'Geist Mono';/);
+  assert.match(readFileSync(at('newsreaderFace.css'), 'utf8'), /font-family: Newsreader;/);
   // A worklist's tile is the section's mark, never the accent (a row in alarm wears its tone, DashboardBlocks.css): in the App's colour it would speak for what a colour
   // means (a warning sign in a green brand reads as fine, everything in an orange one as a warning).
   const tile =

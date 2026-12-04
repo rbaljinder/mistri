@@ -188,7 +188,6 @@ const STATIC = [
   '/features.css',
   '/page.css',
   '/composer.css',
-  '/sql.css',
   '/visualThemes.css',
   '/customThemes.css',
   '/structure.css',

@@ -119,12 +119,17 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    `maxWidth`), and splitting `parts.sdk` out of `shell` (like rc.65's `parts.guest`) so cold public custom pages never
    download the 662 KB staff `shell` chunk. Measured: site style 66.1 KB br, app style 66.4 KB br, app script 456.5 KB
    br (+3.4 KB over 453.1 KB from compressing `sdk` and `shell` as separate files); set ~3% above. Public and site
-   script targets held (site script has 3.9% room). */
+   script targets held (site script has 3.9% room).
+
+   Lowered for 1.2.0 CSS slimdown: extracted 1,103 lines of strictly Workbench-only rules from `style.css` into
+   `workbenchBase.css` and removed `/sql.css` from App first-paint `index.html` (both now imported by
+   `workbenchLook.css`). Measured: public style 461.6 KB / 60.8 KB br, site style 465.3 KB / 61.6 KB br, app style
+   466.0 KB / 61.9 KB br; lowered ~3% above. */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 520_000, br: 67_300 } },
-    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 520_000, br: 69_400 } },
-    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 523_000, br: 69_700 } },
+    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 487_000, br: 64_200 } },
+    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 491_000, br: 65_100 } },
+    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 492_000, br: 65_400 } },
   },
 };
 
@@ -168,8 +173,10 @@ export const EMBED_BUDGET = {
      (the sdk host's read queue) and a refused read named on its own section, both drawn by the served shell. Raw is
      whitespace a host's minifier removes; the brotli target held. Set about 3% above.
      Lowered with the dependency refresh (Vite 8.4 / Rolldown 1.3): measured 769,121 raw (over 5% under 810,000); reset
-     about 3% above. */
-  shell: { raw: 792_000, br: 109_000 },
+     about 3% above.
+     Lowered for 1.2.0 CSS slimdown (Workbench CSS extracted out of index.html): measured 710.8 KB / 99.8 KB br; set
+     ~3% above. */
+  shell: { raw: 750_000, br: 105_400 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk

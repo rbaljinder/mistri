@@ -153,6 +153,7 @@ export function EnterDealerDialog({
         <label className="enter-dealer-field">
           <span>{say('reason')}</span>
           <input
+            data-slot="input"
             ref={refs.reason}
             type="text"
             value={reason}
@@ -179,6 +180,7 @@ export function EnterDealerDialog({
               <label className="enter-dealer-field">
                 <span>{say('common.password')}</span>
                 <input
+                  data-slot="input"
                   ref={refs.password}
                   type="password"
                   autoComplete="current-password"

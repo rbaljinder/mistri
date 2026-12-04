@@ -77,20 +77,6 @@
     "reason": "shadow"
   },
   {
-    "file": "packages/kit/src/client/style.css",
-    "context": ":where(:root:not([data-visual-theme])) .tpl",
-    "property": "box-shadow",
-    "value": "-8px 0 24px rgb(0 0 0 / 0.10)",
-    "reason": "shadow"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
-    "context": ":where(:root:not([data-visual-theme])) .ask",
-    "property": "box-shadow",
-    "value": "0 18px 60px rgb(0 0 0 / 0.28)",
-    "reason": "shadow"
-  },
-  {
     "file": "packages/kit/src/client/themeFamilies.css",
     "context": ":root[data-theme-style]",
     "property": "--shadow-pop",
