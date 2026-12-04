@@ -368,7 +368,7 @@ export declare function Icon(props: {
   className?: string;
 }): ReactTypes.ReactElement;
 
-/** First-class SPA link: resolves a `page`, `view`, `home`, or `href` into a semantic `<a href>` and follows in-app routes without full document reloads while preserving modifier/middle clicks. @preview */
+/** First-class SPA link: resolves a `page`, `view`, `home`, or `href` into a semantic `<a href>` and follows in-app routes without full document reloads while preserving modifier/middle clicks. */
 export declare function Link(
   props: {
     page?: string;
@@ -381,7 +381,7 @@ export declare function Link(
     children?: ReactTypes.ReactNode;
     className?: string;
     ref?: ReactTypes.Ref<HTMLAnchorElement>;
-  } & Omit<ReactTypes.AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'children' | 'className' | 'aria-label'>,
+  } & Omit<ReactTypes.AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'children' | 'className' | 'aria-label' | 'onChange'>,
 ): ReactTypes.ReactElement;
 
 /** A card that is one control: a button with `onClick`, a link with `href` (an address of this App is followed in place), toggled with `selected`.

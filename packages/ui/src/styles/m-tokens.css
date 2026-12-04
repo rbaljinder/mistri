@@ -71,23 +71,24 @@
     --m-weight-bold: 600;
     --m-weight-heavy: 650;
 
-    /* The type scale. Every size and its line height scale together with --type-k so 14px–16px base themes
-       never squeeze lines into fixed rem boxes. */
+    /* The type scale. Every size has its own line height and each is a whole number of pixels, so a line of
+       text, and the box around it, and everything under that, lands on the pixel grid: a height of 19.5 puts
+       every edge below it on a half pixel, where a hairline is drawn as two grey ones. */
     --m-size-2xs: var(--text-xs);
     --m-size-xs: var(--text-sm);
-    --m-lead-xs: calc(1.125rem * var(--type-k, 1));
+    --m-lead-xs: 1.125rem;
     --m-size-sm: var(--m-text);
-    --m-lead-sm: calc(1.25rem * var(--type-k, 1));
+    --m-lead-sm: 1.25rem;
     --m-size-md: var(--text-md);
-    --m-lead-md: calc(1.3125rem * var(--type-k, 1));
+    --m-lead-md: 1.25rem;
     --m-size-lg: calc(15px * var(--type-k, 1));
-    --m-lead-lg: calc(1.375rem * var(--type-k, 1));
+    --m-lead-lg: 1.375rem;
     --m-size-xl: var(--text-lg);
-    --m-lead-xl: calc(1.5rem * var(--type-k, 1));
+    --m-lead-xl: 1.5rem;
     --m-size-2xl: calc(18px * var(--type-k, 1));
-    --m-lead-2xl: calc(1.5rem * var(--type-k, 1));
+    --m-lead-2xl: 1.5rem;
     --m-size-3xl: var(--text-xl);
-    --m-lead-3xl: calc(1.75rem * var(--type-k, 1));
+    --m-lead-3xl: 1.75rem;
     /* What running text is set at where nothing says otherwise: a host puts it on its page. */
     --m-leading: var(--m-lead-sm);
 

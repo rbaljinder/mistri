@@ -853,7 +853,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // Unreleased: configurable session timeouts (`auth.session`: `session`, `idle`, `absolute`: 3 entries; 3 new names): 2032/622.
     // Unreleased: declarative App API runtime settings (`api.integers`, `api.requestsPerMinute`: 2 entries; 2 new names): 2034/624.
     // Unreleased: structured confirmation copy (`confirm: { title?, body?, yes? }` on actions and machine transitions: 6 entries; 1 new name `yes`): 2040/625.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2040, names: 625 });
+    // 1.1.0: public site chrome options (`ui.site.navAlign`, `ui.site.showName`, `ui.site.maxWidth`: 3 entries; 3 new names)
+    // and declarative image CSP origins (`ui.csp.imgSrc`: 1 entry; 1 new name): 2044/629.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2044, names: 629 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {
