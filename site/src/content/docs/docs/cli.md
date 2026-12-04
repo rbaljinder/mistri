@@ -82,6 +82,7 @@ The server's flags: where the data is, how it is served, and what an App adds.
 | `--drain-delay <s>` | Seconds /readyz answers 503 before the listener closes on SIGTERM, so a balancer that probes takes this instance out first (default 0, up to 120). Or set MISTRI_DRAIN_DELAY. |
 | `--shutdown-grace <s>` | Seconds a response still unfinished after the drain may keep the process before it is cut (default 10, 1 to 300). Hold the drain and this inside the platform's stop timeout. Or set MISTRI_SHUTDOWN_GRACE. |
 | `--workers <n|auto>` | Processes serving the one port (default auto: one per core the container is given, its CPU quota and 256 MiB of its memory limit each, at most 64); a session's requests stay on one. More requests at once, not a faster page. PostgreSQL only: a SQLite start is one process unless asked. 1 turns it off; mistri dev is always one. Or set MISTRI_WORKERS. |
+| `--replicas <n>` | Expected instance count behind a load balancer (default 1, 1 to 1000). When > 1, startup refuses SQLite stores, missing MISTRI_FORM_KEY on public command pages, and missing Valkey "cache" service. Single-instance SQLite starts unchanged even under NODE_ENV=production. Or set MISTRI_REPLICAS (ignored by mistri dev unless --replicas is passed). |
 | `--config <path>` | Read connections from this file, and the cache, search, webhook, email (smtps://, smtp:// or log:) and OAuth services beside them; the paths in it are relative to its folder |
 | `--no-config` | Ignore any config file |
 | `--no-live` | Turn live sync off, even for an App that asks for it (live: true): its open pages then refresh on focus and after their own saves. Nothing is written to the change store and /api/live answers 204. |
@@ -1142,7 +1143,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--record` | [Reading the read audit](#reading-the-read-audit) |
 | `--reindex` | [Options](#options) |
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
-| `--replicas` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--replicas` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit) |
 | `--role` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline) |
 | `--roles` | [A tenant App's first boot](#a-tenant-apps-first-boot) |

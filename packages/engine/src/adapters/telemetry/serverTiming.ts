@@ -367,6 +367,17 @@ export async function timedPart<T>(name: string, work: () => Promise<T>): Promis
   }
 }
 
+/** Record one synchronous local database query (e.g. SQLite) into the active request's `db-<label>` Server-Timing entry. */
+export function recordDbQuery(label: string, durationMs: number): void {
+  const timing = on ? storage.getStore() : undefined;
+  if (!timing) return;
+  const count = timing.dbOf(label);
+  count.flights += 1;
+  count.queries += 1;
+  count.waitMs += Math.max(0, durationMs);
+  count.maxBusy = Math.max(count.maxBusy, 1);
+}
+
 /**
  * `work`, outside whatever request it was asked from: for a process's own work that one request only set off. A
  * timer or promise begun inside a request carries the request's timing to everything it runs, so a live sync pass a
