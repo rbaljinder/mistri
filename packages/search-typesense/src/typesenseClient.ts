@@ -9,17 +9,12 @@
  * deadline and byte cap as any API, and a failure is a `SearchUnavailable`
  * whose message names the service and never its key.
  *
- * It is core's `SearchIndex` (packages/mistri/src/server/app/searchProvider.ts), and nothing
+ * It is core's `SearchIndex` (`@mistriwork/mistri/search`), and nothing
  * of Typesense's own shape leaves this file: a tenant's scope becomes a
  * `filter_by` here, not in core.
  */
-import { request, HttpSourceError, type EgressPolicy, type EgressReply } from '../../../packages/engine/src/adapters/http/egress.js';
-import {
-  SearchUnavailable,
-  type SearchDocument,
-  type SearchIndex,
-  type SearchScope,
-} from '../../../packages/mistri/src/server/app/searchProvider.js';
+import { request, HttpSourceError, type EgressPolicy, type EgressReply } from '@mistriwork/engine/adapters/http/egress.js';
+import { SearchUnavailable, type SearchDocument, type SearchIndex, type SearchScope } from '@mistriwork/mistri/search';
 
 interface TypesenseConnection {
   /** Ends in "/". */

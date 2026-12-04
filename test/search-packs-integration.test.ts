@@ -21,11 +21,14 @@ import {
 } from '@mistriwork/mistri/search';
 import { sqliteSearch, type SqliteSearchConnectionConfig } from '@mistriwork/search-sqlite';
 import { postgresSearch, type PostgresSearchConnectionConfig } from '@mistriwork/search-postgres';
+import { typesenseSearch, type TypesenseConnectionConfig } from '@mistriwork/search-typesense';
 
 const _sqliteTypeCheck: SqliteSearchConnectionConfig | undefined = undefined;
 const _postgresTypeCheck: PostgresSearchConnectionConfig | undefined = undefined;
+const _typesenseTypeCheck: TypesenseConnectionConfig | undefined = undefined;
 void _sqliteTypeCheck;
 void _postgresTypeCheck;
+void _typesenseTypeCheck;
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { hasSearchFor, indexerFor } from '../packages/mistri/src/server/app/appSearchRuntime.js';
@@ -177,10 +180,17 @@ export default defineApp({
     assert.equal(closed, true, 'handler.close() closed the plugged search provider');
   });
 
-  test('SearchUnavailable and postgresSearch export cleanly from the public packages', () => {
+  test('SearchUnavailable, postgresSearch, and typesenseSearch export cleanly from the public packages', () => {
     const error = new SearchUnavailable('fts unavailable');
     assert.equal(error.name, 'SearchUnavailable');
-    const provider = postgresSearch([{ name: 'pg', url: 'postgres://localhost/unused' }]);
-    assert.equal(provider.index('other'), undefined);
+    const pgProvider = postgresSearch([{ name: 'pg', url: 'postgres://localhost/unused' }]);
+    assert.equal(pgProvider.index('other'), undefined);
+    const tsProvider = typesenseSearch([{ name: 'ts', url: 'https://search.example.com:8108' }]);
+    assert.equal(tsProvider.index('other'), undefined);
+    const first = tsProvider.index('ts');
+    assert.ok(first);
+    assert.equal(tsProvider.index('ts'), first, 'caches opened TypesenseClient');
+    tsProvider.close();
+    assert.notEqual(tsProvider.index('ts'), first, 'close() clears cached TypesenseClient');
   });
 });

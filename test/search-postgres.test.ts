@@ -1,5 +1,5 @@
 /**
- * The Postgres tsvector search pack (packs/search-postgres): a provider
+ * The Postgres tsvector search pack (packages/search-postgres): a provider
  * that holds its index in tables in the database the connection names, on
  * `pg`, and answers the same seam the memory provider and the SQLite pack
  * do — ensureCollection, upsert, remove, search with an optional

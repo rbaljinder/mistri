@@ -21,7 +21,7 @@ import { indexerFor, tenantSearchAdapter } from '../packages/mistri/src/server/a
 import { plugSearch } from '../packages/mistri/src/server/app/searchProvider.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
-import { typesenseSearch } from '../packs/search-typesense/src/index.js';
+import { typesenseSearch } from '@mistriwork/search-typesense';
 import { startFakeTypesense, type FakeTypesense } from './support/fakeTypesense.js';
 
 const KEY = 'tenant-search-key';

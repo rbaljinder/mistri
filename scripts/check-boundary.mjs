@@ -44,7 +44,7 @@ import { API } from 'typescript/unstable/sync';
 import { readEntries, splitName, workspaceProblems, ENTRIES } from './boundary/entries.mjs';
 import { published } from './pack-manifest.mjs';
 
-export const LAYERS = ['engine', 'ui', 'kit', 'browser', 'mistri', 'cloudflare', 'search'];
+export const LAYERS = ['engine', 'ui', 'kit', 'browser', 'mistri', 'cloudflare', 'search', 'challenge'];
 /** What each layer may import. */
 const MAY = {
   engine: ['engine'],
@@ -56,6 +56,8 @@ const MAY = {
   cloudflare: ['cloudflare'],
   /* Search provider packs plug into mistri's public `@mistriwork/mistri/search` seam; core never imports a pack. */
   search: ['search', 'mistri', 'engine'],
+  /* Challenge provider packs plug into `@mistriwork/mistri/commands`'s `HumanCheck` seam; core never imports a pack. */
+  challenge: ['challenge', 'mistri', 'kit', 'ui', 'engine'],
 };
 export const ALLOW = 'scripts/boundary/allow.json';
 const WRITE = 'node scripts/check-boundary.mjs --write';

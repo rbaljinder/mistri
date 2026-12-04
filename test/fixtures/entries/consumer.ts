@@ -36,6 +36,8 @@ import * as cloudflare from '@mistriwork/cloudflare';
 import * as cloudflareHostCertificates from '@mistriwork/cloudflare/host-certificates';
 import * as searchSqlite from '@mistriwork/search-sqlite';
 import * as searchPostgres from '@mistriwork/search-postgres';
+import * as searchTypesense from '@mistriwork/search-typesense';
+import * as challengeTurnstile from '@mistriwork/challenge-turnstile';
 
 /** Compiles only when the module exports at least one value. */
 const some = <A>(any: [A] extends [never] ? false : true) => any;
@@ -74,4 +76,6 @@ export const entries = {
   '@mistriwork/cloudflare/host-certificates': some<keyof typeof cloudflareHostCertificates>(true),
   '@mistriwork/search-sqlite': some<keyof typeof searchSqlite>(true),
   '@mistriwork/search-postgres': some<keyof typeof searchPostgres>(true),
+  '@mistriwork/search-typesense': some<keyof typeof searchTypesense>(true),
+  '@mistriwork/challenge-turnstile': some<keyof typeof challengeTurnstile>(true),
 };

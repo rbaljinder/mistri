@@ -12,7 +12,7 @@ over SQLite, with no call leaving the machine.
   as its choices and draws its color field with the App's own input component;
   a signed-in list.
 - `commands.ts` — the two public commands, the human check (Turnstile's local
-  stand-in from `packs/challenge-turnstile`, started in the server's process)
+  stand-in from `@mistriwork/challenge-turnstile`, started in the server's process)
   and the `--commands` entry. Server-only.
 - `pages/lobby.page.tsx` — a public free-form page whose command goes through
   the page's own door with its ticket, and whose select of makes is drawn from

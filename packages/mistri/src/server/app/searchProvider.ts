@@ -4,15 +4,14 @@
  *
  * Core rides on the database. A resource's `search` block names a connection
  * and the fields an index holds; what answers it is a provider, and the
- * providers are packs (packs/search-typesense is the first, packs/search-sqlite
- * the second, packs/search-postgres the third), not core, so a deployment
- * that wants Typesense, SQLite FTS5, Postgres tsvector or another engine
- * chooses it and core never carries a vendor's client or config. Without a provider plugged in, a
- * `search` block is refused at startup and a text filter runs on the database.
+ * providers are packs (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+ * `@mistriwork/search-typesense`), not core, so a deployment that wants
+ * Typesense, SQLite FTS5, Postgres tsvector or another engine chooses it and
+ * core never carries a vendor's client or config. Without a provider plugged
+ * in, a `search` block is refused at startup and a text filter runs on the
+ * database.
  *
- * Internal on purpose: nothing exports it from an entry point, so it does not
- * freeze at 1.0. The packs ship after 1.0 and consume it then, when it is
- * made public with the API they need.
+ * Exported through `@mistriwork/mistri/search` (Preview).
  */
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 

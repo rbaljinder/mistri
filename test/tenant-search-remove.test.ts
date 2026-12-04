@@ -13,7 +13,7 @@ import { memorySearchProvider, MEMORY_SEARCH_CONNECTION } from '../packages/mist
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { sqliteSearch } from '@mistriwork/search-sqlite';
-import { typesenseSearch } from '../packs/search-typesense/src/index.js';
+import { typesenseSearch } from '@mistriwork/search-typesense';
 import { startFakeTypesense, type FakeTypesense } from './support/fakeTypesense.js';
 
 const connection = 'tenant-search-remove';

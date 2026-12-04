@@ -14,11 +14,8 @@
  *
  * `turnstileStub()` (./stub.ts) stands in for Cloudflare in a test: a local siteverify and a widget script, so a
  * test — node or browser — makes no live call.
- *
- * Unpublished until after 1.0: it reaches into core by path for one type, and the seam it plugs into is held to the
- * same freeze as the rest of `@mistriwork/mistri/commands` from then.
  */
-import type { ChallengeRequest, HumanCheck } from '../../../packages/mistri/src/server/commands/challenges.js';
+import type { ChallengeRequest, HumanCheck } from '@mistriwork/mistri/commands';
 
 export { turnstileStub } from './stub.js';
 export type { TurnstileStub, TurnstileStubOptions } from './stub.js';

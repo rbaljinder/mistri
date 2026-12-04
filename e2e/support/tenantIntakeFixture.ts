@@ -8,7 +8,7 @@ import { createAppAuth } from '../../packages/mistri/src/server/auth/auth.js';
 import { defineCommand, defineCommands } from '../../packages/mistri/src/server/commands/businessCommands.js';
 import { defineChallenges } from '../../packages/mistri/src/server/commands/challenges.js';
 import { shape, text } from '../../packages/mistri/src/server/commands/commandShapes.js';
-import { turnstile, turnstileStub } from '../../packs/challenge-turnstile/src/index.js';
+import { turnstile, turnstileStub } from '@mistriwork/challenge-turnstile';
 import { defineAppTenantPolicy } from '../../packages/mistri/src/server/policy/appTenantPolicy.js';
 import { createTenantAuthenticatedHttpServer } from '../../packages/mistri/src/server/tenant/tenantAuthenticatedHttp.js';
 import { createSqliteTenantAdministration, provisionSqliteTenantStore } from '../../packages/mistri/src/server/tenant/tenantStore.js';

@@ -1,7 +1,8 @@
 /**
  * Public entry point `@mistriwork/mistri/search`: the seam a search provider
- * pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, or a
- * custom implementation) implements and plugs into mistri.
+ * pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+ * `@mistriwork/search-typesense`, or a custom implementation) implements and
+ * plugs into mistri.
  */
 export {
   SearchUnavailable,

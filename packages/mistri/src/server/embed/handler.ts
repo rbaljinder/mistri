@@ -54,8 +54,8 @@ export interface HandlerOptions {
   jobs?: string;
   /**
    * A search provider pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
-   * or a custom `SearchProvider` from `@mistriwork/mistri/search`) answering the
-   * connections declared by resources' `search` blocks. Closed with `close()`.
+   * `@mistriwork/search-typesense`, or a custom `SearchProvider` from `@mistriwork/mistri/search`)
+   * answering the connections declared by resources' `search` blocks. Closed with `close()`.
    */
   search?: SearchProvider;
   /** A host on another origin than `publicOrigin`, or framing the App's pages. */

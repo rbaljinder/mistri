@@ -55,7 +55,8 @@ At 1.0 these stay Preview:
 - Behavior analytics (including `inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`).
 - SCIM provisioning.
 - The Gantt presentation.
-- A resource's `search` (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, and `@mistriwork/mistri/search`).
+- A resource's `search` (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`, and `@mistriwork/mistri/search`).
+- `@mistriwork/challenge-turnstile` (Cloudflare Turnstile human-check pack).
 - An installable PWA (`ui.pwa`).
 - Control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
 - `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).

@@ -19,7 +19,7 @@ import {
   shape,
   text,
 } from '@mistriwork/mistri/commands';
-import { turnstile, turnstileStub } from '../../../../packs/challenge-turnstile/src/index.ts';
+import { turnstile, turnstileStub } from '@mistriwork/challenge-turnstile';
 
 const shop = defineSource('shop');
 

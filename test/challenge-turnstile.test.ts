@@ -9,13 +9,24 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { turnstile, turnstileStub, TURNSTILE_SCRIPT_URL } from '../packs/challenge-turnstile/src/index.js';
+import {
+  turnstile,
+  turnstileStub,
+  TURNSTILE_SCRIPT_URL,
+  TURNSTILE_VERIFY_URL,
+  type TurnstileOptions,
+  type TurnstileStub,
+  type TurnstileStubOptions,
+} from '@mistriwork/challenge-turnstile';
 import { challengePasses, defineChallenges } from '../packages/mistri/src/server/commands/challenges.js';
 
 test('a person passes, anyone else does not, and siteverify is asked with the secret, token and address', async () => {
-  const stub = await turnstileStub({ secret: 's3cret', people: ['person'] });
+  assert.match(TURNSTILE_VERIFY_URL, /^https:\/\/challenges\.cloudflare\.com\//);
+  const stubOpts: TurnstileStubOptions = { secret: 's3cret', people: ['person'] };
+  const stub: TurnstileStub = await turnstileStub(stubOpts);
   try {
-    const check = turnstile({ siteKey: 'site', secret: 's3cret', verifyUrl: stub.verifyUrl });
+    const opts: TurnstileOptions = { siteKey: 'site', secret: 's3cret', verifyUrl: stub.verifyUrl };
+    const check = turnstile(opts);
     assert.equal(await check.verify('person', { ip: '203.0.113.9' }), true);
     assert.equal(await check.verify('robot', { ip: '203.0.113.9' }), false);
     assert.equal(await check.verify('x'.repeat(2049), { ip: '203.0.113.9' }), false, 'past Turnstile size: not asked');

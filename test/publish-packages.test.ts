@@ -24,6 +24,8 @@ test('packages come in dependency order, and a pending/live split keeps it', () 
     '@mistriwork/cloudflare',
     '@mistriwork/search-sqlite',
     '@mistriwork/search-postgres',
+    '@mistriwork/search-typesense',
+    '@mistriwork/challenge-turnstile',
   ]);
   const { live, pending } = plan(packagesInOrder(), (name: string) => name === '@mistriwork/engine' || name === '@mistriwork/ui');
   assert.deepEqual(
@@ -80,6 +82,8 @@ test('a half-published release publishes the rest, in order, under the right tag
       'packages/cloudflare',
       'packages/search-sqlite',
       'packages/search-postgres',
+      'packages/search-typesense',
+      'packages/challenge-turnstile',
     ],
   );
   assert.ok(
@@ -114,6 +118,8 @@ test('--dry-run publishes nothing; --check warns on a partial release and fails 
       '@mistriwork/cloudflare',
       '@mistriwork/search-sqlite',
       '@mistriwork/search-postgres',
+      '@mistriwork/search-typesense',
+      '@mistriwork/challenge-turnstile',
     ],
     ['--check'],
   );

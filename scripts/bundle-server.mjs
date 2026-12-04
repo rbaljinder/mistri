@@ -50,6 +50,8 @@ const PACKAGE_DIST = new Map([
   ['@mistriwork/cloudflare/', resolve(ROOT, 'packages/cloudflare/dist') + sep],
   ['@mistriwork/search-sqlite/', resolve(ROOT, 'packages/search-sqlite/dist') + sep],
   ['@mistriwork/search-postgres/', resolve(ROOT, 'packages/search-postgres/dist') + sep],
+  ['@mistriwork/search-typesense/', resolve(ROOT, 'packages/search-typesense/dist') + sep],
+  ['@mistriwork/challenge-turnstile/', resolve(ROOT, 'packages/challenge-turnstile/dist') + sep],
 ]);
 
 function toPosix(p) {

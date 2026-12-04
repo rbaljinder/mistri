@@ -1,5 +1,5 @@
 /**
- * The SQLite FTS5 search pack (packs/search-sqlite): a provider that holds
+ * The SQLite FTS5 search pack (packages/search-sqlite): a provider that holds
  * its index in a file, on Node's built-in `node:sqlite`, and answers the
  * same seam the memory provider and the Typesense pack do — ensureCollection,
  * upsert, remove, search with an optional exact-match scope. A phrase hit is

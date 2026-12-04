@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { DEFAULT_POLICY } from '../packages/engine/src/adapters/http/egress.js';
-import { TypesenseClient, typesenseConnectionOf, typesenseSearch } from '../packs/search-typesense/src/index.js';
+import { TypesenseClient, typesenseConnectionOf, typesenseSearch } from '@mistriwork/search-typesense';
 import { SearchUnavailable } from '../packages/mistri/src/server/app/searchProvider.js';
 import { startFakeTypesense, type FakeTypesense } from './support/fakeTypesense.js';
 
