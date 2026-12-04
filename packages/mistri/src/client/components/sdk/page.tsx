@@ -447,7 +447,7 @@ export function CommandButton({
      asks, its form opens filled with them (a Take a payment button beside the amount owed). */
   const run = () =>
     void handle
-      .run(row, values, { label, ...(recordLabel ? { recordLabel } : {}) })
+      .run(row, values, { ...(recordLabel ? { label: recordLabel } : {}), ...(props.label ? { verbLabel: props.label } : {}) })
       .then((outcome) => {
         if (outcome.status === 'applied')
           host.announce(done ?? outcome.message ?? say('commandDone', { label }), 'ok', { output: outcome.output });

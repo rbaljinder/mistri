@@ -698,22 +698,36 @@ test('known business refusal after absence preserves its safe code and rollback 
 test('a conflict with a row the tenant cannot see says nothing about it, and still records why', async (t) => {
   const f = await fixture(t),
     service = await f.issue();
-  /* db_item is UNIQUE(tenant_id COLLATE BINARY, business_id), and the index it
-     refused on spans rows outside what this caller may read. The platform
-     cannot tell a conflict with the tenant's own row from one with a row kept
-     invisible, so under a scoped invocation it names neither: the answer stays
-     the value-free one, and the reason is kept where only the owner reads it. */
+  /* db_item has a tenant-scoped UNIQUE(tenant_id COLLATE BINARY, business_id) AND a global PRIMARY KEY(id).
+     A conflict on the tenant-scoped unique key with north's own visible row classifies as `duplicate_record` (409)
+     so callers are not given a 503 retryable error, while a conflict against another tenant's hidden row (`south-row`)
+     refuses as `forbidden` without disclosing the hidden row, keeping the trusted cause for the owner. */
   f.control.handle = async (context, input) => {
     await context.tx.insert({ table: 'item', values: { id: 'second-north', business_id: 'same-business', version: 0, name: 'Second' } });
     return { ...input, version: 1 };
   };
   await assert.rejects(service.execute(request, north, f.body()), (error: unknown) => {
-    refused('not_applied', 'temporarily_unavailable')(error);
+    refused('not_applied', 'duplicate_record')(error);
     assert.equal(writeFailureKind(refusalCause(error)), 'unique', 'the owner can still say what refused');
     return true;
   });
   assert.equal(f.version(), 0);
   assert.deepEqual(f.counts(), [0, 0]);
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM db_item WHERE name='Second'").get()!.n, 0);
+
+  // Invisible cross-tenant conflict on global primary key `south-row` stays forbidden with no existence oracle.
+  f.control.handle = async (context, input) => {
+    await context.tx.insert({ table: 'item', values: { id: 'south-row', business_id: 'unique-business', version: 0, name: 'Second' } });
+    return { ...input, version: 1 };
+  };
+  await assert.rejects(
+    service.execute(request, north, f.body('north', { idempotencyKey: 'tenant-attempt-hidden-unique' })),
+    (error: unknown) => {
+      refused('not_applied', 'forbidden')(error);
+      assert.match(String(refusalCause(refusalCause(error))), /unique rule/i);
+      return true;
+    },
+  );
   assert.equal(f.db.prepare("SELECT count(*) AS n FROM db_item WHERE name='Second'").get()!.n, 0);
 });
 

@@ -39,7 +39,7 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
 import { PAGE_HEADER } from '@mistriwork/engine/shared/pageRoutes.js';
 import { DEFAULT_READ_AUDIT_COALESCE_MS, type ReadAuditPolicy } from '../shared/appModel.js';
-import { READ_AUDIT_LIMITS, type ReadAuditRow, type ReadRoute } from '../adapters/readAudit/readAudit.js';
+import { assertReadAuditRow, READ_AUDIT_LIMITS, type ReadAuditRow, type ReadRoute } from '../adapters/readAudit/readAudit.js';
 import { emitReadAuditRow } from './readAuditStream.js';
 
 /** Where audited rows are written, resolved with the reader's grant. */
@@ -516,4 +516,41 @@ export async function auditEventFeed(
   );
   const failed = settled.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
   if (failed) throw failed.reason;
+}
+
+/** Buffer audited command reads inside a transaction so they flush once before COMMIT and stream only post-commit. */
+export function holdCommandReadAudit(
+  readAudit: CommandReadAudit | undefined,
+  appendReadAudit: ((rows: readonly ReadAuditRow[]) => Promise<void>) | undefined,
+): { heldAudits: HeldReadAuditEntry[]; heldAudit: CommandReadAudit | undefined } {
+  const heldAudits: HeldReadAuditEntry[] = [];
+  const heldAudit: CommandReadAudit | undefined = readAudit && {
+    ...readAudit,
+    sink: Object.freeze<ReadAuditSink>({
+      ...readAudit.sink,
+      held: true,
+      append: async (row, connection) => {
+        if (typeof appendReadAudit !== 'function') throw new Error('this database keeps no read audit in a command transaction');
+        assertReadAuditRow(row);
+        heldAudits.push({ row, connection });
+      },
+    }),
+  };
+  return { heldAudits, heldAudit };
+}
+
+/** Flush buffered command read-audit rows into the active transaction's journal in 256-row batches. */
+export async function flushHeldReadAudits(
+  appendReadAudit: ((rows: readonly ReadAuditRow[]) => Promise<void>) | undefined,
+  heldAudits: readonly HeldReadAuditEntry[],
+): Promise<void> {
+  if (!heldAudits.length) return;
+  try {
+    const rows = heldAudits.map((entry) => entry.row);
+    for (let i = 0; i < rows.length; i += 256) await appendReadAudit!(rows.slice(i, i + 256));
+  } catch (error) {
+    throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
+      cause: error,
+    });
+  }
 }

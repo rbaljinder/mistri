@@ -681,7 +681,9 @@ command's id; never a support visit's id or a row's key.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `resources.*.frozen` | string | Stable | Rows that take no change: a condition in the query language, judged against the stored row ('status = closed'). A row it matches is refused every update, delete and command on every door (409 frozen) and drawn read-only; creating rows is unaffected. |
+| `resources.*.frozen` | string \| object | Stable | Rows that take no change: a condition in the query language ('status = closed') or { when, message? }, judged against the stored row. A row it matches is refused every update, delete and command on every door (409 frozen) and drawn read-only; creating rows is unaffected. |
+| `resources.*.frozen.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.frozen.when` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
 
 ## `resources.*.hidden`
 

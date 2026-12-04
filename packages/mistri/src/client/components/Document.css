@@ -207,16 +207,17 @@
   .doc-room { display: block; }
   .doc-sheet { max-width: none; min-height: 0; padding: 0; border: 0; font-size: 10pt; }
   .doc-letterhead { flex-direction: row; }
-  /* Hold printed tables inside the sheet while sizing figure columns to their content so currency values never
-     split mid-figure and two-word headers wrap on spaces rather than clipping with an ellipsis. */
-  .doc-table { table-layout: auto; width: 100%; }
+  /* Hold printed tables inside the sheet with fixed layout while giving figure columns enough width and nowrap so
+     currency values never split mid-figure and two-word headers wrap on spaces rather than clipping with an ellipsis. */
+  .doc-table { table-layout: fixed; width: 100%; }
   .doc-table :is(th, td) { overflow: visible; text-overflow: clip; }
   .doc-table td { overflow-wrap: anywhere; }
   .doc-table th { white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
-  .doc-table td.is-figure { white-space: nowrap; overflow-wrap: normal; word-break: normal; width: 1%; }
-  .doc-table th.is-figure { white-space: normal; width: 1%; }
+  .doc-table .is-figure { width: 15%; }
+  .doc-table td.is-figure { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+  .doc-table th.is-figure { white-space: normal; }
   .doc-table .is-figure + .is-figure { padding-left: var(--space-3); }
-  .doc-table .is-fit { white-space: normal; width: auto; padding-right: var(--space-3); }
+  .doc-table .is-fit { white-space: normal; width: 13%; padding-right: var(--space-3); }
   .doc-table .is-words { width: auto; }
   /* Many columns: tighter type and padding, so a figure keeps to its column. */
   .doc-table[data-wide] :is(th, td) { padding-inline: var(--space-2); font-size: 8.5pt; }

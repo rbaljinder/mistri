@@ -362,12 +362,72 @@ describe('Finding #7: commandFailure scoped constraint & PG 22xxx classification
     assert.equal(callRethrow(pg22001, true).code, 'invalid_input');
   });
 
-  test('classifies UniqueScopeRefusal on scoped runs as duplicate_record without leaking column names or values', async () => {
-    const { UniqueScopeRefusal } = await import('../packages/engine/src/adapters/scoped/scopedTransaction.js');
-    const conflict = callRethrow(new UniqueScopeRefusal('duplicate value'), true);
-    assert.equal(conflict.code, 'duplicate_record');
-    assert.equal(conflict.field, undefined);
-    assert.equal(conflict.message, 'A record with this value already exists.');
+  test('classifies visible in-scope unique conflicts on scoped runs as duplicate_record while keeping invisible ones forbidden', async () => {
+    const { createScopedTransaction } = await import('../packages/engine/src/adapters/scoped/scopedTransaction.js');
+    const memberTable = {
+      id: 'member',
+      name: 'member',
+      schema: '',
+      isView: false,
+      columns: [
+        { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+        { name: 'tenant_id', type: 'TEXT', primaryKey: false, nullable: false },
+        { name: 'email', type: 'TEXT', primaryKey: false, nullable: false },
+      ],
+    };
+    const catalog = {
+      schema: { dialect: 'sqlite' as const, label: 'test', readAt: '', tables: [memberTable], foreignKeys: [] },
+      writable: new Set(['member']),
+    };
+    const makeTx = (err: Error) => ({
+      insert: async () => {
+        throw err;
+      },
+      update: async () => ({ rows: [], count: 0 }),
+      delete: async () => ({ count: 0 }),
+      query: async () => ({ columns: [], rows: [], ms: 0, sql: { text: '', params: [] } }),
+      count: async () => 0,
+      aggregate: async () => ({ columns: [], rows: [], ms: 0, sql: { text: '', params: [] } }),
+      cte: async () => ({ columns: [], rows: [], ms: 0, sql: { text: '', params: [] } }),
+    });
+    const runWithScope = async (
+      err: Error,
+      scope: Record<string, { groups: Array<Array<{ column: string; op: '='; value: string }>>; binary?: string[] }>,
+    ) => {
+      const tx = makeTx(err);
+      const wrapped = createScopedTransaction(
+        catalog as never,
+        tx as never,
+        tx as never,
+        tx as never,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        scope as never,
+      );
+      try {
+        await wrapped.insert({ table: 'member', values: { tenant_id: 't1', email: 'ada@example.test' } });
+      } catch (caught) {
+        return callRethrow(caught, true);
+      }
+      throw new Error('Expected insert to fail');
+    };
+
+    // Visible conflict (tenant_id is part of the unique key and pinned in binary scope): 409 duplicate_record.
+    const visibleErr = Object.assign(new Error('UNIQUE constraint failed: member.tenant_id, member.email'), { errcode: 2067 });
+    const visibleClassified = await runWithScope(visibleErr, {
+      member: { groups: [[{ column: 'tenant_id', op: '=', value: 't1' }]], binary: ['tenant_id'] },
+    });
+    assert.equal(visibleClassified.code, 'duplicate_record');
+    assert.equal(visibleClassified.field, 'email');
+
+    // Invisible conflict (global unique on email alone, not pinned by tenant scope): 403 forbidden (no existence oracle).
+    const invisibleErr = Object.assign(new Error('UNIQUE constraint failed: member.email'), { errcode: 2067 });
+    const invisibleClassified = await runWithScope(invisibleErr, {
+      member: { groups: [[{ column: 'tenant_id', op: '=', value: 't1' }]], binary: ['tenant_id'] },
+    });
+    assert.equal(invisibleClassified.code, 'forbidden');
   });
 });
 

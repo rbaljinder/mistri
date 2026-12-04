@@ -445,7 +445,7 @@ const DateField: UiKitSlots['DateField'] = ({
         name={name}
         className={classes('kit-field', className)}
         value={value}
-        placeholder={placeholder ?? (withTime ? `YYYY-MM-DD ${words.timePattern}` : 'YYYY-MM-DD')}
+        placeholder={placeholder ?? (withTime ? `YYYY-MM-DD ${words?.timePattern ?? 'HH:MM'}` : 'YYYY-MM-DD')}
         disabled={disabled}
         required={required}
         aria-label={label}
@@ -458,7 +458,7 @@ const DateField: UiKitSlots['DateField'] = ({
       <button
         type="button"
         className="kit-button kit-ghost kit-sm"
-        aria-label={words.chooseDate(label)}
+        aria-label={words?.chooseDate(label) ?? (label ? `Choose date for ${label}` : 'Choose date')}
         aria-expanded={picking}
         disabled={disabled}
         onClick={() => setPicking(!picking)}
@@ -469,7 +469,7 @@ const DateField: UiKitSlots['DateField'] = ({
         <input
           type={withTime ? 'datetime-local' : 'date'}
           className="kit-calendar"
-          aria-label={words.calendar(label)}
+          aria-label={words?.calendar(label) ?? (label ? `Calendar for ${label}` : 'Choose date')}
           value={withTime ? value.replace(' ', 'T').slice(0, 16) : value.slice(0, 10)}
           min={min}
           max={max}

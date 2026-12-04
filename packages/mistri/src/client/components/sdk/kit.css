@@ -1352,10 +1352,13 @@
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
-    transition:
-      background-color var(--t-hover, 120ms) var(--ease-out, ease),
-      border-color var(--t-hover, 120ms) var(--ease-out, ease),
-      color var(--t-hover, 120ms) var(--ease-out, ease);
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        background-color var(--t-hover, 120ms) var(--ease-out, ease),
+        border-color var(--t-hover, 120ms) var(--ease-out, ease),
+        color var(--t-hover, 120ms) var(--ease-out, ease);
+    }
 
     &[data-size='sm'] {
       min-height: 1.6875rem;

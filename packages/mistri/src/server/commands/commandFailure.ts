@@ -5,12 +5,7 @@
  */
 import { isWriteConflict } from '@mistriwork/engine/adapters/adapter.js';
 import { isSnapshotConflict } from '@mistriwork/engine/adapters/snapshotRead.js';
-import {
-  isSeenUniqueConflict,
-  referencedBeneath,
-  ScopeRefusal,
-  UniqueScopeRefusal,
-} from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
+import { isSeenUniqueConflict, referencedBeneath, ScopeRefusal } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
 import { lockTimedOut } from '@mistriwork/engine/adapters/writeLanes.js';
 import { constraintColumns, dataException, writeFailureKind } from '@mistriwork/engine/server/constraints.js';
 import { recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
@@ -96,9 +91,6 @@ export function rethrowCommandFailure(options: {
       new BusinessCommandExecutionError('ineligible_state', outcome, undefined, undefined, referenced.message),
       cause,
     );
-  /* A unique constraint refused under a row scope: value-free and field-free 409 `duplicate_record` so callers do not
-     get a misleading 403 "command not available" while hidden rows and column names stay undisclosed. */
-  if (cause instanceof UniqueScopeRefusal) throw recordRefusalCause(new BusinessCommandExecutionError('duplicate_record', outcome), cause);
   if (cause instanceof ScopeRefusal) throw recordRefusalCause(new BusinessCommandExecutionError('forbidden', outcome), cause);
   if (cause instanceof CommandInputError) throw new BusinessCommandExecutionError('invalid_input', outcome, cause.field);
   /* A write a narrowed resource's query does not allow (appNarrowedWrites.ts): the record's state, said in its own
