@@ -1,8 +1,16 @@
-/** Single and multi-value selection controls: checkboxes, radio groups, choice cards, selects, switches, and ratings. */
+/** Single and multi-value selection controls: checkboxes, radio groups, choice cards, selects, switches, range sliders, and ratings. */
 import * as React from 'react';
 import { CheckboxGroup as SdkCheckboxGroup } from '@ui-sdk/react/checkbox';
 import { Radio as SdkRadio, RadioGroup as SdkRadioGroup, RadioIndicator as SdkRadioIndicator } from '@ui-sdk/react/radio';
 import { Rating as SdkRating, RatingItem as SdkRatingItem } from '@ui-sdk/react/rating';
+import {
+  Slider as SdkSlider,
+  SliderControl as SdkSliderControl,
+  SliderIndicator as SdkSliderIndicator,
+  SliderThumb as SdkSliderThumb,
+  SliderTrack as SdkSliderTrack,
+} from '@ui-sdk/react/slider';
+import { resolveLocale } from '../internal/locale.js';
 import {
   CheckCards,
   Checkbox,
@@ -464,6 +472,313 @@ export const Rating = Object.assign(RatingRoot, {
   Root: RatingRoot,
   Item: RatingItemPart,
 });
+
+/* ============================================================================
+ * RangeSlider (dual-thumb range with optional synced min/max editable inputs)
+ * ========================================================================== */
+
+/** Props for the dual-thumb `RangeSlider` range control. */
+export interface RangeSliderProps extends Omit<CleanElementProps<'div'>, 'defaultValue' | 'prefix'>, FieldFrameProps {
+  /** Controlled `[min, max]` tuple. */
+  value?: readonly [number, number];
+  /** Uncontrolled starting `[min, max]` tuple (defaults to `[min, max]`). */
+  defaultValue?: readonly [number, number];
+  /** Fires on every thumb drag step or committed input edit with `[low, high]`. */
+  onValueChange?: (value: [number, number]) => void;
+  /** Fires when thumb dragging ends or an input edit commits. */
+  onValueCommit?: (value: [number, number]) => void;
+  min: number;
+  max: number;
+  step?: number;
+  /** Minimum steps enforced between low and high thumbs (default `0`). */
+  minStepsBetweenThumbs?: number;
+  /** Built-in numeric format preset (`'number' | 'money' | 'percent'`). */
+  format?: 'number' | 'money' | 'percent';
+  /** ISO currency code for `format="money"` (defaults to `'USD'`). */
+  currency?: string;
+  locale?: string;
+  /** Custom bound/value formatter overriding `format`. */
+  formatValue?: (n: number) => string;
+  /** Leading adornment inside the editable boxes (auto currency symbol when `format="money"`). */
+  prefix?: React.ReactNode;
+  /** Trailing adornment inside the editable boxes (auto `'%'` when `format="percent"`). */
+  suffix?: React.ReactNode;
+  /** Render synced editable min/max text boxes above the track (defaults to `true`). */
+  inputs?: boolean;
+  /** Render formatted `min` and `max` end labels below the track (defaults to `true`). */
+  showBounds?: boolean;
+  /** Accessible label for the minimum thumb and input (defaults to `'Minimum'`). */
+  minLabel?: string;
+  /** Accessible label for the maximum thumb and input (defaults to `'Maximum'`). */
+  maxLabel?: string;
+  name?: string;
+  disabled?: boolean;
+  readOnly?: boolean;
+  fieldClassName?: string;
+}
+
+function formatRangeValue(n: number, format: 'number' | 'money' | 'percent' | undefined, locale?: string, currency = 'USD'): string {
+  const tag = resolveLocale(locale);
+  if (format === 'percent') return new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }).format(n / 100);
+  if (format === 'money') return new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat(tag).format(n);
+}
+
+function currencySymbolFor(locale?: string, currency = 'USD'): string {
+  const tag = resolveLocale(locale);
+  const parts = new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).formatToParts(0);
+  return parts.find((p) => p.type === 'currency')?.value ?? '$';
+}
+
+function parseNumericDraft(raw: string): number | null {
+  const cleaned = raw.replace(/[^\d.-]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function snapToStep(n: number, min: number, max: number, step: number): number {
+  const clamped = Math.min(max, Math.max(min, n));
+  if (step <= 0) return clamped;
+  const snapped = min + Math.round((clamped - min) / step) * step;
+  return Math.min(max, Math.max(min, Number(snapped.toFixed(10))));
+}
+
+/** Dual-thumb numeric range slider with optional synced editable min/max inputs and formatted end labels. */
+export function RangeSlider(props: RangeSliderProps): React.JSX.Element {
+  const {
+    value,
+    defaultValue,
+    onValueChange,
+    onValueCommit,
+    min,
+    max,
+    step = 1,
+    minStepsBetweenThumbs = 0,
+    format,
+    currency = 'USD',
+    locale,
+    formatValue,
+    prefix,
+    suffix,
+    inputs = true,
+    showBounds = true,
+    minLabel = 'Minimum',
+    maxLabel = 'Maximum',
+    label,
+    hint,
+    description,
+    error,
+    problem,
+    optional,
+    required,
+    labelTrailing,
+    fieldClassName,
+    name,
+    disabled,
+    readOnly,
+    ariaLabel,
+    className,
+    ...rest
+  } = props;
+
+  const isControlled = value !== undefined;
+  const [internal, setInternal] = React.useState<[number, number]>(() => [
+    defaultValue ? snapToStep(defaultValue[0], min, max, step) : min,
+    defaultValue ? snapToStep(defaultValue[1], min, max, step) : max,
+  ]);
+  const current: [number, number] = isControlled ? [value[0], value[1]] : internal;
+  const minGap = minStepsBetweenThumbs * step;
+
+  const tag = resolveLocale(locale);
+  const formatBound = React.useCallback(
+    (n: number) => (formatValue ? formatValue(n) : formatRangeValue(n, format, locale, currency)),
+    [formatValue, format, locale, currency],
+  );
+  const formatInputNumber = React.useCallback((n: number) => new Intl.NumberFormat(tag).format(n), [tag]);
+
+  const [lowDraft, setLowDraft] = React.useState<string | null>(null);
+  const [highDraft, setHighDraft] = React.useState<string | null>(null);
+
+  const emit = React.useCallback(
+    (next: [number, number], commit = false) => {
+      if (!isControlled) setInternal(next);
+      onValueChange?.(next);
+      if (commit) onValueCommit?.(next);
+    },
+    [isControlled, onValueChange, onValueCommit],
+  );
+
+  const commitEdge = (edge: 0 | 1, raw: string) => {
+    const parsed = parseNumericDraft(raw);
+    if (edge === 0) setLowDraft(null);
+    else setHighDraft(null);
+    if (parsed === null) return;
+    if (edge === 0) {
+      const hi = current[1];
+      const lo = snapToStep(Math.min(parsed, hi - minGap), min, max, step);
+      if (lo !== current[0]) emit([lo, hi], true);
+    } else {
+      const lo = current[0];
+      const hi = snapToStep(Math.max(parsed, lo + minGap), min, max, step);
+      if (hi !== current[1]) emit([lo, hi], true);
+    }
+  };
+
+  const resolvedPrefix = prefix !== undefined ? prefix : format === 'money' ? currencySymbolFor(locale, currency) : undefined;
+  const resolvedSuffix = suffix !== undefined ? suffix : format === 'percent' ? '%' : undefined;
+  const resolvedAriaLabel = ariaLabel ?? (props as unknown as { 'aria-label'?: string })['aria-label'];
+  const resolvedError = problem ?? error;
+
+  const control = (
+    <div
+      {...rest}
+      className={cx('nx-range-slider', className)}
+      data-disabled={disabled ? '' : undefined}
+      data-readonly={readOnly ? '' : undefined}
+    >
+      {inputs && (
+        <div className="nx-range-slider-inputs">
+          <label className="nx-range-slider-box">
+            {resolvedPrefix !== undefined && (
+              <span className="nx-range-slider-affix" aria-hidden="true">
+                {resolvedPrefix}
+              </span>
+            )}
+            <input
+              type="text"
+              inputMode="decimal"
+              className="nx-range-slider-input"
+              aria-label={typeof label === 'string' ? `${label} ${minLabel.toLowerCase()}` : minLabel}
+              value={lowDraft ?? formatInputNumber(current[0])}
+              disabled={disabled}
+              readOnly={readOnly}
+              onFocus={(e) => {
+                setLowDraft(String(current[0]));
+                e.currentTarget.select();
+              }}
+              onChange={(e) => setLowDraft(e.target.value)}
+              onBlur={(e) => commitEdge(0, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitEdge(0, e.currentTarget.value);
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setLowDraft(null);
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+            {resolvedSuffix !== undefined && (
+              <span className="nx-range-slider-affix" aria-hidden="true">
+                {resolvedSuffix}
+              </span>
+            )}
+          </label>
+          <span className="nx-range-slider-sep" aria-hidden="true">
+            –
+          </span>
+          <label className="nx-range-slider-box">
+            {resolvedPrefix !== undefined && (
+              <span className="nx-range-slider-affix" aria-hidden="true">
+                {resolvedPrefix}
+              </span>
+            )}
+            <input
+              type="text"
+              inputMode="decimal"
+              className="nx-range-slider-input"
+              aria-label={typeof label === 'string' ? `${label} ${maxLabel.toLowerCase()}` : maxLabel}
+              value={highDraft ?? formatInputNumber(current[1])}
+              disabled={disabled}
+              readOnly={readOnly}
+              onFocus={(e) => {
+                setHighDraft(String(current[1]));
+                e.currentTarget.select();
+              }}
+              onChange={(e) => setHighDraft(e.target.value)}
+              onBlur={(e) => commitEdge(1, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitEdge(1, e.currentTarget.value);
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setHighDraft(null);
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+            {resolvedSuffix !== undefined && (
+              <span className="nx-range-slider-affix" aria-hidden="true">
+                {resolvedSuffix}
+              </span>
+            )}
+          </label>
+        </div>
+      )}
+      <SdkSlider<number[]>
+        value={[current[0], current[1]]}
+        min={min}
+        max={max}
+        step={step}
+        minStepsBetweenThumbs={minStepsBetweenThumbs}
+        disabled={disabled}
+        readOnly={readOnly}
+        required={required}
+        name={name}
+        aria-label={resolvedAriaLabel}
+        className="nx-range-slider-root"
+        onValueChange={(next) => {
+          const tuple: [number, number] = [next[0] ?? min, next[1] ?? max];
+          if (!isControlled) setInternal(tuple);
+          onValueChange?.(tuple);
+        }}
+        onValueCommit={(next) => {
+          const tuple: [number, number] = [next[0] ?? min, next[1] ?? max];
+          onValueCommit?.(tuple);
+        }}
+      >
+        <SdkSliderControl className="nx-range-slider-control">
+          <SdkSliderTrack className="nx-range-slider-track">
+            <SdkSliderIndicator className="nx-range-slider-indicator" />
+            <SdkSliderThumb
+              index={0}
+              className="nx-range-slider-thumb"
+              aria-label={typeof label === 'string' ? `${label} ${minLabel.toLowerCase()}` : minLabel}
+            />
+            <SdkSliderThumb
+              index={1}
+              className="nx-range-slider-thumb"
+              aria-label={typeof label === 'string' ? `${label} ${maxLabel.toLowerCase()}` : maxLabel}
+            />
+          </SdkSliderTrack>
+        </SdkSliderControl>
+      </SdkSlider>
+      {showBounds && (
+        <div className="nx-range-slider-ends" aria-hidden="true">
+          <span>{formatBound(min)}</span>
+          <span>{formatBound(max)}</span>
+        </div>
+      )}
+    </div>
+  );
+
+  return wrapWithField(control, {
+    label,
+    hint,
+    description,
+    error: resolvedError,
+    optional,
+    required,
+    labelTrailing,
+    name,
+    disabled,
+    invalid: Boolean(resolvedError),
+    fieldClassName,
+  });
+}
 
 export {
   CheckCards,

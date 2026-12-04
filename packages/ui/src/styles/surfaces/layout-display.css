@@ -301,7 +301,7 @@
     font-family: var(--heading-font, var(--sans));
     font-weight: var(--heading-weight, 600);
     letter-spacing: var(--track-title);
-    color: var(--ink);
+    color: inherit;
     line-height: 1.2;
 
     &[data-size="xs"] { font-size: var(--text-base); }
@@ -319,13 +319,13 @@
 
   .nx-text {
     margin: 0;
-    color: var(--ink);
+    color: inherit;
 
     &[data-size="2xs"] { font-size: var(--text-2xs); }
-    &[data-size="xs"] { font-size: var(--text-sm); }
-    &[data-size="sm"] { font-size: var(--text-base); }
-    &[data-size="base"] { font-size: var(--text-md); }
-    &[data-size="md"] { font-size: var(--text-lg); }
+    &[data-size="xs"] { font-size: var(--text-xs); }
+    &[data-size="sm"] { font-size: var(--text-sm); }
+    &[data-size="base"] { font-size: var(--text-base); }
+    &[data-size="md"] { font-size: var(--text-md); }
     &[data-size="lg"] { font-size: var(--text-lg); }
 
     &[data-hierarchy="secondary"],
@@ -438,7 +438,7 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
     background: var(--accent-soft);
     color: var(--accent-ink);
@@ -472,7 +472,7 @@
     bottom: -1px;
     width: 0.5625rem;
     height: 0.5625rem;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     border: 1.75px solid var(--surface);
     background: var(--ink-subtle);
 
@@ -504,7 +504,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     border: 1px solid var(--line);
     background: var(--raised);
     box-shadow: 0 0 0 2px var(--surface);
@@ -1075,7 +1075,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .nx-media-card.is-link {
-      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+      transition: transform var(--t-hover, 120ms) var(--ease-out), border-color var(--t-hover, 120ms) var(--ease-out);
     }
   }
 

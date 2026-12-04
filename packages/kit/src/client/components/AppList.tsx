@@ -289,7 +289,11 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
   const names = declared.flatMap((name) => (boundNames.includes(name) ? (definedBoxes[name] ?? []).map((box) => box.column) : [name]));
   /* The resource's caption, through the label source every surface reads (appLabels.ts). A name the catalog
      computes from a template (`$label`, the search box's column for such a table) is the record's name. */
-  const captionOf = (name: string) => columnLabel(spec.table, name) ?? (name === LABEL_SEGMENT ? say('common.name') : humanName(name));
+  const captionOf = (name: string) => {
+    const labeled = columnLabel(spec.table, name);
+    if (name === LABEL_SEGMENT) return labeled && labeled !== LABEL_SEGMENT && labeled !== 'Name' ? labeled : say('common.name');
+    return labeled ?? humanName(name);
+  };
   const near = [...declared, ...(table?.columns.map((column) => column.name) ?? [])];
   const labelOf = (name: string) => filterLabel(name, captionOf, near);
   const form = useRef<HTMLFormElement>(null);

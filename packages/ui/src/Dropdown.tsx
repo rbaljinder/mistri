@@ -14,7 +14,7 @@
  * run rather than become the value: the value stays what the caller says
  * it is, so choosing "re-read the schema" cannot select it.
  */
-import { useId, useRef, type Ref } from 'react';
+import { useId, useRef, type ReactNode, type Ref } from 'react';
 import {
   Select as Listbox,
   SelectContent,
@@ -26,7 +26,7 @@ import {
 } from '@ui-sdk/react/select';
 import { useFieldControl } from '@ui-sdk/react/field';
 import type { ChangeDetails } from './changeDetails.js';
-import { toDataTone, type Tone } from './internal/cx.js';
+import { toDataTone, type ControlSize, type Tone } from './internal/cx.js';
 import { popupContainer, useDialogContainer } from './internal/popups.js';
 import { useSurfaceSeam } from './internal/surfaceSeam.js';
 import { told } from './internal/told.js';
@@ -36,6 +36,7 @@ import { slotted } from './internal/uiKitContext.js';
 export interface DropdownItem {
   value: string;
   label: string;
+  icon?: ReactNode;
   detail?: string;
   badge?: string;
   disabled?: boolean;
@@ -76,6 +77,8 @@ interface DropdownBase {
   ) => void;
   disabled?: boolean;
   readOnly?: boolean;
+  /** Control height scale matching Button and Input. */
+  size?: ControlSize;
   /** Wrapper class name on the `[data-slot="dropdown"]` container. */
   className?: string;
   /** A class on the shown value — a page title that is also a picker. */
@@ -198,6 +201,7 @@ function DropdownList(props: DropdownInput) {
       id={buttonId}
       ref={triggerRef}
       className={props.buttonClassName}
+      data-size={props.size && props.size !== 'md' ? props.size : undefined}
       aria-label={props.ariaLabelledBy || fieldLabelledBy ? undefined : effectiveAriaLabel}
       aria-labelledby={effectiveLabelledBy}
       aria-describedby={described}
@@ -205,6 +209,11 @@ function DropdownList(props: DropdownInput) {
       title={first?.detail}
     >
       {first?.swatches?.length ? <Swatches colours={first.swatches} /> : null}
+      {first?.icon ? (
+        <span data-slot="option-icon" aria-hidden="true">
+          {first.icon}
+        </span>
+      ) : null}
       <SelectValue id={shownId} className={props.valueClassName} data-placeholder={known.length ? undefined : ''}>
         {known.length ? known.map((item) => item.label).join(', ') : (props.placeholder ?? '—')}
       </SelectValue>
@@ -225,6 +234,11 @@ function DropdownList(props: DropdownInput) {
             </SelectItemIndicator>
           )}
           {item.swatches?.length ? <Swatches colours={item.swatches} /> : null}
+          {item.icon ? (
+            <span data-slot="option-icon" aria-hidden="true">
+              {item.icon}
+            </span>
+          ) : null}
           <span data-slot="option-label">{item.label}</span>
           {item.detail ? <span data-slot="option-detail">{item.detail}</span> : null}
           {item.badge ? <span data-slot="option-badge">{item.badge}</span> : null}

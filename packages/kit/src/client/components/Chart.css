@@ -102,7 +102,9 @@
   background: none; border: none; padding: 0;
   font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
-.chart-legend-drill:hover .chart-legend-key { color: var(--accent-ink); }
+@media (hover: hover) {
+  .chart-legend-drill:hover .chart-legend-key { color: var(--accent-ink); }
+}
 
 /* Capped like the breakdown bars: a legend whose values sit a monitor
    away from their swatches reads as two lists. */
@@ -124,7 +126,7 @@
 .chart-point-hit { fill: transparent; }
 .chart-point-drill:focus-visible { outline: none; }
 .chart-point-drill:focus-visible .chart-dot { stroke-width: 3.5; }
-.chart-donut-total { font: 600 calc(5px * var(--type-k)) var(--mono); fill: var(--ink); }
+.chart-donut-total { font: 600 calc(5px * var(--type-k)) var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink); }
 .chart-legend { list-style: none; margin: 0; padding: 0; min-width: 0; flex: 1; }
 /* A donut's legend is a short list: its values stay within reach of their names, not a half-width away. */
 .chart-donut-wrap .chart-legend { flex: 1 1 13rem; max-width: 24rem; }
@@ -133,8 +135,8 @@
   width: 10px; height: 10px; border-radius: min(3px, var(--radius)); flex: none;
   background: var(--accent); align-self: center;
 }
-.chart-legend-key { font-family: var(--mono); font-size: var(--text-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-legend-value { margin-left: auto; font: var(--text-sm) var(--mono); color: var(--ink-muted); flex: none; font-variant-numeric: tabular-nums; }
+.chart-legend-key { font-family: var(--sans); font-size: var(--text-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-legend-value { margin-left: auto; font: var(--text-sm) var(--sans); color: var(--ink-muted); flex: none; font-variant-numeric: tabular-nums; }
 
 /* A target: a rule in the ink, never a colour of its own, said in words
    beside it — on a line across the drawing, on stacked bars across every
@@ -159,9 +161,11 @@
 .chart-stacked-row { align-items: center; padding: var(--space-2) 0; font-size: var(--text-base); }
 .chart-stacked-label { max-width: 14rem; }
 button.chart-stacked-drill { background: none; border: none; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-button.chart-stacked-drill:hover .chart-stacked-label { color: var(--accent-ink); }
+@media (hover: hover) {
+  button.chart-stacked-drill:hover .chart-stacked-label { color: var(--accent-ink); }
+}
 .chart-stacked-label { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-stacked-track { position: relative; height: 10px; background: var(--raised); }
+.chart-stacked-track { position: relative; height: 10px; border-radius: min(4px, var(--radius)); overflow: hidden; background: var(--raised); }
 .chart-stacked-fill { display: flex; gap: 1px; height: 100%; }
 .chart-stacked-part { min-width: 1px; }
 .chart-stacked-target { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); margin-left: -1px; }
@@ -170,5 +174,5 @@ button.chart-stacked-drill:hover .chart-stacked-label { color: var(--accent-ink)
 .chart-stacked-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); max-width: none; flex: none; margin: 0 0 var(--space-3h); }
 .chart-stacked-legend li { padding: 0; gap: var(--space-2h); align-items: center; }
 .chart-stacked-legend .chart-legend-value { margin-left: 0; }
-.chart-stacked-total { color: var(--ink-muted); font: var(--text-sm) var(--mono); font-variant-numeric: tabular-nums; }
+.chart-stacked-total { color: var(--ink-muted); font: var(--text-sm) var(--sans); font-variant-numeric: tabular-nums; }
 }

@@ -141,7 +141,7 @@ export function AlertDialog({
           <SdkAlertDialogClose
             value="confirm"
             data-slot="button"
-            data-variant={isDanger ? 'destructive' : 'solid'}
+            data-variant={isDanger ? 'danger-solid' : 'solid'}
             action={onConfirm ? () => onConfirm() : undefined}
           >
             {confirmLabel}

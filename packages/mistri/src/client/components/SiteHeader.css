@@ -1,6 +1,6 @@
 /* Public site header (`ui.site`): worn by signed-out visitors, separate from the desk's `TopNav`. */
-@layer base {
-  body.app-site #topnav {
+@layer components {
+  body.app-site #topnav:not([hidden]) {
     flex: 1 1 auto;
     display: flex;
     align-items: center;
@@ -24,6 +24,7 @@
   .site-nav {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: var(--space-1);
     min-width: 0;
     overflow-x: auto;
@@ -127,6 +128,9 @@
       color: var(--nav-ink, var(--ink));
       background: color-mix(in srgb, var(--nav-ink, var(--ink)) 8%, transparent);
     }
+    .site-cta:hover {
+      background: var(--accent-hover, color-mix(in srgb, var(--accent) 88%, var(--ink)));
+    }
     .site-sign-in:hover {
       color: var(--nav-ink, var(--ink));
     }
@@ -144,18 +148,11 @@
     }
   }
   @media (max-width: 720px) {
-    .site-header {
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
     .site-search {
       display: none;
     }
     .site-search.is-open {
       display: flex;
-      order: 10;
-      flex: 1 0 100%;
-      margin-inline-start: 0;
     }
     .site-search-toggle {
       display: inline-flex;

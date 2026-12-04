@@ -196,8 +196,14 @@ a.dash-step-card { text-decoration: none; }
   button.ghost.dash-open::after { content: ' →' / ''; }
   button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; }
   .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); }
-  .dash-target-meter { flex: 0 0 64px; height: 4px; background: var(--raised); }
-  .dash-target-meter > span { display: block; height: 100%; background: var(--accent); }
+  .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: var(--raised); overflow: hidden; }
+  .dash-target-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  @media (pointer: coarse) {
+    .dash-window-button,
+    button.ghost.dash-open {
+      min-height: calc(44px / var(--density-zoom, 1));
+    }
+  }
   /* ---------- the matrix ---------- */
 
   .matrix-host { margin-top: var(--space-3); }

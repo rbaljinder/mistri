@@ -16,4 +16,10 @@
 .sk-page-field { display: grid; gap: var(--space-1h); }
 .sk-page-block { display: grid; gap: var(--space-3); }
 .sk-page-section .sk-grid { padding-inline: 0; }
+@media (max-width: 1100px) {
+  .sk-page-aside { border-left: 0; padding-left: 0; }
+}
+@container record-host (max-width: 1100px) {
+  .sk-page-aside { border-left: 0; padding-left: 0; }
+}
 }

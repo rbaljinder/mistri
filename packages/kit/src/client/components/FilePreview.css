@@ -3,6 +3,7 @@
 /* The preview wears the lightbox (page.css); a PDF fills the stage, and
    text is a page of monospace on the page's own ground, readable in both
    themes. */
+@layer components {
 .file-preview-name { font: 500 var(--text-md) var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-preview-actions { flex: none; display: inline-flex; gap: var(--space-3); }
 .file-preview-download { text-decoration: none; }
@@ -18,3 +19,4 @@
 }
 .file-preview-note { margin: 0; font: 400 var(--text-base) var(--sans); color: var(--lightbox-ink); opacity: 0.86; text-align: center; }
 .file-preview-message { align-self: center; max-width: 36rem; padding: var(--space-5); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+}

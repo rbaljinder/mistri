@@ -23,6 +23,16 @@
    1.066 and 0.3 of the em, said of the adjusted size. */
 @font-face {
   font-family: 'Manrope Fallback';
+  font-weight: 100 500;
+  src: local('Arial'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 102%;
+  ascent-override: 104.5%;
+  descent-override: 29.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Manrope Fallback';
+  font-weight: 600 900;
   src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Helvetica Bold');
   size-adjust: 100.4%;
   ascent-override: 106.18%;

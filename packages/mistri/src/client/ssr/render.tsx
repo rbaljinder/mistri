@@ -403,6 +403,8 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           ...(rowsQuery ? { rows: initialRows } : {}),
           props: {},
           refresh: noopRefresh,
+          isFetching: false,
+          isPlaceholderData: false,
         };
         const componentId = input.dashboard.sections[0]?.component?.id;
         let renderedPage: ReactNode = componentId

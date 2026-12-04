@@ -1,6 +1,7 @@
 /* A funnel section: per stage, its name, a bar against the first stage's length, the count, its share of the stage it
    follows, and the rows it lost. The columns are one grid the stages share (subgrid), so the bars start and end
    together whatever the names. Every cell holds its place before the counts arrive. */
+@layer components {
 .dash-funnel-host {
   container-type: inline-size;
   min-width: 0;
@@ -56,13 +57,21 @@
   cursor: pointer;
   border-radius: min(4px, var(--radius));
 }
-.dash-funnel-door:hover .dash-funnel-name,
-a.dash-funnel-drop:hover,
-button.dash-funnel-drop:hover {
-  color: var(--accent-ink);
+@media (pointer: coarse) {
+  .dash-funnel-door,
+  .dash-funnel-drop {
+    min-height: calc(44px / var(--density-zoom, 1));
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .dash-funnel-door:hover .dash-funnel-name,
+  a.dash-funnel-drop:hover,
+  button.dash-funnel-drop:hover {
+    color: var(--accent-ink);
+  }
 }
 .dash-funnel-door:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-width, 2px) solid var(--focus);
   outline-offset: 2px;
 }
 .dash-funnel-name {
@@ -128,5 +137,7 @@ button.dash-funnel-drop:hover {
   }
   .dash-funnel-drop {
     grid-column: 4;
+    align-self: end;
   }
+}
 }

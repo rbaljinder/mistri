@@ -155,8 +155,8 @@ root with no kit look (`:root:not([data-visual-theme])`) and it stands in
 stylesheet and in no App's. It replaced the old native dress (warm paper, the
 green accent, the code face in chrome and data alike, tracked capitals on
 labels), which the reader of a database found louder than the values it
-named. The eight looks (Workshop, the default an App wears when neither it nor
-its reader names one, then Lumen, Mono, Sage, Ledger, Atelier, Graphite and Bloom, which an App opts into; an App
+named. The eleven looks (Workshop, the default an App wears when neither it nor
+its reader names one, then Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom, Gallery, Parlor and Signal, which an App opts into; an App
 may also define its own with `defineTheme`; `visualThemes.css`,
 `themeFamilies.css`) dress Apps only: every one of
 their rules keys on `data-visual-theme`, which the browser carries only

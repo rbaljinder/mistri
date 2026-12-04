@@ -111,12 +111,19 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    Moved for the dependency refresh (@ui-sdk/core and @ui-sdk/react 0.1.0-beta.2 -> 0.1.0-beta.23, adding CSS anchor
    positioning, IME composition, iframe focus guards, and pre-hydration text capture, alongside React 19.3 and TanStack
    Query 5.108): public script measured 862,748 / 239,609 and App script 1,651,172 / 450,652; set ~3% above. Both
-   first-paint stylesheets held. */
+   first-paint stylesheets held.
+
+   Moved for 1.1.0 UI/UX polish: first-paint reader preference overrides (`@mistriwork/ui/preferences.css` with
+   high-contrast nav tokens so read-only pages respect `prefers-contrast: more` and `prefers-reduced-transparency`),
+   token-only dark-mode elevation shadows (`themeFamilies.css`), container-query sparkline drop on narrow stat cards,
+   `@mistriwork/ui` slot dress (`button-icon`, `button-shortcut`, `option-icon`, docked drawers, fitted tabs, Switch
+   sizes/busy/end, reserved field errors), and `SiteHeader` surface rules. Measured: site style 67,366 br (+66 over
+   67,300) and app style 67,648 br (+348 over 67,300); set ~3% above. Public style and all raw/script targets held. */
 export const BUDGET = {
   mistri: {
     public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 520_000, br: 67_300 } },
-    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 520_000, br: 67_300 } },
-    app: { script: { raw: 1_701_000, br: 464_000 }, style: { raw: 523_000, br: 67_300 } },
+    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 520_000, br: 69_400 } },
+    app: { script: { raw: 1_701_000, br: 464_000 }, style: { raw: 523_000, br: 69_700 } },
   },
 };
 

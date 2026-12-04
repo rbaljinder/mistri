@@ -391,9 +391,9 @@
   /* divided: the figure is the heading's, heavy and tight, whatever face and weight the figure's role says; the
      role still says its size (the kit's rule outweighs the role's the same way, lumenLook.css). */
   [data-look-stat='divided'] .nx-stat-value {
-    font-family: var(--heading-font, var(--sans));
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-family: var(--type-figure-font, var(--heading-font, var(--sans)));
+    font-weight: var(--type-figure-weight, 700);
+    letter-spacing: var(--type-figure-tracking, -0.02em);
     line-height: 1.1;
   }
   /* The change is the news in its tone's ink beside what it is against, never a chip (a dashboard's is not). */

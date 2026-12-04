@@ -340,6 +340,7 @@ export const PRIMITIVES_EXPORTS = [
   'ProgressBar',
   'RadioGroup',
   'RadioItem',
+  'RangeSlider',
   'Rating',
   'Resizable',
   'ResizableHandle',

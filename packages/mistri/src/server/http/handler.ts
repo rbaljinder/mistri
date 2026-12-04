@@ -793,7 +793,9 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
   const matchedView =
     served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)
-      ? (served.views[head.viewKey] as { page?: { public?: true; render?: 'stream' | 'static' | 'client'; dynamicSeo?: true } })
+      ? (served.views[head.viewKey] as {
+          page?: { public?: true; layout?: 'bare'; render?: 'stream' | 'static' | 'client'; dynamicSeo?: true };
+        })
       : undefined;
   const staticHtml = Boolean(
     !staticAsset &&
@@ -828,18 +830,22 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     !placedFormPage && !staticHtml && !dynamicSeo && !cachePlan && customPageCtx
       ? publicPaneStream(ctx.path, mount, worn, customPageCtx)
       : undefined;
-  const siteSurface = Boolean(
-    !staticAsset &&
-    ctx.identity.id === undefined &&
-    !observerMounted() &&
-    !placedFormPage &&
-    matchedView?.page?.public === true &&
-    !staticHtml,
+  const publicCustomPage = Boolean(
+    !staticAsset && ctx.identity.id === undefined && !observerMounted() && !placedFormPage && matchedView?.page?.public === true,
   );
+  const siteSurface = publicCustomPage && !staticHtml;
+  const bodyClass = publicCustomPage
+    ? matchedView?.page?.layout === 'bare'
+      ? 'app-mode app-topnav app-hide-search app-hide-menu-search page-bare'
+      : served?.ui?.site
+        ? 'app-mode app-topnav app-hide-search app-hide-menu-search app-site'
+        : 'app-mode app-topnav app-hide-search app-hide-menu-search'
+    : undefined;
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),
     ...(siteSurface ? { surface: 'site' as const } : {}),
+    ...(bodyClass ? { bodyClass } : {}),
     ...(dynamicSeo ? { dynamicSeo: true as const } : {}),
     ...(head?.notFound ? { noStore: true as const } : {}),
     ...(named ? { title: branding?.value.content.name ?? named } : {}),

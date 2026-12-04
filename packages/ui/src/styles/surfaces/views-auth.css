@@ -146,7 +146,7 @@
     justify-content: center;
     width: 2.375rem;
     height: 2.375rem;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     background: var(--accent-soft);
     border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
     color: var(--accent-ink);

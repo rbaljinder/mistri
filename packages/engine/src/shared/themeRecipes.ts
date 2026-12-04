@@ -153,7 +153,7 @@ export function recipeAttributes(theme: ThemeDefinition): { attributes: Record<s
      begin with it: Lumen's and Workshop's own are set in Inter and Barlow, so they bring theirs, and so does a theme
      that sets its interface in one — a tenant's pick, or an App's stack that names it — which else would draw its
      first line in the fallback and never receive the face. */
-  for (const stack of [theme.fonts?.ui, theme.fonts?.heading, theme.fonts?.data]) {
+  for (const stack of [theme.fonts?.ui, theme.fonts?.heading, theme.fonts?.data, theme.fonts?.code, theme.fonts?.figures]) {
     const face =
       KIT_FACE_SHEETS[
         stack

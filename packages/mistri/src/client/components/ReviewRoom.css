@@ -13,11 +13,13 @@
 .review-group-note { margin: var(--space-2) var(--room-inset) 0; color: var(--ink-muted); font: var(--text-sm) var(--sans); }
 .review-list { list-style: none; margin: 0; padding: 0; }
 .review-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--room-inset); border-bottom: 1px solid var(--line); }
+@media (hover: hover) { .review-row:hover { background: var(--raised); } }
 .review-mark, .review-maker { flex: none; margin-top: var(--space-1); }
 .review-maker { color: var(--ink-muted); font: var(--text-sm) var(--sans); }
 .review-text { display: grid; gap: var(--space-1); flex: 1 1 16rem; min-width: 0; font: var(--text-base)/1.45 var(--sans); }
 .review-record { justify-self: start; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .review-record-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.review-record-link:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: min(3px, var(--radius)); }
 @media (hover: hover) { .review-record-link:hover { text-decoration: underline; } }
 @media (pointer: coarse) { .review-record-link { position: relative; } .review-record-link::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); } }
 .review-record-noun { color: var(--ink-muted); font-weight: 400; }

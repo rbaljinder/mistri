@@ -88,10 +88,10 @@ test('a role merges over the look’s, property by property', () => {
     base: '15px',
     roles: {
       title: { size: '32px', weight: 600, tracking: '-0.022em' },
-      heading: { size: '19px', weight: 600, tracking: '-0.018em' },
-      section: { size: '14px', weight: 600, tracking: '-0.01em' },
+      heading: { size: '21px', weight: 600, tracking: '-0.018em' },
+      section: { size: '15px', weight: 600, tracking: '-0.01em' },
       data: { features: ['tnum'] },
-      figure: { size: '24px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
+      figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
     },
   });
   // The title's weight is every heading's, and the face a theme preloads is the one at that weight.
@@ -124,11 +124,19 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
     '--type-k': 'calc(16 / 13)',
     '--type-record-title': 'calc(30px * var(--type-k))',
     '--type-title-tracking': '-0.02em',
+    '--type-heading-size': 'calc(22px * var(--type-k))',
+    '--type-heading-weight': '600',
+    '--type-heading-tracking': '-0.015em',
+    '--type-section-size': 'calc(16px * var(--type-k))',
+    '--type-section-weight': '600',
     // The theme's monospace: `fonts.code` when it names one, the platform's otherwise.
     '--type-label-font': 'var(--code)',
+    '--type-label-weight': '500',
     // A figure's and a cell's figures stay tabular, whatever else they turn on.
     '--type-figure-font': 'var(--heading-font, var(--sans))',
+    '--type-figure-size': 'calc(28px * var(--type-k))',
     '--type-figure-weight': '600',
+    '--type-figure-tracking': '-0.02em',
     '--type-figure-numeric': 'lining-nums tabular-nums',
     '--type-figure-features': '"ss01"',
     '--type-data-numeric': 'tabular-nums slashed-zero',
@@ -137,13 +145,15 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
   assert.deepEqual(typeAttributes(said), {
     // The title's weight is --heading-weight, which every heading reads: no rule of the role's draws it.
     'data-type-title': 'size tracking small-caps',
-    'data-type-label': 'face upper',
+    'data-type-heading': 'size tracking weight',
+    'data-type-section': 'size weight',
+    'data-type-label': 'face weight upper',
     'data-type-data': 'numeric',
-    'data-type-figure': 'face weight numeric features',
+    'data-type-figure': 'face size tracking weight numeric features',
     'data-type-nav': 'face',
   });
-  // The root carries them with the recipes; Sage's own title weight is no word.
-  assert.equal(recipeAttributes(themePreset('sage')!).attributes['data-type-title'], undefined);
+  // The root carries them with the recipes; Sage's own title size and tracking are carried while its weight is --heading-weight.
+  assert.equal(recipeAttributes(themePreset('sage')!).attributes['data-type-title'], 'size tracking');
   assert.equal(recipeAttributes(themePreset('mono')!).attributes['data-type-label'], 'face upper');
   // A 13px base is the sheets' own: nothing to write.
   assert.equal(typeTokens({ base: '13px' })['--type-k'], undefined);

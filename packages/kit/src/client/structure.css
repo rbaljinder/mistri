@@ -166,6 +166,49 @@
     }
   }
 
+  /* Public site headers (`ui.site`) align their inner content with the 1220px public page column
+     while keeping the bar's background and hairline full-bleed, and collapse to a two-row phone
+     layout: brand and actions on row 1, full-width left-aligned scrollable nav rail on row 2. */
+  body.app-site .topbar:not([data-header-width='full'], [data-width]) {
+    padding-inline: max(var(--space-5), calc((100% - 1220px) / 2));
+  }
+  @media (max-width: 720px) {
+    body.app-site .topbar {
+      flex-wrap: wrap;
+      align-items: center;
+      row-gap: var(--space-2);
+      column-gap: var(--space-3);
+    }
+    body.app-site #topnav:not([hidden]),
+    body.app-site .site-header {
+      display: contents;
+    }
+    body.app-site .brand {
+      order: 0;
+      flex: 0 1 auto;
+      min-width: 0;
+      margin-inline-end: auto;
+    }
+    body.app-site .site-actions {
+      order: 1;
+      margin-inline-start: auto;
+      flex: none;
+    }
+    body.app-site .site-nav {
+      order: 2;
+      flex: 1 0 100%;
+      justify-content: flex-start;
+      max-width: 100%;
+      margin-block: 0;
+      padding-block: 0;
+    }
+    body.app-site .site-search.is-open {
+      order: 3;
+      flex: 1 0 100%;
+      margin-inline-start: 0;
+    }
+  }
+
   /* A phone's App bar is one row in every App, whichever shell it has on a
    desk: the menu's mark first, the brand taking the room, then search, the
    settings and the account at the right edge. A top-bar App had put its
@@ -176,7 +219,7 @@
   @media (max-width: 600px) {
     /* A content-width header keeps the inset that centres it over the page
      (features.css); only a full-width bar takes the phone's 12px. */
-    body.app-topnav .topbar {
+    body.app-topnav:not(.app-site) .topbar {
       flex-wrap: nowrap;
       gap: var(--space-2);
       padding-block: var(--space-2h);
@@ -184,7 +227,7 @@
     body.app-topnav .topbar:not([data-header-width='content']) {
       padding-inline: var(--space-4);
     }
-    body.app-topnav .topnav {
+    body.app-topnav:not(.app-site) .topnav {
       display: contents;
     }
     body.app-topnav .tn-folded-group {
@@ -194,7 +237,7 @@
     body.app-topnav .tn-folded-group[hidden] {
       display: none;
     }
-    body.app-topnav .brand {
+    body.app-topnav:not(.app-site) .brand {
       flex: 1;
       min-width: 0;
       container-type: inline-size;
@@ -1397,7 +1440,6 @@
   @container record-form (max-width: 30rem) {
     .insert-form-app [data-slot='columns']:not(.multi-step-form [data-slot='columns']) { grid-template-columns: minmax(0, 1fr); }
   }
-}
 
 /* A footer group (nav placement: 'footer'): the sidebar's list is a column only when it holds one, and the gap takes what the rows leave.
    The list already fills the sidebar (`flex: 1`, style.css); a `min-height: 100%` here stopped it shrinking for the App's footer
@@ -1482,7 +1524,6 @@
    (packages/mistri/src/client/sidebarShell.js), still `.topbar`, so a theme's bar recipe dresses the head. Only at a
    desk and signed in: a phone's drawer, the top placement and public pages keep the bar, and the class is not set
    there. */
-@layer structure {
   body.app-sidebar-shell:not(.sidebar-hidden) .layout > .sidebar,
   body.app-sidebar-shell:not(.sidebar-hidden) .layout > .sidebar[data-density] {
     width: 240px;

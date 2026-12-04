@@ -20,7 +20,7 @@
      theme's control corner, a form's field corner), and those rules name the parts. What is said is the parts whose
      shape is not a control's, which a rule for every `button` and `input` would square or round with the rest. */
   [data-slot='checkbox'] {
-    border-radius: calc(var(--ui-radius) / 2) !important;
+    border-radius: min(var(--ui-radius), 5px) !important;
   }
 
   /* A row in a menu may be a button, and a button's corner above would make it as round as a field: a row is a

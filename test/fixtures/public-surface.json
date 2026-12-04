@@ -4705,6 +4705,8 @@
         "./primitives: RadioItem",
         "./primitives: RadioItemProps",
         "./primitives: RadioOption",
+        "./primitives: RangeSlider",
+        "./primitives: RangeSliderProps",
         "./primitives: Rating",
         "./primitives: RatingProps",
         "./primitives: Resizable",

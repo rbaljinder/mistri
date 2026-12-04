@@ -25,8 +25,8 @@ const GEIST_HEADING = `"Geist Mono", "Geist Mono Fallback", ${INTER}`;
 const GEIST_CODE = `"Geist Mono", "Geist Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 const BARLOW_CONDENSED = `"Barlow Semi Condensed", "Barlow Semi Condensed Fallback", Barlow, "Arial Narrow", sans-serif`;
 /** Ledger's figures and labels: IBM Plex Mono, shipped with Ledger's sheet (ledgerLook.css) and fetched only by a page
-    wearing it; the platform's monospace stands in until it arrives. */
-const PLEX_MONO = `'IBM Plex Mono', ui-monospace, Menlo, monospace`;
+    wearing it; the metric-matched fallback stands in until it arrives. */
+const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
 /** A data column's figures in every built-in look (`fonts.figures`, drawn as `--figures`, themeFamilies.css): Plex Mono, with
     the fallback cut to its measure while it arrives. A theme that names a data face and no figures face draws its figures
     in that face, so each built-in that names a data face says this one, and its figures stay as they were. Bloom is
@@ -352,11 +352,11 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     type: {
       font: { ui: INTER, data: INTER, heading: INTER },
       roles: {
-        title: { size: '22px', weight: 600, tracking: '-0.022em' },
-        heading: { size: '19px', weight: 600, tracking: '-0.018em' },
-        section: { size: '14px', weight: 600, tracking: '-0.01em' },
+        title: { size: '26px', weight: 600, tracking: '-0.022em' },
+        heading: { size: '21px', weight: 600, tracking: '-0.018em' },
+        section: { size: '15px', weight: 600, tracking: '-0.01em' },
         data: { features: ['tnum'] },
-        figure: { size: '24px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
+        figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
       },
     },
     density: 'compact',
@@ -524,7 +524,16 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       },
     },
     shape: { radius: { control: '8px', field: '8px', pill: 'round' }, elevation: 'soft' },
-    type: { font: { ui: SANS, data: SANS, heading: SANS, figures: FIGURES }, roles: { title: { weight: 600 } } },
+    type: {
+      font: { ui: SANS, data: SANS, heading: SANS, figures: FIGURES },
+      roles: {
+        title: { size: '28px', weight: 600, tracking: '-0.02em' },
+        heading: { size: '22px', weight: 600, tracking: '-0.015em' },
+        section: { size: '16px', weight: 600 },
+        figure: { size: '28px', weight: 600, tracking: '-0.02em', features: ['tnum'] },
+        label: { weight: 500 },
+      },
+    },
     // Compact, as Mono and Lumen: see Mono's density.
     density: 'compact',
     // Airy between its panels: a page read by the person it is about wants room round each thing, where a desk's
@@ -1045,7 +1054,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     rhythm: 'house',
     type: {
       base: '14px',
-      font: { ui: ONEST, data: ONEST, heading: GABARITO, code: ONEST },
+      font: { ui: ONEST, data: ONEST, heading: GABARITO, code: SYSTEM_MONO },
       roles: {
         title: { size: '34px', weight: 700, tracking: '-0.02em' },
         heading: { size: '26px', weight: 700, tracking: '-0.015em' },
@@ -1063,7 +1072,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       tabs: 'pill',
       windows: 'lifted',
       stat: 'panel',
-      section: 'card',
+      section: 'panel',
       fields: 'card',
       table: 'card',
       status: 'pill',

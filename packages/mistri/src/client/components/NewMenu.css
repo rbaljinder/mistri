@@ -9,7 +9,7 @@
 .new-menu-popup {
   min-width: min(12rem, var(--available-width, 100vw - 16px));
   max-width: min(20rem, var(--available-width, 100vw - 16px));
-  border-radius: var(--radius);
+  border-radius: var(--radius-pop, var(--radius));
 }
 .new-menu-item {
   display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-3); text-align: left;
@@ -18,10 +18,17 @@
 }
 .new-menu-item .mistri-icon { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
 .new-menu-item .new-menu-slot { flex: none; width: 16px; height: 16px; }
-.new-menu-item:hover, .new-menu-item:focus-visible, .new-menu-item[data-highlighted] {
+@media (hover: hover) {
+  .new-menu-item:hover { background: var(--accent-soft); color: var(--accent-ink); }
+  .new-menu-item:hover .mistri-icon { color: inherit; }
+}
+.new-menu-item:focus-visible, .new-menu-item[data-highlighted] {
   background: var(--accent-soft); color: var(--accent-ink);
 }
-.new-menu-item:hover .mistri-icon, .new-menu-item[data-highlighted] .mistri-icon { color: inherit; }
+.new-menu-item[data-highlighted] .mistri-icon { color: inherit; }
+@media (pointer: coarse) {
+  .new-menu .new-menu-trigger, .new-menu-item { min-height: 44px; }
+}
 /* A long menu's groups: a quiet heading over each, aligned with the lines' text, and one hairline between runs (a separator) — the
    section rule's quiet, not a box round each group. */
 .new-menu-sep { height: 1px; margin: var(--space-2) var(--space-1); background: var(--line); }

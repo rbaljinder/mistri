@@ -341,7 +341,8 @@
     }
 
     &:focus-visible > .nx-tree-select-row {
-      box-shadow: inset 0 0 0 1.5px var(--focus, var(--accent));
+      outline: var(--focus-width, 2px) solid var(--focus, var(--accent));
+      outline-offset: -2px;
     }
   }
 

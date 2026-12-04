@@ -110,11 +110,11 @@ export const lintel = defineTheme({ id: 'lintel', label: 'Lintel', extends: 'lum
 ```
 
 It is the accent, links, the focus ring, the menu's mark and the first chart series: by day the colour as written,
-by night lit until it reads on a dark panel. Over Lumen, Sage and Bloom, the looks that wear a tint, the shell's
+by night lit until it reads on a dark panel. Over Lumen, Sage, Bloom, Gallery and Parlor, the looks that wear a tint, the shell's
 neutrals take its hue as well — the raised ground, the menu's ground, hairlines and the muted inks — each as light
 as the look drew it, so a pair that read before still reads and `mistri check` measures the result as it measures
-any theme. The working surface and the ink stay the look's. Workshop, Mono, Graphite, Ledger and Atelier keep their
-own neutrals (the paper, the greys and the book are those looks) and take the signal colour alone. What a colour
+any theme. The working surface and the ink stay the look's. Workshop, Mono, Graphite, Ledger, Atelier and Signal keep their
+own neutrals (the paper, the greys, the book and the drafting sheet are those looks) and take the signal colour alone. What a colour
 means (`status`) is never turned; a brand near a status hue keeps both, and the check says where two read alike. A
 colour named under `colors` wins over the one worked out, and a grey brand tints nothing. It needs `extends`: a
 theme that extends nothing names its accent among the colours it must (packages/mistri/src/shared/themeBrand.ts).

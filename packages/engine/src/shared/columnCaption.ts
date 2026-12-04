@@ -3,6 +3,7 @@ import { humanName, type AppNoun } from './model.js';
 import { headingOf, pluralOf, recordNoun } from './appNoun.js';
 import { hasFilterOf, type HasFilterKey } from './listFilters.js';
 import { columnKind, findTable, labelColumn, type DatabaseSchema } from './schema.js';
+import { LABEL_SEGMENT } from './recordLabel.js';
 
 /** The captions the App's resources give, by table id: `resources.<t>.labels`, column or label path → word; and what a record is called. */
 type Captions = Readonly<Record<string, { labels?: Record<string, string>; noun?: AppNoun }>>;
@@ -66,9 +67,10 @@ export function columnCaption(resources: Captions, schema: DatabaseSchema | null
   const leaf = parts[parts.length - 1];
   const owner = tableAt(parts.slice(0, -1));
   const table = schema && owner ? findTable(schema, owner) : undefined;
-  if (parts.length > 1 && table && leaf === labelColumn(table)) {
+  if (parts.length > 1 && table && (leaf === LABEL_SEGMENT || leaf === labelColumn(table))) {
     return explicit(tableId, parts[0]) || humanName(parts[0].replace(/_(id|sku|code|key)$/, ''));
   }
+  if (leaf === LABEL_SEGMENT) return 'Name';
   const inherited = owner && explicit(owner, leaf);
   if (inherited) return inherited;
   const reference = table?.columns.find((col) => col.name === leaf)?.references;

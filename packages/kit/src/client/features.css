@@ -716,6 +716,8 @@ body.first-run #db-label {
 /* The crumb bar too, whatever the walk says (Crumbs.tsx decides the same from the walk): a param set with `push` made a
    second step, and the sticky bar came over the page's own controls and took their clicks (a field report). */
 body.page-bare :is(.topbar, .sidebar, .sidebar-reveal, #topnav, #explain-pane, .crumbs-host) { display: none; }
+body.page-bare { height: auto; min-height: var(--shell-vh, 100vh); }
+body.page-bare :is(.layout, .content) { overflow: visible; }
 .free-page-body.is-bare { padding: 0; }
 /* The pane's own gutter goes too: a full-bleed root reaches the window's edges. */
 body.app-mode.page-bare .content { padding-inline: 0; }
@@ -766,8 +768,8 @@ body.app-mode.page-bare .content { padding-inline: 0; }
 .spark { width: 100%; height: 28px; display: block; }
 /* A run with fewer than four periods above zero is thin bars over a baseline, kept short: stretched across a wide card
    they read as a chart of nothing (Chart.tsx, Sparkline). */
-.spark-sparse { max-width: 160px; }
-.spark-bar { fill: none; stroke: var(--spark-ink, var(--accent)); stroke-width: 3; stroke-linecap: butt; opacity: 0.75; }
+.spark-sparse { max-width: 112px; }
+.spark-bar { fill: none; stroke: var(--spark-ink, var(--accent)); stroke-width: 6; stroke-linecap: round; opacity: 0.85; }
 .spark-base { fill: none; stroke: var(--line); stroke-width: 1; }
 .spark-stroke { fill: none; stroke: var(--spark-ink, var(--accent)); stroke-width: 1.5; opacity: 0.75; }
 /* The last point: a round cap on a zero-length stroke, round however far the spark stretches. */

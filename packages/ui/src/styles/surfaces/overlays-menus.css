@@ -105,10 +105,16 @@
     flex-shrink: 0;
     width: 2.25rem;
     height: 2.25rem;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
     border: 1px solid color-mix(in srgb, var(--status-critical) 28%, transparent);
     color: var(--status-critical);
+  }
+
+  .nx-alert-dialog-content[data-tone="warning"] .nx-alert-dialog-icon {
+    background: color-mix(in srgb, var(--status-warning) 14%, var(--surface));
+    border-color: color-mix(in srgb, var(--status-warning) 32%, transparent);
+    color: var(--status-warning);
   }
 
   .nx-alert-dialog-copy {
@@ -180,7 +186,7 @@
   .nx-menu-radio-dot {
     width: 0.375rem;
     height: 0.375rem;
-    border-radius: var(--pill-radius, 999px);
+    border-radius: 50%;
     background: currentColor;
   }
 
@@ -388,7 +394,6 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    backdrop-filter: blur(0px);
     box-shadow: var(--shadow-pop);
     color: var(--ink);
 

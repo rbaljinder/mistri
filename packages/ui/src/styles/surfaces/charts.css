@@ -256,7 +256,6 @@
     border-radius: var(--radius);
     border: 1px solid var(--line);
     background: var(--surface);
-    backdrop-filter: blur(0px);
     box-shadow: var(--shadow-pop);
     pointer-events: none;
   }

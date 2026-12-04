@@ -3,7 +3,7 @@
 /* The accounts screen: one panel, rules not boxes inside it. A look dresses
    its fields, buttons and table heads as everywhere else. */
 [data-slot='dialog-content'][data-kind='modal'].account-administration { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
-  padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .account-administration > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4h); min-height: 34px; }
 .account-administration h2 { margin: 0; font-size: calc(18px * var(--type-k)); overflow-wrap: anywhere; }
 .account-administration h2:focus { outline: none; }

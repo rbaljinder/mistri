@@ -104,6 +104,7 @@ function DefaultSelect<T extends string = string>(props: SelectProps<T>): ReactN
               buttonClassName={props.triggerClassName ?? props.className}
               placeholder={props.placeholder}
               disabled={props.disabled}
+              size={props.size}
             />
           );
         }}
@@ -127,6 +128,7 @@ function DefaultSelect<T extends string = string>(props: SelectProps<T>): ReactN
             buttonClassName={props.triggerClassName}
             placeholder={props.placeholder}
             disabled={props.disabled}
+            size={props.size}
           />
         )}
       </Wired>
@@ -167,6 +169,7 @@ function DefaultMultiSelect<T extends string = string>(props: MultiSelectProps<T
               buttonClassName={props.triggerClassName ?? props.className}
               placeholder={props.placeholder}
               disabled={props.disabled}
+              size={props.size}
             />
           );
         }}
@@ -190,6 +193,7 @@ function DefaultMultiSelect<T extends string = string>(props: MultiSelectProps<T
             buttonClassName={props.triggerClassName}
             placeholder={props.placeholder}
             disabled={props.disabled}
+            size={props.size}
           />
         )}
       </Wired>

@@ -173,6 +173,10 @@ export interface LoaderPageProps<L extends string = never> {
   /** Runs the loader again and draws its new result as `data`. A command the page runs that commits does this itself;
       this is for a change the page did not make (a timer, a scan that arrived, a save somewhere else). */
   refresh: () => void;
+  /** True while the page's loader, record, or rows query is fetching (including background refetches on param changes). */
+  readonly isFetching: boolean;
+  /** True while showing kept previous data (`keepPreviousData`) ahead of a newly requested param/filter change settling. */
+  readonly isPlaceholderData: boolean;
   props: Readonly<Record<string, unknown>>;
 }
 

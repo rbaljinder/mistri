@@ -140,14 +140,14 @@
       }
     }
     .kit-gap-none { gap: 0; }
-    .kit-gap-xs { gap: var(--space-1, 0.25rem); }
+    .kit-gap-xs { gap: var(--space-2, 0.375rem); }
     .kit-gap-tight,
-    .kit-gap-sm { gap: var(--space-2h, 0.625rem); }
+    .kit-gap-sm { gap: var(--space-3, 0.5rem); }
     .kit-gap-field,
-    .kit-gap-md { gap: var(--field-gap, 0.875rem); }
-    .kit-gap-lg { gap: var(--space-4, 1rem); }
+    .kit-gap-md { gap: var(--space-4, 0.75rem); }
+    .kit-gap-lg { gap: var(--space-5, 1rem); }
     .kit-gap-section,
-    .kit-gap-xl { gap: var(--section-seam, 1.25rem); }
+    .kit-gap-xl { gap: var(--space-6, 1.5rem); }
 
     .kit-segmented {
       display: inline-flex;

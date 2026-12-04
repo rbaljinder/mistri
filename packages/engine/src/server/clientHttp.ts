@@ -225,6 +225,8 @@ export interface ShellTitle {
   meta?: readonly MetaEntry[];
   /** Zero-JS static SSR mode (`render: 'static'`): strips client scripts & preloads when SSR pane renders cleanly. */
   staticHtml?: true;
+  /** Initial `<body>` class names stamped into SSR HTML so public/bare pages avoid pre-hydration layout shift (CLS). */
+  bodyClass?: string;
   /** True when the SSR pane resolves dynamic `seo({ data, params })` that must populate `<head>` before streaming. */
   dynamicSeo?: true;
   /** Disables public/browser caching (`Cache-Control: private, no-store`), e.g. for missing record routes. */
@@ -413,6 +415,7 @@ const writesHead = (head: ShellTitle | undefined) =>
     head?.branding ||
     head?.looks?.length ||
     head?.social ||
+    head?.bodyClass ||
     head?.pane ||
     head?.streamPane ||
     head?.pageAsset ||
@@ -530,6 +533,12 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
     head?.surface === 'site' || (!head?.workbench && typeof head?.path === 'string' && surfaceFor(head.path) === 'public');
   if (publicSurface) {
     out = out.replace(/\s*<form class="querybar" id="querybar"[\s\S]*?<\/form>/, '');
+  }
+  if (head?.bodyClass) {
+    const cls = escapeHtml(head.bodyClass);
+    out = out.replace(/<body(\b[^>]*)>/i, (_m, attrs: string) =>
+      /\bclass="/i.test(attrs) ? `<body${attrs.replace(/\bclass="([^"]*)"/i, `class="$1 ${cls}"`)}>` : `<body${attrs} class="${cls}">`,
+    );
   }
   if (head?.branding) out = brandingHead(out, head.branding, head.mount?.base);
   const base = head!.mount?.base;
@@ -919,7 +928,9 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
               const effectiveShell = withDynamicSeo(shell, pane?.seo);
               const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
               const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
-              const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+              const html = staticRendered
+                ? stripClientRuntime(baseHtml, pane!.html, effectiveShell?.bodyClass)
+                : withData(withPane(baseHtml, pane), data);
               if (res.destroyed || res.writableEnded) return;
               const cacheable = staticRendered && !shell?.noStore;
               res.writeHead(200, {
@@ -1125,7 +1136,9 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
       const staticRendered = Boolean(shell?.staticHtml && pane?.kind === 'page');
       const template = asset.html ?? (await readFile(plain.file, 'utf8'));
       const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
-      const text = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+      const text = staticRendered
+        ? stripClientRuntime(baseHtml, pane!.html, effectiveShell?.bodyClass)
+        : withData(withPane(baseHtml, pane), data);
       const page = Buffer.from(text, 'utf8');
       if (res.destroyed || res.writableEnded) return;
       const accepts = acceptable(req.headers['accept-encoding']);
@@ -1284,7 +1297,7 @@ async function loadInventory(dir: string): Promise<Inventory> {
  * all executable `<script>` elements (preserving `<script type="application/ld+json">`),
  * and replaces `<body>` with only the server-rendered `<main id="content" data-ssr="page" data-render="static">`.
  */
-export function stripClientRuntime(shellHtml: string, paneHtml: string): string {
+export function stripClientRuntime(shellHtml: string, paneHtml: string, bodyClass?: string): string {
   let out = shellHtml.replace(
     /<html\b([^>]*)>/i,
     (_, attrs: string) => `<html${attrs.replace(/\s+data-starting(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')}>`,
@@ -1296,7 +1309,8 @@ export function stripClientRuntime(shellHtml: string, paneHtml: string): string 
     /\btype\s*=\s*["']application\/ld\+json["']/i.test(attrs) ? full : '',
   );
   /* Replace staff shell body (topbar, sidebar, startup skeleton, boot script) with clean SSR content only. */
-  const main = `<body class="app-mode site-mode">\n    <main class="content" id="content" data-ssr="page" data-render="static">${paneHtml}</main>\n  </body>`;
+  const cls = escapeHtml(bodyClass ? `site-mode ${bodyClass}` : 'app-mode site-mode');
+  const main = `<body class="${cls}">\n    <main class="content" id="content" data-ssr="page" data-render="static">${paneHtml}</main>\n  </body>`;
   if (/<body\b[^>]*>[\s\S]*?<\/body>/i.test(out)) {
     out = out.replace(/<body\b[^>]*>[\s\S]*?<\/body>/i, () => main);
   }
@@ -1340,7 +1354,9 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
     const raw = await readFile(join(files.source, 'index.html'), 'utf8');
     const template = await vite.transformIndexHtml(sourceURL, raw);
     const baseHtml = withHead(withLooks(template, effectiveShell, undefined), effectiveShell);
-    const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+    const html = staticRendered
+      ? stripClientRuntime(baseHtml, pane!.html, effectiveShell?.bodyClass)
+      : withData(withPane(baseHtml, pane), data);
     const rawPolicy = pagePolicy(shellPolicy(template, { fromSource: true, socket: vite.socket }), effectiveShell);
     return {
       html,
@@ -1357,7 +1373,9 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
   const plain = asset.variants.find((v) => !v.encoding)!;
   const template = asset.html ?? (await readFile(plain.file, 'utf8'));
   const baseHtml = withHead(withLooks(template, effectiveShell, preloads), effectiveShell);
-  const html = staticRendered ? stripClientRuntime(baseHtml, pane!.html) : withData(withPane(baseHtml, pane), data);
+  const html = staticRendered
+    ? stripClientRuntime(baseHtml, pane!.html, effectiveShell?.bodyClass)
+    : withData(withPane(baseHtml, pane), data);
   const rawPolicy = asset.policy ? pagePolicy(asset.policy, effectiveShell) : undefined;
   return {
     html,

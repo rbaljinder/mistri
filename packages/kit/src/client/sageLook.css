@@ -31,11 +31,25 @@
   }
   @media (prefers-color-scheme: dark) {
     :root[data-look-elevation='soft']:not([data-theme='light']) {
-      --shadow-ink: var(--ground);
+      --shadow-ink: var(--scrim);
+      --shadow-card:
+        0 1px 2px var(--scrim-light),
+        0 10px 28px -12px var(--scrim),
+        inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+      --shadow-pop: 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+      --shadow-panel: 0 14px 36px -6px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+      --shadow-modal: 0 24px 64px -8px var(--scrim), 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent);
     }
   }
   :root[data-look-elevation='soft'][data-theme='dark'] {
-    --shadow-ink: var(--ground);
+    --shadow-ink: var(--scrim);
+    --shadow-card:
+      0 1px 2px var(--scrim-light),
+      0 10px 28px -12px var(--scrim),
+      inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+    --shadow-pop: 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+    --shadow-panel: 0 14px 36px -6px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+    --shadow-modal: 0 24px 64px -8px var(--scrim), 0 8px 24px -4px var(--scrim), inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent);
   }
   :root[data-look-bar='soft'] .app-mode .topbar {
     background: var(--surface);

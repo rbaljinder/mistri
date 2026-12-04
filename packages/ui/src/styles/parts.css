@@ -208,9 +208,40 @@
   }
 
   /* The label keeps its width while the button waits, so nothing beside it moves. */
-  [data-slot='button']:is([data-pending], [data-busy]) {
-    cursor: progress;
-    opacity: 0.72;
+  [data-slot='button-icon'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    line-height: 0;
+  }
+
+  [data-slot='button-shortcut'] {
+    font: 500 var(--m-size-xs) var(--m-mono);
+    opacity: 0.7;
+  }
+
+  [data-slot='option-icon'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    line-height: 0;
+    color: var(--m-ink-muted);
+  }
+
+  [data-slot='select-trigger']::after {
+    width: 1rem;
+    height: 1rem;
+    font-size: 0;
+    background-color: var(--m-ink-muted);
+    mask: var(--ui-icon-chevron) center / 1rem no-repeat;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot='button']:not([data-disabled], [data-pending], [data-busy], [data-variant='none']):active {
+      transform: scale(0.97);
+    }
   }
 
   :is([data-slot='button'], [data-slot$='-trigger'], [data-slot$='-close'], [data-slot='toggle']) > svg {
@@ -231,7 +262,7 @@
   }
 
   [data-slot='avatar'] {
-    border-radius: 999px;
+    border-radius: 50%;
     background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface));
     color: var(--m-accent-ink);
     font-weight: var(--m-weight-bold);
@@ -293,6 +324,11 @@
 
   [data-slot='drawer-content']:is([data-side='left'], [data-side='right']) {
     width: min(24rem, 100vw);
+  }
+
+  [data-slot='drawer-content'][data-docked] {
+    position: static;
+    box-shadow: none;
   }
 
   /* A button that is one of a few ways to see the same thing says which is on by its ground, and by its state. */
@@ -394,6 +430,15 @@
     /* More tabs than the width holds scroll in their own box, never the page. */
     overflow-x: auto;
     scrollbar-width: none;
+
+    &[data-fitted] {
+      gap: 0;
+
+      & > [data-slot='tabs-tab'] {
+        flex: 1 1 0;
+        justify-content: center;
+      }
+    }
   }
 
   [data-slot='tabs-tab'] {
@@ -459,8 +504,9 @@
 
   /* A button whose press is still running keeps its width and says so with a turning ring in place of a dimming:
      the reader pressed it, and it is working. */
-  [data-slot='button'][data-pending] {
+  [data-slot='button']:is([data-pending], [data-busy]) {
     position: relative;
+    cursor: progress;
     filter: none;
     color: transparent;
 
@@ -480,14 +526,14 @@
       content: '';
     }
 
-    &:is([data-variant='solid'], [data-variant='destructive'])::after {
-      border-color: color-mix(in srgb, var(--m-surface) 80%, transparent);
+    &:is([data-variant='solid'], [data-variant='destructive'], [data-variant='danger-solid'])::after {
+      border-color: color-mix(in srgb, var(--m-on-primary) 85%, transparent);
       border-block-start-color: transparent;
     }
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    [data-slot='button'][data-pending]:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *)::after {
+    [data-slot='button']:is([data-pending], [data-busy]):not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *)::after {
       /* motion-ok: continuous spinner loop while a button is pending */
       animation: m-turn 0.7s linear infinite;
     }

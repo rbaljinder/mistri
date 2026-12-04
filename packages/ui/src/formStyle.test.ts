@@ -62,7 +62,7 @@ test("the reader's contrast and transparency settings win over a theme, and reac
   // Each token the reader's setting moves is one a part reads, by its own name or under the part's: none is left
   // for a sheet here to say a second time.
   const read = sheet('m-tokens.css');
-  const NOT_A_PART = ['--scrim-light', '--lightbox-ground'];
+  const NOT_A_PART = ['--scrim-light', '--lightbox-ground', '--nav-muted', '--nav-line'];
   expect(moved.filter((token) => !NOT_A_PART.includes(token) && !read.includes(`var(${token}`))).toEqual([]);
 });
 

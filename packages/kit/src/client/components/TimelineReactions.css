@@ -38,8 +38,11 @@
     color: var(--ink);
   }
 }
-/* On a touch screen a kind's 24px takes a 44px hit area, as the chrome's small controls do (structure.css). */
+/* On a touch screen a kind's 24px takes a 44px hit area, and wrapped rows keep room so hitboxes never overlap. */
 @media (pointer: coarse) {
+  .timeline-reactions {
+    row-gap: var(--space-5);
+  }
   button.timeline-reaction::after {
     content: '';
     position: absolute;

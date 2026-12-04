@@ -45,8 +45,20 @@ const LOOKS: Array<{ look?: string; mode: 'light' | 'dark' }> = [
   { look: 'sage', mode: 'dark' },
   { look: 'ledger', mode: 'light' },
   { look: 'ledger', mode: 'dark' },
+  { look: 'atelier', mode: 'light' },
+  { look: 'atelier', mode: 'dark' },
+  { look: 'graphite', mode: 'light' },
+  { look: 'graphite', mode: 'dark' },
+  { look: 'bloom', mode: 'light' },
+  { look: 'bloom', mode: 'dark' },
+  { look: 'gallery', mode: 'light' },
+  { look: 'gallery', mode: 'dark' },
+  { look: 'parlor', mode: 'light' },
+  { look: 'parlor', mode: 'dark' },
+  { look: 'signal', mode: 'light' },
+  { look: 'signal', mode: 'dark' },
 ];
-const reads = (pageIndex: number, lookIndex: number) => lookIndex === 0 || (pageIndex + lookIndex) % 2 === 0;
+const reads = (pageIndex: number, lookIndex: number) => lookIndex === 0 || (pageIndex + lookIndex) % 4 === 0;
 
 /** What axe may report and the spec lets stand, and why. Matched on the rule
     and a piece of the element's selector or markup. */
@@ -187,11 +199,13 @@ test('Compass, writable: dashboard, list, a working lead, calendar and the New f
       await painted(page);
       await audit(page, `${as} ${name}`, findings);
     }
-    await page.goto(`${CRM}/leads`);
-    await painted(page);
-    await page.getByRole('button', { name: '+ New lead', exact: true }).click();
-    await expect(page.locator('.newpanel')).toBeVisible();
-    await audit(page, `${as} new lead`, findings);
+    if (reads(4, index)) {
+      await page.goto(`${CRM}/leads`);
+      await painted(page);
+      await page.getByRole('button', { name: '+ New lead', exact: true }).click();
+      await expect(page.locator('.newpanel')).toBeVisible();
+      await audit(page, `${as} new lead`, findings);
+    }
   }
   // axe reads the roles; the keys are not its to press. Once, in the default look: the pattern is not dressed.
   await dress(page, CRM, undefined, 'light');

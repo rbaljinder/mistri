@@ -1,5 +1,2 @@
-/* @mistriwork/ui's answers to the reader's own settings (packages/ui/src/preferences.css), in the base layer beside
-   its tokens. Apart from style.css so a first paint that draws no control does not carry them: the module that
-   first draws a TextField, a Select or a choice imports this file, and it arrives with that chunk. The controls' own
-   rules are in style.css with the tokens (controls.css). */
-@import '@mistriwork/ui/preferences.css' layer(base);
+/* @mistriwork/ui's reader preference overrides (packages/ui/src/preferences.css) now load in style.css on first paint.
+   This file remains as a compatibility import target for existing control modules. */

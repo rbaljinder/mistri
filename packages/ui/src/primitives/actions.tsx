@@ -41,7 +41,7 @@ export function IconButton(props: IconButtonProps): React.JSX.Element | null {
 
   return (
     <Button {...rest} ariaLabel={resolvedAriaLabel} loading={loading} iconOnly className={cx('nx-icon-button', className)}>
-      {loading ? null : (icon ?? children)}
+      {icon ?? children}
     </Button>
   );
 }
@@ -358,6 +358,16 @@ export interface ToolbarButtonProps extends CleanElementProps<'button'> {
   iconOnly?: boolean;
 }
 
+const TOOLBAR_VARIANT: Record<ButtonVariant, string | undefined> = {
+  primary: 'solid',
+  secondary: undefined,
+  soft: 'soft',
+  outline: 'outline',
+  ghost: 'quiet',
+  danger: 'destructive',
+  'danger-soft': 'danger-soft',
+};
+
 /** Action button participating in a `Toolbar`'s roving keyboard focus. */
 export function ToolbarButton({
   variant = 'ghost',
@@ -372,8 +382,8 @@ export function ToolbarButton({
       {...rest}
       aria-label={ariaLabel}
       data-slot="button"
-      data-variant={variant}
-      data-size={size}
+      data-variant={TOOLBAR_VARIANT[variant]}
+      data-size={size === 'md' ? undefined : size}
       data-icon-only={iconOnly ? '' : undefined}
       className={cx('nx-toolbar-button', className)}
     />

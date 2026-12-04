@@ -20,6 +20,7 @@
    (`:where(:not([data-slot]))`). */
 @import '@mistriwork/ui/tokens.css' layer(base);
 @import '@mistriwork/ui/controls.css' layer(base);
+@import '@mistriwork/ui/preferences.css' layer(base);
 
 @layer base {
 * { box-sizing: border-box; }
@@ -38,6 +39,8 @@ body {
   background: var(--ground);
   color: var(--ink);
   font: var(--text-md)/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   /* The zoom-corrected viewport height, not 100vh: vh units ignore the
      density zoom on the root, so a bare 100vh body rendered 12% taller
      than the window — the window grew a scroll of its own and dragged the
@@ -537,7 +540,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
      surface in front of it. Whatever the palette can open over, it opens
      above. */
   position: fixed; inset: 0; z-index: 100;
-  background: rgb(0 0 0 / 0.28);
+  background: var(--scrim);
   display: grid; place-content: start center;
   padding-top: 12vh;
 }
@@ -625,6 +628,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   border: 1px solid var(--line); border-radius: min(3px, var(--radius));
   font: inherit; color: var(--ink-muted);
 }
+@media (pointer: coarse) { .palette-foot { display: none; } }
 
 /* ---------- the sidebar toggle ---------- */
 
@@ -1535,7 +1539,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   min-width: min(24rem, calc(100vw - 32px - 46px)); max-width: 34rem; padding: 20px 22px;
   font: var(--text-md)/1.55 var(--sans);
 }
-[data-slot='dialog-backdrop'][data-for='confirm'] { background: rgb(0 0 0 / 0.45); }
+[data-slot='dialog-backdrop'][data-for='confirm'] { background: var(--scrim); }
 @media (prefers-reduced-motion: no-preference) {
   .confirm {
     /* A modal appears in the middle of the viewport rather than out of a
@@ -3167,7 +3171,7 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
    open underneath it. */
 .ask-backdrop {
   position: fixed; inset: 0; z-index: 100;
-  background: rgb(0 0 0 / 0.28);
+  background: var(--scrim);
   display: flex; justify-content: center;
   padding-top: 18vh;
 }
@@ -3325,14 +3329,14 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 .tenant-chooser-app { margin: 0 0 var(--space-3); color: var(--ink-muted); }
 .tenant-chooser-current, .tenant-chooser-note { margin: 0 0 var(--space-5); color: var(--ink-muted); }
 .tenant-chooser-note bdi { overflow-wrap: anywhere; }
-.tenant-chooser-current bdi { color: var(--ink); font-family: var(--mono); }
+.tenant-chooser-current bdi { color: var(--ink); font-weight: 500; }
 .tenant-chooser-error { margin: 0 0 var(--space-5); color: var(--status-critical); white-space: pre-wrap; }
 .tenant-chooser-list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .tenant-chooser-choice {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-5);
   width: 100%; min-height: 44px; padding: var(--space-3h) var(--space-4); text-align: left; white-space: normal;
 }
-.tenant-chooser-choice bdi { min-width: 0; color: var(--ink); font-family: var(--mono); overflow-wrap: anywhere; }
+.tenant-chooser-choice bdi { min-width: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 .tenant-chooser-current-mark { flex: none; color: var(--ink-muted); font: var(--text-sm) var(--sans); }
 /* A sandbox's mark: a tone chip that keeps its word whole where the name beside it is cut. */
 .tenant-sandbox-mark { flex: none; display: inline-block; padding: 0 var(--space-2h); border-radius: min(3px, var(--radius)); font: var(--text-sm)/1.7 var(--sans); white-space: nowrap; }
@@ -3482,11 +3486,13 @@ a.skip-link.skip-link { color: var(--nav-ink, var(--ink)); background: var(--nav
 }
 }
 
+@layer structure {
 /* A display rule's `face`: the column's values in the face it names, over the look's choice. The grid drops its
    own `mono` for these cells, so the cell is not fighting a more specific rule. */
 td.face-data, .face-data, .face-data .prose { font-family: var(--mono); }
 td.face-ui, .face-ui, .face-ui .prose { font-family: var(--sans); }
 td.face-code, .face-code, .face-code .prose { font-family: var(--code); }
+}
 
 /* Forced colours (a Windows contrast theme). The system drops every background and shadow there: a status pill is
    its tint and its dot a background, and what is current, chosen or pressed is said by a fill. So a pill takes an
