@@ -67,8 +67,8 @@ test.describe('the shared account menu', () => {
         const tokens = await menu.evaluate((node) => {
           const probe = document.createElement('div');
           probe.style.backgroundColor = 'var(--surface)';
-          /* A panel's corner, as the bell's menu beside it (AccountMenu.css). */
-          probe.style.borderRadius = 'var(--radius-lg)';
+          /* Unified popover corner shared across header menus (AccountMenu.css, Inbox.css, NewMenu.css). */
+          probe.style.borderRadius = 'var(--radius-pop, var(--radius))';
           node.append(probe);
           const style = getComputedStyle(probe);
           const result = { background: style.backgroundColor, radius: style.borderRadius };
