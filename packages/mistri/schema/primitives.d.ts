@@ -1099,6 +1099,41 @@ export interface CommandPaletteProps {
 }
 /** Modal `Mod+K` command palette dialog with fuzzy search, grouped commands, and keyboard navigation hints. */
 export declare function CommandPalette(props: CommandPaletteProps): import("react").JSX.Element;
+/** Props for the `Alert` inline banner. */
+export interface AlertProps extends CleanElementProps<'div', 'title'> {
+    tone?: Tone;
+    title?: ReactNode;
+    description?: ReactNode;
+    icon?: ReactNode | false;
+    action?: ReactNode;
+    onDismiss?: () => void;
+    dismissLabel?: string;
+}
+/** Inline status alert banner with semantic tone icon, title, description, and optional dismiss action. */
+export declare function Alert({ tone, title, description, icon, action, onDismiss, dismissLabel, role, ariaLabel, className, children, ...props }: AlertProps): import("react").JSX.Element;
+/** Contextual callout banner alias for `Alert`. */
+export declare const Callout: typeof Alert;
+/** Props for `Callout`. */
+export type CalloutProps = AlertProps;
+/** Props for `SkeletonText`. */
+export interface SkeletonTextProps extends CleanElementProps<'div'> {
+    lines?: number;
+    lastLineWidth?: string;
+    lineHeight?: number | string;
+}
+/** Multi-line paragraph skeleton placeholder. */
+export declare function SkeletonText({ lines, lastLineWidth, lineHeight, ariaLabel, className, ...props }: SkeletonTextProps): import("react").JSX.Element;
+/** Props for `SkeletonCard`. */
+export interface SkeletonCardProps extends CleanElementProps<'div'> {
+    showHeader?: boolean;
+    showAvatar?: boolean;
+    lines?: number;
+    showFooter?: boolean;
+}
+/** Structured card skeleton placeholder with optional header, avatar, body lines, and footer. */
+export declare function SkeletonCard({ showHeader, showAvatar, lines, showFooter, ariaLabel, className, ...props }: SkeletonCardProps): import("react").JSX.Element;
+/** Size alias for `Meter`. */
+export type GaugeSize = ControlSize;
 /** Semantic notification category for toast messages. */
 export type ToastType = 'default' | 'info' | 'success' | 'warning' | 'error' | 'loading';
 /** Action button configuration for a toast notification. */
@@ -1186,41 +1221,6 @@ export declare const Toaster: typeof ToasterBase & {
     Action: typeof ToastActionPart;
     Close: typeof ToastClosePart;
 };
-/** Props for the `Alert` inline banner. */
-export interface AlertProps extends CleanElementProps<'div', 'title'> {
-    tone?: Tone;
-    title?: ReactNode;
-    description?: ReactNode;
-    icon?: ReactNode | false;
-    action?: ReactNode;
-    onDismiss?: () => void;
-    dismissLabel?: string;
-}
-/** Inline status alert banner with semantic tone icon, title, description, and optional dismiss action. */
-export declare function Alert({ tone, title, description, icon, action, onDismiss, dismissLabel, role, ariaLabel, className, children, ...props }: AlertProps): import("react").JSX.Element;
-/** Contextual callout banner alias for `Alert`. */
-export declare const Callout: typeof Alert;
-/** Props for `Callout`. */
-export type CalloutProps = AlertProps;
-/** Props for `SkeletonText`. */
-export interface SkeletonTextProps extends CleanElementProps<'div'> {
-    lines?: number;
-    lastLineWidth?: string;
-    lineHeight?: number | string;
-}
-/** Multi-line paragraph skeleton placeholder. */
-export declare function SkeletonText({ lines, lastLineWidth, lineHeight, ariaLabel, className, ...props }: SkeletonTextProps): import("react").JSX.Element;
-/** Props for `SkeletonCard`. */
-export interface SkeletonCardProps extends CleanElementProps<'div'> {
-    showHeader?: boolean;
-    showAvatar?: boolean;
-    lines?: number;
-    showFooter?: boolean;
-}
-/** Structured card skeleton placeholder with optional header, avatar, body lines, and footer. */
-export declare function SkeletonCard({ showHeader, showAvatar, lines, showFooter, ariaLabel, className, ...props }: SkeletonCardProps): import("react").JSX.Element;
-/** Size alias for `Meter`. */
-export type GaugeSize = ControlSize;
 /** Intrinsic HTML tag supported by `Box`. */
 export type BoxTag = 'div' | 'section' | 'article' | 'aside' | 'header' | 'footer' | 'main' | 'nav' | 'span';
 /** Props for the `Box` surface container. */

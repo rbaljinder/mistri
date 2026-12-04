@@ -12,6 +12,39 @@ export interface EmptyStateSpec {
   body?: React.ReactNode;
   action?: React.ReactNode;
 }
+/** Unified `SegmentedControl` radio pill bar isolated from `@ui-sdk/react/toggle` and `@ui-sdk/react/toolbar`. */
+/** Single exclusive choice in `SegmentedControl`. */
+export interface SegmentOption<T extends string = string> {
+    value: T;
+    label: React.ReactNode;
+    icon?: React.ReactNode;
+    count?: React.ReactNode;
+    /** Accessible name when `label` is non-text or abbreviated. */
+    ariaLabel?: string;
+    name?: string;
+    disabled?: boolean;
+}
+/** Alias for `SegmentOption`. */
+export type SegmentedControlOption<T extends string = string> = SegmentOption<T>;
+/** Props for the unified `SegmentedControl` radio pill bar. */
+export interface SegmentedControlProps<T extends string = string> {
+    options: ReadonlyArray<SegmentOption<T>>;
+    value?: T;
+    defaultValue?: T;
+    onValueChange?: (value: T) => void;
+    /** Accessible name for the radio group (`ariaLabel` preferred; `label` supported for parity). */
+    ariaLabel?: string;
+    label?: string;
+    size?: ControlSize;
+    block?: boolean;
+    disabled?: boolean;
+    orientation?: 'horizontal' | 'vertical';
+    className?: string;
+    style?: React.CSSProperties;
+    ref?: React.Ref<HTMLDivElement>;
+}
+/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
+export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Interaction metadata passed to `Button` press callbacks. */
 interface ButtonActionDetails {
     source: string;
@@ -77,38 +110,6 @@ export declare const Button: typeof DefaultButton;
 /** Anchor element styled with canonical `Button` variants, sizes, and affixes. */
 export declare const ButtonLink: typeof DefaultButtonLink;
 export type CleanElementProps<T extends keyof React.JSX.IntrinsicElements, K extends PropertyKey = never> = Omit<React.ComponentProps<T>, 'onChange' | 'aria-label' | 'inlist' | K> & { ariaLabel?: string };
-/** Single exclusive choice in `SegmentedControl`. */
-export interface SegmentOption<T extends string = string> {
-    value: T;
-    label: React.ReactNode;
-    icon?: React.ReactNode;
-    count?: React.ReactNode;
-    /** Accessible name when `label` is non-text or abbreviated. */
-    ariaLabel?: string;
-    name?: string;
-    disabled?: boolean;
-}
-/** Alias for `SegmentOption`. */
-export type SegmentedControlOption<T extends string = string> = SegmentOption<T>;
-/** Props for the unified `SegmentedControl` radio pill bar. */
-export interface SegmentedControlProps<T extends string = string> {
-    options: ReadonlyArray<SegmentOption<T>>;
-    value?: T;
-    defaultValue?: T;
-    onValueChange?: (value: T) => void;
-    /** Accessible name for the radio group (`ariaLabel` preferred; `label` supported for parity). */
-    ariaLabel?: string;
-    label?: string;
-    size?: ControlSize;
-    block?: boolean;
-    disabled?: boolean;
-    orientation?: 'horizontal' | 'vertical';
-    className?: string;
-    style?: React.CSSProperties;
-    ref?: React.Ref<HTMLDivElement>;
-}
-/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
-export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
 /** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
@@ -1153,6 +1154,107 @@ export declare const Meter: typeof MeterBase & {
     Label: typeof MeterLabelPart;
     Value: typeof MeterValuePart;
 };
+/** Spacing scale tokens for padding and grid gaps. */
+export type SpaceScale = 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+/** Layout gap scale shared across `Stack`, `Row`, `Cluster`, and `Beside`. */
+export type LayoutGap = 'tight' | 'field' | 'section' | SpaceScale;
+/** Props for the `Stack` vertical flex container. */
+export interface StackProps extends CleanElementProps<'div'> {
+    as?: 'div' | 'ul' | 'ol';
+    gap?: LayoutGap;
+    align?: 'stretch' | 'start' | 'center' | 'end';
+    justify?: 'start' | 'center' | 'end' | 'between';
+}
+/** Vertical flex stack with tokenized spacing between children. */
+export declare function Stack({ as, gap, align, justify, ariaLabel, className, style, ref, ...props }: StackProps): import("react").JSX.Element;
+/** Props for the `Row` horizontal flex container. */
+export interface RowProps extends CleanElementProps<'div'> {
+    gap?: LayoutGap;
+    align?: 'start' | 'center' | 'end' | 'baseline' | 'stretch';
+    justify?: 'start' | 'center' | 'end' | 'between' | 'around';
+    wrap?: boolean;
+    foot?: boolean;
+}
+/** Horizontal flex row that wraps onto new lines when needed. */
+export declare function Row({ gap, align, justify, wrap, foot, ariaLabel, className, style, ...props }: RowProps): import("react").JSX.Element;
+/** Props for the `Cluster` responsive auto-fit column grid. */
+export interface ClusterProps extends CleanElementProps<'div'> {
+    /** Minimum column width as a CSS length (`'16rem'` by default). */
+    min?: string;
+    gap?: LayoutGap;
+}
+/** Responsive grid of equal columns at least `min` wide that wraps without sideways scroll. */
+export declare function Cluster({ min, gap, ariaLabel, className, style, ...props }: ClusterProps): import("react").JSX.Element;
+/** Props for the `Grid` CSS grid container. */
+export interface GridProps extends CleanElementProps<'div'> {
+    columns?: number | string;
+    gap?: LayoutGap;
+    align?: 'start' | 'center' | 'end' | 'stretch';
+}
+/** Multi-column CSS grid layout container. */
+export declare function Grid({ columns, gap, align, ariaLabel, className, style, ...props }: GridProps): import("react").JSX.Element;
+/** Props for the `Beside` main-plus-rail asymmetric two-column layout. */
+export interface BesideProps extends CleanElementProps<'div'> {
+    rail: ReactNode;
+    railWidth?: string;
+    side?: 'start' | 'end';
+    gap?: LayoutGap;
+    stackBelow?: string;
+}
+/** Main content column beside a fixed-width rail that stacks cleanly on narrow containers. */
+export declare function Beside({ rail, railWidth, side, gap, stackBelow, ariaLabel, className, style, children, ref, ...props }: BesideProps): import("react").JSX.Element;
+/** Surface elevation variant for `Card`. */
+export type CardVariant = 'default' | 'subtle' | 'elevated' | 'ghost';
+/** Props for `Card.Header`. */
+export interface CardHeaderProps extends CleanElementProps<'div'> {
+    bordered?: boolean;
+}
+/** Header bar inside a compound `Card`. */
+export declare function CardHeader({ bordered, ariaLabel, className, ...props }: CardHeaderProps): import("react").JSX.Element;
+/** Props for `Card.Title`. */
+export type CardTitleProps = CleanElementProps<'h3'>;
+/** Heading element inside a compound `Card.Header`. */
+export declare function CardTitle({ ariaLabel, className, ...props }: CardTitleProps): import("react").JSX.Element;
+/** Props for `Card.Description`. */
+export type CardDescriptionProps = CleanElementProps<'p'>;
+/** Secondary description line inside a compound `Card.Header`. */
+export declare function CardDescription({ ariaLabel, className, ...props }: CardDescriptionProps): import("react").JSX.Element;
+/** Props for `Card.Body`. */
+export interface CardBodyProps extends CleanElementProps<'div'> {
+    flush?: boolean;
+}
+/** Content body inside a compound `Card`. */
+export declare function CardBody({ flush, ariaLabel, className, ...props }: CardBodyProps): import("react").JSX.Element;
+/** Props for `Card.Footer`. */
+export type CardFooterProps = CleanElementProps<'div'>;
+/** Footer bar inside a compound `Card`. */
+export declare function CardFooter({ ariaLabel, className, ...props }: CardFooterProps): import("react").JSX.Element;
+/** Props for the unified `Card` container. */
+export interface CardProps extends CleanElementProps<'div', 'title'> {
+    title?: ReactNode;
+    level?: 2 | 3 | 4;
+    count?: ReactNode;
+    action?: ReactNode;
+    actions?: ReactNode;
+    description?: ReactNode;
+    badge?: ReactNode;
+    footer?: ReactNode;
+    tone?: Tone;
+    ground?: 'nav';
+    variant?: CardVariant;
+    interactive?: boolean;
+    flush?: boolean;
+    borderedHeader?: boolean;
+}
+declare function CardBase({ title, level, count, action, actions, description, badge, footer, tone, ground, variant, interactive, flush, borderedHeader, ariaLabel, className, children, ...props }: CardProps): import("react").JSX.Element;
+/** Bordered surface card that collapses to a plain group when nested inside another `Card`. */
+export declare const Card: typeof CardBase & {
+    Header: typeof CardHeader;
+    Title: typeof CardTitle;
+    Description: typeof CardDescription;
+    Body: typeof CardBody;
+    Footer: typeof CardFooter;
+};
 /**
  * A carousel: one slide at a time from a row of them, chosen with Previous
  * and Next or with a dot per slide. Plain React: one slide, two steps and
@@ -1272,107 +1374,6 @@ export interface ScrollAreaProps {
 declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, className, ref }: ScrollAreaProps): import("react").JSX.Element;
 /** Bounded scroll container with custom scrollbars and keyboard-focusable overflow viewport. */
 export declare const ScrollArea: typeof DefaultScrollArea;
-/** Spacing scale tokens for padding and grid gaps. */
-export type SpaceScale = 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-/** Layout gap scale shared across `Stack`, `Row`, `Cluster`, and `Beside`. */
-export type LayoutGap = 'tight' | 'field' | 'section' | SpaceScale;
-/** Props for the `Stack` vertical flex container. */
-export interface StackProps extends CleanElementProps<'div'> {
-    as?: 'div' | 'ul' | 'ol';
-    gap?: LayoutGap;
-    align?: 'stretch' | 'start' | 'center' | 'end';
-    justify?: 'start' | 'center' | 'end' | 'between';
-}
-/** Vertical flex stack with tokenized spacing between children. */
-export declare function Stack({ as, gap, align, justify, ariaLabel, className, style, ref, ...props }: StackProps): import("react").JSX.Element;
-/** Props for the `Row` horizontal flex container. */
-export interface RowProps extends CleanElementProps<'div'> {
-    gap?: LayoutGap;
-    align?: 'start' | 'center' | 'end' | 'baseline' | 'stretch';
-    justify?: 'start' | 'center' | 'end' | 'between' | 'around';
-    wrap?: boolean;
-    foot?: boolean;
-}
-/** Horizontal flex row that wraps onto new lines when needed. */
-export declare function Row({ gap, align, justify, wrap, foot, ariaLabel, className, style, ...props }: RowProps): import("react").JSX.Element;
-/** Props for the `Cluster` responsive auto-fit column grid. */
-export interface ClusterProps extends CleanElementProps<'div'> {
-    /** Minimum column width as a CSS length (`'16rem'` by default). */
-    min?: string;
-    gap?: LayoutGap;
-}
-/** Responsive grid of equal columns at least `min` wide that wraps without sideways scroll. */
-export declare function Cluster({ min, gap, ariaLabel, className, style, ...props }: ClusterProps): import("react").JSX.Element;
-/** Props for the `Grid` CSS grid container. */
-export interface GridProps extends CleanElementProps<'div'> {
-    columns?: number | string;
-    gap?: LayoutGap;
-    align?: 'start' | 'center' | 'end' | 'stretch';
-}
-/** Multi-column CSS grid layout container. */
-export declare function Grid({ columns, gap, align, ariaLabel, className, style, ...props }: GridProps): import("react").JSX.Element;
-/** Props for the `Beside` main-plus-rail asymmetric two-column layout. */
-export interface BesideProps extends CleanElementProps<'div'> {
-    rail: ReactNode;
-    railWidth?: string;
-    side?: 'start' | 'end';
-    gap?: LayoutGap;
-    stackBelow?: string;
-}
-/** Main content column beside a fixed-width rail that stacks cleanly on narrow containers. */
-export declare function Beside({ rail, railWidth, side, gap, stackBelow, ariaLabel, className, style, children, ref, ...props }: BesideProps): import("react").JSX.Element;
-/** Surface elevation variant for `Card`. */
-export type CardVariant = 'default' | 'subtle' | 'elevated' | 'ghost';
-/** Props for `Card.Header`. */
-export interface CardHeaderProps extends CleanElementProps<'div'> {
-    bordered?: boolean;
-}
-/** Header bar inside a compound `Card`. */
-export declare function CardHeader({ bordered, ariaLabel, className, ...props }: CardHeaderProps): import("react").JSX.Element;
-/** Props for `Card.Title`. */
-export type CardTitleProps = CleanElementProps<'h3'>;
-/** Heading element inside a compound `Card.Header`. */
-export declare function CardTitle({ ariaLabel, className, ...props }: CardTitleProps): import("react").JSX.Element;
-/** Props for `Card.Description`. */
-export type CardDescriptionProps = CleanElementProps<'p'>;
-/** Secondary description line inside a compound `Card.Header`. */
-export declare function CardDescription({ ariaLabel, className, ...props }: CardDescriptionProps): import("react").JSX.Element;
-/** Props for `Card.Body`. */
-export interface CardBodyProps extends CleanElementProps<'div'> {
-    flush?: boolean;
-}
-/** Content body inside a compound `Card`. */
-export declare function CardBody({ flush, ariaLabel, className, ...props }: CardBodyProps): import("react").JSX.Element;
-/** Props for `Card.Footer`. */
-export type CardFooterProps = CleanElementProps<'div'>;
-/** Footer bar inside a compound `Card`. */
-export declare function CardFooter({ ariaLabel, className, ...props }: CardFooterProps): import("react").JSX.Element;
-/** Props for the unified `Card` container. */
-export interface CardProps extends CleanElementProps<'div', 'title'> {
-    title?: ReactNode;
-    level?: 2 | 3 | 4;
-    count?: ReactNode;
-    action?: ReactNode;
-    actions?: ReactNode;
-    description?: ReactNode;
-    badge?: ReactNode;
-    footer?: ReactNode;
-    tone?: Tone;
-    ground?: 'nav';
-    variant?: CardVariant;
-    interactive?: boolean;
-    flush?: boolean;
-    borderedHeader?: boolean;
-}
-declare function CardBase({ title, level, count, action, actions, description, badge, footer, tone, ground, variant, interactive, flush, borderedHeader, ariaLabel, className, children, ...props }: CardProps): import("react").JSX.Element;
-/** Bordered surface card that collapses to a plain group when nested inside another `Card`. */
-export declare const Card: typeof CardBase & {
-    Header: typeof CardHeader;
-    Title: typeof CardTitle;
-    Description: typeof CardDescription;
-    Body: typeof CardBody;
-    Footer: typeof CardFooter;
-};
 /** Props for the `Pagination` page navigation bar. */
 export interface PaginationProps {
     /** The current page, 1-based. */
