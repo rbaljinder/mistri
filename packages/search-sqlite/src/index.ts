@@ -9,9 +9,7 @@
  *
  *   { "name": "fts", "file": "./search.db", "collectionPrefix": "acme" }
  *
- * and checked by `sqliteSearchConnectionOf` the same way. Unpublished until
- * after 1.0: it reaches into core by path, and the seam it plugs into is
- * internal until then.
+ * and checked by `sqliteSearchConnectionOf` the same way.
  *
  * A file is opened on first use, never at plug-in, so a deployment that
  * declares the connection but serves no searched App never touches the
@@ -21,11 +19,20 @@
  * shutdown, after which the next call reopens the file.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { expandEnvReferences } from '../../../packages/engine/src/server/auth/credentials.js';
-import type { SearchProvider } from '../../../packages/mistri/src/server/app/searchProvider.js';
+import type { SearchProvider } from '@mistriwork/mistri/search';
 import { SqliteFtsIndex } from './sqliteFts.js';
 
 export { SqliteFtsIndex } from './sqliteFts.js';
+
+function expandEnvReferences(value: string, env: NodeJS.ProcessEnv = process.env): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+    const resolved = env[name];
+    if (resolved === undefined) {
+      throw new Error(`Connection references $${name}, which is not set. Export it, or remove it from the connection.`);
+    }
+    return resolved;
+  });
+}
 
 export interface SqliteSearchConnectionConfig {
   name: string;

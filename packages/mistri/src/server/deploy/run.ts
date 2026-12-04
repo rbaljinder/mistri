@@ -258,38 +258,37 @@ export async function deploy(runner: DeployRunner, plan: Plan, flags: DeployFlag
     }
     await ledger.finish(id, { migrations: applied });
 
-    runner.say('wrangler deploy...');
-    const pushed = await runner.wrangler(['deploy', '--var', `MISTRI_DEPLOY_ID:${id}`], { cwd: flags.dir, stream: true });
-    if (pushed.code !== 0)
+    const pushed = await plan.adapter.push(runner, plan.descriptor, plan.config, flags, {
+      deployId: id,
+      buildId: built.buildId,
+      gitSha: plan.git.sha,
+    });
+    if (!pushed.ok)
       return await fail(
-        `wrangler deploy exited ${pushed.code}: ${pushed.stderr.trim().split('\n').pop() ?? ''}. Migrations applied: ${applied.join(', ') || 'none'} (expand-only ones work with the code still running).`,
+        `${pushed.error}. Migrations applied: ${applied.join(', ') || 'none'} (expand-only ones work with the code still running).`,
       );
-    const version = /Current Version ID:\s*([0-9a-f-]{8,})/i.exec(pushed.stdout)?.[1] ?? null;
-    await ledger.finish(id, { workerVersion: version });
-    /* From here the new Worker is serving, whatever the roll or the smoke say: a failure must not read as "nothing changed". */
+    await ledger.finish(id, { workerVersion: pushed.version });
+    /* From here the new deployment is serving, whatever the roll or the smoke say: a failure must not read as "nothing changed". */
     const serving = (note: string): Promise<number> =>
       fail(
-        `${note} The new Worker version ${version ?? '(id not read from wrangler)'} is serving. Once that is fixed, run: mistri deploy verify` +
+        `${note} ${pushed.servingPhrase} Once that is fixed, run: mistri deploy verify` +
           `${previous ? `. To go back instead: mistri deploy rollback ${previous.id.slice(0, 8)}` : ''}.`,
       );
 
     runner.say(
       `Rolling the container until /readyz reports deploy ${id.slice(0, 8)} and build ${built.buildId} (up to ${Math.round(flags.rollTimeoutMs / 60_000)} min)...`,
     );
-    const rolled = await rollTo(
-      runner,
-      plan.worker.url,
-      { deployId: id, buildId: built.buildId },
-      runner.env(flags.restartTokenEnv)!,
-      flags.rollTimeoutMs,
-    );
+    const rolled = await plan.adapter.roll(runner, plan.descriptor, { deployId: id, buildId: built.buildId }, flags, {
+      restart: true,
+      timeoutMs: flags.rollTimeoutMs,
+    });
     if (!rolled.ok) return await serving(`the container never reported the new fingerprint: last saw ${rolled.saw}.`);
 
-    const problems = await smoke(runner, plan.worker.url, plan.config.smoke);
+    const problems = await smoke(runner, plan.descriptor.url, plan.config.smoke);
     if (problems.length) return await serving(`smoke failed: ${problems.join(' ')}`);
 
     await ledger.finish(id, { finishedAt: new Date(runner.now()).toISOString(), result: 'ok', note: null });
-    runner.say(`Deployed ${id} (${plan.worker.url}).`);
+    runner.say(`Deployed ${id} (${plan.descriptor.url}).`);
     await ledger.close();
     return 0;
   } catch (error) {

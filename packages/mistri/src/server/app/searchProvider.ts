@@ -49,10 +49,15 @@ export interface SearchIndex {
 /** What a pack hands core: the index a `search.connection` names, or undefined when it has none of that name. */
 export interface SearchProvider {
   index(connection: string): SearchIndex | undefined;
+  /** Release open handles or pools when the server or `--reindex` shuts down. */
+  close?(): Promise<void> | void;
 }
 
 const held = (registry: Registry) =>
-  registry.serviceState('search-provider', () => ({ provider: undefined as SearchProvider | undefined }));
+  registry.serviceState('search-provider', () => ({ provider: undefined as SearchProvider | undefined }), {
+    resetOnClose: true,
+    close: (state) => state.provider?.close?.(),
+  });
 
 /** Plug a provider into this registry: every App it serves searches through it. */
 export function plugSearch(registry: Registry, provider: SearchProvider): void {
@@ -66,5 +71,5 @@ export function searchProviderOf(registry: Registry): SearchProvider | undefined
 
 /** Said when a `search` block meets a registry with no provider. */
 export const NO_SEARCH_PROVIDER =
-  'no search provider is plugged in. Search providers are packs (Typesense is @mistriwork/search-typesense, SQLite FTS5 is @mistriwork/search-sqlite, Postgres tsvector is @mistriwork/search-postgres), which ship after 1.0; ' +
-  'until then remove the "search" block, name the connection "memory" for the built-in in-memory provider, and a text filter runs on the database.';
+  'no search provider is plugged in. Search providers are packs (SQLite FTS5 is @mistriwork/search-sqlite, Postgres tsvector is @mistriwork/search-postgres, Typesense is @mistriwork/search-typesense); ' +
+  'install a pack and pass it to createHandler({ search }) or plugSearch(registry, provider) from @mistriwork/mistri/search, name the connection "memory" for the built-in in-memory provider, or remove the "search" block to search the database.';

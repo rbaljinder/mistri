@@ -32,7 +32,7 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
 }
 
-export interface WorkerFacts {
+interface WorkerFacts {
   name: string;
   /** The public address, from MISTRI_PUBLIC_URL; the Worker answers there. */
   url: string;
@@ -55,7 +55,7 @@ function pinnedInstanceType(dir: string, wrangler: { main?: string; containers?:
 }
 
 /** An https address, or an http one on this machine. */
-function secureOrLocal(url: string): boolean {
+export function secureOrLocal(url: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(url);

@@ -59,8 +59,8 @@ import {
 } from './context.js';
 import type { ResolvedBranding } from '../../../shared/branding.js';
 import type { TeamAccess } from '../../teamTypes.js';
+import type { ReadAuditAccess } from '../../readAuditTypes.js';
 import { createAccountProfileAccess } from '../../accountProfileAccess.js';
-import { createReadAuditAccess } from '../../readAuditAccess.js';
 import { rowsByPath } from './rows.js';
 import { pruneOptionalIncludes } from './optionalIncludes.js';
 import { sayAppMessage } from './appMessage.js';
@@ -86,6 +86,14 @@ function lazyTeamAccess(): TeamAccess {
     remove: (memberId) => load().then((t) => t.remove(memberId)),
     reissue: (invitationId) => load().then((t) => t.reissue(invitationId)),
     cancel: (invitationId) => load().then((t) => t.cancel(invitationId)),
+  };
+}
+
+function lazyReadAuditAccess(): ReadAuditAccess {
+  let loaded: Promise<ReadAuditAccess> | undefined;
+  const load = () => (loaded ??= import('../../readAuditAccess.js').then((m) => m.createReadAuditAccess()));
+  return {
+    read: (filters) => load().then((r) => r.read(filters)),
   };
 }
 
@@ -459,7 +467,7 @@ const pageHost: UiHost = {
   branding,
   team: lazyTeamAccess(),
   accountProfile: createAccountProfileAccess(),
-  reads: createReadAuditAccess(),
+  reads: lazyReadAuditAccess(),
   token: (name) => getComputedStyle(root()).getPropertyValue(name).trim(),
   subscribeLook(listener) {
     const observer = new MutationObserver(listener);

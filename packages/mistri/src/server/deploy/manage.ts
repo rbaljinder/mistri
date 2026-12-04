@@ -6,8 +6,9 @@
  * Migrations only go forward, so it refuses when a contract migration was applied after the target: the older code
  * would run on a schema that no longer has what it reads.
  */
-import { rollTo, seen, smoke } from './run.js';
-import { readConfig, readWorker } from './config.js';
+import { seen, smoke } from './run.js';
+import { readConfig } from './config.js';
+import { adapterFor } from './targets/index.js';
 import type { DeployFlags, DeployRow, DeployRunner } from './types.js';
 
 const line = (row: DeployRow) =>
@@ -15,44 +16,10 @@ const line = (row: DeployRow) =>
   `  version ${row.workerVersion ?? '-'}` +
   `${row.migrations.length ? `  migrations ${row.migrations.join(',')}` : ''}${row.contract ? '  CONTRACT' : ''}${row.rollbackOf ? `  rollback of ${row.rollbackOf.slice(0, 8)}` : ''}${row.note ? `  (${row.note})` : ''}`;
 
-/** A deployment as `wrangler deployments list` reports it. */
-interface Deployment {
-  created: string;
-  source: string;
-  versions: string[];
-}
-
-const SHOWN_DEPLOYMENTS = 5;
-
-/** Newest first. `--json` is read when wrangler has it; its text (Created / Source / Version(s) blocks) otherwise. */
-function deploymentsOf(out: string): Deployment[] {
-  let found: Deployment[];
-  try {
-    const parsed = JSON.parse(out) as Array<{
-      created_on?: string;
-      source?: string;
-      versions?: Array<{ version_id?: string; percentage?: number }>;
-    }>;
-    found = parsed.map((each) => ({
-      created: each.created_on ?? '',
-      source: each.source ?? '',
-      versions: (each.versions ?? []).map((version) => version.version_id ?? '').filter(Boolean),
-    }));
-  } catch {
-    found = out
-      .split(/^(?=Created:)/m)
-      .filter((block) => block.startsWith('Created:'))
-      .map((block) => ({
-        created: /^Created:\s*(.+)$/m.exec(block)?.[1].trim() ?? '',
-        source: /^Source:\s*(.+)$/m.exec(block)?.[1].trim() ?? '',
-        versions: [...block.matchAll(/\(\d+%\)\s*([0-9a-f-]{8,})/gi)].map((match) => match[1]),
-      }));
-  }
-  return found.sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0));
-}
-
 export async function status(runner: DeployRunner, flags: DeployFlags): Promise<number> {
-  const worker = readWorker(flags.dir);
+  const config = readConfig(flags.dir);
+  const adapter = adapterFor(flags.dir, config, flags.target);
+  const descriptor = adapter.describe(flags.dir);
   /* Read only: no table is created, and a missing one reads as no deploys recorded. */
   const ledger = await runner.ledger();
   let rows: DeployRow[];
@@ -61,8 +28,8 @@ export async function status(runner: DeployRunner, flags: DeployFlags): Promise<
   } finally {
     await ledger.close();
   }
-  const live = seen(await runner.http(`${worker.url}/readyz`));
-  runner.say(`Live (${worker.url}/readyz): ${live.saw}`);
+  const live = seen(await runner.http(`${descriptor.url}/readyz`));
+  runner.say(`Live (${descriptor.url}/readyz): ${live.saw}`);
   if (live.match) {
     const matched = rows.find((row) => (row.rollbackOf ?? row.id) === live.match!.deploy && row.buildId === live.match!.build);
     runner.say(
@@ -76,33 +43,25 @@ export async function status(runner: DeployRunner, flags: DeployFlags): Promise<
   for (const row of rows) runner.say(`  ${line(row)}`);
   if (!rows.length) runner.say('  none yet');
   runner.say('');
-  runner.say(`Cloudflare (newest ${SHOWN_DEPLOYMENTS} deployments):`);
-  let listed = await runner.wrangler(['deployments', 'list', '--json'], { cwd: flags.dir });
-  /* An older wrangler without --json says its usage; the text is parsed instead. */
-  if (listed.code !== 0) listed = await runner.wrangler(['deployments', 'list'], { cwd: flags.dir });
-  if (listed.code !== 0) {
-    runner.say(`  could not list: ${listed.stderr.trim().split('\n')[0] || `exit ${listed.code}`}`);
-    return 0;
-  }
-  const deployments = deploymentsOf(listed.stdout);
-  if (!deployments.length) runner.say('  none');
-  deployments.slice(0, SHOWN_DEPLOYMENTS).forEach((each, index) => {
-    runner.say(`  ${each.created}  ${each.source.padEnd(10)}  ${each.versions.join(', ') || '-'}${index === 0 ? '  (active)' : ''}`);
-  });
+  for (const each of await adapter.listDeployments(runner, descriptor, flags)) runner.say(each);
   return 0;
 }
 
 /**
  * Verify the newest recorded deploy against what is live, and correct its record: a deploy whose roll or smoke failed
- * after its Worker was already serving is `failed` in the record while the site is up. Without --roll it only reads
- * `/readyz`; with it, the container is restarted until it reports the fingerprint, as the deploy did.
+ * after its new version was already serving is `failed` in the record while the site is up. Without --roll it only reads
+ * `/readyz`; with it, the target rolls/restarts until it reports the fingerprint, as the deploy did.
  */
 export async function verify(runner: DeployRunner, flags: DeployFlags): Promise<number> {
-  const worker = readWorker(flags.dir);
-  const token = runner.env(flags.restartTokenEnv);
-  if (flags.roll && (!token || token.length < 32)) {
-    runner.say(`${flags.restartTokenEnv} must be set here to the Worker's restart token to use --roll.`);
-    return 7;
+  const config = readConfig(flags.dir);
+  const adapter = adapterFor(flags.dir, config, flags.target);
+  const descriptor = adapter.describe(flags.dir);
+  if (flags.roll) {
+    const missing = adapter.validateRollPrereqs?.(runner, flags, 'verify');
+    if (missing) {
+      runner.say(missing);
+      return 7;
+    }
   }
   const ledger = await runner.ledger();
   try {
@@ -114,18 +73,14 @@ export async function verify(runner: DeployRunner, flags: DeployFlags): Promise<
     /* A rollback's own row carries its target's fingerprint, as it does when it is rolled to. */
     const expected = { deployId: row.rollbackOf ?? row.id, buildId: row.buildId };
     runner.say(
-      `Verify ${row.rollbackOf ? 'rollback' : 'deploy'} ${row.id.slice(0, 8)} (build ${row.buildId}, recorded ${row.result}) at ${worker.url}`,
+      `Verify ${row.rollbackOf ? 'rollback' : 'deploy'} ${row.id.slice(0, 8)} (build ${row.buildId}, recorded ${row.result}) at ${descriptor.url}`,
     );
-    const rolled = await rollTo(
-      runner,
-      worker.url,
-      expected,
-      token ?? '',
-      flags.roll ? flags.rollTimeoutMs : Math.min(flags.rollTimeoutMs, VERIFY_WAIT_MS),
-      flags.roll,
-    );
+    const rolled = await adapter.roll(runner, descriptor, expected, flags, {
+      restart: flags.roll,
+      timeoutMs: flags.roll ? flags.rollTimeoutMs : Math.min(flags.rollTimeoutMs, VERIFY_WAIT_MS),
+    });
     const problems = rolled.ok
-      ? await smoke(runner, worker.url, flags.smoke)
+      ? await smoke(runner, descriptor.url, flags.smoke)
       : [
           `the container never reported the fingerprint: last saw ${rolled.saw}.${flags.roll ? '' : ' Pass --roll to restart it until it does.'}`,
         ];
@@ -147,12 +102,20 @@ export async function verify(runner: DeployRunner, flags: DeployFlags): Promise<
 /** Without --roll nothing restarts the container, so this only waits out one that is still starting. */
 const VERIFY_WAIT_MS = 120_000;
 
-export const logs = async (runner: DeployRunner, flags: DeployFlags): Promise<number> =>
-  (await runner.wrangler(['tail'], { cwd: flags.dir, inherit: true })).code;
+export async function logs(runner: DeployRunner, flags: DeployFlags): Promise<number> {
+  const config = readConfig(flags.dir);
+  const adapter = adapterFor(flags.dir, config, flags.target);
+  const descriptor = adapter.describe(flags.dir);
+  return adapter.logs(runner, descriptor, flags);
+}
 
 /** The recorded deploy to return to, or why none can be. */
-export function rollbackTarget(rows: readonly DeployRow[], wanted: string | undefined): { target: DeployRow } | { refusal: string } {
-  /* A rollback's own row carries no fingerprint of its own: its target's is the one the Worker reports. */
+export function rollbackTarget(
+  rows: readonly DeployRow[],
+  wanted: string | undefined,
+  versionLabel = 'Worker version',
+): { target: DeployRow } | { refusal: string } {
+  /* A rollback's own row carries no fingerprint of its own: its target's is the one the deployment reports. */
   const deploys = rows.filter((row) => !row.rollbackOf);
   const ok = deploys.filter((row) => row.result === 'ok');
   const target = wanted
@@ -163,7 +126,7 @@ export function rollbackTarget(rows: readonly DeployRow[], wanted: string | unde
   if (target.result !== 'ok')
     return { refusal: `deploy ${target.id.slice(0, 8)} did not succeed (${target.result}), so it is not a version to return to.` };
   if (!target.workerVersion)
-    return { refusal: `deploy ${target.id.slice(0, 8)} recorded no Worker version, so wrangler cannot return to it.` };
+    return { refusal: `deploy ${target.id.slice(0, 8)} recorded no ${versionLabel}, so rollback cannot return to it.` };
   const later = rows.filter((row) => row.startedAt > target.startedAt && row.contract && row.migrations.length);
   if (later.length)
     return {
@@ -175,23 +138,24 @@ export function rollbackTarget(rows: readonly DeployRow[], wanted: string | unde
 }
 
 export async function rollback(runner: DeployRunner, flags: DeployFlags, wanted: string | undefined): Promise<number> {
-  const worker = readWorker(flags.dir);
-  readConfig(flags.dir);
-  const token = runner.env(flags.restartTokenEnv);
-  if (!token || token.length < 32) {
-    runner.say(`${flags.restartTokenEnv} must be set here to the Worker's restart token.`);
+  const config = readConfig(flags.dir);
+  const adapter = adapterFor(flags.dir, config, flags.target);
+  const descriptor = adapter.describe(flags.dir);
+  const missing = adapter.validateRollPrereqs?.(runner, flags, 'rollback');
+  if (missing) {
+    runner.say(missing);
     return 7;
   }
   const ledger = await runner.ledger();
   try {
-    const chosen = rollbackTarget(await ledger.recent(50), wanted);
+    const chosen = rollbackTarget(await ledger.recent(50), wanted, adapter.versionLabel);
     if ('refusal' in chosen) {
       runner.say(`Refused: ${chosen.refusal}`);
       return 7;
     }
     const { target } = chosen;
     runner.say(
-      `Roll back ${worker.name} to deploy ${target.id.slice(0, 8)} (build ${target.buildId}, Worker version ${target.workerVersion}).`,
+      `Roll back ${descriptor.name} to deploy ${target.id.slice(0, 8)} (build ${target.buildId}, ${adapter.versionLabel} ${target.workerVersion}).`,
     );
     if (flags.dryRun) {
       runner.say('Dry run: nothing was changed.');
@@ -220,15 +184,14 @@ export async function rollback(runner: DeployRunner, flags: DeployFlags, wanted:
       runner.say(result === 'ok' ? `Rolled back (${id.slice(0, 8)}).` : `Rollback failed: ${note}`);
       return result === 'ok' ? 0 : 1;
     };
-    const pushed = await runner.wrangler(
-      ['rollback', target.workerVersion!, '--message', `mistri deploy rollback to ${target.id}`, '--yes'],
-      { cwd: flags.dir },
-    );
-    if (pushed.code !== 0)
-      return await done('failed', `wrangler rollback exited ${pushed.code}: ${pushed.stderr.trim().split('\n').pop() ?? ''}`);
-    const rolled = await rollTo(runner, worker.url, { deployId: target.id, buildId: target.buildId }, token, flags.rollTimeoutMs);
+    const pushed = await adapter.rollback(runner, descriptor, target, flags);
+    if (!pushed.ok) return await done('failed', pushed.error);
+    const rolled = await adapter.roll(runner, descriptor, { deployId: target.id, buildId: target.buildId }, flags, {
+      restart: true,
+      timeoutMs: flags.rollTimeoutMs,
+    });
     if (!rolled.ok) return await done('failed', `the container never reported the old fingerprint: last saw ${rolled.saw}.`);
-    const problems = await smoke(runner, worker.url, flags.smoke);
+    const problems = await smoke(runner, descriptor.url, flags.smoke);
     return problems.length ? await done('failed', `smoke failed: ${problems.join(' ')}`) : await done('ok', null);
   } finally {
     await ledger.close();

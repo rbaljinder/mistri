@@ -33,7 +33,7 @@ import { openBackstopOwnerReader } from '../packages/mistri/src/server/tenant/te
 import { plugSearch } from '../packages/mistri/src/server/app/searchProvider.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
-import { sqliteSearch } from '../packs/search-sqlite/src/index.js';
+import { sqliteSearch } from '@mistriwork/search-sqlite';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

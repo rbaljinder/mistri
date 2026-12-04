@@ -71,10 +71,10 @@ function configEnv(configText: string | undefined): Array<{ name: string; secret
 }
 
 /**
- * What the Worker has to hand the container: secrets it must hold (the platform's, and every `${NAME}` the
+ * What a target host has to hand the container: secrets it must hold (the platform's, and every `${NAME}` the
  * configuration, the app entry or the policy reads), secrets it hands on when it has them, and non-secret vars.
  */
-function workerNeeds(
+export function targetEnvNeeds(
   configText: string | undefined,
   sourceTexts: readonly string[] = [],
 ): { secrets: string[]; optionalSecrets: string[]; vars: string[] } {
@@ -94,7 +94,7 @@ function workerNeeds(
   };
 }
 
-const slug = (text: string) =>
+export const slugName = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -144,8 +144,8 @@ function shownPath(path: string): string {
 
 export function initFiles(request: InitRequest): Array<{ path: string; content: string }> {
   const { dir } = request;
-  const name = slug(request.appName ?? basename(resolve(request.app)));
-  const { secrets, optionalSecrets, vars } = workerNeeds(request.configText, request.sourceTexts);
+  const name = slugName(request.appName ?? basename(resolve(request.app)));
+  const { secrets, optionalSecrets, vars } = targetEnvNeeds(request.configText, request.sourceTexts);
   const root = relative(dir, process.cwd()) || '.';
   const { dir: _dir, configText: _text, sourceTexts: _sources, appName: _name, force: _force, profiled = [], ...build } = request;
   const config: Partial<DeployConfig> = { ...build, secrets, optionalSecrets };
@@ -242,11 +242,10 @@ export default mistriWorker({ binding: 'APP', instance: 'app-1', location: 'enam
   ];
 }
 
-/** Writes the files, refusing to replace any that exist unless `force`. Returns what it wrote. */
-export function writeInit(request: InitRequest): string[] {
-  const files = initFiles(request);
+/** Writes the given init files, refusing to replace any that exist unless `force`. Returns what it wrote. */
+export function writeTargetFiles(files: ReadonlyArray<{ path: string; content: string }>, force: boolean): string[] {
   const present = files.filter((file) => existsSync(file.path));
-  if (present.length && !request.force)
+  if (present.length && !force)
     throw new Error(
       `${present.map((file) => shownPath(file.path)).join(', ')} already exist${present.length === 1 ? 's' : ''}; pass --force to replace ${present.length === 1 ? 'it' : 'them'}.`,
     );
@@ -255,6 +254,11 @@ export function writeInit(request: InitRequest): string[] {
     writeFileSync(file.path, file.content);
   }
   return files.map((file) => shownPath(file.path));
+}
+
+/** Writes the Cloudflare Worker files, refusing to replace any that exist unless `force`. Returns what it wrote. */
+export function writeInit(request: InitRequest): string[] {
+  return writeTargetFiles(initFiles(request), request.force);
 }
 
 export const readConfigText = (path: string | undefined): string | undefined =>

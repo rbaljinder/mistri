@@ -21,8 +21,11 @@
     "../packages/mistri/src/server/openfeature.ts",
     "../packages/mistri/src/server/testing.ts",
     "../packages/mistri/src/server/handler.ts",
+    "../packages/mistri/src/server/search.ts",
     "../packages/ui/src",
-    "../packages/cloudflare/src"
+    "../packages/cloudflare/src",
+    "../packages/search-sqlite/src",
+    "../packages/search-postgres/src"
   ],
   "exclude": [
     "../packages/*/src/client",

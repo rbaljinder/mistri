@@ -54,12 +54,7 @@
  * refused by name, because FTS5 reserves them for its own columns.
  */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import {
-  SearchUnavailable,
-  type SearchDocument,
-  type SearchIndex,
-  type SearchScope,
-} from '../../../packages/mistri/src/server/app/searchProvider.js';
+import { SearchUnavailable, type SearchDocument, type SearchIndex, type SearchScope } from '@mistriwork/mistri/search';
 
 /** The document field that holds a tenant-owned record's tenant (appSearchRuntime.ts); kept in every table, unindexed. */
 const TENANT_FIELD = 'mistri_tenant';

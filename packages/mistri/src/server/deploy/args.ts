@@ -5,10 +5,10 @@ import { resolve } from 'node:path';
 import { DEFAULT_RESTART_TOKEN_ENV, DEFAULT_ROLL_TIMEOUT_MS, type DeployConfig, type DeployFlags } from './types.js';
 
 export const DEPLOY_USAGE =
-  'mistri deploy init cloudflare [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
-  '  mistri deploy [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
-  '  mistri deploy verify [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
-  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--dir <dir>]';
+  'mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
+  '  mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
+  '  mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
+  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]';
 
 /** The build request flags a deploy takes beside the command's own, by flag. */
 const REQUEST: Record<string, keyof DeployConfig> = {
@@ -21,7 +21,7 @@ const REQUEST: Record<string, keyof DeployConfig> = {
   '--policy': 'policy',
 };
 
-export const DEFAULT_DIR = 'deploy/cloudflare';
+const DEFAULT_DIR = 'deploy/cloudflare';
 
 interface ParsedDeploy {
   words: string[];
@@ -60,8 +60,16 @@ export function parseDeployArgs(argv: string[], env: (name: string) => string | 
     else if (arg === '--verbose') flags.verbose = true;
     else if (arg === '--roll') flags.roll = true;
     else if (arg === '--force') force = true;
-    else if (arg === '--dir') flags.dir = resolve(value(i++, arg));
-    else if (arg === '--migrate-url') flags.migrateUrl = value(i++, arg);
+    else if (arg === '--dir') {
+      flags.dir = resolve(value(i++, arg));
+      flags.dirExplicit = true;
+    } else if (arg === '--target') {
+      const target = value(i++, arg);
+      if (target !== 'cloudflare' && target !== 'cloudrun' && target !== 'ecs') {
+        throw new Error('--target takes "cloudflare", "cloudrun" or "ecs".');
+      }
+      flags.target = target;
+    } else if (arg === '--migrate-url') flags.migrateUrl = value(i++, arg);
     else if (arg === '--migrations') flags.migrationsDir = value(i++, arg);
     else if (arg === '--connection-limit') {
       const limit = Number(value(i++, arg));

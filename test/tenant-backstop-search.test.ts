@@ -15,7 +15,7 @@ import { assertAppsOffBackstop } from '../packages/mistri/src/server/cli/apps.js
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { assertNoBackstop } from '../packages/mistri/src/server/tenant/tenantBackstopOwner.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
-import { sqliteSearch } from '../packs/search-sqlite/src/index.js';
+import { sqliteSearch } from '@mistriwork/search-sqlite';
 
 const connection = 'backstop-search';
 const directory = mkdtempSync(join(tmpdir(), 'mistri-backstop-search-'));

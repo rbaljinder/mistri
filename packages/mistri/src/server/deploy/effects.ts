@@ -24,7 +24,8 @@ import { appDockerfile } from '../build/dockerfile.js';
 import { MIGRATE_APPS } from '../cli/appTargets.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { openLedger } from './ledger.js';
-import type { CheckFinding, CheckResult, DeployConfig, DeployFlags, DeployRunner, Exec, HttpAnswer } from './types.js';
+import { detectTargetInDir } from './targets/index.js';
+import type { CheckFinding, CheckResult, DeployConfig, DeployFlags, DeployRunner, Exec, ExecOptions, HttpAnswer } from './types.js';
 
 const HTTP_MS = 20_000;
 
@@ -39,6 +40,38 @@ const run = (command: string, args: string[], cwd: string): Promise<Exec> =>
       done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr }),
     );
   });
+
+function execCmd(command: string, args: string[], options: ExecOptions): Promise<Exec> {
+  if (options.stream)
+    return new Promise((done) => {
+      const child = spawn(command, args, { cwd: options.cwd, stdio: ['inherit', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk));
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk));
+      createLineReader(child.stdout, (line) => process.stdout.write(`${line}\n`));
+      createLineReader(child.stderr, (line) => process.stderr.write(`${line}\n`));
+      child.on('exit', (code) => done({ code: code ?? 1, stdout, stderr }));
+      child.on('error', (error) => done({ code: 1, stdout, stderr: error.message }));
+    });
+  if (options.stdin !== undefined)
+    return new Promise((done) => {
+      const child = spawn(command, args, { cwd: options.cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk));
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk));
+      child.stdin.end(options.stdin);
+      child.on('exit', (code) => done({ code: code ?? 1, stdout, stderr }));
+      child.on('error', (error) => done({ code: 1, stdout, stderr: error.message }));
+    });
+  if (!options.inherit) return run(command, args, options.cwd);
+  return new Promise((done) => {
+    const child = spawn(command, args, { cwd: options.cwd, stdio: 'inherit' });
+    child.on('exit', (code) => done({ code: code ?? 1, stdout: '', stderr: '' }));
+    child.on('error', (error) => done({ code: 1, stdout: '', stderr: error.message }));
+  });
+}
 
 /** The App's flags for the commands that read its configuration, as the command line spells them. */
 const flagsOf = (config: DeployConfig, only: readonly (keyof DeployConfig)[]): string[] =>
@@ -83,25 +116,10 @@ export async function realRunner(flags: DeployFlags, config: DeployConfig): Prom
       }
     },
     wrangler(args, options) {
-      if (options.stream)
-        return new Promise((done) => {
-          const child = spawn('npx', ['wrangler', ...args], { cwd: options.cwd, stdio: ['inherit', 'pipe', 'pipe'] });
-          let stdout = '';
-          let stderr = '';
-          /* Line by line to this process's own streams as they arrive; stdout is kept for the caller to read a version from. */
-          child.stdout.on('data', (chunk: Buffer) => (stdout += chunk));
-          child.stderr.on('data', (chunk: Buffer) => (stderr += chunk));
-          createLineReader(child.stdout, (line) => process.stdout.write(`${line}\n`));
-          createLineReader(child.stderr, (line) => process.stderr.write(`${line}\n`));
-          child.on('exit', (code) => done({ code: code ?? 1, stdout, stderr }));
-          child.on('error', (error) => done({ code: 1, stdout, stderr: error.message }));
-        });
-      if (!options.inherit) return run('npx', ['wrangler', ...args], options.cwd);
-      return new Promise((done) => {
-        const child = spawn('npx', ['wrangler', ...args], { cwd: options.cwd, stdio: 'inherit' });
-        child.on('exit', (code) => done({ code: code ?? 1, stdout: '', stderr: '' }));
-        child.on('error', (error) => done({ code: 1, stdout: '', stderr: error.message }));
-      });
+      return execCmd('npx', ['wrangler', ...args], options);
+    },
+    exec(command, args, options) {
+      return execCmd(command, args, options);
     },
     async http(url, init) {
       try {
@@ -134,6 +152,7 @@ export async function realRunner(flags: DeployFlags, config: DeployConfig): Prom
     operator: () => `${userInfo().username}@${hostname()}`,
     async check(): Promise<CheckResult> {
       const { runCheck } = await import('../build/check.js');
+      const targetName = config.target ?? flags.target ?? detectTargetInDir(flags.dir);
       let text = '';
       let connections: string[] = [];
       await runCheck(
@@ -141,6 +160,8 @@ export async function realRunner(flags: DeployFlags, config: DeployConfig): Prom
           '--app',
           appDir,
           '--deploy',
+          '--target',
+          targetName,
           '--json',
           ...(flags.migrationsDir ? ['--migrations', flags.migrationsDir] : []),
           ...(flags.connectionLimit !== undefined ? ['--connection-limit', String(flags.connectionLimit)] : []),

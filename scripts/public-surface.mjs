@@ -312,9 +312,9 @@ async function commandFieldEntries(entry) {
 /* ---------- 2b. the packages the tree is to be cut into ---------- */
 
 /** One section per package (scripts/boundary/entries.json): the names it is imported by. An App's names (`mistri/*`)
- * are public unless the Status page calls the entry Preview; mistri's own main and the scoped packages' names (the
- * engine's, the ui's, the kit's) are Preview. The database browser's surface (its binary, flags and MCP tools) is held
- * in its own repository (https://github.com/rbaljinder/tablewalk). */
+ * are public unless the Status page calls the entry Preview; `@mistriwork/ui` is public (Stable); mistri's own main
+ * and the internal/pack packages' names are Preview. The database browser's surface (its binary, flags and MCP tools)
+ * is held in its own repository (https://github.com/rbaljinder/tablewalk). */
 function packageEntrySections() {
   const { entries } = JSON.parse(read('scripts/boundary/entries.json'));
   const previewEntries = new Set(PREVIEW_ENTRIES);
@@ -322,7 +322,7 @@ function packageEntrySections() {
   for (const name of Object.keys(entries)) {
     const pkg = name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0];
     const subpath = name === pkg ? '.' : `.${name.slice(pkg.length)}`;
-    const open = pkg === '@mistriwork/mistri' && subpath !== '.' && !previewEntries.has(subpath);
+    const open = (pkg === '@mistriwork/mistri' && subpath !== '.' && !previewEntries.has(subpath)) || pkg === '@mistriwork/ui';
     (sections[`package ${pkg}`] ??= {})[`entry ${name}`] = open ? 'public' : 'preview';
   }
   return Object.fromEntries(Object.entries(sections).map(([section, names]) => [section, sorted(names)]));

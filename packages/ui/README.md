@@ -7,13 +7,13 @@ drawn with: Modal, DropMenu, Dropdown, Typeahead, Button, Field, Icon and
 DateField over [UI SDK](https://ui-sdk.dev), the tokens and stylesheet they
 are drawn with, and the zoom-aware ruler a page measures by.
 
-The form controls are built on them (**Preview**: @mistriwork/ui is Preview at 1.0): `TextField`, `TextArea`, `MaskedField`,
+The form controls are built on them: `TextField`, `TextArea`, `MaskedField`,
 `MoneyField`, `SensitiveField`, `FileField`, `Select`, `MultiSelect`, `YesNo`, `ChoiceCards`, `Checkbox`, `Consent`, `Slider`,
 `HelpTip`, `ProgressBar`, `StepHeader`, `ActionBar`, `FormColumns` and `ReviewList`, with named masks (`phone`, `date`,
 `month`, `ssn`, `zip`, `digits`, `money`, `grouped`) or custom `Mask` pairs. Each takes a value and an `onValueChange`
 (or `onCheckedChange`) and draws what it is told. A typed MM/DD/YYYY date is `MaskedField` with `mask="date"`; the
 calendar field is `DateField`.
-The landing hero's blocks are in the same Preview: `Badge` (a few words and an optional icon in a pill), `PhotoTiles`
+The landing hero's blocks ship beside them: `Badge` (a few words and an optional icon in a pill), `PhotoTiles`
 (two to four photos in a mosaic, sized before they arrive) and `IconRows` (up to four rows of an icon and a line);
 the icons, the words and the image addresses are props.
 

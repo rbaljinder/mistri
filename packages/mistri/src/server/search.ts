@@ -1,0 +1,15 @@
+/**
+ * Public entry point `@mistriwork/mistri/search`: the seam a search provider
+ * pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, or a
+ * custom implementation) implements and plugs into mistri.
+ */
+export {
+  SearchUnavailable,
+  plugSearch,
+  searchProviderOf,
+  type SearchDocument,
+  type SearchIndex,
+  type SearchProvider,
+  type SearchScope,
+} from './app/searchProvider.js';
+export { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from './app/memorySearch.js';

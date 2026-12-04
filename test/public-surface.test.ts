@@ -144,6 +144,31 @@ describe('the public surface', () => {
       );
   });
 
+  test('graduated Web Platform features and @mistriwork/ui are public with no preview warnings', () => {
+    assert.deepEqual(
+      previewKeysUsed({
+        auth: { public: { read: ['items'], cache: '2 minutes' } },
+        ui: {
+          rewrites: { '/blog/*': '/posts/*' },
+          redirects: { '/old': { to: '/new', status: 301 } },
+        },
+      }),
+      [],
+    );
+    const recorded = readInventory() as Inventory;
+    assert.equal(recorded.sections['package @mistriwork/ui']['entry @mistriwork/ui'], 'public');
+    for (const key of [
+      './page: defineLayout',
+      './page: LayoutDefinition',
+      './page: LayoutProps',
+      './commands: defineRoute',
+      './commands: defineWebhook',
+      './commands: defineMiddleware',
+    ]) {
+      assert.equal(recorded.sections.package[key], 'public', `${key} must be public`);
+    }
+  });
+
   describe('what breaks the promise', () => {
     const recorded: Inventory = { sections: { dsl: { 'app: a': 'public', 'app: b': 'public', 'app: p': 'preview' } } };
     const live = (entries: Record<string, 'public' | 'preview'>) => ({ sections: { dsl: entries } });

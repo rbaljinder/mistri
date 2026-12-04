@@ -34,8 +34,7 @@ import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
-import { indexerFor, tenantSearchAdapter } from '../app/appSearchRuntime.js';
-import { searchProviderOf } from '../app/searchProvider.js';
+import { hasSearchFor, indexerFor, tenantSearchAdapter } from '../app/appSearchRuntime.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { observeTenantCommits } from './tenantWriteSource.js';
 import { tenantAdapter, tenantBackstop } from './tenantConnections.js';
@@ -70,8 +69,7 @@ export function openTenantSearch(
   }>,
 ): TenantSearch | undefined {
   const { registry, app, ownership, url } = input;
-  const searched = Object.entries(app.resources ?? {}).filter(([, resource]) => resource.search);
-  if (!searched.length || !searchProviderOf(registry)) return undefined;
+  if (!hasSearchFor(registry, app)) return undefined;
   const tenantColumns = tenantSearchColumns(ownership.ownership);
   const named = ownership.source.connection;
   const connection = registry.list().find((each) => each.id === named || each.name === named)?.id ?? named;

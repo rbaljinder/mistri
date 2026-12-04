@@ -10,7 +10,9 @@
     "@mistriwork/kit": { "dir": "packages/kit", "layer": "kit" },
     "@mistriwork/mistri": { "dir": "packages/mistri", "layer": "mistri" },
     "create-mistri": { "dir": "packages/create-mistri", "layer": "mistri" },
-    "@mistriwork/cloudflare": { "dir": "packages/cloudflare", "layer": "cloudflare" }
+    "@mistriwork/cloudflare": { "dir": "packages/cloudflare", "layer": "cloudflare" },
+    "@mistriwork/search-sqlite": { "dir": "packages/search-sqlite", "layer": "search" },
+    "@mistriwork/search-postgres": { "dir": "packages/search-postgres", "layer": "search" }
   },
   "entries": {
     "@mistriwork/mistri": { "layer": "mistri", "source": "packages/mistri/src/server/index.ts", "types": null },
@@ -129,6 +131,11 @@
       "source": "packages/mistri/src/server/integration.ts",
       "types": "packages/mistri/src/server/integration.ts"
     },
+    "@mistriwork/mistri/search": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/server/search.ts",
+      "types": "packages/mistri/src/server/search.ts"
+    },
     "@mistriwork/engine": {
       "layer": "engine",
       "source": "packages/engine/src/engine.ts",
@@ -149,6 +156,16 @@
       "layer": "cloudflare",
       "source": "packages/cloudflare/src/hostCertificates.ts",
       "types": "packages/cloudflare/src/hostCertificates.ts"
+    },
+    "@mistriwork/search-sqlite": {
+      "layer": "search",
+      "source": "packages/search-sqlite/src/index.ts",
+      "types": "packages/search-sqlite/src/index.ts"
+    },
+    "@mistriwork/search-postgres": {
+      "layer": "search",
+      "source": "packages/search-postgres/src/index.ts",
+      "types": "packages/search-postgres/src/index.ts"
     },
     "@mistriwork/kit": {
       "layer": "kit",

@@ -136,6 +136,135 @@ describe('deployFindings', () => {
     assert.deepEqual(deployFindings(input({ app: doors, replicas: 3, cache: true, env: { MISTRI_FORM_KEY: secret } })), []);
     assert.deepEqual(deployFindings(input({ replicas: 3, cache: true })), [], 'no door, no ticket');
   });
+
+  test('tenant auth.store pointing at the same database as the business connection is refused', () => {
+    const tenantApp = {
+      id: 'a',
+      connection: 'main',
+      auth: { providers: ['email'], signUp: 'invite', defaultRole: 'user', rows: 'tenant', store: 'postgres://u:p@db.example/app' },
+    } as unknown as DeployInput['app'];
+    const env = { BETTER_AUTH_SECRET: secret, MISTRI_PUBLIC_URL: 'https://x.example' };
+    assert.deepEqual(codes(deployFindings(input({ app: tenantApp, env }))), ['error deploy-auth-same-db']);
+    const separateAuth = { ...tenantApp, auth: { ...tenantApp.auth!, store: 'postgres://u:p@db.example/auth' } };
+    assert.deepEqual(deployFindings(input({ app: separateAuth, env })), []);
+  });
+
+  test('http MISTRI_PUBLIC_URL is refused unless MISTRI_INSECURE_HTTP_SIGN_IN=1 (then warned)', () => {
+    const app = withAuth('postgres://db/auth');
+    assert.deepEqual(
+      codes(deployFindings(input({ app, env: { BETTER_AUTH_SECRET: secret, MISTRI_PUBLIC_URL: 'http://app.example.com' } }))),
+      ['error deploy-insecure-public-url'],
+    );
+    assert.deepEqual(
+      codes(
+        deployFindings(
+          input({
+            app,
+            env: { BETTER_AUTH_SECRET: secret, MISTRI_PUBLIC_URL: 'http://app.example.com', MISTRI_INSECURE_HTTP_SIGN_IN: '1' },
+          }),
+        ),
+      ),
+      ['warning deploy-insecure-public-url'],
+    );
+    assert.deepEqual(codes(deployFindings(input({ app, env: { BETTER_AUTH_SECRET: secret, MISTRI_PUBLIC_URL: 'not a url' } }))), [
+      'error deploy-insecure-public-url',
+    ]);
+  });
+
+  test('analytics.store rejects SQLite and unset references, and checks sink keys', () => {
+    assert.deepEqual(codes(deployFindings(input({ analytics: { store: './analytics.db' } }))), ['error deploy-sqlite-analytics-store']);
+    assert.deepEqual(codes(deployFindings(input({ analytics: { store: '${ANALYTICS_URL}' }, env: {} }))), ['error deploy-unset-reference']);
+    assert.deepEqual(
+      codes(
+        deployFindings(
+          input({
+            analytics: { store: '${ANALYTICS_URL}', sinks: [{ id: 'ph', key: '${POSTHOG_KEY}' }] },
+            env: { ANALYTICS_URL: 'postgres://db/analytics' },
+          }),
+        ),
+      ),
+      ['error deploy-unset-reference'],
+    );
+    assert.deepEqual(
+      deployFindings(
+        input({
+          analytics: { store: '${ANALYTICS_URL}', sinks: [{ id: 'ph', key: '${POSTHOG_KEY}' }] },
+          env: { ANALYTICS_URL: 'postgres://db/analytics', POSTHOG_KEY: 'phc_123' },
+        }),
+      ),
+      [],
+    );
+  });
+
+  test('services check local email log transport and unset ${VAR} references', () => {
+    assert.deepEqual(codes(deployFindings(input({ services: [{ kind: 'email', name: 'mail', url: 'log:./mail.log' }] }))), [
+      'warning deploy-local-email-log',
+    ]);
+    assert.deepEqual(
+      codes(
+        deployFindings(
+          input({ services: [{ kind: 'webhook', name: 'crm', url: 'https://crm.example', auth: { bearer: '${CRM_TOKEN}' } }] }),
+        ),
+      ),
+      ['error deploy-unset-reference'],
+    );
+    assert.deepEqual(
+      deployFindings(
+        input({
+          services: [{ kind: 'webhook', name: 'crm', url: 'https://crm.example', auth: { bearer: '${CRM_TOKEN}' } }],
+          env: { CRM_TOKEN: 'tok' },
+        }),
+      ),
+      [],
+    );
+  });
+
+  test('MISTRI_AUDIT_KEY, MISTRI_SECRETS_KEY, and MISTRI_CACHE_KEY rules', () => {
+    assert.deepEqual(codes(deployFindings(input({ tenantSupport: true, env: {} }))), ['error deploy-missing-audit-key']);
+    assert.deepEqual(codes(deployFindings(input({ tenantSupport: true, env: { BETTER_AUTH_SECRET: secret, MISTRI_AUDIT_KEY: secret } }))), [
+      'error deploy-missing-audit-key',
+    ]);
+    assert.deepEqual(
+      deployFindings(input({ tenantSupport: true, env: { BETTER_AUTH_SECRET: secret, MISTRI_AUDIT_KEY: 'y'.repeat(40) } })),
+      [],
+    );
+    assert.deepEqual(codes(deployFindings(input({ oidcForwardTokens: true, env: {} }))), ['error deploy-missing-secrets-key']);
+    assert.deepEqual(deployFindings(input({ oidcForwardTokens: true, env: { MISTRI_SECRETS_KEY: secret } })), []);
+    assert.deepEqual(codes(deployFindings(input({ cache: true, env: { MISTRI_CACHE_KEY: 'short' } }))), ['error deploy-cache-sealing-key']);
+    assert.deepEqual(codes(deployFindings(input({ cache: true, target: 'ecs', env: { MISTRI_TRUST_PROXY: '10.0.0.0/16' } }))), [
+      'error deploy-cache-sealing-key',
+    ]);
+    assert.deepEqual(
+      deployFindings(input({ cache: true, target: 'ecs', env: { MISTRI_TRUST_PROXY: '10.0.0.0/16', MISTRI_CACHE_KEY: secret } })),
+      [],
+    );
+  });
+
+  test('bucket credentials, proxy trust, and Cloud Run 10s shutdown budget', () => {
+    assert.deepEqual(codes(deployFindings(input({ fileBuckets: true, env: {} }))), ['warning deploy-bucket-credentials']);
+    assert.deepEqual(
+      deployFindings(input({ fileBuckets: true, env: { MISTRI_S3_ACCESS_KEY_ID: 'ak', MISTRI_S3_SECRET_ACCESS_KEY: 'sk' } })),
+      [],
+    );
+    assert.deepEqual(deployFindings(input({ fileBuckets: true, target: 'ecs', env: { MISTRI_TRUST_PROXY: '10.0.0.0/16' } })), []);
+
+    assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_TRUST_PROXY_HOPS: '1', MISTRI_TRUST_PROXY_CLOUDFLARE: '1' } }))), [
+      'error deploy-trust-proxy',
+    ]);
+    assert.deepEqual(codes(deployFindings(input({ target: 'cloudrun', env: { MISTRI_SHUTDOWN_GRACE: '8' } }))), [
+      'warning deploy-trust-proxy',
+    ]);
+    assert.deepEqual(codes(deployFindings(input({ target: 'cloudrun', env: { MISTRI_TRUST_PROXY_HOPS: '1' } }))), [
+      'warning deploy-shutdown-budget',
+    ]);
+    assert.deepEqual(
+      deployFindings(
+        input({ target: 'cloudrun', env: { MISTRI_TRUST_PROXY_HOPS: '1', MISTRI_DRAIN_DELAY: '0', MISTRI_SHUTDOWN_GRACE: '8' } }),
+      ),
+      [],
+    );
+    assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_SHUTDOWN_GRACE: '9999' } }))), ['error deploy-shutdown-budget']);
+  });
 });
 
 describe('mistri check --deploy', () => {
@@ -246,5 +375,16 @@ describe('mistri check --deploy', () => {
     const many = await run(['check', '--app', dir, '--config', config, '--deploy', '--workers', 'lots']);
     assert.equal(many.code, 1);
     assert.match(many.err, /--workers takes a whole number from 1 to 64 or "auto"/);
+    const targetAlone = await run(['check', '--app', dir, '--config', config, '--target', 'cloudrun']);
+    assert.equal(targetAlone.code, 1);
+    assert.match(targetAlone.err, /--target says which host --deploy judges for/);
+    const badTarget = await run(['check', '--app', dir, '--config', config, '--deploy', '--target', 'fly']);
+    assert.equal(badTarget.code, 1);
+    assert.match(badTarget.err, /--target takes "cloudflare", "cloudrun" or "ecs"/);
+    const cr = await run(['check', '--app', dir, '--config', config, '--deploy', '--target', 'cloudrun', '--json']);
+    assert.equal(cr.code, 7);
+    const crProblems = (JSON.parse(cr.out) as { problems: Array<{ code: string }> }).problems.map((p) => p.code);
+    assert.ok(crProblems.includes('deploy-trust-proxy'), crProblems.join(','));
+    assert.ok(crProblems.includes('deploy-shutdown-budget'), crProblems.join(','));
   });
 });

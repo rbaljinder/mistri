@@ -55,8 +55,8 @@ over your own database.
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
-  mistri deploy [init cloudflare|status|verify|rollback|logs]
-                                  an App on Cloudflare Containers (see below)
+  mistri deploy [init <cloudflare|cloudrun|ecs>|status|verify|rollback|logs]
+                                  an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
   mistri agent init               put the agent skill where coding agents read it (see below)
@@ -329,7 +329,7 @@ Checking an App while authoring it — the one command of the loop:
                   [--no-index-check] [--no-query-check]
                   [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                   [--schema-file [<schema.sql>] [--dev-url <url>]]
-                  [--deploy [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
+                  [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
 
   Three or four steps, each with its own verdict line. Schema types: regenerates
   the App's mistri-schema.d.ts from the database when it has drifted (a
@@ -897,51 +897,50 @@ Building an App for production — optional; an App also runs from its source:
   it and never watched.
   Exit codes: 1 could not build, 2 typecheck, 3 validation, 4 bundle.
 
-Deploying an App to Cloudflare Containers — a Worker in front of one always-on container:
+Deploying an App — Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate:
 
-  mistri deploy init cloudflare [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
+  mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                   [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
-  mistri deploy [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+  mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                   [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                   [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-  mistri deploy verify [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--dir <dir>]
+  mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
 
-  init writes deploy/cloudflare/ (wrangler.jsonc, src/index.ts against
-  @mistriwork/cloudflare, package.json and the build request) from the App's
-  build flags, naming every secret mistri.json reads. What mistri.json's app
-  block names (the App, its config, entry, commands, jobs and policy) is read
-  from there at each deploy and not copied; --app is needed only without it. It creates nothing on
-  Cloudflare and refuses to replace existing files without --force.
+  init writes deploy/<target>/ (Cloudflare: wrangler.jsonc, src/index.ts against
+  @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
+  with minInstances 1 and an 8s shutdown grace; ECS Fargate: ecs.json and
+  task-definition.template.json with ARM64 and 30s stopTimeout) plus
+  mistri-deploy.json, naming every secret mistri.json reads. What mistri.json's
+  app block names (the App, its config, entry, commands, jobs and policy) is read
+  from there at each deploy and not copied; --app is needed only without it. It
+  creates nothing remotely and refuses to replace existing files without --force.
   deploy prints a plan and changes nothing until confirmed (--yes in CI;
-  --dry-run stops after the plan). It refuses when check --deploy fails, a
-  secret is missing from the Worker (compared by name through wrangler
-  secret list, never read), a pending migration is a contract step marked
-  "-- mistri: contract" (unless --allow-contract), or the working tree is
-  dirty (unless --allow-dirty). It then builds, runs --backup-check (a
-  non-zero exit refuses), applies the migrations and the App's stores from
-  this machine: the versioned migrations over --migrate-url or
+  --dry-run stops after the plan). It refuses when check --deploy --target fails,
+  a secret is missing on the host (compared by name only via wrangler secret list,
+  gcloud secrets list, or aws secretsmanager list-secrets; never read), a pending
+  migration is a contract step marked "-- mistri: contract" (unless --allow-contract),
+  or the working tree is dirty (unless --allow-dirty). It then builds, runs
+  --backup-check (a non-zero exit refuses), applies the migrations and the App's
+  stores from this machine: the versioned migrations over --migrate-url or
   MISTRI_MIGRATE_URL (a direct database address, never the container's), the
-  App's stores over the store URLs its config names, read from this
-  machine's environment and not from --migrate-url. It runs wrangler deploy with a new
-  MISTRI_DEPLOY_ID, and restarts the container with MISTRI_RESTART_TOKEN
-  (sent only to an https MISTRI_PUBLIC_URL, or http on localhost)
-  until /readyz reports that deploy id and this build's id, for up to
-  --roll-timeout minutes (default 20), failing with what it last saw. --smoke
-  runs your command afterwards. Each deploy is a row in __mistri_deploys in
-  the migration database. A history problem (a recorded migration missing from
-  the directory) refuses the plan; --migrations <dir> overrides the config's
-  directory. A failure after wrangler deploy says the new Worker version is
-  serving; verify re-checks the newest deploy against /readyz and the smoke
-  (--roll restarts the container until it matches) and corrects its record.
-  status prints the live /readyz fingerprint and the record it matches, the
-  recorded deploys and the newest five Cloudflare deployments (it creates
-  nothing); rollback returns to the previous successful deploy (or the
-  one named) with wrangler rollback and the same verification, and refuses
-  when a contract migration was applied after it; logs is wrangler tail. Run
-  from the project root. wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when
-  that is set: a shell whose XDG_CONFIG_HOME differs from the one used at
-  wrangler login reports "not logged in". Exit codes: 1 could not, declined or failed, 7 refused.
+  App's stores over the store URLs its config names, read from this machine's
+  environment and not from --migrate-url. It then pushes the release with a new
+  MISTRI_DEPLOY_ID (wrangler deploy, docker buildx + gcloud run deploy, or ECR +
+  ECS register-task-definition + update-service) and waits until /readyz reports
+  that deploy id and this build's id, for up to --roll-timeout minutes (default
+  20), failing with what it last saw (and failing fast on ECS circuit breaker
+  rolloutState FAILED). --smoke runs your command afterwards. Each deploy is a
+  row in __mistri_deploys in the migration database. A history problem refuses
+  the plan; --migrations <dir> overrides the config's directory. A failure after
+  push says the new version is serving; verify re-checks the newest deploy
+  against /readyz and the smoke and corrects its record. status prints the live
+  /readyz fingerprint, the recorded deploys, and recent platform deployments;
+  rollback returns to the previous successful deploy (or the one named) and
+  refuses when a contract migration was applied after it; logs tails platform
+  logs. Run from the project root. wrangler reads its login from
+  $XDG_CONFIG_HOME/.wrangler when set. Exit codes: 1 could not, declined or
+  failed, 7 refused.
 
 Writing a client from an exported App API document:
 

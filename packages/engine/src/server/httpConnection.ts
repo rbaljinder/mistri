@@ -80,7 +80,7 @@ export function httpConnectionOf(
   /* Said by name rather than as an unknown kind: a config written for 0.9.5 or earlier had one, and the reader should learn where it went. */
   if (entry.kind === 'search') {
     throw new Error(
-      `${where} has "kind": "search". Search providers are not part of ${product()}: they are packs (Typesense is @mistriwork/search-typesense, SQLite FTS5 is @mistriwork/search-sqlite, Postgres tsvector is @mistriwork/search-postgres), which ship after 1.0. Remove the entry, and a text filter runs on the database.`,
+      `${where} has "kind": "search". Search providers are not part of ${product()}: they are packs (Typesense is @mistriwork/search-typesense, SQLite FTS5 is @mistriwork/search-sqlite, Postgres tsvector is @mistriwork/search-postgres); install a pack and plug it in through @mistriwork/mistri/search or createHandler({ search }). Remove the entry, and a text filter runs on the database.`,
     );
   }
   if (entry.kind !== 'http') {

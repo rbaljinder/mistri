@@ -26,6 +26,7 @@ import { parseBasePath, SERVER_SEGMENTS } from '@mistriwork/engine/shared/mount.
 import { embedOrigin } from './issuerConfig.js';
 import { bridgeFetch } from './fetchBridge.js';
 import { SurfaceTokenRefused } from '../auth/surfaceToken.js';
+import type { SearchProvider } from '../app/searchProvider.js';
 import type { MountedServing } from '../cli/serve.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { defaultServerSettings, withServerSettings, type ServerSettings } from '@mistriwork/engine/adapters/serverSettings.js';
@@ -51,6 +52,12 @@ export interface HandlerOptions {
    * over the same database, as a deployment with several web processes does.
    */
   jobs?: string;
+  /**
+   * A search provider pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+   * or a custom `SearchProvider` from `@mistriwork/mistri/search`) answering the
+   * connections declared by resources' `search` blocks. Closed with `close()`.
+   */
+  search?: SearchProvider;
   /** A host on another origin than `publicOrigin`, or framing the App's pages. */
   embed?: {
     /**
@@ -213,6 +220,7 @@ async function start(
   opts: import('@mistriwork/engine/server/cli/args.js').Options,
   settings: ServerSettings,
   embedOrigins: readonly string[],
+  search?: SearchProvider,
 ): Promise<MountedServing> {
   const { Registry } = await import('@mistriwork/engine/server/connections.js');
   const registry = new Registry();
@@ -224,6 +232,10 @@ async function start(
       import('../../shared/appModel.js'),
     ]);
     const config = await readStartupConfig(opts, registry, CONFIG_SECTIONS);
+    if (search) {
+      const { plugSearch } = await import('../app/searchProvider.js');
+      plugSearch(registry, search);
+    }
     if (opts.noLive) (await import('../live/liveBinding.js')).setLiveSync(false);
     // Settled once the config is read, as the command line settles it (writeLanes.ts).
     settings.writeOrder = 'keyed';
@@ -275,6 +287,7 @@ async function start(
   } catch (error) {
     // startServing closes what it opened; before it, the registry is still ours.
     await registry.closeAll().catch(() => {});
+    await registry.closeServices().catch(() => {});
     throw error;
   }
 }
@@ -307,7 +320,7 @@ export function createHandler(options: HandlerOptions): Handler {
   const ready = prepare(options, base, origin, embedOrigins)
     .then((prepared) => {
       settings = prepared.settings;
-      return withServerSettings(prepared.settings, () => start(prepared.opts, prepared.settings, embedOrigins));
+      return withServerSettings(prepared.settings, () => start(prepared.opts, prepared.settings, embedOrigins, options.search));
     })
     .then(
       (serving) => {
