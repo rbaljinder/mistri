@@ -6,8 +6,6 @@
  * says it per database (`db-app;dur=12;desc="flights=2 max=1"`, and `db-auth` for the sign-in store), and this is
  * their sum. A test host sends the header (testing/host.ts); a server started some other way needs
  * `MISTRI_SERVER_TIMING=1`, with `MISTRI_SERVER_TIMING_TOKEN` set so the process entry stays out of its responses.
- *
- * @preview
  */
 export function roundTrips(response: { headers: { get(name: string): string | null } } | string): number {
   const header = typeof response === 'string' ? response : response.headers.get('server-timing');

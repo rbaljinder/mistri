@@ -231,7 +231,7 @@ describe('preview report accuracy and agentInit markers', () => {
       home: 'all',
     });
     const jsonKeys = previewKeysUsed(jsonApp, schema);
-    assert.ok(jsonKeys.includes('resources.*.computed.*[type=text]'));
+    assert.ok(!jsonKeys.includes('resources.*.computed.*[type=text]'));
   });
 
   test('previewImportsUsed finds preview subpath imports', () => {

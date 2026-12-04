@@ -71,7 +71,6 @@ export type ComputedNode =
  * catalog that knows `filters_json` is a JSON column, and no reference, makes it this (appComputed.ts). Each key is
  * an identifier (the tokenizer's word), so it is written into the statement's path literal as it stands. The
  * database is never asked whether the member is there: one that is not has no value.
- * @preview
  */
 export interface ComputedJson {
   k: 'json';

@@ -43,7 +43,7 @@ interface DoctorInput {
 
 const USAGE = `mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
 
-Audit runtime, security, connection pool sizing, and Valkey/PostgreSQL readiness.
+Audit runtime, security, PostgreSQL pool sizing, and optional live Valkey checks.
 Exit codes: 0 healthy (or warnings only), 1 one or more failures, 2 invalid arguments.`;
 
 const MIN_SECRET_BYTES = 32;

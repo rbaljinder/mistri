@@ -321,6 +321,7 @@ function dressedFigure(rule: DisplayRule | null, value: unknown, cents?: boolean
   const n = Number(major);
   if (Math.abs(n) >= compactFrom)
     return formatMoney(n, rule.currency, { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 });
+  if (rule.round) return formatMoney(major as number | string, rule.currency, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   if (rule.whole && cents !== false) return formatWholeMoney(major as number | string, rule.currency);
   return formatMoney(
     major as number | string,

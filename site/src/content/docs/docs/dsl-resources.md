@@ -166,7 +166,7 @@ from that role. A fixed action's `set` takes the same kind of
 expression for a stamp (`computed.date('today + 14 days')`); anything heavier
 is a [command](/docs/commands/) or a database view.
 
-A member of a JSON column reads as text (Preview):
+A member of a JSON column reads as text:
 `make: computed.text('filters_json.make')`, or deeper,
 `computed.text('payload.customer.city')`. It shows, sorts and filters like the
 others, on PostgreSQL (`#>>`) and SQLite (`json_extract`), and a yes-or-no
@@ -176,8 +176,8 @@ so a row without it shows nothing.
 
 ## Several resources over one table
 
-A table may be bound again when each binding after the first says a `query`
-(Preview): the conditions every read of that resource stands on.
+A table may be bound again when each binding after the first says a `query`:
+the conditions every read of that resource stands on.
 
 ```ts
 resources: {
@@ -480,7 +480,7 @@ command's id; never a support visit's id or a row's key.
 | --- | --- | --- | --- |
 | `resources.*.computed` | object | Stable | Virtual columns, each a typed expression over the record's own columns in the query language's words, with today, now and me: { is_overdue: { type: 'boolean', value: 'due_on &lt; today and not completed' } }; hours and minutes move an instant (now - 30 minutes, due_at - 2 hours). Written into the statement, read like a column everywhere a column is; never written, never in a form, and served to a role only where every column it reads is. Used in `examples/apps/tick/app.ts`. |
 | `resources.*.computed.*.type` | `"boolean"` · `"number"` · `"date"` · `"text"` | Stable |  One of `boolean`, `date`, `number`, `text`. Used in `examples/apps/lintel/resources.ts`. |
-| `resources.*.computed.*.value` | string | Stable | The expression: columns and paths through references, a JSON column's member as text (filters_json.make, Preview: computed.text('filters_json.make')), numbers, quoted text, true, false, today, now, me, comparisons, and, or, not, in (…), is empty, + - * /, date spans (+ 3 months), and coalesce(a, b, …), round(x) or round(x, places), abs(x), min(a, b, …) and max(a, b, …), and concat(a, b, …) of text (a part with no value reads as empty). Used in `examples/apps/lintel/views.ts`. |
+| `resources.*.computed.*.value` | string | Stable | The expression: columns and paths through references, a JSON column's member as text (filters_json.make, computed.text('filters_json.make')), numbers, quoted text, true, false, today, now, me, comparisons, and, or, not, in (…), is empty, + - * /, date spans (+ 3 months), and coalesce(a, b, …), round(x) or round(x, places), abs(x), min(a, b, …) and max(a, b, …), and concat(a, b, …) of text (a part with no value reads as empty). Used in `examples/apps/lintel/views.ts`. |
 
 ## `resources.*.constraints`
 
@@ -541,12 +541,12 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.display.*.bar` | number | Stable | Draw the value as a small bar: true on format "percent", which fills against 100; for any other number, the value that fills it (bar: 5 for a rating out of five). A tone rule colors the bar. One of `true`. |
 | `resources.*.display.*.colors` | object | Stable | Value → one of the theme's eight chart colors (1–8): the stripe and chip of a board card's category. |
 | `resources.*.display.*.component` | object | Stable | A value renderer (kind 'value'): the App draws the value with it; sort, filter, totals and export keep the raw value. One of `&lt;component>`. |
-| `resources.*.display.*.copy` |  | Preview | A copy button beside the value on a record: the stored value copied, a toast saying so. Not with masked: true or signature. One of `true`. |
+| `resources.*.display.*.copy` |  | Stable | A copy button beside the value on a record: the stored value copied, a toast saying so. Not with masked: true or signature. One of `true`. |
 | `resources.*.display.*.currency` | string \| object | Stable | ISO 4217, for "money"; defaults to the App's currency, then USD. { column: 'currency_code' }: each row's own code, read from that text column of the resource. Used in `examples/apps/lintel/app.ts`. |
 | `resources.*.display.*.currency.column` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `resources.*.display.*.empty` | string | Stable | What a missing value is said as where the dash would stand ("Open", "Never"): a list's cell, a record's field and a value drawn alone. The stored null still sorts, filters and exports as null. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 | `resources.*.display.*.face` | `"data"` · `"ui"` · `"code"` | Stable | The face this column's values are set in, over the look's own: data (the look's data face, usually monospace), ui (the interface's reading face) or code (always monospace, for a VIN or a hash). Left out, an App sets a key, a reference, a code or a QR value in the data face and any other text in the reading face. A rule with a component takes no face, the component sets its own; masked: true takes none either. One of `code`, `data`, `ui`. |
-| `resources.*.display.*.format` | `"money"` · `"percent"` · `"number"` · `"relative"` · `"date"` · `"datetime"` · `"items"` · `"duration"` · `"email"` · `"phone"` · `"url"` · `"richText"` · `"avatars"` · `"rating"` · `"color"` · `"time"` · `"month"` · `"year"` · `"json"` · `"qr"` · `"address"` | Stable | money: currency formatting (metrics compact to "$27.9M"). percent: the value is 0–100, shown with %. number: separators forced on. relative: a date said from today ("in 3 days", "64 days ago"), the date itself in the tooltip. date: a day said absolutely ("Sep 4, 2026"), the same on any day for any reader; a stored date never shifts. datetime: a moment with its time and zone ("Sep 4, 2026, 2:30 PM PDT"), said in timezone, else the App's ui.timezone. items: a text of one item per line, or a list column (text[], jsonb array), drawn as a list (a line of them, comma between, where there is no room; a list column is chips otherwise). duration: a number of seconds said as its two largest units ("2h 15m"), the seconds in the tooltip. email, phone, url: a value of that shape is a link to write to, call or open; an App links a column named like one without a rule. richText: sanitized HTML, drawn formatted on a record and as an excerpt in a list, edited in the rich text editor; the server sanitizes every write and reads Markdown into it. avatars: the people on a thing (an array, a JSON array, or one name per line or comma) as up to three overlapping initials discs and a "+N"; takes nothing else. rating: a whole number of stars out of outOf (5). color: a hex color as its swatch and code. time, month, year: a time of day, a month, a year in the reader's words, each edited in its native picker. json: a JSON document as a tree, edited as text whose problem is said while it is typed; the server refuses a write that is not JSON. qr: the value as a QR code to scan, always dark on light with its quiet zone and sized to fit its container; the value is its accessible name and tooltip, not printed under it. address: a postal address drawn on its lines, a link to a map search for it (no map is fetched). These draw the value their own way. One of `avatars`, `color`, `date`, `datetime`, `duration`, `email`, `items`, `json`, `money`, `month`, `number`, `percent`, `phone`, `qr`, `rating`, `relative`, `richText`, `time`, `url`, `year`, `address`. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.display.*.format` | `"money"` · `"percent"` · `"number"` · `"relative"` · `"date"` · `"datetime"` · `"items"` · `"duration"` · `"email"` · `"phone"` · `"url"` · `"richText"` · `"avatars"` · `"rating"` · `"color"` · `"time"` · `"month"` · `"year"` · `"json"` · `"qr"` · `"address"` | Stable | money: currency formatting (metrics compact to "$27.9M"). percent: the value is 0–100, shown with %. number: separators forced on. relative: a date said from today ("in 3 days", "64 days ago"), the date itself in the tooltip. date: a day said absolutely ("Sep 4, 2026"), the same on any day for any reader; a stored date never shifts. datetime: a moment with its time and zone ("Sep 4, 2026, 2:30 PM PDT"), said in timezone, else the App's ui.timezone. items: a text of one item per line, or a list column (text[], jsonb array), drawn as a list (a line of them, comma between, where there is no room; a list column is chips otherwise). duration: a number of seconds said as its two largest units ("2h 15m"), the seconds in the tooltip. email, phone, url: a value of that shape is a link to write to, call or open; an App links a column named like one without a rule. richText: sanitized HTML, drawn formatted on a record and as an excerpt in a list, edited in the rich text editor; the server sanitizes every write and reads Markdown into it. avatars: the people on a thing (an array, a JSON array, or one name per line or comma) as up to three overlapping initials discs and a "+N"; takes nothing else. rating: a whole number of stars out of outOf (5). color: a hex color as its swatch and code. time, month, year: a time of day, a month, a year in the reader's words, each edited in its native picker. json: a JSON document as a tree, edited as text whose problem is said while it is typed; the server refuses a write that is not JSON. qr: the value as a QR code to scan, always dark on light with its quiet zone and sized to fit its container; the value is its accessible name and tooltip, not printed under it. address: a postal address drawn on its lines, a link to a map search for it (no map is fetched). These draw the value their own way. One of `address`, `avatars`, `color`, `date`, `datetime`, `duration`, `email`, `items`, `json`, `money`, `month`, `number`, `percent`, `phone`, `qr`, `rating`, `relative`, `richText`, `time`, `url`, `year`. Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.display.*.icon` | string \| object | Stable | A small tinted square before the value in a list's cell: an App icon, or { mark, toneOf } where toneOf names another column of the record whose tone rule tints each row's square. Used in `examples/apps/lintel/app.ts`. |
 | `resources.*.display.*.icon.mark` | string | Stable |  |
 | `resources.*.display.*.icon.toneOf` | string | Stable |  |
@@ -566,7 +566,7 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.display.*.minor` |  | Stable | With "money": the integer column holds minor units (cents), said and edited in the currency's own decimals — 1999 is $19.99, ¥1,999, 1.999 KWD. One of `true`. Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.display.*.outOf` | integer | Stable | With format rating: the stars of its scale (5 when unsaid). |
 | `resources.*.display.*.ring` |  | Stable | With format percent: the value as a small ring filled against 100. One of `true`. |
-| `resources.*.display.*.round` |  | Preview | With "money": rounds to the nearest whole major unit ("$679" for 67917 cents). For monthly estimates or headline figures. A CSV export stays exact. One of `true`. |
+| `resources.*.display.*.round` |  | Stable | With "money": rounds to the nearest whole major unit ("$679" for 67917 cents). For monthly estimates or headline figures. A CSV export stays exact. One of `true`. |
 | `resources.*.display.*.scan` |  | Stable | A code typed or read by the camera where the browser can read codes; takes no format. One of `true`. |
 | `resources.*.display.*.signature` |  | Stable | On a column that points at a file resource: a signature drawn or typed, kept as a PNG row of it and drawn as the picture; takes no format. One of `true`. |
 | `resources.*.display.*.slider` | object | Stable | A number edited by dragging along its range, the figure beside it: { min: 0, max: 10 }. |
@@ -574,13 +574,13 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.display.*.slider.min` | number | Stable |  |
 | `resources.*.display.*.slider.step` | number | Stable |  |
 | `resources.*.display.*.subtitle` | string | Stable | Another column of the same record, said as a muted second line under the value: in lists, blocks of fields, header facts, card sections, headline figures, a card's title, figure and properties, and a board card's title. |
-| `resources.*.display.*.timezone` | string | Preview | With format date or datetime: the IANA zone a moment is said in, over the App's ui.timezone ("America/New_York"). A stored date alone never shifts. Used in `examples/apps/lintel/app.ts`. |
+| `resources.*.display.*.timezone` | string | Stable | With format date or datetime: the IANA zone a moment is said in, over the App's ui.timezone ("America/New_York"). A stored date alone never shifts. Used in `examples/apps/lintel/app.ts`. |
 | `resources.*.display.*.tone` | object | Stable | Value → tone pills. Keys may be exact values, or numeric thresholds like ">= 90" — for numbers, the first satisfied threshold (in written order) wins. On a date (also with format "date" or "datetime") a key may be a date comparison with a phrase a list takes, like "&lt; today" or "&lt;= next 7 days", judged by the App's today. The key "*" is the fallback; values it does not name wear neutral. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 | `resources.*.display.*.unit` | string | Stable | With "number", "money" or no format on a numeric column: the unit said after the figure — "mi", "kg", "/mo" (a leading slash joins without a space: "$242/mo"). Used in `examples/apps/lintel/app.ts`. |
 | `resources.*.display.*.values` | object | Stable | The words a vocabulary's values are said as: a map of stored value to word ({ "PUB": "Published" }); any value it does not name is still said as words, as are the values of a column with a tone (IN_REVIEW reads "In review"). The stored value still sorts, filters and keys tone and icons. Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.display.*.values.*.args` | object | Stable | Each ICU argument's column path: { "title": "thread_id.title" }. |
 | `resources.*.display.*.values.*.message` | string | Stable |  Used in `examples/apps/lintel/resources.ts`. |
-| `resources.*.display.*.whole` |  | Preview | With "money": a whole amount is said without its minor digits ("$24,495"); an amount with cents still shows them ("$24,495.50"). For a listing price. A CSV export stays exact. One of `true`. Used in `examples/apps/lintel/resources.ts`. |
+| `resources.*.display.*.whole` |  | Stable | With "money": a whole amount is said without its minor digits ("$24,495"); an amount with cents still shows them ("$24,495.50"). For a listing price. A CSV export stays exact. One of `true`. Used in `examples/apps/lintel/resources.ts`. |
 
 ## `resources.*.favorite`
 
@@ -649,7 +649,7 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.form.fields.*.label` | string | Stable | Static plain text. No row-value interpolation. |
 | `resources.*.form.fields.*.multiline` | boolean | Stable | A text column: true draws several lines, false one, whatever its type says. |
 | `resources.*.form.fields.*.placeholder` | string | Stable | Static plain text. No row-value interpolation. |
-| `resources.*.form.fields.*.tree` | string | Preview | A reference: offer its records as the hierarchy the referenced table's parent column makes ({ tree: 'parent_id' }): the records with no parent first, each branch read as it opens, the choice said with its path, and a search over every level. |
+| `resources.*.form.fields.*.tree` | string | Stable | A reference: offer its records as the hierarchy the referenced table's parent column makes ({ tree: 'parent_id' }): the records with no parent first, each branch read as it opens, the choice said with its path, and a search over every level. |
 | `resources.*.form.fields.*.where` | object | Stable | A reference: offer only the records whose column (the key) equals this form's field (the value): { project_id: 'project_id' }. Enforced on every write. |
 | `resources.*.form.groups` | array | Stable | Semantic presentation groups. The App checker also rejects duplicate members across groups and members excluded by show or read access. Ungrouped shown fields remain shown. Groups never grant access. Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.form.groups[].description` | string | Stable | Static plain text. No row-value interpolation. Used in `examples/apps/lintel/app.ts`. |
@@ -896,7 +896,7 @@ command's id; never a support visit's id or a row's key.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `resources.*.query` | string | Preview | Preview. The conditions every read of this resource stands on, in the query language ("kind = order"): how one table is bound as several resources. A filter, never a grant; a write through it stays inside it. |
+| `resources.*.query` | string | Stable | The conditions every read of this resource stands on, in the query language ("kind = order"): how one table is bound as several resources. A filter, never a grant; a write through it stays inside it. |
 
 ## `resources.*.recordLabel`
 

@@ -157,7 +157,7 @@ from that role. A fixed action's `set` takes the same kind of
 expression for a stamp (`computed.date('today + 14 days')`); anything heavier
 is a [command](/docs/commands/) or a database view.
 
-A member of a JSON column reads as text (Preview):
+A member of a JSON column reads as text:
 `make: computed.text('filters_json.make')`, or deeper,
 `computed.text('payload.customer.city')`. It shows, sorts and filters like the
 others, on PostgreSQL (`#>>`) and SQLite (`json_extract`), and a yes-or-no
@@ -167,8 +167,8 @@ so a row without it shows nothing.
 
 ## Several resources over one table
 
-A table may be bound again when each binding after the first says a `query`
-(Preview): the conditions every read of that resource stands on.
+A table may be bound again when each binding after the first says a `query`:
+the conditions every read of that resource stands on.
 
 ```ts
 resources: {

@@ -2248,7 +2248,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 500,
-          "description": "Preview. The conditions every read of this resource stands on, in the query language (\"kind = order\"): how one table is bound as several resources. A filter, never a grant; a write through it stays inside it."
+          "description": "The conditions every read of this resource stands on, in the query language (\"kind = order\"): how one table is bound as several resources. A filter, never a grant; a write through it stays inside it."
         },
         "access": {
           "enum": [
@@ -2831,7 +2831,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 500,
-                "description": "The expression: columns and paths through references, a JSON column's member as text (filters_json.make, Preview: computed.text('filters_json.make')), numbers, quoted text, true, false, today, now, me, comparisons, and, or, not, in (…), is empty, + - * /, date spans (+ 3 months), and coalesce(a, b, …), round(x) or round(x, places), abs(x), min(a, b, …) and max(a, b, …), and concat(a, b, …) of text (a part with no value reads as empty)."
+                "description": "The expression: columns and paths through references, a JSON column's member as text (filters_json.make, computed.text('filters_json.make')), numbers, quoted text, true, false, today, now, me, comparisons, and, or, not, in (…), is empty, + - * /, date spans (+ 3 months), and coalesce(a, b, …), round(x) or round(x, places), abs(x), min(a, b, …) and max(a, b, …), and concat(a, b, …) of text (a part with no value reads as empty)."
               }
             }
           }
@@ -4749,7 +4749,7 @@
           "items": {
             "$ref": "#/$defs/dashSection/oneOf/0"
           },
-          "description": "Preview. Up to four figures in one strip over the list's tabs, each a dashboard's metric in a dashboard's own words: summary: [metric('Vacant', { query: 'available' })]. A metric that names no resource counts the list's own. No \"over\": a list has no window to pick."
+          "description": "Up to four figures in one strip over the list's tabs, each a dashboard's metric in a dashboard's own words: summary: [metric('Vacant', { query: 'available' })]. A metric that names no resource counts the list's own. No \"over\": a list has no window to pick."
         },
         "group": {
           "type": "string",

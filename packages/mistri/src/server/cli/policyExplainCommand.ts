@@ -232,7 +232,7 @@ export function explainAppPolicy(app: AppDef, question: PolicyExplainQuestion, p
     };
   }
 
-  if (schema.label !== 'synthetic' && !table.columns.some((col) => col.name === question.column)) {
+  if (providedSchema && !table.columns.some((col) => col.name === question.column)) {
     throw new Error(`Unknown column "${question.column}" on table "${table.id}" in app "${app.id}".`);
   }
 
