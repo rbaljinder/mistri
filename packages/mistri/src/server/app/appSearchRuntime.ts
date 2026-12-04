@@ -134,6 +134,13 @@ interface SearchContext {
   onFallback: () => void;
 }
 
+/** True when the App has at least one searched resource satisfied by either a plugged provider or the built-in memory provider. */
+export function hasSearchFor(registry: Registry, app: AppDef): boolean {
+  if (!searches(app)) return false;
+  if (searchProviderOf(registry)) return true;
+  return Object.values(app.resources ?? {}).some((resource) => resource.search?.connection === MEMORY_SEARCH_CONNECTION);
+}
+
 /**
  * The request's adapter, with its text filters on searched fields asked of
  * the engine. Everything else — writes, views, the catalog — passes through
@@ -142,7 +149,7 @@ interface SearchContext {
 export function searchAwareAdapter(adapter: Adapter, context: SearchContext): Adapter {
   const { registry, schema } = context;
   const app = appForConnection(context.appHosts, context.connection, registry.configOf(context.connection)?.name)?.app.app;
-  if (!app || !searches(app) || !searchProviderOf(registry)) return adapter;
+  if (!app || !hasSearchFor(registry, app)) return adapter;
   return searchFiltered(adapter, app, schema, engineAsker(registry, app, context.onFallback));
 }
 
@@ -180,7 +187,7 @@ export function tenantSearchAdapter(
   }>,
 ): Adapter {
   const { registry, app } = context;
-  if (!searches(app) || !searchProviderOf(registry)) return adapter;
+  if (!hasSearchFor(registry, app)) return adapter;
   return searchFiltered(
     adapter,
     app,

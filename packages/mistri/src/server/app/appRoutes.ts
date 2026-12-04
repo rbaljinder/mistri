@@ -197,7 +197,7 @@ function parseTimeout(raw: unknown, owner: string): number {
 }
 
 /**
- * Define a custom server route (`routes/<path>.route.ts`). @preview
+ * Define a custom server route (`routes/<path>.route.ts`).
  */
 export function defineRoute<Src = string, const R extends string = string>(definition: {
   readonly methods: readonly AppRouteMethod[];
@@ -280,7 +280,7 @@ export function defineRoute<Src = string, const R extends string = string>(defin
 /**
  * Define an external server-to-server webhook endpoint (`routes/webhooks/<name>.route.ts`).
  * Strictly anonymous (session cookies stripped), skips browser `Origin`/JSON checks,
- * requires explicit signature verification (`verify`), and attests cleanly in `authority.lock`. @preview
+ * requires explicit signature verification (`verify`), and attests cleanly in `authority.lock`.
  */
 export function defineWebhook<Src = string, const R extends string = string>(definition: {
   readonly verify: WebhookVerify;

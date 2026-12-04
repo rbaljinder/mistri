@@ -37,9 +37,6 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
   /^resources\.[^.]+\.computed\.[^.]+(\[type=text\]|\.type = "text")$/, // rc.16: a JSON column's member as text, display only
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
-  /^auth\.public\.cache(\.|\[|$)/, // public HTML ISR/SWR caching (web platform phase 1, preview)
-  /^ui\.rewrites(\.|\[|$)/, // internal URL rewrites (web platform phase 4, preview)
-  /^ui\.redirects\.[^.]+\.(to|status)( = .*)?$/, // object redirect targets with status (web platform phase 4, preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
   /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
 ];
@@ -52,6 +49,7 @@ export const PREVIEW_ENTRIES: readonly string[] = [
   './charts', // the standalone chart components: proven alongside the composite views, free to settle together
   './views', // the composite view components: proven on one sample App at 1.0, free to settle with the second
   './openfeature',
+  './search', // search provider pack seam (packs ship in 1.2.0; stays Preview with resources.<t>.search)
   './react/next', // the embed router adapters: one sample at most, each proven against its router's current version only
   './react/react-router',
   './react/tanstack-router',
@@ -111,9 +109,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './app: TimelineReactions',
   /* An App's control kit (`uiKit`): the slots are @mistriwork/ui's primitives, Preview as they are. */
   './page: defineUiKit',
-  './page: defineLayout',
-  './page: LayoutDefinition',
-  './page: LayoutProps',
   './page: SlotName',
   './page: SlotProps',
   './page: UiKit',
@@ -136,28 +131,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './commands: MeasureWord',
   './commands: Page',
   './commands: Period',
-  /* Custom App routes (`routes/*.route.ts`), webhooks (`defineWebhook`), and scoped/composable middleware (`middleware.ts`). */
-  './commands: defineRoute',
-  './commands: defineWebhook',
-  './commands: AppRoute',
-  './commands: AppRouteActor',
-  './commands: AppRouteAuth',
-  './commands: AppRouteContext',
-  './commands: AppRouteMethod',
-  './commands: AppWebhookContext',
-  './commands: RouteResponseHelpers',
-  './commands: RouteReturn',
-  './commands: WebhookHmacVerify',
-  './commands: WebhookVerify',
-  './commands: WebhookVerifyContext',
-  './commands: defineMiddleware',
-  './commands: AppMiddleware',
-  './commands: AppMiddlewareActor',
-  './commands: AppMiddlewareContext',
-  './commands: AppMiddlewareControl',
-  './commands: AppMiddlewareDecision',
-  './commands: AppMiddlewareMatchContext',
-  './commands: AppMiddlewareMatcher',
 ];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */

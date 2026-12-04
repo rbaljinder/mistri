@@ -7,11 +7,14 @@
  * refuses unless the operator says `--allow-contract`.
  */
 import { migrationFindings } from '../build/migrationSafety.js';
-import { readConfig, readWorker, type WorkerFacts } from './config.js';
+import { readConfig } from './config.js';
+import { adapterFor } from './targets/index.js';
+import type { DeployTargetAdapter, TargetDescriptor } from './targets/types.js';
 import type { CheckFinding, DeployConfig, DeployFlags, DeployRunner } from './types.js';
 
 export interface Plan {
-  worker: WorkerFacts;
+  adapter: DeployTargetAdapter;
+  descriptor: TargetDescriptor;
   config: DeployConfig;
   git: { sha: string | null; dirty: boolean };
   findings: CheckFinding[];
@@ -27,17 +30,15 @@ export interface Plan {
 /** The migration-safety lint is judged here over the pending files only, so check's own copy of it is set aside. */
 const SAFETY = 'migration-breaks-running-code';
 
-/** Only "1" turns Server-Timing on; "0" (or anything else) is off, as the server reads it. */
-const serverTimingOn = (worker: WorkerFacts) => worker.vars.MISTRI_SERVER_TIMING === '1';
-
 /** How many warnings the plan prints without --verbose. */
 const WARNINGS_SHOWN = 3;
 
 export async function makePlan(runner: DeployRunner, flags: DeployFlags, request: Partial<DeployConfig> = {}): Promise<Plan> {
-  const worker = readWorker(flags.dir);
   const stored = readConfig(flags.dir);
   const config: DeployConfig = { ...stored, ...request, ...(flags.backupCheck !== undefined ? { backupCheck: flags.backupCheck } : {}) };
   if (flags.smoke !== undefined) config.smoke = flags.smoke;
+  const adapter = adapterFor(flags.dir, config, flags.target);
+  const descriptor = adapter.describe(flags.dir);
   const refusals: string[] = [];
   const warnings: string[] = [];
 
@@ -80,41 +81,28 @@ export async function makePlan(runner: DeployRunner, flags: DeployFlags, request
     );
   }
 
-  const required = [...new Set([...config.secrets, flags.restartTokenEnv])];
-  const secrets: Plan['secrets'] = { present: [], missing: [], optionalUnset: [] };
-  const listed = await runner.wrangler(['secret', 'list', '--format', 'json'], { cwd: flags.dir });
-  if (listed.code !== 0)
-    refusals.push(
-      `wrangler secret list failed, so the secrets cannot be compared: ${listed.stderr.trim().split('\n')[0] || `exit ${listed.code}`}`,
-    );
-  else {
-    let held: Set<string>;
-    try {
-      held = new Set((JSON.parse(listed.stdout) as Array<{ name: string }>).map((secret) => secret.name));
-    } catch {
-      held = new Set();
-      refusals.push('wrangler secret list did not answer JSON, so the secrets cannot be compared.');
-    }
-    for (const name of required) (held.has(name) ? secrets.present : secrets.missing).push(name);
-    for (const name of config.optionalSecrets ?? []) if (!held.has(name) && !required.includes(name)) secrets.optionalUnset.push(name);
-    for (const name of secrets.missing)
-      refusals.push(`the secret ${name} is not set on the Worker: npx wrangler secret put ${name} (in ${flags.dir}).`);
-    if (serverTimingOn(worker) && !held.has('MISTRI_SERVER_TIMING_TOKEN'))
-      warnings.push('Server-Timing is on with no MISTRI_SERVER_TIMING_TOKEN secret, so its process entry is public.');
-  }
-
-  const token = runner.env(flags.restartTokenEnv);
-  if (!token || token.length < 32)
-    refusals.push(
-      `${flags.restartTokenEnv} must be set here to the Worker's restart token (32 characters or more): the roll restarts the container with it.`,
-    );
+  const targetCheck = await adapter.checkPlan(runner, descriptor, config, flags);
+  refusals.push(...targetCheck.refusals);
+  warnings.push(...targetCheck.warnings);
 
   if (config.backupCheck === undefined)
     warnings.push(
       'no backup check is configured: pass --backup-check <cmd> (a non-zero exit refuses) so a deploy proves a recent backup first.',
     );
 
-  return { worker, config, git, findings, connections, secrets, migrations, backup: config.backupCheck, refusals, warnings };
+  return {
+    adapter,
+    descriptor,
+    config,
+    git,
+    findings,
+    connections,
+    secrets: targetCheck.secrets,
+    migrations,
+    backup: config.backupCheck,
+    refusals,
+    warnings,
+  };
 }
 
 /** Every warning with --verbose; else a count and the first few, since a real App's check names dozens of the same kind. */
@@ -127,10 +115,10 @@ function shownWarnings(warnings: readonly string[], verbose: boolean): string[] 
 }
 
 export function planLines(plan: Plan, flags: DeployFlags): string[] {
-  const { worker } = plan;
+  const { descriptor } = plan;
   return [
-    `Deploy ${worker.name} to ${worker.url}`,
-    `  instance      ${worker.instanceType ?? 'unpinned'} x ${worker.maxInstances ?? 1}`,
+    `Deploy ${descriptor.name} to ${descriptor.url}`,
+    `  instance      ${descriptor.capacity}`,
     `  commit        ${plan.git.sha?.slice(0, 9) ?? 'none'}${plan.git.dirty ? ' (uncommitted changes)' : ''}`,
     `  check         ${plan.findings.filter((found) => found.severity === 'error').length} errors, ${plan.findings.filter((found) => found.severity === 'warning').length} warnings`,
     ...plan.connections.map((each) => `  connections   ${each}`),
@@ -138,7 +126,7 @@ export function planLines(plan: Plan, flags: DeployFlags): string[] {
     `  migrations    ${plan.migrations.pending.length ? plan.migrations.pending.join(', ') : 'none pending'}${plan.migrations.contract.length ? ` (contract: ${plan.migrations.contract.join(', ')})` : ''}`,
     `  migrate over  ${flags.migrateUrl ? 'the --migrate-url database' : 'the App connection'}`,
     `  backup check  ${plan.backup ?? 'not configured'}`,
-    `  server timing ${serverTimingOn(worker) ? 'on' : 'off'}`,
+    `  server timing ${descriptor.serverTiming ? 'on' : 'off'}`,
     ...shownWarnings(plan.warnings, flags.verbose),
     ...plan.refusals.map((line) => `  REFUSED: ${line}`),
   ];

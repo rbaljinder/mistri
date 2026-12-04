@@ -14,7 +14,7 @@
  * file is a deployment this project supports; refusing there would break it.
  */
 import { isAbsolute } from 'node:path';
-import { availableCores } from '@mistriwork/engine/server/cli/args.js';
+import { availableCores, shutdownTimings } from '@mistriwork/engine/server/cli/args.js';
 import { appReaders } from '@mistriwork/engine/adapters/postgresPool.js';
 import { balancedPoolSize } from '@mistriwork/engine/adapters/writeLanes.js';
 import { databaseOf, primaryConnections, sayBudget, type DatabaseBudget } from '@mistriwork/engine/adapters/connectionBudget.js';
@@ -22,6 +22,9 @@ import { isPublicCommandPage, type AppDef } from '../../shared/appModel.js';
 import { authPoolSize } from '../auth/authStore.js';
 import { servedHosts, type HostConnections, type ServedFacts } from './servedHosts.js';
 import { hasTicketKey } from '../forms/publicTicket.js';
+import { platformCredentialsNamed } from '../files/platformCredentials.js';
+
+export type DeployTarget = 'cloudflare' | 'cloudrun' | 'ecs';
 
 export interface DeployFinding {
   code: string;
@@ -31,7 +34,7 @@ export interface DeployFinding {
 }
 
 export interface DeployInput {
-  app: Pick<AppDef, 'id' | 'connection' | 'sources' | 'auth'> & Partial<Pick<AppDef, 'views'>>;
+  app: Pick<AppDef, 'id' | 'connection' | 'sources' | 'auth'> & Partial<Pick<AppDef, 'views' | 'resources'>>;
   /** The connections the configuration holds, as written (references intact). */
   connections: ReadonlyArray<{ id: string; name: string; url: string; http?: unknown; pool?: unknown; replicas?: unknown }>;
   /** The connection a start with none named uses. */
@@ -50,6 +53,18 @@ export interface DeployInput {
   cpus?: number;
   /** The hosts the App serves with, from its declarations and jobs module (servedHosts.ts). */
   served?: ServedFacts;
+  /** Optional target host (`--target cloudflare|cloudrun|ecs`) for target-specific timing and proxy-trust checks. */
+  target?: DeployTarget;
+  /** Optional analytics store & sink declarations from `mistri.json` (`analytics` section). */
+  analytics?: { store: string; sinks?: ReadonlyArray<{ id: string; key?: string }> };
+  /** Optional service declarations from `mistri.json` (`cache`, `email`, `webhook`, `oidc`, `saml`, `scim`, `embed`, `oauth`). */
+  services?: ReadonlyArray<Record<string, unknown> & { kind: string; name?: string }>;
+  /** True when any declared file resource stores bytes in an S3-compatible bucket (`storage: 'bucket'`). */
+  fileBuckets?: boolean;
+  /** True when a tenant App enables platform support access (`MISTRI_AUDIT_KEY` required). */
+  tenantSupport?: boolean;
+  /** True when an OIDC provider forwards upstream tokens (`MISTRI_SECRETS_KEY` required). */
+  oidcForwardTokens?: boolean;
   env: NodeJS.ProcessEnv;
 }
 
@@ -70,6 +85,17 @@ function expanded(text: string, env: NodeJS.ProcessEnv): { value: string; missin
   return { value, missing };
 }
 
+/** Collect every `${NAME}` string value nested inside a service configuration object. */
+function collectServiceReferences(value: unknown, out: Set<string>): void {
+  if (typeof value === 'string') {
+    for (const match of value.matchAll(REFERENCE)) out.add(match[1]);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectServiceReferences(item, out);
+  } else if (value && typeof value === 'object') {
+    for (const entry of Object.values(value)) collectServiceReferences(entry, out);
+  }
+}
+
 export function deployFindings(input: DeployInput): DeployFinding[] {
   const found: DeployFinding[] = [];
   const { app, env } = input;
@@ -81,6 +107,7 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
   const used = bound.length
     ? bound.map((name) => input.connections.find((c) => c.id === name || c.name === name)).filter((c) => c !== undefined)
     : input.connections.filter((c) => c.id === input.activeId);
+  const homeBusinessUrls: string[] = [];
   for (const connection of used) {
     if (connection.http) continue;
     const { value, missing } = expanded(connection.url, env);
@@ -98,6 +125,8 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
         message: `Connection "${connection.name}" is a SQLite file. A container's disk is lost when it is replaced, and each replica would have its own.`,
         fix: 'Point the connection at a postgres:// URL, e.g. "${DATABASE_URL}", and move the data with your own tools.',
       });
+    } else {
+      homeBusinessUrls.push(value);
     }
   }
 
@@ -128,6 +157,14 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
           message: `auth.store is a SQLite file (${isAbsolute(value) ? value : `./${value}`}). It is lost with the container and not shared between replicas.`,
           fix: 'Set auth.store to a postgres:// URL.',
         });
+      } else if (app.auth.rows === 'tenant' && homeBusinessUrls.some((business) => databaseOf(business) === databaseOf(value))) {
+        found.push({
+          code: 'deploy-auth-same-db',
+          severity: 'error',
+          message:
+            'auth.store resolves to the same PostgreSQL database as the tenant business connection. Tenant Apps keep accounts and sessions in a separate database.',
+          fix: 'Point auth.store at its own postgres:// database URL (e.g. "${AUTH_DATABASE_URL}") apart from the tenant business database.',
+        });
       }
     }
     if ((env.BETTER_AUTH_SECRET ?? '').trim().length < 32) {
@@ -138,13 +175,204 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
         fix: 'Generate one once with `openssl rand -base64 32`, keep it in the platform secret store, and expose it as BETTER_AUTH_SECRET. Changing it signs everyone out.',
       });
     }
-    if (!env.MISTRI_PUBLIC_URL?.trim()) {
+    const publicUrl = env.MISTRI_PUBLIC_URL?.trim();
+    if (!publicUrl) {
       found.push({
         code: 'deploy-public-url',
         severity: 'warning',
         message: 'MISTRI_PUBLIC_URL is not set, so cookies and emailed or OAuth links name the loopback address, not the one people reach.',
         fix: 'Set MISTRI_PUBLIC_URL to the public https address.',
       });
+    } else {
+      let parsed: URL | undefined;
+      try {
+        parsed = new URL(publicUrl);
+      } catch {
+        parsed = undefined;
+      }
+      if (!parsed || parsed.protocol !== 'https:') {
+        const allowHttp = env.MISTRI_INSECURE_HTTP_SIGN_IN?.trim() === '1';
+        found.push({
+          code: 'deploy-insecure-public-url',
+          severity: allowHttp ? 'warning' : 'error',
+          message: !parsed
+            ? `MISTRI_PUBLIC_URL (${JSON.stringify(publicUrl)}) is not a valid URL.`
+            : `MISTRI_PUBLIC_URL (${publicUrl}) is not https://; production sign-in refuses plain http unless MISTRI_INSECURE_HTTP_SIGN_IN=1.`,
+          fix: 'Set MISTRI_PUBLIC_URL to the public https:// origin people reach (e.g. https://app.example.com).',
+        });
+      }
+    }
+  }
+
+  /* Behavior analytics store and sink keys (mistri.json `analytics` section). */
+  if (input.analytics?.store) {
+    const { value, missing } = expanded(input.analytics.store, env);
+    if (missing.length) {
+      found.push({
+        code: 'deploy-unset-reference',
+        severity: 'error',
+        message: `analytics.store references ${missing.map((name) => `$${name}`).join(', ')}, which ${missing.length === 1 ? 'is' : 'are'} not set here.`,
+        fix: `Export ${missing.join(', ')} when you run check, or the start will refuse.`,
+      });
+    } else if (!networkDatabase(value)) {
+      found.push({
+        code: 'deploy-sqlite-analytics-store',
+        severity: 'error',
+        message: `analytics.store is a SQLite file (${isAbsolute(value) ? value : `./${value}`}). A container's disk is lost when it is replaced, and each replica would have its own.`,
+        fix: 'Set analytics.store to a postgres:// URL, e.g. "${ANALYTICS_DATABASE_URL}".',
+      });
+    }
+    for (const sink of input.analytics.sinks ?? []) {
+      if (!sink.key) continue;
+      const { missing: sinkMissing } = expanded(sink.key, env);
+      if (sinkMissing.length) {
+        found.push({
+          code: 'deploy-unset-reference',
+          severity: 'error',
+          message: `Analytics sink "${sink.id}" references ${sinkMissing.map((name) => `$${name}`).join(', ')}, which ${sinkMissing.length === 1 ? 'is' : 'are'} not set here.`,
+          fix: `Export ${sinkMissing.join(', ')} when you run check, or the sink cannot authenticate.`,
+        });
+      }
+    }
+  }
+
+  /* Service declarations (`cache`, `email`, `webhook`, `oidc`, `saml`, `scim`, `embed`, `oauth`): check `${NAME}` refs and container-unsafe log transport. */
+  for (const service of input.services ?? []) {
+    const label = `${service.kind} service${service.name ? ` "${service.name}"` : ''}`;
+    if (service.kind === 'email' && typeof service.url === 'string' && service.url.startsWith('log:')) {
+      found.push({
+        code: 'deploy-local-email-log',
+        severity: 'warning',
+        message: `Email service uses a local "${service.url}" log transport, which writes to the container's ephemeral disk instead of delivering mail.`,
+        fix: 'Point the email service at an smtps:// or smtp:// relay for production container deployments.',
+      });
+    }
+    const refs = new Set<string>();
+    collectServiceReferences(service, refs);
+    const missing = [...refs].filter((name) => env[name] === undefined);
+    if (missing.length) {
+      found.push({
+        code: 'deploy-unset-reference',
+        severity: 'error',
+        message: `${label} references ${missing.map((name) => `$${name}`).join(', ')}, which ${missing.length === 1 ? 'is' : 'are'} not set here.`,
+        fix: `Export ${missing.join(', ')} when you run check (the deployment's secret store holds the real value), or the service will fail at runtime.`,
+      });
+    }
+  }
+
+  /* Tenant support audit signing key (`MISTRI_AUDIT_KEY`). */
+  if (input.tenantSupport) {
+    const auditKey = (env.MISTRI_AUDIT_KEY ?? '').trim();
+    const authSecret = (env.BETTER_AUTH_SECRET ?? '').trim();
+    if (auditKey.length < 32 || (authSecret.length >= 32 && auditKey === authSecret)) {
+      found.push({
+        code: 'deploy-missing-audit-key',
+        severity: 'error',
+        message:
+          auditKey.length < 32
+            ? `MISTRI_AUDIT_KEY is ${auditKey ? 'shorter than 32 characters' : 'not set'}; tenant support access refuses to start without a dedicated audit signing key.`
+            : 'MISTRI_AUDIT_KEY is identical to BETTER_AUTH_SECRET; support audit signing must use an independent key.',
+        fix: 'Generate a separate key with `openssl rand -base64 32` and expose it as MISTRI_AUDIT_KEY.',
+      });
+    }
+  }
+
+  /* Integration / OIDC token-forwarding encryption key (`MISTRI_SECRETS_KEY`). */
+  if ((input.served?.integrations || input.oidcForwardTokens) && (env.MISTRI_SECRETS_KEY ?? '').trim().length < 32) {
+    found.push({
+      code: 'deploy-missing-secrets-key',
+      severity: 'error',
+      message: `MISTRI_SECRETS_KEY is ${(env.MISTRI_SECRETS_KEY ?? '').trim() ? 'shorter than 32 characters' : 'not set'}; stored integration credentials or forwarded OIDC tokens require a 32+ character encryption key.`,
+      fix: 'Generate one once with `openssl rand -base64 32` and expose it as MISTRI_SECRETS_KEY to every instance.',
+    });
+  }
+
+  /* Sealed L2 Valkey cache key check. */
+  const cacheKey = (env.MISTRI_CACHE_KEY ?? '').trim();
+  const authSecret = (env.BETTER_AUTH_SECRET ?? '').trim();
+  if (cacheKey && cacheKey.length < 32) {
+    found.push({
+      code: 'deploy-cache-sealing-key',
+      severity: 'error',
+      message: 'MISTRI_CACHE_KEY is shorter than 32 characters; the sealed L2 Valkey cache requires a 32+ character key.',
+      fix: 'Generate a 32+ character key with `openssl rand -base64 32` and expose it as MISTRI_CACHE_KEY.',
+    });
+  } else if (input.cache && input.target !== undefined && authSecret.length < 32 && cacheKey.length < 32) {
+    found.push({
+      code: 'deploy-cache-sealing-key',
+      severity: 'error',
+      message:
+        'A cache service is configured, but neither MISTRI_CACHE_KEY nor BETTER_AUTH_SECRET is at least 32 characters to seal shared L2 cache entries.',
+      fix: 'Set MISTRI_CACHE_KEY (or BETTER_AUTH_SECRET) to a 32+ character key (`openssl rand -base64 32`).',
+    });
+  }
+
+  /* Bucket-backed file storage credentials check. */
+  if (input.fileBuckets) {
+    const hasStaticS3 = Boolean(env.MISTRI_S3_ACCESS_KEY_ID?.trim() && env.MISTRI_S3_SECRET_ACCESS_KEY?.trim());
+    const hasPlatformRole = Boolean(platformCredentialsNamed(env)) || input.target === 'ecs';
+    if (!hasStaticS3 && !hasPlatformRole) {
+      found.push({
+        code: 'deploy-bucket-credentials',
+        severity: 'warning',
+        message:
+          'This App stores files in an S3-compatible bucket, but neither static MISTRI_S3_ACCESS_KEY_ID/MISTRI_S3_SECRET_ACCESS_KEY nor a platform role is set.',
+        fix: 'Set MISTRI_S3_ACCESS_KEY_ID and MISTRI_S3_SECRET_ACCESS_KEY in the secret store, or attach an ECS task role / EC2 instance role (`MISTRI_S3_INSTANCE_ROLE=1`).',
+      });
+    }
+  }
+
+  /* Proxy trust conflict & target-aware missing proxy trust check. */
+  const hasProxyList = Boolean(env.MISTRI_TRUST_PROXY?.trim());
+  const hasProxyHops = Boolean(env.MISTRI_TRUST_PROXY_HOPS?.trim());
+  const hasProxyCf = env.MISTRI_TRUST_PROXY_CLOUDFLARE?.trim() === '1';
+  if (hasProxyHops && hasProxyCf) {
+    found.push({
+      code: 'deploy-trust-proxy',
+      severity: 'error',
+      message: 'Both MISTRI_TRUST_PROXY_HOPS and MISTRI_TRUST_PROXY_CLOUDFLARE=1 are set; startup refuses conflicting proxy-trust modes.',
+      fix: 'Set only the proxy-trust variable for your host (MISTRI_TRUST_PROXY_HOPS=1 on Cloud Run, MISTRI_TRUST_PROXY_CLOUDFLARE=1 on Cloudflare, or MISTRI_TRUST_PROXY=<CIDR> behind an ALB).',
+    });
+  } else if (input.target && !hasProxyList && !hasProxyHops && !hasProxyCf) {
+    const targetFix =
+      input.target === 'cloudrun'
+        ? 'Set MISTRI_TRUST_PROXY_HOPS=1 for Cloud Run.'
+        : input.target === 'ecs'
+          ? 'Set MISTRI_TRUST_PROXY to your VPC/ALB CIDR (e.g. 10.0.0.0/16).'
+          : 'Set MISTRI_TRUST_PROXY_CLOUDFLARE=1 for Cloudflare Containers.';
+    found.push({
+      code: 'deploy-trust-proxy',
+      severity: 'warning',
+      message: `No proxy-trust setting is configured for target "${input.target}", so every visitor behind the load balancer shares one rate-limit and sign-in lockout budget.`,
+      fix: targetFix,
+    });
+  }
+
+  /* Shutdown timing validation (`MISTRI_DRAIN_DELAY` / `MISTRI_SHUTDOWN_GRACE`) and Cloud Run's fixed 10s SIGTERM window. */
+  const hasDrain = env.MISTRI_DRAIN_DELAY !== undefined && env.MISTRI_DRAIN_DELAY.trim() !== '';
+  const hasGrace = env.MISTRI_SHUTDOWN_GRACE !== undefined && env.MISTRI_SHUTDOWN_GRACE.trim() !== '';
+  if (hasDrain || hasGrace || input.target === 'cloudrun') {
+    const parsedTimings = shutdownTimings({
+      ...(hasDrain ? { drainDelay: env.MISTRI_DRAIN_DELAY!.trim() } : {}),
+      ...(hasGrace ? { shutdownGrace: env.MISTRI_SHUTDOWN_GRACE!.trim() } : {}),
+    });
+    if (typeof parsedTimings === 'string') {
+      found.push({
+        code: 'deploy-shutdown-budget',
+        severity: 'error',
+        message: parsedTimings,
+        fix: 'Set MISTRI_DRAIN_DELAY (0..120 seconds) and MISTRI_SHUTDOWN_GRACE (1..300 seconds) to valid integers.',
+      });
+    } else if (input.target === 'cloudrun') {
+      const totalSeconds = Math.round((parsedTimings.drainMs + parsedTimings.graceMs) / 1000);
+      if (totalSeconds >= 10) {
+        found.push({
+          code: 'deploy-shutdown-budget',
+          severity: 'warning',
+          message: `Cloud Run sends SIGKILL 10 seconds after SIGTERM, but MISTRI_DRAIN_DELAY + MISTRI_SHUTDOWN_GRACE totals ${totalSeconds}s (default 0s + 10s), leaving no margin for clean pool shutdown.`,
+          fix: 'Set MISTRI_DRAIN_DELAY=0 and MISTRI_SHUTDOWN_GRACE=8 on Cloud Run.',
+        });
+      }
     }
   }
 

@@ -14,8 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { sqliteSearch, sqliteSearchConnectionOf } from '../packs/search-sqlite/src/index.js';
-import { SqliteFtsIndex } from '../packs/search-sqlite/src/sqliteFts.js';
+import { sqliteSearch, sqliteSearchConnectionOf, SqliteFtsIndex } from '@mistriwork/search-sqlite';
 
 describe('the SQLite search pack', () => {
   test('only a configured connection has an index, and a bad entry is refused', () => {

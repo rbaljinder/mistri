@@ -119,7 +119,7 @@ A build can sit anywhere — beside the App, or copied away from the project tha
 
 The build stage has no database, so also run `mistri build --config …` against a staging database in CI. `examples/docker` builds Tick this way, and `docs/deploy.md` covers binding, publishing and allowed hosts.
 
-On Cloudflare Containers, `mistri deploy` does the rest. See [Deploy to Cloudflare](#deploy-to-cloudflare).
+On Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate, `mistri deploy` handles planning, migrations, image push, rollout verification, and rollback. See [Deploy to Cloudflare](#deploy-to-cloudflare), [Deploy to Google Cloud Run](#deploy-to-google-cloud-run), and [Deploy to AWS ECS Fargate](#deploy-to-aws-ecs-fargate).
 
 ## Deploy to Cloudflare
 
@@ -136,6 +136,40 @@ npx @mistriwork/mistri deploy rollback     # the previous deploy, verified the s
 ```
 
 A deploy is done when `/readyz` reports the new deploy's id and the new build's id, not when the Worker is uploaded. The build id is a fingerprint of the build's inputs (the App's files, `package.json`, `package-lock.json` and the mistri version), so your machine and the image agree on it without building identical bytes. Migrations run from your machine before the code changes, so they must be expand-only. The versioned migrations go over `--migrate-url` (or `MISTRI_MIGRATE_URL`), a direct database address. The App's own stores (`migrate stores up`) do not: they use the store URLs the App's config names, read from the environment you run `mistri deploy` in, so set those variables there too; a step marked `-- mistri: contract` is its own later deploy (`--allow-contract`). `--backup-check <cmd>` refuses on a non-zero exit, and `--smoke <cmd>` runs your own check afterwards. Cloudflare Containers do not autoscale: this runs one instance. `wrangler deploy` does not replace a running container under the `durable_object` scheduling policy, so the container class (`@mistriwork/cloudflare`) records what it started the container with and, once its Durable Object runs the new Worker version, replaces a container whose image or deploy id differs. The platform moves a running Durable Object onto a new Worker version only after about five minutes, so the Worker stamps its version on the token-carrying probe and its own once-a-minute tick, and an object behind it resets itself: a roll takes under a minute. The roll polls `/readyz` and a token-gated `GET /__mistri/status` every 5 seconds (at `MISTRI_PUBLIC_URL`, which must be `https://`, or `http://` on localhost only, since the token travels with it), prints a timeline of what it sees, and sends the restart only if the container still lags the Durable Object after a minute. Add `"version_metadata": { "binding": "CF_VERSION_METADATA" }` to an older `wrangler.jsonc` to have the probe report the Worker version. If the roll or the smoke fails after `wrangler deploy`, the new Worker is already serving: fix the cause, then `mistri deploy verify` (add `--roll` to fall back to a restart if the container lags) or `mistri deploy rollback`. `wrangler` reads its login from `$XDG_CONFIG_HOME/.wrangler` when that is set, so a shell whose `XDG_CONFIG_HOME` differs from the one used at `wrangler login` reports "not logged in".
+
+## Deploy to Google Cloud Run
+
+`mistri deploy init cloudrun` scaffolds `deploy/cloudrun/` (`mistri-deploy.json`, `cloudrun.json`, and a reference `service.yaml`) with Mistri's Cloud Run defaults: `minInstances: 1`, `cpuAlwaysAllocated: true` (so background jobs, timers, and SSE do not stall), `MISTRI_TRUST_PROXY_HOPS=1`, and `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=8` (fitting inside Cloud Run's fixed 10-second SIGTERM window).
+
+```sh
+npx @mistriwork/mistri deploy init cloudrun --app ./my-app --config ./mistri.json
+# Edit deploy/cloudrun/cloudrun.json with your GCP project, region, Artifact Registry image, and url.
+# Create each secret in Google Secret Manager (`gcloud secrets create <NAME> --data-file=-`).
+npx @mistriwork/mistri deploy --target cloudrun --dry-run
+npx @mistriwork/mistri deploy --target cloudrun
+npx @mistriwork/mistri deploy status --target cloudrun
+npx @mistriwork/mistri deploy rollback --target cloudrun
+npx @mistriwork/mistri deploy logs --target cloudrun
+```
+
+The plan runs `mistri check --deploy --target cloudrun`, verifies `minInstances >= 1` and `drain + grace < 10s`, checks that every required secret exists in Secret Manager by name via `gcloud secrets list --format=json` (values are never read), builds and pushes a `linux/amd64` container image via `docker buildx build --push`, deploys a new revision with `gcloud run deploy --update-env-vars MISTRI_DEPLOY_ID=<id>`, waits for `/readyz` to report the new deploy and build ids, and records the Cloud Run revision in `__mistri_deploys`. `rollback` shifts 100% traffic back to the previous revision via `gcloud run services update-traffic` (refusing past any contract migration).
+
+## Deploy to AWS ECS Fargate
+
+`mistri deploy init ecs` scaffolds `deploy/ecs/` (`mistri-deploy.json`, `ecs.json`, and `task-definition.template.json`) with Fargate `ARM64` defaults, `stopTimeout: 30`, `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=20`, `MISTRI_TRUST_PROXY` for your VPC/ALB CIDR, `taskRoleArn` for S3 bucket access without static IAM keys, and AWS Secrets Manager `valueFrom` entries.
+
+```sh
+npx @mistriwork/mistri deploy init ecs --app ./my-app --config ./mistri.json
+# Edit deploy/ecs/ecs.json and deploy/ecs/task-definition.template.json with your AWS account id, ECR image, roles, and ALB url.
+# Create each secret in AWS Secrets Manager (`aws secretsmanager create-secret --name <prefix><NAME> ...`).
+npx @mistriwork/mistri deploy --target ecs --dry-run
+npx @mistriwork/mistri deploy --target ecs
+npx @mistriwork/mistri deploy status --target ecs
+npx @mistriwork/mistri deploy rollback --target ecs
+npx @mistriwork/mistri deploy logs --target ecs
+```
+
+The plan runs `mistri check --deploy --target ecs`, checks valid Fargate CPU/memory sizing and `drain + grace < stopTimeout`, and verifies Secrets Manager entries by name via `aws secretsmanager list-secrets`. On deploy it authenticates to Amazon ECR (`aws ecr get-login-password` -> `docker login --password-stdin`), builds and pushes the image for the configured architecture (`linux/arm64` or `linux/amd64`), registers a new task definition revision with `MISTRI_DEPLOY_ID` injected, updates the ECS service, polls `aws ecs describe-services` and `/readyz` (failing fast if the ECS deployment circuit breaker reports `rolloutState: "FAILED"`), and records the task definition ARN in `__mistri_deploys`. `rollback` updates the service back to the recorded task definition ARN (refusing past any contract migration).
 
 ## Where an App is served
 

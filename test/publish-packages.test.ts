@@ -22,6 +22,8 @@ test('packages come in dependency order, and a pending/live split keeps it', () 
     '@mistriwork/mistri',
     'create-mistri',
     '@mistriwork/cloudflare',
+    '@mistriwork/search-sqlite',
+    '@mistriwork/search-postgres',
   ]);
   const { live, pending } = plan(packagesInOrder(), (name: string) => name === '@mistriwork/engine' || name === '@mistriwork/ui');
   assert.deepEqual(
@@ -71,7 +73,14 @@ test('a half-published release publishes the rest, in order, under the right tag
   assert.equal(done.status, 0, done.stderr);
   assert.deepEqual(
     done.published.map((line) => line.split(' ')[2]),
-    ['packages/kit', 'packages/mistri', 'packages/create-mistri', 'packages/cloudflare'],
+    [
+      'packages/kit',
+      'packages/mistri',
+      'packages/create-mistri',
+      'packages/cloudflare',
+      'packages/search-sqlite',
+      'packages/search-postgres',
+    ],
   );
   assert.ok(
     done.published.every((line) => line.endsWith(`--access public --tag ${tagFor(version)}`)),
@@ -96,7 +105,16 @@ test('--dry-run publishes nothing; --check warns on a partial release and fails 
   assert.equal(partial.status, 0, partial.stderr);
   assert.match(partial.stdout, /::warning::@mistriwork\/engine already published/);
   const all = run(
-    ['@mistriwork/engine', '@mistriwork/ui', '@mistriwork/kit', '@mistriwork/mistri', 'create-mistri', '@mistriwork/cloudflare'],
+    [
+      '@mistriwork/engine',
+      '@mistriwork/ui',
+      '@mistriwork/kit',
+      '@mistriwork/mistri',
+      'create-mistri',
+      '@mistriwork/cloudflare',
+      '@mistriwork/search-sqlite',
+      '@mistriwork/search-postgres',
+    ],
     ['--check'],
   );
   assert.equal(all.status, 1);

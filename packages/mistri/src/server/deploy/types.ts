@@ -74,6 +74,15 @@ interface BuiltApp {
   out: string;
 }
 
+export type DeployTargetName = 'cloudflare' | 'cloudrun' | 'ecs';
+
+export interface ExecOptions {
+  cwd: string;
+  inherit?: boolean;
+  stream?: boolean;
+  stdin?: string;
+}
+
 export interface DeployRunner {
   say(line: string): void;
   confirm(question: string): Promise<boolean>;
@@ -82,6 +91,11 @@ export interface DeployRunner {
    * line (a long image build is minutes of silence otherwise) and still captures stdout, which the caller parses.
    */
   wrangler(args: string[], options: { cwd: string; inherit?: boolean; stream?: boolean }): Promise<Exec>;
+  /**
+   * Run an external platform CLI (`docker`, `gcloud`, `aws`, etc.) in `cwd`. Optional on legacy Cloudflare-only fake
+   * runners; `realRunner` always provides it.
+   */
+  exec?(command: string, args: string[], options: ExecOptions): Promise<Exec>;
   /** One HTTP request, redirects NOT followed (a 3xx is returned with its `location`); a network failure is `{ error }`, never a throw. */
   http(url: string, init?: { method?: string; headers?: Record<string, string> }): Promise<HttpAnswer | { error: string }>;
   /** A hook command (`--backup-check`, `--smoke`) through the shell, with `env` added; its exit code. */
@@ -111,8 +125,10 @@ export interface DeployRunner {
   ledger(): Promise<DeployLedger>;
 }
 
-/** `deploy/cloudflare/mistri-deploy.json`: the build request and the names a deploy needs, written by `init`. */
+/** `deploy/<target>/mistri-deploy.json`: the build request and the names a deploy needs, written by `init`. */
 export interface DeployConfig {
+  /** Target host (`cloudflare`, `cloudrun`, or `ecs`). Omitted defaults to `cloudflare` for existing projects. */
+  target?: DeployTargetName;
   app: string;
   appEntry?: string;
   out?: string;
@@ -120,9 +136,9 @@ export interface DeployConfig {
   commands?: string;
   jobs?: string;
   policy?: string;
-  /** Secret names the Worker must hold (`wrangler secret list`); compared by name, never by value. */
+  /** Secret names the target must hold (compared by name, never by value). */
   secrets: string[];
-  /** Secret names the Worker hands on when it holds them (the platform's keys for features an App may not use). */
+  /** Secret names the target hands on when it holds them (the platform's keys for features an App may not use). */
   optionalSecrets?: string[];
   backupCheck?: string;
   smoke?: string;
@@ -130,6 +146,10 @@ export interface DeployConfig {
 
 export interface DeployFlags {
   dir: string;
+  /** True when the user explicitly passed `--dir <dir>`. */
+  dirExplicit?: boolean;
+  /** Target host explicitly selected via `--target <cloudflare|cloudrun|ecs>`. */
+  target?: DeployTargetName;
   dryRun: boolean;
   yes: boolean;
   allowContract: boolean;

@@ -86,8 +86,8 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    until the splitter stopped following UI SDK's barrel (the kit's vite.ts, BARRELS). In the stylesheet, UI SDK's own
    sheet is carried for the parts drawn (42 KB), the controls' dress over it is 50 KB where the old four sheets were
    about 40 KB, and naming a part by `[data-slot='button']` where a class was four letters is the rest; brotli takes most
-   of the last back. What would bring it down: the calendar behind onDemand (about 21 KB of script on both pages),
-   and the carried sheet cut to the slots drawn instead of the families (scripts/ui-sdk-css.mjs, up to 14 KB).
+   of the last back. Both follow-ups have since landed: the calendar lives behind onDemand (~21 KB off both initial
+   bundles), and scripts/ui-sdk-css.mjs prunes carried UI SDK sheets to the exact slots drawn plus only referenced icons.
 
    rc.63 moved the public script's raw target: a field report's form fixes, all drawn on a public form's first page
    (the accept checkbox beside its label, the tenant chooser's foot, one locale date format with a month control, and

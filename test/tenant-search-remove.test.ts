@@ -12,7 +12,7 @@ import { plugSearch } from '../packages/mistri/src/server/app/searchProvider.js'
 import { memorySearchProvider, MEMORY_SEARCH_CONNECTION } from '../packages/mistri/src/server/app/memorySearch.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
-import { sqliteSearch } from '../packs/search-sqlite/src/index.js';
+import { sqliteSearch } from '@mistriwork/search-sqlite';
 import { typesenseSearch } from '../packs/search-typesense/src/index.js';
 import { startFakeTypesense, type FakeTypesense } from './support/fakeTypesense.js';
 

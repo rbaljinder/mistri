@@ -149,6 +149,13 @@
       },
       "default": "./src/server/integration.ts"
     },
+    "./search": {
+      "mistri-built": {
+        "types": "./dist/server/search.d.ts",
+        "default": "./dist/server/search.js"
+      },
+      "default": "./src/server/search.ts"
+    },
     "./react": {
       "types": "./schema/react.d.ts",
       "mistri-built": "./dist/embed/react/index.js",

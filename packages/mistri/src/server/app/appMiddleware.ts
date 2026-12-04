@@ -126,7 +126,7 @@ export function isAppMiddleware(value: unknown): value is AppMiddleware {
 }
 
 /**
- * Define scoped per-App or composable per-route request middleware (`middleware.ts` or `defineRoute({ middleware })`). @preview
+ * Define scoped per-App or composable per-route request middleware (`middleware.ts` or `defineRoute({ middleware })`).
  */
 export function defineMiddleware(definition: {
   /** Static/env-derived path pattern list (`['/blog/*']`) OR a dynamic per-request predicate `({ path, headers, env }) => boolean`. */

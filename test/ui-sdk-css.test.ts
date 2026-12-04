@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { carried, carriedSurfaces, tokenizeSlotColors, withoutBareElements } from '../scripts/ui-sdk-css.mjs';
+import { carried, carriedSurfaces, tokenizeSlotColors, trimSelectorArms, withoutBareElements } from '../scripts/ui-sdk-css.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -32,6 +32,21 @@ test('no rule in the carried sheets dresses an element by its tag alone', () => 
       assert.doesNotMatch(sheet, new RegExp(`^  ${tag} \\{`, 'm'), `${rel}: ${tag}`);
     }
   }
+});
+
+/** Selector trimming prunes undrawn slots from comma lists and :is(...) while preserving :not(...) exclusions. */
+test('trimSelectorArms prunes undrawn :is() and comma arms without stripping :not() exclusions', () => {
+  const rule =
+    '  :is(\n    [data-slot="select-content"],\n    [data-slot="combobox-content"]\n  ),\n  [data-slot="meter-track"] {\n    color: red;\n  }';
+  const trimmed = trimSelectorArms(rule, (slot: string) => slot === 'select-content');
+  assert.match(trimmed, /data-slot="select-content"/);
+  assert.doesNotMatch(trimmed, /combobox-content|meter-track/);
+
+  const withNot = '  button[data-slot]:not([data-slot="slider-thumb"])::after { position: absolute; }';
+  assert.match(
+    trimSelectorArms(withNot, (slot: string) => slot === 'button'),
+    /data-slot="slider-thumb"/,
+  );
 });
 
 /** White over a photo or a swatch is not the page's surface: in a dark scheme `--surface` and `--line` are near-black. */

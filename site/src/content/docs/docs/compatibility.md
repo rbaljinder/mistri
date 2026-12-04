@@ -55,10 +55,9 @@ At 1.0 these stay Preview:
 - Behavior analytics (including `inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`).
 - SCIM provisioning.
 - The Gantt presentation.
-- A resource's `search` (its packs ship after 1.0).
+- A resource's `search` (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, and `@mistriwork/mistri/search`).
 - An installable PWA (`ui.pwa`).
-- `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
-- Custom server routes, webhooks and middleware (`defineRoute`, `defineWebhook`, `defineMiddleware` in `@mistriwork/mistri/commands`), nested page layouts (`defineLayout` in `@mistriwork/mistri/page`), public HTML caching (`auth.public.cache`), internal rewrites (`ui.rewrites`) and object redirects (`ui.redirects` with `{ to, status }`).
+- Control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
 - `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
 - Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`).
 - `mistri deploy` and `@mistriwork/cloudflare`.

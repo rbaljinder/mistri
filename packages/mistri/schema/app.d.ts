@@ -976,11 +976,11 @@ export interface AppResource<Column extends string = string, Page extends string
       names the provider's connection. The list's filter box, reference pickers and the palette ask it
       and re-read the rows under the reader's grants; while it is down they search the database, as
       they do without it. Needs a single-column primary key. On a tenant App each document keeps its
-      tenant and a search asks within the member's tenant. Search providers are packs (Typesense is
-      `@mistriwork/search-typesense`, SQLite FTS5 is `@mistriwork/search-sqlite`, Postgres tsvector is
-      `@mistriwork/search-postgres`), which ship after 1.0; until one is plugged in, an App that
-      declares `search` is refused at startup — except through the built-in connection `memory`,
-      which searches an in-memory index in the server process (lost on restart until the next
+      tenant and a search asks within the member's tenant. Search providers are packs (SQLite FTS5 is
+      `@mistriwork/search-sqlite`, Postgres tsvector is `@mistriwork/search-postgres`, Typesense is
+      `@mistriwork/search-typesense`); plug one in with `createHandler({ search })` or
+      `plugSearch(registry, provider)` from `@mistriwork/mistri/search`, or name the built-in
+      connection `memory` for an in-memory index in the server process (lost on restart until the next
       reindex, and suited to moderate tables, not a large catalog). */
   search?: { connection: string; fields: readonly (Column | `${Column}.${string}`)[] };
   /** The record's states and the verbs that move it between them: `machine('status', { … })`. The column changes
@@ -1427,7 +1427,7 @@ export interface AppAuth<Resource extends string = string, Role extends string =
     read: readonly Resource[];
     fields?: Partial<Record<Resource, { read: readonly string[] }>>;
     byKey?: readonly Resource[];
-    /** Optional ISR / CDN caching policy for anonymous public HTML pages using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`; Preview). */
+    /** Optional ISR / CDN caching policy for anonymous public HTML pages using Mistri's Duration grammar (`'2 minutes'` or `{ fresh, stale?, tags? }`). */
     cache?:
       | Duration
       | {
@@ -3734,7 +3734,7 @@ export interface AppUi {
     Record<string, string | { readonly to: string; readonly status?: 301 | 302 | 307 | 308 }>
   >;
   /** Internal path aliases (`{ '/blog/*': '/posts/*' }`): rewrites matching requests inside the App without an HTTP
-      redirect. Supports `:name` params and trailing `*` wildcards. @preview */
+      redirect. Supports `:name` params and trailing `*` wildcards. */
   rewrites?: Readonly<Record<string, string>>;
   shell?: AppShell;
   /** Omission keeps explicit Save. Workbench always uses explicit review/apply. */

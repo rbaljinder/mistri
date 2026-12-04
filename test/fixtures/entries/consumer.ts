@@ -22,6 +22,7 @@ import * as mistriTesting from '@mistriwork/mistri/testing';
 import * as mistriMaintenance from '@mistriwork/mistri/maintenance';
 import * as mistriOpenfeature from '@mistriwork/mistri/openfeature';
 import * as mistriIntegration from '@mistriwork/mistri/integration';
+import * as mistriSearch from '@mistriwork/mistri/search';
 import * as mistriBehaviors from '@mistriwork/mistri/behaviors';
 import * as mistriCharts from '@mistriwork/mistri/charts';
 import * as mistriPrimitives from '@mistriwork/mistri/primitives';
@@ -33,6 +34,8 @@ import * as kitVite from '@mistriwork/kit/vite';
 import * as ui from '@mistriwork/ui';
 import * as cloudflare from '@mistriwork/cloudflare';
 import * as cloudflareHostCertificates from '@mistriwork/cloudflare/host-certificates';
+import * as searchSqlite from '@mistriwork/search-sqlite';
+import * as searchPostgres from '@mistriwork/search-postgres';
 
 /** Compiles only when the module exports at least one value. */
 const some = <A>(any: [A] extends [never] ? false : true) => any;
@@ -57,6 +60,7 @@ export const entries = {
   '@mistriwork/mistri/maintenance': some<keyof typeof mistriMaintenance>(true),
   '@mistriwork/mistri/openfeature': some<keyof typeof mistriOpenfeature>(true),
   '@mistriwork/mistri/integration': some<keyof typeof mistriIntegration>(true),
+  '@mistriwork/mistri/search': some<keyof typeof mistriSearch>(true),
   '@mistriwork/mistri/behaviors': some<keyof typeof mistriBehaviors>(true),
   '@mistriwork/mistri/charts': some<keyof typeof mistriCharts>(true),
   '@mistriwork/mistri/primitives': some<keyof typeof mistriPrimitives>(true),
@@ -68,4 +72,6 @@ export const entries = {
   '@mistriwork/ui': some<keyof typeof ui>(true),
   '@mistriwork/cloudflare': some<keyof typeof cloudflare>(true),
   '@mistriwork/cloudflare/host-certificates': some<keyof typeof cloudflareHostCertificates>(true),
+  '@mistriwork/search-sqlite': some<keyof typeof searchSqlite>(true),
+  '@mistriwork/search-postgres': some<keyof typeof searchPostgres>(true),
 };

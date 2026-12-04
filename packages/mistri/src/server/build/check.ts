@@ -27,7 +27,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { Registry, redact } from '@mistriwork/engine/server/connections.js';
+import { Registry, loadConfig, redact } from '@mistriwork/engine/server/connections.js';
 import { deploymentAuthOf, presentationOf } from '../cli/apps.js';
 import { appRoutes, appThemeProblems, besideCommands, loadApp, loadAppCommands, saidByMessage, type LoadedApp } from '../app/apps.js';
 import { BUILD_MANIFEST } from '../app/appBuild.js';
@@ -53,7 +53,7 @@ import { readStartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { moduleTypeProblem } from '../cli/projectSetup.js';
 import { checkApp } from './build.js';
 import { documentedFix } from './checkCodes.js';
-import { connectionBudgets, deployFindings } from './checkDeploy.js';
+import { connectionBudgets, deployFindings, type DeployTarget } from './checkDeploy.js';
 import { readAuditUnrecordable } from './checkReadAudit.js';
 import {
   commandElevations,
@@ -146,7 +146,7 @@ const CHECK_EXIT = {
 } as const;
 
 const CHECK_USAGE =
-  'mistri check [--app <dir>] [--app-entry <file>] [<db> | --db <target> | --config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>] [--routes [--mount <app>=<path>] [--base-path <path>]] [--design] [--fix] [--fail-on-design-warning] [--defaults] [--no-index-check] [--no-query-check] [--warnings] [--max-warnings <n>] [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]] [--schema-file [<schema.sql>] [--dev-url <url>]] [--deploy [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]';
+  'mistri check [--app <dir>] [--app-entry <file>] [<db> | --db <target> | --config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>] [--routes [--mount <app>=<path>] [--base-path <path>]] [--design] [--fix] [--fail-on-design-warning] [--defaults] [--no-index-check] [--no-query-check] [--warnings] [--max-warnings <n>] [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]] [--schema-file [<schema.sql>] [--dev-url <url>]] [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]';
 
 /** The one JSON document `--json` prints (schema/check.schema.json). */
 interface CheckReport {
@@ -594,6 +594,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
   let schemaFile: string | true | undefined;
   let devUrl: string | undefined;
   let deploy = false;
+  let deployTarget: DeployTarget | undefined;
   let replicas: number | undefined;
   let connectionLimit: number | undefined;
   let cpus: number | undefined;
@@ -619,7 +620,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
           "--no-query-check skips the queries step: the database EXPLAINs each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups) and says the ones it refuses (query-invalid, with the page:section); nothing is run, and PostgreSQL plans them in a READ ONLY transaction.\n" +
           '--bump <command> moves a command whose contract changed to its next version in authority.lock (its API route, receipts and jobs follow).\n' +
           "--pending judges the App against the schema as it will be after the pending migrations (mistri migrate), applied to a scratch copy, or with --pending-on <url> to the scratch database that URL names (a branch of the database, never the App's own). Exit 6: one failed there. The backstop step is not judged on a copy: check without --pending once they are applied.\n" +
-          "--deploy judges whether the App survives a container being replaced (mistri docs build-and-deploy): it refuses a source or auth.store on a SQLite file, the default auth.store, and a missing BETTER_AUTH_SECRET or ${NAME} the environment lacks, and with --replicas <n> (or --workers <n|auto>, each replica's processes) above one process it warns about per-process rate limits and counts every process's pools. It also reads the migrations not yet applied and warns about a statement that breaks the code still running (a dropped or renamed column or table, a type change, SET NOT NULL, a NOT NULL column without a default), as expand/contract steps; mark a deliberate one with a '-- mistri: contract' comment on the line before it, and add --strict-migrations to fail on the rest. Run it with the deployment's environment. Exit 7.\n" +
+          "--deploy judges whether the App survives a container being replaced (mistri docs build-and-deploy): it refuses SQLite sources/auth/analytics stores, the default auth.store, a tenant auth.store on the business database, an http MISTRI_PUBLIC_URL, missing BETTER_AUTH_SECRET / MISTRI_AUDIT_KEY / MISTRI_SECRETS_KEY / MISTRI_CACHE_KEY, and any ${NAME} the environment lacks; with --target <cloudflare|cloudrun|ecs> it also checks target proxy-trust and Cloud Run's 10s SIGTERM budget; with --replicas <n> (or --workers <n|auto>, each replica's processes) above one process it warns about per-process rate limits and counts every process's pools. It also reads the migrations not yet applied and warns about a statement that breaks the code still running (a dropped or renamed column or table, a type change, SET NOT NULL, a NOT NULL column without a default), as expand/contract steps; mark a deliberate one with a '-- mistri: contract' comment on the line before it, and add --strict-migrations to fail on the rest. Run it with the deployment's environment. Exit 7.\n" +
           '--json prints one JSON document instead (schema/check.schema.json): every finding with its code, file, line, column, path and fix.\n' +
           '--brief prints one line per problem, `code file:line message — fix: …`, and nothing else (ok when there is none): errors each in full, warnings a group by code and resource with its count and one example (--warnings lists every one). Exit codes are the same. mistri explain <code> says more.',
       );
@@ -704,6 +705,15 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       deploy = true;
       continue;
     }
+    if (argv[i] === '--target') {
+      const given = argv[++i];
+      if (given !== 'cloudflare' && given !== 'cloudrun' && given !== 'ecs') {
+        console.error(`mistri check: --target takes "cloudflare", "cloudrun" or "ecs". ${CHECK_USAGE}`);
+        return CHECK_EXIT.couldNotCheck;
+      }
+      deployTarget = given;
+      continue;
+    }
     if (argv[i] === '--replicas') {
       const given = argv[++i];
       if (given === undefined || !/^[1-9]\d{0,3}$/.test(given)) {
@@ -757,6 +767,10 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
   }
   if (!app) {
     console.error(`mistri check: --app <dir> names the App to check, or run it in the App's directory. ${CHECK_USAGE}`);
+    return CHECK_EXIT.couldNotCheck;
+  }
+  if (deployTarget !== undefined && !deploy) {
+    console.error(`mistri check: --target says which host --deploy judges for. ${CHECK_USAGE}`);
     return CHECK_EXIT.couldNotCheck;
   }
   if (replicas !== undefined && !deploy) {
@@ -1976,11 +1990,29 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         steps.push({ name: 'deploy', status: 'skipped', detail: 'the App did not load, so there is nothing to judge', lines: [] });
       else {
         const pools = postgresPoolFlags(opts);
+        const services = registry.serviceConfigs() as unknown as ReadonlyArray<Record<string, unknown> & { kind: string; name?: string }>;
+        const analyticsConfig = config.configPath
+          ? (await loadConfig(config.configPath, CONFIG_SECTIONS).catch(() => undefined))?.analytics
+          : undefined;
+        let tenantSupport = false;
+        if (isTenantApp(loaded.app) && opts.policy) {
+          const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+          const policy = await loadAppTenantPolicy(opts.policy).catch(() => undefined);
+          tenantSupport = Boolean(policy?.support);
+        }
+        const fileBuckets = Object.values(loaded.app.resources ?? {}).some((resource) => resource.file?.storage === 'bucket');
+        const oidcForwardTokens = services.some((service) => service.kind === 'oidc' && service.forwardTokens === true);
         const deployInput = {
           app: loaded.app,
           connections: registry.configs(),
           activeId: registry.active ?? undefined,
-          cache: registry.serviceConfigs().some((service) => service.kind === 'cache'),
+          cache: services.some((service) => service.kind === 'cache'),
+          ...(deployTarget !== undefined ? { target: deployTarget } : {}),
+          ...(analyticsConfig ? { analytics: analyticsConfig } : {}),
+          ...(services.length ? { services } : {}),
+          ...(fileBuckets ? { fileBuckets: true } : {}),
+          ...(tenantSupport ? { tenantSupport: true } : {}),
+          ...(oidcForwardTokens ? { oidcForwardTokens: true } : {}),
           ...(replicas !== undefined ? { replicas } : {}),
           ...(workers > 1 ? { workers } : {}),
           ...(connectionLimit !== undefined ? { connectionLimit } : {}),

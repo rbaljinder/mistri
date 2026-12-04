@@ -38,6 +38,7 @@ const SERVER_ENTRIES = [
   'maintenance',
   'openfeature',
   'integration',
+  'search',
 ];
 const SHIM_MARKER = '// mistri-bundled-entry\n';
 
@@ -47,6 +48,8 @@ const PACKAGE_DIST = new Map([
   ['@mistriwork/kit/', resolve(ROOT, 'packages/kit/dist') + sep],
   ['@mistriwork/ui/', resolve(ROOT, 'packages/ui/dist') + sep],
   ['@mistriwork/cloudflare/', resolve(ROOT, 'packages/cloudflare/dist') + sep],
+  ['@mistriwork/search-sqlite/', resolve(ROOT, 'packages/search-sqlite/dist') + sep],
+  ['@mistriwork/search-postgres/', resolve(ROOT, 'packages/search-postgres/dist') + sep],
 ]);
 
 function toPosix(p) {

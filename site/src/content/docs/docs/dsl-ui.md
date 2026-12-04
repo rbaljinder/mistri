@@ -647,14 +647,14 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `ui.redirects` | object | Stable | Moved addresses, old path → new path or { to, status }, supporting :name segments, trailing * wildcards, explicit status codes (301/302/307/308, default 308), and vetted https:// external URLs. |
-| `ui.redirects.*.status` | `301` · `302` · `307` · `308` | Preview | HTTP redirect status code (default 308). One of `301`, `302`, `307`, `308`. |
-| `ui.redirects.*.to` | string | Preview | Destination in-App path pattern or vetted https:// URL. Used in `examples/apps/lintel/dashboards.ts`. |
+| `ui.redirects.*.status` | `301` · `302` · `307` · `308` | Stable | HTTP redirect status code (default 308). One of `301`, `302`, `307`, `308`. |
+| `ui.redirects.*.to` | string | Stable | Destination in-App path pattern or vetted https:// URL. Used in `examples/apps/lintel/dashboards.ts`. |
 
 ## `ui.rewrites`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `ui.rewrites` | object | Preview | Internal URL aliases, public path → internal App path ({ '/blog/*': '/posts/*' }), served without an HTTP redirect. Supports :name segments and trailing * wildcards. |
+| `ui.rewrites` | object | Stable | Internal URL aliases, public path → internal App path ({ '/blog/*': '/posts/*' }), served without an HTTP redirect. Supports :name segments and trailing * wildcards. |
 
 ## `ui.shell`
 

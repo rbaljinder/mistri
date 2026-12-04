@@ -2,7 +2,7 @@
   "name": "mistri-workspace",
   "version": "1.1.0",
   "private": true,
-  "description": "The workspace root: the packages under packages/ (mistri, create-mistri, @mistriwork/cloudflare, @mistriwork/kit, @mistriwork/ui, @mistriwork/engine), their tests, the site and the tools. Nothing here is published.",
+  "description": "The workspace root: the packages under packages/ (mistri, create-mistri, @mistriwork/cloudflare, @mistriwork/search-sqlite, @mistriwork/search-postgres, @mistriwork/kit, @mistriwork/ui, @mistriwork/engine), their tests, the site and the tools. Nothing here is published.",
   "license": "MIT",
   "author": "Baljinder Randhawa",
   "repository": {
@@ -19,7 +19,9 @@
     "packages/kit",
     "packages/mistri",
     "packages/create-mistri",
-    "packages/cloudflare"
+    "packages/cloudflare",
+    "packages/search-sqlite",
+    "packages/search-postgres"
   ],
   "type": "module",
   "scripts": {
@@ -224,7 +226,7 @@
       },
       "packages/mistri": {
         "entry": [
-          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,handler,integration}.ts",
+          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,handler,integration,search}.ts",
           "src/client/observe/main.tsx",
           "src/client/observe/index.html",
           "src/client/components/sdk/{index.ts,testing.tsx,page.tsx}",
@@ -239,6 +241,18 @@
         ],
         "ignoreDependencies": [
           "oxfmt"
+        ],
+        "includeEntryExports": true
+      },
+      "packages/search-sqlite": {
+        "project": [
+          "src/**"
+        ],
+        "includeEntryExports": true
+      },
+      "packages/search-postgres": {
+        "project": [
+          "src/**"
         ],
         "includeEntryExports": true
       }

@@ -2,21 +2,23 @@
  * UI SDK's own stylesheet as @mistriwork/ui carries it, split along Mistri's first-paint seam from
  * node_modules/@ui-sdk/core/dist/web.css:
  *
- * - `packages/ui/src/styles/ui-sdk.css` holds the rules and selector arms for the core first-paint controls
- *   (`controls.css`).
- * - `packages/ui/src/styles/ui-sdk-surfaces.css` holds the rules and selector arms drawn by the lazy surface bundles
- *   (`packages/ui/src/primitives/` and `packages/ui/src/views/`, loaded into `layer(ui-sdk-lazy)` under `base`).
+ * - `packages/ui/src/styles/ui-sdk.css` holds the rules, selector arms, and icon tokens for the exact slots drawn by
+ *   the core first-paint controls (`controls.css`).
+ * - `packages/ui/src/styles/ui-sdk-surfaces.css` holds the rules, selector arms, and icon tokens drawn by the lazy
+ *   surface bundles (`packages/ui/src/primitives/` and `packages/ui/src/views/`, loaded into `layer(ui-sdk-lazy)` under
+ *   `base`) that are not already carried by `ui-sdk.css`.
  *
  * Neither takes UI SDK's sheet whole:
  *
  * - UI SDK's sheet dresses a few bare elements (a link, a rule, a code span). On a page of its own that is the
  *   page's look; here those elements are the kit's and an App's, and a rule for every `a` would dress theirs.
- * - Rules and standalone `[data-slot="..."]` selector arms for parts nothing here draws are omitted, and surface-only
- *   families wait behind `ui-sdk-surfaces.css` so first paint never pays for composite views, editors or pickers it
- *   has not opened. Which families each tier draws is read from what the packages import (`@ui-sdk/react/<family>`),
- *   and `test/ui-sdk-css.test.ts` fails if either generated sheet drifts.
- * - Its own default colours are never read: packages/ui/src/styles/m-tokens.css says each of those names from the
- *   package's tokens. A default left here would be a colour no theme can move, so each name that sheet says is
+ * - Rules, comma-separated selector arms, and `:is(...)`/`:where(...)` arms for `[data-slot="..."]` parts nothing in
+ *   that tier draws are omitted, and surface-only slots and `--ui-icon-*` SVG data URIs wait behind
+ *   `ui-sdk-surfaces.css` so first paint never pays for composite views, editors or pickers it has not opened. Which
+ *   slots each tier draws is read from `@ui-sdk/react/<family>` named imports and explicit `data-slot="..."`
+ *   attributes, and `test/ui-sdk-css.test.ts` fails if either generated sheet drifts.
+ * - Its own default colors are never read: packages/ui/src/styles/m-tokens.css says each of those names from the
+ *   package's tokens. A default left here would be a color no theme can move, so each name that sheet says is
  *   taken out of UI SDK's.
  *
  *   node scripts/ui-sdk-css.mjs           writes ui-sdk.css and ui-sdk-surfaces.css
@@ -64,23 +66,67 @@ export function withoutBareElements(css) {
 }
 
 /** Headless math/state modules in `@ui-sdk/react/*` that draw no `[data-slot]` elements of their own. */
-const HEADLESS_MODULES = new Set(['agent', 'async-options', 'color', 'date', 'history', 'preferences', 'shortcuts', 'text-match']);
+const HEADLESS_MODULES = new Set([
+  'agent',
+  'async-options',
+  'color',
+  'date',
+  'history',
+  'preferences',
+  'primitive',
+  'shortcuts',
+  'text-match',
+]);
 
 const LAZY_SURFACE_DIRS = new Set([root('packages/ui/src/primitives'), root('packages/ui/src/views')]);
 
-function collectFamilies(dir, families, skipDir = () => false) {
+/** Internal child slots rendered implicitly by a `@ui-sdk/react/*` component without a separate named import. */
+const IMPLICIT_SLOTS = {
+  CalendarWeeks: ['calendar-week'],
+  DrawerContent: ['drawer-viewport'],
+  MenuCheckboxItem: ['menu-item-indicator'],
+  MenuRadioItem: ['menu-item-indicator'],
+  SelectItem: ['select-item-icon'],
+  SelectValue: ['select-value-icon'],
+  ComboboxItem: ['combobox-item-icon'],
+  AutocompleteItem: ['autocomplete-item-icon'],
+};
+
+/** Shared internal slots attached by `@ui-sdk/core` popup/form foundations. */
+const CORE_SHARED_SLOTS = ['visually-hidden', 'popup', 'arrow', 'backdrop', 'form-input'];
+
+const toKebab = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+
+function collectFromDir(dir, families, slots, skipDir = () => false) {
   if (!existsSync(dir) || skipDir(dir)) return;
   for (const one of readdirSync(dir, { withFileTypes: true })) {
     if (one.name === 'node_modules' || one.name === 'dist') continue;
     const at = `${dir}/${one.name}`;
-    if (one.isDirectory()) collectFamilies(at, families, skipDir);
-    else if (/\.tsx?$/.test(one.name) && !/\.(test|stories)\./.test(one.name))
-      for (const found of readFileSync(at, 'utf8').matchAll(/from '@ui-sdk\/react\/([a-z-]+)'/g))
-        if (!HEADLESS_MODULES.has(found[1])) families.add(found[1]);
+    if (one.isDirectory()) collectFromDir(at, families, slots, skipDir);
+    else if (/\.tsx?$/.test(one.name) && !/\.(test|stories)\./.test(one.name)) {
+      const text = readFileSync(at, 'utf8');
+      for (const found of text.matchAll(/import\s+(?:(type)\s+)?\{([^}]+)\}\s+from\s+['"]@ui-sdk\/react\/([a-z-]+)['"]/g)) {
+        if (found[1] === 'type') continue;
+        const family = found[3];
+        if (HEADLESS_MODULES.has(family)) continue;
+        families.add(family);
+        for (const raw of found[2].split(',')) {
+          const trimmed = raw.trim();
+          if (!trimmed || /^type\s+/.test(trimmed)) continue;
+          const imported = trimmed.split(/\s+as\s+/)[0].trim();
+          if (!/^[A-Z]/.test(imported)) continue;
+          slots.add(toKebab(imported));
+          for (const extra of IMPLICIT_SLOTS[imported] ?? []) slots.add(extra);
+        }
+      }
+      for (const found of text.matchAll(/data-slot=["']([a-z-]+)["']/g)) {
+        slots.add(found[1]);
+      }
+    }
   }
 }
 
-/** Slots drawn over a photo or a colour swatch, whose white must stay light whatever the page's scheme. */
+/** Slots drawn over a photo or a color swatch, whose white must stay light whatever the page's scheme. */
 const OVER_IMAGERY = /data-slot="(?:image-cropper-[a-z-]+|color-picker-(?:area|slider)-thumb)"/;
 
 /**
@@ -98,7 +144,7 @@ export function lightOverImagery(css) {
 /** Replace hardcoded `oklch(...)` literals, unscaled `rem` font sizes, 4px outlines, off-scale radii, and unconstrained popup/segment widths in UI SDK's sheets with Mistri's house tokens. */
 export function tokenizeSlotColors(css) {
   /* `calc(var(--ui-radius) * 999)` is UI SDK's word for a part that is round by nature (a switch, its thumb, a scroll
-     thumb, a colour slider): said as 999px, so a look whose corners are square or whose pill corner is small does not
+     thumb, a color slider): said as 999px, so a look whose corners are square or whose pill corner is small does not
      square it. */
   return lightOverImagery(css)
     .replaceAll('oklch(1 0 0 / 0.6)', 'var(--line)')
@@ -134,11 +180,11 @@ export function tokenizeSlotColors(css) {
     .replaceAll('width: calc(4ch + 4px);', 'width: auto;\n      min-width: 4.2ch;')
     .replaceAll('width: calc(2.6ch + 4px);', 'width: auto;\n      min-width: 3ch;')
     .replace(
-      ':is(\n    [data-slot="select-content"],\n    [data-slot="autocomplete-content"]\n  ) {\n    min-width: var(--anchor-width);\n  }',
+      /:is\(\s*\[data-slot="select-content"\],\s*\[data-slot="autocomplete-content"\]\s*\)\s*\{\s*min-width: var\(--anchor-width\);\s*\}/,
       `:is(\n    [data-slot="select-content"],\n    [data-slot="autocomplete-content"]\n  ) {\n    min-width: var(--anchor-width);\n    max-width: min(24rem, var(--available-width, calc(100vw - 1rem)));\n  }\n\n  [data-slot="select-content"] {\n    width: max(var(--anchor-width, 12rem), min(18rem, var(--available-width, calc(100vw - 1rem))));\n  }\n\n  [data-slot="select-item"] {\n    min-width: 0;\n    overflow: hidden;\n    text-overflow: ellipsis;\n  }\n\n  :is([data-slot="menu-content"], [data-slot="popover-content"]) {\n    max-width: min(26rem, var(--available-width, calc(100vw - 1rem)));\n  }`,
     )
     .replace(
-      ':is(\n    [data-slot="combobox-content"]\n  ) {\n    min-width: var(--anchor-width);\n  }',
+      /:is\(\s*\[data-slot="combobox-content"\]\s*\)\s*\{\s*min-width: var\(--anchor-width\);\s*\}/,
       `:is(\n    [data-slot="combobox-content"]\n  ) {\n    min-width: var(--anchor-width);\n    max-width: min(26rem, var(--available-width, calc(100vw - 1rem)));\n  }`,
     );
 }
@@ -146,22 +192,42 @@ export function tokenizeSlotColors(css) {
 /** The UI SDK families drawn on first paint: every `@ui-sdk/react/<family>` outside the lazy `primitives/` and `views/` bundles. */
 export function familiesDrawn() {
   const families = new Set();
+  const slots = new Set();
   for (const pkg of readdirSync(root('packages'))) {
-    collectFamilies(root(`packages/${pkg}/src`), families, (dir) => LAZY_SURFACE_DIRS.has(dir));
+    collectFromDir(root(`packages/${pkg}/src`), families, slots, (dir) => LAZY_SURFACE_DIRS.has(dir));
   }
   return families;
+}
+
+/** Exact `[data-slot]` names drawn on first paint outside the lazy `primitives/` and `views/` bundles. */
+export function slotsDrawn() {
+  const families = new Set();
+  const slots = new Set(CORE_SHARED_SLOTS);
+  for (const pkg of readdirSync(root('packages'))) {
+    collectFromDir(root(`packages/${pkg}/src`), families, slots, (dir) => LAZY_SURFACE_DIRS.has(dir));
+  }
+  return slots;
 }
 
 /** The UI SDK families drawn exclusively by `@mistriwork/ui`'s lazy `primitives/` and `views/` bundles. */
 export function surfacesFamiliesDrawn(coreFamilies = familiesDrawn()) {
   const families = new Set();
-  for (const dir of LAZY_SURFACE_DIRS) collectFamilies(dir, families);
+  const slots = new Set();
+  for (const dir of LAZY_SURFACE_DIRS) collectFromDir(dir, families, slots);
   for (const core of coreFamilies) families.delete(core);
   return families;
 }
 
-/* Parts a family draws under another's name, and the ones any of them may use. */
-const SHARED = ['label', 'visually-hidden', 'separator', 'popup', 'arrow', 'backdrop', 'form-input'];
+/** Exact `[data-slot]` names drawn by `@mistriwork/ui`'s lazy `primitives/` and `views/` bundles that are not already in `coreSlots`. */
+export function surfacesSlotsDrawn(coreSlots = slotsDrawn()) {
+  const families = new Set();
+  const slots = new Set();
+  for (const dir of LAZY_SURFACE_DIRS) collectFromDir(dir, families, slots);
+  /* Shared slots that surfaces may use when core doesn't draw them. */
+  for (const shared of ['label', 'separator']) slots.add(shared);
+  for (const core of coreSlots) slots.delete(core);
+  return slots;
+}
 
 /** The top-level statements of a CSS block: `[text, prelude]` pairs, in order. */
 function statements(body) {
@@ -201,14 +267,119 @@ function positiveSlots(prelude) {
   return [...stripped.matchAll(/data-slot="([a-z-]+)"/g)].map((found) => found[1]);
 }
 
-/** Trim standalone `[data-slot="..."]` selector lines in a rule prelude whose slot is not drawn by `keepSlot`. */
-function trimPreludeSlotLines(ruleText, keepSlot) {
+/** Split a selector string on top-level commas (outside `(...)`, `[...]`, quotes, and comments). */
+function splitTopLevelCommas(text) {
+  const parts = [];
+  let paren = 0;
+  let bracket = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') paren++;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket++;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (ch === ',' && paren === 0 && bracket === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** Find the closing `)` matching the `(` at `openIndex`. */
+function matchingParen(text, openIndex) {
+  let depth = 0;
+  let quote = '';
+  for (let i = openIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Prune `:is(...)` and `:where(...)` argument lists within one selector arm, returning null if any becomes empty. */
+function trimFunctionalSelectors(arm, keepSlot) {
+  let out = '';
+  let i = 0;
+  while (i < arm.length) {
+    const match = /^:(is|where)\(/.exec(arm.slice(i));
+    if (!match) {
+      out += arm[i++];
+      continue;
+    }
+    const open = i + match[0].length - 1;
+    const close = matchingParen(arm, open);
+    if (close < 0) {
+      out += arm.slice(i);
+      break;
+    }
+    const inner = arm.slice(open + 1, close);
+    const subArms = splitTopLevelCommas(inner)
+      .map((sub) => trimSingleArm(sub, keepSlot))
+      .filter((sub) => sub !== null);
+    if (!subArms.length) return null;
+    const multiline = inner.includes('\n');
+    const joined = multiline ? `\n    ${subArms.map((s) => s.trim()).join(',\n    ')}\n  ` : subArms.map((s) => s.trim()).join(', ');
+    out += `:${match[1]}(${joined})`;
+    i = close + 1;
+  }
+  return out;
+}
+
+/** Trim one comma-separated selector arm; returns null when every positive `[data-slot]` in the arm is excluded. */
+function trimSingleArm(rawArm, keepSlot) {
+  const trimmed = rawArm.trim();
+  if (!trimmed) return null;
+  const pruned = trimFunctionalSelectors(trimmed, keepSlot);
+  if (pruned === null) return null;
+  const slots = positiveSlots(pruned);
+  if (slots.length && !slots.some(keepSlot)) return null;
+  return pruned;
+}
+
+/**
+ * Trim both top-level comma-separated selector arms and nested `:is(...)`/`:where(...)` arms in a rule prelude
+ * so no undrawn `[data-slot="..."]` selector survives in either sheet.
+ */
+export function trimSelectorArms(ruleText, keepSlot) {
   const open = ruleText.indexOf('{');
   if (open < 0) return ruleText;
-  let prelude = ruleText.slice(0, open);
-  prelude = prelude.replace(/^[ \t]*\[data-slot="([a-z-]+)"\][^\n,{()]*,?\n/gm, (line, slot) => (keepSlot(slot) ? line : ''));
-  prelude = prelude.replace(/,(\s*\))/g, '$1').replace(/,(\s*)$/g, '$1');
-  return `${prelude}${ruleText.slice(open)}`;
+  const rawPrelude = ruleText.slice(0, open);
+  // Preserve leading whitespace and block comments above the selector list.
+  const leadMatch = /^((?:\s|\/\*[\s\S]*?\*\/)*)([\s\S]*)$/.exec(rawPrelude);
+  const leading = leadMatch ? leadMatch[1] : '';
+  const selectorPart = leadMatch ? leadMatch[2] : rawPrelude;
+  const arms = splitTopLevelCommas(selectorPart)
+    .map((arm) => trimSingleArm(arm, keepSlot))
+    .filter((arm) => arm !== null);
+  if (!arms.length) return '';
+  const indent = leading.split('\n').at(-1) ?? '  ';
+  return `${leading}${arms.join(`,\n${indent}`)} ${ruleText.slice(open)}`;
 }
 
 function filterAtBlock(text, transformRule) {
@@ -220,53 +391,100 @@ function filterAtBlock(text, transformRule) {
   return `${text.slice(0, open + 1)}${kept.join('')}${rest}${text.slice(close)}`;
 }
 
-/** The first-paint sheet without rules or selector arms for parts no first-paint package draws, and without `said` defaults. */
-export function onlyDrawn(css, families, said) {
+/** Collect every `--ui-icon-*` custom property referenced via `var(--ui-icon-*)` in `css`. */
+function referencedIcons(css) {
+  return new Set([...css.matchAll(/var\((--ui-icon-[a-z-]+)\)/g)].map((found) => found[1]));
+}
+
+/** Extract all `--ui-icon-*` declarations from a `:where(:root, :host)` rule block. */
+function extractIconDeclarations(rootBlock) {
+  const map = new Map();
+  for (const found of rootBlock.matchAll(/(--ui-icon-[a-z-]+):((?:[^;(]|\([^)]*\))*);/g)) {
+    map.set(found[1], `${found[1]}:${found[2]};`);
+  }
+  return map;
+}
+
+/** Predicate accepting either a Set of exact slot names or (for backward compatibility in tests) a Set of family names. */
+function makeSlotMatcher(target, mode = 'slots') {
+  if (typeof target === 'function') return target;
+  if (mode === 'families') {
+    return (slot) => CORE_SHARED_SLOTS.includes(slot) || [...target].some((family) => slot === family || slot.startsWith(`${family}-`));
+  }
+  return (slot) => target.has(slot);
+}
+
+/** The first-paint sheet without rules or selector arms for parts no first-paint package draws, without `said` defaults, and without unused `--ui-icon-*` vars. */
+export function onlyDrawn(css, slotsOrFamilies, said, mode = 'slots') {
   const open = css.indexOf('{');
   const close = css.lastIndexOf('}');
   const [all, rest] = statements(css.slice(open + 1, close));
-  const drawn = (slot) => SHARED.includes(slot) || [...families].some((family) => slot === family || slot.startsWith(`${family}-`));
+  const drawn = makeSlotMatcher(slotsOrFamilies, mode);
   const transformRule = (ruleText, rulePrelude) => {
     const slots = positiveSlots(rulePrelude);
     if (!slots.length) return ruleText;
     if (!slots.some(drawn)) return '';
-    return trimPreludeSlotLines(ruleText, drawn);
+    return trimSelectorArms(ruleText, drawn);
   };
-  const kept = all.map(([text, prelude]) => {
+  let rootIndex = -1;
+  const kept = all.map(([text, prelude], idx) => {
     if (/^:where\(:root, :host\)$/.test(prelude)) {
-      // A declaration ends at a semicolon outside any parentheses; a comment before it goes with it.
-      return text.replace(/(?:\s*\/\*(?:(?!\*\/)[\s\S])*\*\/)*\s*(--ui-[a-z-]+):(?:[^;(]|\([^)]*\))*;/g, (declaration, name) =>
-        said.has(name) ? '' : declaration,
-      );
+      rootIndex = idx;
+      return text;
     }
     if (prelude.startsWith('@')) return filterAtBlock(text, transformRule);
     return transformRule(text, prelude);
   });
+  if (rootIndex >= 0) {
+    const bodyWithoutRoot = kept.filter((_, idx) => idx !== rootIndex).join('');
+    const usedIcons = referencedIcons(bodyWithoutRoot);
+    kept[rootIndex] = kept[rootIndex].replace(
+      /(?:\s*\/\*(?:(?!\*\/)[\s\S])*\*\/)*\s*(--ui-[a-z-]+):(?:[^;(]|\([^)]*\))*;/g,
+      (declaration, name) => {
+        if (said.has(name)) return '';
+        if (name.startsWith('--ui-icon-') && name !== '--ui-icon-size' && !usedIcons.has(name)) return '';
+        return declaration;
+      },
+    );
+  }
   return `${css.slice(0, open + 1)}${kept.join('')}${rest}${css.slice(close)}`;
 }
 
-/** The lazy-surface sheet holding rules and selector arms drawn by `surfaceFamilies` (loaded in `ui-sdk-lazy` under `base`). */
-export function onlySurfacesDrawn(css, coreFamilies, surfaceFamilies) {
+/** The lazy-surface sheet holding rules, selector arms, and surface-only `--ui-icon-*` tokens drawn by `surfaceSlots` (loaded in `ui-sdk-lazy` under `base`). */
+export function onlySurfacesDrawn(css, coreSlots, surfaceSlots, mode = 'slots') {
   const open = css.indexOf('{');
   const close = css.lastIndexOf('}');
   const [all, rest] = statements(css.slice(open + 1, close));
-  const coreDrawn = (slot) => SHARED.includes(slot) || [...coreFamilies].some((family) => slot === family || slot.startsWith(`${family}-`));
-  const surfaceDrawn = (slot) => [...surfaceFamilies].some((family) => slot === family || slot.startsWith(`${family}-`));
+  const coreDrawn = makeSlotMatcher(coreSlots, mode);
+  const surfaceDrawn = makeSlotMatcher(surfaceSlots, mode);
   const transformRule = (ruleText, rulePrelude) => {
     const slots = positiveSlots(rulePrelude);
     if (!slots.length || !slots.some(surfaceDrawn)) return '';
-    // Keep only surface-drawn standalone selector lines when trimming shared multi-selector rules.
-    const trimmed = trimPreludeSlotLines(ruleText, surfaceDrawn);
+    const trimmed = trimSelectorArms(ruleText, surfaceDrawn);
+    if (!trimmed) return '';
     const remaining = positiveSlots(trimmed.slice(0, trimmed.indexOf('{')));
     if (!remaining.some(surfaceDrawn) && slots.some(coreDrawn)) return '';
     return trimmed;
   };
+  let rootBlock = '';
   const kept = all.map(([text, prelude]) => {
-    if (/^:where\(:root, :host\)$/.test(prelude)) return '';
+    if (/^:where\(:root, :host\)$/.test(prelude)) {
+      rootBlock = text;
+      return '';
+    }
     if (prelude.startsWith('@')) return filterAtBlock(text, transformRule);
     return transformRule(text, prelude);
   });
-  return `${css.slice(0, open + 1)}${kept.join('')}${rest}${css.slice(close)}`;
+  const rulesText = kept.join('');
+  // Carry only the `--ui-icon-*` data URIs needed by surface rules that are not already declared in `ui-sdk.css`.
+  const coreIcons = referencedIcons(onlyDrawn(css, coreSlots, new Set(), mode));
+  const surfaceIcons = referencedIcons(rulesText);
+  const iconDecls = extractIconDeclarations(rootBlock);
+  const neededSurfaceIcons = [...surfaceIcons]
+    .filter((name) => !coreIcons.has(name) && iconDecls.has(name))
+    .map((name) => `    ${iconDecls.get(name)}`);
+  const iconRoot = neededSurfaceIcons.length ? `\n  :where(:root, :host) {\n${neededSurfaceIcons.join('\n')}\n  }\n` : '';
+  return `${css.slice(0, open + 1)}${iconRoot}${rulesText}${rest}${css.slice(close)}`;
 }
 
 function tokensSaid() {
@@ -279,12 +497,13 @@ function tokensSaid() {
 export function carried() {
   const version = JSON.parse(readFileSync(root('node_modules/@ui-sdk/core/package.json'), 'utf8')).version;
   const families = familiesDrawn();
+  const slots = slotsDrawn();
   const said = tokensSaid();
   const head = `/* UI SDK's stylesheet (@ui-sdk/core ${version}, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
-   first-paint parts the packages draw (${[...families].sort().join(', ')}), without its rules for bare
-   elements and without the defaults styles/m-tokens.css says. Written by scripts/ui-sdk-css.mjs, which says why:
-   edit that, not this. */\n`;
-  return head + tokenizeSlotColors(onlyDrawn(withoutBareElements(readFileSync(root(SOURCE), 'utf8')), families, said));
+   first-paint slots the packages draw (${[...families].sort().join(', ')}), without its rules for bare
+   elements, undrawn slots, unused icon tokens, or the defaults styles/m-tokens.css says. Written by
+   scripts/ui-sdk-css.mjs, which says why: edit that, not this. */\n`;
+  return head + tokenizeSlotColors(onlyDrawn(withoutBareElements(readFileSync(root(SOURCE), 'utf8')), slots, said));
 }
 
 /** What the lazy-surfaces UI SDK sheet (`styles/ui-sdk-surfaces.css`) holds. */
@@ -292,12 +511,12 @@ export function carriedSurfaces() {
   const version = JSON.parse(readFileSync(root('node_modules/@ui-sdk/core/package.json'), 'utf8')).version;
   const coreFamilies = familiesDrawn();
   const surfaceFamilies = surfacesFamiliesDrawn(coreFamilies);
+  const coreSlots = slotsDrawn();
+  const surfaceSlots = surfacesSlotsDrawn(coreSlots);
   const head = `/* UI SDK's stylesheet (@ui-sdk/core ${version}, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
-   lazy-surface parts (${[...surfaceFamilies].sort().join(', ')}) not already carried in styles/ui-sdk.css.
-   Written by scripts/ui-sdk-css.mjs: edit that, not this. */\n`;
-  return (
-    head + tokenizeSlotColors(onlySurfacesDrawn(withoutBareElements(readFileSync(root(SOURCE), 'utf8')), coreFamilies, surfaceFamilies))
-  );
+   lazy-surface parts (${[...surfaceFamilies].sort().join(', ')}) and surface-only slots not already carried in
+   styles/ui-sdk.css. Written by scripts/ui-sdk-css.mjs: edit that, not this. */\n`;
+  return head + tokenizeSlotColors(onlySurfacesDrawn(withoutBareElements(readFileSync(root(SOURCE), 'utf8')), coreSlots, surfaceSlots));
 }
 
 if (argv[1] === fileURLToPath(import.meta.url)) {

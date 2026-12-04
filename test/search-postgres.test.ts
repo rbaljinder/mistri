@@ -28,7 +28,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { postgresSearch, postgresSearchConnectionOf } from '../packs/search-postgres/src/index.js';
+import { postgresSearch, postgresSearchConnectionOf } from '@mistriwork/search-postgres';
 import { liveSkip } from './live.js';
 
 const LIVE = process.env.TABLEWALK_TEST_PG;

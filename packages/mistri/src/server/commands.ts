@@ -101,7 +101,7 @@ export type { TenantStoreBinding } from './tenant/tenantStoreContract.js';
 export { defineExperimentConversion } from './experiments/declarations.js';
 export type { ExperimentConversion } from './experiments/declarations.js';
 
-/** Custom server routes (`routes/<path>.route.ts`), webhooks (`defineWebhook`), and scoped/composable middleware (`middleware.ts`). @preview */
+/** Custom server routes (`routes/<path>.route.ts`), webhooks (`defineWebhook`), and scoped/composable middleware (`middleware.ts`). */
 export { defineRoute, defineWebhook } from './app/appRoutes.js';
 export type {
   AppRoute,

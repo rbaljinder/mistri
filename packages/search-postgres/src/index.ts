@@ -10,9 +10,7 @@
  *
  *   { "name": "pgsearch", "url": "${DATABASE_URL}", "collectionPrefix": "acme" }
  *
- * and checked by `postgresSearchConnectionOf` the same way. Unpublished until
- * after 1.0: it reaches into core by path, and the seam it plugs into is
- * internal until then.
+ * and checked by `postgresSearchConnectionOf` the same way.
  *
  * A pool is opened on first use, never at plug-in, so a deployment that
  * declares the connection but serves no searched App never connects;
@@ -25,11 +23,20 @@
  * until the next write or reindex, and searches already hide rows the
  * database no longer has.
  */
-import { expandEnvReferences } from '../../../packages/engine/src/server/auth/credentials.js';
-import type { SearchProvider } from '../../../packages/mistri/src/server/app/searchProvider.js';
+import type { SearchProvider } from '@mistriwork/mistri/search';
 import { PostgresTsvectorIndex } from './postgresTsvector.js';
 
 export { PostgresTsvectorIndex } from './postgresTsvector.js';
+
+function expandEnvReferences(value: string, env: NodeJS.ProcessEnv = process.env): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+    const resolved = env[name];
+    if (resolved === undefined) {
+      throw new Error(`Connection references $${name}, which is not set. Export it, or remove it from the connection.`);
+    }
+    return resolved;
+  });
+}
 
 export interface PostgresSearchConnectionConfig {
   name: string;

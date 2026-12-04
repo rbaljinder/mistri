@@ -14,9 +14,9 @@ import { isTenantApp } from '../../shared/appModel.js';
 export async function reindexApps(registry: Registry, loadedApps: LoadedApp[], only: string, policyFile?: string): Promise<void> {
   try {
     if (!loadedApps.length) throw new Error('--reindex needs --app, and a search provider plugged in.');
-    const { NO_SEARCH_PROVIDER, searchProviderOf } = await import('../app/searchProvider.js');
-    if (!searchProviderOf(registry)) throw new Error(`--reindex: ${NO_SEARCH_PROVIDER}`);
-    const { indexerFor } = await import('../app/appSearchRuntime.js');
+    const { NO_SEARCH_PROVIDER } = await import('../app/searchProvider.js');
+    const { hasSearchFor, indexerFor } = await import('../app/appSearchRuntime.js');
+    if (!loadedApps.some((loaded) => hasSearchFor(registry, loaded.app))) throw new Error(`--reindex: ${NO_SEARCH_PROVIDER}`);
     for (const loaded of loadedApps) {
       const scope = loaded.app.connection;
       const owner = (scope ? registry.list().find((c) => c.id === scope || c.name === scope)?.id : undefined) ?? registry.active;

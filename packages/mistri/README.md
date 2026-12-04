@@ -491,7 +491,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
-                [--deploy [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
+                [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
                               the authoring loop in one command: regenerate the
                               App's mistri-schema.d.ts when the database
                               has changed, its mistri-commands.d.ts from
@@ -522,15 +522,19 @@ mistri check [--app <dir>] [--app-entry <file>]
                               (SQLite; PostgreSQL on --dev-url's server);
                               --deploy judges whether the App
                               survives a replaced container (no SQLite
-                              source or auth.store, BETTER_AUTH_SECRET set;
-                              --replicas <n> (and --workers <n|auto>, each
-                              replica's processes) warns of per-process rate
-                              limits and, with --connection-limit <n>,
-                              refuses pools that sum past it, counting the
-                              hosts the App serves with; --cpus <n> sizes
-                              the pool defaults for the deployment's cores,
-                              not this machine's); it also warns of
-                              migrations that break the running code
+                              source, auth.store or analytics.store,
+                              BETTER_AUTH_SECRET / MISTRI_AUDIT_KEY /
+                              MISTRI_SECRETS_KEY / MISTRI_CACHE_KEY set,
+                              https MISTRI_PUBLIC_URL, service ${NAME} refs
+                              present; --target <cloudflare|cloudrun|ecs>
+                              adds host proxy-trust and shutdown-budget
+                              checks; --replicas <n> and --workers <n|auto>
+                              warn of per-process rate limits and, with
+                              --connection-limit <n>, refuse pools that sum
+                              past it, counting the hosts the App serves with;
+                              --cpus <n> sizes pool defaults for the
+                              deployment's cores, not this machine's); it also
+                              warns of migrations that break the running code
                               (--strict-migrations fails on them);
                               --json prints one JSON document of
                               every finding (code, file, line, path, fix) for
@@ -948,25 +952,27 @@ mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                               it (tini, uid 1000, PORT, a /healthz health
                               check); run docker build from the project root
 
-mistri deploy init cloudflare [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
+mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
-mistri deploy [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-mistri deploy verify [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--dir <dir>]
-                              init writes deploy/cloudflare/ (a Worker against
-                              @mistriwork/cloudflare, wrangler.jsonc, the build
-                              request) and creates nothing on Cloudflare. deploy
-                              prints a plan and refuses on a failing check --deploy,
-                              a missing secret, a contract migration (unless
-                              --allow-contract) or a dirty tree (unless
+mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
+                              init writes deploy/<target>/ (Cloudflare Worker +
+                              wrangler.jsonc, Cloud Run cloudrun.json +
+                              service.yaml, or ECS Fargate ecs.json +
+                              task-definition.template.json) and creates nothing
+                              remotely. deploy prints a plan and refuses on a
+                              failing check --deploy --target, a missing secret
+                              (compared by name only), a contract migration
+                              (unless --allow-contract) or a dirty tree (unless
                               --allow-dirty); after confirmation it builds, runs
                               --backup-check, migrates over --migrate-url or
                               MISTRI_MIGRATE_URL (the App's stores use the store
                               URLs its config names, from this machine's
-                              environment, not --migrate-url), runs wrangler deploy with a new
-                              MISTRI_DEPLOY_ID and restarts the container until
+                              environment, not --migrate-url), pushes the
+                              release with a new MISTRI_DEPLOY_ID and waits until
                               /readyz reports that deploy and this build, for
                               --roll-timeout minutes (default 20). Each deploy is
                               a row in __mistri_deploys; rollback refuses past a
