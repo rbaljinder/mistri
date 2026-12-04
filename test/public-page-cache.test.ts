@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { sendHtmlPage, shellPolicy, withHead, type RenderedHtmlPage } from '../packages/engine/src/server/clientHttp.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
@@ -22,12 +23,17 @@ import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { parsePageSeo, parsePublicCache } from '../packages/mistri/src/shared/appPublicCache.js';
 import {
+  closePublicPageCache,
+  configurePublicCachePurgeFromEnv,
   createCloudflarePurgeHook,
+  createWebhookPurgeHook,
   hasSessionCookie,
+  invalidatePublicTables,
   invalidatePublicTags,
   PublicPageCache,
   registerPublicCachePurgeHook,
   type CloudflarePurgeOptions,
+  type WebhookPurgeOptions,
   type PublicCacheInvalidationEvent,
   type PublicCachePlan,
   type PublicCachePurgeHook,
@@ -616,6 +622,112 @@ test('createCloudflarePurgeHook chunks tags into batches of 30 and isolates HTTP
     assert.deepEqual(calls[2]!.tags, ['mistri:shop:tag:featured']);
   } finally {
     unregister();
+    closePublicPageCache(registry);
     await registry.closeAll();
   }
 });
+
+test('createWebhookPurgeHook delivers signed batches over core egress to loopback server and rejects insecure remote URLs', async () => {
+  assert.throws(() => createWebhookPurgeHook({ url: '' }), /non-empty url/);
+  assert.throws(() => createWebhookPurgeHook({ url: 'http://cdn.example/purge' }), /requires an https:\/\/ URL/);
+
+  const received: Array<{ headers: IncomingMessage['headers']; body: string }> = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk) => chunks.push(chunk as Buffer));
+    req.on('end', () => {
+      received.push({ headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = `http://127.0.0.1:${address.port}/purge`;
+
+  const secret = 'purge_hmac_signing_secret_32_bytes!!';
+  const errors: unknown[] = [];
+  const opts: WebhookPurgeOptions = {
+    url,
+    token: 'fastly-api-key-value',
+    authHeader: 'Fastly-Key',
+    signingSecret: secret,
+    batchSize: 2,
+    onError: (err) => errors.push(err),
+  };
+  const hook = createWebhookPurgeHook(opts);
+
+  try {
+    await hook({
+      appId: 'foundry',
+      reason: 'tables',
+      tables: ['listing', 'seller', 'review'],
+      tags: ['mistri:foundry:listing', 'mistri:foundry:seller', 'mistri:foundry:review'],
+    });
+    assert.deepEqual(errors, []);
+    assert.equal(received.length, 2);
+    assert.equal(received[0]!.headers['fastly-key'], 'fastly-api-key-value');
+    const firstPayload = JSON.parse(received[0]!.body) as { appId: string; reason: string; tags: string[]; timestamp: string };
+    assert.equal(firstPayload.appId, 'foundry');
+    assert.equal(firstPayload.reason, 'tables');
+    assert.deepEqual(firstPayload.tags, ['mistri:foundry:listing', 'mistri:foundry:seller']);
+    const ts = String(received[0]!.headers['x-mistri-timestamp'] ?? '');
+    assert.equal(ts, firstPayload.timestamp);
+    const expectedSig = `sha256=${createHmac('sha256', secret).update(`${ts}.${received[0]!.body}`).digest('hex')}`;
+    assert.equal(received[0]!.headers['x-mistri-signature'], expectedSig);
+    const secondPayload = JSON.parse(received[1]!.body) as { tags: string[] };
+    assert.deepEqual(secondPayload.tags, ['mistri:foundry:review']);
+  } finally {
+    server.close();
+  }
+});
+
+test('configurePublicCachePurgeFromEnv fails fast on partial Cloudflare env and wires loopback webhook', async () => {
+  const registry = new Registry();
+  try {
+    assert.throws(
+      () => configurePublicCachePurgeFromEnv(registry, { MISTRI_CLOUDFLARE_ZONE_ID: 'z1' }),
+      /CDN purge configuration is incomplete/,
+    );
+    assert.throws(
+      () => configurePublicCachePurgeFromEnv(registry, { MISTRI_CLOUDFLARE_API_TOKEN: 't1' }),
+      /CDN purge configuration is incomplete/,
+    );
+    assert.throws(
+      () => configurePublicCachePurgeFromEnv(registry, { MISTRI_CDN_PURGE_URL: 'http://cdn.example/purge' }),
+      /requires an https:\/\/ URL/,
+    );
+
+    const hits: string[] = [];
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c as Buffer));
+      req.on('end', () => {
+        hits.push(Buffer.concat(chunks).toString('utf8'));
+        res.writeHead(204).end();
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as { port: number }).port;
+    const stop = configurePublicCachePurgeFromEnv(registry, {
+      MISTRI_CDN_PURGE_URL: `http://127.0.0.1:${port}/hook`,
+      MISTRI_CDN_PURGE_TOKEN: 'tok-123',
+    });
+    try {
+      invalidatePublicTables(registry, 'foundry', ['listing']);
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(hits.length, 1);
+      assert.deepEqual((JSON.parse(hits[0]!) as { tags: string[] }).tags, ['mistri:foundry:listing']);
+    } finally {
+      stop();
+      server.close();
+    }
+  } finally {
+    closePublicPageCache(registry);
+    await registry.closeAll();
+  }
+});
+

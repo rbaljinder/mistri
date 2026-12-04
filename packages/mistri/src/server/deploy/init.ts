@@ -13,7 +13,15 @@ const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 /** The secret every App needs beside the ones its configuration names. */
 const PLATFORM_SECRETS = ['BETTER_AUTH_SECRET'];
 /** Keys the server reads for features an App may not use (the support audit, forms, integrations, timing's process entry): handed on when the Worker holds them. */
-const OPTIONAL_SECRETS = ['MISTRI_AUDIT_KEY', 'MISTRI_FORM_KEY', 'MISTRI_SECRETS_KEY', 'MISTRI_SERVER_TIMING_TOKEN'];
+const OPTIONAL_SECRETS = [
+  'MISTRI_AUDIT_KEY',
+  'MISTRI_FORM_KEY',
+  'MISTRI_SECRETS_KEY',
+  'MISTRI_SERVER_TIMING_TOKEN',
+  'MISTRI_CDN_PURGE_TOKEN',
+  'MISTRI_CDN_PURGE_SECRET',
+  'MISTRI_CLOUDFLARE_API_TOKEN',
+];
 /**
  * The non-secret settings the server reads, handed on when the Worker has them (an unset name is left out). MISTRI_POOLER is
  * one the connection decides: it is forwarded but never given a value here.
@@ -30,6 +38,9 @@ const VARS = [
   'MISTRI_DRAIN_DELAY',
   'MISTRI_SHUTDOWN_GRACE',
   'MISTRI_REPLICAS',
+  'MISTRI_CDN_PURGE_URL',
+  'MISTRI_CDN_PURGE_HEADER',
+  'MISTRI_CLOUDFLARE_ZONE_ID',
   'MISTRI_SERVER_TIMING',
 ];
 

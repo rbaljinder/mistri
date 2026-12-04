@@ -32,6 +32,7 @@ import { resolveSource } from './source.js';
 import { headlessHeld } from './surfaceGate.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { captureHttpCommandFlags } from '../flags/httpRuntime.js';
+import { invalidatePublicTables } from './publicPageCache.js';
 
 const IMPORT_PATH = '/api/import';
 /* The file travels as JSON text, where a quote or a line break is written
@@ -138,6 +139,7 @@ export async function importRoutes(ctx: RequestContext): Promise<boolean> {
         commit: async (inserts) => {
           const committed = await policy!.updates.importCommit(policyContext, inserts, controller.signal);
           for (const key of committed.keys) policy!.indexed(table.id, key);
+          invalidatePublicTables(registry, host.app.app.id, [table.id]);
           return committed;
         },
       };
@@ -180,6 +182,7 @@ export async function importRoutes(ctx: RequestContext): Promise<boolean> {
             },
           );
           for (const written of result) indexed(table.id, written.key);
+          invalidatePublicTables(registry, host.app.app.id, [table.id]);
         },
       };
     }

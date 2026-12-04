@@ -411,6 +411,37 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
       fix: 'Add a "cache" service (Valkey) to the configuration so the replicas share them, or run one replica.',
     });
   }
+
+  /* CDN edge purge configuration (`MISTRI_CLOUDFLARE_*`, `MISTRI_CDN_PURGE_URL`). */
+  const cfZone = env.MISTRI_CLOUDFLARE_ZONE_ID?.trim();
+  const cfToken = env.MISTRI_CLOUDFLARE_API_TOKEN?.trim();
+  if (Boolean(cfZone) !== Boolean(cfToken)) {
+    found.push({
+      code: 'deploy-cdn-purge',
+      severity: 'error',
+      message: 'Only one of MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN is set; startup refuses partial Cloudflare purge configuration.',
+      fix: 'Set both MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN in the secret store, or unset both.',
+    });
+  }
+  const purgeUrl = env.MISTRI_CDN_PURGE_URL?.trim();
+  if (purgeUrl) {
+    let parsedPurge: URL | undefined;
+    try {
+      parsedPurge = new URL(purgeUrl);
+    } catch {
+      parsedPurge = undefined;
+    }
+    const cleanHost = parsedPurge?.hostname.replace(/^\[|\]$/g, '').toLowerCase() ?? '';
+    const loopbackPurge = cleanHost === 'localhost' || cleanHost === '127.0.0.1' || cleanHost === '::1';
+    if (!parsedPurge || (parsedPurge.protocol !== 'https:' && !(parsedPurge.protocol === 'http:' && loopbackPurge))) {
+      found.push({
+        code: 'deploy-cdn-purge',
+        severity: 'error',
+        message: `MISTRI_CDN_PURGE_URL (${JSON.stringify(purgeUrl)}) must be a valid https:// URL.`,
+        fix: 'Set MISTRI_CDN_PURGE_URL to an https:// CDN purge webhook endpoint.',
+      });
+    }
+  }
   return found;
 }
 

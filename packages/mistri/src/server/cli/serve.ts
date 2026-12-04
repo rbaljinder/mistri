@@ -44,7 +44,7 @@ import type { StoreTarget } from '../commands/appCommandEvents.js';
 import { diagnosticsFromEnvironment } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { collectCapacity } from '../operations/capacity.js';
 import { apiReadLifetimes, commandOperations, createApp } from '../http/server.js';
-import { invalidatePublicApp } from '../http/publicPageCache.js';
+import { closePublicPageCache, configurePublicCachePurgeFromEnv, invalidatePublicApp } from '../http/publicPageCache.js';
 import type { StartupApps } from './apps.js';
 import { authStoreFrom } from '../app/deploymentAuth.js';
 import { unsweptBuckets } from '../files/fileStorage.js';
@@ -269,6 +269,7 @@ export async function startServing(
   let server: ReturnType<typeof createApp> | undefined;
   let outbox: ReturnType<typeof createEmailOutbox> | undefined;
   let stopAssistantPurge: (() => void) | undefined;
+  let stopCdnPurge: (() => void) | undefined;
   let contactMail: import('../email/contactMail.js').ContactMail | undefined;
   let analytics: import('../analytics/host.js').AnalyticsHost | undefined;
   let stopping = false,
@@ -381,6 +382,8 @@ export async function startServing(
         attempt(() => effectHost?.stop()),
         attempt(() => outbox?.stop()),
         attempt(() => stopAssistantPurge?.()),
+        attempt(() => stopCdnPurge?.()),
+        attempt(() => closePublicPageCache(registry)),
         attempt(() => contactMail?.stop()),
         attempt(() => analytics?.close()),
         attempt(retirePolicy),
@@ -466,6 +469,9 @@ export async function startServing(
        and the warnings below scrolled past a server whose every screen then
        answered with an error. An App with no connection of its own keeps the
        warning, since it may be served over several (appCeilingWarnings). */
+    stopCdnPurge = configurePublicCachePurgeFromEnv(registry, process.env, (error, tags) => {
+      console.error(`mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`);
+    });
     for (const host of serving.apps) {
       const app = host.app;
       const scoped = app.app.connection;
