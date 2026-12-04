@@ -8192,6 +8192,17 @@
                 "type": "string",
                 "pattern": "^(https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|http://(localhost|127\\.0\\.0\\.1))(:[0-9]{1,5})?/?$"
               }
+            },
+            "imgSrc": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "description": "Additional img-src origins (e.g. external image CDNs) merged with images and attested in authority.lock.",
+              "items": {
+                "type": "string",
+                "pattern": "^('self'|data:|blob:|(https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|http://(localhost|127\\.0\\.0\\.1))(:[0-9]{1,5})?/?)$"
+              }
             }
           }
         }
@@ -8414,6 +8425,23 @@
             false
           ],
           "description": "Where to place the Sign in link for staff/members: in the header, in the footer, or hidden (default footer)."
+        },
+        "navAlign": {
+          "enum": [
+            "start",
+            "center"
+          ],
+          "description": "Desktop alignment of primary site navigation links in the header (default start)."
+        },
+        "showName": {
+          "type": "boolean",
+          "description": "Whether to visually display the App name text beside the logo mark in the public site header (default true)."
+        },
+        "maxWidth": {
+          "type": "string",
+          "pattern": "^(?:none|\\d+(?:\\.\\d+)?(?:px|rem|em|ch|vw|%))$",
+          "maxLength": 24,
+          "description": "Shared max width for the public site header and public pages (default 1220px, or none for full width)."
         },
         "footer": {
           "type": "object",

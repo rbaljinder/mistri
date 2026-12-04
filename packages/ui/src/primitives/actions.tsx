@@ -12,7 +12,7 @@ import {
   ToolbarSeparator as SdkToolbarSeparator,
 } from '@ui-sdk/react/toolbar';
 import { Icon } from '../Icon.js';
-import { cx, type ControlSize } from '../internal/cx.js';
+import { cx, toDataTone, type ControlSize, type Tone } from '../internal/cx.js';
 
 export { Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant };
 
@@ -508,5 +508,123 @@ export function BulkActionBar({
       )}
       <div className="nx-action-bar-actions">{children}</div>
     </div>
+  );
+}
+
+/* ============================================================================
+ * Chip
+ * ========================================================================== */
+
+/** Props for the interactive `Chip` filter/tag control. */
+export interface ChipProps {
+  children: React.ReactNode;
+  /** Whether the chip is toggled on / active. */
+  selected?: boolean;
+  /** Called when a toggleable chip is clicked with the next selected state. */
+  onSelectedChange?: (selected: boolean) => void;
+  /** Direct click handler when using the chip as an action trigger. */
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  /** When provided, renders a trailing remove button to dismiss the active filter/tag. */
+  onRemove?: () => void;
+  /** Accessible label for the trailing remove button (defaults to `'Remove'`). */
+  removeLabel?: string;
+  leadingIcon?: React.ReactNode;
+  /** Optional trailing count pill (e.g. matching facet count). */
+  count?: number | string;
+  tone?: Tone;
+  size?: 'sm' | 'md';
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+  ref?: React.Ref<HTMLButtonElement>;
+}
+
+/** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
+export function Chip({
+  children,
+  selected = false,
+  onSelectedChange,
+  onClick,
+  onRemove,
+  removeLabel = 'Remove',
+  leadingIcon,
+  count,
+  tone,
+  size = 'md',
+  disabled = false,
+  ariaLabel,
+  className,
+  ref,
+}: ChipProps): React.JSX.Element {
+  const isToggle = onSelectedChange !== undefined || onClick !== undefined;
+  const resolvedTone = toDataTone(tone);
+  const content = (
+    <>
+      {leadingIcon ? (
+        <span className="nx-chip-icon" aria-hidden="true">
+          {leadingIcon}
+        </span>
+      ) : null}
+      <span className="nx-chip-label">{children}</span>
+      {count !== undefined && count !== '' ? <span className="nx-chip-count">{count}</span> : null}
+    </>
+  );
+
+  if (onRemove) {
+    return (
+      <span
+        data-slot="chip"
+        data-selected={selected ? '' : undefined}
+        data-removable=""
+        data-size={size}
+        data-tone={resolvedTone}
+        data-disabled={disabled ? '' : undefined}
+        className={cx('nx-chip', className)}
+      >
+        {isToggle ? (
+          <button
+            ref={ref}
+            type="button"
+            disabled={disabled}
+            aria-label={ariaLabel}
+            aria-pressed={onSelectedChange ? selected : undefined}
+            className="nx-chip-body nx-focusable"
+            onClick={(event) => {
+              onClick?.(event);
+              if (!event.defaultPrevented) onSelectedChange?.(!selected);
+            }}
+          >
+            {content}
+          </button>
+        ) : (
+          <span className="nx-chip-body">{content}</span>
+        )}
+        <button type="button" disabled={disabled} aria-label={removeLabel} className="nx-chip-remove nx-focusable" onClick={onRemove}>
+          <Icon name="x" size={12} weight="bold" />
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      disabled={disabled}
+      aria-label={ariaLabel}
+      aria-pressed={onSelectedChange || selected ? selected : undefined}
+      data-slot="chip"
+      data-selected={selected ? '' : undefined}
+      data-size={size}
+      data-tone={resolvedTone}
+      data-disabled={disabled ? '' : undefined}
+      className={cx('nx-chip nx-chip-interactive nx-focusable', className)}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) onSelectedChange?.(!selected);
+      }}
+    >
+      {content}
+    </button>
   );
 }

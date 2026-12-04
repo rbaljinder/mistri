@@ -24,15 +24,15 @@ export interface HttpParam {
 
 export interface HttpOperations {
   resource: string;
-  /** The list GET: its path and the parameters its description declares. `next` points at the cursor a page names. */
-  list: { path: string; params: HttpParam[]; next?: string };
+  /** The list/search read: its HTTP method (default GET), path, and the parameters its description declares. `next` points at the cursor a page names. */
+  list: { method?: 'GET' | 'POST'; path: string; params: HttpParam[]; next?: string };
   /** The item GET: its path template and the key it names. */
   item: { path: string; key: string };
 }
 
 /** One read, as it went: the request line and the answer, never a header. */
 export interface HttpOperationReply {
-  request: { method: 'GET'; path: string; query: string };
+  request: { method: 'GET' | 'POST'; path: string; query: string; body?: Record<string, unknown> };
   status: number;
   /** The body, whole, when the API answered 2xx; absent otherwise, because egress never reads an error's body. */
   json?: unknown;

@@ -281,7 +281,17 @@ export async function bootPublicSite(me, appId, path) {
   let stopNav = () => {};
 
   const clearSiteChrome = () => {
-    shellBody().classList.remove('app-site', 'app-topnav', 'app-hide-search', 'app-hide-menu-search', 'app-custom-gutter', 'page-bare');
+    const body = shellBody();
+    body.classList.remove(
+      'app-site',
+      'app-site-hide-name',
+      'app-topnav',
+      'app-hide-search',
+      'app-hide-menu-search',
+      'app-custom-gutter',
+      'page-bare',
+    );
+    body.style.removeProperty('--site-max-width');
     const header = shellQuery('.topbar');
     if (header instanceof HTMLElement) applyHeaderShell(header, content, undefined);
   };
@@ -316,10 +326,17 @@ export async function bootPublicSite(me, appId, path) {
     }
 
     const bare = matched.dashboard.layout === 'bare';
-    const hasSite = Boolean(app.ui?.site);
+    const siteConfig = app.ui?.site;
+    const hasSite = Boolean(siteConfig);
     const body = shellBody();
     body.classList.add('app-mode', 'app-topnav', 'app-hide-search', 'app-hide-menu-search');
     body.classList.toggle('app-site', hasSite);
+    body.classList.toggle('app-site-hide-name', hasSite && siteConfig?.showName === false);
+    if (hasSite && siteConfig?.maxWidth) {
+      body.style.setProperty('--site-max-width', siteConfig.maxWidth === 'none' ? '100%' : siteConfig.maxWidth);
+    } else {
+      body.style.removeProperty('--site-max-width');
+    }
     body.classList.toggle('app-custom-gutter', app.ui?.shell?.gutter !== undefined);
     body.classList.toggle('page-bare', bare);
     const header = shellQuery('.topbar');
@@ -328,8 +345,8 @@ export async function bootPublicSite(me, appId, path) {
     if (topnav) {
       const showSiteHeader = hasSite && !bare;
       topnav.hidden = !showSiteHeader;
-      if (showSiteHeader && app.ui?.site) {
-        mount(topnav, createElement(SiteHeader, { app, site: app.ui.site }));
+      if (showSiteHeader && siteConfig) {
+        mount(topnav, createElement(SiteHeader, { app, site: siteConfig }));
       } else {
         unmount(topnav);
       }

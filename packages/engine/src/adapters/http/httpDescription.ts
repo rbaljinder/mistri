@@ -99,13 +99,25 @@ function readResource(raw: unknown, at: string): HttpResource {
   if (!isObject(raw) || typeof raw.name !== 'string' || !NAME.test(raw.name))
     throw new Error(`${at} needs a "name" (letters, digits, _ and -).`);
   const here = `${at} "${raw.name}"`;
+  if (raw.method !== undefined && raw.method !== 'GET' && raw.method !== 'POST') {
+    throw new Error(`${here} has "method": ${JSON.stringify(raw.method)}. Use "GET" or "POST".`);
+  }
+  const method = raw.method === 'POST' ? 'POST' : undefined;
   if (typeof raw.list !== 'string' || !raw.list.startsWith('/') || raw.list.includes('{'))
     throw new Error(`${here} needs "list", a path like "/contacts".`);
   if (typeof raw.key !== 'string' || !raw.key) throw new Error(`${here} needs "key", the column its item path names.`);
-  if (raw.item !== `${raw.list}/{${raw.key}}`)
+  if (method === 'POST') {
+    if (typeof raw.item !== 'string' || !raw.item.startsWith('/') || !raw.item.includes(`{${raw.key}}`)) {
+      throw new Error(`${here} needs "item" starting with "/" and containing "{${raw.key}}".`);
+    }
+  } else if (raw.item !== `${raw.list}/{${raw.key}}`) {
     throw new Error(`${here} needs "item": "${raw.list}/{${raw.key}}", the list path and its key.`);
+  }
   if (typeof raw.rows !== 'string' || (raw.rows !== '' && !raw.rows.startsWith('/')))
     throw new Error(`${here} has "rows" that is not a JSON Pointer ("" or starting with "/").`);
+  if (raw.total !== undefined && (typeof raw.total !== 'string' || !raw.total.startsWith('/'))) {
+    throw new Error(`${here} has "total" that is not a JSON Pointer starting with "/".`);
+  }
   if (!Array.isArray(raw.columns) || !raw.columns.length) throw new Error(`${here} needs "columns".`);
   const columns = raw.columns.map((column, index) => readColumn(column, `${here} column ${index + 1}`));
   const names = new Set<string>();
@@ -116,6 +128,17 @@ function readResource(raw: unknown, at: string): HttpResource {
   const key = columns.find((column) => column.name === raw.key);
   if (!key) throw new Error(`${here} has "key": "${raw.key}", which is not one of its columns.`);
   if (key.nullable || key.type === 'json') throw new Error(`${here}: the key "${raw.key}" must be a value that is never null.`);
+  let facets: Record<string, string> | undefined;
+  if (raw.facets !== undefined) {
+    if (!isObject(raw.facets)) throw new Error(`${here} has "facets" that is not an object of column → JSON Pointer.`);
+    facets = {};
+    for (const [col, ptr] of Object.entries(raw.facets)) {
+      if (!names.has(col)) throw new Error(`${here} facet "${col}" names no column of ${raw.name}.`);
+      if (typeof ptr !== 'string' || !ptr.startsWith('/'))
+        throw new Error(`${here} facet "${col}" must be a JSON Pointer starting with "/".`);
+      facets[col] = ptr;
+    }
+  }
   const filters: Record<string, HttpFilter> = {};
   if (raw.filters !== undefined) {
     if (!isObject(raw.filters)) throw new Error(`${here} has "filters" that is not an object of column → parameter.`);
@@ -149,10 +172,13 @@ function readResource(raw: unknown, at: string): HttpResource {
   if (raw.comment !== undefined && typeof raw.comment !== 'string') throw new Error(`${here} has a "comment" that is not text.`);
   return {
     name: raw.name,
+    ...(method ? { method } : {}),
     list: raw.list,
     item: raw.item as string,
     key: raw.key,
     rows: raw.rows,
+    ...(raw.total ? { total: raw.total as string } : {}),
+    ...(facets && Object.keys(facets).length ? { facets } : {}),
     columns,
     filters,
     ...(raw.search ? { search: raw.search as string } : {}),
@@ -268,7 +294,7 @@ export function describedSchema(description: HttpDescription, label: string, rea
     sortable: [
       ...new Set((resource.sort?.values ?? []).map((value) => value.replace(/^[-+]/, '').replace(/(?::| |_)(?:asc|desc)$/, ''))),
     ].filter((name) => resource.columns.some((column) => column.name === name)),
-    countable: false,
+    ...(resource.total ? {} : { countable: false as const }),
   }));
   return { label, dialect: 'http', tables, foreignKeys, readAt: readAt.toISOString() };
 }

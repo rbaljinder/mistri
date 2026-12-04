@@ -330,17 +330,57 @@ const ORIGIN = new RegExp(String.raw`^(?:https://${HOST}|http://(?:localhost|127
    ws only to the machine itself, as http is. A picture cannot be one. */
 const CONNECT_ORIGIN = new RegExp(String.raw`^(?:https://${HOST}|wss://${HOST}|(?:http|ws)://(?:localhost|127\.0\.0\.1))(?::\d{1,5})?$`);
 
+const IMAGE_SAFE_TOKENS = new Set(["'self'", 'data:', 'blob:']);
+
 /**
  * `ui.csp`: the origins beside its own an App's custom components may send
- * requests to (`connect`) and load pictures from (`images`). The page's policy
+ * requests to (`connect`) and load pictures from (`images` / `imgSrc`). The page's policy
  * opens exactly these (clientHttp.ts shellPolicy), and authority.lock records
  * each, because opening a way out of the page is authority: a reader's rows
  * could leave by it.
  */
 function parseCsp(raw: unknown, where: string): NonNullable<AppUi['csp']> {
-  if (!isRecord(raw)) throw new Error(`${where}: "ui.csp" is not an object: { connect?: [...origins], images?: [...origins] }.`);
-  allowKeys(raw, ['connect', 'images'], `${where}: "ui.csp"`);
-  return { ...egress(raw, 'connect', where), ...egress(raw, 'images', where) };
+  if (!isRecord(raw))
+    throw new Error(`${where}: "ui.csp" is not an object: { connect?: [...origins], images?: [...origins], imgSrc?: [...origins] }.`);
+  allowKeys(raw, ['connect', 'images', 'imgSrc'], `${where}: "ui.csp"`);
+  const connect = egress(raw, 'connect', where).connect;
+  const fromImages = egress(raw, 'images', where).images ?? [];
+  const fromImgSrc = egressImgSrc(raw, where);
+  const mergedImages = [...new Set([...fromImages, ...fromImgSrc])].sort();
+  if (mergedImages.length > MAX_ORIGINS) {
+    throw new Error(`${where}: "ui.csp" lists more than ${MAX_ORIGINS} image origins across images and imgSrc.`);
+  }
+  return {
+    ...(connect ? { connect } : {}),
+    ...(mergedImages.length ? { images: mergedImages } : {}),
+  };
+}
+
+function egressImgSrc(raw: Record<string, unknown>, where: string): string[] {
+  const value = raw.imgSrc;
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.length || value.length > MAX_ORIGINS) {
+    throw new Error(
+      `${where}: "ui.csp.imgSrc" is not a list of up to ${MAX_ORIGINS} origins like "https://cdn.example.com" — https, a host and a port at most; no path and no wildcard.`,
+    );
+  }
+  const origins: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new Error(
+        `${where}: "ui.csp.imgSrc" is not a list of up to ${MAX_ORIGINS} origins like "https://cdn.example.com" — https, a host and a port at most; no path and no wildcard.`,
+      );
+    }
+    const normalized = item.trim().replace(/\/$/, '').toLowerCase();
+    if (IMAGE_SAFE_TOKENS.has(normalized)) continue;
+    if (!ORIGIN.test(normalized)) {
+      throw new Error(
+        `${where}: "ui.csp.imgSrc" entry "${item}" is invalid — use an origin like "https://cdn.example.com" (https, host and optional port; no path and no wildcard).`,
+      );
+    }
+    origins.push(normalized);
+  }
+  return [...new Set(origins)].sort();
 }
 
 function egress(raw: Record<string, unknown>, key: 'connect' | 'images', where: string): { connect?: string[]; images?: string[] } {
@@ -769,7 +809,8 @@ function parseLogoImage(raw: Record<string, unknown>, where: string): AppLogoIma
   return out;
 }
 
-const SITE_KEYS = ['links', 'search', 'cta', 'signIn', 'footer'] as const;
+const SITE_KEYS = ['links', 'search', 'cta', 'signIn', 'navAlign', 'showName', 'maxWidth', 'footer'] as const;
+const SITE_MAX_WIDTH = /^(?:none|\d+(?:\.\d+)?(?:px|rem|em|ch|vw|%))$/;
 
 function parseSiteLink(raw: unknown, where: string): AppSiteLink {
   if (!isRecord(raw)) throw new Error(`${where} must be an object { label, view } or { label, href }.`);
@@ -795,9 +836,10 @@ function parseSiteLink(raw: unknown, where: string): AppSiteLink {
   };
 }
 
-/** Public site chrome (`ui.site`): header links, search, CTA, Sign in placement, and optional site footer, separate from desk `nav`. */
+/** Public site chrome (`ui.site`): header links, search, CTA, Sign in placement, alignment/width/brand text, and optional site footer, separate from desk `nav`. */
 function parseSite(raw: unknown, where: string): AppSite {
-  if (!isRecord(raw)) throw new Error(`${where} must be an object { links?, search?, cta?, signIn?, footer? }.`);
+  if (!isRecord(raw))
+    throw new Error(`${where} must be an object { links?, search?, cta?, signIn?, navAlign?, showName?, maxWidth?, footer? }.`);
   for (const key of Object.keys(raw)) {
     if (!(SITE_KEYS as readonly string[]).includes(key)) throw new Error(`${where} ${unknownKey(key, [...SITE_KEYS])}.`);
   }
@@ -831,6 +873,21 @@ function parseSite(raw: unknown, where: string): AppSite {
   if (signIn !== undefined && signIn !== 'header' && signIn !== 'footer' && signIn !== false) {
     throw new Error(`${where}.signIn must be "header", "footer", or false.`);
   }
+  const navAlign = raw.navAlign;
+  if (navAlign !== undefined && navAlign !== 'start' && navAlign !== 'center') {
+    throw new Error(`${where}.navAlign must be "start" or "center".`);
+  }
+  const showName = raw.showName;
+  if (showName !== undefined && typeof showName !== 'boolean') {
+    throw new Error(`${where}.showName must be true or false.`);
+  }
+  let maxWidth: string | undefined;
+  if (raw.maxWidth !== undefined) {
+    if (typeof raw.maxWidth !== 'string' || raw.maxWidth.trim().length > 24 || !SITE_MAX_WIDTH.test(raw.maxWidth.trim())) {
+      throw new Error(`${where}.maxWidth must be a CSS length like "1280px" or "80rem", or "none".`);
+    }
+    maxWidth = raw.maxWidth.trim();
+  }
   let footer: AppSiteFooter | undefined;
   if (raw.footer !== undefined) {
     if (!isRecord(raw.footer)) throw new Error(`${where}.footer must be an object { text?, links? }.`);
@@ -855,6 +912,9 @@ function parseSite(raw: unknown, where: string): AppSite {
     ...(search ? { search } : {}),
     ...(cta ? { cta } : {}),
     ...(signIn === 'header' || signIn === 'footer' || signIn === false ? { signIn } : {}),
+    ...(navAlign === 'start' || navAlign === 'center' ? { navAlign } : {}),
+    ...(typeof showName === 'boolean' ? { showName } : {}),
+    ...(maxWidth ? { maxWidth } : {}),
     ...(footer && (footer.text || footer.links?.length) ? { footer } : {}),
   };
 }

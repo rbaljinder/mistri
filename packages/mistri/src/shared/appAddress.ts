@@ -598,15 +598,19 @@ export function patternSegments(
       (recTable && name === recordParam && recVal != null ? recVal : undefined) ??
       params[name] ??
       (recKey && Object.hasOwn(recKey, name) ? recKey[name] : undefined);
+    if (seg[0] === '*') {
+      consumed.add(name);
+      const parts = val == null ? [] : String(val).split('/').filter(Boolean);
+      if (!parts.length) {
+        if (pattern.segments.length < 2) return undefined;
+        continue;
+      }
+      for (const part of parts) out.push(encode(part));
+      continue;
+    }
     if (val == null || String(val) === '') return undefined;
     consumed.add(name);
-    if (seg[0] === ':') {
-      out.push(recTable && name === recordParam ? formatId(val) : encode(val));
-    } else {
-      const parts = String(val).split('/').filter(Boolean);
-      if (!parts.length) return undefined;
-      for (const part of parts) out.push(encode(part));
-    }
+    out.push(recTable && name === recordParam ? formatId(val) : encode(val));
   }
   if (recTable && !pattern.catchAll && !pattern.params.includes(recordParam)) {
     const rawRec = recVal ?? params[recordParam];
@@ -807,7 +811,8 @@ function matchPatternRoute(
   const { recordTable: recTable, recordParam = 'id' } = pattern.target;
   const len = pattern.segments.length;
   const trailingRecord = Boolean(recTable && !pattern.catchAll && !pattern.params.includes(recordParam));
-  if (pattern.catchAll ? raw.length < len : trailingRecord ? raw.length !== len && raw.length !== len + 1 : raw.length !== len)
+  const minCatchAll = len >= 2 ? len - 1 : len;
+  if (pattern.catchAll ? raw.length < minCatchAll : trailingRecord ? raw.length !== len && raw.length !== len + 1 : raw.length !== len)
     return undefined;
   const params: Record<string, string> = {};
   let recordRead: ReturnType<typeof readKey>;
@@ -833,7 +838,7 @@ function matchPatternRoute(
     } else if (seg[0] === '*') {
       const tail = raw.slice(i).map(decode);
       if (tail.some((v) => !v)) return undefined;
-      params[seg.slice(1)] = tail.join('/');
+      if (tail.length > 0) params[seg.slice(1)] = tail.join('/');
     } else if (decode(raw[i]!) !== seg) return undefined;
   }
   if (trailingRecord && raw.length === len + 1 && !takeRecord(raw[len]!, recordParam)) return undefined;

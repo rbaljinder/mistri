@@ -218,8 +218,20 @@ function surfaces({ index = [], surfaces: parts, sharedWithEntry = [], parts: sh
     },
   };
   /* Highest first: a group takes its modules' dependencies with it unless a group before it has them, so the entry's
-     are claimed before any surface's. */
-  const order = ['index', ...Object.keys(shared), ...names];
+     are claimed before any surface's, and each split part sits just ahead of the earliest surface in its `with` list
+     (so a part split from `shell` claims its modules before `shell`, without stealing shared modules from `site`). */
+  const order: string[] = ['index'];
+  const placed = new Set<string>();
+  for (const surface of names) {
+    for (const [partName, part] of Object.entries(shared)) {
+      if (!placed.has(partName) && part.with.includes(surface)) {
+        order.push(partName);
+        placed.add(partName);
+      }
+    }
+    order.push(surface);
+  }
+  for (const partName of Object.keys(shared)) if (!placed.has(partName)) order.push(partName);
   const groups = order.map((name, i) => ({ name, priority: order.length - i, test: (id: string) => home.get(id) === name }));
   return { plugin, groups };
 }

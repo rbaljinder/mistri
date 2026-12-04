@@ -713,6 +713,12 @@ export interface AppSite {
   cta?: AppSiteLink;
   /** Where the Sign in link stands for visitors: `'header'` (default), `'footer'`, or `false` to omit it from public site chrome. */
   signIn?: 'header' | 'footer' | false;
+  /** Horizontal alignment of the primary navigation links in the site header on desktop (`'start'` default, or `'center'`). */
+  navAlign?: 'start' | 'center';
+  /** Whether to show the App name text beside the logo mark in the public site header (default `true`; `false` visually hides it for wordmark logos while keeping its accessible name). */
+  showName?: boolean;
+  /** Maximum content width shared by the site header and public pages (default `'1220px'`, any CSS length like `'1440px'` or `'80rem'`, or `'none'` for full width). */
+  maxWidth?: string;
   /** Optional site footer shown on public pages (overrides `ui.footer` for signed-out visitors when present). */
   footer?: AppSiteFooter;
 }

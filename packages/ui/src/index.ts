@@ -7,7 +7,15 @@
  * icons, its answers and its hooks are props (scripts/check-boundary.mjs holds the `ui` layer to importing only
  * itself).
  */
-export { type ControlSize, type EmptyStateSpec, type Tone, isEmptyStateSpec, toDataTone, toKitTone } from './internal/cx.js';
+export {
+  type ControlShape,
+  type ControlSize,
+  type EmptyStateSpec,
+  type Tone,
+  isEmptyStateSpec,
+  toDataTone,
+  toKitTone,
+} from './internal/cx.js';
 export {
   InCardContext,
   UiSurfaceSeamContext,

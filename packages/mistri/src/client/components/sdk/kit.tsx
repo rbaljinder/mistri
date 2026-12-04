@@ -255,6 +255,85 @@ function safeHref(href: string | undefined): string | undefined {
   return href;
 }
 
+/**
+ * First-class SPA link (`@mistriwork/mistri/ui` & `@mistriwork/mistri/page`): renders a semantic `<a href>`
+ * pointing to a declared `page`, `view`, `home`, or raw `href` and intercepts plain left-clicks via `useFollow`
+ * so in-app navigation never triggers a full document reload while preserving cmd/ctrl/middle-click and SEO hrefs.
+ */
+export function Link({
+  page,
+  view,
+  home,
+  href,
+  params,
+  slug,
+  ariaLabel,
+  onClick,
+  target,
+  rel,
+  children,
+  className,
+  ref,
+  ...rest
+}: {
+  page?: string;
+  view?: string;
+  home?: boolean;
+  href?: string;
+  params?: Readonly<Record<string, string | number | undefined>>;
+  slug?: string;
+  ariaLabel?: string;
+  children?: ReactNode;
+  className?: string;
+  ref?: Ref<HTMLAnchorElement>;
+} & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className' | 'aria-label' | 'ref'>) {
+  const host = useHostIfAny();
+  const stringParams = params
+    ? Object.fromEntries(
+        Object.entries(params)
+          .filter(([, value]) => value !== undefined && value !== '')
+          .map(([key, value]) => [key, String(value)]),
+      )
+    : undefined;
+  let resolved = href;
+  if (resolved === undefined) {
+    if (page !== undefined) {
+      resolved =
+        host?.href({
+          kind: 'page',
+          path: page,
+          ...(stringParams && Object.keys(stringParams).length ? { params: stringParams } : {}),
+          ...(slug ? { slug } : {}),
+        }) ?? `/${page.replace(/^\/+/, '')}`;
+    } else if (view !== undefined) {
+      resolved =
+        host?.href({
+          kind: 'view',
+          view,
+          ...(stringParams && Object.keys(stringParams).length ? { params: stringParams } : {}),
+        }) ?? `/${view.replace(/^\/+/, '')}`;
+    } else if (home) {
+      resolved = host?.href({ kind: 'home' }) ?? '/';
+    }
+  }
+  const cleanHref = safeHref(resolved);
+  const follow = useFollow(cleanHref, onClick ? (event) => onClick(event as React.MouseEvent<HTMLAnchorElement>) : undefined);
+  return (
+    <a
+      {...rest}
+      ref={ref}
+      className={className}
+      href={cleanHref}
+      target={target}
+      rel={rel ?? (target === '_blank' ? 'noopener noreferrer' : undefined)}
+      aria-label={ariaLabel}
+      onClick={follow}
+    >
+      {children}
+    </a>
+  );
+}
+
 export function Tile({
   onClick,
   href,

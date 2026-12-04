@@ -57,10 +57,10 @@ import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { sourceName, type CommandTables, type CteRunner, type SourceTables } from './commandDb.js';
 
 /** The longest a loader may run, and how long one that says nothing does. */
-const LOADER_TIMEOUT_MOST = 10_000;
+const LOADER_TIMEOUT_MOST = 30_000;
 const LOADER_TIMEOUT_DEFAULT = 5_000;
 /** The most JSON a loader's result may be, in bytes: a page's data, not an export. */
-export const LOADER_RESULT_MOST = 256 * 1024;
+export const LOADER_RESULT_MOST = 1024 * 1024;
 
 /** Who the page is drawn for, as a loader may know it. */
 export interface PageLoaderViewer {
@@ -264,7 +264,7 @@ export function defineLoader<
   if (typeof definition.load !== 'function') throw new TypeError("A loader's load is the function that reads for the page.");
   const timeout = definition.timeout === undefined ? LOADER_TIMEOUT_DEFAULT : parseDuration(definition.timeout);
   if (timeout === undefined || timeout < 1000 || timeout > LOADER_TIMEOUT_MOST)
-    throw new TypeError("A loader's timeout is between '1 second' and '10 seconds'.");
+    throw new TypeError("A loader's timeout is between '1 second' and '30 seconds'.");
   const params = definition.params as unknown;
   if (
     params !== undefined &&

@@ -11,7 +11,7 @@
  */
 import { Button as Behavior } from '@ui-sdk/react/button';
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
-import type { ControlSize } from './internal/cx.js';
+import type { ControlShape, ControlSize } from './internal/cx.js';
 import { safeHref } from './internal/safeHref.js';
 import { useSurfaceSeam } from './internal/surfaceSeam.js';
 import { slotted } from './internal/uiKitContext.js';
@@ -35,6 +35,8 @@ export interface ButtonProps extends Omit<
   /** Primary is the one filled action; secondary the outlined rest; ghost a word in the link ink; danger what cannot be taken back. */
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Corner shape (`'pill'` rounds ends to a full pill across every look). */
+  shape?: ControlShape;
   /** Working: pressed once already. Says so and refuses another press, keeping the focus. */
   loading?: boolean;
   /** What the button says while loading ("Saving…"); its own words otherwise. */
@@ -118,6 +120,7 @@ function renderAffixes(label: ReactNode, leadingIcon?: ReactNode, trailingIcon?:
 function DefaultButton({
   variant = 'secondary',
   size = 'md',
+  shape,
   loading = false,
   loadingLabel,
   leadingIcon,
@@ -152,6 +155,7 @@ function DefaultButton({
           ButtonLinkProps,
           | 'variant'
           | 'size'
+          | 'shape'
           | 'leadingIcon'
           | 'trailingIcon'
           | 'shortcut'
@@ -170,6 +174,7 @@ function DefaultButton({
         >)}
         variant={variant}
         size={size}
+        shape={shape}
         leadingIcon={loading ? undefined : leadingIcon}
         trailingIcon={loading ? undefined : trailingIcon}
         shortcut={shortcut}
@@ -217,6 +222,7 @@ function DefaultButton({
       aria-label={resolvedAriaLabel}
       data-variant={VARIANT[variant]}
       data-size={SIZE[size]}
+      data-shape={shape === 'pill' ? 'pill' : undefined}
       data-block={block ? '' : undefined}
       data-icon-only={isIconOnly ? '' : undefined}
       data-busy={loading ? '' : undefined}
@@ -235,6 +241,8 @@ function DefaultButton({
 export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'onChange' | 'aria-label' | 'inlist'> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Corner shape (`'pill'` rounds ends to a full pill across every look). */
+  shape?: ControlShape;
   leadingIcon?: ReactNode;
   trailingIcon?: ReactNode;
   shortcut?: string;
@@ -251,6 +259,7 @@ export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorEle
 function DefaultButtonLink({
   variant = 'secondary',
   size = 'md',
+  shape,
   leadingIcon,
   trailingIcon,
   shortcut,
@@ -293,6 +302,7 @@ function DefaultButtonLink({
       data-slot="button"
       data-variant={VARIANT[variant]}
       data-size={SIZE[size]}
+      data-shape={shape === 'pill' ? 'pill' : undefined}
       data-block={block ? '' : undefined}
       data-icon-only={iconOnly ? '' : undefined}
       data-disabled={held ? '' : undefined}

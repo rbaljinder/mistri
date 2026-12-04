@@ -148,7 +148,8 @@ test('a logo is sniffed by its bytes, held to its size, and an SVG is written ag
   );
   assert.throws(() => admitLogo(Buffer.alloc(0)), LogoRefused);
   assert.throws(() => admitLogo(Buffer.from('<html><script>alert(1)</script></html>')), /not a PNG, JPEG, WebP, GIF or SVG/);
-  assert.throws(() => admitLogo(Buffer.from(`<svg>${' '.repeat(65 * 1024)}</svg>`)), /too large to be an SVG mark/);
+  assert.equal(admitLogo(Buffer.from(`<svg>${' '.repeat(120 * 1024)}</svg>`)).type, 'image/svg+xml');
+  assert.throws(() => admitLogo(Buffer.from(`<svg>${' '.repeat(260 * 1024)}</svg>`)), /too large to be an SVG mark/);
   assert.throws(
     () => admitLogo(Buffer.from('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg>&x;</svg>')),
     /document type or entities/,

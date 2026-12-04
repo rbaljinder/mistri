@@ -170,7 +170,7 @@
      while keeping the bar's background and hairline full-bleed, and collapse to a two-row phone
      layout: brand and actions on row 1, full-width left-aligned scrollable nav rail on row 2. */
   body.app-site .topbar:not([data-header-width='full'], [data-width]) {
-    padding-inline: max(var(--space-5), calc((100% - 1220px) / 2));
+    padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2));
   }
   @media (max-width: 720px) {
     body.app-site .topbar {

@@ -98,7 +98,13 @@ ${[...new Set(entries.map((kind) => posix.dirname(contextPath(`--${kind}`, effec
   .filter((dir) => !atRoot && dir !== '.' && dir !== app && !dir.startsWith(`${app}/`))
   .map((dir) => `COPY ${dir} ./${dir}\n`)
   .join('')}RUN npx @mistriwork/mistri build ${buildFlags.join(' ')}
-RUN npm prune --omit=dev
+RUN npm prune --omit=dev \\
+ && find node_modules/@mistriwork -name '*.map' -delete 2>/dev/null || true \\
+ && rm -rf node_modules/@mistriwork/mistri/dist/embed \\
+           node_modules/@mistriwork/mistri/dist/ui \\
+           node_modules/@mistriwork/mistri/dist/docs \\
+           node_modules/@mistriwork/mistri/examples \\
+           node_modules/@mistriwork/mistri/skills
 
 FROM \${NODE_IMAGE} AS runtime
 # tini is PID 1 so SIGTERM reaches the server, which drains and closes its stores before it exits.

@@ -368,6 +368,22 @@ export declare function Icon(props: {
   className?: string;
 }): ReactTypes.ReactElement;
 
+/** First-class SPA link: resolves a `page`, `view`, `home`, or `href` into a semantic `<a href>` and follows in-app routes without full document reloads while preserving modifier/middle clicks. @preview */
+export declare function Link(
+  props: {
+    page?: string;
+    view?: string;
+    home?: boolean;
+    href?: string;
+    params?: Readonly<Record<string, string | number | undefined>>;
+    slug?: string;
+    ariaLabel?: string;
+    children?: ReactTypes.ReactNode;
+    className?: string;
+    ref?: ReactTypes.Ref<HTMLAnchorElement>;
+  } & Omit<ReactTypes.AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'children' | 'className' | 'aria-label'>,
+): ReactTypes.ReactElement;
+
 /** A card that is one control: a button with `onClick`, a link with `href` (an address of this App is followed in place), toggled with `selected`.
     Drawn with the card's corner and lift, not a control's. Its children are what the card holds, which must not be controls of their own. @preview */
 export declare function Tile(

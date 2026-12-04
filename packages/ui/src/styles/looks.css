@@ -304,7 +304,8 @@
       [data-slot='stats'] dt,
       [data-slot='metric-label'],
       [data-slot='properties'] dt,
-      [data-slot='field-label']
+      [data-slot='field-label'],
+      [data-slot='select-label']
     ) {
       font-weight: var(--type-label-weight);
     }
@@ -372,5 +373,10 @@
     [data-slot$='-trigger']:not([data-slot='select-trigger'], [data-slot='accordion-trigger'], [data-kind='filter-chip'], [data-kind='help-tip'])
   ) {
     border-radius: var(--m-radius-control, var(--m-radius));
+  }
+
+  /* Explicit `shape="pill"` overrides the look's default control/field corners across every look. */
+  :is([data-slot='button'], [data-slot='select-trigger'], [data-slot='input'], [data-slot='field-box'], [data-slot='input-group'])[data-shape='pill'] {
+    border-radius: var(--m-radius-pill, 999px);
   }
 }

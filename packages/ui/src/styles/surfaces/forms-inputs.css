@@ -1096,5 +1096,142 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Reserved inline field error spacer */
+  .nx-field-error-reserve {
+    visibility: hidden;
+    user-select: none;
+  }
+
+  /* Interactive Chip (toggleable / removable filter pill) */
+  .nx-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    min-height: 2rem;
+    padding-inline: var(--space-3);
+    border: 1px solid var(--line-control, var(--line-strong, var(--line)));
+    border-radius: var(--m-radius-pill, 999px);
+    background: var(--surface);
+    color: var(--ink);
+    font: 500 var(--text-sm) / 1 var(--sans);
+    white-space: nowrap;
+    transition:
+      background-color var(--t-hover, 120ms) var(--ease-out, ease),
+      border-color var(--t-hover, 120ms) var(--ease-out, ease),
+      color var(--t-hover, 120ms) var(--ease-out, ease);
+
+    &[data-size="sm"] {
+      min-height: 1.6875rem;
+      padding-inline: var(--space-2h);
+      font-size: var(--text-xs);
+    }
+
+    &[data-removable] {
+      padding-inline-end: var(--space-1h);
+    }
+
+    &[data-selected] {
+      border-color: var(--accent);
+      background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, var(--surface)));
+      color: var(--accent-ink, var(--accent));
+    }
+
+    &[data-tone="good"] {
+      border-color: color-mix(in srgb, var(--status-good) 36%, var(--line));
+      background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
+      color: var(--status-good);
+    }
+
+    &[data-tone="warning"] {
+      border-color: color-mix(in srgb, var(--status-warning) 36%, var(--line));
+      background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+      color: var(--status-warning);
+    }
+
+    &[data-tone="critical"] {
+      border-color: color-mix(in srgb, var(--status-critical) 36%, var(--line));
+      background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+      color: var(--status-critical);
+    }
+
+    &[data-disabled] {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+  }
+
+  .nx-chip-interactive {
+    cursor: pointer;
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled]) {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+      }
+
+      &[data-selected]:hover:not([data-disabled]) {
+        background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+      }
+    }
+  }
+
+  .nx-chip-body {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: inherit;
+  }
+
+  button.nx-chip-body {
+    cursor: pointer;
+  }
+
+  .nx-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    line-height: 0;
+    flex-shrink: 0;
+  }
+
+  .nx-chip-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.0625rem;
+    padding-inline: var(--space-1h);
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .nx-chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.72;
+
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        opacity: 1;
+        background: color-mix(in srgb, currentColor 12%, transparent);
+      }
+    }
+  }
 }
 }

@@ -76,7 +76,7 @@ const PAGE_KEYS = [
   'rowsQuery',
 ];
 /** The keys `defineLayout` takes, beside `component`. */
-const LAYOUT_KEYS = ['reads', 'optionalReads'];
+const LAYOUT_KEYS = ['reads', 'optionalReads', 'bare'];
 const NAV_KEYS = ['group', 'position'];
 /* Spellings renamed before 1.0, refused with the word that replaced them. */
 const RENAMED = renamedMessages(PAGE_RENAMED);
@@ -113,6 +113,8 @@ interface LayoutFile {
   module: string;
   reads: string[];
   optionalReads: string[];
+  /** When `true`, also wraps `layout: 'bare'` pages in its subtree (default `false`). */
+  bare?: boolean;
 }
 
 /** The page files an App directory holds, by their path under pages/ (`accounts/[id]/map.page.tsx` for a record's tab);
@@ -143,7 +145,7 @@ export async function layoutFiles(dir: string): Promise<string[]> {
 /** The compiled component ID of a nested layout: `layout-root` at `pages/`, `layout-<dir>` under subfolders. */
 const layoutComponentId = (dir: string) => (dir === '' ? 'layout-root' : `layout-${dir.split('/').join('-')}`);
 
-function checkedLayoutFields(raw: unknown, at: string): { reads: string[]; optionalReads: string[] } {
+function checkedLayoutFields(raw: unknown, at: string): { reads: string[]; optionalReads: string[]; bare?: boolean } {
   if (!isRecord(raw))
     throw new Error(`[layout-file] ${at} has no default export made by defineLayout: export default defineLayout({ … }).`);
   for (const name of Object.keys(raw)) {
@@ -157,7 +159,10 @@ function checkedLayoutFields(raw: unknown, at: string): { reads: string[]; optio
       throw new Error(`[layout-file] ${at}: "${name}" must be an array of resource names.`);
     return val;
   };
-  return { reads: list('reads'), optionalReads: list('optionalReads') };
+  if (raw.bare !== undefined && typeof raw.bare !== 'boolean') {
+    throw new Error(`[layout-file] ${at}: "bare" must be true or false.`);
+  }
+  return { reads: list('reads'), optionalReads: list('optionalReads'), ...(raw.bare === true ? { bare: true } : {}) };
 }
 
 /** Every nested layout file's metadata, read under stand-ins in a worker without running its component. */
@@ -193,8 +198,8 @@ export async function readLayoutFiles(dir: string, files: readonly string[]): Pr
     } catch (error) {
       throw new Error(`[layout-file] ${at}: ${(error as Error).message}`);
     }
-    const { reads, optionalReads } = checkedLayoutFields(fields, at);
-    read.push({ dir: folder, id, module, reads, optionalReads });
+    const { reads, optionalReads, bare } = checkedLayoutFields(fields, at);
+    read.push({ dir: folder, id, module, reads, optionalReads, ...(bare ? { bare: true } : {}) });
   }
   return read;
 }
@@ -204,6 +209,44 @@ export async function readLayoutFiles(dir: string, files: readonly string[]): Pr
  * the fix: a module that does not compile, one with no `definePage` default,
  * a file name that is not a page's path.
  */
+const DYNAMIC_LEAF = /^\[([a-z][a-zA-Z0-9_]{0,31})\]$/;
+const CATCH_ALL_LEAF = /^\[(?:\[\.\.\.|\.\.\.)([a-z][a-zA-Z0-9_]{0,31})\]\]?$/;
+
+function paramToKeySegment(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/_/g, '-')
+    .toLowerCase();
+}
+
+function parseDynamicLeaf(rawPath: string): { key: string; inferredPath: string } | undefined {
+  const parts = rawPath.split('/');
+  const leaf = parts[parts.length - 1]!;
+  const folders = parts.slice(0, -1);
+  if (!folders.every((part) => VIEW_KEY.test(part))) return undefined;
+  const catchAll = CATCH_ALL_LEAF.exec(leaf);
+  if (catchAll) {
+    const param = catchAll[1]!;
+    if (param === 'period') return undefined;
+    const keyParts = [...folders, paramToKeySegment(param)];
+    return {
+      key: keyParts.join('-'),
+      inferredPath: `/${[...folders, `*${param}`].join('/')}`,
+    };
+  }
+  const dynamic = DYNAMIC_LEAF.exec(leaf);
+  if (dynamic) {
+    const param = dynamic[1]!;
+    if (param === 'period') return undefined;
+    const keyParts = [...folders, paramToKeySegment(param)];
+    return {
+      key: keyParts.join('-'),
+      inferredPath: `/${[...folders, `:${param}`].join('/')}`,
+    };
+  }
+  return undefined;
+}
+
 export async function readPageFiles(dir: string, files: readonly string[]): Promise<PageFile[]> {
   if (!files.length) return [];
   /* The file each key came from: a folder's page and a dashed name meet on one key (pages/ops/dispatch.page.tsx and
@@ -215,20 +258,28 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
     key: string;
     module: string;
     decl: ComponentDecl;
+    inferredPath?: string;
     record?: { view: string; tab: string };
   }> = [];
   for (const file of files) {
     const at = `pages/${file}`;
     const tab = RECORD_TAB_FILE.exec(file);
-    if ((file.includes('[') || file.includes(']')) && !tab)
+    const rawPath = PAGE_FILE.exec(file)![1];
+    const dynamicLeaf = !tab && (file.includes('[') || file.includes(']')) ? parseDynamicLeaf(rawPath) : undefined;
+    if ((file.includes('[') || file.includes(']')) && !tab && !dynamicLeaf)
       throw new Error(
-        `[page-file] ${at} is misplaced: a page is pages/<path>.page.tsx, and a record's tab pages/<list view>/[id]/<tab>.page.tsx.`,
+        `[page-file] ${at} is misplaced: a page is pages/<path>.page.tsx, pages/<dir>/[param].page.tsx, pages/<dir>/[...segments].page.tsx, or a record's tab pages/<list view>/[id]/<tab>.page.tsx.`,
       );
     const record = tab ? { view: tab[1], tab: tab[2] } : undefined;
-    const rawPath = PAGE_FILE.exec(file)![1];
     const parts = rawPath.split('/');
-    /* A tab's view key joins its list's and its word; a static folder path joins its valid segments with hyphens. */
-    const key = record ? `${record.view}-${record.tab}` : parts.every((part) => VIEW_KEY.test(part)) ? parts.join('-') : rawPath;
+    /* A tab's view key joins its list's and its word; a dynamic leaf derives a kebab key + route pattern; a static folder path joins its valid segments with hyphens. */
+    const key = record
+      ? `${record.view}-${record.tab}`
+      : dynamicLeaf
+        ? dynamicLeaf.key
+        : parts.every((part) => VIEW_KEY.test(part))
+          ? parts.join('-')
+          : rawPath;
     const other = keyed.get(key);
     if (other !== undefined)
       throw new Error(
@@ -237,7 +288,14 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
     keyed.set(key, at);
     const module = `./pages/${file}`;
     const decl: ComponentDecl = { id: pageComponentId(key), module, kind: 'page' };
-    specs.push({ at, key, module, decl, ...(record ? { record } : {}) });
+    specs.push({
+      at,
+      key,
+      module,
+      decl,
+      ...(dynamicLeaf ? { inferredPath: dynamicLeaf.inferredPath } : {}),
+      ...(record ? { record } : {}),
+    });
   }
   const parser = await astParser();
   const read = Array.from<PageFile>({ length: specs.length });
@@ -257,10 +315,14 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
         } catch (error) {
           throw new Error(`[page-file] ${spec.at}: ${(error as Error).message}`);
         }
+        const checked = checkedFields(fields, spec.key, spec.at, Boolean(spec.record));
+        if (spec.inferredPath && checked.path === undefined) {
+          checked.path = spec.inferredPath;
+        }
         read[index] = {
           key: spec.key,
           module: spec.module,
-          fields: checkedFields(fields, spec.key, spec.at, Boolean(spec.record)),
+          fields: checked,
           ...(spec.record ? { record: spec.record } : {}),
         };
       }
@@ -323,9 +385,10 @@ function checkedFields(raw: unknown, key: string, at: string, tab = false): Reco
   return raw;
 }
 
-/** Match nested layouts outer-to-inner for one free-form page (skipped for record tabs and `layout: 'bare'`). */
+/** Match nested layouts outer-to-inner for one free-form page (skipped for record tabs; `layout: 'bare'` only matches layouts with `bare: true`). */
 function layoutsForPage(page: PageFile, layoutByDir: ReadonlyMap<string, LayoutFile>): LayoutFile[] {
-  if (page.record || page.fields.layout === 'bare' || !layoutByDir.size) return [];
+  if (page.record || !layoutByDir.size) return [];
+  const barePage = page.fields.layout === 'bare';
   const rel = page.module.startsWith('./pages/') ? page.module.slice('./pages/'.length) : page.module;
   const slash = rel.lastIndexOf('/');
   const folder = slash >= 0 ? rel.slice(0, slash) : '';
@@ -337,7 +400,7 @@ function layoutsForPage(page: PageFile, layoutByDir: ReadonlyMap<string, LayoutF
   const matched: LayoutFile[] = [];
   for (const prefix of prefixes) {
     const found = layoutByDir.get(prefix);
-    if (found) matched.push(found);
+    if (found && (!barePage || found.bare === true)) matched.push(found);
   }
   return matched;
 }

@@ -258,7 +258,7 @@
   }
 
   [data-slot='field-label'] {
-    font-weight: var(--m-weight-strong);
+    font-weight: var(--type-label-weight, var(--m-weight-medium));
   }
 
   [data-slot='avatar'] {

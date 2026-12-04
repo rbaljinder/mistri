@@ -148,7 +148,7 @@
     font-size: var(--m-text);
 
     & label {
-      font-weight: 550;
+      font-weight: var(--type-label-weight, var(--m-weight-medium));
       cursor: pointer;
     }
   }
