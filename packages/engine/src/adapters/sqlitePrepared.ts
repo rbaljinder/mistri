@@ -1,6 +1,7 @@
 /** Per-handle bounded LRU cache of prepared SQLite statements for hot adapter reads and writes. */
 import type { DatabaseSync, SQLInputValue, StatementColumnMetadata, StatementResultingChanges, StatementSync } from 'node:sqlite';
 import { metrics } from './telemetry/metrics.js';
+import { recordDbQuery, serverTimingOn } from './telemetry/serverTiming.js';
 
 const MAX_PREPARED = 256;
 const MAX_SQL_LENGTH = 16_384;
@@ -68,6 +69,7 @@ export function sqliteAllBigInts(
   sql: string,
   params: readonly SQLInputValue[],
 ): { rows: Array<Record<string, unknown>>; columns: readonly StatementColumnMetadata[] } {
+  const start = serverTimingOn() ? performance.now() : -1;
   const { statement, evict } = acquire(db, sql, true);
   try {
     const rows = statement.all(...params) as Array<Record<string, unknown>>;
@@ -75,6 +77,8 @@ export function sqliteAllBigInts(
   } catch (error) {
     evict();
     throw error;
+  } finally {
+    if (start >= 0) recordDbQuery('app', performance.now() - start);
   }
 }
 
@@ -84,6 +88,7 @@ export function sqliteGetBigInts(
   sql: string,
   params: readonly SQLInputValue[],
 ): { row: Record<string, unknown> | undefined; columns: readonly StatementColumnMetadata[] } {
+  const start = serverTimingOn() ? performance.now() : -1;
   const { statement, evict } = acquire(db, sql, true);
   try {
     const row = statement.get(...params) as Record<string, unknown> | undefined;
@@ -91,17 +96,22 @@ export function sqliteGetBigInts(
   } catch (error) {
     evict();
     throw error;
+  } finally {
+    if (start >= 0) recordDbQuery('app', performance.now() - start);
   }
 }
 
 /** Execute a cached write statement (`UPDATE`, `DELETE`) returning its change metadata. */
 export function sqliteRun(db: DatabaseSync, sql: string, params: readonly SQLInputValue[]): StatementResultingChanges {
+  const start = serverTimingOn() ? performance.now() : -1;
   const { statement, evict } = acquire(db, sql, false);
   try {
     return statement.run(...params);
   } catch (error) {
     evict();
     throw error;
+  } finally {
+    if (start >= 0) recordDbQuery('app', performance.now() - start);
   }
 }
 

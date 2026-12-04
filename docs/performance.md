@@ -194,3 +194,8 @@ unintended statement fails a test.
 | `--ui-p95-ms` | 5000 | successful-journey p95 gate |
 | `--max-error-rate` | 0 | 0–1 |
 | `--production` | off | the built `dist/` server and client instead of source mode |
+
+## The web-platform benchmark harness
+
+`npm run bench:web-platform` (`scripts/bench-web-platform.mjs`) seeds and starts `examples/apps/foundry` with `MISTRI_SERVER_TIMING=1` and measures Cold SSR MISS vs. Warm ISR HIT across TTFB (p50/p95), `Server-Timing` database round trips (asserting `0` on warm ISR HIT), brotli HTML/CSS/JS wire transfer, optional Chromium LCP/CLS (`--browser`), and optional side-by-side comparison (`--compare <url>`). Pass `--check` to enforce budgets in CI, `--json` for machine-readable output, or `--report <file>` to write a Markdown table.
+
