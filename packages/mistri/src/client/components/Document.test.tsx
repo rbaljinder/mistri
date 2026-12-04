@@ -256,9 +256,9 @@ test('on paper a table is held to the sheet: unbroken figures, wrapping text cel
   const { readFileSync } = await import('node:fs');
   const css = readFileSync('packages/mistri/src/client/components/Document.css', 'utf8');
   const print = css.slice(css.indexOf('@media print'));
-  expect(print).toMatch(/\.doc-table \{ table-layout: auto; width: 100%; \}/);
+  expect(print).toMatch(/\.doc-table \{ table-layout: fixed; width: 100%; \}/);
   expect(print).toMatch(/\.doc-table td \{ overflow-wrap: anywhere; \}/);
-  expect(print).toMatch(/\.doc-table td\.is-figure \{ white-space: nowrap; overflow-wrap: normal; word-break: normal; width: 1%; \}/);
+  expect(print).toMatch(/\.doc-table td\.is-figure \{ white-space: nowrap; overflow-wrap: normal; word-break: normal; \}/);
   expect(print).toMatch(/\.doc-table th \{ white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; \}/);
   expect(print).toMatch(/\.doc-table\[data-wide\] :is\(th, td\)/);
 });

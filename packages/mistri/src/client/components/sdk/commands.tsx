@@ -311,8 +311,8 @@ export function openForm(
       createElement(CommandForm, {
         action,
         owner: ownerFor(action, key),
-        label: options.recordLabel ?? '',
-        ...(options.label ? { verbLabel: options.label } : {}),
+        label: options.label ?? '',
+        ...(options.verbLabel ? { verbLabel: options.verbLabel } : {}),
         ...(row ? { row } : {}),
         initial: input,
         headless: true,
@@ -427,7 +427,7 @@ async function runCommand(
     }
   }
   if (parsedInput === undefined && action.confirm && !options.review) {
-    const titleLabel = options.label || action.label;
+    const titleLabel = options.verbLabel || action.label;
     const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
     if (
       !(await confirmFor({
@@ -437,7 +437,7 @@ async function runCommand(
           : action.final
             ? say('finalConfirmBody')
             : say('confirmBody', { label: titleLabel }),
-        confirmLabel: confirmCopy?.yes ?? (options.label || action.submitLabel || titleLabel),
+        confirmLabel: confirmCopy?.yes ?? (options.verbLabel || action.submitLabel || titleLabel),
       }))
     )
       return { status: 'closed' };
@@ -865,7 +865,7 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
     if (action.reason && !reason) return refuse(say('asksAReason', { label }), options.quiet);
     if (!(await matches(record))) return refuse(say('isNotAvailableOnThisRecord', { label }), options.quiet);
     if (action.confirm) {
-      const titleLabel = options.label || label;
+      const titleLabel = options.verbLabel || label;
       const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
       if (
         !(await confirmFor({
@@ -875,7 +875,7 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
             : action.final
               ? say('finalConfirmBody')
               : say('confirmBody', { label: titleLabel }),
-          confirmLabel: confirmCopy?.yes ?? (options.label || action.submitLabel || titleLabel),
+          confirmLabel: confirmCopy?.yes ?? (options.verbLabel || action.submitLabel || titleLabel),
         }))
       )
         return { status: 'closed' };

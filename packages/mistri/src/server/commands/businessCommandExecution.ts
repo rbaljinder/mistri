@@ -46,15 +46,7 @@ import {
 } from './businessCommands.js';
 import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow, type WriteTable } from './commandDb.js';
 import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
-import {
-  auditCommandRead,
-  noteReadAuditCommitted,
-  ReadAuditFailed,
-  type CommandReadAudit,
-  type HeldReadAuditEntry,
-  type ReadAuditSink,
-} from '../readAudit.js';
-import { assertReadAuditRow } from '../../adapters/readAudit/readAudit.js';
+import { auditCommandRead, flushHeldReadAudits, holdCommandReadAudit, noteReadAuditCommitted } from '../readAudit.js';
 import { FLOW_TELL, flowCommandOf } from './flowCommandBrand.js';
 import { compileWhen, failingCondition, recordPartHolds, type DerivedFailure, whenHolds, whenPerson } from './commandWhen.js';
 import { whenRefusalSentence } from './commandSaying.js';
@@ -774,20 +766,7 @@ async function executeUntraced(
                   throw new BusinessCommandExecutionError('frozen', 'not_applied', undefined, key, frozenTarget.said);
               }
             }
-            const heldAudits: HeldReadAuditEntry[] = [];
-            const heldAudit: CommandReadAudit | undefined = authorized.readAudit && {
-              ...authorized.readAudit,
-              sink: Object.freeze<ReadAuditSink>({
-                ...authorized.readAudit.sink,
-                held: true,
-                append: async (row, connection) => {
-                  if (typeof journal.appendReadAudit !== 'function')
-                    throw new Error('this database keeps no read audit in a command transaction');
-                  assertReadAuditRow(row);
-                  heldAudits.push({ row, connection });
-                },
-              }),
-            };
+            const { heldAudits, heldAudit } = holdCommandReadAudit(authorized.readAudit, journal.appendReadAudit?.bind(journal));
             const auditedTables = authorized.audited?.tables;
             const operations = new TransactionOperations(true);
             const accept = <Request, Result>(request: Request, run: (request: Request) => Promise<Result>, read = false) => {
@@ -873,16 +852,7 @@ async function executeUntraced(
               throw error;
             }
             await targets();
-            if (heldAudits.length) {
-              try {
-                const auditRows = heldAudits.map((entry) => entry.row);
-                for (let i = 0; i < auditRows.length; i += 256) await journal.appendReadAudit!(auditRows.slice(i, i + 256));
-              } catch (error) {
-                throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
-                  cause: error,
-                });
-              }
-            }
+            await flushHeldReadAudits(journal.appendReadAudit?.bind(journal), heldAudits);
             return heldAudits;
           }),
         ),
@@ -1414,20 +1384,7 @@ async function executeUntraced(
               /* Inside the command's transaction, so through its journal: a second writer would nest in it (SQLite
                refuses that) or wait on it. Buffered in order while reads run (including Promise.all waves) and flushed
                in one batch before COMMIT, so audited reads never serialize a command's pipelined queries. */
-              const heldAudits: HeldReadAuditEntry[] = [];
-              const heldAudit: CommandReadAudit | undefined = authorized.readAudit && {
-                ...authorized.readAudit,
-                sink: Object.freeze<ReadAuditSink>({
-                  ...authorized.readAudit.sink,
-                  held: true,
-                  append: async (row, connection) => {
-                    if (typeof journal.appendReadAudit !== 'function')
-                      throw new Error('this database keeps no read audit in a command transaction');
-                    assertReadAuditRow(row);
-                    heldAudits.push({ row, connection });
-                  },
-                }),
-              };
+              const { heldAudits, heldAudit } = holdCommandReadAudit(authorized.readAudit, journal.appendReadAudit?.bind(journal));
               /* The target is the one read of the executor's own that the read audit hears: the person acted on that
                record, so it is a line under this command whether or not a lookup or the handler reads it too. */
               const auditedTarget = authorized.audited?.tables.get(command.target);
@@ -2113,16 +2070,9 @@ async function executeUntraced(
               )
                 throw new BusinessCommandExecutionError('temporarily_unavailable');
               if (heldAudits.length) {
-                try {
-                  const auditRows = heldAudits.map((entry) => entry.row);
-                  for (let i = 0; i < auditRows.length; i += 256) await journal.appendReadAudit!(auditRows.slice(i, i + 256));
-                  const committedAudits = [...heldAudits];
-                  afterCommit.push(() => noteReadAuditCommitted(committedAudits, authorized.readAudit?.policies));
-                } catch (error) {
-                  throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
-                    cause: error,
-                  });
-                }
+                await flushHeldReadAudits(journal.appendReadAudit?.bind(journal), heldAudits);
+                const committedAudits = [...heldAudits];
+                afterCommit.push(() => noteReadAuditCommitted(committedAudits, authorized.readAudit?.policies));
               }
               if (track === undefined) await journal.commit(receipt, audits.length === 1 ? audits[0] : audits, eventBatch);
               // The receipt, its audit and the replay check are one statement: taken, this attempt rolls back and replays it.
