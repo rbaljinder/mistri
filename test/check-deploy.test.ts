@@ -266,6 +266,19 @@ describe('deployFindings', () => {
     );
     assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_SHUTDOWN_GRACE: '9999' } }))), ['error deploy-shutdown-budget']);
   });
+
+  test('CDN purge env vars reject partial Cloudflare config and insecure remote webhook URLs', () => {
+    assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CLOUDFLARE_ZONE_ID: 'z1' } }))), ['error deploy-cdn-purge']);
+    assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CLOUDFLARE_API_TOKEN: 't1' } }))), ['error deploy-cdn-purge']);
+    assert.deepEqual(
+      deployFindings(input({ env: { MISTRI_CLOUDFLARE_ZONE_ID: 'z1', MISTRI_CLOUDFLARE_API_TOKEN: 't1' } })),
+      [],
+    );
+    assert.deepEqual(codes(deployFindings(input({ env: { MISTRI_CDN_PURGE_URL: 'http://cdn.example/purge' } }))), [
+      'error deploy-cdn-purge',
+    ]);
+    assert.deepEqual(deployFindings(input({ env: { MISTRI_CDN_PURGE_URL: 'https://cdn.example/purge' } })), []);
+  });
 });
 
 describe('mistri check --deploy', () => {

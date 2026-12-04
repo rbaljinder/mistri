@@ -9,9 +9,10 @@
  * table a cached page depends on bumps that table's epoch immediately so the
  * next request re-renders fresh HTML rather than serving stale data.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import { DEFAULT_POLICY, request as egressRequest, type EgressPolicy } from '@mistriwork/engine/adapters/http/egress.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
 import { localeCookieName } from '@mistriwork/engine/shared/appLocale.js';
@@ -690,6 +691,15 @@ export function registerPublicCachePurgeHook(registry: Registry, hook: PublicCac
   return publicPageCacheFor(registry).addPurgeHook(hook);
 }
 
+/** Close and release the public HTML cache associated with a registry (unsubscribing any Valkey pub/sub listener). */
+export function closePublicPageCache(registry: Registry | undefined): void {
+  if (!registry) return;
+  const existing = caches.get(registry);
+  if (!existing) return;
+  existing.close();
+  caches.delete(registry);
+}
+
 const CLOUDFLARE_PURGE_TAG_BATCH = 30;
 const CLOUDFLARE_PURGE_DEFAULT_TIMEOUT_MS = 5_000;
 
@@ -744,3 +754,184 @@ export function createCloudflarePurgeHook(options: CloudflarePurgeOptions): Publ
     }
   };
 }
+
+const WEBHOOK_PURGE_DEFAULT_BATCH = 30;
+const WEBHOOK_PURGE_DEFAULT_TIMEOUT_MS = 5_000;
+
+function isLoopbackHost(hostname: string): boolean {
+  const clean = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return clean === 'localhost' || clean === '127.0.0.1' || clean === '::1';
+}
+
+export interface WebhookPurgeOptions {
+  /** Target CDN / edge purge webhook URL (`https://`, or `http://` on loopback). */
+  readonly url: string;
+  /** Optional auth token sent in `Authorization: Bearer <token>` (or raw in `authHeader`). */
+  readonly token?: string;
+  /** Custom auth header name (for example `Fastly-Key`); defaults to `authorization` with `Bearer `. */
+  readonly authHeader?: string;
+  /** Optional HMAC-SHA256 signing secret: emits `x-mistri-timestamp` and `x-mistri-signature: sha256=<hex>` over `${timestamp}.${body}`. */
+  readonly signingSecret?: string;
+  /** Maximum tags per outbound webhook request (defaults to 30). */
+  readonly batchSize?: number;
+  /** Per-request timeout in ms (defaults to 5000). */
+  readonly timeoutMs?: number;
+  /** Allow plain `http://` to non-loopback hosts (default false). */
+  readonly allowInsecure?: boolean;
+  /** Allow private RFC1918/loopback targets via core egress (defaults to true for loopback URLs, false otherwise). */
+  readonly allowPrivate?: boolean;
+  /** Optional fetch implementation override (useful for testing or custom agents). */
+  readonly fetch?: typeof globalThis.fetch;
+  /** Optional non-fatal error callback when the webhook returns non-2xx or network errors occur. */
+  readonly onError?: (error: unknown, tags: readonly string[]) => void;
+}
+
+/**
+ * Create a generic, SSRF-safe CDN `Cache-Tag` / `Surrogate-Key` purge webhook hook.
+ * Dispatches through core egress (`@mistriwork/engine/adapters/http/egress.js`) with
+ * DNS-checked addresses, no redirects, bounded timeout, and optional HMAC-SHA256 signing
+ * so edge purge traffic never blocks database writes or SSR serving.
+ */
+export function createWebhookPurgeHook(options: WebhookPurgeOptions): PublicCachePurgeHook {
+  const rawUrl = options.url.trim();
+  if (!rawUrl) throw new TypeError('createWebhookPurgeHook requires a non-empty url.');
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new TypeError(`createWebhookPurgeHook: "${rawUrl}" is not a valid URL.`);
+  }
+  const loopback = isLoopbackHost(parsed.hostname);
+  const isHttp = parsed.protocol === 'http:';
+  if (parsed.protocol !== 'https:' && !(isHttp && (loopback || options.allowInsecure))) {
+    throw new TypeError(`createWebhookPurgeHook requires an https:// URL (got "${parsed.protocol}//${parsed.host}").`);
+  }
+  const batchSize = Math.max(1, Math.min(256, Math.floor(options.batchSize ?? WEBHOOK_PURGE_DEFAULT_BATCH)));
+  const timeoutMs = Math.max(100, options.timeoutMs ?? WEBHOOK_PURGE_DEFAULT_TIMEOUT_MS);
+  const token = options.token?.trim() || undefined;
+  const authHeader = options.authHeader?.trim() || undefined;
+  const signingSecret = options.signingSecret?.trim() || undefined;
+  const policy: EgressPolicy = {
+    ...DEFAULT_POLICY,
+    allowPrivate: options.allowPrivate ?? loopback,
+    allowLinkLocal: false,
+    insecure: isHttp,
+    connectTimeoutMs: Math.min(timeoutMs, 5_000),
+    timeoutMs,
+  };
+
+  return async (event) => {
+    if (!event.tags.length) return;
+    for (let i = 0; i < event.tags.length; i += batchSize) {
+      const batch = event.tags.slice(i, i + batchSize);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const body = JSON.stringify({
+        appId: event.appId,
+        reason: event.reason,
+        tags: batch,
+        ...(event.tables ? { tables: event.tables } : {}),
+        ...(event.customTags ? { customTags: event.customTags } : {}),
+        timestamp,
+      });
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+      };
+      if (token) {
+        if (!authHeader || authHeader.toLowerCase() === 'authorization') {
+          headers.authorization = `Bearer ${token}`;
+        } else {
+          headers[authHeader] = token;
+        }
+      }
+      if (signingSecret) {
+        const sig = createHmac('sha256', signingSecret).update(`${timestamp}.${body}`).digest('hex');
+        headers['x-mistri-timestamp'] = timestamp;
+        headers['x-mistri-signature'] = `sha256=${sig}`;
+      }
+      try {
+        if (options.fetch) {
+          const res = await options.fetch(parsed.toString(), {
+            method: 'POST',
+            headers,
+            body,
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (!res.ok) {
+            options.onError?.(new Error(`CDN purge webhook returned HTTP ${res.status}.`), batch);
+          }
+        } else {
+          const reply = await egressRequest(
+            parsed,
+            {
+              method: 'POST',
+              headers,
+              text: { type: 'application/json', body },
+              discard: true,
+              kind: 'webhook',
+            },
+            policy,
+          );
+          if (reply.status < 200 || reply.status >= 300) {
+            options.onError?.(new Error(`CDN purge webhook returned HTTP ${reply.status}.`), batch);
+          }
+        }
+      } catch (error) {
+        options.onError?.(error, batch);
+      }
+    }
+  };
+}
+
+/**
+ * Validate and wire environment-configured CDN edge purge hooks onto a Registry's `PublicPageCache`.
+ *
+ * Supported env vars:
+ * - Generic webhook: `MISTRI_CDN_PURGE_URL`, optional `MISTRI_CDN_PURGE_TOKEN`,
+ *   `MISTRI_CDN_PURGE_HEADER`, `MISTRI_CDN_PURGE_SECRET`.
+ * - Cloudflare Enterprise `Cache-Tag`: `MISTRI_CLOUDFLARE_ZONE_ID` + `MISTRI_CLOUDFLARE_API_TOKEN`
+ *   (fails fast if only one of the pair is set).
+ */
+export function configurePublicCachePurgeFromEnv(
+  registry: Registry,
+  env: NodeJS.ProcessEnv = process.env,
+  onError?: (error: unknown, tags: readonly string[]) => void,
+): () => void {
+  const cleanups: Array<() => void> = [];
+  const cfZone = env.MISTRI_CLOUDFLARE_ZONE_ID?.trim();
+  const cfToken = env.MISTRI_CLOUDFLARE_API_TOKEN?.trim();
+  if (Boolean(cfZone) !== Boolean(cfToken)) {
+    throw new Error(
+      'CDN purge configuration is incomplete: set both MISTRI_CLOUDFLARE_ZONE_ID and MISTRI_CLOUDFLARE_API_TOKEN, or unset both.',
+    );
+  }
+  if (cfZone && cfToken) {
+    cleanups.push(
+      registerPublicCachePurgeHook(
+        registry,
+        createCloudflarePurgeHook({ zoneId: cfZone, apiToken: cfToken, ...(onError ? { onError } : {}) }),
+      ),
+    );
+  }
+  const webhookUrl = env.MISTRI_CDN_PURGE_URL?.trim();
+  if (webhookUrl) {
+    const token = env.MISTRI_CDN_PURGE_TOKEN?.trim() || undefined;
+    const authHeader = env.MISTRI_CDN_PURGE_HEADER?.trim() || undefined;
+    const signingSecret = env.MISTRI_CDN_PURGE_SECRET?.trim() || undefined;
+    cleanups.push(
+      registerPublicCachePurgeHook(
+        registry,
+        createWebhookPurgeHook({
+          url: webhookUrl,
+          ...(token ? { token } : {}),
+          ...(authHeader ? { authHeader } : {}),
+          ...(signingSecret ? { signingSecret } : {}),
+          ...(onError ? { onError } : {}),
+        }),
+      ),
+    );
+  }
+  return () => {
+    for (const stop of cleanups) stop();
+  };
+}
+

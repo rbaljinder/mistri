@@ -27,6 +27,7 @@ import { embedOrigin } from './issuerConfig.js';
 import { bridgeFetch } from './fetchBridge.js';
 import { SurfaceTokenRefused } from '../auth/surfaceToken.js';
 import type { SearchProvider } from '../app/searchProvider.js';
+import type { PublicCachePurgeHook } from '../http/publicPageCache.js';
 import type { MountedServing } from '../cli/serve.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { defaultServerSettings, withServerSettings, type ServerSettings } from '@mistriwork/engine/adapters/serverSettings.js';
@@ -58,6 +59,11 @@ export interface HandlerOptions {
    * answering the connections declared by resources' `search` blocks. Closed with `close()`.
    */
   search?: SearchProvider;
+  /**
+   * Non-blocking edge CDN purge hook fired whenever a write invalidates cached public HTML
+   * tables, custom tags, or an App (`createCloudflarePurgeHook`, `createWebhookPurgeHook`, or custom).
+   */
+  onPublicCacheInvalidate?: PublicCachePurgeHook;
   /** A host on another origin than `publicOrigin`, or framing the App's pages. */
   embed?: {
     /**
@@ -221,10 +227,15 @@ async function start(
   settings: ServerSettings,
   embedOrigins: readonly string[],
   search?: SearchProvider,
+  onPublicCacheInvalidate?: PublicCachePurgeHook,
 ): Promise<MountedServing> {
   const { Registry } = await import('@mistriwork/engine/server/connections.js');
   const registry = new Registry();
   try {
+    if (onPublicCacheInvalidate) {
+      const { registerPublicCachePurgeHook } = await import('../http/publicPageCache.js');
+      registerPublicCachePurgeHook(registry, onPublicCacheInvalidate);
+    }
     /* The config's identity and email sections are registered by serviceConnections. */
     const [{ readStartupConfig }, { loadStartupApps }, { isRowPolicyApp, isTenantApp }] = await Promise.all([
       import('../serviceConnections.js').then(() => import('@mistriwork/engine/server/cli/config.js')),
@@ -320,7 +331,9 @@ export function createHandler(options: HandlerOptions): Handler {
   const ready = prepare(options, base, origin, embedOrigins)
     .then((prepared) => {
       settings = prepared.settings;
-      return withServerSettings(prepared.settings, () => start(prepared.opts, prepared.settings, embedOrigins, options.search));
+      return withServerSettings(prepared.settings, () =>
+        start(prepared.opts, prepared.settings, embedOrigins, options.search, options.onPublicCacheInvalidate),
+      );
     })
     .then(
       (serving) => {
