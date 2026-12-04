@@ -101,6 +101,14 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
       const twice = await f.call(`${named('es')}&locale=en`);
       assert.equal(twice.status, 400, twice.text);
       assert.equal(twice.body.code, 'invalid_input');
+      // The SSR document shell also honors ?locale= on <html lang="...">, overriding Accept-Language.
+      const htmlEs = await f.call(`/f/apply${via(NORTH)}&locale=es`, { headers: { 'accept-language': 'en' } });
+      assert.equal(htmlEs.status, 200);
+      assert.match(htmlEs.text, /<html\b[^>]*\blang="es"/i);
+      const htmlEn = await f.call(`/f/apply${via(NORTH)}&locale=en`, { headers: { 'accept-language': 'es' } });
+      assert.equal(htmlEn.status, 200);
+      assert.match(htmlEn.text, /<html\b[^>]*\blang="en"/i);
+
       // The list of forms names nothing in its address.
       assert.equal((await f.call('/api/forms?locale=es')).status, 400);
 

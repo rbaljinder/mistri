@@ -44,7 +44,13 @@ const shown = (path: string) => {
  * refused still names its connection, sources and machines, which is all these commands need of it; `check` says
  * the rest. Throws with the sentence to print when it does not load at all.
  */
-async function loadTargetApp(appDir: string, opts: Options, config: StartupConfig, commands?: string): Promise<LoadedApp> {
+async function loadTargetApp(
+  appDir: string,
+  opts: Options,
+  config: StartupConfig,
+  commands?: string,
+  allowPartial = true,
+): Promise<LoadedApp> {
   const deploymentAuth = deploymentAuthOf(config);
   try {
     return await loadApp(appDir, {
@@ -56,8 +62,11 @@ async function loadTargetApp(appDir: string, opts: Options, config: StartupConfi
       ...(commands !== undefined ? { commands } : {}),
     });
   } catch (error) {
-    if (!(error instanceof AppProblems && error.partial))
-      throw new Error(`the App in ${shown(appDir)} did not load: ${refusalHeadline(error).split('\n')[0]}`, { cause: error });
+    if (!allowPartial || !(error instanceof AppProblems && error.partial)) {
+      const detail =
+        error instanceof AppProblems && error.problems.length ? error.problems.join('; ') : refusalHeadline(error).split('\n')[0];
+      throw new Error(`the App in ${shown(appDir)} did not load: ${detail}`, { cause: error });
+    }
     return { path: appDir, dir: appDir, app: error.partial as AppDef, pages: [], sources: {} };
   }
 }
@@ -81,7 +90,7 @@ interface MigrateAppRun extends MigrateApp {
 /** `mistri migrate`, as the App framework extends it. */
 export const MIGRATE_APPS: MigrateHost<MigrateAppRun> = {
   async app(appDir, { opts, config, command }) {
-    let loaded = await loadTargetApp(appDir, opts, config, opts.commands);
+    let loaded = await loadTargetApp(appDir, opts, config, opts.commands, command !== 'stores');
     let jobs = opts.jobs;
     /* A build holds its commands and jobs as the bundles it was built with, not as a commands.ts beside its
        manifest, so the definition alone named no command, and `stores up` provisioned nothing a command, an

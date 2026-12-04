@@ -64,7 +64,7 @@ export { useAddressState };
 export { fillBuckets } from '@mistriwork/engine/shared/autoBucket.js';
 /* An App's control kit (Preview): its module imports `defineUiKit` from here so the kit and the page share the one seam. */
 export { defineUiKit } from '@mistriwork/ui';
-export { Avatar, CheckCards, DateField, Drawer, Modal, Pagination, Popover, Tabs, Tooltip } from '@mistriwork/ui';
+export { Avatar, CheckCards, Drawer, Modal, Pagination, Popover, Tabs, Tooltip } from '@mistriwork/ui';
 export { PageHeader } from '@mistriwork/ui/views.js';
 export { DateNav } from './DateNav.js';
 
@@ -438,12 +438,16 @@ export function CommandButton({
 }: Omit<RowButtonProps, 'row'> & { command: string; row?: RowButtonProps['row']; values?: Readonly<Record<string, unknown>> }) {
   const handle = useCommand(command);
   const host = useUiHost();
+  const scope = useContext(UiScopeContext);
+  const listed = useContext(ListResource);
   const label = props.label ?? handle.label;
+  const resource = handle.resource ?? resourceOfRow(row) ?? listed ?? scope?.from;
+  const recordLabel = row === NO_ROW || !resource ? undefined : host.rowTitle(resource, row);
   /* `values` are the run's input, as `run(row, values)` takes them: complete, the command is sent; short of what it
      asks, its form opens filled with them (a Take a payment button beside the amount owed). */
   const run = () =>
     void handle
-      .run(row, values, { label })
+      .run(row, values, { label, ...(recordLabel ? { recordLabel } : {}) })
       .then((outcome) => {
         if (outcome.status === 'applied')
           host.announce(done ?? outcome.message ?? say('commandDone', { label }), 'ok', { output: outcome.output });

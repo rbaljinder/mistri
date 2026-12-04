@@ -863,3 +863,85 @@ test('a state-machine Kanban board keeps open stages with back-edges before fina
     /unknown_stage.*not a state/,
   );
 });
+
+test('confirm is allowed on commands with only optional inputs and validates/interpolates {column} placeholders', async () => {
+  const { interpolateConfirm } = await import('../packages/mistri/src/shared/appMachine.js');
+  assert.equal(interpolateConfirm('Cancel {applicant} ({amount})?', { applicant: 'Ada', amount: 420 }), 'Cancel Ada (420)?');
+  assert.equal(interpolateConfirm('Cancel {applicant}?', {}), 'Cancel?');
+
+  const optionalCmd = catalogOf({
+    decline: { target: 'application', targets: 'one', input: { note: { type: 'text', optional: true } } },
+    escalate: { target: 'application', targets: 'one', input: { reason: { type: 'text' } } },
+  });
+  const okApp = parseAppConfig(
+    {
+      id: 'lending',
+      name: 'Lending',
+      connection: 'main',
+      resources: {
+        application: {
+          actions: {
+            decline: {
+              label: 'Decline',
+              command: 'decline',
+              confirm: { title: 'Decline {amount}?', body: 'Status is {status}.' },
+            },
+          },
+        },
+      },
+      views: { apps: { kind: 'list', from: 'application' } },
+      home: 'apps',
+    },
+    'confirm optional test',
+    { commands: optionalCmd },
+  );
+  assert.equal(resolveResources(okApp, schema).problems.length, 0);
+
+  // Required inputs still refuse confirm.
+  assert.throws(
+    () =>
+      parseAppConfig(
+        {
+          id: 'lending',
+          name: 'Lending',
+          connection: 'main',
+          resources: {
+            application: {
+              actions: { escalate: { label: 'Escalate', command: 'escalate', confirm: true } },
+            },
+          },
+          views: { apps: { kind: 'list', from: 'application' } },
+          home: 'apps',
+        },
+        'confirm required test',
+        { commands: optionalCmd },
+      ),
+    /confirm/,
+  );
+
+  // Unknown {column} placeholder is flagged at check/serve time.
+  const badPlaceholder = parseAppConfig(
+    {
+      id: 'lending',
+      name: 'Lending',
+      connection: 'main',
+      resources: {
+        application: {
+          actions: {
+            decline: {
+              label: 'Decline',
+              command: 'decline',
+              confirm: { title: 'Decline {missing_col}?' },
+            },
+          },
+        },
+      },
+      views: { apps: { kind: 'list', from: 'application' } },
+      home: 'apps',
+    },
+    'confirm placeholder test',
+    { commands: optionalCmd },
+  );
+  const problems = resolveResources(badPlaceholder, schema).problems.join('\n');
+  assert.match(problems, /missing_col/);
+});

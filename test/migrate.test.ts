@@ -187,6 +187,13 @@ INSERT INTO "odd;name" VALUES ('it''s; fine', E'\\'; still');
         "INSERT INTO \"odd;name\" VALUES ('it''s; fine', E'\\'; still')",
       ],
     );
+
+    // Hundreds of comment lines must split in linear time without regex backtracking and skip comment-only chunks.
+    const comments = Array.from({ length: 250 }, (_, i) => `-- comment line ${i}; still comment`).join('\n');
+    const started = performance.now();
+    const out = splitPostgres(`${comments}\nSELECT 1;\n/* comment only; */\n${comments}\n`);
+    assert.deepEqual(out, [`${comments}\nSELECT 1`]);
+    assert.ok(performance.now() - started < 200, 'splitPostgres should stay linear on long comment blocks');
   });
 
   test('the lock is the number Flyway takes for the same table, and Flyway is told everything through its environment', () => {

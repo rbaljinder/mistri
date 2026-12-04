@@ -298,7 +298,7 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   const written = Promise.resolve()
     .then(() => sink.append(row, read.connection, delivery))
     .then(() => {
-      emitReadAuditRow(row, read.connection);
+      if (!sink.held) emitReadAuditRow(row, read.connection);
     })
     .catch((error: unknown) => {
       if (recent.get(key)?.written === written) recent.delete(key);
@@ -326,12 +326,24 @@ function readAuditCoalesceKey(row: ReadAuditRow): string {
   ].join('\0');
 }
 
-/** Record held command read-audit rows in the coalesce cache only after their transaction commits. */
-export function noteReadAuditCommitted(rows: readonly ReadAuditRow[], policies?: ReadonlyMap<string, ReadAuditPolicy>): void {
+/** A held read-audit row paired with the connection it read, emitted to stream sinks only after its transaction commits. */
+export interface HeldReadAuditEntry {
+  readonly row: ReadAuditRow;
+  readonly connection: string;
+}
+
+/** Record held command read-audit rows in the coalesce cache and notify stream sinks only after their transaction commits. */
+export function noteReadAuditCommitted(
+  rows: readonly (ReadAuditRow | HeldReadAuditEntry)[],
+  policies?: ReadonlyMap<string, ReadAuditPolicy>,
+): void {
   if (!rows.length) return;
   const now = Date.now();
   const settled = Promise.resolve();
-  for (const row of rows) {
+  for (const item of rows) {
+    const row = 'row' in item ? item.row : item;
+    const connection = 'row' in item ? item.connection : undefined;
+    if (connection !== undefined) emitReadAuditRow(row, connection);
     const coalesceMs = policies?.get(row.resource)?.coalesceMs ?? DEFAULT_READ_AUDIT_COALESCE_MS;
     if (coalesceMs <= 0) continue;
     const key = readAuditCoalesceKey(row);

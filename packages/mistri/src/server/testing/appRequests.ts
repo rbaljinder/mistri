@@ -86,6 +86,7 @@ interface ServedSchema {
     id: string;
     name: string;
     columns: Array<{ name: string; type?: string; primaryKey: boolean; references?: { table: string; column: string } }>;
+    computed?: Record<string, { type?: string }>;
   }>;
 }
 
@@ -410,7 +411,12 @@ export function appRequests<
        types say it is. */
     const { schema } = await describe();
     const found = schema.tables.find((candidate) => candidate.id === table || candidate.name === table);
-    const flags = found?.columns.filter((column) => /^bool/i.test(column.type ?? '')).map((column) => column.name) ?? [];
+    const flags = [
+      ...(found?.columns.filter((column) => /^bool/i.test(column.type ?? '')).map((column) => column.name) ?? []),
+      ...Object.entries(found?.computed ?? {})
+        .filter(([, column]) => column.type === 'boolean')
+        .map(([name]) => name),
+    ];
     return {
       ok: true,
       status: result.status,

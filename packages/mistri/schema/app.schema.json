@@ -2265,11 +2265,34 @@
           "description": "Opt-in: a star on the records, so a reader can keep them in Favorites."
         },
         "frozen": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500,
-          "pattern": "\\S",
-          "description": "Rows that take no change: a condition in the query language, judged against the stored row ('status = closed'). A row it matches is refused every update, delete and command on every door (409 frozen) and drawn read-only; creating rows is unaffected."
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "\\S"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["when"],
+              "properties": {
+                "when": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500,
+                  "pattern": "\\S"
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "\\S"
+                }
+              }
+            }
+          ],
+          "description": "Rows that take no change: a condition in the query language ('status = closed') or { when, message? }, judged against the stored row. A row it matches is refused every update, delete and command on every door (409 frozen) and drawn read-only; creating rows is unaffected."
         },
         "settings": {
           "type": "string",

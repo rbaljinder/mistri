@@ -9,7 +9,7 @@ import { say } from '../copy/forms/components/DateField.js';
 import { appWord, messageLanguage, subscribeMessages } from '../messages.js';
 
 /* Read when a field draws, so a catalog worn later is the one said. */
-const words = (): DateFieldWords => ({
+export const dateFieldWords = (): DateFieldWords => ({
   timePattern: appWord('mistri.form.timeHint', say('hhMm')),
   enterDateAndTime: (format) => appWord('mistri.form.enterDateAndTime', say('enterADateAndTime', { format }), { format }),
   enterDate: (format) => appWord('mistri.form.enterDate', say('enterADateInYyyy', { format }), { format }),
@@ -33,7 +33,13 @@ const words = (): DateFieldWords => ({
 });
 
 /** A date field, or a date and a wall-clock time. No input is parsed as an instant or shifted by a timezone. */
-export function DateField(props: Omit<DateFieldProps, 'words' | 'calendarIcon'>) {
+export function DateField(props: Omit<DateFieldProps, 'words' | 'calendarIcon'> & Partial<Pick<DateFieldProps, 'words' | 'calendarIcon'>>) {
   useSyncExternalStore(subscribeMessages, messageLanguage, messageLanguage);
-  return <Field {...props} words={words()} calendarIcon={<Icon name="calendar-blank" size={18} />} />;
+  return (
+    <Field
+      {...props}
+      words={props.words ?? dateFieldWords()}
+      calendarIcon={props.calendarIcon ?? <Icon name="calendar-blank" size={18} />}
+    />
+  );
 }

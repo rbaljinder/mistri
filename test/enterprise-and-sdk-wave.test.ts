@@ -24,7 +24,14 @@ import { Bucket } from '../packages/mistri/src/server/files/bucket.js';
 import { presignUrl } from '../packages/mistri/src/server/files/sigv4.js';
 import { renderApiReactHooks } from '../packages/mistri/src/server/api/apiHooksGen.js';
 import { runApiClient } from '../packages/mistri/src/server/cli/apiClientCommand.js';
-import { auditQueryRead, forgetReadAuditCoalescing, ReadAuditFailed, withReadRoute } from '../packages/mistri/src/server/readAudit.js';
+import {
+  auditQueryRead,
+  forgetReadAuditCoalescing,
+  noteReadAuditCommitted,
+  ReadAuditFailed,
+  withReadRoute,
+  type HeldReadAuditEntry,
+} from '../packages/mistri/src/server/readAudit.js';
 import { createBatchedNdjsonAuditSink, registerReadAuditStreamSink } from '../packages/mistri/src/server/readAuditStream.js';
 import { buildTenantArchive, verifyTenantArchive, type TenantArchive } from '../packages/mistri/src/server/tenant/tenantArchive.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
@@ -345,6 +352,36 @@ test('H4: Post-commit SIEM read-audit stream batches NDJSON without ever breakin
     assert.equal(lines[0].connection, 'main');
     assert.equal(batched.stats().delivered, 2);
 
+    // 1b. Held command read audits must NOT stream before commit (e.g. if rolled back) and stream once committed.
+    const heldRows: HeldReadAuditEntry[] = [];
+    const heldAccess = {
+      audited: new Map([['patients', 'patient']]),
+      readAudit: {
+        app: 'clinic',
+        tenant: 't1',
+        actor: 'doc-1',
+        held: true,
+        append: async (row: HeldReadAuditEntry['row']) => {
+          heldRows.push({ row, connection: 'main' });
+        },
+      },
+    };
+    await withReadRoute('command', () =>
+      auditQueryRead(
+        heldAccess,
+        schema,
+        'main',
+        { table: 'patients', filter: { groups: [[{ column: 'id', op: '=', value: 'p3' }]] }, offset: 0, limit: 1 },
+        { columns: ['id'], rows: [{ id: 'p3' }], ms: 1, sql },
+      ),
+    );
+    await batched.flush();
+    assert.equal(heldRows.length, 1);
+    assert.equal(batched.stats().delivered, 2, 'held audit must not emit before transaction commit');
+    noteReadAuditCommitted(heldRows);
+    await batched.flush();
+    assert.equal(batched.stats().delivered, 3, 'held audit emits once committed');
+
     // 2. If durable append fails, ReadAuditFailed is still thrown and NOTHING is streamed to SIEM.
     const failingAccess = {
       audited: new Map([['patients', 'patient']]),
@@ -371,7 +408,7 @@ test('H4: Post-commit SIEM read-audit stream batches NDJSON without ever breakin
       ReadAuditFailed,
     );
     await batched.close();
-    assert.equal(batched.stats().delivered, 2);
+    assert.equal(batched.stats().delivered, 3);
     assert.equal(sinkErrors.length, 0);
   } finally {
     unsubBatched();

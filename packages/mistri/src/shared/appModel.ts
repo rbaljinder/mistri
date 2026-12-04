@@ -1081,6 +1081,17 @@ export interface AppChoice {
   required?: true;
 }
 
+/** A resource's `frozen` condition, optionally paired with a user-facing refusal message. */
+type AppFrozenRule = string | { readonly when: string; readonly message?: string };
+
+/** The query condition of a resource's `frozen` rule. */
+export const frozenCondition = (frozen: AppFrozenRule | undefined): string | undefined =>
+  typeof frozen === 'string' ? frozen : frozen?.when;
+
+/** The optional custom refusal sentence of a resource's `frozen` rule. */
+export const frozenMessage = (frozen: AppFrozenRule | undefined): string | undefined =>
+  typeof frozen === 'object' ? frozen?.message : undefined;
+
 export interface ResourceDef {
   /** The physical table in its source's catalog, when the name alone does not find it. */
   physical?: string;
@@ -1118,10 +1129,10 @@ export interface ResourceDef {
   /** A settings record: the resource's one row, opened from the reader's
       settings (the account menu) under these words. */
   settings?: string;
-  /** Rows that take no change: a condition in the query language (`status = closed`), judged against the stored row.
+  /** Rows that take no change: a condition in the query language (`status = closed`) or `{ when, message? }`, judged against the stored row.
       A row it matches is refused every update, delete and command on every door (409 `frozen`) and drawn read-only;
       creating rows is unaffected (appTransitions.ts). */
-  frozen?: string;
+  frozen?: AppFrozenRule;
   /** What one record is called and several: the New button, a split's detail heading, a page's
       label and a list's when they say none. Absent, the table's own name. */
   noun?: AppNoun;

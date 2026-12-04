@@ -595,9 +595,6 @@
     text-align: center;
     gap: var(--space-4h);
     padding: var(--space-8) var(--space-6);
-    border-radius: var(--radius-card);
-    border: 1px dashed var(--line-strong);
-    background: var(--raised);
 
     &[data-compact] {
       padding: var(--space-6) var(--space-5);

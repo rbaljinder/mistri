@@ -1233,5 +1233,24 @@
       }
     }
   }
+
+  @media (max-width: 760px), (pointer: coarse) {
+    .nx-chip,
+    .nx-chip[data-size="sm"] {
+      min-height: calc(44px / var(--density-zoom, 1));
+    }
+
+    .nx-chip-remove {
+      position: relative;
+      min-width: 1.75rem;
+      min-height: 1.75rem;
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: -0.5rem;
+      }
+    }
+  }
 }
 }

@@ -512,13 +512,22 @@ function projectAfresh(
           (table) => !capabilities?.resources[table]?.appendOnly && Object.keys(app.resources?.[table]?.links ?? {}).length > 0,
         )
       : [];
-  const allViewsVisible = Object.keys(permitted.views).length === Object.keys(surface.app.views).length;
+  const allViewsVisible = Object.entries(surface.app.views).every(
+    ([id, view]) => (isFormView(view) && view.public !== true) || Object.hasOwn(permitted.views, id),
+  );
   const allPagesVisible = realmPages.length === surface.pages.length;
+  const anyRoleReads = (tableId: string): boolean => {
+    const roleMap = app.auth?.roles;
+    if (!roleMap) return true;
+    return Object.values(roleMap).some((role) => role.read === true || (Array.isArray(role.read) && role.read.includes(tableId)));
+  };
   const allTablesVisible =
     fullSchema !== undefined &&
     fullSchema.tables.every(
       (table) =>
-        (realm === 'tenant' && app.resources?.[table.id]?.owner === 'platform') || schema.tables.some((shown) => shown.id === table.id),
+        (realm === 'tenant' && app.resources?.[table.id]?.owner === 'platform') ||
+        !anyRoleReads(table.id) ||
+        schema.tables.some((shown) => shown.id === table.id),
     );
   const allRoutesVisible = !signedOut && allViewsVisible && allPagesVisible && allTablesVisible;
   const answer: AppPayloadApp = {

@@ -252,13 +252,14 @@ test('the lines are a table under a repeating header, figures to the right in ce
   expect(tableNode.hasAttribute('data-wide')).toBe(false);
 });
 
-test('on paper a table is held to the sheet: fixed layout, cells that wrap, tighter type for many columns', async () => {
+test('on paper a table is held to the sheet: unbroken figures, wrapping text cells, tighter type for many columns', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync('packages/mistri/src/client/components/Document.css', 'utf8');
   const print = css.slice(css.indexOf('@media print'));
-  expect(print).toMatch(/\.doc-table \{ table-layout: fixed; \}/);
+  expect(print).toMatch(/\.doc-table \{ table-layout: auto; width: 100%; \}/);
   expect(print).toMatch(/\.doc-table td \{ overflow-wrap: anywhere; \}/);
-  expect(print).toMatch(/\.doc-table th \{ overflow-wrap: normal; word-break: normal; hyphens: none; \}/);
+  expect(print).toMatch(/\.doc-table td\.is-figure \{ white-space: nowrap; overflow-wrap: normal; word-break: normal; width: 1%; \}/);
+  expect(print).toMatch(/\.doc-table th \{ white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; \}/);
   expect(print).toMatch(/\.doc-table\[data-wide\] :is\(th, td\)/);
 });
 

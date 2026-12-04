@@ -22,6 +22,7 @@ import { api, columnLabel, findTable, humanName, state, toast } from '@mistriwor
 import { recordKey as checkedRecordKey } from '@mistriwork/kit/client/resourceRequests.js';
 import { updateAttempts, updateOwnerKey, type UpdateOwner } from '@mistriwork/kit/client/updateAttempts.js';
 import type { AppAction, AppCommandAction, AppUpdateAction } from '../../shared/app.js';
+import { interpolateConfirm } from '../../shared/appMachine.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
@@ -108,6 +109,7 @@ export function ActionBar({
   tableId,
   actions,
   recordKey,
+  row,
   label,
   matches,
   queryScope,
@@ -525,6 +527,7 @@ export function ActionBar({
           action={operation?.action ?? form.action}
           owner={operation?.owner ?? form.owner}
           label={label}
+          row={row}
           isCurrent={hostIsCurrent}
           onApplied={refreshCommanded}
           onClose={(closed?: CommandOperation) => {
@@ -544,6 +547,7 @@ export function ActionBar({
           tableId={tableId}
           action={asking.action}
           label={label}
+          row={row}
           onAnswer={(yes) => {
             setAsking(null);
             if (yes && asking.current()) write.mutate(asking);
@@ -720,11 +724,13 @@ function Confirm({
   tableId,
   action,
   label,
+  row,
   onAnswer,
 }: {
   tableId: string;
   action: AppUpdateAction;
   label: string;
+  row?: Readonly<Record<string, unknown>>;
   onAnswer: (yes: boolean) => void;
 }) {
   const table = findTable(tableId) as TableMeta | undefined;
@@ -735,8 +741,8 @@ function Confirm({
     onAnswer(yes);
   };
   const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
-  const title = confirmCopy?.title ?? `${action.label}?`;
-  const body = confirmCopy?.body ?? (action.final ? say('finalConfirmBody') : undefined);
+  const title = confirmCopy?.title ? interpolateConfirm(confirmCopy.title, row) : `${action.label}?`;
+  const body = confirmCopy?.body ? interpolateConfirm(confirmCopy.body, row) : action.final ? say('finalConfirmBody') : undefined;
   const yes = confirmCopy?.yes ?? action.submitLabel ?? action.label;
   return (
     <Modal className="confirm action-confirm" ariaLabel={title} onClose={() => answer(false)}>
@@ -771,7 +777,7 @@ function Confirm({
       </table>
       <div className="confirm-actions">
         <Button variant="secondary" onClick={() => answer(false)}>
-          {dismissLabel(action.label)}
+          {dismissLabel(action.label, yes)}
         </Button>
         <Button variant="primary" onClick={() => answer(true)}>
           {yes}

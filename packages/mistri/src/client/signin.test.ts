@@ -84,7 +84,6 @@ test.each([390, 1440].flatMap((width) => ['', 'sidebar-hidden', 'app-topnav'].ma
       '#table-filter',
       '.sidebar-reveal',
       '#topnav',
-      '#querybar',
       '#db-label',
       '#conn-picker',
       '.topbar-actions',
@@ -94,6 +93,8 @@ test.each([390, 1440].flatMap((width) => ['', 'sidebar-hidden', 'app-topnav'].ma
     ]) {
       expect(document.querySelector(selector), selector).not.toBeVisible();
     }
+    expect(document.querySelector('#querybar')).toBeNull();
+    expect(document.querySelector('#query')).toBeNull();
     expect(screen.queryByRole('searchbox', { name: 'Filter tables' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Email' })).toHaveFocus();
     expect(fetch).not.toHaveBeenCalled();

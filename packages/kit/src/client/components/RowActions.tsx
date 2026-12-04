@@ -22,12 +22,14 @@ import { say } from '../copy/lists/components/RowActions.js';
 function RowMenu({
   table,
   record,
+  row,
   label,
   actions,
   onDone,
 }: {
   table: TableMeta;
   record: Record<string, unknown>;
+  row: Record<string, unknown>;
   label: string;
   actions: AppAction[];
   onDone: () => void;
@@ -62,6 +64,7 @@ function RowMenu({
         tableId={table.id}
         actions={actions}
         recordKey={record}
+        row={row}
         label={label}
         matches={(when) => rootMatches(table, record, when, connection)}
         canUpdate={writeAllowed(table.id)}
@@ -99,7 +102,7 @@ export function RowActions({
         const label = String((labelOf ? labelOf(row) : rowLabel(table, row)) ?? say('common.untitled'));
         return (
           <RowDecoration key={id} rowKey={id} store={store}>
-            <RowMenu table={table} record={key} label={label} actions={actions} onDone={onDone} />
+            <RowMenu table={table} record={key} row={row} label={label} actions={actions} onDone={onDone} />
           </RowDecoration>
         );
       })}

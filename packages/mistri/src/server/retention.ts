@@ -51,7 +51,7 @@ export function retentionJob(options: RetentionJobOptions): BuiltInJob {
     id: 'mistri-retention',
     every: parseEvery(RETENTION_EVERY, 'UTC'),
     async run() {
-      const windows = retentionMs(retention);
+      const windows = retentionMs(retention, prune.now?.());
       let failure: unknown;
       for (const target of distinct) {
         try {

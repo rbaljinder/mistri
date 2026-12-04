@@ -27,6 +27,7 @@ export function showSignIn(info, site, opening = {}) {
   // The bar is not drawn (signin-door): the App's mark is over the card (SignIn.tsx). The bar still holds the name
   // for the places that read it (the tab's mark, a screen reader walking the page's landmarks).
   shellBody().classList.add('app-mode', 'signed-out', 'signin-door');
+  $('querybar')?.remove();
   /* A tenant's saved name, where its head carries one, as its logo and tab icon already are: the door says it, not
      the App's (a field report). `info.app` is only ever said; the App is addressed by `info.id`. */
   const named = headBrandingName();

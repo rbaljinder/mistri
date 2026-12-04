@@ -20,7 +20,7 @@ import {
 } from '@mistriwork/engine/shared/schema.js';
 import { parseViewQuery, tryResolvePath } from '@mistriwork/engine/shared/view.js';
 import { checkedPerson } from './appMe.js';
-import { grantsByRole, isFormView, restatedOf, type AppDef } from './appModel.js';
+import { frozenCondition, grantsByRole, isFormView, restatedOf, type AppDef } from './appModel.js';
 import { restatedDefaults } from '@mistriwork/engine/shared/displayDefaults.js';
 import type { PageDef } from '@mistriwork/engine/shared/pageModel.js';
 import { appCommandGrants, resolveAppAccess } from './appAccess.js';
@@ -191,7 +191,8 @@ export function appLiteralWarnings(app: AppDef, pages: readonly PageDef[], schem
           Object.entries(action.set).flatMap(([column, value]) => outside(table, column, value) ?? []),
         );
     }
-    if (resource.frozen) say(`resources "${name}", frozen`, conditionLiterals(schema, table, resource.frozen));
+    const frozenQuery = frozenCondition(resource.frozen);
+    if (frozenQuery) say(`resources "${name}", frozen`, conditionLiterals(schema, table, frozenQuery));
     for (const [segment, rule] of Object.entries(resource.segments ?? {})) {
       if (usedSegments.has(`${table.id}:${segment}`)) continue;
       say(`resources "${name}", segment "${segment}"`, conditionLiterals(schema, table, rule.query));

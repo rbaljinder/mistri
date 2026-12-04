@@ -27,7 +27,10 @@ import { useFieldControl } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { changeDetails, type ChangeDetails } from './changeDetails.js';
+import type { FieldFrame } from './fieldFrame.js';
 import type { DateFieldCalendarProps } from './internal/DateFieldCalendar.js';
+import { Frame } from './internal/Frame.js';
+import { useSurfaceSeam } from './internal/surfaceSeam.js';
 import {
   clampDate,
   dateBounds,
@@ -154,12 +157,36 @@ function readDate(text: string, mask: { order: string[] }): string | undefined {
   return isPickerDate(iso) ? iso : undefined;
 }
 
+/** Built-in English words used when `DateField` is rendered without a kit catalog. */
+const DEFAULT_WORDS: DateFieldWords = Object.freeze<DateFieldWords>({
+  timePattern: 'HH:MM',
+  enterDateAndTime: (format: string) => `Enter a date and time in ${format} format.`,
+  enterDate: (format: string) => `Enter a date in ${format} format.`,
+  dateAndTimeFormat: (format: string) => `Date and time format is ${format}.`,
+  dateFormat: (format: string) => `Date format is ${format}.`,
+  openWithKeys: 'Press Alt and Down Arrow to open the calendar.',
+  chooseDate: (label?: string) => (label ? `Choose date for ${label}` : 'Choose date'),
+  calendar: (label?: string) => (label ? `Calendar for ${label}` : 'Choose date'),
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  clear: 'Clear',
+  today: 'Today',
+  time: (label?: string) => (label ? `Time for ${label}` : 'Time'),
+});
+
+const DEFAULT_CALENDAR_ICON = (
+  <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
+    <rect x={3} y={5} width={18} height={16} rx={2} />
+    <path d="M16 3v4M8 3v4M3 10h18" />
+  </svg>
+);
+
 /** Props for the `DateField` ISO date and wall-clock date-time picker control. */
-export interface DateFieldProps {
-  id: string;
-  words: DateFieldWords;
+export interface DateFieldProps extends Partial<FieldFrame> {
+  id?: string;
+  words?: DateFieldWords;
   /** Drawn in the calendar button. */
-  calendarIcon: ReactNode;
+  calendarIcon?: ReactNode;
   value: string;
   /** Typed text is preserved, including an incomplete date; callers validate on commit. `day-press` is a day (or Clear,
       or Today) chosen in the calendar. */
@@ -213,12 +240,48 @@ const OPENS = new Set<string>(['trigger-hover', 'trigger-press', 'outside-press'
 const openReason = (said: string | undefined): DateFieldOpenReason =>
   said === 'imperative' ? 'imperative-action' : said && OPENS.has(said) ? (said as DateFieldOpenReason) : 'implicit';
 
+function hasFieldFrame(props: DateFieldProps): boolean {
+  return (
+    props.label !== undefined ||
+    props.hint !== undefined ||
+    props.problem !== undefined ||
+    props.tip !== undefined ||
+    props.optional !== undefined ||
+    props.reserve !== undefined ||
+    props.labelHidden !== undefined
+  );
+}
+
 /** A date field, or a date and a wall-clock time. No input is parsed as an instant or shifted by a timezone. */
 function DefaultDateField(props: DateFieldProps) {
+  if (hasFieldFrame(props)) {
+    const { label, hint, problem, required, labelHidden, optional, tip, reserve, kind, className, ...controlProps } = props;
+    return (
+      <Frame
+        label={label ?? ''}
+        hint={hint}
+        problem={problem}
+        required={required}
+        labelHidden={labelHidden}
+        optional={optional}
+        tip={tip}
+        reserve={reserve}
+        kind={kind}
+        className={className}
+      >
+        <DateFieldControl {...controlProps} required={required} />
+      </Frame>
+    );
+  }
+  return <DateFieldControl {...props} />;
+}
+
+function DateFieldControl(props: DateFieldProps) {
+  const seam = useSurfaceSeam();
   const {
     id,
-    words,
-    calendarIcon,
+    words: wordsProp,
+    calendarIcon = DEFAULT_CALENDAR_ICON,
     value,
     onValueChange,
     onBlur,
@@ -242,10 +305,12 @@ function DefaultDateField(props: DateFieldProps) {
     'aria-invalid': invalid,
     'aria-describedby': describedBy,
   } = props;
+  const words = wordsProp ?? seam?.defaultWords?.().dateField ?? DEFAULT_WORDS;
   const legacyChange = (props as { onChange?: (value: string, details: ChangeDetails<'input-change' | 'day-press'>) => void }).onChange;
   const legacyAriaLabel = (props as unknown as Record<string, unknown>)['aria-label'] as string | undefined;
   const legacyRef = (props as { inputRef?: Ref<HTMLInputElement> }).inputRef;
   const label = ariaLabel ?? legacyAriaLabel;
+  const triggerLabel = label ?? (typeof props.label === 'string' ? props.label : undefined);
   const targetRef = ref ?? legacyRef;
   const emit = (next: string, details: ChangeDetails<'input-change' | 'day-press'>) => {
     onValueChange?.(next, details);
@@ -368,6 +433,7 @@ function DefaultDateField(props: DateFieldProps) {
   };
   const shut = disabled || !configuredBounds;
   const DrawnCalendar = CalendarBody;
+  const fallbackId = useId();
   const fieldProps = useFieldControl()?.props({}) as Record<string, unknown> | undefined;
   const fieldId = typeof fieldProps?.id === 'string' && fieldProps.id ? fieldProps.id : undefined;
   const fieldLabelledBy =
@@ -392,7 +458,7 @@ function DefaultDateField(props: DateFieldProps) {
       onBlur={leave}
     >
       <Input
-        id={id || fieldId}
+        id={id || fieldId || fallbackId}
         ref={input}
         name={name}
         type="text"
@@ -425,7 +491,7 @@ function DefaultDateField(props: DateFieldProps) {
         <input
           type="time"
           data-slot="date-field-time"
-          aria-label={words.time(label || undefined)}
+          aria-label={words.time(triggerLabel || undefined)}
           disabled={disabled}
           value={(splitDateTime(value)?.time ?? '').slice(0, 5)}
           onChange={(event) => {
@@ -449,12 +515,12 @@ function DefaultDateField(props: DateFieldProps) {
           changeOpen(next, told(openReason(details.reason), details));
         }}
       >
-        <PopoverTrigger ref={trigger} aria-label={words.chooseDate(label || undefined)} disabled={shut} data-variant="quiet">
+        <PopoverTrigger ref={trigger} aria-label={words.chooseDate(triggerLabel || undefined)} disabled={shut} data-variant="quiet">
           {calendarIcon}
         </PopoverTrigger>
         <PopoverContent
           ref={setPopup}
-          aria-label={words.calendar(label || undefined)}
+          aria-label={words.calendar(triggerLabel || undefined)}
           data-kind="calendar"
           align="end"
           sideOffset={6}

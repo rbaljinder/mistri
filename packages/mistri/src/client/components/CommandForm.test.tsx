@@ -1262,3 +1262,54 @@ test('invalid submit focuses first focusable descendant of a choice group and on
   await user.type(minInput, '2');
   expect(within(dialog).queryByText('Max must be at least min.')).toBeNull();
 });
+
+test('CommandForm interpolates {column} confirm templates, honors verbLabel override, and uses Close to dismiss Cancel-prefixed verbs', async () => {
+  const { CommandForm } = await import('./CommandForm.js');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(client);
+  api.mockImplementation(async (path: string) => (path.endsWith('/prepare') ? { expectedVersion: 2 } : success));
+
+  const cancelAction: AppCommandAction = {
+    ...action,
+    label: 'Cancel order',
+    confirm: { title: 'Cancel {code}?', body: 'Customer {customer} will be notified.' },
+    command: {
+      ...action.command,
+      input: [{ name: 'note', label: 'Note', type: 'text', required: false }],
+    },
+  };
+  const first = render(
+    <QueryClientProvider client={client}>
+      <CommandForm
+        action={cancelAction}
+        owner={owner}
+        label="Order #42"
+        row={{ code: 'ORD-42', customer: 'Ada' }}
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Cancel ORD-42?' });
+  await vi.waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Customer Ada will be notified.'));
+  expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+  first.unmount();
+
+  // verbLabel overrides title and submit button label without repeating the label as a subtitle.
+  render(
+    <QueryClientProvider client={client}>
+      <CommandForm
+        action={{ ...action, label: 'Update status', command: { ...action.command, input: [] } }}
+        owner={owner}
+        label="Order #42"
+        verbLabel="Decline"
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const overrideDialog = await screen.findByRole('dialog', { name: 'Decline' });
+  expect(within(overrideDialog).getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+  expect(within(overrideDialog).getByText('Order #42')).toBeInTheDocument();
+});

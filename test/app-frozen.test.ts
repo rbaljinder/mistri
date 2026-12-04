@@ -172,10 +172,8 @@ test('Save and Delete refuse a frozen row with 409 frozen and leave it as it was
     const refused = await update(2, { name: 'Late edit' });
     assert.equal(refused.status, 409, JSON.stringify(refused.body));
     assert.equal(refused.body.errors[0].code, 'frozen');
-    assert.equal(
-      refused.body.errors[0].message,
-      'This lead is frozen (status in (closed, void) and locked_at is not empty); it cannot be changed.',
-    );
+    assert.equal(refused.body.errors[0].message, 'This lead is frozen and cannot be changed.');
+    assert.ok(!refused.body.errors[0].message.includes('locked_at'));
     assert.equal((await update(4, { name: 'Renamed' })).body.errors[0].code, 'frozen');
     assert.equal(row(2)!.name, 'Sealed');
     const removed = await post('/api/delete', { app: 'desk', table: 'lead', key: { id: 2 }, confirm: true });
@@ -284,7 +282,7 @@ const schema: DatabaseSchema = {
     },
   ],
 };
-const declared = (frozen: string) =>
+const declared = (frozen: string | { when: string; message?: string }) =>
   parseAppConfig(
     {
       id: 'desk',
@@ -300,10 +298,20 @@ const declared = (frozen: string) =>
 
 test('check: a frozen condition over an unknown column or with bad syntax is a definition error naming the resource', () => {
   assert.deepEqual(appTransitionRules(declared('status = closed'), schema).problems, []);
-  assert.ok(appTransitionRules(declared('status = closed'), schema).rules.get('lead')?.frozenWhen);
+  const rule = appTransitionRules(declared('status = closed'), schema).rules.get('lead')?.frozenWhen;
+  assert.ok(rule);
+  assert.equal(rule.said, 'This lead is frozen and cannot be changed.');
+  const custom = appTransitionRules(
+    declared({ when: 'status = closed', message: 'Signed leads are sealed and cannot be edited.' }),
+    schema,
+  );
+  assert.deepEqual(custom.problems, []);
+  assert.equal(custom.rules.get('lead')?.frozenWhen?.said, 'Signed leads are sealed and cannot be edited.');
+  assert.equal(custom.rules.get('lead')?.frozenWhen?.text, 'status = closed');
   const unknown = appTransitionRules(declared('colour = red'), schema).problems.join('\n');
   assert.match(unknown, /resources "lead": frozen "colour = red": /);
   const syntax = appTransitionRules(declared('status ='), schema).problems.join('\n');
   assert.match(syntax, /resources "lead": frozen "status =": /);
   assert.throws(() => declared('  '), /frozen/);
+  assert.throws(() => declared({ when: 'status = closed', message: '  ' }), /frozen\.message/);
 });

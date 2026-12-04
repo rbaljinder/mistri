@@ -2124,6 +2124,7 @@ test('a record that is gone is said once, for the whole page, with nothing offer
     },
   });
   await screen.findByText('This customer no longer exists. It may have been deleted.');
+  expect(document.querySelector('[data-mistri-state="not-found"]')).not.toBeNull();
   // The name the link carried is not the heading of a record that is not there.
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Customer not found');
   expect(screen.getByRole('button', { name: 'Back to the customer list' })).toBeInTheDocument();

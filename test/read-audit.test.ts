@@ -26,6 +26,7 @@ import { loadAppRuntimeResources } from '../packages/mistri/src/server/app/appRu
 import { provisionStores } from '../packages/mistri/src/server/maintenance.js';
 import {
   appendSqliteReadAudit,
+  provisionSqliteReadAudit,
   readSqliteReadAudit,
   sqliteReadAuditReady,
 } from '../packages/mistri/src/adapters/readAudit/sqliteReadAudit.js';
@@ -1234,5 +1235,88 @@ test('outbox delivery end-to-end: audited reads commit via local WAL outbox and 
     if (previousOutboxDir === undefined) delete process.env.MISTRI_READ_AUDIT_OUTBOX_DIR;
     else process.env.MISTRI_READ_AUDIT_OUTBOX_DIR = previousOutboxDir;
     rmSync(outboxDir, { recursive: true, force: true });
+  }
+});
+
+test('read-audit upgrade: pre-1.1.0 SQLite store lacking the link route upgrades in place, preserves rows, and refuses tampered layouts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mistri-read-audit-upgrade-'));
+  const file = join(dir, 'audit.db');
+  const tamperedFile = join(dir, 'tampered.db');
+  try {
+    // Provision the current layout first to get exact store_meta, app_setting, indexes, and triggers,
+    // then rewrite the log table to the exact pre-1.1.0 9-route CHECK constraint (without 'link').
+    new DatabaseSync(file).close();
+    provisionSqliteReadAudit(file);
+    let db = new DatabaseSync(file);
+    try {
+      const tableName = '__mistri_read_audit_row';
+      const currentDdl = (
+        db.prepare(`SELECT sql FROM main.sqlite_schema WHERE type = 'table' AND name = ?`).get(tableName) as { sql: string }
+      ).sql;
+      const oldDdl = currentDdl.replace(", 'link')", ')');
+      assert.notEqual(oldDdl, currentDdl, 'current read-audit DDL should include link route');
+      const triggers = db
+        .prepare(`SELECT name, sql FROM main.sqlite_schema WHERE type = 'trigger' AND tbl_name = ?`)
+        .all(tableName) as Array<{ name: string; sql: string }>;
+      const indexes = db
+        .prepare(`SELECT name, sql FROM main.sqlite_schema WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`)
+        .all(tableName) as Array<{ name: string; sql: string }>;
+      db.exec(`DROP TABLE "${tableName}"`);
+      db.exec(oldDdl);
+      for (const idx of indexes) db.exec(idx.sql);
+      for (const trg of triggers) db.exec(trg.sql);
+
+      // Seed a pre-upgrade row with an explicit id.
+      db.prepare(
+        `INSERT INTO "${tableName}" (id, at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, 1, ?, NULL, ?, NULL, NULL)`,
+      ).run(42, '2026-01-02T00:00:00.000Z', 'desk', '', 'user:1', 'incident', 'page', '{"id":1}', '["1"]', '["viewer"]');
+
+      assert.equal(sqliteReadAuditReady(db), false);
+    } finally {
+      db.close();
+    }
+
+    const upgraded = provisionSqliteReadAudit(file);
+    assert.equal(upgraded.provisioned, true);
+
+    db = new DatabaseSync(file);
+    try {
+      assert.equal(sqliteReadAuditReady(db), true);
+
+      // Existing row and its exact id survived the rebuild.
+      const existing = readSqliteReadAudit(db, { app: 'desk', limit: 10 });
+      assert.equal(existing.length, 1);
+      assert.equal(existing[0].id, 42);
+      assert.equal(existing[0].route, 'page');
+
+      // New 'link' route is now accepted, and re-running provision is idempotent.
+      appendSqliteReadAudit(db, {
+        at: '2026-01-03T00:00:00.000Z',
+        app: 'desk',
+        tenant: '',
+        actor: 'link:abc',
+        resource: 'incident',
+        route: 'link',
+        record: '1',
+      });
+      const after = readSqliteReadAudit(db, { app: 'desk', limit: 10 });
+      assert.equal(after.length, 2);
+      assert.equal(after[0].route, 'link');
+    } finally {
+      db.close();
+    }
+    assert.equal(provisionSqliteReadAudit(file).provisioned, false);
+
+    // Tampered/foreign layout is still strictly refused.
+    const tampered = new DatabaseSync(tamperedFile);
+    try {
+      tampered.exec('CREATE TABLE "__mistri_read_audit_row" (id INTEGER PRIMARY KEY, bogus TEXT)');
+    } finally {
+      tampered.close();
+    }
+    assert.throws(() => provisionSqliteReadAudit(tamperedFile), ReadAuditUnavailable);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

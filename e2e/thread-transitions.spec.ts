@@ -49,7 +49,7 @@ test.describe('Thread transitions', () => {
     await page.getByRole('menuitem', { name: /^Cancel issue/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Cancel issue: reason' });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(status()).toBe('in_progress');
     await page.getByRole('button', { name: 'More actions', exact: true }).click();

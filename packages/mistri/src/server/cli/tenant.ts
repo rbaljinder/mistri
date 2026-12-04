@@ -272,6 +272,29 @@ export async function startTenantServing(
       });
       return testControl ? { testControl } : {};
     };
+    const testHost = withTestControl(() => made?.jobs);
+    if ((testHost.testControl || opts.dev) && api && !/^postgres(?:ql)?:\/\//i.test(auth.store)) {
+      const { DatabaseSync } = await import('node:sqlite');
+      const { randomUUID } = await import('node:crypto');
+      const { SQLITE_API_TOKEN_TABLES } = await import('../../adapters/auth/sqliteApiTokenLayout.js');
+      const { provisionSqliteApiTokenStore } = await import('../auth/provisionSqliteApiTokenStore.js');
+      const { captureAuthStoreExclusion } = await import('../auth/sqliteStoreIdentity.js');
+      const probe = new DatabaseSync(auth.store, { readOnly: true });
+      const provisioned = Boolean(
+        probe.prepare('SELECT 1 FROM main.sqlite_schema WHERE name = ? COLLATE BINARY').get(SQLITE_API_TOKEN_TABLES.token),
+      );
+      probe.close();
+      if (!provisioned) {
+        const exclusions = [
+          ...(authStoreExclusion ? [authStoreExclusion] : []),
+          ...registry
+            .configs()
+            .filter((c) => !/^(?:postgres(?:ql)?|mysql|https?):\/\//i.test(c.url))
+            .map((c) => captureAuthStoreExclusion(c.url)),
+        ];
+        provisionSqliteApiTokenStore(auth.store, { appId: loaded.app.id, storeId: randomUUID(), exclusions });
+      }
+    }
     try {
       owner = await createTenantAuthenticatedHttpServer({
         loaded,
@@ -287,7 +310,7 @@ export async function startTenantServing(
         publicURL,
         /* A test host's setup (http/testControl.ts): none unless startTestApp started this process. Its jobs are the
            host's, made with it, so they are read when a test runs one. */
-        ...withTestControl(() => made?.jobs),
+        ...testHost,
         ...(api ? { api: { ...api, ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}) } } : {}),
       });
       made = owner;

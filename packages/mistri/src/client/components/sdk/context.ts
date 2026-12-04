@@ -130,6 +130,8 @@ export type UiCommandOutcome =
     };
 export interface UiCommandOptions {
   label?: string;
+  /** The target record's display name for the dialog subtitle, kept separate from the verb `label`. */
+  recordLabel?: string;
   /** A public page's human check: the token its widget gave, sent with the run (`auth.challenge`). */
   challenge?: string;
   /** The key a run that names no record is sent under: a UUID the component made once for this intent and keeps (in

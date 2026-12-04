@@ -30,12 +30,15 @@ interface Asked {
 }
 
 /** The paths a read walks from one base, collected into the tables they land on. */
-function walker(schema: DatabaseSchema, baseId: string, into: Set<string>) {
+function walker(schema: DatabaseSchema, baseId: string, into: Set<string>, seen = new Set<string>()) {
   /* A path that does not resolve reaches nothing: the run refuses it. One that ends on the base's own column, a
-     reference included, has no hops and so reaches nothing either. Virtual paths (`cover`, `tags`, rollups) read
-     subquery tables, so those underlying tables are reached too. */
+     reference included, has no hops and so reaches nothing either. Virtual paths (`cover`, `tags`, rollups, and
+     computed columns over them or over dotted paths) read underlying tables, so those tables are reached too. */
   const path = (value: unknown) => {
     if (typeof value !== 'string') return;
+    const visitKey = `${baseId}\0${value}`;
+    if (seen.has(visitKey)) return;
+    seen.add(visitKey);
     const resolved = tryResolvePath(schema, baseId, value).resolved;
     if (!resolved) return;
     for (const fk of resolved.hops) into.add(fk.to.table);
@@ -45,7 +48,15 @@ function walker(schema: DatabaseSchema, baseId: string, into: Set<string>) {
       into.add(resolved.tags.to);
     }
     if (resolved.rollup) {
-      for (const read of rollupReads(resolved.rollup)) into.add(read.table);
+      for (const read of rollupReads(resolved.rollup)) {
+        into.add(read.table);
+        const rollupWalk = walker(schema, read.table, into, seen);
+        for (const field of read.fields) if (field.includes('.')) rollupWalk.path(field);
+      }
+    }
+    if (resolved.computed) {
+      const computedWalk = resolved.table.id === baseId ? path : walker(schema, resolved.table.id, into, seen).path;
+      for (const dep of resolved.computed.reads) computedWalk(dep);
     }
   };
   const filter = (value: unknown): void => {
@@ -60,7 +71,7 @@ function walker(schema: DatabaseSchema, baseId: string, into: Set<string>) {
         const inner = tableNamed(schema, within.table);
         if (inner) {
           into.add(inner.id);
-          walker(schema, inner.id, into).filter(within.filter);
+          walker(schema, inner.id, into, seen).filter(within.filter);
         } else {
           into.add(within.table);
         }
@@ -71,7 +82,7 @@ function walker(schema: DatabaseSchema, baseId: string, into: Set<string>) {
       const child = tableNamed(schema, any.via.slice(0, Math.max(0, any.via.lastIndexOf('.'))));
       if (!child) continue;
       into.add(child.id);
-      walker(schema, child.id, into).filter(any.filter);
+      walker(schema, child.id, into, seen).filter(any.filter);
     }
   };
   const aggregate = (value: unknown) => {

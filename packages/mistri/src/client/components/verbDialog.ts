@@ -11,10 +11,16 @@ import { say as sayCommon } from '../copy/forms/components/CommandForm.js';
 import { resourceOf } from '@mistriwork/kit/client/components/appRooms.js';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const startsWithWord = (phrase: string, word: string) => {
+  const p = phrase.trim().toLowerCase();
+  const w = word.trim().toLowerCase();
+  return p === w || p.startsWith(`${w} `);
+};
 
-/** What a dialog's dismiss button says: Cancel, except where the verb is itself "Cancel", which it must not repeat. */
-export function dismissLabel(verb: string): string {
-  return same(verb, sayCommon('common.cancel')) ? sayCommon('common.close') : sayCommon('common.cancel');
+/** What a dialog's dismiss button says: Cancel, except where the verb is itself "Cancel" or starts with "Cancel ". */
+export function dismissLabel(...verbs: string[]): string {
+  const cancel = sayCommon('common.cancel');
+  return verbs.some((verb) => startsWithWord(verb, cancel)) ? sayCommon('common.close') : cancel;
 }
 
 /** Whether a line under the title only says the title again. */

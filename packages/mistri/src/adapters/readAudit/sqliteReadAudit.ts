@@ -35,7 +35,7 @@ import {
 
 const { row: log } = READ_AUDIT_TABLES;
 const bytes = (column: string, limit: number) => `length(CAST(${column} AS BLOB)) <= ${limit}`;
-const logDdl = `CREATE TABLE "${log}" (
+const logDdlFor = (tableName: string, routeList: readonly string[]) => `CREATE TABLE "${tableName}" (
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,
   app TEXT COLLATE BINARY NOT NULL CHECK (${bytes('app', READ_AUDIT_LIMITS.app)}),
@@ -43,7 +43,7 @@ const logDdl = `CREATE TABLE "${log}" (
   actor TEXT COLLATE BINARY NOT NULL CHECK (${bytes('actor', READ_AUDIT_LIMITS.actor)}),
   visit TEXT COLLATE BINARY CHECK (${bytes('visit', READ_AUDIT_LIMITS.visit)}),
   resource TEXT COLLATE BINARY NOT NULL CHECK (${bytes('resource', READ_AUDIT_LIMITS.resource)}),
-  route TEXT NOT NULL CHECK (route IN (${READ_ROUTES.map((route) => `'${route}'`).join(', ')})),
+  route TEXT NOT NULL CHECK (route IN (${routeList.map((route) => `'${route}'`).join(', ')})),
   record_key TEXT COLLATE BINARY CHECK (${bytes('record_key', READ_AUDIT_LIMITS.record)}),
   query_json TEXT CHECK (json_valid(query_json) AND ${bytes('query_json', READ_AUDIT_LIMITS.query)}),
   row_count INTEGER CHECK (row_count >= 0),
@@ -55,7 +55,11 @@ const logDdl = `CREATE TABLE "${log}" (
   CHECK ((record_key IS NULL) <> (query_json IS NULL)),
   CHECK ((command IS NULL) <> (route = 'command'))
 )`;
+const PREVIOUS_READ_ROUTES: readonly string[] = READ_ROUTES.filter((route) => route !== 'link');
+const logDdl = logDdlFor(log, READ_ROUTES);
+const previousLogDdl = logDdlFor(log, PREVIOUS_READ_ROUTES);
 const definitions = new Map<string, string>([[log, logDdl]]);
+const previousDefinitions = new Map<string, string>([[log, previousLogDdl]]);
 const INDEXES = new Map<string, string>([
   [READ_AUDIT_RECORD_INDEX, `CREATE INDEX "${READ_AUDIT_RECORD_INDEX}" ON "${log}" (resource, record_key, id)`],
   [READ_AUDIT_AT_INDEX, `CREATE INDEX "${READ_AUDIT_AT_INDEX}" ON "${log}" (at)`],
@@ -83,18 +87,17 @@ function catalog(db: DatabaseSync): CatalogEntry[] {
     .all(...prefixArgs) as unknown as CatalogEntry[];
 }
 
-/** Exactly this version's log table, two indexes and two append-only triggers, nothing else under the prefix, and its `store_meta` and `app_setting` tables. */
-export function sqliteReadAuditReady(db: DatabaseSync): boolean {
+function sqliteReadAuditMatches(db: DatabaseSync, expectedTables: ReadonlyMap<string, string>): boolean {
   if (db.prepare(`SELECT 1 FROM temp.sqlite_schema WHERE ${UNDER_PREFIX} LIMIT 1`).get(...prefixArgs)) return false;
   const entries = catalog(db);
   const tables = entries.filter((entry) => entry.type === 'table');
   const indexes = entries.filter((entry) => entry.type === 'index');
   const triggers = entries.filter((entry) => entry.type === 'trigger');
   if (
-    tables.length !== definitions.size ||
-    tables.some((entry) => definitions.get(entry.name) !== entry.sql) ||
+    tables.length !== expectedTables.size ||
+    tables.some((entry) => expectedTables.get(entry.name) !== entry.sql) ||
     entries.some((entry) => entry.type !== 'table' && entry.type !== 'index' && entry.type !== 'trigger') ||
-    indexes.some((entry) => !((entry.sql === null && definitions.has(entry.tbl_name)) || INDEXES.get(entry.name) === entry.sql)) ||
+    indexes.some((entry) => !((entry.sql === null && expectedTables.has(entry.tbl_name)) || INDEXES.get(entry.name) === entry.sql)) ||
     [...INDEXES.keys()].some((name) => !indexes.some((entry) => entry.name === name)) ||
     triggers.length !== TRIGGERS.size ||
     triggers.some((entry) => TRIGGERS.get(entry.name) !== entry.sql)
@@ -103,6 +106,11 @@ export function sqliteReadAuditReady(db: DatabaseSync): boolean {
   if (!sqliteAppSettingTableReady(db)) return false;
   const row = sqliteStoreMetaReady(db, READ_AUDIT_STORE_ID, READ_AUDIT_VERSION);
   return row !== null && row.bindingJson === null && !row.immutable;
+}
+
+/** Exactly this version's log table, two indexes and two append-only triggers, nothing else under the prefix, and its `store_meta` and `app_setting` tables. */
+export function sqliteReadAuditReady(db: DatabaseSync): boolean {
+  return sqliteReadAuditMatches(db, definitions);
 }
 
 function assertSqliteReadAudit(db: DatabaseSync): void {
@@ -116,7 +124,8 @@ const inMain = (ddl: string) => ddl.replace('CREATE TABLE ', 'CREATE TABLE main.
 
 /**
  * Explicit maintenance. Never run when an App opens: a file without the
- * store gets this version; the same layout again changes nothing; anything
+ * store gets this version; an exact prior v1 route constraint is upgraded in
+ * place preserving all rows; the same layout again changes nothing; anything
  * else under the prefix is refused unchanged.
  */
 export function provisionSqliteReadAudit(existingPath: string): { version: typeof READ_AUDIT_VERSION; provisioned: boolean } {
@@ -140,6 +149,17 @@ export function provisionSqliteReadAudit(existingPath: string): { version: typeo
             layoutRefusal('The read audit store', sqliteStoreMetaVersion(db, READ_AUDIT_STORE_ID), READ_AUDIT_VERSION),
           );
         }
+        provisioned = true;
+      } else if (sqliteReadAuditMatches(db, previousDefinitions)) {
+        const staged = `${log}_upgrade_v1`;
+        const allCols = `id, ${COLUMNS}`;
+        db.exec(inMain(logDdlFor(staged, READ_ROUTES)));
+        db.exec(`INSERT INTO main."${staged}" (${allCols}) SELECT ${allCols} FROM main."${log}"`);
+        for (const name of TRIGGERS.keys()) db.exec(`DROP TRIGGER main."${name}"`);
+        db.exec(`DROP TABLE main."${log}"`);
+        db.exec(`ALTER TABLE main."${staged}" RENAME TO "${log}"`);
+        for (const ddl of INDEXES.values()) db.exec(inMain(ddl));
+        for (const ddl of TRIGGERS.values()) db.exec(ddl);
         provisioned = true;
       }
       assertSqliteReadAudit(db);

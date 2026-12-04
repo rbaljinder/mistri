@@ -31,7 +31,7 @@ import {
 import { observerHome, observerMounted } from '../observe/mount.js';
 import { appLook } from '../../shared/appUi.js';
 import { withIconGlyphs } from '../app/iconPayload.js';
-import { requestLocale } from '../app/readerLocale.js';
+import { askedLocale, requestLocale } from '../app/readerLocale.js';
 import { probe } from '@mistriwork/engine/server/http/probes.js';
 import { embedBoot } from '../embed/boot.js';
 import { observerRoute } from '../observe/mount.js';
@@ -1303,7 +1303,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       density: hosted?.value.theme.density ?? lookDensityFor(worn().ui),
       scheme: hosted ? hosted.value.theme.scheme : lookSchemeFor(worn().ui),
       grounds: hosted ? groundsOf(hosted.value.theme) : lookGroundsFor(worn().ui),
-      ...(req ? { locale: requestLocale(loaded.app, { visitor: true, req }) } : {}),
+      ...(req ? { locale: requestLocale(loaded.app, { visitor: true, req, asked: askedLocale(req) }) } : {}),
       ...(observerMounted() ? { observe: observerHome(mount) } : {}),
       // Its control kit (Preview), preloaded and installed before the first render (http/handler.ts says the same).
       ...(uiKit ? { uiKit } : {}),

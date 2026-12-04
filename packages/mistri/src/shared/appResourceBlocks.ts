@@ -327,11 +327,30 @@ export function parseDataBlocks(a: Record<string, unknown>, where: string): Pars
       /* Rows that take no change: shape here, the condition against the table where the App's rules resolve
          (appTransitionRules), as a machine's frozen state is judged. */
       if (raw.frozen !== undefined) {
-        if (typeof raw.frozen !== 'string' || !raw.frozen.trim() || raw.frozen.length > 500)
+        if (typeof raw.frozen === 'string') {
+          if (!raw.frozen.trim() || raw.frozen.length > 500)
+            throw new Error(
+              `${at} has a "frozen" that is not a condition over its table's columns, at most 500 characters, like "status = closed".`,
+            );
+          resource.frozen = raw.frozen.trim();
+        } else if (isRecord(raw.frozen)) {
+          for (const key of Object.keys(raw.frozen)) {
+            if (key !== 'when' && key !== 'message') throw new Error(`${at}, frozen has no "${key}". Use when and optional message.`);
+          }
+          const when = raw.frozen.when;
+          if (typeof when !== 'string' || !when.trim() || when.length > 500)
+            throw new Error(
+              `${at}, frozen.when is not a condition over its table's columns, at most 500 characters, like "status = closed".`,
+            );
+          const message = raw.frozen.message;
+          if (message !== undefined && (typeof message !== 'string' || !message.trim() || message.trim().length > 200))
+            throw new Error(`${at}, frozen.message is not text of at most 200 characters.`);
+          resource.frozen = typeof message === 'string' ? { when: when.trim(), message: message.trim() } : { when: when.trim() };
+        } else {
           throw new Error(
-            `${at} has a "frozen" that is not a condition over its table's columns, at most 500 characters, like "status = closed".`,
+            `${at} has a "frozen" that is not a condition over its table's columns (or { when, message? }), at most 500 characters, like "status = closed".`,
           );
-        resource.frozen = raw.frozen.trim();
+        }
       }
       /* A resource reads unless it says it writes: there is no 'read' to write. */
       if (raw.access !== undefined) {
@@ -1847,10 +1866,10 @@ function parseActions(raw: unknown, at: string, derived = false): AppAction[] {
       if (Object.hasOwn(a, 'set')) throw new Error(`${here} cannot combine a command with set.`);
       if (Object.hasOwn(a, 'reason')) throw new Error(`${here} asks a reason, which a command collects through its own input.`);
       const command = parseCommandReference(a.command, here);
-      /* A command that asks nothing runs on one click; `confirm` asks first. One with inputs asks them in its form,
-         which is already the question, so a confirmation there would be asked twice. */
+      /* A command that asks nothing runs on one click; `confirm` asks first. One with required inputs asks them in its
+         form, which is already the question; one with only optional inputs may still declare `confirm`. */
       const confirm = parseActionConfirm(a.confirm, here);
-      if (confirm && command.input.length)
+      if (confirm && command.input.some((field) => field.required))
         throw new Error(
           `${here} confirms, but its command "${command.id}" asks for input in its form, which is already the confirmation; leave "confirm" out.`,
         );

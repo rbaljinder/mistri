@@ -47,6 +47,8 @@ export interface ActionBarProps {
   recordKey: Record<string, unknown>;
   /** What the record is called, for the confirmation. */
   label: string;
+  /** The loaded record values, when available, for `{column}` interpolation in confirmation copy. */
+  row?: Readonly<Record<string, unknown>>;
   /** Whether the record satisfies a condition in the query language. */
   matches: (when: string) => Promise<boolean>;
   /** Isolate visibility reads from retired route/modal owners, including the

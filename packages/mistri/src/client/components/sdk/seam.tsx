@@ -5,6 +5,7 @@
  * and default `<h2>` page heading level under the shell's `<h1>`.
  */
 import { installSurfaceSeam, type UiSurfaceSeam } from '@mistriwork/ui';
+import { dateFieldWords } from '@mistriwork/kit/client/components/DateField.js';
 import { formatMoney, formatNumber, formatPercent } from '@mistriwork/kit/client/locale.js';
 import { message } from '@mistriwork/kit/client/messages.js';
 import { shell } from '@mistriwork/kit/client/shellMode.js';
@@ -129,6 +130,7 @@ export const mistriSurfaceSeam: UiSurfaceSeam = {
     chooseFiles: say('chooseFiles'),
     noFileChosen: say('noFileChosen'),
     backTo: (label) => say('backTo', { label }),
+    dateField: dateFieldWords(),
   }),
   formatPreset(value, preset, locale) {
     if (preset === 'money') return formatMoney(value);

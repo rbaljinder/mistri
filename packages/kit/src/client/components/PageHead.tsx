@@ -192,6 +192,7 @@ export function PageHead({
           tableId={base.id}
           actions={actions?.list ?? []}
           recordKey={key}
+          row={said.row}
           label={label}
           matches={actions?.matches ?? (async () => false)}
           queryScope={actions?.queryScope}
@@ -385,6 +386,7 @@ interface HeaderParts {
   facts: ReactNode;
   /** An inferred page's line under the name: its name column's second line (pageAnatomy.ts). */
   subtitle?: ReactNode;
+  row?: Record<string, unknown>;
 }
 
 /**
@@ -600,6 +602,7 @@ function useRecordHeader({
           {said(status)}
         </span>
       ) : null,
+    row,
     facts: shown.length ? (
       <>
         <ul className="page-facts page-head-facts" aria-label={say('common.keyFacts')}>

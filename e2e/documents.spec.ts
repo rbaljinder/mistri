@@ -117,7 +117,7 @@ test('printed, a table of six columns stays inside the sheet', async ({ page }) 
     const section = document.createElement('section');
     section.className = 'doc-lines';
     section.innerHTML = `<table class="doc-table" data-wide><thead><tr>${cells('th', (i) => `Column ${i}`)}</tr></thead>
-      <tbody><tr>${cells('td', () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789')}</tr></tbody></table>`;
+      <tbody><tr>${cells('td', (i) => (i % 3 === 1 ? '$1,250.00' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789'))}</tr></tbody></table>`;
     document.querySelector('.doc-sheet')!.append(section);
   });
   /* A sheet's width, less its margins: the room a printed page gives the table, not a desk's. */
@@ -126,9 +126,15 @@ test('printed, a table of six columns stays inside the sheet', async ({ page }) 
   const fit = await page.evaluate(() => {
     const sheet = document.querySelector('.doc-sheet')!.getBoundingClientRect();
     const table = document.querySelector('.doc-sheet .doc-table')!.getBoundingClientRect();
-    return { sheetRight: Math.min(Math.round(sheet.right), window.innerWidth), tableRight: Math.round(table.right) };
+    const figures = [...document.querySelectorAll('.doc-sheet .doc-table td.is-figure')].map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getClientRects().length;
+    });
+    return { sheetRight: Math.min(Math.round(sheet.right), window.innerWidth), tableRight: Math.round(table.right), figures };
   });
   expect(fit.tableRight).toBeLessThanOrEqual(fit.sheetRight);
+  expect(fit.figures.every((lines) => lines === 1)).toBe(true);
 });
 
 /* Every word on the sheet: a caption, a column's head, a value however it is drawn. */

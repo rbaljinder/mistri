@@ -1361,7 +1361,7 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             {
               file: shown(loaded!.path),
               path: 'retention.reads',
-              fix: 'Set retention.reads (for example, retention: { reads: 90 }) in app.ts.',
+              fix: "Set retention.reads to a duration string (for example, retention: { reads: '90 days' } or '6 years') in app.ts.",
             },
             'warning',
           )
