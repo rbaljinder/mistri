@@ -127,39 +127,6 @@ body {
   .brand-name:has(.brand-short) .brand-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .brand-short { display: inline; }
 }
-/* The connection name, which is also the button that opens Connections.
-   Quiet by default — it reads as the label it is — and only takes a box on
-   hover, because a permanent button here would compete with the query bar
-   for the eye every time the page is looked at. */
-.brand-db {
-  color: var(--ink-muted);
-  font-family: var(--mono);
-  font-size: var(--text-sm);
-  padding: var(--space-2) var(--space-2h);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: none;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.brand-db:hover { color: var(--ink); border-color: var(--line-strong); }
-.brand-db:focus-visible { color: var(--ink); border-color: var(--line-strong); }
-/* Before a connection is named there is nothing to click, and an empty box
-   beside the wordmark reads as a rendering fault. */
-.brand-db:empty { display: none; }
-
-.querybar { display: flex; gap: var(--space-2h); flex: 1; min-width: 0; }
-
-#query {
-  flex: 1; min-width: 0;
-  padding: var(--space-3) var(--space-3h);
-  font: var(--text-base)/1.4 var(--mono);
-  color: var(--ink);
-  background: var(--ground);
-  border: 1px solid var(--line-control);
-  border-radius: var(--radius);
-}
-#query:focus { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; border-color: transparent; }
 /* A placeholder is text and reads at 4.5:1. The browser's own grey was 3.8:1
    on the dark grounds and 4.4:1 on the Workbench's paper. */
 ::placeholder { color: var(--ink-subtle); opacity: 1; }
@@ -197,36 +164,6 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
                 color var(--t-hover) var(--ease-out);
   }
   .topbar button:active, .confirm button:active { transform: scale(0.97); }
-}
-
-/* The pane, so the control that edits the statement sits in its corner rather
-   than on a row of its own. A persistent full-width row for one button is a
-   line of chrome between the query bar and the results, on every page, for an
-   action taken occasionally. */
-.explain-pane { position: relative; flex: none; }
-.explain-pane[hidden] { display: none; }
-.explain-edit {
-  position: absolute; top: 6px; right: 12px;
-  padding: var(--space-1) var(--space-3); border-radius: var(--radius-item);
-  background: var(--surface); border: 1px solid var(--line);
-  color: var(--ink-muted); cursor: pointer;
-  font: var(--text-xs) var(--mono);
-  opacity: 0;
-}
-/* Revealed on approach, and always for the keyboard — an affordance nobody can
-   tab to is one that does not exist for anyone not using a mouse. */
-.explain-pane:hover .explain-edit,
-.explain-edit:focus-visible { opacity: 1; }
-.explain-edit:hover { color: var(--accent-ink); border-color: var(--accent); }
-
-.explain {
-  margin: 0; padding: var(--space-3h) var(--space-4h);
-  font: var(--text-sm)/1.55 var(--mono);
-  background: var(--raised);
-  border-bottom: 1px solid var(--line);
-  color: var(--ink-muted);
-  white-space: pre; overflow-x: auto;
-  flex: none;
 }
 
 .errors {
@@ -471,35 +408,6 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
 /* Wider than it was: with the sidebar on the left, 14px of gutter on the
    right reads as none at all beside a panel edge. */
 .panel-pad { padding: var(--space-5) 20px; }
-
-.ddl-note { margin: var(--space-4) var(--space-4h) 0; color: var(--ink-muted); font-size: var(--text-sm); }
-.ddl-note strong { color: var(--ink); font-weight: 600; }
-/* The explorer's API tab (ApiOperations.tsx): one form, its boxes in a grid,
-   the answer below one hairline — no boxes around either. */
-.api-form { max-width: 100rem; }
-.api-kind { border: 0; padding: 0; margin: 0 0 var(--space-5); display: flex; flex-wrap: wrap; gap: var(--space-3) 20px; }
-.api-kind legend { padding: 0; margin-bottom: var(--space-2h); font-size: var(--text-sm); color: var(--ink-muted); }
-.api-kind label { display: inline-flex; align-items: center; gap: var(--space-2h); }
-.api-kind code, .api-request code { font-family: var(--code); font-size: var(--text-sm); }
-.api-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); column-gap: var(--field-gap); }
-.api-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.api-answer { margin-top: 20px; padding-top: var(--space-5); border-top: 1px solid var(--line); }
-.api-request { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
-.api-meta { font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.ddl {
-  margin: var(--space-3) var(--space-4h) var(--space-5); padding: var(--space-4) var(--space-4h);
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel);
-  font: var(--text-sm)/1.6 var(--mono); color: var(--ink);
-  white-space: pre; overflow-x: auto;
-}
-
-/* ---------- diagram ---------- */
-
-/* ---------- diagram: viewport, zoom, focus ---------- */
-
-/* No width cap: the diagram is a viewport now, and every pixel of panel it
-   does not use is a pixel of schema the reader has to pan to instead. */
-.diagram { max-width: none; }
 
 /* A field with a menu we draw ourselves. See picker.js for why. */
 .picker { position: relative; }
@@ -1163,12 +1071,6 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 .pager-size :is([data-slot='select-content'], [data-slot='menu-content']) { min-width: 0; }
 .pager-steps { margin-inline-start: auto; }
 .pager .page-label { display: flex; gap: var(--space-2h); align-items: center; flex-wrap: wrap; }
-@media (max-width: 600px) {
-  .pager-workbench.step-control { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pager-workbench.step-control .page-label { grid-column: 1 / -1; grid-row: 1; justify-content: center; border-inline-start: 0; }
-  .pager-workbench.step-control > .step-button { border-block-start: 1px solid var(--line); }
-  .pager-workbench.step-control > .step-button:nth-child(4) { border-inline-start: 0; }
-}
 /* Wide enough for four digits without growing as the number does — a control
    that resizes while you read it is a control that moves under the cursor. */
 .page-input {
@@ -1210,21 +1112,6 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 .step-control > .step-button:disabled { opacity: 0.4; cursor: default; }
 .step-control > .step-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -3px; }
 .step-control .page-input:focus-visible { outline-offset: 0; }
-
-/* The database browser's controls stand at one height. Its filter row,
-   pager and record head mixed 26, 28, 32 and 36px — 6px of padding on
-   differently sized faces — so a row of them never lined up. Scoped to the
-   browser (no look attribute): an App keeps its look's own sizes. */
-:root:not([data-visual-theme]) :is(.applist-quick, .applist-go, .applist-toggle, .applist-field [data-slot='select-trigger'], .pager .ghost, .pager-size [data-slot='select-trigger'], .page-input) {
-  box-sizing: border-box; height: 30px; padding-block: 0;
-}
-:root:not([data-visual-theme]) :is(.applist-field [data-slot='select-trigger'], .applist-go, .applist-toggle, .pager .ghost) { display: inline-flex; align-items: center; }
-/* The record's head: its name, then small buttons of one weight. "As a page →"
-   and "Copy for agent" took the heading's bold beside a Layout half their size. */
-:root:not([data-visual-theme]) :is(.record-heading > button, .record-heading .record-layout, .record-heading .record-trail-step) {
-  box-sizing: border-box; height: 28px; padding: 0 var(--space-3h);
-  display: inline-flex; align-items: center; font: 500 var(--text-sm) var(--sans);
-}
 
 /* ---------- record view ---------- */
 
@@ -1499,33 +1386,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
    while reading should be instant; a fade makes the pointer feel like it is
    dragging the highlight behind it. */
 
-/* ---------- write mode ----------
-
-   The indicator has to be visible without being looked for, so it rings the
-   whole window rather than sitting quietly in a corner. */
-
 .topbar-actions { display: flex; gap: var(--space-2h); flex: none; }
-
-/* An icon's footprint, a mode's weight.
-
-   Read only is the resting state and gets no chrome at all; write mode gets a
-   ring and a tint in the danger colour. The difference between them has to be
-   readable at a glance from the corner of the eye — this is the control that
-   says whether a keystroke can change the database. */
-button.mode {
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius); line-height: 1;
-  background: transparent; color: var(--ink-muted);
-  border: 1px solid transparent;
-  font-size: var(--text-base); cursor: pointer;
-}
-button.mode:hover { border-color: var(--line); background: var(--surface); }
-button.mode[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--status-critical) 14%, transparent);
-  border-color: var(--status-critical);
-}
-
-body.write-mode { box-shadow: inset 0 0 0 3px var(--status-critical); }
-body.write-mode .topbar { border-bottom-color: var(--status-critical); }
 
 button.danger { background: var(--status-critical); color: var(--surface); border-color: var(--status-critical); }
 
@@ -1748,91 +1609,6 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
   font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.07em;
   color: var(--ink-muted);
 }
-.landing-chips { display: flex; flex-wrap: wrap; gap: var(--space-2h); }
-/* One line, not two: the name and what makes it worth starting from read
-   as a sentence, and stacking them doubled the height of the one block that
-   pushed this card past its cap. */
-.landing-chip {
-  display: flex; align-items: baseline; gap: var(--space-3);
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: min(3px, var(--radius)); padding: var(--space-2) var(--space-3h); cursor: pointer; text-align: left;
-}
-.landing-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
-.landing-chip-name { font: var(--text-sm) var(--sans); color: var(--ink); }
-.landing-chip-table { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.landing-chip:hover .landing-chip-name { color: var(--accent-ink); }
-
-/* Where to start: the tables this database is actually built around, with
-   their sizes. Clicking one runs it, which is also the first syntax lesson. */
-.landing-starts { margin-top: var(--space-5); padding-top: var(--space-4h); border-top: 1px solid var(--line); }
-.landing-starts-head { display: flex; align-items: baseline; gap: var(--space-4); margin-bottom: var(--space-3h); }
-.landing-starts-head .shape-label { margin: 0; }
-/* Also used before the query-reference panel and its stylesheet are loaded. */
-.help-more { font-size: var(--text-xs); padding: var(--space-1h) var(--space-3); }
-.start-chip .landing-chip-table { display: flex; gap: var(--space-2h); align-items: baseline; }
-.start-rows { color: var(--ink-muted); }
-
-/* ---------- find a value ---------- */
-
-.find-value .conn-inner { max-width: 44rem; }
-.find-note { margin: 0 0 var(--space-4); font: var(--text-xs) var(--sans); color: var(--ink-subtle); max-width: 46ch; }
-.find-input {
-  width: 100%; padding: var(--space-3) var(--space-4);
-  font: var(--text-base) var(--mono); color: var(--ink);
-  background: var(--surface); border: 1px solid var(--line-control); border-radius: var(--radius);
-}
-.find-input:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
-.find-results { margin-top: var(--space-4h); max-height: 26rem; overflow-y: auto; }
-.find-group + .find-group { margin-top: var(--space-4h); }
-.find-group-head {
-  display: flex; align-items: baseline; gap: var(--space-3); margin: 0 0 var(--space-2h);
-  font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.07em;
-  color: var(--ink-muted);
-}
-.find-count { color: var(--ink-subtle); }
-.find-hit {
-  display: flex; align-items: baseline; gap: var(--space-3h); width: 100%;
-  padding: var(--space-2) var(--space-3h); text-align: left; cursor: pointer;
-  background: none; border: 1px solid transparent; border-radius: var(--radius);
-}
-.find-hit:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--line); }
-.find-hit:disabled { cursor: default; opacity: 0.7; }
-.find-hit-columns { flex: 0 0 9rem; font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.find-hit-value { font: var(--text-sm) var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What the sweep could not do, in the colour of a caveat rather than a result. */
-.find-warn { color: var(--status-warning); }
-
-/* ---------- check the shape ---------- */
-
-.shape-check .conn-inner { max-width: 46rem; }
-.shape-check-group + .shape-check-group { margin-top: var(--space-5); }
-.shape-check-table {
-  display: flex; align-items: baseline; gap: var(--space-3);
-  padding: var(--space-1h) var(--space-2h); margin: 0 0 var(--space-2h) -6px; cursor: pointer;
-  background: none; border: 1px solid transparent; border-radius: var(--radius);
-  font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--ink);
-}
-.shape-check-table:hover { border-color: var(--line); background: var(--raised); color: var(--accent-ink); }
-.shape-check-count { color: var(--ink-subtle); font-weight: 400; }
-.shape-check-rule-group {
-  margin: 0 0 var(--space-3h); padding-left: var(--space-3h);
-  border-left: 2px solid var(--line);
-}
-.shape-check-rule-group.tone-high { border-left-color: var(--status-critical); }
-.shape-check-rule-group.tone-medium { border-left-color: var(--status-warning); }
-/* The cost, once per rule; then the columns it applies to, indented under
-   it in the tool's own voice — a column and an arrow, nothing else. */
-.shape-check-why {
-  display: flex; gap: var(--space-3); align-items: baseline; margin: 0 0 var(--space-1h);
-  font: var(--text-sm) var(--sans); color: var(--ink-muted);
-}
-.shape-check-rule { flex: 0 0 10.5rem; font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.shape-check-item {
-  margin: 0 0 var(--space-1) 10.5rem; padding-left: var(--space-3);
-  font: var(--text-sm) var(--mono); color: var(--ink);
-}
-
 /* ---------- pages, on the home screen ---------- */
 
 /* Two columns, and one when there is only one card to show.
@@ -1970,107 +1746,8 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
 .page-pin:hover { color: var(--ink); border-color: var(--line); }
 .page-pin.is-pinned { color: var(--status-warning); }
 
-.node-view rect { stroke-dasharray: 4 3; }
-.node.dim { opacity: 0.22; }
-.node.lit rect { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
-.node.lit text { fill: var(--accent); font-weight: 600; }
-@media (prefers-reduced-motion: no-preference) {
-  .node, .schema-edges path { transition: opacity var(--t-hover) var(--ease-out); }
-}
-
-/* With no referring tables there is no second panel, so the fields should
-   use the width rather than leaving a column of nothing beside them. */
-.record-solo { grid-template-columns: minmax(0, 1fr); }
-
-/* ---------- connection picker ---------- */
-
-/* In the top bar now, so it sizes to its content rather than filling a
-   sidebar column: a dropdown stretched across the header would read as a
-   second query bar. Capped, because a connection named after a URL should
-   not push the query bar off the screen. */
-.conn-picker { display: flex; gap: var(--space-2h); align-items: center; flex: none; }
-.conn-picker [data-slot='dropdown'] { min-width: 0; max-width: 200px; }
-.conn-picker[hidden] { display: none; }
-
 .field-stack { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3h); }
 .field-stack span { font-size: var(--text-sm); color: var(--ink-muted); }
-
-/* ---------- saved filters ---------- */
-
-.views {
-  display: flex; align-items: center; gap: var(--space-2h); flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4h) 0;
-}
-/* Saved filters on the left, what the query currently says on the right, with
-   room between them: one is a thing you chose to keep, the other is the state
-   of this moment, and running them together reads as one list of eight things. */
-.views .clause:first-of-type { margin-left: var(--space-3h); }
-.view-tab-wrap {
-  display: inline-flex; align-items: stretch;
-  border: 1px solid var(--line); border-radius: 999px;
-  overflow: hidden;
-}
-.view-tab-wrap.active { border-color: var(--accent); background: var(--accent-soft); }
-.view-tab {
-  background: none; border: none; border-radius: 0;
-  color: var(--ink-muted); padding: var(--space-1h) var(--space-3h);
-  font: var(--text-sm) var(--sans); cursor: pointer;
-}
-.views > .view-tab {
-  border: 1px solid var(--line); border-radius: 999px;
-}
-.view-tab[aria-pressed="true"] { color: var(--accent-ink); font-weight: 600; }
-.view-tab:hover { color: var(--ink); }
-.view-remove {
-  background: none; border: none; border-radius: 0;
-  color: var(--ink-subtle); cursor: pointer;
-  padding: var(--space-1h) var(--space-3) var(--space-1h) var(--space-1); font-size: var(--text-base); line-height: 1;
-}
-.view-remove:hover { color: var(--status-critical); }
-.view-save {
-  background: none; border: 1px dashed var(--line-strong); border-radius: 999px;
-  color: var(--ink-muted); padding: var(--space-1h) var(--space-3h); font: var(--text-sm) var(--sans); cursor: pointer;
-}
-.view-save:hover { border-color: var(--accent); color: var(--accent-ink); border-style: solid; }
-
-/* What the query currently says, one chip per clause.
- 
-   These had no rules at all: the label and the value ran together as
-   "showingname, country_code", and the remove button fell back to the app's
-   default button — a filled accent square twice the height of the chip it
-   was supposed to sit inside.
- 
-   Deliberately quieter than a saved view beside it. A saved filter is
-   something you chose to keep; a clause chip is the state of this moment,
-   and it should read as a description of the result with a way off rather
-   than as a control competing with the tabs. */
-.clause {
-  display: inline-flex; align-items: baseline; gap: 5px;
-  padding: var(--space-1) var(--space-2) var(--space-1) 9px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: var(--raised);
-  max-width: 22rem;
-}
-.clause-label {
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--ink-subtle); flex: none;
-}
-/* The value is the part worth reading, so it gets the room and the ellipsis:
-   a `where` chip on a long `in (...)` list must not push the rest off the
-   row. The full text is on the title. */
-.clause-text {
-  font: var(--text-xs) var(--mono); color: var(--ink-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.clause-remove {
-  flex: none;
-  background: none; border: none;
-  padding: 0 var(--space-2); border-radius: 999px;
-  font-size: var(--text-base); line-height: 1; cursor: pointer;
-  color: var(--ink-subtle);
-}
-.clause-remove:hover { color: var(--status-critical); }
-.clause-remove:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 
 /* ---------- themed listbox ---------- */
 
@@ -2325,108 +2002,10 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   .cell-edit { transition: border-color var(--t-popover) var(--ease-out), background var(--t-popover) var(--ease-out); }
 }
 
-/* ---------- query autocomplete ---------- */
-
-.querybar { position: relative; }
-.ac {
-  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0;
-  min-width: 22rem; max-width: 34rem; max-height: 19rem; overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-pop);
-  box-shadow: var(--shadow-pop);
-  padding: var(--space-2);
-}
-.ac[hidden] { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .ac {
-    transform-origin: top left;
-    transition: opacity var(--t-popover) var(--ease-out), transform var(--t-popover) var(--ease-out);
-    @starting-style { opacity: 0; transform: scale(0.97) translateY(-4px); }
-  }
-}
-.ac-item {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4);
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-item); cursor: pointer;
-}
-.ac-item:hover, .ac-item.active { background: var(--raised); }
-/* A Shift-extended run, where the clause takes a list. Accented rather than
-   grey so the range is distinguishable from the cursor sitting on one item —
-   the two states look identical if both are just "shaded". */
-.ac-item.picked { background: var(--accent-soft); color: var(--accent-ink); }
-.ac-item.picked .ac-detail { color: var(--accent-ink); opacity: 0.7; }
-.ac-item.picked.active { box-shadow: inset 2px 0 0 var(--accent); }
-.ac-label { font: var(--text-sm) var(--mono); color: var(--ink); }
-.ac-detail { font: var(--text-xs) var(--mono); color: var(--ink-muted); flex: none; }
-/* Kind is carried by colour on the label, so the list scans by category
-   without needing a column of icons. */
-.kind-table .ac-label { color: var(--accent-ink); }
-.kind-op .ac-label { color: var(--status-info); }
-.kind-kw .ac-label { color: var(--status-warning); }
-.kind-value .ac-label { color: var(--link); }
-
 /* Virtualised rows: the spacers are layout only and must never be styled as
    content, or the striping and hover follow them. */
 .virtual-spacer, .virtual-spacer:hover { background: none; cursor: default; }
 .virtual-note { color: var(--ink-subtle); font-size: var(--text-xs); padding: var(--space-3) var(--space-4h) 0; }
-
-/* ---------- children on the record page ----------
-
-   The Referenced-by panel is the index — counts, and a way to jump. These are
-   the data. A record that says "5 parts" and makes you click to see them is
-   answering a question nobody asked; reading them is usually why the record
-   was opened. */
-
-.record-children {
-  grid-column: 1 / -1;
-  border-top: 1px solid var(--line);
-}
-/* The relationship index, in its own column.
-
-   It spent a while as a horizontal strip under the record, which put the list
-   of what a row connects to below a screenful of fields — so finding out what
-   a record relates to meant scrolling past the record. A column keeps it in
-   view, and a vertical list has room for a dozen relationships where a tab
-   strip wraps to three rows. */
-
-/* Stays in view while the record scrolls.
-
-   It is a navigator, not part of the record, and a navigator that scrolls
-   away leaves you paging back up to change what you are looking at. Anchored
-   to the top of the grid rather than stretched, so `position: sticky` has a
-   box shorter than the scroller to stick within. */
-.related-panel {
-  display: flex; flex-direction: column;
-  position: sticky; top: 0; align-self: start;
-  max-height: var(--shell-vh, 100vh); overflow-y: auto;
-}
-.related-list { display: flex; flex-direction: column; padding: var(--space-2h) 0; }
-/* The rail's own header, which is the panel heading plus one control.
- 
-   `.panel > h3` styles a heading that *is* the header; here the heading is
-   inside one, so the sticky, the ground and the rule move out to the wrapper
-   and the heading keeps only its type. Without that the header scrolls away and
-   the list runs under the trail above it. */
-.related-head {
-  display: flex; align-items: center; gap: var(--space-3);
-  padding: var(--space-2) var(--space-4h) var(--space-2);
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; z-index: 1;
-}
-.related-head > .related-title {
-  margin: 0; padding: var(--space-2h) 0;
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
-  color: var(--ink-muted);
-}
-/* Quiet until wanted: the list is what the rail is for, and the control that
-   shortens it should not compete with the first row of it. */
-.related-empties {
-  margin-left: auto; flex: none;
-  padding: var(--space-1) var(--space-3); font: var(--text-xs) var(--mono);
-  color: var(--ink-subtle); border-color: transparent; background: none;
-}
-.related-empties:hover { color: var(--accent-ink); border-color: var(--line); }
-.related-list.hide-empty .related-item.empty { display: none; }
 
 /* Pushed to the far end of the trail, where it is out of the way of reading
    the trail itself but lands under the cursor after a click on the last
@@ -2453,58 +2032,11 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   body.app-mode .crumbs .crumb-back + .crumb-tools { margin-left: auto; }
 }
 
-.related-item {
-  display: grid; grid-template-columns: minmax(2.4rem, auto) 1fr;
-  align-items: center; gap: var(--space-4);
-  /* A grid inside a <button> inherits the UA stylesheet's centring, which
-     sizes each row to its own content and then centres it — so a row with a
-     shorter table name sat further right than the one under it. Every row
-     starts at the same edge whether it has rows behind it or not. */
-  width: 100%; justify-content: start;
-  background: none; border: none; border-radius: 0;
-  border-left: 2px solid transparent;
-  padding: 9px var(--space-4h); text-align: left; cursor: pointer;
-}
-.related-item:hover:not([disabled]) { background: var(--accent-soft); }
-.related-item[aria-selected="true"] {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
-}
-.related-item[disabled] { cursor: default; opacity: 0.55; }
-
-.related-count {
-  font: 600 var(--text-lg) var(--mono); color: var(--accent-ink);
-  font-variant-numeric: tabular-nums; text-align: right;
-  letter-spacing: -0.02em;
-}
-.related-item.empty .related-count { color: var(--ink-subtle); font-weight: 400; }
-.related-names { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.related-table {
-  font: var(--text-sm) var(--mono); color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.related-item.empty .related-table { color: var(--ink-muted); }
-.related-via {
-  font: var(--text-xs) var(--mono); color: var(--ink-subtle);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-
-/* Separated by space and its own heading rather than a rule. On a
-   four-field record a border here was the third horizontal line in a page
-   with almost nothing in it, which reads as fragments rather than a record. */
-.record-children { grid-column: 1 / -1; margin-top: var(--space-3h); }
-
 /* Room to breathe at the end. Content ending flush against the bottom edge
    reads as cut off rather than finished, and on a scrolled page there is no
    signal that you have reached the end of it. */
 .record { padding-bottom: calc(var(--space-8) + var(--space-4)); }
 .record .panel { padding-bottom: var(--space-4); }
-/* The Workbench's record: the room at the end is the panels' own, not the record's. Padding on the record left a band
-   at the foot where the page's ground showed, with the columns' rule and the rail stopping 64px short of the pane. */
-body:not(.app-mode) .record { padding-bottom: 0; background: var(--surface); }
-body:not(.app-mode) .record .panel { padding-bottom: calc(var(--space-8) + var(--space-4)); }
-/* Stacked, the first panel is followed by the next, and a gap that wide between them is not room at the end. */
-@media (max-width: 900px) { body:not(.app-mode) .record .panel:not(:last-child) { padding-bottom: var(--space-4); } }
 
 /* A record has a measure; a table does not.
 
@@ -2518,39 +2050,6 @@ body:not(.app-mode) .record .panel { padding-bottom: calc(var(--space-8) + var(-
   width: 100%;
   max-width: 1500px;
   margin-inline: auto;
-}
-
-.record-child-head {
-  display: flex; align-items: baseline; gap: var(--space-3h);
-  padding: var(--space-4) var(--space-4h) var(--space-2h);
-}
-.record-child-head .record-child-title {
-  margin: 0;
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
-  color: var(--ink-muted);
-}
-.record-child-via { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.record-child-head button { margin-left: auto; padding: var(--space-1h) var(--space-3h); font-size: var(--text-xs); }
-
-/* Embedded grids sit tighter than the main one: they are a supporting detail
-   on a page, not the thing being read. */
-/* Embedded tables read at the same size as the ones on their own page.
-
-   They were shrunk on the theory that a table inside a record is secondary.
-   It is not — a work order's parts are the reason the record was opened, and
-   setting them two points smaller than the same rows in a table view says the
-   opposite. The only thing an embedded table gives up is the surrounding
-   chrome. */
-.grid-compact table { font-size: inherit; }
-
-.child-pager {
-  display: flex; align-items: center; gap: var(--space-3);
-  padding: var(--space-3h) var(--space-1) 0;
-}
-.child-range {
-  margin-right: auto;
-  font-size: var(--text-xs); color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- record layout builder ---------- */
@@ -2567,255 +2066,6 @@ body:not(.app-mode) .record .panel { padding-bottom: calc(var(--space-8) + var(-
 /* Quiet by the faint ink, which reads at 4.5:1; faded to .72 it was 3.1:1. */
 .record-trail-at { min-width: 7ch; padding-inline: var(--space-2h); text-align: center; font-variant-numeric: tabular-nums; color: var(--ink-subtle); }
 .help-here { font-weight: 400; opacity: .6; }
-.record-layout {
-  margin-left: auto; padding: var(--space-1h) var(--space-3h); font-size: var(--text-xs);
-  display: inline-flex; align-items: center; gap: var(--space-3);
-}
-.record-layout.is-custom { border-color: var(--accent); color: var(--accent-ink); }
-.record-layout-name {
-  padding-left: var(--space-3); border-left: 1px solid var(--line);
-  color: var(--ink-muted); max-width: 12rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-
-/* A drawer, not an overlay.
-
-   The builder used to cover the screen, which meant configuring a record
-   layout while unable to see the record. Every change had to be committed
-   before it could be judged. As a drawer the record stays beside it and
-   re-renders on every toggle, so the preview is the actual page rather than
-   a representation of it. */
-.tpl {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 60;
-  width: min(420px, 42vw);
-  background: var(--surface);
-  border-left: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-panel);
-  display: flex; flex-direction: column;
-}
-:where(:root:not([data-visual-theme])) .tpl { box-shadow: -8px 0 24px rgb(0 0 0 / 0.10); }
-/* The page gives up the width rather than being covered by it. */
-body.editing-layout .layout { padding-right: min(420px, 42vw); }
-body.editing-layout .record { grid-template-columns: minmax(0, 1fr); }
-body.editing-layout .record-heading { flex-wrap: wrap; }
-body.editing-layout .record-heading > span { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 700px) {
-  .tpl { width: 100%; border-left: 0; }
-  body.editing-layout .layout { padding-right: 0; }
-}
-
-/* ---------- agent console ---------- */
-
-.agent-body { display: grid; grid-template-columns: 15rem 1fr; gap: var(--space-6); padding-top: var(--space-5); }
-.agent-tools { display: flex; flex-direction: column; gap: var(--space-1); align-self: start; }
-.agent-tool {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
-  padding: var(--space-2h) var(--space-3h); border: none; background: none; border-radius: var(--radius);
-  font: var(--text-base) var(--mono); color: var(--ink); cursor: pointer; text-align: left;
-}
-.agent-tool:hover { background: var(--raised); }
-.agent-tool.active { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 3px 0 0 var(--accent); }
-.agent-badge {
-  font: 600 var(--text-xs) var(--mono); letter-spacing: 0.05em; text-transform: uppercase;
-  padding: 1px var(--space-2h); border-radius: var(--radius-panel); border: 1px solid var(--line);
-  color: var(--ink-muted);
-}
-.agent-badge.tone-ok { color: var(--accent-ink); border-color: var(--accent-soft); }
-.agent-badge.tone-warn { color: var(--status-warning); }
-.agent-badge.tone-bad { color: var(--status-critical); }
-.agent-desc-row { display: flex; align-items: center; gap: var(--space-3); }
-.agent-desc-row h3 { margin: 0; font: 600 calc(15px * var(--type-k)) var(--mono); }
-.agent-desc { margin: var(--space-2h) 0 var(--space-4h); max-width: 68ch; font-size: var(--text-sm); color: var(--ink-muted); }
-.agent-field { display: grid; grid-template-columns: 10rem 1fr; gap: var(--space-3h); align-items: start; margin-bottom: var(--space-3); max-width: 44rem; }
-.agent-field label { font: var(--text-sm) var(--mono); padding-top: var(--space-2h); }
-.agent-field label .req { margin-left: var(--space-2h); }
-.agent-input {
-  padding: var(--space-2) var(--space-3); font: var(--text-base) var(--mono);
-  background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-control); border-radius: var(--radius); min-width: 0; width: 100%;
-}
-.agent-input:focus { outline: none; border-color: var(--focus); }
-.agent-run-row { margin: var(--space-3h) 0 var(--space-5); }
-.agent-stats { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-2h); }
-.agent-answer {
-  margin: 0; padding: var(--space-4h) var(--space-5); overflow: auto; max-height: 46vh;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel);
-  font: var(--text-sm)/1.55 var(--mono); color: var(--ink);
-}
-.agent-answer-error { color: var(--status-critical); border-color: var(--status-critical); }
-.agent-error { color: var(--status-critical); font: var(--text-sm) var(--mono); }
-.agent-links { display: flex; flex-wrap: wrap; gap: var(--space-2h); margin-top: var(--space-3); }
-.agent-transcript { margin-top: var(--space-6); border-top: 1px solid var(--line); padding-top: var(--space-3h); }
-.agent-transcript h4 { margin: 0 0 var(--space-2h); font: 600 var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); }
-.agent-past {
-  display: flex; gap: var(--space-4); align-items: baseline; width: 100%;
-  padding: var(--space-2) var(--space-3); border: none; background: none; border-radius: var(--radius);
-  font: var(--text-sm) var(--mono); color: var(--ink-muted); cursor: pointer; text-align: left;
-}
-.agent-past:hover { background: var(--raised); }
-.agent-past-tool { color: var(--ink); font-weight: 600; flex: none; }
-.agent-past-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-past-cost { margin-left: auto; flex: none; color: var(--ink-subtle); }
-@media (max-width: 800px) {
-  .agent-body { grid-template-columns: 1fr; }
-  .agent-tools { flex-direction: row; flex-wrap: wrap; }
-  .agent-field { grid-template-columns: 1fr; gap: var(--space-1); }
-}
-
-/* ---------- connection manager ---------- */
-
-/* A place, not a dropdown. Full-screen because managing connections is a task
-   you finish and leave rather than something you do in passing. */
-.conn-manager {
-  position: fixed; inset: 0; z-index: 80;
-  background: var(--ground);
-  overflow-y: auto;
-}
-.conn-inner { max-width: 1040px; margin: 0 auto; padding: var(--space-7) var(--space-6) 60px; }
-
-.conn-head {
-  display: flex; align-items: flex-start; gap: 20px;
-  padding-bottom: var(--space-5);
-  border-bottom: 1px solid var(--line);
-}
-
-.conn-brand { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4h); }
-.conn-brand-name { font: 600 var(--text-base) var(--mono); letter-spacing: -0.01em; color: var(--ink-muted); }
-.conn-head h2 { margin: 0 0 var(--space-2); font: 600 calc(19px * var(--type-k)) var(--mono); letter-spacing: -0.015em; }
-.conn-lede { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); max-width: 46ch; }
-.conn-head-actions { margin-left: auto; display: flex; gap: var(--space-3); flex: none; }
-
-.conn-manage {
-  flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; line-height: 1;
-  background: none; border: 1px solid transparent; border-radius: var(--radius);
-  color: var(--ink-muted); cursor: pointer;
-}
-.conn-manage:hover { color: var(--ink); border-color: var(--line); background: var(--raised); }
-
-.conn-toolbar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-5) 0 var(--space-3); }
-.conn-filter {
-  flex: 1; max-width: 22rem; padding: var(--space-2h) var(--space-3h);
-  border: 1px solid var(--line-control); border-radius: var(--radius);
-  background: var(--surface); color: var(--ink);
-  font: var(--text-sm) var(--mono);
-}
-.conn-filter:focus { outline: none; border-color: var(--focus); }
-.conn-count { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-
-/* One connection, one line.
-
-   Cards were legible and did not scale: at 170px each, fifty connections is
-   eight thousand pixels of scrolling to find one name. Nothing was dropped to
-   get to forty — what moved is the actions, which are the same four on every
-   row and so do not need fifty permanent copies. */
-.conn-list { display: flex; flex-direction: column; }
-
-.conn-row {
-  display: grid;
-  grid-template-columns: 8px minmax(8rem, auto) minmax(0, 1fr) auto 6rem auto;
-  align-items: center; gap: var(--space-4h);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  cursor: pointer;
-}
-.conn-row:hover { background: var(--surface); }
-.conn-row.cursor, .conn-row:focus-visible {
-  outline: none;
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--focus);
-}
-.conn-row.active { background: var(--accent-soft); }
-.conn-row.failed { background: color-mix(in srgb, var(--status-critical) 5%, transparent); }
-
-/* State as a dot: three values that need to be scannable down a column of
-   fifty, where a word would be read fifty times. The word is still there at
-   the end of the row for anyone who wants it. */
-.conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-subtle); }
-.conn-dot.ok { background: var(--accent); }
-.conn-dot.bad { background: var(--status-critical); }
-.conn-dot.idle { background: var(--line-strong); }
-/* Reading a schema is a wait worth showing: a Postgres catalog query across
-   sixty tables takes long enough to notice, and a remote database much
-   longer. */
-.conn-dot.busy { background: var(--status-info); }
-@media (prefers-reduced-motion: no-preference) {
-  .conn-dot.busy:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) {
-    animation: conn-pulse 1s ease-in-out infinite; /* motion-ok: a wait, not decoration (rule 10) */
-  }
-}
-@keyframes conn-pulse { 50% { opacity: 0.25; } }
-
-.conn-name { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
-.conn-name-text {
-  font: var(--text-base) var(--mono); color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.conn-row.active .conn-name-text { color: var(--accent-ink); font-weight: 600; }
-
-.conn-detail {
-  font: var(--text-xs) var(--mono); color: var(--ink-subtle);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.conn-meta { display: flex; gap: var(--space-2); flex: none; }
-.conn-badge {
-  padding: 1px var(--space-2h); border-radius: 999px;
-  border: 1px solid var(--line); color: var(--ink-subtle);
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-.conn-badge.current { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
-.conn-badge.source-session { border-color: var(--status-info); color: var(--status-info); }
-/* A boundary, not a status: coloured like the other warnings so it reads as
-   a fact about what this connection will do rather than a label. */
-.conn-badge.shape-only { border-color: var(--status-warning, var(--status-info)); color: var(--status-warning, var(--status-info)); }
-
-.conn-status { font: var(--text-xs) var(--mono); text-align: right; }
-.conn-status.ok { color: var(--ink-muted); }
-.conn-status.bad { color: var(--status-critical); }
-.conn-status.idle { color: var(--ink-subtle); }
-.conn-status.busy { color: var(--status-info); }
-
-/* Revealed on approach. Kept in the layout at all times so the row does not
-   reflow when they appear — only their visibility changes. */
-.conn-actions { display: flex; gap: var(--space-2); flex: none; visibility: hidden; }
-.conn-row:hover .conn-actions,
-.conn-row:focus-within .conn-actions,
-.conn-row.cursor .conn-actions { visibility: visible; }
-.conn-action {
-  padding: var(--space-1h) var(--space-3); border-radius: var(--radius-item);
-  background: none; border: 1px solid var(--line);
-  color: var(--ink-muted); cursor: pointer;
-  font: var(--text-xs) var(--mono); white-space: nowrap;
-}
-.conn-action:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--surface); }
-/* The action becomes a label while it runs, so it cannot be pressed twice and
-   the row does not change width when it does. */
-.conn-action.working { border-color: transparent; color: var(--status-info); cursor: default; }
-/* Kept visible while working even without a hover, or the row would go quiet
-   the moment the pointer left it. */
-.conn-row.busy .conn-actions { visibility: visible; }
-.conn-remove { color: var(--status-critical); }
-.conn-remove:hover { color: var(--status-critical); border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 10%, transparent); }
-
-/* The reason a row is red, under it. A one-line list has nowhere else to put
-   an error, and an error hidden in a tooltip is an error nobody reads. */
-.conn-error, .conn-warning {
-  grid-column: 2 / -1;
-  margin: var(--space-1) 0 var(--space-2); font: var(--text-xs) var(--mono);
-}
-.conn-error { color: var(--status-critical); }
-.conn-warning { color: var(--status-info); }
-
-.conn-note {
-  margin-top: var(--space-6); padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-  font-size: var(--text-sm); color: var(--ink-muted);
-}
-.conn-note p { margin: 0 0 var(--space-3); }
-.conn-note ul { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); }
-.conn-note li { font-family: var(--mono); font-size: var(--text-xs); color: var(--ink-subtle); }
-
 /* ---------- deleting a row ---------- */
 
 .record-delete { color: var(--status-critical); font-size: var(--text-xs); padding: var(--space-1h) var(--space-3h); }
@@ -2871,113 +2121,6 @@ body.editing-layout .record-heading > span { flex-basis: 100%; min-width: 0; ove
 }
 .toast-dismiss:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
 
-/* ---------- a row's children, opened in place ---------- */
-
-.expander-cell { width: 1.9rem; padding-left: var(--space-3h); padding-right: 0; }
-.expander {
-  padding: 0 var(--space-2); line-height: 1;
-  background: none; border: none;
-  color: var(--ink-subtle); cursor: pointer;
-  font-size: var(--text-xs);
-}
-.expander:hover { color: var(--accent-ink); }
-tr.expanded .expander { color: var(--accent-ink); }
-/* The row stays visibly attached to what it opened. */
-tr.expanded > td { border-bottom-color: transparent; background: var(--accent-soft); }
-
-.detail-row > td { padding: 0; background: var(--raised); }
-.detail-cell {
-  padding: var(--space-4) var(--space-5) var(--space-5) var(--space-7) !important;
-  border-bottom: 1px solid var(--line-strong);
-  /* Its own scroll, so a wide child table does not widen the parent — every
-     column of which would then be laid out around data it has nothing to do
-     with. */
-  max-width: 100%;
-}
-.detail-section + .detail-section { margin-top: var(--space-5); }
-.detail-head { display: flex; align-items: baseline; gap: var(--space-3h); margin-bottom: var(--space-2h); }
-.detail-head h4 {
-  margin: 0; font: 600 var(--text-xs) var(--mono);
-  text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted);
-}
-.detail-via { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.detail-count {
-  font: var(--text-xs) var(--mono); color: var(--accent-ink);
-  font-variant-numeric: tabular-nums;
-}
-/* Beside the count, not banished to the far right.
- 
-   `margin-left: auto` pushed it to the edge of a full-width head, which was
-   fine when the child table underneath was also full width. Now that a child
-   table is only as wide as it needs, a "See all" a thousand pixels to the
-   right of the last column belongs to nothing the eye can see — it reads as
-   page furniture rather than as this section's control. */
-.detail-all { margin-left: var(--space-2); font-size: var(--text-xs); padding: var(--space-1) var(--space-3); }
-/* The inner grid keeps its own inset rather than inheriting the page's. */
-.detail-cell .table-wrap { padding: 0; }
-/* The child's width must not reach the parent.
- 
-   A table sized to its contents inside a cell with `colspan` hands its
-   preferred width *up*: a thirteen-column child made the outer table 2834px
-   wide and put a horizontal scrollbar on the whole page. `contain:
-   inline-size` sizes this box from its parent as though it had no contents,
-   so a wide child scrolls inside its own strip and the result above it stays
-   where it was. */
-.detail-cell .table-wrap { contain: inline-size; }
-
-/* A child table is as wide as its contents, not as wide as the window.
- 
-   `width: 100%` is right for the result you asked for and wrong for a table
-   nested inside it: six narrow columns stretched across seventeen hundred
-   pixels put `ID` in the middle of the row with nothing either side of it,
-   and four such tables under one row each spread their columns to different
-   places. Sized to content they pack left, start at the same edge, and read
-   as a group of small tables rather than as four sparse ones.
- 
-   Wider than the container is still possible — a child with twenty columns —
-   and `.table-wrap` already scrolls, which is what the outer table does too. */
-/* As wide as its contents, but never wider than the row it sits in.
- 
-   `width: auto` alone let a thirteen-column child sprawl to nearly three
-   thousand pixels, giving every expanded row its own horizontal scrollbar to
-   fight. The cap brings the wide ones back to the container, where their
-   columns compress exactly as a top-level result's do, and leaves the narrow
-   ones — the common case, and the one that looked scattered — at their own
-   width. */
-.detail-cell table { width: auto; max-width: 100%; }
-/* Tighter than the 30rem a top-level result allows. A description column that
-   takes half the width of a nested table is the same spreading problem in one
-   column instead of all of them. */
-.detail-cell th, .detail-cell td { max-width: 18rem; }
-
-/* A child table's header is not a peer of the page's.
- 
-   Both were `--surface` on `--line-strong`, so a nested header read as
-   another top-level one and the two competed for the same rank — worst where
-   an expanded row sits directly under the real header and the eye has to work
-   out which columns belong to which table. The inner one takes the tinted
-   ground it is sitting on and a hairline in the ordinary border colour: still
-   legibly a header, plainly the quieter of the two. */
-.detail-cell thead th {
-  /* A step away from the ground it sits on, not the same colour as it.
-  
-     Plain `--raised` *is* the expanded row's background, so the header
-     dissolved into its own container and the child table lost its top edge.
-     Mixed toward the text colour instead, which darkens it in the light
-     theme and lightens it in the dark one — a raised strip either way, and
-     one step quieter than the page's own header rather than level with it. */
-  background: color-mix(in srgb, var(--ink) 7%, var(--raised));
-  border-bottom: 1px solid var(--line-strong);
-  color: var(--ink-muted);
-  font-size: calc(10.5px * var(--type-k));
-}
-.detail-cell thead th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
-/* Sticky belongs to the page's header, not to a table nested three rows down:
-   an inner header pinning itself to the top of the scroller detaches from the
-   rows it names. */
-.detail-cell thead th { position: relative; }
-.detail-cell .pinned { background: color-mix(in srgb, var(--ink) 7%, var(--raised)); }
-
 /* ---------- what is in this database ---------- */
 
 /* Barely rounded. A 10px radius on a card full of monospace tables reads as
@@ -2993,40 +2136,6 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
   border: 1px solid var(--line);
   border-radius: min(3px, var(--radius));
 }
-.shape-head { display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
-.shape-body { margin-top: var(--space-4); }
-
-/* The title is the control. A separate chevron would be one more thing in a
-   row whose whole problem is how much it holds; the row already reads as the
-   card's header, so clicking it folds the card. */
-.shape-toggle {
-  margin: 0; padding: 0; border: none; background: none; cursor: pointer;
-  font: 600 var(--text-lg) var(--mono); letter-spacing: -0.015em; color: var(--ink);
-  display: flex; align-items: baseline; gap: 7px;
-}
-.shape-toggle::before {
-  content: "▾"; font-size: var(--text-xs); color: var(--ink-subtle);
-}
-/* The chevron still turns when motion is reduced — it is a state indicator,
-   not decoration. Only the turning is animated, and only where animation is
-   welcome. */
-@media (prefers-reduced-motion: no-preference) {
-  .shape-toggle::before { transition: transform var(--t-hover) var(--ease-out); }
-}
-.shape-toggle:hover { color: var(--accent-ink); }
-.shape-toggle:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 3px; border-radius: min(4px, var(--radius)); }
-.shape-counts { font: var(--text-xs) var(--mono); color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
-.shape-start { margin-left: auto; font-size: var(--text-xs); }
-
-.shape-closed .shape-body { display: none; }
-.shape-closed .shape-toggle::before { transform: rotate(-90deg); }
-/* Collapsed, the card is one line, so the padding that framed five lines of
-   prose reads as a box drawn around a sentence. */
-.shape-closed { padding: var(--space-3) var(--space-5); }
-/* Only worth saying when the lines that said it in full are hidden. */
-.shape-gist { display: none; font: var(--text-xs) var(--mono); color: var(--ink-muted); }
-.shape-closed .shape-gist { display: inline; }
-
 .shape-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
 /* A label column, so the four claims read as four answers to four questions
    rather than as a paragraph that happens to have been split. */
@@ -3037,19 +2146,6 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
   color: var(--ink-subtle); text-align: right;
 }
 @media (max-width: 640px) { .shape-label { text-align: left; } }
-.shape-says { font: var(--text-sm)/1.55 var(--mono); color: var(--ink-muted); }
-
-/* Every table named is a way in. A summary you cannot act on is a paragraph to
-   read and then leave. */
-.shape-link {
-  padding: 1px var(--space-2); margin: 0 -1px; border-radius: min(4px, var(--radius));
-  background: none; border: none;
-  color: var(--accent-ink); cursor: pointer;
-  font: inherit;
-}
-.shape-link:hover { background: var(--accent-soft); text-decoration: underline; }
-.shape-arrow { color: var(--ink-subtle); }
-
 /* ---------- the keyboard cursor on a result ---------- */
 
 /* One tab stop for the whole grid; the cursor moves inside it with the arrow
@@ -3106,170 +2202,6 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
 .crumb-home:hover { background: var(--raised); }
 .crumb-home:hover { color: var(--accent-ink); }
 
-/* Clauses that describe a query which did not run.
-   
-   Not an error colour — the banner above already says what is wrong, and
-   painting the chips red would claim each of them is the fault. They are
-   simply not in effect, and look it. The × on each still works: removing the
-   clause that broke the query is the fix. */
-.views.not-in-effect .clause { opacity: 0.55; }
-.views .view-save[disabled] { opacity: 0.45; cursor: default; }
-
-/* ---------- the connection dialog ---------- */
-
-.conn-dialog { min-width: min(560px, 92vw); }
-/* Two ways of saying the same thing, so they read as one control with two
-   faces rather than as two separate forms. */
-.conn-tabs { display: flex; gap: var(--space-2); margin: var(--space-2) 0 var(--space-4); }
-.conn-tab {
-  background: none; border: 1px solid transparent; border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3h); font: inherit; font-size: var(--text-sm);
-  color: var(--ink-muted); cursor: pointer;
-}
-.conn-tab:hover { color: var(--ink); }
-.conn-tab.active { color: var(--ink); border-color: var(--line-strong); background: var(--raised); }
-/* Host and port sit together, as they are read; the rest take a line each. */
-/* Host and port share a row, because they are read as one thing. Everything
-   else takes the width.
-
-   Keyed on which field it is rather than on its position: this was written as
-   `nth-child` while the driver picker was the first child, and moving that
-   picker out of the grid shifted every index — so the rule went on describing
-   a layout that no longer existed and paired the wrong two boxes. A selector
-   that survives reordering is worth the `:has`. */
-.conn-parts { display: grid; grid-template-columns: 2fr 1fr; gap: var(--space-3h) var(--space-4); }
-.conn-parts > .field-stack { grid-column: 1 / -1; }
-.conn-parts > .field-stack:has(input[aria-label='Host']) { grid-column: 1 / 2; }
-.conn-parts > .field-stack:has(input[aria-label='Port']) { grid-column: 2 / 3; }
-/* A password source is a choice, so it sits with the field it decides. */
-.conn-secret-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3h); }
-.conn-tabs-small { margin: 0; }
-.conn-tabs-small .conn-tab { padding: var(--space-1) var(--space-3); font-size: var(--text-xs); }
-.conn-secret-note { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--ink-subtle); }
-
-.conn-preview-row {
-  display: flex; gap: var(--space-3); align-items: baseline;
-  margin-top: var(--space-4); font-size: var(--text-sm); color: var(--ink-muted);
-}
-
-/* `hidden` is a UA rule and any explicit `display` beats it, so the row above
-   has to say so itself. It is set now that the row only appears when it has
-   something to add — a password the box above is holding back. */
-.conn-preview-row[hidden] { display: none; }
-/* Wraps rather than scrolls: the point of the preview is being able to read
-   the whole thing before saving it. */
-.conn-preview {
-  font-family: var(--mono); color: var(--ink);
-  word-break: break-all; background: var(--raised);
-  border: 1px solid var(--rule, var(--line)); border-radius: min(3px, var(--radius)); padding: 1px var(--space-2);
-}
-
-/* ---------- the query modal (⌘/) ---------- */
-
-/* Same z-index as the palette, for the same reason: it is bound at the
-   document with capture, so it can be opened over anything and must never
-   open underneath it. */
-.ask-backdrop {
-  position: fixed; inset: 0; z-index: 100;
-  background: var(--scrim);
-  display: flex; justify-content: center;
-  padding-top: 18vh;
-}
-/* Wider than the palette. The palette shows a list of short names; this holds
-   a sentence, and the whole reason it exists is that the header's bar is too
-   narrow for one. */
-.ask {
-  /* A sibling of its scrim now (Base UI), so the box takes the place the
-     scrim's flex layout used to give it: 18vh down, centred. */
-  position: fixed; top: 18vh; left: 0; right: 0; margin: 0 auto; z-index: 100;
-  width: min(760px, 94vw); height: fit-content;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-dialog);
-  box-shadow: var(--shadow-modal);
-  overflow: hidden;
-}
-:where(:root:not([data-visual-theme])) .ask { box-shadow: 0 18px 60px rgb(0 0 0 / 0.28); }
-.ask-input {
-  display: block; width: 100%;
-  padding: var(--space-4h) var(--space-5);
-  border: none; border-bottom: 1px solid var(--line);
-  background: none; color: var(--ink);
-  font: var(--text-md)/1.5 var(--mono);
-  resize: none;
-}
-.ask-input:focus { outline: none; border-bottom-color: var(--accent); }
-.ask-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
-  padding: var(--space-3) var(--space-5);
-  font-size: var(--text-sm); color: var(--ink-muted);
-}
-.ask-hint code {
-  font-family: var(--mono);
-  color: var(--ink);
-}
-.ask-keys { color: var(--ink-subtle); white-space: nowrap; }
-
-/* "or fill in the parts" — a rule with the words sitting in the gap.
-
-   The two shapes are alternatives, and a plain gap between them reads as one
-   long form where the second half continues the first. The line says choose,
-   without a control to click. */
-.conn-or {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3h);
-  margin: var(--space-4h) 0 var(--space-4);
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-}
-
-.conn-or::before,
-.conn-or::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--line);
-}
-
-/* ---------- what the Test button answered ----------
-
-   This was a grey `<p class="note">` between two fields, in the same colour
-   as the fine print under it — so the one line on the form that answers a
-   question somebody just asked read as more static help. It is a block with
-   a mark now, coloured by outcome, sitting against the buttons that produced
-   it. */
-.conn-result {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  margin: var(--space-4h) 0 0;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-left-width: 3px;
-  border-radius: var(--radius);
-  background: var(--raised);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-
-.conn-result[hidden] { display: none; }
-.conn-result.ok { border-left-color: var(--accent); }
-.conn-result.bad { border-left-color: var(--status-critical); }
-
-.conn-result-mark { font-weight: 700; line-height: 1.4; }
-.conn-result.ok .conn-result-mark { color: var(--accent-ink); }
-.conn-result.bad .conn-result-mark { color: var(--status-critical); }
-
-.conn-result-text { margin: 0; color: var(--ink); }
-
-/* The warning the server works out and the form used to drop on the floor.
-   "Password from inline" is a fact; this is why anyone should care. */
-.conn-result-detail {
-  margin: var(--space-1h) 0 0;
-  color: var(--status-warning);
-  font-size: var(--text-sm);
-}
-
 /* A line under a field saying what it is for, rather than a placeholder that
    vanishes the moment somebody types into it. */
 .field-hint {
@@ -3278,45 +2210,6 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
   margin-top: var(--space-2);
   font-size: var(--text-xs);
   line-height: 1.45;
-  color: var(--ink-muted);
-}
-
-/* A paste with no `://` in it. The name tablewalk prints for a connection is
-   its public URL form, so pasting one back is an ordinary thing to do — and
-   it lands in the file-path branch. Which driver it wants is the one thing
-   the string does not say, so it is asked rather than guessed. */
-.conn-scheme-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2h);
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-xs);
-  color: var(--status-warning);
-}
-
-.conn-scheme-hint[hidden] { display: none; }
-
-.conn-scheme-fix {
-  font: var(--text-xs) var(--mono);
-  padding: 1px var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: min(4px, var(--radius));
-  background: var(--surface);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.conn-scheme-fix:hover { border-color: var(--accent); color: var(--accent-ink); }
-
-/* The note under the form about what happens to this connection, and to the
-   password in it. It was `--ink-subtle`, a mid-grey at half alpha meant for a
-   rule between things — too quiet for a line that carries a guarantee about
-   where a secret ends up. */
-.conn-fineprint {
-  margin: var(--space-3h) 0 0;
-  font-size: var(--text-xs);
-  line-height: 1.5;
   color: var(--ink-muted);
 }
 

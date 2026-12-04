@@ -296,6 +296,8 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
     'Onest-OFL.txt',
     'geist-mono-latin.woff2',
     'GeistMono-OFL.txt',
+    'newsreader-latin.woff2',
+    'Newsreader-OFL.txt',
   ])
     assert.ok(readFileSync(new URL(`../packages/kit/src/client/fonts/${file}`, import.meta.url)).byteLength > 0, file);
 });

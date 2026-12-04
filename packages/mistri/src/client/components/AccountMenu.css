@@ -6,8 +6,7 @@
 .account-menu-popup {
   min-width: min(15rem, var(--available-width, 100vw - 16px));
   max-width: min(22rem, var(--available-width, 100vw - 16px));
-  /* A panel's corner, as the bell's menu beside it. */
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pop, var(--radius));
 }
 .account-menu-identity {
   display: grid; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-2);
@@ -20,7 +19,10 @@
   background: transparent; border: 0; border-radius: var(--radius);
   color: var(--ink); font: var(--text-sm) var(--sans);
 }
-.account-menu-signout:hover, .account-menu-signout:focus-visible, .account-menu-signout[data-highlighted] {
+@media (hover: hover) and (pointer: fine) {
+  .account-menu-signout:hover { background: var(--raised); }
+}
+.account-menu-signout:focus-visible, .account-menu-signout[data-highlighted] {
   background: var(--raised);
 }
 /* The App's settings, between the account's own items and Sign out, set off by rules. */

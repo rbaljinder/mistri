@@ -22,7 +22,7 @@
 .reads-at { color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .reads-who { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 button.reads-who { all: unset; cursor: pointer; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
-@media (hover: hover) { button.reads-who:hover { text-decoration-color: currentColor; } }
+@media (hover: hover) and (pointer: fine) { button.reads-who:hover { text-decoration-color: currentColor; } }
 button.reads-who:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .reads-what { min-width: 0; overflow-wrap: anywhere; }
 .reads-what code { font-family: var(--mono); overflow-wrap: anywhere; }

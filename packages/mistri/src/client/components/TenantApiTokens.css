@@ -11,12 +11,12 @@
 .api-tokens .note { margin: var(--space-2h) 0 0; color: var(--ink-muted); line-height: 1.5; }
 .api-tokens [role="alert"] { color: var(--status-critical); }
 .api-tokens-scroll { overflow-x: auto; margin-top: var(--space-5); }
-.api-tokens table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
+.api-tokens table { width: 100%; min-width: 30rem; border-collapse: collapse; font-size: var(--text-base); }
 .api-tokens th { text-align: left; font-weight: 600; color: var(--ink-muted); padding: var(--space-2h) var(--space-3h) var(--space-2h) 0; border-bottom: 1px solid var(--line); }
 .api-tokens td { padding: var(--space-3) var(--space-3h) var(--space-3) 0; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
 .api-tokens td:last-child { text-align: right; padding-right: 0; }
 .api-tokens-dim { color: var(--ink-muted); }
-.api-tokens-make { display: grid; gap: var(--space-4); margin-top: 20px; padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.api-tokens-make { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
 .api-tokens-roles { display: flex; flex-wrap: wrap; gap: var(--space-2h) var(--space-4h); }
 .api-tokens-roles label { display: inline-flex; align-items: center; gap: var(--space-2h); }
 .api-tokens-days { width: 6rem; }
@@ -26,6 +26,9 @@
 .api-tokens-secret p { margin: 0; }
 .api-tokens-secret div { display: flex; gap: var(--space-3); align-items: center; }
 .api-tokens-secret input { flex: 1; min-width: 0; font-family: var(--mono); }
+@media (pointer: coarse) {
+  .api-tokens-roles label { min-height: 44px; }
+}
 @media (max-width: 760px) {
   [data-slot='dialog-content'][data-kind='modal'].api-tokens { padding: var(--space-5); }
   .api-tokens-secret div { flex-direction: column; align-items: stretch; }

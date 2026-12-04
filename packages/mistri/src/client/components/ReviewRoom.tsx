@@ -18,6 +18,7 @@ import { findTable, go, rowView, state, toast } from '@mistriwork/kit/client/cor
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { AiBadge, aiWord } from '@mistriwork/kit/client/components/AiMark.js';
 import { Empty } from '@mistriwork/kit/client/components/Notes.js';
+import { Delayed, GridSkeleton } from '@mistriwork/kit/client/components/Skeleton.js';
 import { useCrumbSlots } from '@mistriwork/kit/client/components/crumbSlot.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { approveProposal, confirmProvenance, dismissProposal } from '../proposalDecisions.js';
@@ -136,7 +137,17 @@ export function ReviewRoom() {
     </>
   );
   let body: ReactNode;
-  if (!list) body = <p className="loading">{say('loading')}</p>;
+  if (!list)
+    body = (
+      <div className="review-skeleton" aria-busy="true">
+        <span className="visually-hidden" role="status">
+          {say('loading')}
+        </span>
+        <Delayed>
+          <GridSkeleton columns={3} rows={5} />
+        </Delayed>
+      </div>
+    );
   else if (!waiting) body = <Empty text={say('nothing')} detail={say('nothingDetail', { ai: aiWord() })} room />;
   else
     body = (

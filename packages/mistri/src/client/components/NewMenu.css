@@ -18,7 +18,7 @@
 }
 .new-menu-item .mistri-icon { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
 .new-menu-item .new-menu-slot { flex: none; width: 16px; height: 16px; }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .new-menu-item:hover { background: var(--accent-soft); color: var(--accent-ink); }
   .new-menu-item:hover .mistri-icon { color: inherit; }
 }

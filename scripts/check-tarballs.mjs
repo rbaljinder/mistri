@@ -44,6 +44,9 @@ const client = (product) => {
     'fonts/GeistMono-OFL.txt',
     'fonts/GeistMono-OFL.txt.br',
     'fonts/GeistMono-OFL.txt.gz',
+    'fonts/Newsreader-OFL.txt',
+    'fonts/Newsreader-OFL.txt.br',
+    'fonts/Newsreader-OFL.txt.gz',
     entry,
     entry + '.br',
     entry + '.gz',
@@ -67,8 +70,11 @@ const need = {
     'dist/client/app.js',
     'dist/client/app.d.ts',
     'dist/client/style.css',
+    'dist/client/workbenchBase.css',
     'dist/client/fonts/geist-mono-latin.woff2',
     'dist/client/fonts/GeistMono-OFL.txt',
+    'dist/client/fonts/newsreader-latin.woff2',
+    'dist/client/fonts/Newsreader-OFL.txt',
   ],
   '@mistriwork/mistri': [
     ...common,
@@ -95,6 +101,9 @@ for (const [name, files] of Object.entries(packs)) {
   const missing = (need[name] ?? common).filter((p) => !files.includes(p));
   if (name === '@mistriwork/mistri' && !files.some((p) => /^dist\/client\/assets\/geist-mono-latin-[^/]+\.woff2$/.test(p))) {
     missing.push('dist/client/assets/geist-mono-latin-*.woff2');
+  }
+  if (name === '@mistriwork/mistri' && !files.some((p) => /^dist\/client\/assets\/newsreader-latin-[^/]+\.woff2$/.test(p))) {
+    missing.push('dist/client/assets/newsreader-latin-*.woff2');
   }
   if (missing.length) {
     console.error(`::error::${name} tarball is missing:`, missing.join(', '));

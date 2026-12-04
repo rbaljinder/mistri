@@ -582,6 +582,7 @@ function OperationForm({
           <label className="administration-field">
             <span>{say('nativeAccountId')}</span>
             <input
+              data-slot="input"
               required
               value={account}
               maxLength={1024}
@@ -616,6 +617,7 @@ function OperationForm({
             <label className="administration-field">
               <span>{say('consentReference')}</span>
               <input
+                data-slot="input"
                 value={consent}
                 required={enabled}
                 maxLength={ASSISTANT_CONSENT_MOST}
@@ -656,6 +658,7 @@ function OperationForm({
             <label className="administration-field">
               <span>{say('consentReference')}</span>
               <input
+                data-slot="input"
                 value={consent}
                 required={decisionOn}
                 maxLength={ASSISTANT_CONSENT_MOST}
@@ -673,6 +676,7 @@ function OperationForm({
             <label className="administration-field">
               <span>{say('sandboxId')}</span>
               <input
+                data-slot="input"
                 required
                 value={sandboxId}
                 maxLength={128}

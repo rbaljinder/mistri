@@ -186,19 +186,9 @@ jobs:
       # Two workers, as before. 0.8.6 measured three on an 8-core, 16 GB laptop;
       # a two-core, 7 GB runner is not that, so the width stays what CI has run
       # until a shard has been seen to hold three.
-      # Each leg also runs its share of the visual-matrix smoke below, and the
-      # shares are uneven (2.1 to 4.9 min in run 37232818447), so each starts
-      # that share behind. --head-start counts it in average shards of each
-      # lane's recorded weight. At two workers that is half the share of a leg's
-      # wall: the values are each leg's smoke minutes / 9.4 min of suite / 2.
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/6 --no-build --head-start=1:0.26,2:0.23,3:0.17,4:0.17,5:0.11,6:0.20
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/6 --no-build
         env:
           TABLEWALK_E2E_WORKERS: 2
-      # Every sample-App page in every look, light and dark, desk and phone,
-      # renders without a page error and without scrolling sideways. The
-      # suite asserts behaviour; this looks at every page once. Split by App
-      # across the six shards: whole, it was twenty-two minutes on one.
-      - run: node scripts/visual-matrix.mjs --smoke --only apps --shard ${{ matrix.shard }}/6
       # The trace of a failure is worth more than the log of it: it has the
       # DOM at each step, which is what "the button was not there" needs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -211,6 +201,29 @@ jobs:
           path: e2e/.results/
           include-hidden-files: true
           retention-days: 7
+
+  # Every sample-App page in every look, light and dark, desk and phone,
+  # renders without a page error and without scrolling sideways. Split into its
+  # own parallel job so browser e2e shards stay well under their timeout and
+  # do not need uneven --head-start compensation.
+  visual-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vite build --config config/vite.mistri.config.ts --logLevel warn
+      - run: npx vite build --config config/vite.ssr.config.ts --logLevel warn
+      - run: node scripts/visual-matrix.mjs --smoke --only apps --shard ${{ matrix.shard }}/3
 
   # The package as users get it, in a job of its own. These steps rode on e2e
   # legs 1 and 3, and Web Vitals alone is 9 minutes: that leg ran 23 minutes

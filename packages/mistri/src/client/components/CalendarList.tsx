@@ -48,6 +48,7 @@ import type { ModalRecord } from './RecordModal.js';
 import type { TableEntry } from '@mistriwork/kit/client/components/TableView.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Icon } from '@mistriwork/kit/client/components/Icon.js';
+import { Problem } from '@mistriwork/kit/client/components/Notes.js';
 import { say as sayCopy } from '../copy/lists/components/CalendarList.js';
 import { CalendarTimeGrid, type TimedRecord } from './CalendarTimeGrid.js';
 import { SLOT_MINUTES, momentOf, shifted, type Moment } from './calendarTime.js';
@@ -799,9 +800,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
      days: the grid is the room's, where a day is a place to add or move to. Its head keeps the way to another month. */
   const bare = !interactive && !answer.isPending && !answer.isError && !answer.data?.rows.length && !spans.length;
   const body = answer.isError ? (
-    <p className="calendar-note" role="alert">
-      {(answer.error as Error).message}
-    </p>
+    <Problem text={(answer.error as Error).message} />
   ) : answer.isPending ? (
     <p className="calendar-note" role="status">
       {sayCopy(span === 'week' ? 'loadingTheWeek' : span === 'day' ? 'loadingTheDay' : 'loadingTheMonth')}

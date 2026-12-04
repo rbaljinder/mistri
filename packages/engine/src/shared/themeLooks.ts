@@ -32,9 +32,10 @@ const PLEX_MONO = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menl
     in that face, so each built-in that names a data face says this one, and its figures stay as they were. Bloom is
     the exception, on purpose: it leaves this out, and its figures are its sans (its spec says why). */
 const FIGURES = `'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace`;
-/** Atelier's titles and figures: whichever book serif the machine has. Nothing is shipped for it: a printed page's
-    face is the reader's own, and a title in Georgia is still that page. */
-const BOOK_SERIF = `"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif`;
+/** Atelier's and Gallery's editorial titles: Newsreader, shipped as a sheet of its own (newsreaderFace.css) and
+    fetched only by a page set in it, with Georgia / Liberation Serif cut to its measure while it arrives so headings
+    keep true editorial strokes (including Gallery's 500) across macOS, Windows and Linux. */
+const BOOK_SERIF = `Newsreader, "Newsreader Fallback", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`;
 /** Graphite's labels: the machine's monospace, as an instrument's engraving is whatever the maker cut. */
 const SYSTEM_MONO = `ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
 

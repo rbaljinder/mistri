@@ -6,7 +6,7 @@
   display: flex; align-items: center; gap: var(--space-2h); min-height: 32px; padding-inline-end: var(--space-4);
   border-radius: min(6px, var(--radius)); font: var(--text-base) var(--sans); color: var(--ink); cursor: default;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .tree-item:hover { background: var(--hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
   .tree-caret:not(.is-leaf):hover { color: var(--ink); }
   .tree-title:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -14,7 +14,10 @@
 .tree-item:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
 /* Under a finger a row is a 44px target, as a list's rows and a breakdown's are: its rows touch, so a hit area drawn
    past a 32px row would reach into its neighbor's. A field report's grade found the rows 32px on the account tree. */
-@media (pointer: coarse) { .tree-item { min-height: 44px; } }
+@media (pointer: coarse) {
+  .tree-item { min-height: 44px; }
+  .tree-caret { width: 36px; height: 36px; }
+}
 .tree-caret { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--ink-muted); cursor: pointer; border-radius: min(4px, var(--radius)); }
 .tree-caret.is-leaf { cursor: default; }
 .tree-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

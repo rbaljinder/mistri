@@ -25,6 +25,8 @@ import { formatNumber } from '@mistriwork/kit/client/locale.js';
 import { namedCell } from '@mistriwork/kit/client/components/listColumn.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { Icon } from '@mistriwork/kit/client/components/Icon.js';
+import { Empty, Problem } from '@mistriwork/kit/client/components/Notes.js';
+import { Delayed, GridSkeleton } from '@mistriwork/kit/client/components/Skeleton.js';
 import type { ModalRecord } from './RecordModal.js';
 import type { TableEntry } from '@mistriwork/kit/client/components/TableView.js';
 import { say as sayCopy } from '../copy/lists/components/TreeList.js';
@@ -199,9 +201,16 @@ export function TreeList({ table, spec, entry, interactive = true, label, refere
     move();
   };
 
-  if (answer.isError) return <p className="tree-note">{(answer.error as Error).message}</p>;
-  if (!answer.data) return <div className="tree-list" aria-busy="true" />;
-  if (!roots.length) return <p className="tree-note">{sayCopy('nothingHere')}</p>;
+  if (answer.isError) return <Problem text={(answer.error as Error).message} />;
+  if (!answer.data)
+    return (
+      <div className="tree-list" aria-busy="true">
+        <Delayed>
+          <GridSkeleton columns={3} rows={5} />
+        </Delayed>
+      </div>
+    );
+  if (!roots.length) return <Empty text={sayCopy('nothingHere')} />;
   return (
     <div className="tree-list">
       <ul role="tree" aria-label={label ?? table.name} className="tree-items" onKeyDown={onKey}>

@@ -156,23 +156,15 @@
     "space 40px": 1
   },
   "packages/kit/src/client/style.css": {
-    "font-size calc(10.5px * var(--type-k))": 1,
-    "font-size calc(15px * var(--type-k))": 3,
-    "font-size calc(19px * var(--type-k))": 1,
+    "font-size calc(15px * var(--type-k))": 2,
     "font-size calc(22px * var(--type-k))": 1,
     "space -4px": 2,
-    "space -6px": 3,
-    "space 5px": 4,
-    "space 7px": 1,
-    "space 9px": 4,
-    "space 10.5rem": 1,
-    "space 11px": 1,
-    "space 20px": 13,
+    "space -6px": 2,
+    "space 5px": 3,
+    "space 20px": 10,
     "space 22px": 1,
     "space 28px": 1,
-    "space 40px": 4,
-    "space 60px": 1,
-    "space min(420px, 42vw)": 1
+    "space 40px": 4
   },
   "packages/kit/src/client/themeFamilies.css": {
     "font-size calc(15px * var(--type-k))": 1,
@@ -191,14 +183,10 @@
   },
   "packages/mistri/src/client/components/AccountAdministration.css": {
     "font-size calc(15px * var(--type-k))": 1,
-    "font-size calc(18px * var(--type-k))": 1,
-    "space -8px": 1,
-    "space 20px": 3,
-    "space 28px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/AccountProfile.css": {
-    "font-size calc(18px * var(--type-k))": 1,
-    "space 18px": 2
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/AssistantPanel.css": {
     "space 20px": 2,
@@ -250,34 +238,24 @@
     "space 56px": 2
   },
   "packages/mistri/src/client/components/GanttList.css": {
+    "space -4px": 1,
     "space -6px": 1
   },
   "packages/mistri/src/client/components/ImportDialog.css": {
     "space 20px": 1
   },
-  "packages/mistri/src/client/components/Inbox.css": {
-    "space 40px": 1
-  },
   "packages/mistri/src/client/components/SupportLog.css": {
-    "font-size calc(18px * var(--type-k))": 1,
-    "space 20px": 1,
-    "space 22px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/TenantAdministration.css": {
     "font-size calc(15px * var(--type-k))": 1,
-    "font-size calc(18px * var(--type-k))": 1,
-    "space 7px": 2,
-    "space 20px": 3,
-    "space 28px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/TenantApiTokens.css": {
-    "font-size calc(18px * var(--type-k))": 1,
-    "space 20px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/TenantSupport.css": {
-    "font-size calc(18px * var(--type-k))": 1,
-    "space 20px": 5,
-    "space 40px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/TriageBoard.css": {
     "font-size calc(15px * var(--type-k))": 1,
@@ -291,8 +269,7 @@
     "font-size calc(15px * var(--type-k))": 2,
     "font-size calc(17px * var(--type-k))": 1,
     "font-size calc(18px * var(--type-k))": 1,
-    "space -2px": 1,
-    "space 20px": 1
+    "space -2px": 1
   },
   "packages/mistri/src/client/components/sdk/kit.css": {
     "font-size calc(15px * var(--type-k))": 2,
