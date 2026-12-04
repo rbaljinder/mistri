@@ -1,8 +1,20 @@
 # Changelog
 
 Releases are tagged `v<version>`. The App framework is published to npm as
-`@mistriwork/mistri`, with the layers beneath it as `@mistriwork/engine`,
-`@mistriwork/kit`, `@mistriwork/ui`, and `@mistriwork/cloudflare`.
+`@mistriwork/mistri`, alongside `@mistriwork/engine`, `@mistriwork/kit`,
+`@mistriwork/ui`, `create-mistri`, `@mistriwork/cloudflare`,
+`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+`@mistriwork/search-typesense`, and `@mistriwork/challenge-turnstile`.
+
+## 1.2.0 — 2026-12-04
+
+Ships four new publishable search and challenge packages (retiring `packs/`), CSS architecture slimdown and secondary-room UI polish with bundled `Newsreader` serif, Cloud Run and AWS ECS deployment adapters, Preview Graduation Wave 2 (diagnostics/ops CLI, everyday App DSL, and command ergonomics), and Web Platform Phase 5 (multi-instance startup guard, SSRF-safe CDN `Cache-Tag` purge hooks, and automated benchmark harness).
+
+- **First-class publishable search & challenge packages (`#171`, `#173`).** Promoted `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`, and `@mistriwork/challenge-turnstile` into publishable `packages/` workspaces (bringing the coordinated framework release to 10 packages and retiring `packs/`), with full TypeScript builds, subpath export verification, tarball checks, and opt-in loopback stub testing.
+- **UI/UX, CSS architecture slimdown, secondary-room polish & self-hosted `Newsreader` serif (`#171`, `#172`).** Graduated `@mistriwork/ui` primitives and core Web Platform features to Stable; slimmed App first-paint CSS and client bundle weight; polished secondary rooms (inbox, team, settings, record/command/view chrome, and mobile reflow); bundled self-hosted `Newsreader` serif for editorial looks; and split CI's `visual-matrix` browser audit into 6 parallel shards.
+- **Cloud Run & AWS ECS deployment adapters (`#171`).** Added `mistri deploy init --target cloudrun` and `--target ecs` generating validated Cloud Run service manifests and ECS task definitions with health probes, secret/env forwarding, and `mistri check --deploy` coverage.
+- **Preview Graduation Wave 2: diagnostics/ops CLI, everyday App DSL & command ergonomics (`#174`).** Graduated `mistri doctor` (`--live`), `mistri policy explain` (`--config`/`--db`), `mistri diff`, `--no-query-check`, `--errors`, `narrowed-overlap` / `query-invalid` check codes, 15 everyday App DSL paths (`rowPolicy`, `computed`, `display.round`, JSON-member text computed expressions, `columns.label`, `timeline`, `gantt`, `summary`, etc.), `roundTrips`, `TimelineReactions`, 17 `./commands` aggregate exports, and all 5 command ergonomics fields from Preview to Stable; honored `rule.round` alongside `rule.whole` in `dashboardModel.ts`; and regenerated `public-surface.json`, `cli.md`, and DSL reference docs.
+- **Web Platform Phase 5: multi-instance startup guard, SSRF-safe CDN `Cache-Tag` purge hooks & benchmark harness (`#174`).** Added `--replicas` / `MISTRI_REPLICAS` fail-fast multi-instance startup validation (exit code `2` on SQLite stores, missing `MISTRI_FORM_KEY` on public command pages, or missing Valkey `"cache"` when `replicas > 1`, without affecting single-replica or `NODE_ENV=production` boots); added SSRF-safe `createWebhookPurgeHook` (with DNS-validated egress, Bearer/custom header auth, and optional HMAC-SHA256 signing), `configurePublicCachePurgeFromEnv`, `HandlerOptions.onPublicCacheInvalidate`, `deploy-cdn-purge` checks, and CSV import cache invalidation; and added zero-overhead SQLite `Server-Timing` flight tracking plus the automated `npm run bench:web-platform` harness measuring cold MISS vs warm ISR HIT TTFB, DB round trips, brotli wire KB, and optional Chromium LCP/CLS.
 
 ## 1.1.0 — 2026-12-04
 
