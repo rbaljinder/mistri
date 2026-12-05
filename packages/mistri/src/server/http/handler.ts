@@ -137,7 +137,7 @@ import { currentReadRoute, readRouteOf, withReadRoute } from '../readAudit.js';
 import { ensureAppReadAudit } from '../readAuditStore.js';
 import { ensureAppInbox } from '../inbox.js';
 import { ensureAppLive } from '../live/liveBinding.js';
-import { liveRoute } from '../live/liveRoute.js';
+import { LIVE_PATH, liveRoute } from '../live/liveRoute.js';
 import { readFreshness } from '@mistriwork/engine/server/http/readRouting.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
 import { noteAuthorRequest, reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
@@ -460,7 +460,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => scopedWriteRoutes(ctx),
   (ctx) => operationsRoutes(ctx),
   /* Live sync's stream: the reader's authority, resolved here under the row policy where there is one. */
-  (ctx) => ctx.path === '/api/app/live' && liveRoute(ctx),
+  (ctx) => ctx.path === LIVE_PATH && liveRoute(ctx),
   /* A command a free-form page runs says so (x-mistri-page): one its page does not declare is refused (pageLoad.ts).
      So is one a surface does not run (x-mistri-surface, surfaceGate.ts). */
   (ctx) => {
