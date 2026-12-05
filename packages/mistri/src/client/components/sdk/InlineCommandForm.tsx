@@ -20,21 +20,24 @@ import {
   prefilledCommandValues,
   type CommandValues,
 } from '../CommandFields.js';
-import { actionOf } from './commands.js';
 import { useCommand } from './hooks.js';
 import { useUiHost, type UiCommandOutcome } from './context.js';
 import { say } from '../../copy/components/components/sdk/InlineCommandForm.js';
 
 interface ServedInlineApp {
+  resources?: Record<string, { actions?: readonly { command?: { id?: unknown; input?: readonly AppCommandField[] } }[] }>;
   views?: Record<string, { command?: { id?: unknown } }>;
   formCommands?: Record<string, AppFormCommandReference>;
 }
 
 function fieldsForCommand(command: string): readonly AppCommandField[] | undefined {
-  const action = actionOf(command);
-  if (action) return action.command.input;
   const app = pageBridge.activeApp() as (ServedInlineApp & AppPayloadApp) | null;
   if (!app) return undefined;
+  for (const resource of Object.values(app.resources ?? {})) {
+    for (const action of resource.actions ?? []) {
+      if (action.command?.id === command && action.command.input) return action.command.input;
+    }
+  }
   for (const [view, served] of Object.entries(app.views ?? {})) {
     if (served.command?.id !== command) continue;
     const form = formAt(app, formPageId(view));

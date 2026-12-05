@@ -1526,6 +1526,21 @@
       "id": "cli-flag-rate",
       "surface": ["cli: flag --rate"],
       "tests": [{ "file": "test/tenant-first-boot-cli.test.ts" }]
+    },
+    {
+      "id": "cli-command-acp",
+      "surface": ["cli: command acp"],
+      "tests": [{ "file": "test/acp-agent-and-app-mcp.test.ts" }, { "file": "test/acp-host.test.ts" }]
+    },
+    {
+      "id": "cli-command-mcp",
+      "surface": ["cli: command mcp"],
+      "tests": [{ "file": "test/acp-agent-and-app-mcp.test.ts" }, { "file": "test/mcp-client-bridge.test.ts" }]
+    },
+    {
+      "id": "package-export-mcp",
+      "surface": ["package: export ./mcp"],
+      "tests": [{ "file": "test/mcp-client-bridge.test.ts" }]
     }
   ],
   "unmapped": []

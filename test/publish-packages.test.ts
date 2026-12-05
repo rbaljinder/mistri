@@ -26,6 +26,8 @@ test('packages come in dependency order, and a pending/live split keeps it', () 
     '@mistriwork/search-postgres',
     '@mistriwork/search-typesense',
     '@mistriwork/challenge-turnstile',
+    '@mistriwork/acp',
+    '@mistriwork/agent-ui',
   ]);
   const { live, pending } = plan(packagesInOrder(), (name: string) => name === '@mistriwork/engine' || name === '@mistriwork/ui');
   assert.deepEqual(
@@ -84,6 +86,8 @@ test('a half-published release publishes the rest, in order, under the right tag
       'packages/search-postgres',
       'packages/search-typesense',
       'packages/challenge-turnstile',
+      'packages/acp',
+      'packages/agent-ui',
     ],
   );
   assert.ok(
@@ -120,6 +124,8 @@ test('--dry-run publishes nothing; --check warns on a partial release and fails 
       '@mistriwork/search-postgres',
       '@mistriwork/search-typesense',
       '@mistriwork/challenge-turnstile',
+      '@mistriwork/acp',
+      '@mistriwork/agent-ui',
     ],
     ['--check'],
   );

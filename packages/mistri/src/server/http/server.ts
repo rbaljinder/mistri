@@ -372,7 +372,7 @@ export function createApp(options: {
             apiMcpHandle ??= Promise.all([
               import('../api/appMcpHttp.js'),
               import('../api/appMcpSession.js'),
-              import('../auth/auth.js'),
+              import('../auth/localAuth.js'),
             ]).then(([{ createAppMcpHttp }, mcpSession, { localApiTokenOf }]) =>
               createAppMcpHttp({
                 appId: apiApp.id,

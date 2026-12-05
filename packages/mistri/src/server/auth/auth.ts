@@ -20,7 +20,7 @@
  *     `session()` is the whole server-side check, answering the `who` the
  *     journal and the write scope already read.
  */
-import { randomBytes } from 'node:crypto';
+import { buildLocalAuthRuntime, localApiTokenRecordOf } from './localAuth.js';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
@@ -305,24 +305,14 @@ const nativeHostSignIns = new WeakMap<AppAuthRuntime, HostSignIn>();
 /** Where the deployment's OAuth authorization server issues for this runtime's App: the ceiling on its tokens' roles.
  * Absent, a token it issued is refused (the token observers). */
 const nativeOAuth = new WeakMap<AppAuthRuntime, Readonly<{ roles: readonly string[] }>>();
-const localApiTokens = new WeakMap<AppAuthRuntime, Readonly<{ token: string; role: string; createdAt: number; expiresAt: number }>>();
 const oauthOf = (runtime: AppAuthRuntime) => {
   const oauth = nativeOAuth.get(runtime);
   return oauth ? { oauth } : {};
 };
 const writeEpochOf = (runtime: AppAuthRuntime) => nativeTokenReads.get(runtime)?.writeEpoch?.();
-/** Ephemeral loopback-only API/MCP bearer credential for an App running in `auth.mode: 'local'`. */
-export function localApiTokenOf(runtime?: AppAuthRuntime): string | undefined {
-  return runtime ? localApiTokens.get(runtime)?.token : undefined;
-}
 // What the token observers (nativeTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
 const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf, writeEpochOf };
-const nativeFileOwner = {
-  capture: captureAppAuthRuntime,
-  stores: nativeTokenFiles,
-  oauthOf,
-  localTokenOf: (runtime: AppAuthRuntime) => localApiTokens.get(runtime),
-};
+const nativeFileOwner = { capture: captureAppAuthRuntime, stores: nativeTokenFiles, oauthOf, localTokenOf: localApiTokenRecordOf };
 
 /** Native issued-proof age only; not a support grant or a structural provider port. */
 export function captureNativeSignInAge(runtime: AppAuthRuntime) {
@@ -1169,122 +1159,8 @@ export async function createAppAuth(
   tenantIdentifier(spec.defaultRole, 1024);
   if (spec.store !== undefined) tenantIdentifier(spec.store, 4096);
 
-  if (spec.mode === 'local') {
-    const listen = opts.listenHost?.trim().toLowerCase();
-    const isLoopbackHost = !listen || listen === '127.0.0.1' || listen === 'localhost' || listen === '::1' || listen === '[::1]';
-    if (!isLoopbackHost) {
-      throw new Error(
-        `${loaded.path}: auth.mode "local" is loopback-only and refuses to bind to "${opts.listenHost}". ` +
-          'Bind to 127.0.0.1/localhost or configure real auth.providers for network deployments.',
-      );
-    }
-    if (environment.NODE_ENV === 'production' && environment.MISTRI_ALLOW_LOCAL_AUTH !== '1') {
-      throw new Error(
-        `${loaded.path}: auth.mode "local" is refused when NODE_ENV=production. ` +
-          'Configure real auth.providers, or set MISTRI_ALLOW_LOCAL_AUTH=1 for an intentional local-only deployment.',
-      );
-    }
-    const localIdentity: Readonly<Identity> = Object.freeze({
-      id: 'local-operator',
-      who: 'local@localhost',
-      role: spec.defaultRole,
-      name: 'Local Operator',
-      emailVerified: true as const,
-    });
-    const isLoopbackSocket = (req: IncomingMessage): boolean => {
-      const addr = req.socket?.remoteAddress;
-      return !addr || addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-    };
-    const startedAt = Date.now();
-    let localClosed = false;
-    const signInInstants = new WeakMap<VerifiedSessionInstance, number>();
-    const displayNames = new WeakMap<VerifiedSessionInstance, string>();
-    const stepUps = {
-      instants: new WeakMap<VerifiedSessionInstance, number | null>(),
-      providers: new WeakMap<VerifiedSessionInstance, string>(),
-    };
-    const makeLocalProof = (): VerifiedSessionInstance => {
-      const proof: VerifiedSessionInstance = Object.freeze({
-        identity: Object.freeze({ ...localIdentity }),
-        sessionId: 'local-session',
-        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-      });
-      signInInstants.set(proof, startedAt);
-      displayNames.set(proof, localIdentity.name!);
-      stepUps.instants.set(proof, startedAt);
-      return proof;
-    };
-    const localObserver: StoreObserver = {
-      synchronous: true,
-      lookupAccount(accountId) {
-        return accountId === localIdentity.id ? Object.freeze({ accountId }) : null;
-      },
-      lookupEligibleAccount(accountId) {
-        return accountId === localIdentity.id ? Object.freeze({ accountId }) : null;
-      },
-      lookupEligibleAccountRoles(accountId) {
-        return accountId === localIdentity.id ? Object.freeze({ accountId, roles: Object.freeze([spec.defaultRole]) }) : null;
-      },
-      checkSession(proof) {
-        if (localClosed || proof.identity.id !== localIdentity.id) denyTenant();
-      },
-    };
-    const localRuntime: AppAuthRuntime = {
-      spec,
-      store: 'local (loopback-only)',
-      async handler(req, res) {
-        const pathname = (req.url ?? '/').split('?')[0] ?? '/';
-        if ((req.method === 'GET' || req.method === 'HEAD') && pathname.endsWith('/get-session') && isLoopbackSocket(req)) {
-          const payload = JSON.stringify({
-            session: {
-              id: 'local-session',
-              userId: localIdentity.id,
-              expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-            },
-            user: {
-              id: localIdentity.id,
-              email: localIdentity.who,
-              name: localIdentity.name,
-              role: localIdentity.role,
-              emailVerified: true,
-            },
-          });
-          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-          res.end(req.method === 'HEAD' ? '' : payload);
-          return;
-        }
-        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(JSON.stringify({ error: 'Local auth mode does not serve sign-in routes.' }));
-      },
-      async session(req) {
-        if (localClosed || !isLoopbackSocket(req)) return null;
-        return { ...localIdentity };
-      },
-      async freshSession(req) {
-        if (localClosed || !isLoopbackSocket(req)) return null;
-        return { ...localIdentity };
-      },
-      async sessionInstance(req) {
-        if (localClosed || !isLoopbackSocket(req)) return null;
-        return makeLocalProof();
-      },
-      close() {
-        localClosed = true;
-      },
-    };
-    const localCreatedAt = Date.now();
-    localApiTokens.set(
-      localRuntime,
-      Object.freeze({
-        token: `mistri_local_${randomBytes(24).toString('base64url')}`,
-        role: spec.defaultRole,
-        createdAt: localCreatedAt,
-        expiresAt: localCreatedAt + 365 * 24 * 60 * 60 * 1000,
-      }),
-    );
-    registerAppAuthRuntime(localRuntime, loaded.app.id, () => localClosed, localObserver, signInInstants, displayNames, stepUps);
-    return localRuntime;
-  }
+  if (spec.mode === 'local')
+    return buildLocalAuthRuntime(loaded.app.id, loaded.path, spec, opts.listenHost, environment, denyTenant, registerAppAuthRuntime);
   const at = loaded.path;
   const store = appAuthStore(loaded, environment);
   const postgres = isPostgresAuthStore(store);
