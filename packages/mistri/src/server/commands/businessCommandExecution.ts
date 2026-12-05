@@ -27,7 +27,12 @@ import {
 } from '@mistriwork/engine/adapters/adapter.js';
 import { cteTables } from '@mistriwork/engine/shared/cte.js';
 import { CommandTransactionFailure, TrialRolledBack } from '../../adapters/commands/commandJournal.js';
-import { AUDIT_PART_ENTRIES, AUDIT_TARGET_ENTRIES, AUDIT_TARGET_ENTRIES_MOST } from '../../adapters/commands/commandJournalSchema.js';
+import {
+  AUDIT_PART_ENTRIES,
+  AUDIT_TARGET_ENTRIES,
+  AUDIT_TARGET_ENTRIES_MOST,
+  COMMAND_RESULT_BYTES,
+} from '../../adapters/commands/commandJournalSchema.js';
 import { scopedAudit, splitAudit } from '../../adapters/commands/commandAuditParts.js';
 import { EffectBodyTooLarge, EffectProjectionRefused, type CommandEventBatch } from '../../adapters/events/commandEventTypes.js';
 import { snapshotScopedData } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
@@ -1567,10 +1572,20 @@ async function executeUntraced(
                   /* A verb of the target's machine runs only from a state that lists it: the graph is its precondition. */
                   const graph = authorized.machine?.verb && authorized.machine.tables.get(command.target);
                   if (graph && !authorized.machine!.verb!.from.has(String(row[graph.column]))) {
+                    const allowed = [...authorized.machine!.verb!.from];
+                    const cond =
+                      allowed.length === 1
+                        ? ({ column: graph.column, op: '=', value: allowed[0] } as const)
+                        : ({ column: graph.column, op: 'in', value: allowed } as const);
+                    const why = whenRefusalSentence(catalog![command.target].saying, cond, row, (col) =>
+                      mayReadTargetColumn(authorized.actor, col),
+                    );
                     throw recordRefusalCause(
-                      refused('ineligible_state'),
+                      why === undefined
+                        ? refused('ineligible_state')
+                        : new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, key, why),
                       `Command "${request.command}" is a verb of the machine of "${command.target}" ` +
-                        `from ${[...authorized.machine!.verb!.from].map((state) => `"${state}"`).join(', ')}, and the record is "${String(row[graph.column])}".`,
+                        `from ${allowed.map((state) => `"${state}"`).join(', ')}, and the record is "${String(row[graph.column])}".`,
                     );
                   }
                   targets.push(row);
@@ -1946,7 +1961,7 @@ async function executeUntraced(
               await draft?.finish();
               let resultJson: string;
               try {
-                resultJson = canonicalCommandJson(command.output.parse(output), 16384);
+                resultJson = canonicalCommandJson(command.output.parse(output), COMMAND_RESULT_BYTES);
               } catch (error) {
                 throw recordRefusalCause(
                   new BusinessCommandExecutionError('invalid_result'),
@@ -1954,7 +1969,7 @@ async function executeUntraced(
                     ? `Command "${request.command}" returned a value but declares no output. Declare \`output: shape({ … })\` naming what it returns, or return nothing.`
                     : error instanceof CommandInputError && error.field
                       ? `Command "${request.command}" returned a result its output declaration refuses at "${error.field}".`
-                      : `Command "${request.command}" returned a result that is not its declared output, or is over 16 KiB of JSON.`,
+                      : `Command "${request.command}" returned a result that is not its declared output, or is over ${COMMAND_RESULT_BYTES / 1024} KiB of JSON.`,
                 );
               }
               const result = immutableResult(resultJson);

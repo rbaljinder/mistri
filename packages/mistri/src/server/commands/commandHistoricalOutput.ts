@@ -2,6 +2,7 @@
  * Shared value rules only: receipt ownership and current authorization remain
  * with the executor or owner-verified recovery caller. */
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { COMMAND_RESULT_BYTES } from '../../adapters/commands/commandJournalSchema.js';
 
 /** Freeze only detached JSON, never validator/handler-owned objects. */
 export function immutableCommandResult(json: string): unknown {
@@ -21,8 +22,8 @@ export function immutableCommandResult(json: string): unknown {
  * Journal ownership, raw storage bounds, authorization and public error mapping
  * belong to the caller; this helper is not receipt authenticity or admission. */
 export function validateHistoricalCommandOutput(json: string, output: { parse(value: unknown): unknown }): unknown {
-  const original = canonicalCommandJson(JSON.parse(json), 16384);
-  const validated = canonicalCommandJson(output.parse(JSON.parse(original)), 16384);
+  const original = canonicalCommandJson(JSON.parse(json), COMMAND_RESULT_BYTES);
+  const validated = canonicalCommandJson(output.parse(JSON.parse(original)), COMMAND_RESULT_BYTES);
   if (validated !== original) throw new Error();
   return immutableCommandResult(original);
 }

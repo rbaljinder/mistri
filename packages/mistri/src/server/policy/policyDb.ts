@@ -15,6 +15,8 @@
 import type { AggregateRequest, CteRequest, Filter, QueryRequest } from '@mistriwork/engine/adapters/adapter.js';
 import { cteTables } from '@mistriwork/engine/shared/cte.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
+import type { AppDef } from '../../shared/app.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
 import { commandCatalog, zonedCatalog, createCommandDb, type ReadTable, type UntypedRow } from '../commands/commandDb.js';
 
@@ -30,9 +32,10 @@ export interface PolicyReadContext<Rows = unknown> {
 
 /** The handles, over the adapters the deployment acquired: each resource read through its own source's connection.
     `zone` is the App's: a policy's `where` that says `today` means the App's day, as a command's does. */
-export function createPolicyDb(resources: RuntimeResources, zone?: string): PolicyDb {
-  const names = resources.schema.tables.map((table) => table.id);
-  const plain = commandCatalog(resources.schema, names, (name) => name);
+export function createPolicyDb(resources: RuntimeResources, zone?: string, app?: AppDef): PolicyDb {
+  const schema = app ? withMachineStates(app, resources.schema) : resources.schema;
+  const names = schema.tables.map((table) => table.id);
+  const plain = commandCatalog(schema, names, (name) => name);
   const catalog = plain && zonedCatalog(plain, zone);
   if (!catalog) throw new Error("The row policy's catalog could not be built.");
   const adapter = (table: string) => resources.forConnection(resources.connectionFor(table));

@@ -42,6 +42,7 @@ import {
   PREFIX,
   q,
   tables,
+  upgradePreviousPostgresCommandJournal,
   withPostgresMaintenanceTransaction,
   type PostgresRelationDescription,
 } from './postgresCommandJournalSchema.js';
@@ -91,6 +92,8 @@ export async function migratePostgresCommandJournal(url: string): Promise<{ vers
     if (!described.length && (await postgresStoreMetaRow(client, COMMAND_JOURNAL_STORE_ID)) === null) {
       for (const ddl of definitions) await client.query(ddl);
       await ensurePostgresStoreMeta(client, COMMAND_JOURNAL_STORE_ID, JOURNAL_VERSION);
+      result = { version: JOURNAL_VERSION, migrated: true };
+    } else if (await upgradePreviousPostgresCommandJournal(client)) {
       result = { version: JOURNAL_VERSION, migrated: true };
     }
     await assertPostgresCommandJournal(client);
@@ -334,10 +337,10 @@ export function createPostgresCommandJournal(client: PgQuery, operations: Transa
       }),
     /* One INSERT per 256-row chunk on the owner's transaction, attested once per adapter (`attestOnce`) and queued via
        `beforeCommit` on a pipelining writer so it leaves in the COMMIT flight instead of a round trip of its own. */
-    appendReadAudit: (rows: readonly ReadAuditRow[]) => {
-      let captured: { rows: readonly ReadAuditRow[] };
+    appendReadAudit: (rows: readonly ReadAuditRow[], returnIds = false) => {
+      let captured: { rows: readonly ReadAuditRow[]; returnIds: boolean };
       try {
-        captured = rules.capture({ rows });
+        captured = rules.capture({ rows, returnIds: Boolean(returnIds) });
       } catch (error) {
         return operations.run(async () => {
           throw error;
@@ -352,15 +355,23 @@ export function createPostgresCommandJournal(client: PgQuery, operations: Transa
             (bound && row?.tenant !== bound.tenantId)
           )
             return invalid();
-        if (!captured.rows.length) return;
+        if (!captured.rows.length) return captured.returnIds ? [] : undefined;
         await assertPostgresReadAudit(client);
         const statements: Array<{ text: string; values: unknown[] }> = [];
         for (let i = 0; i < captured.rows.length; i += 256)
           statements.push(postgresReadAuditInsertStatement(captured.rows.slice(i, i + 256)));
-        if (!beforeCommit(client, statements)) {
-          await inTransaction();
+        if (!captured.returnIds && beforeCommit(client, statements)) return;
+        await inTransaction();
+        if (!captured.returnIds) {
           for (const statement of statements) await client.query(statement.text, statement.values);
+          return;
         }
+        const ids: number[] = [];
+        for (const statement of statements) {
+          const result = await client.query(`${statement.text} RETURNING id::text AS id`, statement.values);
+          for (const row of result.rows as Array<{ id: string }>) ids.push(Number(row.id));
+        }
+        return ids;
       });
     },
     // Links in the journal's namespace: a tenant's are its own, and none is read across Apps.

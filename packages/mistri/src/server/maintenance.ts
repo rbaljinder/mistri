@@ -1116,3 +1116,98 @@ export {
   type BatchedNdjsonAuditSinkOptions,
   type BatchedNdjsonAuditSink,
 } from './readAuditStream.js';
+
+import type { ReadAuditQuery, StoredReadAudit } from '../adapters/readAudit/readAudit.js';
+import { readSqliteReadAudit } from '../adapters/readAudit/sqliteReadAudit.js';
+import { readPostgresReadAudit } from '../adapters/readAudit/postgresReadAudit.js';
+import { openIntegrationStore } from '../adapters/integrations/integrationStore.js';
+import { openSecretForRotation, sealSecretWithEnv } from './integrations/integrationSecrets.js';
+import { DatabaseSync } from 'node:sqlite';
+
+export type { ReadAuditQuery, StoredReadAudit };
+
+/**
+ * Read persisted read-audit rows directly from a SQLite or PostgreSQL store.
+ * Pass `after: lastSeenId` (or `0` to start from the beginning) to read newer rows
+ * in ascending id order for resuming a stream sink after a restart.
+ */
+export async function readReadAudit(
+  where: MaintenanceTarget,
+  query: Omit<ReadAuditQuery, 'limit'> & { readonly limit?: number } = {},
+): Promise<readonly StoredReadAudit[]> {
+  const on = target(where, () => {
+    throw new TypeError('readReadAudit needs { sqlite: <path> } or { postgres: <url> }.');
+  });
+  const full: ReadAuditQuery = { ...query, limit: query.limit ?? 1000 };
+  if ('sqlite' in on) {
+    const db = new DatabaseSync(on.sqlite, { readOnly: true });
+    try {
+      return Object.freeze(readSqliteReadAudit(db, full));
+    } finally {
+      db.close();
+    }
+  }
+  const pool = new PgConnectionManager(on.postgres);
+  try {
+    return Object.freeze(await pool.withReadClient((client) => readPostgresReadAudit(client, full)));
+  } finally {
+    await pool.close().catch(() => {});
+  }
+}
+
+/** Result of re-encrypting stored integration secrets under the current primary `MISTRI_SECRETS_KEY`. */
+export interface RotateSecretsResult {
+  readonly scanned: number;
+  readonly rotated: number;
+  readonly alreadyCurrent: number;
+  readonly unreadable: number;
+}
+
+/**
+ * Re-seal stored integration secrets opened by a retired key in `MISTRI_SECRETS_KEY_PREVIOUS`
+ * under the current primary `MISTRI_SECRETS_KEY`. Rows already sealed with the primary key are
+ * left untouched. Safe to run idempotently before removing `MISTRI_SECRETS_KEY_PREVIOUS`.
+ */
+export async function rotateIntegrationSecrets(
+  where: MaintenanceTarget,
+  options: Readonly<{ app?: string; env?: NodeJS.ProcessEnv; operator?: string }> = {},
+): Promise<RotateSecretsResult> {
+  const on = target(where, () => {
+    throw new TypeError('rotateIntegrationSecrets needs { sqlite: <path> } or { postgres: <url> }.');
+  });
+  const env = options.env ?? process.env;
+  const store = await openIntegrationStore(on);
+  try {
+    const rows = await store.allSecrets(options.app);
+    let rotated = 0;
+    let alreadyCurrent = 0;
+    let unreadable = 0;
+    const at = Date.now();
+    for (const row of rows) {
+      const place = { app: row.app, tenant: row.tenant, integration: row.integration, name: row.name };
+      const opened = openSecretForRotation(place, row.sealed, env);
+      if (!opened) {
+        unreadable += 1;
+        continue;
+      }
+      if (!opened.needsReseal) {
+        alreadyCurrent += 1;
+        continue;
+      }
+      const resealed = sealSecretWithEnv(place, opened.value, env);
+      await store.saveSecret({
+        app: row.app,
+        tenant: row.tenant,
+        integration: row.integration,
+        name: row.name,
+        sealed: resealed,
+        savedBy: options.operator ?? row.savedBy,
+        at,
+      });
+      rotated += 1;
+    }
+    return Object.freeze({ scanned: rows.length, rotated, alreadyCurrent, unreadable });
+  } finally {
+    await store.close();
+  }
+}

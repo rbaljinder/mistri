@@ -681,7 +681,10 @@ function machineTimerSweep(registry: Registry, app: () => AppDef, owner: string,
       if (timer.column !== undefined) groups = [[{ column: timer.column, op: '=', value: timer.state }, passed]];
       else if (timer.when !== undefined) {
         const { atWhenFilter } = await import('../../shared/appAtWhen.js');
-        const parsed = atWhenFilter(schema, table, timer.when, cutoff);
+        const { withMachineStates } = await import('../../shared/appRollups.js');
+        const stated = withMachineStates(app(), schema);
+        const statedTable = stated.tables.find((item) => item.id === timer.resource) ?? table;
+        const parsed = atWhenFilter(stated, statedTable, timer.when, cutoff);
         if (!parsed.filter) throw new Error(`"${timer.resource}" at ${timer.at}, when: ${parsed.problem}`);
         groups = parsed.filter.groups.length ? parsed.filter.groups.map((group) => [...group, passed]) : [[passed]];
       } else groups = [[passed]];

@@ -1,4 +1,4 @@
-import { isConditionalExpected, Refusal, type SqlFragment, type SqlStyle, type UpdateRequest } from '../adapter.js';
+import { isAtomicAdd, isConditionalExpected, Refusal, type SqlFragment, type SqlStyle, type UpdateRequest } from '../adapter.js';
 import { comparableType, isJsonType } from '../../shared/schema.js';
 
 /** Appended to a complete primary-key WHERE, with values bound after its parameters. */
@@ -16,10 +16,13 @@ export function buildUpdateGuard(
   const conditional = isConditionalExpected(expected);
   /* A JSON column is written whole and compares on no engine, so its
      original value may be left out (a command's update leaves it out).
+     An atomic `{ add }` delta is applied atomically by the database without guarding on its old value.
      A handler's `claim()` carries an explicit compare-and-swap predicate on specific columns. */
   const columns = conditional
     ? Object.keys(expected)
-    : Object.keys(request.values).filter((column) => Object.hasOwn(expected, column) || !isJsonType(types[column] ?? ''));
+    : Object.keys(request.values).filter(
+        (column) => Object.hasOwn(expected, column) || (!isJsonType(types[column] ?? '') && !isAtomicAdd(request.values[column])),
+      );
   if (!conditional && (Object.keys(expected).length !== columns.length || !columns.every((column) => Object.hasOwn(expected, column)))) {
     throw new Refusal('Expected values must contain exactly the fields being updated.');
   }

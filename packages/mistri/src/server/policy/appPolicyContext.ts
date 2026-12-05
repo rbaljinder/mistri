@@ -20,6 +20,7 @@ import {
   type AppUpdateAction,
 } from '../../shared/app.js';
 import { rowScopeViaAdvisories, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import { warnOnce } from '@mistriwork/engine/server/startupWarnings.js';
 import { captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -757,7 +758,7 @@ export function createAppPolicyContext<Request>(options: AppPolicyContextOptions
                       const prepared = await authorized.commandTransaction!((records) =>
                         prepareCommandTargets({
                           query: (query) => records.query({ ...query, table: command.target }),
-                          schema,
+                          schema: withMachineStates(app, schema),
                           table: authorized.resource,
                           keyColumns: authorized.keyColumns,
                           ...(authorized.versionField ? { versionField: authorized.versionField } : {}),

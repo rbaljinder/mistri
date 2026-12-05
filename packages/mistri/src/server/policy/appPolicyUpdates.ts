@@ -1,5 +1,5 @@
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-import { assertRowNotFrozen, assertTransitionInsert, assertTransitions, type AppTransitionRules } from '../app/appTransitions.js';
+import { assertNotFrozen, assertTransitionInsert, assertTransitions, type AppTransitionRules } from '../app/appTransitions.js';
 import { stampInsert, stampUpdate, type AppStamps, type StampMoment } from '../app/appStamps.js';
 import { bindUploadParent, type UploadParent } from '../files/uploadParent.js';
 import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
@@ -135,7 +135,13 @@ export function createHttpPolicyUpdates(
     return tx.update(await stampUpdate(stamps(context.schema), moved, { ...said, ...(people ? { person: people } : {}) }));
   };
   /* One row removed, as the delete route removes one: the deletion policy asked of the row before and after. */
-  const removeOne = async (context: AppPolicyContext, tx: WriteTransaction, table: string, key: Record<string, string | number>) => {
+  const removeOne = async (
+    context: AppPolicyContext,
+    tx: WriteTransaction,
+    table: string,
+    key: Record<string, string | number>,
+    moment?: () => StampMoment,
+  ) => {
     const result = await tx.query({ table, filter: keyFilter(key), limit: 2, offset: 0 });
     if (result.rows.length !== 1) throw new AppAccessDenied();
     const row = { ...result.rows[0] } as Record<string, string | number | null>;
@@ -147,7 +153,8 @@ export function createHttpPolicyUpdates(
     );
     const record = { table, key: actualKey, row };
     if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
-    await assertRowNotFrozen(tx, context.schema, transitions(context.schema), table, actualKey);
+    const me = person && moment ? () => person(context.schema, moment().who, tx, moment().account) : undefined;
+    await assertNotFrozen(tx, transitions(context.schema), { table, key: actualKey, values: {} }, row, context.schema, me);
     await tx.remove({ table, key: actualKey });
     if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
   };
@@ -165,13 +172,13 @@ export function createHttpPolicyUpdates(
     },
     remove: (request) => {
       if (!canDelete(context, request.table)) throw new AppAccessDenied();
-      return removeOne(context, tx, request.table, request.key);
+      return removeOne(context, tx, request.table, request.key, moment);
     },
   });
   const operations = {
     canInsert,
     canDelete,
-    async remove(context: AppPolicyContext, raw: Record<string, unknown>, signal: AbortSignal) {
+    async remove(context: AppPolicyContext, raw: Record<string, unknown>, signal: AbortSignal, moment?: () => StampMoment) {
       const body = snapshotScopedData(raw);
       if (
         !body ||
@@ -201,7 +208,8 @@ export function createHttpPolicyUpdates(
             );
             const record = { table, key: actualKey, row };
             if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
-            await assertRowNotFrozen(tx, context.schema, transitions(context.schema), table, actualKey);
+            const me = person && moment ? () => person(context.schema, moment().who, tx, moment().account) : undefined;
+            await assertNotFrozen(tx, transitions(context.schema), { table, key: actualKey, values: {} }, row, context.schema, me);
             if (body.confirm === true) await tx.remove({ table, key: actualKey });
             if (!(await context.authorizeDeletedRecord!(record))) throw new AppAccessDenied();
             assertWritable(context, table);

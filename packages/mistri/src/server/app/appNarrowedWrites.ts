@@ -16,7 +16,9 @@
 import {
   Refusal,
   WriteConflict,
+  isAtomicAdd,
   isConditionalExpected,
+  type AtomicAdd,
   type DeleteRequest,
   type InsertRequest,
   type TellRequest,
@@ -101,12 +103,14 @@ export function narrowedWrites(tx: WriteTransaction, table: NarrowedTable) {
     return inside(key);
   };
   /* The first equality a request's values break, said as the resource's: `"orderEvents" holds only rows where kind = "order"`. */
-  const contradicted = (values: Readonly<Record<string, Value>>): { said: string; given: Value } | undefined => {
+  const contradicted = (values: Readonly<Record<string, Value | AtomicAdd>>): { said: string; given: Value } | undefined => {
     const fixed = narrowedEqualities(table.filter);
     if (typeof fixed === 'string') return undefined;
-    const column = Object.keys(fixed).find((name) => Object.hasOwn(values, name) && !same(values[name], fixed[name]));
+    const column = Object.keys(fixed).find(
+      (name) => Object.hasOwn(values, name) && !isAtomicAdd(values[name]) && !same(values[name] as Value, fixed[name]),
+    );
     if (column === undefined) return undefined;
-    return { said: `"${resource}" holds only rows where ${column} = ${JSON.stringify(fixed[column])}`, given: values[column]! };
+    return { said: `"${resource}" holds only rows where ${column} = ${JSON.stringify(fixed[column])}`, given: values[column] as Value };
   };
   return {
     async insert(request: InsertRequest) {

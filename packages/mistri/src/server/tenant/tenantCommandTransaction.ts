@@ -537,7 +537,10 @@ export async function runTenantCommandTransaction<T>(
             ...heldFileMethods(invoke, journal.stage?.bind(journal), journal.takeStaged?.bind(journal)),
             // A command's audited reads are written in this place's store too, kept or rolled back with its commit.
             ...(journal.appendReadAudit
-              ? { appendReadAudit: (rows) => invoke({ rows }, (input) => journal.appendReadAudit!(input.rows)) }
+              ? {
+                  appendReadAudit: (rows, returnIds) =>
+                    invoke({ rows, returnIds }, (input) => journal.appendReadAudit!(input.rows, input.returnIds)),
+                }
               : {}),
             /* Links are this place's too: minted with the command's commit, opened and re-read under its fence, and
                revoked with a delete in the same transaction. The row is the platform's, outside the row scope. */

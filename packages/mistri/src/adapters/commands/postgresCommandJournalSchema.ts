@@ -9,6 +9,7 @@ import { POSTGRES_STORE_META_TABLE, postgresStoreMetaTableReady, postgresStoreMe
 import {
   COMMAND_JOURNAL_STORE_ID,
   COMMAND_JOURNAL_TABLES,
+  COMMAND_RESULT_BYTES,
   COMMAND_TARGET_BOUNDS,
   CommandJournalUnavailable,
   MAKER_KINDS,
@@ -26,6 +27,7 @@ export const tables = postgresRuntimeNames(COMMAND_JOURNAL_TABLES);
 export const q = (name: string) => runtimeTable('postgres', name);
 
 export const JOURNAL_VERSION = 1;
+const PREVIOUS_COMMAND_RESULT_BYTES = 16_384;
 const B = COMMAND_TARGET_BOUNDS;
 const COMPLETED_INDEX = `${tables.receipt}_completed`;
 const XACT_INDEX = `${tables.receipt}_xact`;
@@ -56,7 +58,7 @@ export const definitions: readonly string[] = [
   command_version integer NOT NULL CHECK (command_version > 0),
   idempotency_key text COLLATE "C" NOT NULL,
   fingerprint text NOT NULL,
-  result_json text NOT NULL CHECK (octet_length(result_json) <= 16384 AND result_json::json IS NOT NULL),
+  result_json text NOT NULL CHECK (octet_length(result_json) <= ${COMMAND_RESULT_BYTES} AND result_json::json IS NOT NULL),
   request_id text NOT NULL,
   completed_at timestamptz NOT NULL,
   membership_id text COLLATE "C" NOT NULL,
@@ -306,7 +308,7 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
       `CHECK (((octet_length(keys_json) <= ${B.keys}) AND (json_typeof((keys_json)::json) = 'array'::text)))`,
       "CHECK (((octet_length(manifest_json) >= 1) AND (octet_length(manifest_json) <= 65536) AND (json_typeof((manifest_json)::json) = 'array'::text)))",
       `CHECK (((octet_length(owners_json) <= ${B.owners}) AND (json_typeof((owners_json)::json) = 'array'::text)))`,
-      `CHECK (((octet_length(result_json) <= 16384) AND ((result_json)::json IS NOT NULL)))`,
+      `CHECK (((octet_length(result_json) <= ${COMMAND_RESULT_BYTES}) AND ((result_json)::json IS NOT NULL)))`,
       `CHECK (((octet_length(roles_json) <= 65536) AND (json_typeof((roles_json)::json) = 'array'::text)))`,
       PLATFORM_TENANTLESS,
       `CHECK ((command_version > 0))`,
@@ -328,13 +330,44 @@ const LAYOUT: readonly PostgresRelationDescription[] = [
   ),
 ];
 
-const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
+const PREVIOUS_LAYOUT: readonly PostgresRelationDescription[] = LAYOUT.map((rel) =>
+  rel.name === tables.receipt
+    ? {
+        ...rel,
+        constraints: rel.constraints.map((entry) =>
+          entry === `CHECK (((octet_length(result_json) <= ${COMMAND_RESULT_BYTES}) AND ((result_json)::json IS NOT NULL)))`
+            ? `CHECK (((octet_length(result_json) <= ${PREVIOUS_COMMAND_RESULT_BYTES}) AND ((result_json)::json IS NOT NULL)))`
+            : entry,
+        ),
+      }
+    : rel,
+);
 
-/** Whether the reserved relations are exactly this version's layout. */
+const canonical = (value: unknown) => canonicalCommandJson(value, 1_048_576);
+const CURRENT_CANONICAL = canonical(LAYOUT);
+const PREVIOUS_CANONICAL = canonical(PREVIOUS_LAYOUT);
+
+/** Upgrade a pre-1.3.0 16 KiB PostgreSQL command journal in place to the 256 KiB result_json ceiling. */
+export async function upgradePreviousPostgresCommandJournal(client: PgQuery): Promise<boolean> {
+  const described = await describePostgresRelations(client, PREFIX);
+  if (canonical(described) !== PREVIOUS_CANONICAL) return false;
+  if (!(await postgresStoreMetaTableReady(client))) return false;
+  const rows = (await client.query(`SELECT version FROM ${POSTGRES_STORE_META_TABLE} WHERE store_id = $1`, [COMMAND_JOURNAL_STORE_ID]))
+    .rows;
+  if (rows.length !== 1 || Number(rows[0].version) !== JOURNAL_VERSION) return false;
+  await client.query(`ALTER TABLE ${q(tables.receipt)} DROP CONSTRAINT IF EXISTS ${tables.receipt}_result_json_check`);
+  await client.query(
+    `ALTER TABLE ${q(tables.receipt)} ADD CONSTRAINT ${tables.receipt}_result_json_check CHECK (octet_length(result_json) <= ${COMMAND_RESULT_BYTES} AND result_json::json IS NOT NULL)`,
+  );
+  return true;
+}
+
+/** Whether the reserved relations are exactly this version's layout (or the N-1 16 KiB result_json layout). */
 async function isLayout(client: PgQuery, trust?: LayoutTrust): Promise<boolean> {
   try {
     const described = async () => {
-      if (canonical(await describePostgresRelations(client, PREFIX)) !== canonical(LAYOUT)) throw new Error('layout');
+      const actual = canonical(await describePostgresRelations(client, PREFIX));
+      if (actual !== CURRENT_CANONICAL && actual !== PREVIOUS_CANONICAL) throw new Error('layout');
       if (!(await postgresStoreMetaTableReady(client))) throw new Error('layout');
     };
     await (trust ? trust.through(PREFIX, described) : described());

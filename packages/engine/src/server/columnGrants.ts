@@ -11,6 +11,7 @@
 import {
   ANSI_STYLE,
   gathered,
+  isAtomicAdd,
   Refusal,
   type Filter,
   type InsertResult,
@@ -518,10 +519,10 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
         .filter((column) => !owned || !access.internal?.get(table)?.has(column)) ?? [],
       mode,
     );
-  const recordFields = (table: string, record: object, mode: 'read' | 'write', server = false) => {
+  const recordFields = (table: string, record: object, mode: 'read' | 'write', server = false, allowAdd = false) => {
     if (!record || typeof record !== 'object' || Array.isArray(record)) throw new AppAccessDenied();
     assertFields(table, Object.keys(record), mode, server);
-    // A written value may also be bytes (a file's content, already copied by requestData); a key or a read never is.
+    // A written value may also be bytes (a file's content, already copied by requestData) or an atomic `{ add }` delta on update.
     if (
       Object.values(record).some(
         (value) =>
@@ -529,7 +530,8 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
           typeof value !== 'string' &&
           typeof value !== 'number' &&
           typeof value !== 'boolean' &&
-          !(mode === 'write' && value instanceof Uint8Array),
+          !(mode === 'write' && value instanceof Uint8Array) &&
+          !(mode === 'write' && allowAdd && isAtomicAdd(value)),
       )
     )
       throw new AppAccessDenied();
@@ -887,7 +889,9 @@ function jsonColumns(full: DatabaseSchema, table: string): Set<string> {
 export function expectedCovers(full: DatabaseSchema, request: UpdateRequest): boolean {
   const json = jsonColumns(full, request.table);
   const expected = request.expected!;
-  const columns = Object.keys(request.values).filter((column) => !json.has(column) || Object.hasOwn(expected, column));
+  const columns = Object.keys(request.values).filter(
+    (column) => (!json.has(column) && !isAtomicAdd(request.values[column])) || Object.hasOwn(expected, column),
+  );
   return Object.keys(expected).length === columns.length && columns.every((column) => Object.hasOwn(expected, column));
 }
 
@@ -979,7 +983,7 @@ export function authorizeColumnWrites<G extends ColumnGrant>(
       if (answered) return answered.then((result) => readableResult(operation, request.table, result));
     }
     assertWrite(request.table);
-    recordFields(request.table, request.values, 'write', isServerRequest(input));
+    recordFields(request.table, request.values, 'write', isServerRequest(input), true);
     keyFields(request.table, request.key);
     if (request.expected !== undefined) {
       recordFields(request.table, request.expected, 'read');

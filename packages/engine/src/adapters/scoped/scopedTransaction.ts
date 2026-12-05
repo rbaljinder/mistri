@@ -1,5 +1,6 @@
 import {
   Refusal,
+  isAtomicAdd,
   isConditionalExpected,
   oneAtATime,
   sameTable,
@@ -1078,10 +1079,14 @@ export function createScopedTransaction(
     const protectedColumns = unmoved(table, request);
     const before = await stored(table, request.key);
     const set = new Set(Object.keys(request.values ?? {}));
+    const scalarValues = Object.fromEntries(Object.entries(request.values ?? {}).filter(([, value]) => !isAtomicAdd(value))) as Record<
+      string,
+      string | number | boolean | null
+    >;
     const afterwards =
-      proof && (await proof.before(table, { kind: 'update', set: [...set] }, proof.images.update(table, before, request.values)));
+      proof && (await proof.before(table, { kind: 'update', set: [...set] }, proof.images.update(table, before, scalarValues)));
     // What the update sets is given; every other column of a reference it sets in part is as stored, bound as its text.
-    const written = overlaid(before, request.values);
+    const written = overlaid(before, scalarValues);
     const given = unproven(parentChecks(table, written, set, true));
     if (!locks?.together) await verify(given);
     /* The row read again after the write, sent the moment the write is: it
@@ -1264,6 +1269,7 @@ export function createScopedTransaction(
     if (
       !table ||
       requests.length < 2 ||
+      requests.some((request) => Object.values(request.values ?? {}).some(isAtomicAdd)) ||
       new Set(requests.map((request) => keyId(table!, request.key))).size !== requests.length ||
       sets.some((set) => keyedTrigger(table!, { kind: 'update', set: [...set] })) ||
       selfReferenced(table)

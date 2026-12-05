@@ -582,7 +582,9 @@ const start = async (): Promise<void> => {
   }
   // Commands are hosted when the App was loaded with its module: --commands, or its commands.ts.
   const hasCommands = opts.commands !== undefined || loadedApps.some((loaded) => loaded.commands);
+  const apiOff = process.env.MISTRI_API === 'off';
   const servingApi =
+    !apiOff &&
     !appMcp &&
     !opts.export &&
     !opts.scaffoldApp &&
@@ -861,7 +863,7 @@ const start = async (): Promise<void> => {
   // API exposure is an opt-in contract, not an asynchronous UI warning. Its
   // logical catalog must validate before any serving mode becomes available.
   // App loading has already enforced its authority lock before database I/O.
-  if (!opts.checkApp && loadedApps.some((loaded) => loaded.app.api)) {
+  if (!apiOff && !opts.checkApp && loadedApps.some((loaded) => loaded.app.api)) {
     const { loadAppRuntimeResources } = await import('../app/appRuntimeResources.js');
     try {
       for (const loaded of loadedApps.filter((loaded) => loaded.app.api)) {

@@ -36,7 +36,7 @@ export async function bindTenantReadAuditStore(adapter: object): Promise<void> {
 export function withTenantReadAudit<T extends AuditedAccess>(
   access: T,
   sink: Omit<ReadAuditSink, 'append'>,
-  append: ((row: ReadAuditRow, delivery?: 'sync' | 'outbox') => Promise<void>) | undefined,
+  append: ((row: ReadAuditRow, delivery?: 'sync' | 'outbox') => Promise<number | void>) | undefined,
 ): T {
   if (!access.audited?.size) return access;
   return {
@@ -46,7 +46,7 @@ export function withTenantReadAudit<T extends AuditedAccess>(
       append: async (row, _connection, delivery) => {
         if (!append) throw new TenantUnavailableError();
         try {
-          await append(row, delivery);
+          return await append(row, delivery);
         } catch (error) {
           throw recordRefusalCause(new TenantUnavailableError(), error);
         }
@@ -66,7 +66,7 @@ export function tenantCommandReadAudit(
   authorization: { readonly audited?: { readonly policies?: CommandReadAudit['policies'] } },
   sink: Pick<ReadAuditSink, 'app' | 'tenant' | 'actor' | 'roles' | 'membership' | 'scope'>,
   connection: string,
-  append: (row: ReadAuditRow, delivery?: 'sync' | 'outbox') => Promise<void>,
+  append: (row: ReadAuditRow, delivery?: 'sync' | 'outbox') => Promise<number | void>,
 ): { readonly readAudit?: CommandReadAudit } {
   if (!authorization.audited) return {};
   return {

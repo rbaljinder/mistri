@@ -18,7 +18,7 @@ import type { AuditedAccess, ReadAuditSink } from './readAudit.js';
 /** What a database (or a tenant's facade over one) answers for the read audit. */
 interface ReadAuditStore {
   readAuditReady(): Promise<boolean>;
-  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void>;
+  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void>;
   readReadAudit(query: ReadAuditQuery): Promise<StoredReadAudit[]>;
 }
 
@@ -152,7 +152,7 @@ export async function readAppReadAudit(
     const rows: StoredReadAudit[] = [];
     const connections = new Set(audited.map((resource) => resources.connectionFor(resource)));
     /* A row's id is its own store's: across two stores it orders nothing, so a page cannot continue from one. */
-    if (query.before !== undefined && connections.size > 1)
+    if ((query.before !== undefined || query.after !== undefined) && connections.size > 1)
       throw new Error(`${app.id} keeps its read audit in ${connections.size} databases; page one resource at a time (--resource).`);
     for (const connection of connections) {
       const { adapter } = await registry.open(connection);
@@ -160,6 +160,7 @@ export async function readAppReadAudit(
         ...(await readAuditStoreOf(adapter, `connection "${connection}"`).readReadAudit({ ...query, app: query.app ?? app.id, limit })),
       );
     }
+    if (query.after !== undefined) return rows.sort((a, b) => a.id - b.id).slice(0, limit);
     return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id - a.id)).slice(0, limit);
   } finally {
     for (const release of releases.reverse()) release();

@@ -132,6 +132,14 @@ catalog and recorded in `authority.lock`. See [App API](/docs/app-api/) and
 | --- | --- | --- | --- |
 | `api.roles` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 
+## `api.scopes`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.scopes` | object | Stable | Named token row scopes (`--scope &lt;name>:&lt;key>`, `$scope`): one key table and per-table column or one-hop path mappings. Used in `examples/apps/lintel/resources.ts`. |
+| `api.scopes.*.key` | string | Stable |  Used in `examples/apps/lintel/landing.ts`. |
+| `api.scopes.*.rows` | object | Stable |  Used in `examples/apps/lintel/app.ts`. |
+
 ## `api.service`
 
 | Key | Type | Status | What it does |

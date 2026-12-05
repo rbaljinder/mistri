@@ -135,7 +135,7 @@ export interface TenantWriteSource extends TenantWriteMethods {
    * and in one transaction; returns the new revision (adapters/branding). */
   writeBranding(write: BrandingWrite): Promise<number>;
   /** One read audit row, durable once the batch it joined is written on the writer's queue (or local WAL outbox for 'outbox'); the row names its tenant. */
-  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void>;
+  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void>;
   /** The read audit, as the host reads it for one tenant: the deployment names the tenant, never the caller. */
   readReadAudit(query: ReadAuditQuery): Promise<StoredReadAudit[]>;
   close(): Promise<void>;
@@ -705,8 +705,8 @@ export async function openSqliteTenantWriteSource(
        behind the writes ahead of them once, not once each. Opt-in 'outbox' commits to local SQLite WAL first. */
     const auditFlush = (rows: readonly ReadAuditRow[]) => queue.run(() => appStoresOf(life.handle()).appendReadAudits(rows));
     const auditOutboxKey = `tenant-sqlite:${owned.appId}:${owned.source.id}:${canonicalPath}`;
-    const auditBatch = groupCommit<ReadAuditRow>(auditFlush);
-    const appendReadAudit = (row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void> => {
+    const auditBatch = groupCommit<ReadAuditRow, number>(auditFlush);
+    const appendReadAudit = (row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void> => {
       let captured: ReadAuditRow;
       try {
         if (closing()) return paused();
@@ -1369,8 +1369,8 @@ export async function openPostgresTenantWriteSource(
        Opt-in 'outbox' commits to local SQLite WAL first and drains batches asynchronously. */
     const auditFlush = (rows: readonly ReadAuditRow[]) => queue.run([], () => appStoresOf(life.handle()).appendReadAudits(rows));
     const auditOutboxKey = `tenant-postgres:${owned.appId}:${owned.source.id}:${locator}`;
-    const auditBatch = groupCommit<ReadAuditRow>(auditFlush);
-    const appendReadAudit = (row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void> => {
+    const auditBatch = groupCommit<ReadAuditRow, number>(auditFlush);
+    const appendReadAudit = (row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void> => {
       let captured: ReadAuditRow;
       try {
         if (closing()) return paused();

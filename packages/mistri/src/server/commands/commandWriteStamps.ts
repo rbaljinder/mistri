@@ -8,7 +8,7 @@ import { nowStamp, written } from '../app/appStamps.js';
 import { stampColumn } from '../../shared/appStamps.js';
 import { stateStampColumn } from '@mistriwork/engine/shared/schema.js';
 import { wallClockText, withWallClock } from '../app/wallClock.js';
-import { Refusal, type QueryResult, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
+import { isAtomicAdd, Refusal, type QueryResult, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
 import { personMatch, type CommandPeople } from './commandWhen.js';
@@ -181,6 +181,9 @@ export async function machineUpdate<
   if (words !== undefined)
     throw new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, undefined, frozenWords(words));
   if (!Object.hasOwn(request.values, graph.column)) return request;
+  if (isAtomicAdd(request.values[graph.column])) {
+    throw refusedMove(`The machine column "${graph.column}" of "${request.table}" does not accept atomic add.`);
+  }
   const from = String(found.rows[0][graph.column]),
     to = String(request.values[graph.column]);
   if (from === to) return request;

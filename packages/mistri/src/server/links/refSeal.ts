@@ -10,20 +10,31 @@
  * key or an auth secret.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { sealKey } from '../forms/formKey.js';
+import { sealKey, sealKeys } from '../forms/formKey.js';
 
 /** A seal's spelling: 128 bits, base64url. */
 export const SEAL = '[A-Za-z0-9_-]{22}';
 
-const sealOf = (appId: string, kind: 'link' | 'public', said: string): Buffer =>
-  createHmac('sha256', sealKey('mistri link ref v1', appId)).update(`${kind}|${appId}|${said}`, 'utf8').digest().subarray(0, 16);
+const sealWith = (key: Buffer, appId: string, kind: 'link' | 'public', said: string): Buffer =>
+  createHmac('sha256', key).update(`${kind}|${appId}|${said}`, 'utf8').digest().subarray(0, 16);
 
 /** The seal for a reference the App makes. */
-export const refSeal = (appId: string, kind: 'link' | 'public', said: string): string => sealOf(appId, kind, said).toString('base64url');
+export const refSeal = (appId: string, kind: 'link' | 'public', said: string): string =>
+  sealWith(sealKey('mistri link ref v1', appId), appId, kind, said).toString('base64url');
 
 /** Whether `seal` is the one the App made for this reference. */
 export function refSealed(appId: string, kind: 'link' | 'public', said: string, seal: string): boolean {
   const given = Buffer.from(seal, 'base64url');
-  const expected = sealOf(appId, kind, said);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  let keys: readonly Buffer[];
+  try {
+    keys = sealKeys('mistri link ref v1', appId);
+  } catch {
+    return false;
+  }
+  let matched = 0;
+  for (const key of keys) {
+    const expected = sealWith(key, appId, kind, said);
+    if (given.length === expected.length && timingSafeEqual(given, expected)) matched = 1;
+  }
+  return matched === 1;
 }

@@ -136,12 +136,14 @@ export function testControlFrom(
 
   /** The read audit's rows, newest first: a tenant App's for the one tenant named, any other App's from its own databases. */
   async function readAudit(body: Record<string, unknown>) {
-    const { tenant, resource, record, actor, since, limit } = body;
+    const { tenant, resource, record, actor, since, before, after, limit } = body;
     const query = {
       ...(typeof resource === 'string' ? { resource } : {}),
       ...(typeof record === 'string' ? { record } : {}),
       ...(typeof actor === 'string' ? { actor } : {}),
       ...(typeof since === 'string' ? { since } : {}),
+      ...(typeof before === 'number' ? { before } : {}),
+      ...(typeof after === 'number' ? { after } : {}),
       limit: typeof limit === 'number' ? limit : 1000,
     };
     const apps = serving.apps();

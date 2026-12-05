@@ -1792,6 +1792,8 @@ class ShotRun {
           XDG_CONFIG_HOME: this.xdg,
           /* A look is not a change: a scheduled job would write to the database the pages are read from (a field report). */
           MISTRI_JOBS: 'off',
+          /* Screenshots render browser pages only: do not require an API token store or serve machine API endpoints. */
+          MISTRI_API: 'off',
           ...shotAuthLimits,
           ...(auth ? { BETTER_AUTH_SECRET: randomBytes(32).toString('base64url') } : {}),
           ...(admin ? { MISTRI_AUTH_ADMIN_EMAIL: admin.email, MISTRI_AUTH_ADMIN_PASSWORD: admin.password } : {}),

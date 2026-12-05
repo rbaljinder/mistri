@@ -26,6 +26,7 @@ import {
   type AppFormView,
 } from '../../shared/app.js';
 import { columnKind, findTable, primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import { choiceFillColumnsDeep, choiceWhereColumns, commandFieldsDeep } from '../../shared/command.js';
 import { compileNotifyWhen, notifyWhenHolds } from '../../shared/appNotify.js';
 import { formCommands, isSavedForm } from '../../shared/appSavedForms.js';
@@ -178,7 +179,7 @@ export function publicFormProblems(app: AppDef, registry: BusinessCommandRegistr
 }
 
 export function footprintCatalog(app: AppDef, command: AnyBusinessCommand, schema: DatabaseSchema): CommandCatalog | undefined {
-  return commandCatalog(schema, command.read, (local) => logicalResource(app, command.source, local));
+  return commandCatalog(withMachineStates(app, schema), command.read, (local) => logicalResource(app, command.source, local));
 }
 
 /** The tables a saved form's root may be in: its first step's written tables that carry the resume columns. */

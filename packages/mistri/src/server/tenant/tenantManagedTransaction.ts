@@ -1,6 +1,7 @@
 import { restatesConstraint } from '../app/appDataRules.js';
 import { isPromise, isProxy, isUint8Array } from 'node:util/types';
 import {
+  isAtomicAdd,
   TransactionOperations,
   TransactionOutcomeUnknown,
   type AggregateRequest,
@@ -240,10 +241,14 @@ async function runManaged<T>(
     );
   const known = (table: TableMeta, name: unknown): name is string =>
     typeof name === 'string' && table.columns.some((column) => column.name === name);
-  /* A new row may carry a file's bytes (an upload into a file resource); an edit never does. */
-  const values = (table: TableMeta, input: unknown, bytes = false): Record<string, Scalar> => {
+  /* A new row may carry a file's bytes (an upload into a file resource); an edit may carry an atomic `{ add }` delta. */
+  const values = (table: TableMeta, input: unknown, bytes = false, allowAdd = false): Record<string, Scalar> => {
     tenantRecord(input);
-    if (Object.entries(input).some(([name, value]) => !known(table, name) || !(scalar(value) || (bytes && isUint8Array(value)))))
+    if (
+      Object.entries(input).some(
+        ([name, value]) => !known(table, name) || !(scalar(value) || (bytes && isUint8Array(value)) || (allowAdd && isAtomicAdd(value))),
+      )
+    )
       return denyTenant();
     return input as Record<string, Scalar>;
   };
@@ -300,7 +305,7 @@ async function runManaged<T>(
   const updating = (value: UpdateRequest): UpdateRequest => {
     tenantRecord(value, ['table', 'key', 'values', 'expected']);
     const { table, column } = writable(value.table, 'update'),
-      supplied = values(table, value.values);
+      supplied = values(table, value.values, false, true);
     if (column !== undefined && Object.hasOwn(supplied, column)) return denyTenant();
     // A key, or a column another row's key names, moves with a command only: an edit that moved one could carry rows with it.
     if (ownRowsOnly && Object.keys(supplied).some((name) => keyColumn(table, name))) return denyTenant();
@@ -477,7 +482,9 @@ async function runManaged<T>(
             }
           : {}),
         ...heldFileMethods(invoke, staging, taking),
-        ...(auditing ? { appendReadAudit: (rows) => invoke({ rows }, (input) => auditing(input.rows)) } : {}),
+        ...(auditing
+          ? { appendReadAudit: (rows, returnIds) => invoke({ rows, returnIds }, (input) => auditing(input.rows, input.returnIds)) }
+          : {}),
         /* A link is minted, opened, re-read and revoked under the same fence as a commit: kept with the command or
            rolled back with it. The journal is this place's, so a link of another tenant is not there to read. */
         ...(minting ? { mintLink: (row: CommandLinkRow) => invoke({ row }, (input) => minting(input.row)) } : {}),

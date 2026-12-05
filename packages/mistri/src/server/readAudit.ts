@@ -40,7 +40,7 @@ import type { ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
 import { PAGE_HEADER } from '@mistriwork/engine/shared/pageRoutes.js';
 import { DEFAULT_READ_AUDIT_COALESCE_MS, type ReadAuditPolicy } from '../shared/appModel.js';
 import { assertReadAuditRow, READ_AUDIT_LIMITS, type ReadAuditRow, type ReadRoute } from '../adapters/readAudit/readAudit.js';
-import { emitReadAuditRow } from './readAuditStream.js';
+import { emitReadAuditRow, hasReadAuditStreamListeners } from './readAuditStream.js';
 
 /** Where audited rows are written, resolved with the reader's grant. */
 export interface ReadAuditSink {
@@ -59,7 +59,7 @@ export interface ReadAuditSink {
   /** A row-scoped API token's scope, `name:key` (`api.scopes`): the one row whose world the token reads. */
   readonly scope?: string;
   /** One row, durable before it resolves (on the audited database for 'sync', or local WAL outbox for 'outbox'). */
-  append(row: ReadAuditRow, connection: string, delivery?: 'sync' | 'outbox'): Promise<void>;
+  append(row: ReadAuditRow, connection: string, delivery?: 'sync' | 'outbox'): Promise<number | void>;
   /** Rows written in a transaction that may yet roll back (a command handler's reads): never coalesced, since a row
    * rolled back was never kept, and the same read again must write it again. */
   readonly held?: boolean;
@@ -297,8 +297,8 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   if (pending) return pending;
   const written = Promise.resolve()
     .then(() => sink.append(row, read.connection, delivery))
-    .then(() => {
-      if (!sink.held) emitReadAuditRow(row, read.connection);
+    .then((id) => {
+      if (!sink.held) emitReadAuditRow(row, read.connection, typeof id === 'number' ? id : undefined);
     })
     .catch((error: unknown) => {
       if (recent.get(key)?.written === written) recent.delete(key);
@@ -330,6 +330,7 @@ function readAuditCoalesceKey(row: ReadAuditRow): string {
 export interface HeldReadAuditEntry {
   readonly row: ReadAuditRow;
   readonly connection: string;
+  id?: number;
 }
 
 /** Record held command read-audit rows in the coalesce cache and notify stream sinks only after their transaction commits. */
@@ -343,7 +344,7 @@ export function noteReadAuditCommitted(
   for (const item of rows) {
     const row = 'row' in item ? item.row : item;
     const connection = 'row' in item ? item.connection : undefined;
-    if (connection !== undefined) emitReadAuditRow(row, connection);
+    if (connection !== undefined) emitReadAuditRow(row, connection, 'row' in item ? item.id : undefined);
     const coalesceMs = policies?.get(row.resource)?.coalesceMs ?? DEFAULT_READ_AUDIT_COALESCE_MS;
     if (coalesceMs <= 0) continue;
     const key = readAuditCoalesceKey(row);
@@ -521,7 +522,7 @@ export async function auditEventFeed(
 /** Buffer audited command reads inside a transaction so they flush once before COMMIT and stream only post-commit. */
 export function holdCommandReadAudit(
   readAudit: CommandReadAudit | undefined,
-  appendReadAudit: ((rows: readonly ReadAuditRow[]) => Promise<void>) | undefined,
+  appendReadAudit: ((rows: readonly ReadAuditRow[], returnIds?: boolean) => Promise<readonly number[] | void>) | undefined,
 ): { heldAudits: HeldReadAuditEntry[]; heldAudit: CommandReadAudit | undefined } {
   const heldAudits: HeldReadAuditEntry[] = [];
   const heldAudit: CommandReadAudit | undefined = readAudit && {
@@ -541,13 +542,19 @@ export function holdCommandReadAudit(
 
 /** Flush buffered command read-audit rows into the active transaction's journal in 256-row batches. */
 export async function flushHeldReadAudits(
-  appendReadAudit: ((rows: readonly ReadAuditRow[]) => Promise<void>) | undefined,
+  appendReadAudit: ((rows: readonly ReadAuditRow[], returnIds?: boolean) => Promise<readonly number[] | void>) | undefined,
   heldAudits: readonly HeldReadAuditEntry[],
 ): Promise<void> {
   if (!heldAudits.length) return;
   try {
+    const wantIds = hasReadAuditStreamListeners();
     const rows = heldAudits.map((entry) => entry.row);
-    for (let i = 0; i < rows.length; i += 256) await appendReadAudit!(rows.slice(i, i + 256));
+    for (let i = 0; i < rows.length; i += 256) {
+      const ids = await appendReadAudit!(rows.slice(i, i + 256), wantIds);
+      if (Array.isArray(ids)) {
+        for (let j = 0; j < ids.length && i + j < heldAudits.length; j++) heldAudits[i + j].id = ids[j];
+      }
+    }
   } catch (error) {
     throw new ReadAuditFailed(`The read could not be recorded in the read audit: ${(error as Error).message}`, {
       cause: error,

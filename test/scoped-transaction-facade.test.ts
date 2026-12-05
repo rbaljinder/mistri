@@ -20,7 +20,7 @@ function records() {
     },
     update: async (request) => {
       calls.push(request.table);
-      return { affected: 1, applied: request.values, sql: { text: '', params: [] } };
+      return { affected: 1, applied: request.values as Record<string, string | number | boolean | null>, sql: { text: '', params: [] } };
     },
     remove: async (request) => {
       calls.push(request.table);

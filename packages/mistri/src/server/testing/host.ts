@@ -73,6 +73,10 @@ export interface TestReadAuditQuery {
   readonly actor?: string;
   /** ISO instant: rows written at or after it. */
   readonly since?: string;
+  /** Row id cursor: only rows older than this id, newest first. */
+  readonly before?: number;
+  /** Row id cursor: only rows newer than this id, oldest first (0 reads from the beginning). */
+  readonly after?: number;
   readonly limit?: number;
 }
 

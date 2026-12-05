@@ -12,12 +12,14 @@ import {
   catalog,
   COMMAND_JOURNAL_STORE_ID,
   COMMAND_JOURNAL_TABLES,
+  COMMAND_RESULT_BYTES,
   COMMAND_TARGET_BOUNDS,
   CommandJournalUnavailable,
   definitions,
   isCommandJournalTable,
   JOURNAL_VERSION,
   RECEIPT_ACTOR_KINDS,
+  upgradePreviousSqliteCommandJournal,
   type ProposalState,
 } from './commandJournalSchema.js';
 import { assertSqliteCommandEventStore } from '../events/commandEventSchema.js';
@@ -99,9 +101,10 @@ export function migrateSqliteCommandJournal(existingPath: string): { version: ty
   const db = new DatabaseSync(existingPath);
   try {
     db.exec('PRAGMA busy_timeout = 5000');
+    const upgraded = upgradePreviousSqliteCommandJournal(db);
     db.exec('BEGIN IMMEDIATE');
     try {
-      let result: { version: typeof JOURNAL_VERSION; migrated: boolean } = { version: JOURNAL_VERSION, migrated: false };
+      let result: { version: typeof JOURNAL_VERSION; migrated: boolean } = { version: JOURNAL_VERSION, migrated: upgraded };
       if (catalog(db).length === 0 && sqliteStoreMetaRow(db, COMMAND_JOURNAL_STORE_ID) === null) {
         for (const ddl of definitions.values()) db.exec(inMain(ddl));
         ensureSqliteStoreMeta(db, COMMAND_JOURNAL_STORE_ID, JOURNAL_VERSION);
@@ -378,7 +381,7 @@ function validateReceipt(receipt: StoredCommandReceipt): void {
   const date = new Date(receipt.completedAt);
   if (!Number.isFinite(date.getTime()) || date.toISOString() !== receipt.completedAt)
     throw new Refusal('Invalid command journal completion time.');
-  json(receipt.resultJson, 'result', 16 * 1024);
+  json(receipt.resultJson, 'result', COMMAND_RESULT_BYTES);
 }
 function validateAudit(audit: CommandAudit): void {
   record(audit, ['target', 'keyJson', 'changesJson', 'changesParts', 'owner']);
@@ -821,6 +824,7 @@ export function createSqliteCommandJournal(
        of another App, or of another tenant than the one this journal is bound to, is refused. */
     appendReadAudit: (rows: readonly ReadAuditRow[]) =>
       invoke({ rows }, async (input) => {
+        const ids: number[] = [];
         for (const row of input.rows) {
           if (
             (member && row?.app !== member.appId) ||
@@ -828,8 +832,9 @@ export function createSqliteCommandJournal(
             (bound && row?.tenant !== bound.tenantId)
           )
             return invalid();
-          appendSqliteReadAudit(db, row);
+          ids.push(appendSqliteReadAudit(db, row));
         }
+        return ids;
       }),
     // Links in the journal's namespace: a tenant's are its own, and none is read across Apps.
     mintLink: (row: CommandLinkRow) =>

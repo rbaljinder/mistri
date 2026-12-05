@@ -183,9 +183,10 @@ export async function startTenantServing(
       await registry.closeAll();
       return undefined;
     }
+    const apiOff = process.env.MISTRI_API === 'off';
     /* The OAuth authorization server issues tokens for the App's network API: served only beside that API, never
        as a door to nothing (cli/serve.ts says the same of a single App). */
-    const oauthServer = oauthServerOf(registry);
+    const oauthServer = apiOff ? undefined : oauthServerOf(registry);
     if (oauthServer?.apps.includes(loaded.app.id) && !loaded.app.api) {
       throw new Error(
         `the config file's OAuth authorization server "${oauthServer.name}" issues tokens for "${loaded.app.id}"'s API, which declares no api block. Declare api in the App, or take "${loaded.app.id}" off its "apps".`,
@@ -225,7 +226,7 @@ export async function startTenantServing(
     const { createTenantAuthenticatedHttpServer } = await import('../tenant/tenantAuthenticatedHttp.js');
     // App API beside the browser, checked before startup (mistriMain.ts) — beyond loopback only when the App declares network: true.
     // Embedded handlers (createHandler) mount the browser/host routes inside another server and do not serve standalone API token endpoints.
-    const api = opts.embedded ? undefined : apiReadStartupOptions(opts, loaded.app.api);
+    const api = apiOff || opts.embedded ? undefined : apiReadStartupOptions(opts, loaded.app.api);
     /* `--dev`'s observer, as the ordinary server starts it (cli/serve.ts):
        on a loopback listener only, masking by the same rules, and before the
        host is made, so its requests are traced from the first. */

@@ -317,7 +317,7 @@ test('body failures and caught journal validation errors roll back every earlier
     assert.equal(count(db, tables.receipt), 0);
     for (const bad of [
       { ...receipt, resultJson: 'broken' },
-      { ...receipt, resultJson: JSON.stringify('é'.repeat(8192)) },
+      { ...receipt, resultJson: JSON.stringify('é'.repeat(131_072)) },
       { ...receipt, appId: '' },
       { ...receipt, commandVersion: 0 },
       { ...receipt, completedAt: 'yesterday' },

@@ -120,13 +120,17 @@ export { defineUiKit, type SlotName, type SlotProps, type UiKit, type UiKitSlots
 type Registered<K extends string> = Register extends { [P in K]: infer V } ? V : never;
 type SchemaColumns = Register extends { schema(): { columns: infer C } } ? C : never;
 type SchemaRows = Register extends { schema(): { rows: infer W } } ? W : never;
+type SchemaComputed = Register extends { schema(): { computed: infer M } } ? M : never;
+type SchemaRollups = Register extends { schema(): { rollups: infer U } } ? U : never;
 type SchemaReferences = Register extends { schema(): { references: infer F } } ? F : never;
 type SchemaKeys = Register extends { schema(): { keys: infer K } } ? K : never;
 type Loaders = Registered<'loaders'>;
 type TableName = Extract<keyof SchemaColumns, string>;
-/* One table's column kinds, stored row and references, or nothing for a name the schema does not have. */
+/* One table's column kinds, stored row, derived values and references, or nothing for a name the schema does not have. */
 type KindsOf<T> = T extends keyof SchemaColumns ? SchemaColumns[T] : {};
 type RowsOf<T> = T extends keyof SchemaRows ? SchemaRows[T] : {};
+type ComputedOf<T> = T extends keyof SchemaComputed ? SchemaComputed[T] : {};
+type RollupsOf<T> = T extends keyof SchemaRollups ? SchemaRollups[T] : {};
 type RefsOf<T> = T extends keyof SchemaReferences ? SchemaReferences[T] : {};
 
 /** A view of the App by its key, as the generated types list them; any text before there are any. */
@@ -176,26 +180,29 @@ export type ColumnPath<T extends string> = [SchemaColumns] extends [never]
 
 /* ---------- rows, conditions and params, typed from the schema ---------- */
 
-/* What a column holds, by its kind, where the stored row does not say (a rollup, a computed column): a number past
-   2^53 or a numeric arrives as text, so it is a number or a string, never something to run through Number(). */
+/* Fallback when generated types predate `computed`/`rollups` registration: infer from the column kind. */
 type KindValue<K> = K extends 'number'
-  ? number | string
+  ? number
   : K extends 'boolean'
     ? boolean
     : K extends 'text' | 'date'
       ? string
-      : K extends readonly string[]
-        ? string
+      : K extends readonly (infer V extends string)[]
+        ? V
         : unknown;
 type ColumnValue<T, C extends string> = C extends keyof RowsOf<T>
   ? RowsOf<T>[C]
-  : C extends 'cover'
-    ? C extends keyof KindsOf<T>
-      ? string | null
-      : unknown
-    : C extends keyof KindsOf<T>
-      ? KindValue<KindsOf<T>[C]> | null
-      : unknown;
+  : C extends keyof ComputedOf<T>
+    ? ComputedOf<T>[C]
+    : C extends keyof RollupsOf<T>
+      ? RollupsOf<T>[C]
+      : C extends 'cover'
+        ? C extends keyof KindsOf<T>
+          ? string | null
+          : unknown
+        : C extends keyof KindsOf<T>
+          ? KindValue<KindsOf<T>[C]> | null
+          : unknown;
 /* A label path follows each reference to the table it lands on; the record may point at nothing, so a hop may be null. */
 type PathValue<T, P extends string> = P extends `${infer Head}.${infer Rest}`
   ? Head extends keyof RefsOf<T>

@@ -194,9 +194,24 @@ export type PageProps<N extends ([PageLoaders] extends [never] ? string : keyof 
   [N] extends [never] ? never : LoaderOf<N>
 >;
 
-/** One row as a component receives it: keyed by the paths it declared, each typed from the generated rows where the path is a column. */
-type Cell<Row, P> = Row extends object ? (P extends keyof Row ? Row[P] : unknown) : unknown;
-type RowAt<R, F, Show extends string> = { readonly [P in Show]: F extends keyof R ? Cell<R[F], P> : unknown };
+type SchemaComputed = Register extends { schema(): { computed: infer M } } ? M : never;
+type SchemaRollups = Register extends { schema(): { rollups: infer U } } ? U : never;
+type DerivedCell<F, P> = F extends keyof SchemaComputed
+  ? P extends keyof SchemaComputed[F]
+    ? SchemaComputed[F][P]
+    : F extends keyof SchemaRollups
+      ? P extends keyof SchemaRollups[F]
+        ? SchemaRollups[F][P]
+        : unknown
+      : unknown
+  : F extends keyof SchemaRollups
+    ? P extends keyof SchemaRollups[F]
+      ? SchemaRollups[F][P]
+      : unknown
+    : unknown;
+/** One row as a component receives it: keyed by the paths it declared, each typed from the generated rows, computed columns or rollups. */
+type Cell<Row, P, F = never> = Row extends object ? (P extends keyof Row ? Row[P] : DerivedCell<F, P>) : DerivedCell<F, P>;
+type RowAt<R, F, Show extends string> = { readonly [P in Show]: F extends keyof R ? Cell<R[F], P, F> : DerivedCell<F, P> };
 type ReadsOf<D> = D extends { rows: infer Reads } ? Reads : {};
 type PropsOf<D> = D extends { component: { props?: infer P } } ? NonNullable<P> : {};
 type FiguresOf<D> = D extends { figures: infer T } ? T : {};

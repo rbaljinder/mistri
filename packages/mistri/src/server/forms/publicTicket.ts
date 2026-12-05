@@ -11,6 +11,7 @@
  * is one of several processes refuses without the key, and a production start warns (`ticketKeyStart`).
  */
 import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { optionalKeyringSecrets } from '../keyring.js';
 import { processKey } from '../processKey.js';
 
 /** Younger than this, the form was not filled by a person. */
@@ -20,16 +21,34 @@ export const TICKET_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const derived = new Map<string, Buffer>();
 
-function ticketKey(): Buffer {
-  const secret = process.env.MISTRI_FORM_KEY;
-  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) return processKey('public-ticket.v1');
+function deriveTicketKey(secret: string): Buffer {
   let key = derived.get(secret);
   if (!key) {
     key = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.form-key', 'public-ticket.v1', 32));
-    derived.clear();
+    if (derived.size > 32) derived.clear();
     derived.set(secret, key);
   }
   return key;
+}
+
+function ticketKey(): Buffer {
+  const secret = process.env.MISTRI_FORM_KEY;
+  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) return processKey('public-ticket.v1');
+  return deriveTicketKey(secret);
+}
+
+function ticketKeys(): readonly Buffer[] {
+  const primary = ticketKey();
+  const rawPrimary = process.env.MISTRI_FORM_KEY;
+  let extras: Buffer[];
+  try {
+    extras = optionalKeyringSecrets(undefined, process.env.MISTRI_FORM_KEY_PREVIOUS, 'MISTRI_FORM_KEY_PREVIOUS')
+      .filter((secret) => secret !== rawPrimary)
+      .map(deriveTicketKey);
+  } catch {
+    extras = [];
+  }
+  return extras.length ? [primary, ...extras] : [primary];
 }
 
 /** Whether the deployment names the key tickets are signed with: `MISTRI_FORM_KEY`, at least 32 bytes. */
@@ -63,7 +82,8 @@ export function ticketKeyStart(options: {
   return undefined;
 }
 
-const sign = (body: string) => createHmac('sha256', ticketKey()).update(body).digest('base64url');
+const signWith = (key: Buffer, body: string) => createHmac('sha256', key).update(body).digest('base64url');
+const sign = (body: string) => signWith(ticketKey(), body);
 
 /** A ticket for one door of one App, issued now. */
 export function issueTicket(appId: string, door: string, now = Date.now()): string {
@@ -79,9 +99,13 @@ export function ticketRefusal(ticket: unknown, appId: string, door: string, now 
   if (typeof ticket !== 'string' || ticket.length > 512) return 'invalid';
   const [body, mac, ...rest] = ticket.split('.');
   if (!body || !mac || rest.length) return 'invalid';
-  const expected = Buffer.from(sign(body));
   const given = Buffer.from(mac);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return 'invalid';
+  let matched = 0;
+  for (const key of ticketKeys()) {
+    const expected = Buffer.from(signWith(key, body));
+    if (expected.length === given.length && timingSafeEqual(expected, given)) matched = 1;
+  }
+  if (!matched) return 'invalid';
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));

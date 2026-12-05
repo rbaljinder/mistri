@@ -46,16 +46,16 @@ const READ_AUDIT_BATCH_MOST = 256;
  */
 const READ_AUDIT_FLUSHES = 2;
 
-interface Batch<T> {
+interface Batch<T, R> {
   readonly items: T[];
-  readonly done: Promise<void>;
-  settle(error?: unknown): void;
+  readonly done: Promise<readonly R[] | void>;
+  settle(value?: readonly R[] | void, error?: unknown): void;
 }
 
-function batch<T>(): Batch<T> {
-  let settle!: (error?: unknown) => void;
-  const done = new Promise<void>((resolve, reject) => {
-    settle = (error) => (error === undefined ? resolve() : reject(error));
+function batch<T, R>(): Batch<T, R> {
+  let settle!: (value?: readonly R[] | void, error?: unknown) => void;
+  const done = new Promise<readonly R[] | void>((resolve, reject) => {
+    settle = (value, error) => (error === undefined ? resolve(value) : reject(error));
   });
   return { items: [], done, settle };
 }
@@ -65,13 +65,13 @@ function batch<T>(): Batch<T> {
  * time, at most `parallel` at once, and must write all of its items or none. `admit`
  * runs for each append before it joins, and a throw refuses that append only.
  */
-export function groupCommit<T>(
-  flush: (items: readonly T[]) => Promise<void>,
+export function groupCommit<T, R = void>(
+  flush: (items: readonly T[]) => Promise<readonly R[] | void>,
   admit: (item: T) => void = () => {},
   most = READ_AUDIT_BATCH_MOST,
   parallel = READ_AUDIT_FLUSHES,
-): (item: T) => Promise<void> {
-  const gathering: Array<Batch<T>> = [];
+): (item: T) => Promise<R> {
+  const gathering: Array<Batch<T, R>> = [];
   let inFlight = 0;
   let scheduled = false;
   const start = (): void => {
@@ -79,7 +79,7 @@ export function groupCommit<T>(
     while (inFlight < parallel && gathering.length) {
       const current = gathering.shift()!;
       inFlight += 1;
-      let written: Promise<void>;
+      let written: Promise<readonly R[] | void>;
       try {
         /* The flush runs on from the read that started it, so it leaves that read's line and its stop signal: a
            request that gives up must not stop the statement holding other requests' rows. */
@@ -89,8 +89,8 @@ export function groupCommit<T>(
       }
       written
         .then(
-          () => current.settle(),
-          (error: unknown) => current.settle(error ?? new Error('The read audit could not be written.')),
+          (results) => current.settle(results),
+          (error: unknown) => current.settle(undefined, error ?? new Error('The read audit could not be written.')),
         )
         .finally(() => {
           inFlight -= 1;
@@ -105,7 +105,8 @@ export function groupCommit<T>(
       return Promise.reject(error);
     }
     let open = gathering.at(-1);
-    if (!open || open.items.length >= most) gathering.push((open = batch<T>()));
+    if (!open || open.items.length >= most) gathering.push((open = batch<T, R>()));
+    const index = open.items.length;
     open.items.push(item);
     /* The first row waits one turn of the event loop, not a timer: the reads that finished in the same turn join it,
        and a read alone pays nothing it can measure. Once `parallel` flushes are on their way, every row gathers behind them. */
@@ -113,6 +114,6 @@ export function groupCommit<T>(
       scheduled = true;
       setImmediate(start);
     }
-    return open.done;
+    return open.done.then((results) => (Array.isArray(results) ? results[index] : undefined) as R);
   };
 }

@@ -273,12 +273,13 @@ export function postgresReadAuditInsertStatement(rows: readonly ReadAuditRow[]):
  * statement, so they are written together or not at all, and every read they
  * name is answered alike.
  */
-export async function appendPostgresReadAudits(client: PgQuery, rows: readonly ReadAuditRow[], attested = false): Promise<void> {
+export async function appendPostgresReadAudits(client: PgQuery, rows: readonly ReadAuditRow[], attested = false): Promise<number[]> {
   for (const row of rows) assertReadAuditRow(row);
-  if (!rows.length) return;
+  if (!rows.length) return [];
   if (!attested && !(await postgresReadAuditReady(client))) throw new ReadAuditUnavailable(await layoutMessage(client));
   const statement = postgresReadAuditInsertStatement(rows);
-  await client.query(statement.text, statement.values);
+  const result = await client.query(`${statement.text} RETURNING id::text AS id`, statement.values);
+  return (result.rows as Array<{ id: string }>).map((row) => Number(row.id));
 }
 
 /* `attested`: the adapter holds an attestation under the schema epoch it just read (postgres.ts, storeAttested). */
@@ -305,10 +306,11 @@ export async function readPostgresReadAudit(client: PgQuery, query: ReadAuditQue
     }
     clauses.push(`(${targetClauses.join(' OR ')})`);
   }
+  const order = query.after !== undefined ? 'ASC' : 'DESC';
   const result = await client.query(
     `SELECT id::text AS id, ${AT_ISO} AS at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope
     FROM ${q(log)} ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
-    ORDER BY id DESC LIMIT $${params.length + 1}`,
+    ORDER BY id ${order} LIMIT $${params.length + 1}`,
     [...params, query.limit],
   );
   return (result.rows as Array<Record<string, unknown>>).map(storedReadAudit);

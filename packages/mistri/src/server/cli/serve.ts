@@ -449,7 +449,9 @@ export async function startServing(
     process.on('SIGTERM', shutdown);
   }
   try {
-    const apiOptions = !opts.embedded && loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+    const apiOff = process.env.MISTRI_API === 'off';
+    const apiOptions =
+      !apiOff && !opts.embedded && loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
     serving.apiReads = apiOptions && {
       ...apiOptions,
       engine: assertApiReadStartupComposition(
@@ -526,7 +528,7 @@ export async function startServing(
       try {
         /* The OAuth authorization server issues tokens for the App's network
            API: served only beside that API, never as a door to nothing. */
-        const oauth = oauthServerOf(registry);
+        const oauth = apiOff ? undefined : oauthServerOf(registry);
         if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
           throw new Error(
             `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Declare api in "${host.app.app.id}", or take "${host.app.app.id}" off its "apps".`,

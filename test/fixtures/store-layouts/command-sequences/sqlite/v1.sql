@@ -11,7 +11,7 @@ CREATE TABLE "__mistri_command_receipt" (
   command_version INTEGER NOT NULL CHECK (command_version > 0),
   idempotency_key TEXT COLLATE BINARY NOT NULL,
   fingerprint TEXT NOT NULL,
-  result_json TEXT NOT NULL CHECK (json_valid(result_json) AND length(CAST(result_json AS BLOB)) <= 16384),
+  result_json TEXT NOT NULL CHECK (json_valid(result_json) AND length(CAST(result_json AS BLOB)) <= 262144),
   request_id TEXT NOT NULL,
   completed_at TEXT NOT NULL,
   membership_id TEXT COLLATE BINARY NOT NULL,

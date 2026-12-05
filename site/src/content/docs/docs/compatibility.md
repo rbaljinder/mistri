@@ -25,8 +25,11 @@ A change to any of these is breaking, and does not happen before 2.0:
 - MCP tools: name, arguments, result shape and read-only or writing annotation.
 - The canonical App addresses.
 - The published schemas under `schema/`, including the `check` codes.
-- The layouts of mistri's own stores. A new layout is a new version that
-  `mistri migrate stores up` moves forward; serving never migrates.
+- The layouts of mistri's own stores. Within a `1.x` line, every minor release
+  accepts the previous minor's store layouts at startup (`N-1` compatibility) so
+  a rolling upgrade can start new processes before or after running
+  `mistri migrate stores up`. `mistri migrate stores up` upgrades existing
+  stores in place without data loss; serving never runs DDL.
 
 Adding a key, a command, a flag, a tool, a route or an optional field is not
 breaking.

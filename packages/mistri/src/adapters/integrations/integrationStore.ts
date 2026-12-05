@@ -266,6 +266,8 @@ export const QUEUED = 'queued';
 export interface IntegrationStore {
   /** One tenant's sealed secrets for one integration, or every integration's when `integration` is left out. */
   secrets(app: string, tenant: string, integration?: string): Promise<readonly StoredSecret[]>;
+  /** All sealed secrets across tenants (optionally narrowed to one App), for key rotation maintenance. */
+  allSecrets(app?: string): Promise<readonly (StoredSecret & { readonly app: string; readonly tenant: string })[]>;
   /** Save a sealed secret, or remove it with `sealed: null`. */
   saveSecret(
     row: Readonly<{
@@ -484,6 +486,25 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
               )
               .all(SECRET_NS, app, tenant, integration)
         ).map((row) => secretOf(row as Record<string, unknown>)),
+      );
+    },
+    async allSecrets(app) {
+      return read(() =>
+        (app === undefined
+          ? db
+              .prepare(
+                `SELECT app, tenant, owner, key, value_json FROM "${APP_SETTING_TABLE}" WHERE namespace = ? ORDER BY app, tenant, owner, key`,
+              )
+              .all(SECRET_NS)
+          : db
+              .prepare(
+                `SELECT app, tenant, owner, key, value_json FROM "${APP_SETTING_TABLE}" WHERE namespace = ? AND app = ? ORDER BY tenant, owner, key`,
+              )
+              .all(SECRET_NS, app)
+        ).map((row) => {
+          const record = row as Record<string, unknown>;
+          return { ...secretOf(record), app: String(record.app), tenant: String(record.tenant) };
+        }),
       );
     },
     async saveSecret(row) {
@@ -839,6 +860,19 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
               [SECRET_NS, app, tenant, integration],
             );
       return rows.map(secretOf);
+    },
+    async allSecrets(app) {
+      const rows =
+        app === undefined
+          ? await query(
+              `SELECT app, tenant, owner, key, value_json FROM ${settings} WHERE namespace = $1 ORDER BY app, tenant, owner, key`,
+              [SECRET_NS],
+            )
+          : await query(
+              `SELECT app, tenant, owner, key, value_json FROM ${settings} WHERE namespace = $1 AND app = $2 ORDER BY tenant, owner, key`,
+              [SECRET_NS, app],
+            );
+      return rows.map((row) => ({ ...secretOf(row), app: String(row.app), tenant: String(row.tenant) }));
     },
     async saveSecret(row) {
       if (row.sealed === null)

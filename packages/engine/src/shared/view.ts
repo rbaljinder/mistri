@@ -952,6 +952,8 @@ export function parseViewQuery(
       nullable: true,
       primaryKey: false,
       references: resolved.column.references,
+      ...(resolved.column.allowed ? { allowed: resolved.column.allowed } : {}),
+      ...(resolved.column.states ? { states: resolved.column.states } : {}),
     });
   }
 
