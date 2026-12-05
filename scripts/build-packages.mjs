@@ -59,7 +59,7 @@ for (const { dir } of PACKAGES) rmSync(join(ROOT, dir, 'dist'), { recursive: tru
 await Promise.all([
   (async () => {
     await runAsync(bin('tsc'), ['-p', 'config/tsconfig.build.json']);
-    await runAsync(bin('tsc'), ['-p', 'config/tsconfig.commands.json', '--noCheck']);
+    await runAsync(bin('tsc'), ['-p', 'config/tsconfig.commands.json']);
     for (const { dir } of PACKAGES) {
       const emitted = join(STAGE, dir.replace(/^packages\//, ''), 'src');
       if (!existsSync(emitted)) continue;
