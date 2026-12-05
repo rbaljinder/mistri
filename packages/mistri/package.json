@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/mistri",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "The App framework: a few lines of TypeScript, a complete App, served from your own database.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -190,9 +190,9 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@mistriwork/engine": "1.3.0",
-    "@mistriwork/kit": "1.3.0",
-    "@mistriwork/ui": "1.3.0",
+    "@mistriwork/engine": "1.3.1",
+    "@mistriwork/kit": "1.3.1",
+    "@mistriwork/ui": "1.3.1",
     "intl-messageformat": "12.2.1",
     "marked": "^18.4.0",
     "sanitize-html": "^2.18.2",
