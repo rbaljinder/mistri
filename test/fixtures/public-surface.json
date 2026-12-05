@@ -6642,6 +6642,7 @@
         "deploy-default-auth-store",
         "deploy-form-key",
         "deploy-insecure-public-url",
+        "deploy-invalid-previous-key",
         "deploy-local-email-log",
         "deploy-missing-audit-key",
         "deploy-missing-secret",
