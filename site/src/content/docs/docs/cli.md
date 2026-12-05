@@ -42,6 +42,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri flows start <resource>` | start a resource's flows on records already there (see below) |
 | `mistri jobs run <name>` | run one of an App's jobs at times now, once (see below) |
 | `mistri audit reads` | who read an audited resource's rows, as JSON lines (see below) |
+| `mistri secrets rotate` | re-seal integration secrets and delegated OIDC tokens under MISTRI_SECRETS_KEY (see below) |
 | `mistri decide eval <name>` | measure a decision on settled records, and pin its model (see below) |
 | `mistri tenant init|grant|brand` | a tenant App's first boot: its realms, tenants, first operators and branding (see below) |
 | `mistri tenant clone|import|clock` | a tenant App's sandboxes: clone, import plan, dev clock (see below) |
@@ -103,7 +104,7 @@ The server's flags: where the data is, how it is served, and what an App adds.
 | `--name <name>` | With --scaffold-app: the App's name, instead of one read off the database file's. |
 | `--write-authority` | With mistri check: write each app's authority.lock — what it grants, one fact per line, and each command's contract — to commit beside it. The server refuses to start an app whose authority differs from its lock, and a reload that changes it. |
 | `--bump <command>` | With mistri check: move the command's contract to its next version in authority.lock, when it changed and the App API, a job or kept receipts depend on it. |
-| `--reindex [resource]` | With --app and a search provider plugged in (search providers are packs, after 1.0): read every searched resource (or the one named) from the database into its search index, then exit. Run it after declaring search, and after writes made outside the App. |
+| `--reindex [resource]` | With --app and a search provider plugged in (search providers are packs): read every searched resource (or the one named) from the database into its search index, then exit. Run it after declaring search, and after writes made outside the App. |
 | `--demo` | Build a throwaway sample database and open it. Nothing of yours is touched; it lives in the temp directory. |
 | `--open` | Open a browser once the server is up |
 | `--dev` | Serve the dev observer at /_mistri/observe: every request's trace with its SQL and parameters, commands with their input and refusal cause, logs, page errors. Loopback only, kept in memory, credentials masked. mistri observe prints its address. With an App, the theme bench too, at /_theme. |
@@ -589,6 +590,26 @@ migrate stores up, never here.
 Exit codes: 1 could not run.
 ```
 
+## Rotating sealing keys
+
+Re-sealing stored secrets under a new primary MISTRI_SECRETS_KEY.
+
+```text
+mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
+                      [--provider <name>...] [--operator <name>] [--json]
+                      [<db> | --db <target> | --config <path>]
+Re-seals stored integration secrets and delegated OIDC user tokens opened by a
+retired key in MISTRI_SECRETS_KEY_PREVIOUS under the current primary
+MISTRI_SECRETS_KEY, leaving rows already sealed under the primary key
+untouched. Safe to run idempotently before removing MISTRI_SECRETS_KEY_PREVIOUS.
+--dry-run scans and decrypts without writing; --store names the auth store
+holding delegated OIDC tokens (defaults to the App's configured auth.store);
+--provider names an OIDC provider id (repeatable; defaults to forwardTokens
+providers in mistri.json); --operator records who ran the rotation on
+integration secrets; --json prints structured counts.
+Exit codes: 0 rotated cleanly, 1 unreadable rows or runtime error, 2 bad usage.
+```
+
 ## Running a job now
 
 One of an App's jobs at times, once, by hand.
@@ -1041,7 +1062,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--api` | [Commands](#commands) |
 | `--api-token-env` | [Options](#options) |
 | `--api-url` | [Options](#options) |
-| `--app` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
+| `--app` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Rotating sealing keys](#rotating-sealing-keys), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--app-entry` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--app-mcp` | [Options](#options) |
 | `--append` | [Rows to look at](#rows-to-look-at) |
@@ -1062,14 +1083,14 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--command` | [Explaining access policy offline](#explaining-access-policy-offline) |
 | `--commands` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--compare` | [Looking at an App](#looking-at-an-app) |
-| `--config` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
+| `--config` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Rotating sealing keys](#rotating-sealing-keys), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--connection` | [Rows to look at](#rows-to-look-at), [Changing the schema](#changing-the-schema) |
 | `--connection-limit` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Deploying an App](#deploying-an-app) |
 | `--cpus` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--custom` | [A tenant's addresses](#a-tenants-addresses) |
 | `--dark` | [Looking at an App](#looking-at-an-app) |
 | `--days` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
-| `--db` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Explaining access policy offline](#explaining-access-policy-offline), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
+| `--db` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Rotating sealing keys](#rotating-sealing-keys), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Explaining access policy offline](#explaining-access-policy-offline), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--db-latency` | [Options](#options) |
 | `--defaults` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--demo` | [Options](#options) |
@@ -1082,7 +1103,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--dir` | [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--dockerfile` | [Building an App for production](#building-an-app-for-production) |
 | `--drain-delay` | [Options](#options) |
-| `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |
+| `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--explorer` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--export` | [Options](#options), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
@@ -1101,7 +1122,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--host` | [Options](#options), [A tenant's addresses](#a-tenants-addresses) |
 | `--insecure-http-sign-in` | [Options](#options) |
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
@@ -1124,7 +1145,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--number` | [Changing the schema](#changing-the-schema) |
 | `--open` | [Options](#options) |
 | `--openapi` | [Options](#options) |
-| `--operator` | [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses) |
+| `--operator` | [Rotating sealing keys](#rotating-sealing-keys), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses) |
 | `--out` | [Commands](#commands), [Looking at an App](#looking-at-an-app), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
 | `--palette` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
 | `--pending` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1138,7 +1159,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--preset` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--press` | [Looking at an App](#looking-at-an-app) |
 | `--primary` | [A tenant's addresses](#a-tenants-addresses) |
-| `--provider` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
+| `--provider` | [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--public-spec` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--rate` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
 | `--read-pool` | [Options](#options) |
@@ -1165,7 +1186,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--shutdown-grace` | [Options](#options) |
 | `--since` | [Reading the read audit](#reading-the-read-audit) |
 | `--smoke` | [Deploying an App](#deploying-an-app) |
-| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [A tenant App's first boot](#a-tenant-apps-first-boot) |
+| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Rotating sealing keys](#rotating-sealing-keys), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--strict-migrations` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--subdomain` | [A tenant's addresses](#a-tenants-addresses) |
 | `--suite` | [Changing the schema](#changing-the-schema), [A tenant's addresses](#a-tenants-addresses) |

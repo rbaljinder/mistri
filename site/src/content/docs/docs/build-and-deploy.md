@@ -139,7 +139,7 @@ A deploy is done when `/readyz` reports the new deploy's id and the new build's 
 
 ## Deploy to Google Cloud Run
 
-`mistri deploy init cloudrun` scaffolds `deploy/cloudrun/` (`mistri-deploy.json`, `cloudrun.json`, and a reference `service.yaml`) with Mistri's Cloud Run defaults: `minInstances: 1`, `cpuAlwaysAllocated: true` (so background jobs, timers, and SSE do not stall), `MISTRI_TRUST_PROXY_HOPS=1`, and `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=8` (fitting inside Cloud Run's fixed 10-second SIGTERM window).
+`mistri deploy init cloudrun` scaffolds `deploy/cloudrun/` (`mistri-deploy.json`, `cloudrun.json`, and a reference `service.yaml`) with Mistri's Cloud Run defaults: `port: 4111`, `memory: "1Gi"`, `timeoutSeconds: 900`, `minInstances: 1`, `cpuAlwaysAllocated: true` (so background jobs, timers, and SSE do not stall), `MISTRI_TRUST_PROXY_HOPS=1`, and `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=8` (fitting inside Cloud Run's fixed 10-second SIGTERM window).
 
 ```sh
 npx @mistriwork/mistri deploy init cloudrun --app ./my-app --config ./mistri.json
@@ -152,11 +152,11 @@ npx @mistriwork/mistri deploy rollback --target cloudrun
 npx @mistriwork/mistri deploy logs --target cloudrun
 ```
 
-The plan runs `mistri check --deploy --target cloudrun`, verifies `minInstances >= 1` and `drain + grace < 10s`, checks that every required secret exists in Secret Manager by name via `gcloud secrets list --format=json` (values are never read), builds and pushes a `linux/amd64` container image via `docker buildx build --push`, deploys a new revision with `gcloud run deploy --update-env-vars MISTRI_DEPLOY_ID=<id>`, waits for `/readyz` to report the new deploy and build ids, and records the Cloud Run revision in `__mistri_deploys`. `rollback` shifts 100% traffic back to the previous revision via `gcloud run services update-traffic` (refusing past any contract migration).
+The plan runs `mistri check --deploy --target cloudrun`, verifies `minInstances >= 1`, `maxInstances >= minInstances`, `timeoutSeconds` within `1..3600` (warning below `600s` for SSE), proxy-trust settings, and `drain + grace < 10s`, and checks that every required secret exists in Secret Manager by name via `gcloud secrets list --format=json` (values are never read). On deploy it builds and pushes a `linux/amd64` container image via `docker buildx build --push`, deploys a new revision with `gcloud run deploy --port <port> --timeout <timeoutSeconds>` (using gcloud custom-delimiter escaping when `MISTRI_ALLOWED_HOSTS` contains commas and mounting any present optional rotation secrets such as `MISTRI_FORM_KEY_PREVIOUS` or `MISTRI_SECRETS_KEY_PREVIOUS`), waits for `/readyz` to report the new deploy and build ids, and records the Cloud Run revision in `__mistri_deploys`. `rollback` shifts 100% traffic back to the previous revision via `gcloud run services update-traffic` (refusing past any contract migration).
 
 ## Deploy to AWS ECS Fargate
 
-`mistri deploy init ecs` scaffolds `deploy/ecs/` (`mistri-deploy.json`, `ecs.json`, and `task-definition.template.json`) with Fargate `ARM64` defaults, `stopTimeout: 30`, `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=20`, `MISTRI_TRUST_PROXY` for your VPC/ALB CIDR, `taskRoleArn` for S3 bucket access without static IAM keys, and AWS Secrets Manager `valueFrom` entries.
+`mistri deploy init ecs` scaffolds `deploy/ecs/` (`mistri-deploy.json`, `ecs.json`, and `task-definition.template.json`) with Fargate `ARM64` defaults, `stopTimeout: 30`, `MISTRI_DRAIN_DELAY=0` / `MISTRI_SHUTDOWN_GRACE=20`, `MISTRI_TRUST_PROXY` for your VPC/ALB CIDR, `taskRoleArn` for S3 bucket access without static IAM keys, a `MISTRI_BASE_PATH`-aware container `healthCheck`, and AWS Secrets Manager `valueFrom` entries.
 
 ```sh
 npx @mistriwork/mistri deploy init ecs --app ./my-app --config ./mistri.json
@@ -169,7 +169,7 @@ npx @mistriwork/mistri deploy rollback --target ecs
 npx @mistriwork/mistri deploy logs --target ecs
 ```
 
-The plan runs `mistri check --deploy --target ecs`, checks valid Fargate CPU/memory sizing and `drain + grace < stopTimeout`, and verifies Secrets Manager entries by name via `aws secretsmanager list-secrets`. On deploy it authenticates to Amazon ECR (`aws ecr get-login-password` -> `docker login --password-stdin`), builds and pushes the image for the configured architecture (`linux/arm64` or `linux/amd64`), registers a new task definition revision with `MISTRI_DEPLOY_ID` injected, updates the ECS service, polls `aws ecs describe-services` and `/readyz` (failing fast if the ECS deployment circuit breaker reports `rolloutState: "FAILED"`), and records the task definition ARN in `__mistri_deploys`. `rollback` updates the service back to the recorded task definition ARN (refusing past any contract migration).
+The plan runs `mistri check --deploy --target ecs`, checks valid Fargate CPU/memory sizing, `stopTimeout` bounds (`2..120s`), `drain + grace < stopTimeout`, proxy-trust configuration, and placeholder ARNs, and resolves full AWS Secrets Manager ARNs (including present optional rotation secrets) via `aws secretsmanager list-secrets`. On deploy it authenticates to Amazon ECR (`aws ecr get-login-password` -> `docker login --password-stdin`), builds and pushes the image for the configured architecture (`linux/arm64` or `linux/amd64`), registers a new task definition revision synced from `ecs.json` with `MISTRI_DEPLOY_ID` and resolved secret ARNs injected, updates the ECS service, polls `aws ecs describe-services` and `/readyz` (waiting for `rolloutState: "COMPLETED"` on multi-task rollouts and failing fast if the ECS deployment circuit breaker reports `rolloutState: "FAILED"`), and records the task definition ARN in `__mistri_deploys`. `rollback` updates the service back to the recorded task definition ARN (refusing past any contract migration).
 
 ## Where an App is served
 

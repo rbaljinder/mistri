@@ -60,6 +60,7 @@ const PROFILE_TAKES: Record<string, ProfileTakes & { bare?: boolean }> = {
   jobs: { entries: ['commands', 'jobs', 'policy'], cwdApp: true },
   decide: { entries: ['jobs'], cwdApp: true },
   deploy: { entries: [], cwdApp: true },
+  secrets: { entries: [], cwdApp: true },
   test: { entries: [], cwdApp: true },
 };
 

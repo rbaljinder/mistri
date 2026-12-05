@@ -539,7 +539,7 @@ export default defineCommands({
     assert.match(text.out, /^ {2}one click: 1 command action asks nothing/m, text.out);
   });
 
-  test('Lintel, the flagship, checks with no error; its Gantt is one information finding', async () => {
+  test('Lintel, the flagship, checks with no error and no preview findings', async () => {
     const { seed } = await import('../examples/databases/lintel/seed.mjs');
     const file = seed(join(work, 'lintel.db'), { stores: true });
     const ran = await run([
@@ -562,9 +562,7 @@ export default defineCommands({
       ran.out,
     );
     const said = report.problems.filter((found: Problem) => found.code === 'preview-feature');
-    assert.equal(said.length, 1);
-    assert.equal(said[0].severity, 'info');
-    assert.match(said[0].message, /gantt/);
+    assert.deepEqual(said, []);
     assert.equal(report.ok, true);
   });
 

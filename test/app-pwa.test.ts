@@ -238,11 +238,11 @@ describe('an App PWA', () => {
     assert.equal(run('POST', '/billing/sw.js').answered, false);
   });
 
-  test('ui.pwa parses as a boolean and lists as a Preview feature', () => {
+  test('ui.pwa parses as a boolean and is Stable (no preview-feature finding)', () => {
     assert.deepEqual(parseUi({ pwa: true }, 'test'), { pwa: true });
     assert.deepEqual(parseUi({}, 'test'), {});
     assert.throws(() => parseUi({ pwa: 'yes' }, 'test'), /"ui\.pwa" is not true or false/);
-    assert.deepEqual(previewKeysUsed({ ui: { pwa: true } }), ['ui.pwa']);
+    assert.deepEqual(previewKeysUsed({ ui: { pwa: true } }), []);
     assert.deepEqual(previewKeysUsed({ ui: {} }), []);
   });
 });

@@ -133,7 +133,7 @@ function buildTaskDefinitionTemplate(spec: EcsSpec, secrets: readonly string[]):
         healthCheck: {
           command: [
             'CMD-SHELL',
-            `node -e "fetch('http://127.0.0.1:${spec.containerPort}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`,
+            `node -e "fetch('http://127.0.0.1:${spec.containerPort}'+(process.env.MISTRI_BASE_PATH||'')+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`,
           ],
           interval: 15,
           timeout: 5,
@@ -159,20 +159,55 @@ function renderTaskDefinition(
   imageRef: string,
   deployId: string,
   secrets: readonly string[],
+  resolvedSecretArns?: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
   const templatePath = join(dir, TASKDEF_FILE);
   const base = existsSync(templatePath)
     ? (JSON.parse(readFileSync(templatePath, 'utf8')) as Record<string, unknown>)
     : buildTaskDefinitionTemplate(spec, secrets);
+  base.family = spec.family;
+  base.cpu = spec.cpu;
+  base.memory = spec.memory;
+  base.executionRoleArn = spec.executionRoleArn;
+  if (spec.taskRoleArn) base.taskRoleArn = spec.taskRoleArn;
+  base.runtimePlatform = {
+    ...(typeof base.runtimePlatform === 'object' && base.runtimePlatform !== null ? (base.runtimePlatform as Record<string, unknown>) : {}),
+    cpuArchitecture: spec.arch,
+    operatingSystemFamily: 'LINUX',
+  };
   const containers = Array.isArray(base.containerDefinitions) ? (base.containerDefinitions as Array<Record<string, unknown>>) : [];
   const primary = containers.find((c) => c.name === spec.containerName) ?? containers[0];
   if (primary) {
     primary.image = imageRef;
     primary.stopTimeout = spec.stopTimeout;
-    const existingEnv = Array.isArray(primary.environment)
-      ? (primary.environment as Array<{ name: string; value: string }>).filter((e) => e.name !== 'MISTRI_DEPLOY_ID')
-      : [];
-    primary.environment = [...existingEnv, { name: 'MISTRI_DEPLOY_ID', value: deployId }];
+    const envMap = new Map<string, string>();
+    if (Array.isArray(primary.environment)) {
+      for (const entry of primary.environment as Array<{ name: string; value: string }>) {
+        if (entry?.name) envMap.set(entry.name, entry.value);
+      }
+    }
+    for (const [name, value] of Object.entries(spec.vars)) envMap.set(name, value);
+    envMap.set('MISTRI_DEPLOY_ID', deployId);
+    primary.environment = [...envMap.entries()].map(([name, value]) => ({ name, value }));
+
+    const secretMap = new Map<string, string>();
+    if (Array.isArray(primary.secrets)) {
+      for (const entry of primary.secrets as Array<{ name: string; valueFrom: string }>) {
+        if (entry?.name && entry.valueFrom && !entry.valueFrom.includes('YOUR_AWS_ACCOUNT_ID')) {
+          secretMap.set(entry.name, entry.valueFrom);
+        }
+      }
+    }
+    const prefix = spec.secretPrefix ?? '';
+    for (const name of secrets) {
+      const resolvedArn = resolvedSecretArns?.[name];
+      if (resolvedArn) {
+        secretMap.set(name, resolvedArn);
+      } else if (!secretMap.has(name)) {
+        secretMap.set(name, `arn:aws:secretsmanager:${spec.region}:YOUR_AWS_ACCOUNT_ID:secret:${prefix}${name}`);
+      }
+    }
+    primary.secrets = [...secretMap.entries()].map(([name, valueFrom]) => ({ name, valueFrom }));
   }
   return base;
 }
@@ -251,7 +286,11 @@ export const ecsAdapter: DeployTargetAdapter = {
     const warnings: string[] = [];
     const secrets: TargetPlanCheck['secrets'] = { present: [], missing: [], optionalUnset: [] };
 
-    if (spec.image.includes('YOUR_AWS_ACCOUNT_ID') || spec.executionRoleArn.includes('YOUR_AWS_ACCOUNT_ID')) {
+    if (
+      spec.image.includes('YOUR_AWS_ACCOUNT_ID') ||
+      spec.executionRoleArn.includes('YOUR_AWS_ACCOUNT_ID') ||
+      Boolean(spec.taskRoleArn?.includes('YOUR_AWS_ACCOUNT_ID'))
+    ) {
       refusals.push(`${join(flags.dir, ECS_FILE)} still contains the placeholder YOUR_AWS_ACCOUNT_ID.`);
     }
     const cpuNum = Number(spec.cpu);
@@ -261,6 +300,14 @@ export const ecsAdapter: DeployTargetAdapter = {
     }
     if (spec.desiredCount < 1) {
       refusals.push(`ECS desiredCount is ${spec.desiredCount}: set desiredCount >= 1.`);
+    }
+    if (!Number.isInteger(spec.stopTimeout) || spec.stopTimeout < 2 || spec.stopTimeout > 120) {
+      refusals.push(`ECS Fargate stopTimeout (${spec.stopTimeout}s) must be an integer between 2 and 120 seconds.`);
+    }
+    if (!spec.vars.MISTRI_TRUST_PROXY && !spec.vars.MISTRI_TRUST_PROXY_HOPS && spec.vars.MISTRI_TRUST_PROXY_CLOUDFLARE !== '1') {
+      warnings.push(
+        'ECS vars do not set MISTRI_TRUST_PROXY (VPC/ALB CIDR); rate limits and audit IPs will see the ALB instead of visitors.',
+      );
     }
     const drain = Number(spec.vars.MISTRI_DRAIN_DELAY ?? 0);
     const grace = Number(spec.vars.MISTRI_SHUTDOWN_GRACE ?? 10);
@@ -276,25 +323,47 @@ export const ecsAdapter: DeployTargetAdapter = {
         `aws secretsmanager list-secrets failed, so Secrets Manager entries cannot be compared: ${listed.stderr.trim().split('\n')[0] || `exit ${listed.code}`}`,
       );
     } else {
-      let held: Set<string>;
+      const heldArns = new Map<string, string>();
       try {
-        const body = JSON.parse(listed.stdout) as { SecretList?: Array<{ Name?: string }> };
-        held = new Set((body.SecretList ?? []).map((item) => item.Name ?? '').filter(Boolean));
+        const body = JSON.parse(listed.stdout) as { SecretList?: Array<{ Name?: string; ARN?: string }> };
+        for (const item of body.SecretList ?? []) {
+          if (item.Name) heldArns.set(item.Name, item.ARN ?? '');
+        }
       } catch {
-        held = new Set();
         refusals.push('aws secretsmanager list-secrets did not answer JSON, so Secrets Manager entries cannot be compared.');
       }
       const prefix = spec.secretPrefix ?? '';
-      for (const name of config.secrets) (held.has(`${prefix}${name}`) ? secrets.present : secrets.missing).push(name);
-      for (const name of config.optionalSecrets ?? []) {
-        if (!held.has(`${prefix}${name}`) && !config.secrets.includes(name)) secrets.optionalUnset.push(name);
+      const secretArns: Record<string, string> = {};
+      const presentOptionalSecrets: string[] = [];
+      for (const name of config.secrets) {
+        const fullName = `${prefix}${name}`;
+        if (heldArns.has(fullName)) {
+          secrets.present.push(name);
+          const arn = heldArns.get(fullName);
+          if (arn) secretArns[name] = arn;
+        } else {
+          secrets.missing.push(name);
+        }
       }
+      for (const name of config.optionalSecrets ?? []) {
+        if (config.secrets.includes(name)) continue;
+        const fullName = `${prefix}${name}`;
+        if (heldArns.has(fullName)) {
+          presentOptionalSecrets.push(name);
+          const arn = heldArns.get(fullName);
+          if (arn) secretArns[name] = arn;
+        } else {
+          secrets.optionalUnset.push(name);
+        }
+      }
+      descriptor.meta.secretArns = secretArns;
+      descriptor.meta.presentOptionalSecrets = presentOptionalSecrets;
       for (const name of secrets.missing) {
         refusals.push(
           `the secret ${prefix}${name} is not in AWS Secrets Manager (${spec.region}): aws secretsmanager create-secret --name ${prefix}${name} --region ${spec.region} --secret-string ...`,
         );
       }
-      if (descriptor.serverTiming && !held.has(`${prefix}MISTRI_SERVER_TIMING_TOKEN`)) {
+      if (descriptor.serverTiming && !heldArns.has(`${prefix}MISTRI_SERVER_TIMING_TOKEN`)) {
         warnings.push('Server-Timing is on with no MISTRI_SERVER_TIMING_TOKEN secret, so its process entry is public.');
       }
     }
@@ -342,7 +411,15 @@ export const ecsAdapter: DeployTargetAdapter = {
       };
     }
 
-    const taskDef = renderTaskDefinition(flags.dir, spec, imageRef, context.deployId, config.secrets);
+    const optionalPresent = Array.isArray(descriptor.meta.presentOptionalSecrets)
+      ? (descriptor.meta.presentOptionalSecrets as string[])
+      : [];
+    const boundSecrets = [...new Set([...config.secrets, ...optionalPresent])];
+    const resolvedSecretArns =
+      typeof descriptor.meta.secretArns === 'object' && descriptor.meta.secretArns !== null
+        ? (descriptor.meta.secretArns as Record<string, string>)
+        : undefined;
+    const taskDef = renderTaskDefinition(flags.dir, spec, imageRef, context.deployId, boundSecrets, resolvedSecretArns);
     runner.say(`Registering ECS task definition (${spec.family})...`);
     const registered = await exec(
       'aws',
@@ -407,7 +484,8 @@ export const ecsAdapter: DeployTargetAdapter = {
       const elapsed = runner.now() - started;
       if (elapsed >= options.timeoutMs) return { ok: false, saw };
 
-      /* Check ECS deployment circuit breaker state so failed rollouts stop fast. */
+      /* Check ECS deployment circuit breaker state and multi-task completion so rollouts neither hang nor finish early. */
+      let rolloutStillInProgress = false;
       const described = await exec(
         'aws',
         ['ecs', 'describe-services', '--cluster', spec.cluster, '--services', spec.service, '--region', spec.region, '--output', 'json'],
@@ -417,15 +495,30 @@ export const ecsAdapter: DeployTargetAdapter = {
         try {
           const parsed = JSON.parse(described.stdout) as {
             services?: Array<{
-              deployments?: Array<{ status?: string; rolloutState?: string; rolloutStateReason?: string }>;
+              deployments?: Array<{
+                status?: string;
+                rolloutState?: string;
+                rolloutStateReason?: string;
+                runningCount?: number;
+                desiredCount?: number;
+              }>;
             }>;
           };
-          const primary = parsed.services?.[0]?.deployments?.find((d) => d.status === 'PRIMARY');
+          const deployments = parsed.services?.[0]?.deployments ?? [];
+          const primary = deployments.find((d) => d.status === 'PRIMARY');
           if (primary?.rolloutState === 'FAILED') {
             return {
               ok: false,
               saw: `ECS deployment rollout FAILED (${primary.rolloutStateReason ?? 'circuit breaker triggered'})`,
             };
+          }
+          const hasOldDeployment = deployments.some((d) => d.status === 'ACTIVE');
+          if (
+            primary &&
+            primary.rolloutState === 'IN_PROGRESS' &&
+            (spec.desiredCount > 1 || hasOldDeployment || (primary.runningCount ?? 0) < (primary.desiredCount ?? spec.desiredCount))
+          ) {
+            rolloutStillInProgress = true;
           }
         } catch {
           // Ignore transient parse issues; continue polling /readyz.
@@ -433,8 +526,8 @@ export const ecsAdapter: DeployTargetAdapter = {
       }
 
       const reading = seen(await runner.http(`${descriptor.url}/readyz`));
-      saw = reading.saw;
-      if (reading.match?.deploy === expected.deployId && reading.match.build === expected.buildId) {
+      saw = rolloutStillInProgress ? `${reading.saw} (ECS rollout IN_PROGRESS)` : reading.saw;
+      if (!rolloutStillInProgress && reading.match?.deploy === expected.deployId && reading.match.build === expected.buildId) {
         const secs = Math.round((runner.now() - started) / 1000);
         runner.say(`  verified: deploy ${expected.deployId.slice(0, 8)} build ${expected.buildId} (${secs}s)`);
         return { ok: true };

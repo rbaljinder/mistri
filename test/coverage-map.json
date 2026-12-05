@@ -1501,7 +1501,32 @@
         { "file": "test/search-sqlite.test.ts" },
         { "file": "test/search-postgres.test.ts" }
       ]
+    },
+    {
+      "id": "cli-command-secrets",
+      "surface": ["cli: command secrets"],
+      "tests": [{ "file": "test/secrets-rotate-cli.test.ts" }]
+    },
+    {
+      "id": "cli-flag-operator",
+      "surface": ["cli: flag --operator"],
+      "tests": [{ "file": "test/tenant-first-boot-cli.test.ts" }, { "file": "test/secrets-rotate-cli.test.ts" }]
+    },
+    {
+      "id": "cli-flag-samples",
+      "surface": ["cli: flag --samples"],
+      "tests": [{ "file": "test/tenant-first-boot-cli.test.ts" }]
+    },
+    {
+      "id": "cli-flag-ahead",
+      "surface": ["cli: flag --ahead"],
+      "tests": [{ "file": "test/tenant-first-boot-cli.test.ts" }]
+    },
+    {
+      "id": "cli-flag-rate",
+      "surface": ["cli: flag --rate"],
+      "tests": [{ "file": "test/tenant-first-boot-cli.test.ts" }]
     }
   ],
-  "unmapped": ["cli: flag --ahead", "cli: flag --operator", "cli: flag --rate", "cli: flag --samples"]
+  "unmapped": []
 }

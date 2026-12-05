@@ -310,24 +310,41 @@ export async function superviseWorkers(options: WorkerSupervision): Promise<numb
       if (slot.worker && !slot.worker.isDead()) slot.worker.process.kill(signal);
     }
   };
+  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  const parsedDrain = Number(process.env.MISTRI_DRAIN_DELAY ?? 0);
+  const drainMs = Number.isFinite(parsedDrain) && parsedDrain > 0 ? Math.min(parsedDrain, 300) * 1000 : 0;
   const finishIfDone = () => {
-    if (slots.every((slot) => !slot.worker || slot.worker.isDead())) settle?.(exitCode ?? 0);
-  };
-  const stop = (code?: number) => {
-    if (stopping) {
-      // A second signal: the person wants it gone now.
-      stopAll('SIGKILL');
-      return;
+    if (slots.every((slot) => !slot.worker || slot.worker.isDead())) {
+      if (drainTimer) clearTimeout(drainTimer);
+      server.close();
+      settle?.(exitCode ?? 0);
     }
-    stopping = true;
-    if (code !== undefined) exitCode = code;
+  };
+  const closeIngress = () => {
     server.close();
     for (const held of waiting) {
       clearTimeout(held.timer);
       held.socket.destroy();
     }
     waiting.clear();
+  };
+  const stop = (code?: number) => {
+    if (stopping) {
+      // A second signal: the person wants it gone now.
+      if (drainTimer) clearTimeout(drainTimer);
+      closeIngress();
+      stopAll('SIGKILL');
+      return;
+    }
+    stopping = true;
+    if (code !== undefined) exitCode = code;
     stopAll('SIGTERM');
+    if (drainMs > 0 && code === undefined) {
+      drainTimer = setTimeout(closeIngress, drainMs);
+      drainTimer.unref();
+    } else {
+      closeIngress();
+    }
     finishIfDone();
   };
   const onSignal = () => stop();
