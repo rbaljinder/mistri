@@ -57,17 +57,11 @@ At 1.0 these stay Preview:
 - The Suite Console.
 - Behavior analytics (including `inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`).
 - SCIM provisioning.
-- The Gantt presentation.
-- A resource's `search` (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`, and `@mistriwork/mistri/search`).
-- `@mistriwork/challenge-turnstile` (Cloudflare Turnstile human-check pack).
-- An installable PWA (`ui.pwa`).
 - Control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
 - `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
 - Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`).
 - `mistri deploy` and `@mistriwork/cloudflare`.
-- `replay` in `@mistriwork/mistri/testing`.
-- The triggers a row-policy App names (`resources.<t>.triggers`).
-- The embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), and the `check` codes that follow Preview features (`command-trigger`, `trigger-double-write`, `trigger-lock`, `trigger-unknown`).
+- The triggers a row-policy App names (`resources.<t>.triggers`), and the `check` codes that follow Preview features (`command-trigger`, `trigger-double-write`, `trigger-lock`, `trigger-unknown`).
 
 A feature added in a 1.x release may ship as Preview too. The
 [status page](/docs/status/) marks each one in its tables.

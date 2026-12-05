@@ -119,11 +119,47 @@ export function assertDelegatedTokenKey(appId: string, environment: NodeJS.Proce
   resolveDelegatedTokenKeys(appId, environment, development);
 }
 
+/** Prefix of Better Auth verification.identifier rows storing sealed delegated OIDC tokens. */
+export const DELEGATED_TOKEN_IDENTIFIER_PREFIX = TOKEN_IDENTIFIER_PREFIX;
+
 const tokenIdentifier = (accountId: string) => `${TOKEN_IDENTIFIER_PREFIX}${accountId}`;
-const tokenRowId = (appId: string, accountId: string, providerId: string) =>
+/** Deterministic Better Auth verification.id for one `(appId, accountId, providerId)` delegated token row. */
+export const tokenRowId = (appId: string, accountId: string, providerId: string) =>
   `delegated-tok-${createHash('sha256').update(`${appId}\0${accountId}\0${providerId}`).digest('base64url')}`;
 const tokenAad = (appId: string, accountId: string, providerId: string) =>
   Buffer.from(JSON.stringify(['mistri.delegated-oidc-token.v1', appId, accountId, providerId]));
+
+/** Open a sealed delegated OIDC token row against primary + `MISTRI_SECRETS_KEY_PREVIOUS` keys for offline rotation. */
+export function openDelegatedTokenForRotation(
+  appId: string,
+  accountId: string,
+  providerId: string,
+  sealed: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): { readonly value: string; readonly needsReseal: boolean } | undefined {
+  const keys = resolveDelegatedTokenKeys(appId, environment, false);
+  const aad = tokenAad(appId, accountId, providerId);
+  for (let i = 0; i < keys.length; i++) {
+    const raw = openUnder(() => keys[i]!, aad, sealed);
+    if (raw === undefined) continue;
+    const parsed = parsePayload(raw);
+    if (!parsed || parsed.providerId !== providerId) return undefined;
+    return { value: raw, needsReseal: i > 0 };
+  }
+  return undefined;
+}
+
+/** Re-seal a validated delegated OIDC token JSON payload under the current primary `MISTRI_SECRETS_KEY`. */
+export function sealDelegatedTokenWithEnv(
+  appId: string,
+  accountId: string,
+  providerId: string,
+  payloadJson: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  const key = resolveDelegatedTokenKey(appId, environment, false);
+  return sealUnder(() => key, tokenAad(appId, accountId, providerId), payloadJson);
+}
 
 function parsePayload(raw: string): StoredTokenPayload | undefined {
   try {

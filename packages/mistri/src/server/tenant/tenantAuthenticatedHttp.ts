@@ -1,4 +1,6 @@
 import { startTenantWarmup } from './tenantWarmup.js';
+import { pausedTenantWriters } from './tenantWriterHealth.js';
+import { DEFAULT_SHUTDOWN_TIMINGS } from '@mistriwork/engine/server/cli/args.js';
 import { dirname } from 'node:path';
 import { namedTenants } from './tenantNames.js';
 import { createTenantBrandingService, brandingLogoHeaders, BRANDING_LOGO_PATH } from './tenantBranding.js';
@@ -212,6 +214,8 @@ interface TenantAuthenticatedHttpOptions {
   readonly domains?: TenantDomainsService;
   /** A test host's setup (http/testControl.ts): present only in a process startTestApp started, never in a deployment. */
   readonly testControl?: TestControl;
+  /** `--drain-delay` and `--shutdown-grace`: keep `/readyz` 503 during drain before closing, then bound hung sockets. */
+  readonly shutdown?: Readonly<{ drainMs: number; graceMs: number }>;
 }
 class AuthRequestRefusal extends Error {
   constructor(readonly status: number) {
@@ -1004,6 +1008,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       });
       api = { reads, mcp, live, ...(commands ? { commands } : {}) };
     }
+    let draining = false;
     let retired = false;
     const pending = new Set<Promise<void>>(),
       accepted = new Set<IncomingMessage>();
@@ -1917,7 +1922,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       insidePaths.set(req, url.pathname);
       /* Bare whatever it is asked: the tenant host carries no first answers, and its shell asks for itself. */
       return (
-        probe(req, res, url.pathname, warmup.answer) ||
+        probe(req, res, url.pathname, () => (draining || retired || pausedTenantWriters().length > 0 ? false : warmup.answer())) ||
         embedBoot(req, res, url.pathname, { origins: auth.embed?.origins }) ||
         observerRoute(req, res, url, mount)
       );
@@ -1926,6 +1931,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     timeRequests(server);
     applyServerTimeouts(server);
     const close = server.close.bind(server);
+    const { drainMs, graceMs } = options.shutdown ?? DEFAULT_SHUTDOWN_TIMINGS;
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
     const jobs = jobHost;
@@ -1936,7 +1942,12 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const contacts = contactMail;
     const retire = tenantRetirement(
       [
-        async () => warmup.stop(),
+        async () => {
+          draining = true;
+          if (drainMs > 0) await new Promise((resolve) => setTimeout(resolve, drainMs));
+          retired = true;
+          warmup.stop();
+        },
         ...(mailHost ? [() => mailHost.stop()] : []),
         ...(notices ? [() => notices.stop()] : []),
         ...(contacts ? [() => contacts.stop()] : []),
@@ -1963,7 +1974,12 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           await Promise.allSettled([...pending]);
           if (sourceClient) await retireDevClient(server);
           server.closeIdleConnections();
-          await stopped;
+          const grace = setTimeout(() => server.closeAllConnections(), graceMs);
+          try {
+            await stopped;
+          } finally {
+            clearTimeout(grace);
+          }
         },
       ],
       [
@@ -2003,7 +2019,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         look = next;
       },
       retire(): Promise<void> {
-        retired = true;
+        draining = true;
+        if (drainMs <= 0) retired = true;
         return retire();
       },
       linkAccess: createSuiteLinkAccess(enrollment, active),

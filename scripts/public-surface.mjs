@@ -312,9 +312,16 @@ async function commandFieldEntries(entry) {
 /* ---------- 2b. the packages the tree is to be cut into ---------- */
 
 /** One section per package (scripts/boundary/entries.json): the names it is imported by. An App's names (`mistri/*`)
- * are public unless the Status page calls the entry Preview; `@mistriwork/ui` is public (Stable); mistri's own main
- * and the internal/pack packages' names are Preview. The database browser's surface (its binary, flags and MCP tools)
- * is held in its own repository (https://github.com/rbaljinder/tablewalk). */
+ * are public unless the Status page calls the entry Preview; `@mistriwork/ui` and the graduated search/challenge packs
+ * are public (Stable); mistri's own main and internal/remaining preview packages stay Preview. The database browser's
+ * surface (its binary, flags and MCP tools) is held in its own repository (https://github.com/rbaljinder/tablewalk). */
+const STABLE_PACKAGES = new Set([
+  '@mistriwork/ui',
+  '@mistriwork/search-sqlite',
+  '@mistriwork/search-postgres',
+  '@mistriwork/search-typesense',
+  '@mistriwork/challenge-turnstile',
+]);
 function packageEntrySections() {
   const { entries } = JSON.parse(read('scripts/boundary/entries.json'));
   const previewEntries = new Set(PREVIEW_ENTRIES);
@@ -322,7 +329,7 @@ function packageEntrySections() {
   for (const name of Object.keys(entries)) {
     const pkg = name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0];
     const subpath = name === pkg ? '.' : `.${name.slice(pkg.length)}`;
-    const open = (pkg === '@mistriwork/mistri' && subpath !== '.' && !previewEntries.has(subpath)) || pkg === '@mistriwork/ui';
+    const open = (pkg === '@mistriwork/mistri' && subpath !== '.' && !previewEntries.has(subpath)) || STABLE_PACKAGES.has(pkg);
     (sections[`package ${pkg}`] ??= {})[`entry ${name}`] = open ? 'public' : 'preview';
   }
   return Object.fromEntries(Object.entries(sections).map(([section, names]) => [section, sorted(names)]));
@@ -336,7 +343,7 @@ export const flagsIn = (text) => new Set([...text.matchAll(/--[a-z][a-z-]+/g)].m
 export const usageText = (bin = 'mistri') => read(`packages/${bin}/src/server/cli/usage.ts`).match(/const USAGE = `([\s\S]*?)`/)?.[1];
 export const BINS = ['mistri'];
 
-/** The commands and flags of the Status page's Preview rows: `--reindex`, which needs a search pack (after 1.0). A flag
+/** The commands and flags of the Status page's Preview rows. A flag
  * several features share (`--export`, `--policy`, `--search`) stays public. */
 const PREVIEW_CLI_NAMES = new Set(PREVIEW_CLI);
 

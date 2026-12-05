@@ -81,6 +81,7 @@ test('the package maps and builds the maintenance entry, and it exports the oper
     'revokePlatformMembership',
     'revokeTenantMailLinks',
     'revokeTenantMembership',
+    'rotateDelegatedTokens',
     'rotateIntegrationSecrets',
     'setPlatformStatus',
     'tenantJobPolicies',

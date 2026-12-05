@@ -89,6 +89,12 @@ import { supportAuditKey } from './tenant/tenantSupportAuditContract.js';
 import { STORES, TENANT_ORDER, type StoreProvisioned } from './storeLayouts.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import { DECLARABLE_STORES, declaredStores } from './stores/declaredStores.js';
+import {
+  DELEGATED_TOKEN_IDENTIFIER_PREFIX,
+  openDelegatedTokenForRotation,
+  sealDelegatedTokenWithEnv,
+  tokenRowId,
+} from './auth/delegatedTokens.js';
 import type { Dialect } from '@mistriwork/engine/server/migrate/database.js';
 
 export type {
@@ -1170,7 +1176,7 @@ export interface RotateSecretsResult {
  */
 export async function rotateIntegrationSecrets(
   where: MaintenanceTarget,
-  options: Readonly<{ app?: string; env?: NodeJS.ProcessEnv; operator?: string }> = {},
+  options: Readonly<{ app?: string; env?: NodeJS.ProcessEnv; operator?: string; dryRun?: boolean }> = {},
 ): Promise<RotateSecretsResult> {
   const on = target(where, () => {
     throw new TypeError('rotateIntegrationSecrets needs { sqlite: <path> } or { postgres: <url> }.');
@@ -1194,20 +1200,132 @@ export async function rotateIntegrationSecrets(
         alreadyCurrent += 1;
         continue;
       }
-      const resealed = sealSecretWithEnv(place, opened.value, env);
-      await store.saveSecret({
-        app: row.app,
-        tenant: row.tenant,
-        integration: row.integration,
-        name: row.name,
-        sealed: resealed,
-        savedBy: options.operator ?? row.savedBy,
-        at,
-      });
+      if (!options.dryRun) {
+        const resealed = sealSecretWithEnv(place, opened.value, env);
+        await store.saveSecret({
+          app: row.app,
+          tenant: row.tenant,
+          integration: row.integration,
+          name: row.name,
+          sealed: resealed,
+          savedBy: options.operator ?? row.savedBy,
+          at,
+        });
+      }
       rotated += 1;
     }
     return Object.freeze({ scanned: rows.length, rotated, alreadyCurrent, unreadable });
   } finally {
     await store.close();
+  }
+}
+
+/**
+ * Re-seal stored delegated OIDC user tokens opened by a retired key in
+ * `MISTRI_SECRETS_KEY_PREVIOUS` under the current primary `MISTRI_SECRETS_KEY`.
+ * Only rows matching `(appId, providers)` are touched; other Apps' rows in a shared
+ * auth store are left untouched. Pass `dryRun: true` to count rows without writing.
+ */
+export async function rotateDelegatedTokens(
+  where: MaintenanceTarget,
+  options: Readonly<{ appId: string; providers: readonly string[]; env?: NodeJS.ProcessEnv; dryRun?: boolean }>,
+): Promise<RotateSecretsResult> {
+  const on = target(where, () => {
+    throw new TypeError('rotateDelegatedTokens needs { sqlite: <path> } or { postgres: <url> }.');
+  });
+  const appId = options?.appId?.trim();
+  if (!appId) throw new TypeError('rotateDelegatedTokens needs a non-empty appId.');
+  const providers = [...new Set((options?.providers ?? []).map((p) => p.trim()).filter(Boolean))];
+  const env = options.env ?? process.env;
+  const prefix = DELEGATED_TOKEN_IDENTIFIER_PREFIX;
+  const likePattern = `${prefix}%`;
+
+  const matchRow = (row: { id: string; identifier: string }): { accountId: string; providerId: string } | undefined => {
+    if (!row.identifier.startsWith(prefix)) return undefined;
+    const accountId = row.identifier.slice(prefix.length);
+    if (!accountId) return undefined;
+    for (const providerId of providers) {
+      if (row.id === tokenRowId(appId, accountId, providerId)) return { accountId, providerId };
+    }
+    return undefined;
+  };
+
+  if ('sqlite' in on) {
+    const db = new DatabaseSync(on.sqlite, { readOnly: options.dryRun === true });
+    try {
+      const rows = db
+        .prepare('SELECT "id", "identifier", "value" FROM "verification" WHERE "identifier" LIKE ? ORDER BY "id"')
+        .all(likePattern) as Array<{ id: string; identifier: string; value: string }>;
+      const update = options.dryRun ? undefined : db.prepare('UPDATE "verification" SET "value" = ?, "updatedAt" = ? WHERE "id" = ?');
+      const updatedAt = new Date().toISOString();
+      let scanned = 0;
+      let rotated = 0;
+      let alreadyCurrent = 0;
+      let unreadable = 0;
+      for (const row of rows) {
+        const matched = matchRow(row);
+        if (!matched) continue;
+        scanned += 1;
+        const opened = openDelegatedTokenForRotation(appId, matched.accountId, matched.providerId, row.value, env);
+        if (!opened) {
+          unreadable += 1;
+          continue;
+        }
+        if (!opened.needsReseal) {
+          alreadyCurrent += 1;
+          continue;
+        }
+        if (update) {
+          const resealed = sealDelegatedTokenWithEnv(appId, matched.accountId, matched.providerId, opened.value, env);
+          update.run(resealed, updatedAt, row.id);
+        }
+        rotated += 1;
+      }
+      return Object.freeze({ scanned, rotated, alreadyCurrent, unreadable });
+    } finally {
+      db.close();
+    }
+  }
+
+  const pool = new PgConnectionManager(on.postgres);
+  try {
+    return await pool.withWriteClient(async (client) => {
+      const result = await client.query(
+        'SELECT "id", "identifier", "value" FROM "mistri"."auth_verification" WHERE "identifier" LIKE $1 ORDER BY "id"',
+        [likePattern],
+      );
+      const rows = result.rows as Array<{ id: string; identifier: string; value: string }>;
+      const updatedAt = new Date();
+      let scanned = 0;
+      let rotated = 0;
+      let alreadyCurrent = 0;
+      let unreadable = 0;
+      for (const row of rows) {
+        const matched = matchRow(row);
+        if (!matched) continue;
+        scanned += 1;
+        const opened = openDelegatedTokenForRotation(appId, matched.accountId, matched.providerId, row.value, env);
+        if (!opened) {
+          unreadable += 1;
+          continue;
+        }
+        if (!opened.needsReseal) {
+          alreadyCurrent += 1;
+          continue;
+        }
+        if (!options.dryRun) {
+          const resealed = sealDelegatedTokenWithEnv(appId, matched.accountId, matched.providerId, opened.value, env);
+          await client.query('UPDATE "mistri"."auth_verification" SET "value" = $1, "updatedAt" = $2 WHERE "id" = $3', [
+            resealed,
+            updatedAt,
+            row.id,
+          ]);
+        }
+        rotated += 1;
+      }
+      return Object.freeze({ scanned, rotated, alreadyCurrent, unreadable });
+    });
+  } finally {
+    await pool.close().catch(() => {});
   }
 }

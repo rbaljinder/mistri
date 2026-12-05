@@ -422,9 +422,9 @@ mistri diff <previous-app> <current-app>
                               changed and the App API, a job or kept
                               receipts depend on it
       --reindex [resource]    with --app and a search provider plugged in
-                              (a pack, after 1.0): read every searched
-                              resource (or the one named) from the
-                              database into its search index, then exit
+                              (a search pack): read every searched resource (or
+                              the one named) from the database into its search
+                              index, then exit
       --demo                  build a throwaway sample database and open it
       --open                  open a browser once the server is up
       --dev                   serve the dev observer at /_mistri/observe
@@ -685,6 +685,16 @@ order, --limit at most n rows (default 1000) or --all for every matching row.
 Read from the database, no server started; the store is made by mistri migrate
 stores up, never here.
 Exit codes: 1 could not run.
+
+mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
+                      [--provider <name>...] [--operator <name>] [--json]
+                      [<db> | --db <target> | --config <path>]
+Re-seals stored integration secrets and delegated OIDC user tokens opened by a
+retired key in MISTRI_SECRETS_KEY_PREVIOUS under the current primary
+MISTRI_SECRETS_KEY, leaving already-current rows untouched. --dry-run checks
+without writing, --store names the auth store, --provider names an OIDC
+provider id (repeatable), --operator stamps saved_by, and --json prints counts.
+Exit codes: 0 rotated cleanly, 1 unreadable rows or error, 2 bad usage.
 
 mistri jobs run <name> [--app <dir>] --jobs <file> [--wait <seconds>]
                 [--policy <file> [--tenant <id>]] [<db> | --db <target> | --config <path>]

@@ -52,10 +52,22 @@ function memoryLedger(rows: DeployRow[]): DeployLedger {
 
 interface EcsScript {
   secrets?: string[];
+  secretArns?: Record<string, string>;
   pending?: PendingMigration[];
   taskDefArn?: string;
   rolloutState?: string;
   rolloutStateReason?: string;
+  describeSequence?: Array<
+    Array<{
+      status: string;
+      taskDefinition: string;
+      runningCount: number;
+      desiredCount: number;
+      rolloutState: string;
+      rolloutStateReason?: string;
+      updatedAt?: string;
+    }>
+  >;
   readyz?: Array<HttpAnswer | { error: string }>;
 }
 
@@ -65,6 +77,7 @@ function fakeEcs(script: EcsScript = {}, rows: DeployRow[] = []) {
   let clock = 1_800_000_000_000;
   let ids = 0;
   let polls = 0;
+  let describePolls = 0;
   let deployId = '';
   let registeredTaskDef: Record<string, unknown> | undefined;
 
@@ -80,7 +93,12 @@ function fakeEcs(script: EcsScript = {}, rows: DeployRow[] = []) {
         const names = script.secrets ?? ['shop/BETTER_AUTH_SECRET', 'shop/APP_DB_PASSWORD'];
         return {
           code: 0,
-          stdout: JSON.stringify({ SecretList: names.map((Name) => ({ Name })) }),
+          stdout: JSON.stringify({
+            SecretList: names.map((Name) => ({
+              Name,
+              ...(script.secretArns?.[Name] ? { ARN: script.secretArns[Name] } : {}),
+            })),
+          }),
           stderr: '',
         };
       }
@@ -114,25 +132,22 @@ function fakeEcs(script: EcsScript = {}, rows: DeployRow[] = []) {
         return { code: 0, stdout: '{}', stderr: '' };
       }
       if (command === 'aws' && args[0] === 'ecs' && args[1] === 'describe-services') {
+        const deployments = script.describeSequence
+          ? script.describeSequence[Math.min(describePolls++, script.describeSequence.length - 1)]
+          : [
+              {
+                status: 'PRIMARY',
+                taskDefinition: script.taskDefArn ?? 'arn:aws:ecs:us-east-1:123456789012:task-definition/shop:7',
+                runningCount: 1,
+                desiredCount: 1,
+                rolloutState: script.rolloutState ?? 'IN_PROGRESS',
+                rolloutStateReason: script.rolloutStateReason,
+                updatedAt: '2026-12-04T00:00:00Z',
+              },
+            ];
         return {
           code: 0,
-          stdout: JSON.stringify({
-            services: [
-              {
-                deployments: [
-                  {
-                    status: 'PRIMARY',
-                    taskDefinition: script.taskDefArn ?? 'arn:aws:ecs:us-east-1:123456789012:task-definition/shop:7',
-                    runningCount: 1,
-                    desiredCount: 1,
-                    rolloutState: script.rolloutState ?? 'IN_PROGRESS',
-                    rolloutStateReason: script.rolloutStateReason,
-                    updatedAt: '2026-12-04T00:00:00Z',
-                  },
-                ],
-              },
-            ],
-          }),
+          stdout: JSON.stringify({ services: [{ deployments }] }),
           stderr: '',
         };
       }
@@ -367,4 +382,107 @@ test('ecs status, logs, and rollback work cleanly', async () => {
   assert.ok(rb.calls.includes('update-service:arn:aws:ecs:us-east-1:123456789012:task-definition/shop:7'));
   assert.equal(rows[0].rollbackOf, targetId);
   assert.equal(rows[0].result, 'ok');
+});
+
+test('ecs validates taskRoleArn placeholder, stopTimeout > 120, and missing MISTRI_TRUST_PROXY warning', async () => {
+  await run(['init', 'ecs', '--app', 'apps/shop', '--config', 'mistri.json']);
+  configureEcs({
+    taskRoleArn: 'arn:aws:iam::YOUR_AWS_ACCOUNT_ID:role/shop-task-role',
+    stopTimeout: 180,
+    vars: { MISTRI_PUBLIC_URL: 'https://shop.example.com', MISTRI_DRAIN_DELAY: '5', MISTRI_SHUTDOWN_GRACE: '20' },
+  });
+  const bad = await run(['--dry-run']);
+  assert.equal(bad.code, 7);
+  const text = bad.said.join('\n');
+  assert.match(text, /YOUR_AWS_ACCOUNT_ID/);
+  assert.match(text, /stopTimeout \(180s\) must be an integer between 2 and 120/);
+  assert.match(text, /do not set MISTRI_TRUST_PROXY/);
+});
+
+test('ecs syncs spec edits, resolves full Secrets Manager ARNs (with optional rotation secrets), checks MISTRI_BASE_PATH healthCheck, and waits for multi-task rollout COMPLETED', async () => {
+  await run(['init', 'ecs', '--app', 'apps/shop', '--config', 'mistri.json']);
+  const deployFile = join(dir, 'deploy/ecs/mistri-deploy.json');
+  const deployCfg = JSON.parse(readFileSync(deployFile, 'utf8'));
+  deployCfg.optionalSecrets = ['MISTRI_FORM_KEY_PREVIOUS', 'MISTRI_SECRETS_KEY_PREVIOUS'];
+  writeFileSync(deployFile, JSON.stringify(deployCfg, null, 2));
+
+  configureEcs({
+    cpu: '1024',
+    memory: '2048',
+    arch: 'X86_64',
+    desiredCount: 2,
+    stopTimeout: 45,
+    vars: {
+      MISTRI_PUBLIC_URL: 'https://shop.example.com/app',
+      MISTRI_BASE_PATH: '/app',
+      MISTRI_TRUST_PROXY: '10.0.0.0/16',
+      MISTRI_DRAIN_DELAY: '10',
+      MISTRI_SHUTDOWN_GRACE: '25',
+    },
+  });
+
+  const taskDefArn = 'arn:aws:ecs:us-east-1:123456789012:task-definition/shop:11';
+  const rows: DeployRow[] = [];
+  const res = await run(
+    ['--yes'],
+    {
+      taskDefArn,
+      secrets: ['shop/BETTER_AUTH_SECRET', 'shop/APP_DB_PASSWORD', 'shop/MISTRI_SECRETS_KEY_PREVIOUS'],
+      secretArns: {
+        'shop/BETTER_AUTH_SECRET': 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/BETTER_AUTH_SECRET-AbCdEf',
+        'shop/APP_DB_PASSWORD': 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/APP_DB_PASSWORD-GhIjKl',
+        'shop/MISTRI_SECRETS_KEY_PREVIOUS': 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/MISTRI_SECRETS_KEY_PREVIOUS-MnOpQr',
+      },
+      describeSequence: [
+        [
+          { status: 'PRIMARY', taskDefinition: taskDefArn, runningCount: 1, desiredCount: 2, rolloutState: 'IN_PROGRESS' },
+          {
+            status: 'ACTIVE',
+            taskDefinition: 'arn:aws:ecs:us-east-1:123456789012:task-definition/shop:10',
+            runningCount: 2,
+            desiredCount: 2,
+            rolloutState: 'COMPLETED',
+          },
+        ],
+        [{ status: 'PRIMARY', taskDefinition: taskDefArn, runningCount: 2, desiredCount: 2, rolloutState: 'COMPLETED' }],
+      ],
+      readyz: [
+        {
+          status: 200,
+          headers: {},
+          body: JSON.stringify({ status: 'ok', deploy: '20000000-0000-0000-0000-000000000001', build: 'build-new' }),
+        },
+      ],
+    },
+    rows,
+  );
+  assert.equal(res.code, 0, res.said.join('\n'));
+  const describeCalls = res.calls.filter((c) => c.startsWith('aws ecs describe-services'));
+  assert.equal(describeCalls.length, 2, 'must wait for multi-task rolloutState COMPLETED even after /readyz reports new deploy');
+
+  const taskDef = res.getRegisteredTaskDef() as {
+    cpu: string;
+    memory: string;
+    runtimePlatform: { cpuArchitecture: string };
+    containerDefinitions: Array<{
+      stopTimeout: number;
+      healthCheck: { command: string[] };
+      environment: Array<{ name: string; value: string }>;
+      secrets: Array<{ name: string; valueFrom: string }>;
+    }>;
+  };
+  assert.equal(taskDef.cpu, '1024');
+  assert.equal(taskDef.memory, '2048');
+  assert.equal(taskDef.runtimePlatform.cpuArchitecture, 'X86_64');
+  assert.equal(taskDef.containerDefinitions[0].stopTimeout, 45);
+  assert.match(taskDef.containerDefinitions[0].healthCheck.command.join(' '), /MISTRI_BASE_PATH/);
+  assert.deepEqual(taskDef.containerDefinitions[0].secrets, [
+    { name: 'BETTER_AUTH_SECRET', valueFrom: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/BETTER_AUTH_SECRET-AbCdEf' },
+    { name: 'APP_DB_PASSWORD', valueFrom: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/APP_DB_PASSWORD-GhIjKl' },
+    {
+      name: 'MISTRI_SECRETS_KEY_PREVIOUS',
+      valueFrom: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:shop/MISTRI_SECRETS_KEY_PREVIOUS-MnOpQr',
+    },
+  ]);
+  assert.equal(taskDef.containerDefinitions[0].environment.find((e) => e.name === 'MISTRI_BASE_PATH')?.value, '/app');
 });

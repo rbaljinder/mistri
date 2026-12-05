@@ -36,10 +36,20 @@ interface CloudRunSpec {
   memory: string;
   cpuAlwaysAllocated: boolean;
   concurrency?: number;
+  port?: number;
+  timeoutSeconds?: number;
   /** Optional prefix prepended to Secret Manager secret names (e.g. `prod-`). */
   secretPrefix?: string;
   /** Non-secret environment variables forwarded to the revision. */
   vars: Record<string, string>;
+}
+
+/** Format KEY=VAL pairs for gcloud `--update-env-vars`, using custom delimiters when any value contains a comma. */
+export function formatGcloudKeyValues(entries: ReadonlyArray<readonly [string, string]>): string {
+  const hasComma = entries.some(([, value]) => value.includes(','));
+  if (!hasComma) return entries.map(([key, value]) => `${key}=${value}`).join(',');
+  const delimiter = ['@', '|', ';', ':', '^'].find((cand) => entries.every(([k, v]) => !k.includes(cand) && !v.includes(cand))) ?? '\u001f';
+  return `^${delimiter}^${entries.map(([key, value]) => `${key}=${value}`).join(delimiter)}`;
 }
 
 function readCloudRunSpec(dir: string): CloudRunSpec {
@@ -63,9 +73,11 @@ function readCloudRunSpec(dir: string): CloudRunSpec {
     minInstances: typeof raw.minInstances === 'number' ? raw.minInstances : 1,
     maxInstances: typeof raw.maxInstances === 'number' ? raw.maxInstances : 3,
     cpu: raw.cpu ?? '1',
-    memory: raw.memory ?? '512Mi',
+    memory: raw.memory ?? '1Gi',
     cpuAlwaysAllocated: raw.cpuAlwaysAllocated ?? true,
     concurrency: typeof raw.concurrency === 'number' ? raw.concurrency : 80,
+    port: typeof raw.port === 'number' ? raw.port : 4111,
+    timeoutSeconds: typeof raw.timeoutSeconds === 'number' ? raw.timeoutSeconds : 900,
     secretPrefix: raw.secretPrefix ?? '',
     vars: raw.vars ?? {},
   };
@@ -89,6 +101,8 @@ function parseRevisionFromDeployOutput(stdout: string): string | null {
 }
 
 function serviceYaml(spec: CloudRunSpec, secrets: readonly string[]): string {
+  const port = spec.port ?? 4111;
+  const timeoutSeconds = spec.timeoutSeconds ?? 900;
   const envEntries = Object.entries(spec.vars)
     .map(([key, value]) => `            - name: ${key}\n              value: ${JSON.stringify(value)}`)
     .join('\n');
@@ -114,10 +128,11 @@ spec:
         run.googleapis.com/startup-cpu-boost: "true"
     spec:
       containerConcurrency: ${spec.concurrency ?? 80}
+      timeoutSeconds: ${timeoutSeconds}
       containers:
         - image: ${spec.image}:latest
           ports:
-            - containerPort: 4111
+            - containerPort: ${port}
           resources:
             limits:
               cpu: "${spec.cpu}"
@@ -128,14 +143,14 @@ ${secretEntries}
           startupProbe:
             httpGet:
               path: /readyz
-              port: 4111
+              port: ${port}
             initialDelaySeconds: 2
             periodSeconds: 3
             failureThreshold: 20
           livenessProbe:
             httpGet:
               path: /healthz
-              port: 4111
+              port: ${port}
             periodSeconds: 15
             failureThreshold: 3
 `;
@@ -163,9 +178,11 @@ export const cloudrunAdapter: DeployTargetAdapter = {
       minInstances: 1,
       maxInstances: 3,
       cpu: '1',
-      memory: '512Mi',
+      memory: '1Gi',
       cpuAlwaysAllocated: true,
       concurrency: 80,
+      port: 4111,
+      timeoutSeconds: 900,
       secretPrefix: '',
       vars: {
         MISTRI_PUBLIC_URL: 'https://app.example.com',
@@ -218,6 +235,24 @@ export const cloudrunAdapter: DeployTargetAdapter = {
         `Cloud Run minInstances is ${spec.minInstances}: Mistri requires minInstances >= 1 so scheduled jobs, timers, and SSE connections stay warm.`,
       );
     }
+    if (spec.maxInstances < spec.minInstances) {
+      refusals.push(`Cloud Run maxInstances (${spec.maxInstances}) must be >= minInstances (${spec.minInstances}).`);
+    }
+    const timeoutSeconds = spec.timeoutSeconds ?? 900;
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
+      refusals.push(`Cloud Run timeoutSeconds (${timeoutSeconds}) must be an integer between 1 and 3600.`);
+    } else if (timeoutSeconds < 600) {
+      warnings.push(
+        `Cloud Run timeoutSeconds is ${timeoutSeconds}s (< 600s): Mistri SSE streams expect at least 600s; set timeoutSeconds to 900.`,
+      );
+    }
+    if (spec.vars.MISTRI_TRUST_PROXY_CLOUDFLARE === '1' && spec.vars.MISTRI_TRUST_PROXY_HOPS) {
+      refusals.push('Cloud Run vars set both MISTRI_TRUST_PROXY_HOPS and MISTRI_TRUST_PROXY_CLOUDFLARE=1; pick one proxy-trust mode.');
+    } else if (!spec.vars.MISTRI_TRUST_PROXY_HOPS && !spec.vars.MISTRI_TRUST_PROXY && spec.vars.MISTRI_TRUST_PROXY_CLOUDFLARE !== '1') {
+      warnings.push(
+        'Cloud Run vars do not set MISTRI_TRUST_PROXY_HOPS=1; rate limits and audit IPs will see the load balancer instead of visitors.',
+      );
+    }
     if (!spec.cpuAlwaysAllocated) {
       warnings.push(
         'Cloud Run cpuAlwaysAllocated is false: background jobs and SSE heartbeats stall when CPU is throttled between requests.',
@@ -246,10 +281,14 @@ export const cloudrunAdapter: DeployTargetAdapter = {
         refusals.push('gcloud secrets list did not answer JSON, so Secret Manager secrets cannot be compared.');
       }
       const prefix = spec.secretPrefix ?? '';
+      const presentOptionalSecrets: string[] = [];
       for (const name of config.secrets) (held.has(`${prefix}${name}`) ? secrets.present : secrets.missing).push(name);
       for (const name of config.optionalSecrets ?? []) {
-        if (!held.has(`${prefix}${name}`) && !config.secrets.includes(name)) secrets.optionalUnset.push(name);
+        if (config.secrets.includes(name)) continue;
+        if (held.has(`${prefix}${name}`)) presentOptionalSecrets.push(name);
+        else secrets.optionalUnset.push(name);
       }
+      descriptor.meta.presentOptionalSecrets = presentOptionalSecrets;
       for (const name of secrets.missing) {
         refusals.push(
           `the secret ${prefix}${name} is not in Secret Manager (project ${spec.project}): gcloud secrets create ${prefix}${name} --project ${spec.project} --data-file=-`,
@@ -280,11 +319,13 @@ export const cloudrunAdapter: DeployTargetAdapter = {
       };
     }
 
-    const envPairs = Object.entries({ ...spec.vars, MISTRI_DEPLOY_ID: context.deployId })
-      .map(([k, v]) => `${k}=${v}`)
-      .join(',');
+    const envPairs = formatGcloudKeyValues(Object.entries({ ...spec.vars, MISTRI_DEPLOY_ID: context.deployId }));
     const prefix = spec.secretPrefix ?? '';
-    const secretBindings = config.secrets.map((name) => `${name}=${prefix}${name}:latest`).join(',');
+    const optionalPresent = Array.isArray(descriptor.meta.presentOptionalSecrets)
+      ? (descriptor.meta.presentOptionalSecrets as string[])
+      : [];
+    const boundSecrets = [...new Set([...config.secrets, ...optionalPresent])];
+    const secretBindings = boundSecrets.map((name) => `${name}=${prefix}${name}:latest`).join(',');
 
     const args = [
       'run',
@@ -296,6 +337,10 @@ export const cloudrunAdapter: DeployTargetAdapter = {
       spec.region,
       '--image',
       imageRef,
+      '--port',
+      String(spec.port ?? 4111),
+      '--timeout',
+      String(spec.timeoutSeconds ?? 900),
       '--min-instances',
       String(spec.minInstances),
       '--max-instances',

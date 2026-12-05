@@ -99,3 +99,58 @@ for (const store of stores) {
     }
   });
 }
+
+test('every SQLite runtime store in STORES rejects newer and unreachable older store_meta versions', async () => {
+  const [{ STORES, storeStatuses }, { openMigrationDb }, { PROVISION, scratch }] = await Promise.all([
+    import('../packages/mistri/src/server/storeLayouts.js'),
+    import('../packages/engine/src/server/migrate/database.js'),
+    import('./support/storeLayouts.js'),
+  ]);
+  const multi = new Set(['command-events', 'event-delivery', 'jobs', 'workflows']);
+  for (const layout of STORES) {
+    const current = layout.current.sqlite;
+    if (current === undefined) continue;
+    const where = await scratch('sqlite', `refusal_${layout.id}`);
+    try {
+      await PROVISION[layout.id].sqlite!(where.url);
+      const setVersion = (version: number) => {
+        const db = new DatabaseSync(where.url);
+        db.exec('PRAGMA ignore_check_constraints = ON');
+        if (multi.has(layout.id)) {
+          db.prepare(`UPDATE "${STORE_META_TABLE}" SET version = ? WHERE store_id = ? OR store_id LIKE ?`).run(
+            version,
+            layout.id,
+            `${layout.id}:%`,
+          );
+        } else {
+          db.prepare(`UPDATE "${STORE_META_TABLE}" SET version = ? WHERE store_id = ?`).run(version, layout.id);
+        }
+        db.close();
+      };
+      for (const [version, pattern] of [
+        [current + 1, /newer than this mistri/],
+        [0, /no upgrade from version 0/],
+      ] as const) {
+        setVersion(version);
+        const migDb = await openMigrationDb(where.url, [], false);
+        try {
+          const status = (await storeStatuses(migDb, [layout]))[0]!;
+          assert.equal(status.found, version, `${layout.id}: read skewed version ${version}`);
+          assert.match(status.refused ?? '', pattern, `${layout.id}: refused skewed version ${version}`);
+        } finally {
+          await migDb.close();
+        }
+        if (layout.attest?.sqlite) {
+          const ro = new DatabaseSync(where.url, { readOnly: true });
+          try {
+            assert.equal(await layout.attest.sqlite(ro), false, `${layout.id}: attest refuses skewed version ${version}`);
+          } finally {
+            ro.close();
+          }
+        }
+      }
+    } finally {
+      await where.drop();
+    }
+  }
+});

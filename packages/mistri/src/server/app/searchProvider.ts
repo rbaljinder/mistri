@@ -11,7 +11,7 @@
  * in, a `search` block is refused at startup and a text filter runs on the
  * database.
  *
- * Exported through `@mistriwork/mistri/search` (Preview).
+ * Exported through `@mistriwork/mistri/search`.
  */
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 

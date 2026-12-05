@@ -33,7 +33,7 @@ Everything below is stable unless it says **Preview**. The
 [record pages](https://mistriwork.dev/docs/pages/) · [forms](https://mistriwork.dev/docs/forms/) ·
 [dashboards](https://mistriwork.dev/docs/dashboards/) · [looks](https://mistriwork.dev/docs/looks/)
 
-- Lists as a grid, checklist, queue, board, split, calendar, cards or tree, with counted tabs, filters, edits in place and CSV import. The Gantt presentation is **Preview**.
+- Lists as a grid, checklist, queue, board, split, calendar, gantt, cards or tree, with counted tabs, filters, edits in place and CSV import.
 - Record pages built from sections: a header with the record's actions, facts, related lists, cards, a gallery, history.
 - Forms from the schema, with groups, defaults, conditions and multiple steps; public forms for signed-out visitors.
 - Dashboards of metrics, charts, breakdowns and waiting work, over a time window the reader picks.
@@ -50,7 +50,7 @@ Everything below is stable unless it says **Preview**. The
 - Computed columns, rollups, validation and state machines whose verbs become buttons.
 - Files and attachments, tags, record history, notifications and an inbox, documents to print.
 - Versioned SQL migrations, written for you from a `schema.sql`; HTTP APIs as sources; read replicas.
-- A resource's full-text `search` is **Preview**.
+- Full-text `search` through pluggable search packs (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`).
 
 **Commands and automation** — [commands](https://mistriwork.dev/docs/commands/) ·
 [events and jobs](https://mistriwork.dev/docs/events-and-jobs/) ·
@@ -85,7 +85,7 @@ Everything below is stable unless it says **Preview**. The
 - A testing kit: sign in as each role, run commands, assert a permissions matrix; `mistri test init` writes a first suite.
 - Traces to your collector over OpenTelemetry, readiness checks and a support bundle.
 - Mount an App in your own Node server, or embed it in your React app.
-- `mistri deploy` to Cloudflare Containers is **Preview**, as are the installable PWA (`ui.pwa`), `@mistriwork/ui`, feature flags, experiments, behavior analytics and the Suite Console.
+- `mistri deploy` to Cloudflare Containers, Cloud Run, and AWS ECS is **Preview**, as are feature flags, experiments, behavior analytics and the Suite Console.
 
 ## Build an App with a coding agent
 

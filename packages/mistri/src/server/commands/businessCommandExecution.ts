@@ -45,11 +45,10 @@ import {
   getCommandEvents,
   judgeDraft,
   parseRegisteredInput,
-  registeredLookup,
   registeredAvailability,
   type BusinessCommandActor,
 } from './businessCommands.js';
-import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow, type WriteTable } from './commandDb.js';
+import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow } from './commandDb.js';
 import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { auditCommandRead, flushHeldReadAudits, holdCommandReadAudit, noteReadAuditCommitted } from '../readAudit.js';
 import { FLOW_TELL, flowCommandOf } from './flowCommandBrand.js';
@@ -60,11 +59,8 @@ import { mayReadTargetColumn } from './commandActorColumns.js';
 import { rowRevision } from './commandRevision.js';
 import { NO_OUTPUT } from './commandShapes.js';
 import { preparesInitial } from './commandPrepareNeeds.js';
-import { zoneDay, zoned, zonedTransaction } from './currentZone.js';
+import { zoneDay, zonedTransaction } from './currentZone.js';
 import { asMaker, claimProposal, settleProvenance, targetWrites } from './commandProvenance.js';
-import { createLookupSources, lookupResult } from './commandLookup.js';
-import { lookupHeldBy } from './commandLookupHold.js';
-import { lookupSourceFiles } from './commandLookupFiles.js';
 import { immutableCommandResult as immutableResult, validateHistoricalCommandOutput } from './commandHistoricalOutput.js';
 import { COMMAND_INPUT_LIMITS } from '../../shared/command.js';
 import { CommandInputRefusal } from '../../shared/commandInput.js';
@@ -86,21 +82,17 @@ import {
 import { captureTenantData, recordRefusalCause, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import {
   BusinessCommandExecutionError,
-  carryErrorOwnership,
-  carryRefusalKeep,
   isBusinessCommandExecutionError,
   refusalKeep,
-  refusalReason,
   type RefusalKeepDb,
   PUBLIC_REMOVAL,
 } from './commandErrors.js';
 import { rethrowCommandFailure } from './commandFailure.js';
 import { commandLocale } from './commandLocale.js';
-import { attributeAction, currentWriteAttribution } from '@mistriwork/engine/adapters/writeAttribution.js';
 import { evaluateCommandAvailability } from './commandAvailability.js';
 import { writeFailureKind } from '@mistriwork/engine/server/constraints.js';
 import { placeFile, type FileScope, type PlacedFile } from '../files/fileStorage.js';
-import { lookupFileReader, stagedOwner, takeHeldFiles } from './stagedFiles.js';
+import { stagedOwner, takeHeldFiles } from './stagedFiles.js';
 import type { CommandFileRule } from './businessCommandAuthorization.js';
 import { openSavedDraft } from '../forms/savedForms.js';
 import { currentSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
@@ -128,9 +120,9 @@ import { commandFlagEnabled, commandFlagsReader, executeWithCommandFlags } from 
 export { BusinessCommandExecutionError, isBusinessCommandExecutionError, refuse } from './commandErrors.js';
 export { effectiveTrack, type CommandDoor, type CommandHandlerDoor } from './commandTrack.js';
 import { effectiveTrack, handlerDoorOf, type CommandTrack } from './commandTrack.js';
-import { integrationCalls } from '../integrations/integrationRuntime.js';
-import { currentCommandUserToken } from '../auth/delegatedTokens.js';
 import { tellWrites } from './commandWrites.js';
+import { createRefusalKeeper } from './commandRefusalKeep.js';
+import { runCommandLookupPhase } from './commandLookupRun.js';
 
 export type { RefusalCode } from './commandErrors.js';
 export { registerCommandAnalytics, type BusinessCommandResult, type BusinessCommandStatus } from './businessCommandExecutionTypes.js';
@@ -542,134 +534,29 @@ async function executeUntraced(
     // the target as it stands now. Nothing here refuses yet: the transaction
     // first looks for the request's receipt, so a replay answers as it always
     // did, and only a first attempt hears that its lookup failed.
-    const lookupRun = options.statusOnly || !flagEnabled ? undefined : registeredLookup(command);
-    let lookup: unknown, lookupFailure: BusinessCommandExecutionError | undefined;
-    /* Targets the lookup's read already wrote to the read audit: the transaction's read of the same row is not a
-       second line. */
-    const lookupAudited = new Set<string>();
-    /* A record its command's machine or `when` plainly refuses as it stands holds the lookup back, so no outside call
-       goes out for a command the transaction then refuses (commandWhen.ts plainlyFails). The transaction judges again
-       and says why; one that admits the record after all (it moved between the two reads) is refused as stale, since
-       the handler would run without its lookup. A `when` naming `me` reads the person here too, through the lookup's
-       reader (`own`), so another person's record holds the lookup as well; the transaction reads them again. */
-    let lookupHeld = false;
-    /* The file bytes lookup read (`files.read`, a source's `readFile`): the handler's readFile starts its budget there,
-       so the command's every file read shares one bound. */
-    let lookupFiles: ReturnType<typeof lookupFileReader> | undefined;
-    if (lookupRun) {
-      const reader = authorized.lookup;
-      const table = authorized.catalog?.[command.target];
-      if (!reader || !table) throw new AppAccessDenied();
-      /* A lookup's reads of audited resources — its sources' and the target as it stands — are written as the
-         handler's are, under this command; one the audit refuses fails the lookup, so the command, as any lookup failure. */
-      const audited = authorized.audited;
-      // A trial writes no read audit: it is rolled back, and its reads are said again by the run it previews.
-      const lookupQuery: typeof reader.query =
-        audited?.lookups.size && !trial
-          ? async (source, local, read) => {
-              const result = await reader.query(source, local, read);
-              const found = audited.lookups.get(source)?.get(local);
-              if (found)
-                await auditCommandRead(authorized.readAudit, request.command, {
-                  ...found,
-                  keys: reader.catalogs[source]?.[local]?.key ?? [],
-                  groups: read.filter?.groups,
-                  sort: read.orderBy,
-                  offset: read.offset,
-                  rows: result.rows,
-                });
-              return result;
-            }
-          : reader.query;
-      const targetAudit = audited?.tables.get(command.target);
-      try {
-        const before: UntypedRow[] = [];
-        if (command.targets !== 'none' && !creating) {
-          for (const key of list.keys) {
-            const exact = canonicalKey(table, key);
-            const row = exact ? await reader.target(exact) : undefined;
-            if (exact && targetAudit && !trial) {
-              await auditCommandRead(authorized.readAudit, request.command, {
-                ...targetAudit,
-                keys: table.key,
-                groups: keyFilter(exact).groups,
-                rows: row ? [row] : [],
-              });
-              lookupAudited.add(commandKeyText(exact));
-            }
-            if (!row) throw new BusinessCommandExecutionError('not_found', 'not_applied', undefined, key);
-            before.push(normalizeRow(table, row) as UntypedRow);
-          }
-        }
-        const stood = command.targets === 'none' || creating ? {} : many ? { records: Object.freeze(before) } : { record: before[0] };
-        /* The files the form attached, read and left held for the handler; only this sender's, a public form's
-           visitor by their cookie (stagedFiles.ts: within the one budget the handler's readFile shares). */
-        lookupFiles = lookupFileReader(command.fields, input, authorized.commandTransaction, {
-          appId: authorized.actor.appId,
-          command: request.command,
-          owner: stagedOwner(publicActor ? actor : authorized.actor, options.visitor),
-          now: () => now().getTime(),
-        });
-        lookupHeld = !options.statusOnly && (await lookupHeldBy(authorized, command, table, before, reader.own, now));
-        const value = lookupHeld
-          ? undefined
-          : await zoned(authorized.timezone, lookupRun)(
-              Object.freeze({
-                actor: authorized.actor,
-                requestId,
-                commandId: request.command,
-                version: command.version,
-                source: command.source,
-                signal,
-                now,
-                flags,
-                locale,
-                sources: createLookupSources({
-                  catalogs: reader.catalogs,
-                  query: lookupQuery,
-                  now,
-                  readFile: lookupSourceFiles(reader, lookupQuery, fileScope, lookupFiles.budget),
-                }),
-                files: lookupFiles.files,
-                // Each call keyed by this request, so a replay re-running lookup is answered from the call's record.
-                integrations: integrationCalls({
-                  appId: scope.appId,
-                  tenant: receiptOwner?.tenantId ?? '',
-                  commandId: request.command,
-                  actorId: scope.actorId,
-                  idempotencyKey: request.idempotencyKey,
-                  signal,
-                  declared: command.integrations,
-                  outerRetries: options.door === 'workflow' || options.door === 'job',
-                  userToken:
-                    !publicActor && !actor.kind && options.door !== 'workflow' && options.door !== 'job'
-                      ? (options.userToken ?? currentCommandUserToken())
-                      : undefined,
-                }),
-                // The tenant it runs in, read before the transaction: a command naming no record has no row to say it.
-                ...(receiptOwner ? { tenant: receiptOwner.tenantId } : {}),
-                ...stood,
-              }),
-              input,
-            );
-        checkCancelled();
-        if (!lookupHeld) lookup = lookupResult(value);
-      } catch (error) {
-        if (signal.aborted) throw new BusinessCommandExecutionError('cancelled');
-        if (error instanceof AppAccessDenied) throw error;
-        /* The reason is kept for the operator (a read the audit could not record is said as itself), never the caller;
-           and a lookup's refuse(code, { keep }) its keep, run once the transaction this refusal rolls back has. */
-        lookupFailure = isBusinessCommandExecutionError(error)
-          ? carryErrorOwnership(
-              error,
-              carryRefusalKeep(
-                error,
-                new BusinessCommandExecutionError(error.code, 'not_applied', error.field, error.key, refusalReason(error, sayRefusal)),
-              ),
-            )
-          : recordRefusalCause(new BusinessCommandExecutionError('temporarily_unavailable'), error);
-      }
-    }
+    const { hasLookup, lookup, lookupFailure, lookupAudited, lookupHeld, lookupFiles } = await runCommandLookupPhase({
+      command,
+      authorized,
+      actor,
+      publicActor,
+      request,
+      scope,
+      receiptOwner,
+      keys: list.keys,
+      creating,
+      many,
+      input,
+      requestId,
+      signal,
+      now,
+      flags,
+      locale,
+      fileScope,
+      options,
+      flagEnabled,
+      sayRefusal,
+      checkCancelled,
+    });
     const lanes = [
       JSON.stringify([
         'receipt',
@@ -703,168 +590,17 @@ async function executeUntraced(
     };
     // One snapshot for every read, where the command asked for it (snapshotRead.ts); SQLite's writer is one already.
     const reading = <T>(work: () => Promise<T>) => withWriteAhead(ahead, () => withSnapshotRead(snapshot, work));
-    /* What a refusal still writes (refuse(code, { keep })), once the handler's own writes are rolled back: a fresh
-       transaction, not a savepoint inside the first, since rolling back to a savepoint drops the locks taken after it
-       (postgresTransactionHandle.ts), the fence's among them. The same principal and fence through the same authorized
-       source, in the same lanes; only `refused.writes`, only insert and update, each stamped as a handler's write is.
-       No receipt, no events, no effects: the record history marks its writes as kept on refusal, and a notify on
-       them fires as on any write. It does not watch the request's signal: the refusal is decided, and a caller that
-       hangs up then must not undo what it leaves behind, or dropping the connection would skip an attempt's count.
-       What holds any transaction to its source (a scope still active, the connection still writable) holds it. */
-    keepRefused = (keep) => {
-      const refused = command.refused;
-      if (!refused)
-        throw developerError(
-          `Command "${commandId}" refused with a keep but declares no refused: { writes: [...] } for it to write [refused-writes].`,
-        );
-      const action = `${currentWriteAttribution()?.action ?? commandId} (kept on refusal)`;
-      const addingOnly = (table: string, reading = false) => {
-        const said = authorized.insertOnly?.get(table);
-        if (reading && command.elevate?.read.includes(table)) return;
-        if (said !== undefined) throw new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, said);
-      };
-      // A binding that opens its command's transaction once per request (a public intake's) opens a keep's apart.
-      const transaction = authorized.refusalTransaction ?? authorized.commandTransaction!;
-      return inWriteLanes(lanes, () =>
-        attributeAction(action, () =>
-          transaction(async (records, journal) => {
-            /* The targets as the handler's transaction held them (assertTargets): this one is fresh, and the person's
-               rows may have moved since. What the keep writes the row scope holds as it holds any write. */
-            const targets = async () => {
-              for (const key of list.keys) await authorized.assertTarget?.(records, key);
-            };
-            await targets();
-            let frozenPerson: Promise<QueryPerson | undefined> | undefined;
-            const frozenMe = authorized.machine?.frozenWhen
-              ? () =>
-                  (frozenPerson ??= whenPerson(
-                    records,
-                    authorized.actor,
-                    authorized.people,
-                    [...authorized.machine!.frozenWhen!.values()].map((rule) => rule.text),
-                  ))
-              : undefined;
-            const frozenTarget = command.targets !== 'none' && !creating ? authorized.machine?.frozenWhen?.get(command.target) : undefined;
-            const targetTable = authorized.catalog?.[command.target];
-            if (frozenTarget && targetTable) {
-              const person = await frozenMe?.();
-              const me = authorized.tenant
-                ? { ...(person ?? { email: authorized.actor.email ?? null }), tenant: authorized.tenant }
-                : person;
-              for (const key of list.keys) {
-                const exact = canonicalKey(targetTable, key);
-                if (!exact) continue;
-                const found = await records.query({ table: command.target, filter: keyFilter(exact), limit: 2, offset: 0 });
-                if (
-                  found.rows.length === 1 &&
-                  (await rowFrozen(
-                    records,
-                    authorized.catalog,
-                    command.target,
-                    exact,
-                    frozenTarget,
-                    now(),
-                    me,
-                    normalizeRow(targetTable, found.rows[0]),
-                  ))
-                )
-                  throw new BusinessCommandExecutionError('frozen', 'not_applied', undefined, key, frozenTarget.said);
-              }
-            }
-            const { heldAudits, heldAudit } = holdCommandReadAudit(authorized.readAudit, journal.appendReadAudit?.bind(journal));
-            const auditedTables = authorized.audited?.tables;
-            const operations = new TransactionOperations(true);
-            const accept = <Request, Result>(request: Request, run: (request: Request) => Promise<Result>, read = false) => {
-              const copy = carryServerRequest(request, scoped ? snapshotScopedData(request) : structuredClone(request));
-              return read ? operations.read(() => run(copy)) : operations.run(() => run(copy));
-            };
-            const tx: WriteTransaction = Object.freeze<WriteTransaction>({
-              query: (request) =>
-                accept(
-                  request,
-                  async (request) => {
-                    addingOnly(request.table, true);
-                    const result = await records.query(request);
-                    const found = auditedTables?.get(request.table);
-                    if (found)
-                      await auditCommandRead(heldAudit, commandId, {
-                        ...found,
-                        keys: authorized.catalog?.[request.table]?.key ?? [],
-                        groups: request.filter?.groups,
-                        sort: request.orderBy,
-                        offset: request.offset,
-                        rows: result.rows,
-                      });
-                    return result;
-                  },
-                  true,
-                ),
-              count: (table, filter) =>
-                accept({ table, filter }, async ({ table, filter }) => (addingOnly(table, true), records.count(table, filter)), true),
-              ...(records.aggregate
-                ? {
-                    aggregate: (request: AggregateRequest) =>
-                      accept(request, async (request) => (addingOnly(request.table, true), records.aggregate!(request)), true),
-                  }
-                : {}),
-              insert: (request) =>
-                accept(request, (request) =>
-                  records.insert(
-                    bindMoments(authorized, machineInsert(authorized.machine, request, now(), authorized.catalog, authorized.timezone)),
-                  ),
-                ),
-              update: (request) =>
-                accept(request, async (request) => {
-                  addingOnly(request.table);
-                  await assertWriteNotFrozen(
-                    authorized.machine?.frozenWhen,
-                    records,
-                    authorized.catalog,
-                    request.table,
-                    request.key,
-                    now(),
-                    frozenMe,
-                  );
-                  const moved = await machineUpdate(authorized.machine, request, records, now(), authorized.catalog, authorized.timezone);
-                  return records.update(bindMoments(authorized, moved));
-                }),
-              remove: () => Promise.reject(developerError(`Command "${commandId}"'s keep removes nothing; it inserts and updates.`)),
-            });
-            const db = createCommandDb({
-              tx,
-              catalog: authorized.catalog ?? {},
-              read: refused.writes,
-              write: refused.writes,
-              now,
-              ...(authorized.versionField === undefined ? {} : { versionField: authorized.versionField }),
-              target: command.target,
-              constant: (table, column, word) => commandConstant(authorized, tx, table.meta, column, word, now()),
-            });
-            // Insert and update, never remove nor a file: what a refusal leaves behind is a count, a mark, a row.
-            const kept: RefusalKeepDb = Object.freeze(
-              Object.fromEntries(
-                Object.entries(db).map(([name, table]) => {
-                  const { remove: _remove, insertFile: _insertFile, moveFile: _moveFile, ...rest } = table as WriteTable<UntypedRow>;
-                  return [name, Object.freeze(rest)];
-                }),
-              ),
-            );
-            try {
-              await keep(kept);
-              await operations.finish();
-            } catch (error) {
-              await operations.finish().catch(() => {});
-              throw error;
-            }
-            await targets();
-            await flushHeldReadAudits(journal.appendReadAudit?.bind(journal), heldAudits);
-            return heldAudits;
-          }),
-        ),
-      ).then((committedKeepAudits) => {
-        if (committedKeepAudits.length) noteReadAuditCommitted(committedKeepAudits, authorized.readAudit?.policies);
-      });
-    };
+    /* What a refusal still writes (refuse(code, { keep })), once the handler's own writes are rolled back. */
+    keepRefused = createRefusalKeeper({
+      commandId,
+      command,
+      authorized,
+      lanes,
+      keys: list.keys,
+      creating,
+      scoped,
+      now,
+    });
     /* Who made the run and the proposal it carried out, on each history row it writes: the receipt's own values, read
        here once rather than looked up again (recordHistory.ts, captureRecordHistory). A maker that names itself is kept so. */
     const madeAs = receiptActorKind(authorized.actor, options.door, options.maker);
@@ -1861,7 +1597,7 @@ async function executeUntraced(
                       revokeLinks: links.revokeLinks,
                       publicLink: authorized.publicLink ?? noPublicLinks,
                       ...named,
-                      ...(lookupRun ? { lookup } : {}),
+                      ...(hasLookup ? { lookup } : {}),
                       ...(intake ? { intake } : {}),
                       ...(authorized.tenant ? { tenant: authorized.tenant } : {}),
                       ...(placement ? { placement } : {}),

@@ -107,7 +107,7 @@ node --import tsx --test tests/*.test.ts
 | `createTestClock(initial)` | `now`, `date`, `advance`, `reset` for your own business functions |
 | `settled(page, { quietMs?, timeout? })` | In a Playwright test, waits until no request has been in flight for 400 ms. The live-sync stream and other event streams are not counted. Use it before a screenshot or an assertion on a whole page |
 
-## Replay the assistant (Preview)
+## Replay the assistant
 
 `replay(cassette)` answers the assistant from a cassette: a JSON file of the model requests a turn made and the
 replies recorded for them, so an AI command or an Ask runs the same every time, offline.

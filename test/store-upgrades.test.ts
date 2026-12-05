@@ -14,7 +14,9 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { PgConnectionManager } from '@mistriwork/engine/adapters/postgresPool.js';
 import { liveSkip } from './live.js';
 import { openMigrationDb, type MigrationDb } from '../packages/engine/src/server/migrate/database.js';
 import { runMigrate } from '../packages/engine/src/server/migrate/cli.js';
@@ -43,6 +45,22 @@ async function withDb<T>(url: string, work: (db: MigrationDb) => Promise<T>): Pr
   }
 }
 const statusOf = (db: MigrationDb, id: string) => storeStatuses(db).then((all) => all.find((status) => status.id === id)!);
+async function attestStore(layout: StoreDef, engine: Engine, url: string): Promise<boolean> {
+  if (engine === 'sqlite') {
+    const db = new DatabaseSync(url, { readOnly: true });
+    try {
+      return await layout.attest!.sqlite!(db);
+    } finally {
+      db.close();
+    }
+  }
+  const pool = new PgConnectionManager(url);
+  try {
+    return await pool.withReadClient((client) => layout.attest!.postgres!(client));
+  } finally {
+    await pool.close();
+  }
+}
 
 test('the registry names every store once, and each dialect it says it holds has a way to provision and a fixture', () => {
   const ids = STORES.map((layout) => layout.id);
@@ -251,3 +269,151 @@ test('migrate stores status and up, on a SQLite file', async (t) => {
     assert.equal((await run('stores')).code, 1);
   });
 });
+
+const MULTI_META_STORES = new Set(['command-events', 'event-delivery', 'jobs', 'workflows']);
+const BINDING_TABLE: Record<string, string> = { flags: 'mistri.flag_binding', experiments: 'mistri.experiment_binding' };
+
+async function writeVersionMarker(db: MigrationDb, storeId: string, version: number): Promise<void> {
+  if (db.dialect === 'postgres' && BINDING_TABLE[storeId]) {
+    const tbl = BINDING_TABLE[storeId]!;
+    const constraints = await db.all<{ conname: string }>(
+      `SELECT c.conname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = 'mistri' AND r.relname = $1 AND c.contype = 'c'`,
+      [tbl.split('.')[1]!],
+    );
+    for (const { conname } of constraints) await db.run(`ALTER TABLE ${tbl} DROP CONSTRAINT IF EXISTS "${conname}"`);
+    await db.run(`UPDATE ${tbl} SET version = $1`, [version]);
+    return;
+  }
+  const table = db.dialect === 'sqlite' ? '"__mistri_store_meta"' : 'mistri.store_meta';
+  if (MULTI_META_STORES.has(storeId)) {
+    if (db.dialect === 'sqlite') {
+      await db.run(`UPDATE ${table} SET version = ? WHERE store_id = ? OR store_id LIKE ?`, [version, storeId, `${storeId}:%`]);
+    } else {
+      await db.run(`UPDATE ${table} SET version = $1 WHERE store_id = $2 OR store_id LIKE $3`, [version, storeId, `${storeId}:%`]);
+    }
+    return;
+  }
+  if (db.dialect === 'sqlite') await db.run(`UPDATE ${table} SET version = ? WHERE store_id = ?`, [version, storeId]);
+  else await db.run(`UPDATE ${table} SET version = $1 WHERE store_id = $2`, [version, storeId]);
+}
+
+for (const engine of ENGINES) {
+  test(`${engine}: every older committed fixture upgrades in place to match fresh provisioning`, { skip: skip(engine) }, async () => {
+    for (const layout of STORES) {
+      const current = layout.current[engine];
+      if (current === undefined) continue;
+      const older = fixtureFiles(layout.id, engine).filter((file) => file.version < current);
+      for (const file of older) {
+        const upgraded = await scratch(engine, `upg_${layout.id}_v${file.version}`);
+        const fresh = await scratch(engine, `fresh_upg_${layout.id}_v${file.version}`);
+        try {
+          await applyFixture(engine, upgraded.url, readFileSync(file.path, 'utf8'));
+          await PROVISION[layout.id][engine]!(fresh.url);
+          await withDb(upgraded.url, async (db) => {
+            const before = await statusOf(db, layout.id);
+            assert.equal(before.found, file.version);
+            assert.ok(before.pending.length > 0);
+            const result = await upgradeStores(db, upgraded.url, [layout]);
+            assert.deepEqual(result.failed, []);
+            assert.deepEqual(result.refused, []);
+            assert.equal(result.applied.length, current - file.version);
+            const after = await statusOf(db, layout.id);
+            assert.equal(after.found, current);
+            assert.ok(storeIsCurrent(after));
+            assert.deepEqual((await upgradeStores(db, upgraded.url, [layout])).applied, [], 'second upgrade is a no-op');
+          });
+          assert.deepEqual(
+            withoutBeneath(layout.id, engine, await describeUrl(upgraded.url)),
+            withoutBeneath(layout.id, engine, await describeUrl(fresh.url)),
+          );
+          if (layout.attest?.[engine]) {
+            assert.equal(await attestStore(layout, engine, upgraded.url), true, `${layout.id} attest passes after upgrade`);
+          }
+        } finally {
+          await upgraded.drop();
+          await fresh.drop();
+        }
+      }
+    }
+  });
+
+  test(
+    `${engine}: all runtime stores exercise attestation, transactional N-1→N upgrade/rollback, idempotency, and newer-version refusal`,
+    { skip: skip(engine) },
+    async () => {
+      for (const layout of STORES) {
+        const current = layout.current[engine];
+        if (current === undefined) continue;
+        const file = fixtureFiles(layout.id, engine).find((each) => each.version === current)!;
+        const where = await scratch(engine, `matrix_${layout.id}`);
+        try {
+          await applyFixture(engine, where.url, readFileSync(file.path, 'utf8'));
+          if (layout.attest?.[engine]) {
+            assert.equal(await attestStore(layout, engine, where.url), true, `${layout.id} on ${engine}: v${current} fixture attests`);
+          }
+          await withDb(where.url, async (db) => {
+            const next = current + 1;
+            const failingNext: StoreDef = {
+              ...layout,
+              current: { ...layout.current, [engine]: next },
+              upgrades: {
+                ...layout.upgrades,
+                [engine]: {
+                  ...(layout.upgrades[engine] ?? {}),
+                  [current]: {
+                    says: `synthetic failing v${current}->v${next}`,
+                    async run({ db: inner }: { db: MigrationDb }) {
+                      await writeVersionMarker(inner, layout.id, next);
+                      throw new Error('simulated mid-step crash');
+                    },
+                  },
+                },
+              },
+            };
+            const failed = await upgradeStores(db, where.url, [failingNext]);
+            assert.equal(failed.applied.length, 0, `${layout.id}: failed step must not report applied`);
+            assert.equal(failed.failed.length, 1, `${layout.id}: failed step reported`);
+            assert.equal((await statusOf(db, layout.id)).found, current, `${layout.id}: version rolled back to v${current}`);
+
+            const succeedingNext: StoreDef = {
+              ...layout,
+              current: { ...layout.current, [engine]: next },
+              upgrades: {
+                ...layout.upgrades,
+                [engine]: {
+                  ...(layout.upgrades[engine] ?? {}),
+                  [current]: {
+                    says: `synthetic v${current}->v${next}`,
+                    async run({ db: inner }: { db: MigrationDb }) {
+                      await writeVersionMarker(inner, layout.id, next);
+                    },
+                  },
+                },
+              },
+            };
+            const upgraded = await upgradeStores(db, where.url, [succeedingNext]);
+            assert.deepEqual(upgraded.failed, [], `${layout.id}: synthetic upgrade failed`);
+            assert.deepEqual(upgraded.refused, [], `${layout.id}: synthetic upgrade refused`);
+            assert.deepEqual(
+              upgraded.applied.map((step) => [step.id, step.from, step.to]),
+              [[layout.id, current, next]],
+            );
+            const after = (await storeStatuses(db, [succeedingNext]))[0]!;
+            assert.equal(after.found, next);
+            assert.ok(storeIsCurrent(after));
+            assert.deepEqual((await upgradeStores(db, where.url, [succeedingNext])).applied, [], `${layout.id}: idempotent second run`);
+
+            const skewed = await statusOf(db, layout.id);
+            assert.equal(skewed.found, next);
+            assert.match(skewed.refused ?? '', /newer than this mistri/, `${layout.id}: newer version refused`);
+            const blocked = await upgradeStores(db, where.url, [layout]);
+            assert.deepEqual(blocked.applied, []);
+            assert.equal(blocked.refused.length, 1);
+          });
+        } finally {
+          await where.drop();
+        }
+      }
+    },
+  );
+}

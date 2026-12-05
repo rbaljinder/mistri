@@ -12,13 +12,10 @@ import { servedViewKind } from './appDestinations.js';
  * `mistri check` tests the paths of the App's own config against the same rules, so a map's key level is written
  * `[^.]+`: it matches the inventory's `*` and an App's `leads` alike. */
 export const PREVIEW_PATHS: readonly RegExp[] = [
-  /^resources\.[^.]+\.search(\.|$)/, // a search pack, which ships after 1.0
   /^resources\.[^.]+\.triggers(\[|$)/, // triggers a row policy accepts, their effects proven per write (docs/trigger-effects.md)
-  /^ui\.pwa(\.|$)/, // an installable PWA: manifest, worker and offline page, but no offline data
   /^(flags|audiences|experiments|analytics)(\.|\[|$)/,
   /^auth\.roles\.[^.]+\.(flags|experiments)(\.|\[|$)/,
   /^auth\.roles\.[^.]+\.operations\[\] = "analytics"$/,
-  /\[kind=gantt\]/,
   /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
@@ -33,20 +30,14 @@ export const PREVIEW_ENTRIES: readonly string[] = [
   './charts', // the standalone chart components: proven alongside the composite views, free to settle together
   './views', // the composite view components: proven on one sample App at 1.0, free to settle with the second
   './openfeature',
-  './search', // search provider pack seam (packs ship in 1.2.0; stays Preview with resources.<t>.search)
-  './react/next', // the embed router adapters: one sample at most, each proven against its router's current version only
-  './react/react-router',
-  './react/tanstack-router',
 ];
 
 /** Exported names of the Preview features, as `entry: name`. */
 export const PREVIEW_EXPORTS: readonly string[] = [
   './app: flag',
   './app: experiment',
-  './app: gantt',
   './app: AppFlagGate',
   './app: AppFlagValues',
-  './app: AppGanttList',
   './app: AnalyticsDeclaration',
   './app: AnalyticsStep',
   './app: AudienceDefinition',
@@ -82,7 +73,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './maintenance: inspectFunnel',
   './maintenance: provisionPostgresShardDirectory',
   './maintenance: pruneAnalyticsEvents',
-  './page: Gantt',
   './page: useAssistantContext',
   './ui: FlagReader',
   './ui: useAnalytics',
@@ -99,7 +89,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
 
 /** CLI commands and flags that are Preview, as the inventory names them. */
 export const PREVIEW_CLI: readonly string[] = [
-  'flag --reindex',
   'command flags',
   'command experiments',
   'command analytics',

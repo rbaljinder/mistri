@@ -4,8 +4,13 @@ A design note, not a guide. It decides how a built App runs as a container on
 three hosts with PlanetScale Postgres as the database, names what mistri
 must change before 1.0 for that to be clean, and plans the smallest real
 deploy that would prove each. One of the three, Cloudflare Containers on
-PlanetScale Postgres, has run a real deployment (below); Cloud Run and ECS
-Fargate have not been deployed, and what is said of them is design, not proof.
+PlanetScale Postgres, has run a real field deployment (below). Cloud Run and ECS
+Fargate have hardened `mistri deploy` adapters (`packages/mistri/src/server/deploy/targets/cloudrun.ts`,
+`ecs.ts`) and an automated container-contract proof suite (`test/deploy-container-contract.test.ts`,
+`test/deploy-cloudrun.test.ts`, `test/deploy-ecs.test.ts`) verifying probes, IP `Host` headers,
+`MISTRI_BASE_PATH`, proxy-trust modes, SIGTERM drain/grace windows, worker/suite/tenant `/readyz`
+transitions, multi-replica guards, and rolling key rotation; live cloud-account soak runs remain
+manual.
 
 The cloud facts were read on **2026-10-18** from each vendor's own pages
 (linked at the end). These products change month to month; a figure older
