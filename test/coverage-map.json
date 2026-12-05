@@ -971,6 +971,7 @@
       "surface": [
         "cli: command audit",
         "cli: flag --actor",
+        "cli: flag --after",
         "cli: flag --all",
         "cli: flag --before",
         "cli: flag --record",
@@ -978,7 +979,7 @@
         "cli: flag --since",
         "cli: flag --until"
       ],
-      "tests": [{ "file": "test/read-audit.test.ts" }]
+      "tests": [{ "file": "test/read-audit.test.ts" }, { "file": "test/v1-3-0-open-gaps.test.ts" }]
     },
     { "id": "cli-command-mail-dns", "surface": ["cli: command mail-dns"], "tests": [{ "file": "test/email-dkim.test.ts" }] },
     { "id": "cli-command-messages", "surface": ["cli: command messages"], "tests": [{ "file": "test/app-messages.test.ts" }] },

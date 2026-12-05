@@ -88,7 +88,7 @@ test('historical output refuses projection, coercion, mutation and invalid canon
   ]) {
     assert.throws(() => validateHistoricalCommandOutput('{"id":1}', { parse }));
   }
-  for (const json of ['not json', '{"constructor":1}', JSON.stringify('x'.repeat(16383))]) {
+  for (const json of ['not json', '{"constructor":1}', JSON.stringify('x'.repeat(262_143))]) {
     let calls = 0;
     assert.throws(() =>
       validateHistoricalCommandOutput(json, {
@@ -100,7 +100,7 @@ test('historical output refuses projection, coercion, mutation and invalid canon
     );
     assert.equal(calls, 0);
   }
-  assert.equal(validateHistoricalCommandOutput(JSON.stringify('x'.repeat(16382)), { parse: (value) => value }), 'x'.repeat(16382));
+  assert.equal(validateHistoricalCommandOutput(JSON.stringify('x'.repeat(262_142)), { parse: (value) => value }), 'x'.repeat(262_142));
 });
 
 test('historical extraction preserves legacy parsed-JSON rather than raw-byte equality', () => {
