@@ -14,7 +14,6 @@ import { dirname } from 'node:path';
 import type { apiStartupEngine } from './api-read-startup-options.js';
 import type { StartupApps } from './apps.js';
 import { MISTRI_COMMANDS } from './mistriCommands.js';
-import { MISTRI } from './usage.js';
 import type { Main } from '@mistriwork/engine/server/cli/startup.js';
 import { runSubcommand, subcommandIn } from '@mistriwork/engine/server/cli/subcommand.js';
 import { setProduct } from '@mistriwork/engine/server/product.js';
@@ -89,7 +88,7 @@ const start = async (): Promise<void> => {
   resolveMistriFromCheckout();
   /* Nothing typed: the first screen, since a start with no App and nothing to do serves nothing here. */
   if (process.argv.length <= 2) {
-    console.error(MISTRI.shortUsage);
+    console.error((await import('./usage.js')).MISTRI.shortUsage);
     process.exitCode = 2;
     return;
   }
@@ -161,15 +160,12 @@ const start = async (): Promise<void> => {
     { availableCores, CHECK_VALIDATION, coreSourceSaid, parseArgs, replicaCount, workerCount },
     { configureWriteOrder },
     { apiReadStartupOptions, appMcpStartupOptions, readAppMcpToken },
+    { answeredFirst, configureProcess, startFor, SCHEMA_EXPORTS },
   ] = await Promise.all([
     import('@mistriwork/engine/server/cli/args.js'),
     import('@mistriwork/engine/adapters/writeLanes.js'),
     import('@mistriwork/engine/server/cli/startupOptions.js'),
-  ]);
-  const [{ answeredFirst, configureProcess, startFor, SCHEMA_EXPORTS }, { packageVersion }, { USAGE }] = await Promise.all([
     import('@mistriwork/engine/server/cli/startup.js'),
-    import('@mistriwork/engine/server/cli/usage.js'),
-    import('./usage.js'),
   ]);
   /* `mistri dev`: the serve path below with a dev environment settled first (cli/devMode.ts), not a server of its own. */
   let dev: import('./devMode.js').DevSession | undefined;
@@ -221,9 +217,11 @@ const start = async (): Promise<void> => {
     return;
   }
   /* A worker of a `--workers` start (workers.ts) was forked with the arguments its primary settled, profile and all.
-     Only the cluster's own flag is read here: workers.ts and what it carries load after a print-and-exit flag is
-     answered, so `--help` stays the flag parser alone (test/cli-startup.test.ts). */
-  const forked = (await import('node:cluster')).default.isWorker;
+     Only check node:cluster when worker env vars indicate a forked cluster worker, avoiding cluster module load otherwise. */
+  const forked =
+    process.env.MISTRI_WORKER_INDEX !== undefined || process.env.NODE_UNIQUE_ID !== undefined
+      ? (await import('node:cluster')).default.isWorker
+      : false;
   if (!dev && process.env[CHECK_VALIDATION] !== '1' && !forked) {
     const argv = await profiled(process.argv.slice(2), false);
     if (!argv) return;
@@ -236,7 +234,12 @@ const start = async (): Promise<void> => {
     const handed = (await import('./devSupervisor.js')).handedOffPort();
     if (handed !== undefined) Object.assign(opts, { port: handed, portGiven: true });
   }
-  if (await answeredFirst(opts, MISTRI)) return;
+  if (
+    (opts.help || opts.version || opts.retired || opts.unknown || (opts.target && /^[a-z][a-z-]*$/.test(opts.target))) &&
+    (await answeredFirst(opts, (await import('./usage.js')).MISTRI))
+  ) {
+    return;
+  }
   const workers = await import('./workers.js');
   const asWorker = workers.workerIndex() !== undefined;
   /* `--workers` (workers.ts): how many processes serve this start, one per core this process may use unless asked
@@ -461,7 +464,7 @@ const start = async (): Promise<void> => {
     /* A connection under the row-security backstop is a tenant App's: the Workbench would browse it as the runtime
        role and see none of its tenant rows, so that is said first (tenantBackstopOwner.ts). */
     try {
-      (await import('../tenant/tenantBackstopOwner.js')).assertNoBackstop(registry, 'the Workbench');
+      (await import('../tenant/backstopCheck.js')).assertNoBackstop(registry, 'the Workbench');
     } catch (error) {
       await registry.closeAll();
       if (asWorker && workers.workersDefaulted()) await workers.serveAlone();
@@ -654,7 +657,10 @@ const start = async (): Promise<void> => {
   // A tenant App's MCP session has no listener: it enrolls the deployment
   // itself, as the tenant host does, and never reaches that host.
   if (appMcp && loadedApps.some((loaded) => isTenantApp(loaded.app))) {
-    const { serveAppMcp } = await import('./appMcpMode.js');
+    const [{ serveAppMcp }, { packageVersion }] = await Promise.all([
+      import('./appMcpMode.js'),
+      import('@mistriwork/engine/server/cli/usage.js'),
+    ]);
     await serveAppMcp(opts, registry, loadedApps, {
       credential: credential!,
       integers: loadedApps[0].app.api!.integers,
@@ -815,16 +821,27 @@ const start = async (): Promise<void> => {
    */
   const nothingToOpen = !registry.list().length;
   if (nothingToOpen && (opts.export || opts.scaffoldApp || opts.checkApp)) {
-    console.log(USAGE);
+    console.log((await import('./usage.js')).USAGE);
     console.log(`\nLooked for a config file in:\n  ${configLocations(opts.config).join('\n  ')}`);
     process.exit(1);
   }
+
+  /* When going straight into HTTP serving (not one-shot export/scaffold/check/appMcp/dev-supervisor),
+     overlap opening the active connection and validating the API read catalog with serveHttp's auth
+     store open + attestation so cold starts pay one DB RTT instead of two. */
+  const directHttpServe =
+    !opts.export &&
+    !opts.scaffoldApp &&
+    !opts.checkApp &&
+    !appMcp &&
+    !(opts.dev && !opts.embedded && !loadedApps.some((loaded) => loaded.build));
 
   /* The active connection is opened eagerly so a bad target is a startup
      error with a clear message rather than a broken page. The rest stay
      closed until someone selects them — naming eight databases should not
      mean dialling eight databases. Explicit API serving validates its exact
      App source instead; the active browser connection may be unrelated. */
+  let activeOpenPromise: Promise<void> | undefined;
   if (
     !nothingToOpen &&
     !servingApi &&
@@ -835,15 +852,22 @@ const start = async (): Promise<void> => {
     )
   ) {
     const activeId = registry.active!;
-    try {
-      const { schema } = await registry.open(activeId);
-      console.log(
-        `mistri: ${schema.label} (${schema.dialect}) — ${schema.tables.length} tables, ${schema.foreignKeys.length} foreign keys`,
-      );
-    } catch (err) {
-      console.error(`Could not open the active connection:`);
-      console.error(`  ${(err as Error).message}`);
-      process.exit(1);
+    const openActive = async () => {
+      try {
+        const { schema } = await registry.open(activeId);
+        console.log(
+          `mistri: ${schema.label} (${schema.dialect}) — ${schema.tables.length} tables, ${schema.foreignKeys.length} foreign keys`,
+        );
+      } catch (err) {
+        console.error(`Could not open the active connection:`);
+        console.error(`  ${(err as Error).message}`);
+        process.exit(1);
+      }
+    };
+    if (directHttpServe) {
+      activeOpenPromise = openActive();
+    } else {
+      await openActive();
     }
   }
 
@@ -864,34 +888,45 @@ const start = async (): Promise<void> => {
   // API exposure is an opt-in contract, not an asynchronous UI warning. Its
   // logical catalog must validate before any serving mode becomes available.
   // App loading has already enforced its authority lock before database I/O.
+  let apiValidatePromise: Promise<void> | undefined;
   if (!apiOff && !opts.checkApp && loadedApps.some((loaded) => loaded.app.api)) {
-    const { loadAppRuntimeResources } = await import('../app/appRuntimeResources.js');
-    try {
-      for (const loaded of loadedApps.filter((loaded) => loaded.app.api)) {
-        if (servingApi || opts.appMcp) {
-          const app = loaded.app;
-          const reference = app.sources ? app.sources[homeSourceOf(app)!]?.connection : app.connection;
-          const matches = registry
-            .list()
-            .filter((connection) => reference === undefined || connection.id === reference || connection.name === reference);
-          if (matches.length !== 1) throw new Error('API application entry connection is unavailable or ambiguous.');
-          await loadAppRuntimeResources(registry, app, matches[0].id);
-          continue;
+    const validateApiResources = async () => {
+      const { loadAppRuntimeResources } = await import('../app/appRuntimeResources.js');
+      try {
+        for (const loaded of loadedApps.filter((loaded) => loaded.app.api)) {
+          if (servingApi || opts.appMcp) {
+            const app = loaded.app;
+            const reference = app.sources ? app.sources[homeSourceOf(app)!]?.connection : app.connection;
+            const matches = registry
+              .list()
+              .filter((connection) => reference === undefined || connection.id === reference || connection.name === reference);
+            if (matches.length !== 1) throw new Error('API application entry connection is unavailable or ambiguous.');
+            await loadAppRuntimeResources(registry, app, matches[0].id);
+            continue;
+          }
+          const scoped = loaded.app.connection;
+          const match = registry.list().find((connection) => connection.id === scoped || connection.name === scoped);
+          if (scoped && !match) throw new Error('API application entry connection is unavailable.');
+          await loadAppRuntimeResources(registry, loaded.app, match?.id ?? registry.active!);
         }
-        const scoped = loaded.app.connection;
-        const match = registry.list().find((connection) => connection.id === scoped || connection.name === scoped);
-        if (scoped && !match) throw new Error('API application entry connection is unavailable.');
-        await loadAppRuntimeResources(registry, loaded.app, match?.id ?? registry.active!);
+      } catch (error) {
+        console.error(`API startup error: ${(error as Error).message}`);
+        await registry.closeAll();
+        process.exit(1);
       }
-    } catch (error) {
-      console.error(`API startup error: ${(error as Error).message}`);
-      await registry.closeAll();
-      process.exit(1);
+    };
+    if (directHttpServe) {
+      apiValidatePromise = validateApiResources();
+    } else {
+      await validateApiResources();
     }
   }
   // Before the shared command host: App MCP hosts commands only when given them.
   if (appMcp) {
-    const { serveAppMcp } = await import('./appMcpMode.js');
+    const [{ serveAppMcp }, { packageVersion }] = await Promise.all([
+      import('./appMcpMode.js'),
+      import('@mistriwork/engine/server/cli/usage.js'),
+    ]);
     await serveAppMcp(opts, registry, loadedApps, {
       credential: credential!,
       integers: loadedApps[0].app.api!.integers,
@@ -935,5 +970,7 @@ const start = async (): Promise<void> => {
   }
   const { serveHttp } = await import('./serve.js');
   dev?.serving(opts, loadedApps, registry);
-  await serveHttp(opts, registry, config, apps, hosted, nothingToOpen);
+  const earlyWork =
+    activeOpenPromise || apiValidatePromise ? Promise.all([activeOpenPromise, apiValidatePromise]).then(() => undefined) : undefined;
+  await serveHttp(opts, registry, config, apps, hosted, nothingToOpen, earlyWork);
 };

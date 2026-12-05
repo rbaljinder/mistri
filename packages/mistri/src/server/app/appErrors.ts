@@ -1,7 +1,7 @@
 import { Refusal, WriteConflict } from '@mistriwork/engine/adapters/adapter.js';
 import { isFrozenRefusal } from '@mistriwork/engine/shared/refusal.js';
 import { PathError } from '@mistriwork/engine/shared/view.js';
-import { referencedBeneath } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
+import { referencedBeneath } from '@mistriwork/engine/adapters/scoped/scopeRefusal.js';
 import { AppAccessDenied } from './appAccess.js';
 import { ReadAuditFailed } from '../readAudit.js';
 import { AppValidationDenied, ConsumesRefused } from './appValidationDenied.js';

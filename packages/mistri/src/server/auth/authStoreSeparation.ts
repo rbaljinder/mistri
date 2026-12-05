@@ -371,37 +371,60 @@ async function probe(
  * `prefixes` name the store's tables in the runtime schema: the sign-in
  * store's `auth_`, or a suite's grant, preference and authority stores'.
  */
+interface PreparedPostgresSeparation {
+  readonly targets: readonly { url: string; name: string; written: string }[];
+  readonly probed: Promise<readonly { identity: ServerIdentity; visible: boolean }[]>;
+}
+
+/**
+ * Start resolving and probing the configured PostgreSQL connections immediately
+ * so the probe overlaps `openPostgresAuthStore` (TCP/TLS/auth-store attestation).
+ */
+export function preparePostgresAuthStoreServerSeparation(
+  connections: readonly PostgresSeparationConnection[],
+  environment: NodeJS.ProcessEnv = process.env,
+  prefixes: readonly string[] = [POSTGRES_AUTH_PREFIX],
+): Promise<PreparedPostgresSeparation | null> {
+  const work = (async (): Promise<PreparedPostgresSeparation | null> => {
+    const targets: Array<{ url: string; name: string; written: string }> = [];
+    for (const connection of connections) {
+      if (typeof connection?.url !== 'string') return refuse();
+      const name = typeof connection.name === 'string' && connection.name ? connection.name : 'a configured connection';
+      let url: string;
+      try {
+        url = connection.name
+          ? (await resolveConnection(connection.name, connection.url, { secrets: connection.source !== 'session', environment })).url
+          : expandEnv(connection.url, environment);
+      } catch (error) {
+        // Never openable in this process, and not known to be PostgreSQL: nothing to compare.
+        if (!/^postgres(ql)?:\/\//i.test(connection.url)) continue;
+        throw unconfirmed(name, scrubSecrets(String((error as Error)?.message ?? error), connection.url));
+      }
+      if (!/^postgres(ql)?:\/\//i.test(url)) continue;
+      targets.push({ url, name, written: connection.url });
+    }
+    if (!targets.length) return null;
+    const probed = Promise.all(targets.map((target) => probe(target.url, target.name, target.written, prefixes)));
+    void probed.catch(() => {});
+    return { targets, probed };
+  })();
+  void work.catch(() => {});
+  return work;
+}
+
 export async function assertPostgresAuthStoreServerSeparation(
   store: PgQuery,
   connections: readonly PostgresSeparationConnection[],
   environment: NodeJS.ProcessEnv = process.env,
   prefixes: readonly string[] = [POSTGRES_AUTH_PREFIX],
+  prepared?: Promise<PreparedPostgresSeparation | null>,
 ): Promise<void> {
-  const targets: Array<{ url: string; name: string; written: string }> = [];
-  for (const connection of connections) {
-    if (typeof connection?.url !== 'string') return refuse();
-    const name = typeof connection.name === 'string' && connection.name ? connection.name : 'a configured connection';
-    let url: string;
-    try {
-      url = connection.name
-        ? (await resolveConnection(connection.name, connection.url, { secrets: connection.source !== 'session', environment })).url
-        : expandEnv(connection.url, environment);
-    } catch (error) {
-      // Never openable in this process, and not known to be PostgreSQL: nothing to compare.
-      if (!/^postgres(ql)?:\/\//i.test(connection.url)) continue;
-      throw unconfirmed(name, scrubSecrets(String((error as Error)?.message ?? error), connection.url));
-    }
-    if (!/^postgres(ql)?:\/\//i.test(url)) continue;
-    targets.push({ url, name, written: connection.url });
-  }
-  if (!targets.length) return;
-  const [storeIdentity, probed] = await Promise.all([
-    serverIdentity(store),
-    Promise.all(targets.map((target) => probe(target.url, target.name, target.written, prefixes))),
-  ]);
-  for (let i = 0; i < targets.length; i++) {
+  const ready = await (prepared ?? preparePostgresAuthStoreServerSeparation(connections, environment, prefixes));
+  if (!ready) return;
+  const [storeIdentity, probed] = await Promise.all([serverIdentity(store), ready.probed]);
+  for (let i = 0; i < ready.targets.length; i++) {
     const { identity, visible } = probed[i]!;
-    const name = targets[i]!.name;
+    const name = ready.targets[i]!.name;
     const sameServer = storeIdentity.system === null || identity.system === null || storeIdentity.system === identity.system;
     if (!sameServer) continue;
     if (identity.database === storeIdentity.database) return refuse();

@@ -38,12 +38,11 @@ import { commandKeyText } from '../../shared/command.js';
 import {
   acquirePostgresApiCommandTokenObservation,
   acquirePostgresApiTokenObservation,
-  acquireSqliteApiCommandTokenObservation,
-  acquireSqliteApiTokenObservation,
   captureAppAuthRuntime,
   type AppAuthRuntime,
   type Identity,
 } from '../auth/auth.js';
+import { acquireSqliteApiCommandTokenObservation, acquireSqliteApiTokenObservation } from '../auth/nativeSqliteTokenObservation.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import { withAppPublicUrls } from '../links/publicLink.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';

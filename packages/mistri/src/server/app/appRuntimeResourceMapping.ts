@@ -10,7 +10,7 @@ import {
   narrowedBindings,
   physicalBindings,
   type AppDef,
-} from '../../shared/app.js';
+} from '../../shared/appModel.js';
 import { createAppResources } from './appResources.js';
 import { createAppSourceAdapter, type AppAdapterSource } from './appSourceAdapter.js';
 import type { RuntimeResources } from './appRuntimeResources.js';

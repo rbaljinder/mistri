@@ -1,7 +1,19 @@
 /** Private encrypted cursor data, never bearer authority or query admission. */
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomFillSync } from 'node:crypto';
 import { types } from 'node:util';
 import { createApiReadBoundaryCodec } from './apiReadBoundary.js';
+
+const NONCE_POOL = Buffer.allocUnsafe(4092); // 341 * 12 bytes
+let noncePoolOffset = NONCE_POOL.length;
+function nextCursorNonce(): Buffer {
+  if (noncePoolOffset + 12 > NONCE_POOL.length) {
+    randomFillSync(NONCE_POOL);
+    noncePoolOffset = 0;
+  }
+  const nonce = NONCE_POOL.subarray(noncePoolOffset, noncePoolOffset + 12);
+  noncePoolOffset += 12;
+  return nonce;
+}
 
 const PREFIX = 'twc1.',
   DOMAIN = Buffer.from('mistri:api-read-cursor:twc1');
@@ -173,8 +185,8 @@ export function createApiReadCursorCodec(
         const b = binding(rawBinding);
         const bound = typed(rawBoundary);
         const payload = encodeCanonicalPayload(b, bound, issued, expires);
-        if (Buffer.byteLength(payload, 'utf8') > MAX_PLAIN) return fail();
-        const nonce = randomBytes(12),
+        if (payload.length * 3 > MAX_PLAIN && Buffer.byteLength(payload, 'utf8') > MAX_PLAIN) return fail();
+        const nonce = nextCursorNonce(),
           cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
         cipher.setAAD(DOMAIN);
         const updated = cipher.update(payload, 'utf8');
@@ -186,7 +198,7 @@ export function createApiReadCursorCodec(
         if (final.length) final.copy(packed, 12 + updated.length);
         tag.copy(packed, 12 + updated.length + final.length);
         const token = PREFIX + packed.toString('base64url');
-        if (Buffer.byteLength(token) > MAX_TOKEN) return fail();
+        if (token.length > MAX_TOKEN) return fail();
         return token;
       } catch {
         return fail();

@@ -19,7 +19,7 @@
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { connect, MYSQL_REFUSAL } from '../adapters/connect.js';
+import { connectAsync, MYSQL_REFUSAL } from '../adapters/connectAsync.js';
 import { UNTRUSTED_NETWORK } from '../adapters/net/untrustedDatabase.js';
 import { configLocations } from './config/locations.js';
 import { redact, scrubSecrets } from './connectionRedaction.js';
@@ -668,7 +668,7 @@ export class Registry {
           );
         }
         const replicas = entry.config.replicas?.length ? await this.resolveReplicas(entry, resolved.url) : undefined;
-        adapter = connect(resolved.url, {
+        adapter = await connectAsync(resolved.url, {
           ...(replicas ? { replicas } : {}),
           schemas: entry.config.schemas ?? [],
           label: entry.config.name,

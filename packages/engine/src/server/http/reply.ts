@@ -179,7 +179,7 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
       return;
     }
   }
-  writeJson(res, status, Buffer.from(JSON.stringify(observe ? { ...(body as object), observe } : body)));
+  writeJsonText(res, status, JSON.stringify(observe ? { ...(body as object), observe } : body));
 }
 
 /**
@@ -301,6 +301,33 @@ function addVary(res: ServerResponse, name: string): void {
     .map((part) => part.trim())
     .filter(Boolean);
   if (!names.some((part) => part.toLowerCase() === name.toLowerCase())) res.setHeader('vary', [...names, name].join(', '));
+}
+
+function writeJsonText(res: ServerResponse, status: number, text: string): void {
+  const byteLength = Buffer.byteLength(text, 'utf8');
+  if (byteLength < COMPRESS_FROM) {
+    if (res.destroyed || res.writableEnded) return;
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'content-length': byteLength,
+    });
+    res.end(text);
+    return;
+  }
+  const encoding = acceptedEncoding(res);
+  if (!encoding) {
+    addVary(res, 'Accept-Encoding');
+    if (res.destroyed || res.writableEnded) return;
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'content-length': byteLength,
+    });
+    res.end(text);
+    return;
+  }
+  writeJson(res, status, Buffer.from(text));
 }
 
 function writeJson(

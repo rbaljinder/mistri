@@ -8,27 +8,8 @@
 import type { Adapter } from './adapter.js';
 import { SqliteAdapter } from './sqlite.js';
 import { PostgresAdapter } from './postgres.js';
-import type { PgConnectionOptions } from './postgresPool.js';
-import type { NetworkPolicy } from './net/networkPolicy.js';
-
-interface ConnectOptions {
-  /**
-   * Restrict Postgres introspection to these schemas.
-   */
-  schemas?: string[];
-  /** Display name; defaults to something derived and password-free. */
-  label?: string;
-  /** A PostgreSQL connection's pool, as its config entry sizes it; the
-   * process defaults fill the rest. Every other dialect ignores it. */
-  postgres?: PgConnectionOptions;
-  /** Read replicas of a PostgreSQL database, already resolved: lag-tolerant reads go to them (replicas.ts). */
-  replicas?: readonly string[];
-  /** Set when an untrusted client typed the address: it is dialled sealed, through this policy (net/untrustedDatabase.ts). */
-  network?: NetworkPolicy;
-}
-
-/** What a mysql:// or mariadb:// address, or a config that names one, is told. */
-export const MYSQL_REFUSAL = 'MySQL is not supported; use PostgreSQL or SQLite.';
+import { MYSQL_REFUSAL, type ConnectOptions } from './connectAsync.js';
+export { MYSQL_REFUSAL };
 
 export function connect(target: string, options: ConnectOptions = {}): Adapter {
   const replicas = options.replicas?.length ? options.replicas : undefined;

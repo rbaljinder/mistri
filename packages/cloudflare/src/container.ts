@@ -48,7 +48,9 @@ const REPLACE_GAP_MS = 60_000;
 
 function isEventStreamRequest(request: Request): boolean {
   if (request.method !== 'GET') return false;
-  if ((request.headers.get('accept') ?? '').toLowerCase().includes('text/event-stream')) return true;
+  const accept = request.headers.get('accept');
+  if (accept && accept.toLowerCase().includes('text/event-stream')) return true;
+  if (!request.url.includes('/api/live')) return false;
   try {
     return new URL(request.url).pathname.endsWith('/api/live');
   } catch {
@@ -97,6 +99,7 @@ export class MistriContainer extends Container<Record<string, unknown>> {
   private readonly object: State;
   private recorded: Started | null | undefined;
   private replacing = false;
+  private versionMatched = false;
   private lastReplace = Number.NEGATIVE_INFINITY;
 
   constructor(ctx: State, env: Record<string, unknown>) {
@@ -152,9 +155,18 @@ export class MistriContainer extends Container<Record<string, unknown>> {
    * env. A container with no record was started before the Durable Object kept one, so it is replaced once.
    */
   private async upgrade(): Promise<void> {
-    if (this.replacing || !this.runtime?.running || Date.now() - this.lastReplace < REPLACE_GAP_MS) return;
+    if (
+      (this.versionMatched && this.recorded !== undefined) ||
+      this.replacing ||
+      !this.runtime?.running ||
+      Date.now() - this.lastReplace < REPLACE_GAP_MS
+    )
+      return;
     const want = this.desired();
-    if (want.image === null && want.deployId === null) return;
+    if (want.image === null && want.deployId === null) {
+      this.versionMatched = true;
+      return;
+    }
     this.replacing = true;
     try {
       const had = await this.startedWith();
@@ -163,8 +175,13 @@ export class MistriContainer extends Container<Record<string, unknown>> {
         (want.deployId !== null && had.deployId !== want.deployId) ||
         (want.image !== null && had.image !== want.image) ||
         (want.instanceType !== null && had.instanceType !== want.instanceType);
-      if (!differs || (await this.getState()).status !== 'healthy') return;
+      if (!differs) {
+        this.versionMatched = true;
+        return;
+      }
+      if ((await this.getState()).status !== 'healthy') return;
       this.lastReplace = Date.now();
+      this.versionMatched = false;
       console.log(`mistri container replaced: started with ${had?.deployId ?? 'unrecorded'}, wanted ${want.deployId ?? want.image}`);
       await this.destroy();
     } finally {
@@ -213,6 +230,7 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     await this.resetIfBehind(request);
     const tokenEnv = this.settings.restartTokenEnv ?? DEFAULT_RESTART_TOKEN_ENV;
     if (isRestart(request, this.workerEnv, tokenEnv)) {
+      this.versionMatched = false;
       await this.destroy();
       return new Response('stopped; the next request starts it again\n');
     }
@@ -324,10 +342,12 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     console.log('mistri container started');
     const want = this.desired();
     this.recorded = { ...want, at: new Date().toISOString() };
+    this.versionMatched = true;
     await this.storage?.put(STARTED_KEY, this.recorded);
   }
 
   override onStop(params: { exitCode?: number; reason?: string }): void {
+    this.versionMatched = false;
     console.warn(`mistri container stopped: exit ${params.exitCode ?? '?'} (${params.reason ?? 'no reason'})`);
   }
 

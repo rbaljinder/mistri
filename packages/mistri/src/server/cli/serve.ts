@@ -5,7 +5,6 @@
  * app reload is a swap on it; sign-in and the policy are attached before it
  * listens, a busy default port rolls on, and a signal shuts it all down.
  */
-import { learnValueLabels } from '../app/valueLabels.js';
 import { setBuildIdSource } from '@mistriwork/engine/server/http/probes.js';
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { readFileSync } from 'node:fs';
@@ -13,43 +12,36 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { basename, dirname, relative, resolve as resolvePath } from 'node:path';
 import { captureAppAuthRuntime, createAppAuth, ignoredAdminEnvironment } from '../auth/auth.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
-import { testControlFrom } from '../http/testControl.js';
+import type { TestControl } from '../http/testControl.js';
 import type { Webhook } from '../commands/commandEffects.js';
-import { loadConfig, type Registry } from '@mistriwork/engine/server/connections.js';
+import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { configLocations } from '@mistriwork/engine/server/config/locations.js';
-import { appMissingTables, isRowPolicyApp, isTenantApp, resolveAppAccess } from '../../shared/app.js';
+import { appMissingTables, resolveAppAccess } from '../../shared/appAccess.js';
+import { isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
 import { appSignUpProblems } from '../../shared/appWarnings.js';
 import { appUsesCommands } from '../../shared/appCommandIds.js';
-import { appAdvisories, appProblems, assertAppScopes, mergeAppPages, reloadApp, type AppHost, type LoadedApp } from '../app/apps.js';
-import { loadedFiles, watchApp, watchedDirs } from '../app/appWatch.js';
+import type { AppHost, LoadedApp } from '../app/apps.js';
+import { assertAppScopes, mergeAppPages } from '../app/appScopes.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
-import { appLive } from '../app/appLive.js';
-import { ensureAppRecordHistory, historyRules } from '../recordHistory.js';
-import { auditedResources, ensureAppReadAudit } from '../readAuditStore.js';
 import { ensureAppLive, liveStartupLines, settleLiveStartup } from '../live/liveBinding.js';
 import { closeLiveStreams } from '../live/liveStream.js';
+import { appKeepsInbox } from '../../shared/appNotify.js';
 import { closeAgentStreams } from '../http/agentStreamRoute.js';
-import { appKeepsInbox, ensureAppInbox } from '../inbox.js';
-import { InboxUnavailable } from '../../adapters/inbox/inbox.js';
 import { appEmailsContacts, appSendsEmail, emailProblems } from '../email/emailPredicates.js';
 import type { StoreTarget } from '../commands/appCommandEvents.js';
 import { diagnosticsFromEnvironment } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { collectCapacity } from '../operations/capacity.js';
 import { apiReadLifetimes, commandOperations, createApp } from '../http/server.js';
-import { closePublicPageCache, configurePublicCachePurgeFromEnv, invalidatePublicApp } from '../http/publicPageCache.js';
 import type { StartupApps } from './apps.js';
 import { authStoreFrom } from '../app/deploymentAuth.js';
-import { unsweptBuckets } from '../files/fileStorage.js';
-import { openBrowser } from '@mistriwork/engine/server/cli/browser.js';
-import { DEV_CHANGED_EXIT, DEV_SUPERVISED_ENV, handedOffPort, listenForDev, releaseForDev } from './devSupervisor.js';
 import { DEFAULT_SHUTDOWN_TIMINGS, shutdownTimings, type Options } from '@mistriwork/engine/server/cli/args.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
-import { readinessOf, type CommandHost } from './commandHost.js';
+import type { CommandHost } from './commandHost.js';
+import { readinessOf } from '../jobs/readinessOf.js';
 import { assertApiReadStartupComposition } from './api-read-startup-options.js';
 import { apiReadStartupOptions, apiServingLine, exposureLines, proxyIdentityLines } from '@mistriwork/engine/server/cli/startupOptions.js';
-import { closeDevClientHmr, retireDevClient } from '@mistriwork/engine/server/devclient.js';
 import { refusalReasons } from '@mistriwork/engine/server/evidence.js';
 import { authoringApp } from '@mistriwork/engine/server/http/refusalReport.js';
 import { appHome, outward, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
@@ -68,7 +60,6 @@ import {
   scimDirectoriesOf,
   webhookConfigOf,
 } from '../serviceConnections.js';
-import { CONFIG_SECTIONS } from '../serviceConnections.js';
 
 /** What links in cookies, callbacks and mail are minted for: the mounting host's origin, MISTRI_PUBLIC_URL, the first --allowed-host, or loopback. */
 const publicUrl = (opts: Options, base: string) =>
@@ -86,8 +77,9 @@ export async function serveHttp(
   apps: StartupApps,
   hosted: CommandHost,
   nothingToOpen: boolean,
+  earlyWork?: Promise<void>,
 ): Promise<void> {
-  await startServing(opts, registry, config, apps, hosted, nothingToOpen);
+  await startServing(opts, registry, config, apps, hosted, nothingToOpen, earlyWork);
 }
 
 /** A server wired and started but listening on nothing: what a mounted handler dispatches to (embed/handler.ts). */
@@ -116,10 +108,18 @@ export async function startServing(
   apps: StartupApps,
   hosted: CommandHost,
   nothingToOpen: boolean,
+  earlyWork?: Promise<void>,
 ): Promise<MountedServing | undefined> {
   const { configPath } = config;
   const { loadedApps, pagesBeforeApp } = apps;
   const { commandHosting, jobHost, retentionTimer, inbound, jobLines, jobApp, jobPolicy, jobPrincipals, effectHost, effectLines } = hosted;
+  const supervisedOrWorker =
+    process.env.MISTRI_DEV_SUPERVISED === '1' ||
+    process.env.MISTRI_WORKER_INDEX !== undefined ||
+    process.env.MISTRI_WORKER_PORT !== undefined;
+  const devSupervisorMod = supervisedOrWorker ? await import('./devSupervisor.js') : undefined;
+  let publicPageCacheMod: typeof import('../http/publicPageCache.js') | undefined;
+  const loadPublicPageCache = async () => (publicPageCacheMod ??= await import('../http/publicPageCache.js'));
   /* A row-policy App's jobs run under the policy it serves now: none while it starts again after a save. */
   jobPolicy.current = () => serving.policy;
   // What the jobs run as and where the commands' events go: the policy binds both (commandHost.ts).
@@ -143,6 +143,7 @@ export async function startServing(
     process.exitCode = 1;
     return undefined;
   }
+  const hasTestControl = process.env.NODE_ENV === 'test' && (process.env.MISTRI_TEST_CONTROL?.length ?? 0) >= 32;
   /* Held in a variable rather than inlined because createApp reads it per
      request: an app reload swaps `pages`, `app` and `appLoadError` here and
      every request from then on serves the new load. */
@@ -158,12 +159,14 @@ export async function startServing(
     jobs: readinessOf(jobHost, effectHost),
     inbound,
     /* A test host's setup and job runs (http/testControl.ts): none unless startTestApp started this process. */
-    testControl: testControlFrom(process.env, {
-      registry,
-      apps: (): readonly AppHost[] => serving.apps,
-      ...(jobHost ? { jobs: jobHost } : {}),
-      ...(opts.policy ? { policy: opts.policy } : {}),
-    }),
+    testControl: hasTestControl
+      ? (await import('../http/testControl.js')).testControlFrom(process.env, {
+          registry,
+          apps: (): readonly AppHost[] => serving.apps,
+          ...(jobHost ? { jobs: jobHost } : {}),
+          ...(opts.policy ? { policy: opts.policy } : {}),
+        })
+      : (undefined as TestControl | undefined),
     policy: undefined as HttpAppPolicy | undefined,
     policyUnavailable: false as boolean | string,
     apiReads: undefined as
@@ -312,9 +315,9 @@ export async function startServing(
      restart applies, it retires for and its parent starts it again, where a
      person would otherwise restart it by hand. Says why first. */
   const restartsForDev = (why: string): boolean => {
-    if (!opts.dev || process.env[DEV_SUPERVISED_ENV] !== '1') return false;
+    if (!opts.dev || !devSupervisorMod || process.env[devSupervisorMod.DEV_SUPERVISED_ENV] !== '1') return false;
     console.error(`mistri dev: ${why}; starting it again…`);
-    void exit(DEV_CHANGED_EXIT);
+    void exit(devSupervisorMod.DEV_CHANGED_EXIT);
     return true;
   };
   const retirePolicy = () => {
@@ -367,16 +370,20 @@ export async function startServing(
             })
           : undefined,
       );
+      const devClientMod =
+        server && (opts.dev || !loadedApps.every((loaded) => loaded.build))
+          ? await import('@mistriwork/engine/server/devclient.js')
+          : undefined;
       await Promise.all([
         retiring,
-        attempt(() => (server ? closeDevClientHmr(server) : undefined)),
+        attempt(() => (server && devClientMod ? devClientMod.closeDevClientHmr(server) : undefined)),
         attempt(() => jobHost?.stop()),
         attempt(() => retentionTimer?.stop()),
         attempt(() => effectHost?.stop()),
         attempt(() => outbox?.stop()),
         attempt(() => stopAssistantPurge?.()),
         attempt(() => stopCdnPurge?.()),
-        attempt(() => closePublicPageCache(registry)),
+        attempt(() => publicPageCacheMod?.closePublicPageCache(registry)),
         attempt(() => contactMail?.stop()),
         attempt(() => analytics?.close()),
         attempt(retirePolicy),
@@ -395,7 +402,7 @@ export async function startServing(
       const grace = setTimeout(() => server?.closeAllConnections(), graceMs);
       await listenerClosed;
       clearTimeout(grace);
-      await attempt(() => (server ? retireDevClient(server) : undefined));
+      await attempt(() => (server && devClientMod ? devClientMod.retireDevClient(server) : undefined));
       await attempt(async () => (await import('../../adapters/readAudit/outbox.js')).closeAllReadAuditOutboxes());
       for (const host of serving.apps) await attempt(() => host.auth?.close());
       await attempt(() => registry.closeAll());
@@ -427,7 +434,7 @@ export async function startServing(
         });
       // Publish the exit promise before synchronous retirement can reenter. Under a parent that holds the port, it
       // stops handing this host connections first (devSupervisor.ts).
-      const release = releaseForDev();
+      const release = devSupervisorMod?.releaseForDev();
       drained = release ? release.then(cleanup) : cleanup();
     }
     return exitPromise;
@@ -464,11 +471,17 @@ export async function startServing(
        and the warnings below scrolled past a server whose every screen then
        answered with an error. An App with no connection of its own keeps the
        warning, since it may be served over several (appCeilingWarnings). */
-    stopCdnPurge = configurePublicCachePurgeFromEnv(registry, process.env, (error, tags) => {
-      console.error(
-        `mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`,
-      );
-    });
+    if (
+      process.env.MISTRI_CLOUDFLARE_ZONE_ID?.trim() ||
+      process.env.MISTRI_CLOUDFLARE_API_TOKEN?.trim() ||
+      process.env.MISTRI_CDN_PURGE_URL?.trim()
+    ) {
+      stopCdnPurge = (await loadPublicPageCache()).configurePublicCachePurgeFromEnv(registry, process.env, (error, tags) => {
+        console.error(
+          `mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`,
+        );
+      });
+    }
     // Freeze served App definitions and connection configs so hot API admission checks
     // use O(1) reference identity (`isDeeplyFrozen`) instead of walking every property per request.
     for (const host of serving.apps) freezeDeep(host.app.app);
@@ -503,7 +516,7 @@ export async function startServing(
      address, unless MISTRI_PUBLIC_URL says otherwise. */
     const withAuth = serving.apps.filter((h) => h.app.app.auth);
     if (withAuth.length && serving.apps.length !== 1) {
-      await checkMissingTables();
+      await Promise.all([earlyWork, checkMissingTables()]);
       if (stopping) return undefined;
       console.error('App error: an authenticated application requires its own application server.');
       throw new Error('An authenticated application requires its own application server.');
@@ -515,7 +528,7 @@ export async function startServing(
     if (unread) console.error(unread);
     if (withAuth.length === 1) {
       if (opts.port === 0 && !opts.embedded) {
-        await checkMissingTables();
+        await Promise.all([earlyWork, checkMissingTables()]);
         if (stopping) return undefined;
         console.error('App error: authenticated applications require a stable nonzero --port; choose a free port explicitly.');
         throw new Error('Authenticated applications require a stable nonzero --port.');
@@ -534,7 +547,7 @@ export async function startServing(
          API: served only beside that API, never as a door to nothing. */
       const oauth = apiOff ? undefined : oauthServerOf(registry);
       if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
-        await checkMissingTables();
+        await Promise.all([earlyWork, checkMissingTables()]);
         if (stopping) return undefined;
         const err = new Error(
           `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Declare api in "${host.app.app.id}", or take "${host.app.app.id}" off its "apps".`,
@@ -568,10 +581,14 @@ export async function startServing(
           ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
         }),
       );
-      const [missingResult, authResult] = await Promise.allSettled([missingPromise, authPromise]);
+      const [missingResult, authResult, earlyResult] = await Promise.allSettled([missingPromise, authPromise, earlyWork]);
       if (missingResult.status === 'rejected') {
         if (authResult.status === 'fulfilled') await Promise.resolve(authResult.value.close()).catch(() => {});
         throw missingResult.reason;
+      }
+      if (earlyResult.status === 'rejected') {
+        if (authResult.status === 'fulfilled') await Promise.resolve(authResult.value.close()).catch(() => {});
+        throw earlyResult.reason;
       }
       if (authResult.status === 'rejected') {
         console.error(`App error: ${startupReport(authResult.reason)}`);
@@ -612,7 +629,7 @@ export async function startServing(
         throw err;
       }
     } else {
-      await checkMissingTables();
+      await Promise.all([earlyWork, checkMissingTables()]);
       if (stopping) return undefined;
     }
     if (opts.policy) {
@@ -652,15 +669,25 @@ export async function startServing(
      not start. Bound now, so the first write — a command, an agent's —
      records before any page is read. */
     for (const host of serving.apps) {
-      const history = historyRules(host.app.app, host.app.pages).size > 0;
+      const app = host.app.app;
+      const mayHaveHistory =
+        host.app.pages.some((page) => page.sections.some((section) => section.kind === 'history')) ||
+        Object.values(app.resources ?? {}).some((def) => Boolean(def.flows)) ||
+        Object.values(app.views ?? {}).some((view) =>
+          Boolean((view as { dashboard?: { sections?: unknown[] } }).dashboard?.sections?.length),
+        );
       // The read audit likewise: an App that audits a resource's reads does not start where they could not be recorded.
-      const audit = auditedResources(host.app.app).length > 0;
+      const audit = Object.values(app.resources ?? {}).some((resource) => resource.audit?.reads !== undefined);
       // Notifications likewise: a store provisioned once, attested and bound before the first write.
-      if (!history && !audit && !appKeepsInbox(host.app.app)) continue;
+      const keepsInbox = appKeepsInbox(app);
+      if (!mayHaveHistory && !audit && !keepsInbox) continue;
       try {
-        if (history) await track(ensureAppRecordHistory(registry, host));
-        if (audit) await track(ensureAppReadAudit(registry, host));
-        if (appKeepsInbox(host.app.app)) await track(ensureAppInbox(registry, host));
+        if (mayHaveHistory) {
+          const { ensureAppRecordHistory, historyRules } = await import('../recordHistory.js');
+          if (historyRules(app, host.app.pages).size > 0) await track(ensureAppRecordHistory(registry, host));
+        }
+        if (audit) await track((await import('../readAuditStore.js')).ensureAppReadAudit(registry, host));
+        if (keepsInbox) await track((await import('../inbox.js')).ensureAppInbox(registry, host));
       } catch (error) {
         console.error(`App error: ${startupReport(error)}`);
         throw error;
@@ -786,7 +813,7 @@ export async function startServing(
     server = activeServer;
     /* Behavior analytics, when the config file binds a store (src/server/analytics/). One App per file;
      it is read once here, so a save to the App's `analytics` takes a restart. */
-    const analyticsConfig = configPath ? (await loadConfig(configPath, CONFIG_SECTIONS))?.analytics : undefined;
+    const analyticsConfig = config.analytics as import('../analytics/config.js').AnalyticsConfiguration | undefined;
     if (analyticsConfig) {
       try {
         if (serving.apps.length !== 1) throw new Error('"analytics" in a config file serves one App; use a suite for several.');
@@ -858,7 +885,11 @@ export async function startServing(
           console.error(`App warning: ${app.path}: names connection "${scoped}", which this server does not have.`);
           return;
         }
-        const resources = await loadAppRuntimeResources(registry, app.app, match?.id ?? registry.active!);
+        const [resources, { learnValueLabels }, { appAdvisories, appProblems }] = await Promise.all([
+          loadAppRuntimeResources(registry, app.app, match?.id ?? registry.active!),
+          import('../app/valueLabels.js'),
+          import('../app/apps.js'),
+        ]);
         resolveAppAccess(app.app, resources.schema, []);
         await learnValueLabels(app, resources.schema);
         for (const line of [
@@ -891,10 +922,15 @@ export async function startServing(
         return (err as Error).message;
       }
     };
+    const unwatchedBuilds = serving.apps.every((host) => Boolean(host.app.build));
+    const watchMods = unwatchedBuilds
+      ? undefined
+      : await Promise.all([import('../app/appWatch.js'), import('../app/appLive.js'), import('../app/apps.js')]);
     for (const host of serving.apps) {
       /* A build is served as built: hot reload is the source's authoring loop,
        and a production server watches no files. */
-      if (host.app.build) continue;
+      if (host.app.build || !watchMods) continue;
+      const [{ loadedFiles, watchApp, watchedDirs }, { appLive }, { reloadApp }] = watchMods;
       /* The directory the app was loaded from, so pages/ reloads with it. */
       const appTarget = host.app.dir ?? host.app.path;
       // Its author, signed in on this machine, is told what a refusal was (refusalReport.ts).
@@ -1023,8 +1059,9 @@ export async function startServing(
                     }
                     serving.policy = policy;
                     serving.policyUnavailable = false;
-                    invalidatePublicApp(registry, host.app.app.id);
-                    if (before.app.app.id !== host.app.app.id) invalidatePublicApp(registry, before.app.app.id);
+                    const cacheMod = await loadPublicPageCache();
+                    cacheMod.invalidatePublicApp(registry, host.app.app.id);
+                    if (before.app.app.id !== host.app.app.id) cacheMod.invalidatePublicApp(registry, before.app.app.id);
                     console.log(`mistri: app "${host.app.app.name}" reloaded from ${host.app.path}, its row policy started again`);
                     if (!stopping) void track(echoAppWarnings(host.app));
                   })
@@ -1127,8 +1164,9 @@ export async function startServing(
                        directory in it. The store is made once, by the person, never quietly on a save. */
                     if (appKeepsInbox(candidate.app.app)) {
                       try {
-                        await ensureAppInbox(registry, candidate);
+                        await (await import('../inbox.js')).ensureAppInbox(registry, candidate);
                       } catch (error) {
+                        const { InboxUnavailable } = await import('../../adapters/inbox/inbox.js');
                         if (!(error instanceof InboxUnavailable) || !error.message) throw error;
                         host.loadError = `${error.message.replace("<the App's directory>", appTarget)} Still serving the last good app.`;
                         console.error(`App error: ${host.loadError}`);
@@ -1157,8 +1195,9 @@ export async function startServing(
                     console.error(`App error: ${host.loadError}`);
                     return;
                   }
-                  invalidatePublicApp(registry, host.app.app.id);
-                  if (before.app.app.id !== host.app.app.id) invalidatePublicApp(registry, before.app.app.id);
+                  const cacheMod = await loadPublicPageCache();
+                  cacheMod.invalidatePublicApp(registry, host.app.app.id);
+                  if (before.app.app.id !== host.app.app.id) cacheMod.invalidatePublicApp(registry, before.app.app.id);
                   console.log(`mistri: app "${host.app.app.name}" reloaded from ${host.app.path}`);
                   if (!stopping) void track(echoAppWarnings(host.app));
                 })
@@ -1178,6 +1217,14 @@ export async function startServing(
     /* What a listening server starts once it listens: the jobs, analytics
        and the effects. A mounted handler starts them at once, because its
        host's server is already taking traffic. */
+    const hasFileResources =
+      !jobHost && loadedApps.some((loaded) => Object.values(loaded.app.resources ?? {}).some((resource) => Boolean(resource.file)));
+    const unsweptBucketLines = hasFileResources
+      ? (await import('../files/fileStorage.js')).unsweptBuckets(
+          loadedApps.map((loaded) => loaded.app),
+          Boolean(jobHost),
+        )
+      : [];
     const startBackground = (): boolean => {
       try {
         /* MISTRI_JOBS=off: shot and grade look at an App and must not change its database, which a scheduled job does.
@@ -1190,11 +1237,7 @@ export async function startServing(
           if (!jobsOff) jobHost?.start();
         }
         /* Objects no row names (deleted records', refused uploads') are the sweep's: the jobs host runs it daily; without one, cron does. */
-        for (const line of unsweptBuckets(
-          loadedApps.map((loaded) => loaded.app),
-          Boolean(jobHost),
-        ))
-          console.log(`mistri: ${line}`);
+        for (const line of unsweptBucketLines) console.log(`mistri: ${line}`);
         analytics?.start();
         contactMail?.start();
         if (effectHost && !jobsOff) {
@@ -1254,7 +1297,7 @@ export async function startServing(
       if (stopping) return;
       const address = activeServer.address();
       // Handed sockets arrive on the port the parent holds; the loopback one this host listens on is nobody's address.
-      if (address && typeof address !== 'string' && handedOffPort() === undefined) {
+      if (address && typeof address !== 'string' && devSupervisorMod?.handedOffPort() === undefined) {
         opts.port = address.port;
         serving.bound.port = address.port;
       }
@@ -1331,9 +1374,13 @@ export async function startServing(
        anything; '1'/'true' forces it. Unset leaves the flags in charge. */
       const envOpen = process.env.MISTRI_OPEN;
       const wantOpen = envOpen === undefined ? opts.open : !(envOpen === '' || envOpen === '0' || envOpen.toLowerCase() === 'false');
-      if (wantOpen) void openBrowser(`http://${shown}:${opts.port}${mount.base || ''}${mount.base ? '/' : ''}`);
+      if (wantOpen) {
+        const targetUrl = `http://${shown}:${opts.port}${mount.base || ''}${mount.base ? '/' : ''}`;
+        void import('@mistriwork/engine/server/cli/browser.js').then(({ openBrowser }) => openBrowser(targetUrl));
+      }
     });
-    listenForDev(activeServer, opts.port, opts.host);
+    if (devSupervisorMod) devSupervisorMod.listenForDev(activeServer, opts.port, opts.host);
+    else activeServer.listen(opts.port, opts.host);
     return undefined;
   } catch (error) {
     // An acquisition rejected before readiness, even if a signal also arrived.

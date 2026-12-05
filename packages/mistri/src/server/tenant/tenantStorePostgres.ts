@@ -954,12 +954,18 @@ async function intakeAnchor(client: PgQuery, tenantId: string, lock: boolean): P
 /** The tenants active on the caller's snapshot, by id, in code-unit order:
  * whom a job at times per tenant runs for. Each run is admitted again on its
  * own tenant's row, so this list is a plan, never authority. */
-export async function readPostgresActiveTenants(client: PgQuery, input: TenantStoreBinding): Promise<readonly string[]> {
+export async function readPostgresActiveTenants(client: PgQuery, input: TenantStoreBinding, limit?: number): Promise<readonly string[]> {
   try {
     const owner = binding(input);
     await attest(client, owner);
+    const bounded = typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
     const rows = (
-      await client.query(`SELECT id FROM ${q(tables.tenant)} WHERE kind = 'tenant' AND status = 'active' ORDER BY id COLLATE "C"`)
+      bounded !== undefined
+        ? await client.query(
+            `SELECT id FROM ${q(tables.tenant)} WHERE kind = 'tenant' AND status = 'active' ORDER BY id COLLATE "C" LIMIT $1`,
+            [bounded],
+          )
+        : await client.query(`SELECT id FROM ${q(tables.tenant)} WHERE kind = 'tenant' AND status = 'active' ORDER BY id COLLATE "C"`)
     ).rows;
     return Object.freeze(rows.map((row) => parseTenantSelector([row.id as string])));
   } catch (error) {

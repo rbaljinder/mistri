@@ -188,6 +188,7 @@ function sealSnapshotResult(
 }
 
 const trustedSnapshotRowColumns = new WeakMap<object, readonly string[]>();
+const trustedSnapshotTupleColumns = new WeakMap<object, readonly string[]>();
 
 /**
  * True only when `rows` was produced by `sealSnapshotResult` / `sealArraySnapshotResult`
@@ -202,6 +203,106 @@ export function isTrustedSnapshotRows(rows: unknown, fields: readonly string[]):
     if (cols[i] !== fields[i]) return false;
   }
   return true;
+}
+
+/**
+ * True only when `rows` was produced by `sealArrayTuplesResult`
+ * (every element is a validated cell tuple matching `fields` by position,
+ * with no per-row JS object allocation or property hashing).
+ */
+export function isTrustedSnapshotTuples(rows: unknown, fields: readonly string[]): boolean {
+  if (!rows || typeof rows !== 'object') return false;
+  const cols = trustedSnapshotTupleColumns.get(rows);
+  if (!cols || cols.length !== fields.length) return false;
+  for (let i = 0; i < cols.length; i++) {
+    if (cols[i] !== fields[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Zero-object sealing directly from `node-postgres` `rowMode: 'array'` rows,
+ * coercing cells in place into positional tuples without allocating or freezing
+ * per-row JS objects. Used only on streaming/direct-serialization read paths.
+ */
+function sealArrayTuplesResult(
+  fields: ReadonlyArray<{ readonly name: string }>,
+  rawRows: readonly (readonly unknown[])[],
+  numericColumns?: ReadonlySet<string>,
+): { columns: string[]; rows: unknown[][] } | undefined {
+  if (rawRows.length > 65_536) return undefined;
+  const header = freezeColumns(fields);
+  if (!header) return undefined;
+  const { columns, colChars } = header;
+  const colCount = columns.length;
+  if (colCount > 1) {
+    if (colCount <= 16) {
+      for (let i = 0; i < colCount; i++) {
+        const name = columns[i];
+        for (let j = i + 1; j < colCount; j++) {
+          if (columns[j] === name) return undefined;
+        }
+      }
+    } else if (new Set(columns).size !== colCount) {
+      return undefined;
+    }
+  }
+  const numericFlags = numericColumns?.size ? columns.map((name) => numericColumns.has(name)) : undefined;
+  let totalNodes = 1;
+  let totalChars = 0;
+  const rowCount = rawRows.length;
+  const rows: unknown[][] = [];
+  for (let r = 0; r < rowCount; r++) {
+    const raw = rawRows[r]!;
+    const out: unknown[] = [];
+    let rowNodes = 1;
+    let rowChars = colChars;
+    for (let i = 0; i < colCount; i++) {
+      const rawValue = raw[i];
+      const v = numericFlags?.[i] ? coercePgNumericValue(rawValue) : rawValue;
+      let mapped: unknown;
+      if (v === null || v === undefined || typeof v === 'boolean') {
+        mapped = v;
+        rowNodes++;
+      } else if (typeof v === 'string') {
+        mapped = v;
+        rowNodes++;
+        rowChars += v.length;
+      } else if (typeof v === 'number') {
+        if (!Number.isFinite(v)) return undefined;
+        mapped = v;
+        rowNodes++;
+      } else if (v instanceof Date) {
+        const text = v.toISOString();
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else if (typeof v === 'bigint') {
+        const text = v.toString();
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else if (v instanceof Uint8Array) {
+        const text = `<${v.byteLength} bytes>`;
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
+      } else {
+        const inner = freezeNested(v, 3);
+        if (!inner) return undefined;
+        mapped = inner.val;
+        rowNodes += inner.nodes;
+        rowChars += inner.chars;
+      }
+      out.push(mapped);
+    }
+    totalNodes += rowNodes;
+    totalChars += rowChars;
+    if (totalNodes > 262_144 || totalChars > 16_777_216) return undefined;
+    rows.push(out);
+  }
+  trustedSnapshotTupleColumns.set(rows, columns);
+  return { columns, rows };
 }
 
 /**
@@ -359,13 +460,24 @@ const BEGIN_SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
 export async function executeReadStatement(
   client: PgQuery,
   statement: SqlFragment,
-  hint?: { binary?: true; numericColumns?: readonly string[] },
+  hint?: { binary?: true; numericColumns?: readonly string[]; tupleRows?: true },
   arrayModeClient: object = client,
 ): Promise<QueryResult> {
   const started = performance.now();
   const numericSet = hint?.numericColumns?.length ? new Set(hint.numericColumns) : undefined;
   if (!hint?.binary && supportsArrayRowMode(arrayModeClient)) {
     const result = await client.query({ text: statement.text, values: statement.params, rowMode: 'array' });
+    if (hint?.tupleRows) {
+      const sealedTuples = sealArrayTuplesResult(result.fields, result.rows, numericSet);
+      if (sealedTuples) {
+        return {
+          columns: sealedTuples.columns,
+          rows: sealedTuples.rows as unknown as Record<string, unknown>[],
+          ms: Math.round(performance.now() - started),
+          sql: { text: statement.text, params: statement.params },
+        };
+      }
+    }
     const sealed = sealArraySnapshotResult(result.fields, result.rows, numericSet);
     return {
       columns: sealed ? sealed.columns : result.fields.map((field) => field.name),

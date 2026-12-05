@@ -19,14 +19,12 @@ import type { InboundHost } from '../jobs/inboundHost.js';
 import type { WorkflowShape } from '../workflows/workflowProbe.js';
 import type { PreparedJobs } from '../jobs/jobLoader.js';
 import type { CommandHosting } from '../http/handler.js';
-import type { JobsReadiness } from '../http/appContext.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { CHECK_STORES_ASIDE, type Options } from '@mistriwork/engine/server/cli/args.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { FlagRequestRuntime } from '../flags/requestRuntime.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { commandsOf } from '../stores/commandStores.js';
-import { renderedLink, servesLinks } from '../links/linkLookup.js';
 import { appPublicUrl } from '../links/publicLink.js';
 import { noteMakerModule } from '../commands/makerWrites.js';
 import { resolveConnection } from '@mistriwork/engine/server/auth/credentials.js';
@@ -52,11 +50,7 @@ const hostingModules = () =>
   ]);
 
 /* The job and effect hosts answer readiness together: the operator reads one list. */
-export function readinessOf(...hosts: Array<JobsReadiness | undefined>): JobsReadiness | undefined {
-  const present = hosts.filter((host): host is JobsReadiness => host !== undefined);
-  const workflows = present.find((host) => host.workflows)?.workflows;
-  return present.length ? { readiness: () => present.flatMap((host) => host.readiness()), ...(workflows ? { workflows } : {}) } : undefined;
-}
+export { readinessOf } from '../jobs/readinessOf.js';
 
 export interface CommandHost {
   commandHosting?: CommandHosting;
@@ -456,6 +450,7 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
       /* A link an effect carries is said as its URL as it is delivered, read from the journal then (links/linkLookup.ts). */
       const links = async (id: string) => {
         const current = options.current();
+        const { renderedLink, servesLinks } = await import('../links/linkLookup.js');
         if (!servesLinks(current)) return undefined;
         const releases: Array<() => void> = [];
         try {

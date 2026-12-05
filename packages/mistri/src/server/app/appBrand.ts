@@ -206,11 +206,16 @@ async function readThemeSheets(
 }
 
 /** A build's logo and theme stylesheets, read back from its `brand/` folder by the names its definition carries. */
-export async function readBuiltBrand(app: Pick<AppDef, 'ui'>, dir: string, rebuild: string): Promise<AppBrand | undefined> {
+export async function readBuiltBrand(
+  app: Pick<AppDef, 'ui'>,
+  dir: string,
+  rebuild: string,
+  verified?: ReadonlyMap<string, Buffer>,
+): Promise<AppBrand | undefined> {
   const logo = logoImage(app);
   const brand: AppBrand = { files: {}, types: {}, sources: {} };
   const read = async (name: string) => {
-    const bytes = await readFile(join(dir, 'brand', name)).catch(() => undefined);
+    const bytes = verified?.get(`brand/${name}`) ?? (await readFile(join(dir, 'brand', name)).catch(() => undefined));
     if (!bytes) throw new Error(`${dir}: brand/${name} is missing. ${rebuild}`);
     return bytes;
   };
@@ -234,7 +239,7 @@ export async function readBuiltBrand(app: Pick<AppDef, 'ui'>, dir: string, rebui
     if (!logo[key]) continue;
     const name = logo[served]?.split('/').pop();
     if (!name) throw new Error(`${dir}: ui.logo.${key} ${logo[key]} has no built file. ${rebuild}`);
-    const bytes = await readFile(join(dir, 'brand', name)).catch(() => undefined);
+    const bytes = verified?.get(`brand/${name}`) ?? (await readFile(join(dir, 'brand', name)).catch(() => undefined));
     if (!bytes) throw new Error(`${dir}: brand/${name} is missing. ${rebuild}`);
     const type = Object.entries(EXTENSION).find(([, extension]) => name.endsWith(extension))?.[0];
     if (!type) throw new Error(`${dir}: brand/${name} is not a picture this build wrote. ${rebuild}`);

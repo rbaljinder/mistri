@@ -1911,7 +1911,7 @@ export async function openPostgresTenantReadSource(
         invoke(
           options ?? {},
           async (query, lease): Promise<readonly ActiveTenant[]> => {
-            const active = await readPostgresActiveTenants(lease.client, owner);
+            const active = await readPostgresActiveTenants(lease.client, owner, query.limit);
             return readActiveWith(owned, query, active, async (sql) => (await lease.client.query(sql)).rows as Record<string, unknown>[]);
           },
           undefined,

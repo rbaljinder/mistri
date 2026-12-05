@@ -1,17 +1,12 @@
 import { Refusal, type Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { markFixedViewCatalog } from '@mistriwork/engine/shared/view.js';
-import { declaredDates, declaredReferences, homeSourceOf, narrowedBindings, physicalBindings, type AppDef } from '../../shared/app.js';
+import { declaredDates, declaredReferences, homeSourceOf, narrowedBindings, physicalBindings, type AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { AppResources } from './appResources.js';
 import type { AppAdapterSource } from './appSourceAdapter.js';
 import { mapOpenedAppRuntimeResources } from './appRuntimeResourceMapping.js';
-import { openShardedAppSource } from './appShardedSource.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
-import { resolveAutoReadApi } from '../api/apiAutoReadExposure.js';
-import { checkApiReadCatalog } from '../api/apiReadCatalog.js';
-import { apiWriteProblems } from '../api/apiGenericWrites.js';
-import { ApiRefusals } from '../api/apiRefusals.js';
 
 export interface RuntimeResources extends AppResources {
   /** Physical registry owners. Never derived from a request's table spelling. */
@@ -99,13 +94,15 @@ export async function loadAppRuntimeResources(
   if (!app.sources) {
     const opened = await registry.open(connection);
     onOpen(connection);
-    const sharded = await openShardedAppSource(registry, connection, app, [], opened.adapter);
+    const sharded = registry.configOf(connection)?.shards
+      ? await (await import('./appShardedSource.js')).openShardedAppSource(registry, connection, app, [], opened.adapter)
+      : undefined;
     const active = sharded ?? opened;
     const resources = keptResources(app, connection, [...declared(app), active.adapter, active.schema], () =>
       mapOpenedAppRuntimeResources(app, connection, new Map([['', active]]), new Map([['', connection]])),
     );
     openedDatabases.set(resources, new Map([[connection, active.adapter]]));
-    if (checksApi) verifyApiReadCatalogOnce(resources, app, readApp);
+    if (checksApi) await verifyApiReadCatalogOnce(resources, app, readApp);
     return resources;
   }
   const bindings = appSourceConnections(registry, app);
@@ -120,8 +117,17 @@ export async function loadAppRuntimeResources(
       let database;
       try {
         const base = await registry.open(owner);
-        const ownerSources = [...bindings].filter(([, id]) => id === owner).map(([source]) => source);
-        const sharded = await openShardedAppSource(registry, owner, app, ownerSources, base.adapter);
+        const sharded = registry.configOf(owner)?.shards
+          ? await (
+              await import('./appShardedSource.js')
+            ).openShardedAppSource(
+              registry,
+              owner,
+              app,
+              [...bindings].filter(([, id]) => id === owner).map(([source]) => source),
+              base.adapter,
+            )
+          : undefined;
         database = sharded ?? base;
       } catch {
         throw new AppSourceUnavailable([...bindings].find(([, id]) => id === owner)![0]);
@@ -144,18 +150,25 @@ export async function loadAppRuntimeResources(
   ];
   const resources = keptResources(app, connection, inputs, () => mapSources(app, connection, bindings, databases, registry));
   openedDatabases.set(resources, new Map([...databases].map(([owner, database]) => [owner, database.adapter])));
-  if (checksApi) verifyApiReadCatalogOnce(resources, app, readApp);
+  if (checksApi) await verifyApiReadCatalogOnce(resources, app, readApp);
   return resources;
 }
 
 const verifiedApiCatalog = new WeakMap<RuntimeResources, { readonly app: AppDef; readonly api: AppDef['api'] }>();
-function verifyApiReadCatalogOnce(resources: RuntimeResources, app: AppDef, readApp: AppDef): void {
+async function verifyApiReadCatalogOnce(resources: RuntimeResources, app: AppDef, readApp: AppDef): Promise<void> {
   const prev = verifiedApiCatalog.get(resources);
   if (prev && prev.app === app && prev.api === app.api) return;
+  const [{ resolveAutoReadApi }, { checkApiReadCatalog }, { apiWriteProblems }, { ApiRefusals }] = await Promise.all([
+    import('../api/apiAutoReadExposure.js'),
+    import('../api/apiReadCatalog.js'),
+    import('../api/apiGenericWrites.js'),
+    import('../api/apiRefusals.js'),
+  ]);
   const resolvedRead = resolveAutoReadApi(readApp, resources.schema);
   const resolvedApp = resolveAutoReadApi(app, resources.schema);
   checkApiReadCatalog(resolvedRead.api!, resolvedRead, resources.schema);
-  assertApiWrites(resolvedApp, resources.schema);
+  const problems = apiWriteProblems(resolvedApp, resources.schema);
+  if (problems.length) throw new ApiRefusals(problems);
   verifiedApiCatalog.set(resources, { app, api: app.api });
 }
 
@@ -181,12 +194,6 @@ function keptResources(app: AppDef, connection: string, inputs: readonly unknown
   markFixedViewCatalog(resources.schema);
   byConnection.set(connection, { inputs, resources });
   return resources;
-}
-
-/** An API's generic writes are judged with its reads, against the same catalog (apiGenericWrites.ts). */
-function assertApiWrites(app: AppDef, schema: DatabaseSchema): void {
-  const problems = apiWriteProblems(app, schema);
-  if (problems.length) throw new ApiRefusals(problems);
 }
 
 function mapSources(

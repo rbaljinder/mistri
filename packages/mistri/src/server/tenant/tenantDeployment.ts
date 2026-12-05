@@ -324,14 +324,20 @@ export function createTenantDeployment<Request>(options: TenantDeploymentOptions
       const key = JSON.stringify([...roles]);
       let byRoles = fixed ? offered.get(schema) : undefined;
       const kept = byRoles?.get(key);
-      if (kept) return kept;
+      if (kept) {
+        if (byRoles!.size > 1) {
+          byRoles!.delete(key);
+          byRoles!.set(key, kept);
+        }
+        return kept;
+      }
       const made = {
         registered: Object.freeze(servedCommandIds(visibleBusinessCommandActions(requests.app, tenantRegistry, schema, roles))),
         formCommands: Object.freeze(grantedFormCommands(requests.app, tenantRegistry, schema, roles, 'tenant')),
       };
       if (fixed) {
         if (!byRoles) offered.set(schema, (byRoles = new Map()));
-        if (byRoles.size >= 64) byRoles.delete(byRoles.keys().next().value!);
+        if (byRoles.size >= 256) byRoles.delete(byRoles.keys().next().value!);
         byRoles.set(key, made);
       }
       return made;

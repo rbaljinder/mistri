@@ -35,8 +35,6 @@ import { resolveMistriFromBuild } from './buildResolution.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
 import { appUsesCommands, appUsesCommandsOfItsOwn } from '../../shared/appCommandIds.js';
 import { isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
-import { loadBuiltAppRoutes } from './appRoutes.js';
-import { loadAppMiddleware } from './appMiddleware.js';
 
 /** The build manifest's file name: its presence is what makes a directory a build. */
 export const BUILD_MANIFEST = 'mistri-build.json';
@@ -374,10 +372,14 @@ async function readBuiltComponents(dir: string, index: string, verified?: Readon
 }
 
 /** A build's theme fonts (appFonts.ts), from its fonts/ folder by the names its definition carries. */
-async function builtFonts(app: LoadedApp['app'], dir: string): Promise<Pick<LoadedApp, 'fonts' | 'brand'>> {
-  const fonts = await readBuiltFonts(app, dir, rebuild);
+async function builtFonts(
+  app: LoadedApp['app'],
+  dir: string,
+  verified?: ReadonlyMap<string, Buffer>,
+): Promise<Pick<LoadedApp, 'fonts' | 'brand'>> {
+  const fonts = await readBuiltFonts(app, dir, rebuild, verified);
   /* The logo's pictures beside them, from brand/ (appBrand.ts). */
-  const brand = await readBuiltBrand(app, dir, rebuild);
+  const brand = await readBuiltBrand(app, dir, rebuild, verified);
   return { ...(fonts ? { fonts } : {}), ...(brand ? { brand } : {}) };
 }
 
@@ -499,8 +501,11 @@ export async function loadBuiltApp(
   if (approved) app.approvedTriggers = Object.fromEntries(approved);
   assertAppApiContext(readApiApp(app));
   const entries = Object.fromEntries(Object.entries(manifest.entries).map(([kind, file]) => [kind, resolve(dir, file)]));
-  /* Its entries' `mistri/…` imports are this mistri's, wherever the build was put (buildResolution.ts). */
-  resolveMistriFromBuild(dir);
+  /* Its entries' `mistri/…` imports are this mistri's, wherever the build was put (buildResolution.ts).
+     Skip installing the global module-resolve hook when the build carries no bundled JS modules. */
+  if (Object.keys(entries).length > 0 || manifest.outputs.routes !== undefined || manifest.outputs.middleware !== undefined) {
+    resolveMistriFromBuild(dir);
+  }
   /* Its free-form pages' loaders, from the commands bundle the build made, held to its pages as a source load holds them. */
   const loaders = entries.commands
     ? (await import('../commands/pageLoaders.js')).pageLoadersOf(
@@ -550,7 +555,9 @@ export async function loadBuiltApp(
   }
   const importBuilt = async (file: string) => (await import(pathToFileURL(resolve(file)).href)) as Record<string, unknown>;
   const routes = manifest.outputs.routes
-    ? await loadBuiltAppRoutes(
+    ? await (
+        await import('./appRoutes.js')
+      ).loadBuiltAppRoutes(
         dir,
         verified.get(manifest.outputs.routes)?.toString('utf8') ?? (await readFile(join(dir, manifest.outputs.routes), 'utf8')),
         importBuilt,
@@ -562,7 +569,9 @@ export async function loadBuiltApp(
   if (routes?.length && isRowPolicyApp(app)) {
     throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);
   }
-  const middleware = manifest.outputs.middleware ? await loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt) : undefined;
+  const middleware = manifest.outputs.middleware
+    ? await (await import('./appMiddleware.js')).loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt)
+    : undefined;
   if (middleware && isTenantApp(app)) {
     throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
   }
@@ -588,7 +597,7 @@ export async function loadBuiltApp(
     ...(options.presentation ? { presentation: options.presentation } : {}),
     ...(options.deploymentAuth ? { deploymentAuth: options.deploymentAuth } : {}),
     ...(manifest.outputs.components ? { components: await readBuiltComponents(dir, manifest.outputs.components, verified) } : {}),
-    ...(await builtFonts(app, dir)),
+    ...(await builtFonts(app, dir, verified)),
     ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),
     ...(challenges ? { challenges } : {}),

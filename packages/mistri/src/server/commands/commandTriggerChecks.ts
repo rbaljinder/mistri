@@ -19,6 +19,7 @@
  * A trigger the App names and the proof accepts is not counted (docs/trigger-effects.md); `[trigger-double-write]`
  * says where a command writes a table such a trigger writes too.
  */
+import { endOfString, matchClose, withoutComments } from './stripComments.js';
 import {
   blocksEveryWrite,
   loadTriggerEffects,
@@ -59,54 +60,6 @@ const accepted = (app: Pick<AppDef, 'auth' | 'resources'>, logical: string, trig
    command's footprint as its source does (`account`). */
 const bare = (table: string) => table.slice(table.lastIndexOf('.') + 1);
 const EFFECT_VERB = { update: 'writes', insert: 'inserts into', delete: 'deletes from' } as const;
-
-/** The comment-free text of a function's source, strings kept: a comment that names `db.account.update` is not a write. */
-export function withoutComments(text: string): string {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"' || c === "'" || c === '`') {
-      const end = endOfString(text, i);
-      out += text.slice(i, end + 1);
-      i = end;
-    } else if (c === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
-      out += '\n';
-    } else if (c === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 1;
-      out += ' ';
-    } else out += c;
-  }
-  return out;
-}
-
-/** The index of the quote that closes the string opened at `from` (a template's `${…}` skipped as code); the end of text when it never does. */
-function endOfString(text: string, from: number): number {
-  const quote = text[from];
-  for (let i = from + 1; i < text.length; i++) {
-    if (text[i] === '\\') i++;
-    else if (text[i] === quote) return i;
-    else if (quote === '`' && text[i] === '$' && text[i + 1] === '{') {
-      const close = matchClose(text, i + 1);
-      if (close < 0) return text.length - 1;
-      i = close;
-    }
-  }
-  return text.length - 1;
-}
-
-/** The index of the bracket that closes the one at `open`, or -1. */
-function matchClose(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"' || c === "'" || c === '`') i = endOfString(text, i);
-    else if (c === '(' || c === '[' || c === '{') depth++;
-    else if ((c === ')' || c === ']' || c === '}') && --depth === 0) return i;
-  }
-  return -1;
-}
 
 /** `text` cut at its top-level commas. */
 function splitTop(text: string): string[] {

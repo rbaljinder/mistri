@@ -2,8 +2,7 @@
  * Mapping wrappers issue their runners privately, without a registration API. */
 import { isProxy } from 'node:util/types';
 import type { Adapter, WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
-import { isSqliteVerifiedCommandSource } from '@mistriwork/engine/adapters/sqlite.js';
-import { isPostgresVerifiedCommandSource } from '@mistriwork/engine/adapters/postgres.js';
+import { storeHostOf } from '@mistriwork/engine/adapters/storeHost.js';
 import { nativeCommandsOf } from '../stores/commandStores.js';
 import type { CommandJournal, CommandJournalAppScope } from '../../adapters/commands/commandJournalTypes.js';
 
@@ -18,7 +17,7 @@ export type VerifiedCommandRunner = <T>(
    none, and nothing on the receiver — its prototype, its methods, its
    fields — is read to reach the writer. */
 export function nativeVerifiedCommandRunner(adapter: Adapter): VerifiedCommandRunner | undefined {
-  if (!isSqliteVerifiedCommandSource(adapter) && !isPostgresVerifiedCommandSource(adapter)) return undefined;
+  if (!adapter || typeof adapter !== 'object' || isProxy(adapter) || !storeHostOf(adapter)) return undefined;
   // Kept from the method-lookup runner: a receiver dressed in a proxied
   // prototype is refused at selection, though the host no longer reads it.
   if (isProxy(Object.getPrototypeOf(adapter))) return undefined;

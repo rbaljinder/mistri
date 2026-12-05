@@ -101,15 +101,21 @@ const layerSnapshots = new WeakMap<object, RowScope>();
    the one handed on, and the compositions keyed by it are found. Per catalog, bounded: one entry per distinct
    reader's scope. */
 const layersByText = new WeakMap<object, Map<string, RowScope>>();
-const LAYERS_BY_TEXT = 4096;
-const MAX_TENANTS_COMPOSED = 4096;
+const LAYERS_BY_TEXT = 16_384;
+const MAX_TENANTS_COMPOSED = 8_192;
 function snapshotLayer(schema: TenantOwnershipSnapshot['schema'], layer: RowScope): RowScope {
   const kept = layerSnapshots.get(layer);
   if (kept) return snapshotRowScope(schema, kept);
   const text = isCapturedTenantData(layer) ? rowScopeText(layer) : undefined;
   const byText = text === undefined ? undefined : layersByText.get(schema);
   const known = text === undefined ? undefined : byText?.get(text);
-  if (known) return snapshotRowScope(schema, known);
+  if (known) {
+    if (byText!.size > 1) {
+      byText!.delete(text!);
+      byText!.set(text!, known);
+    }
+    return snapshotRowScope(schema, known);
+  }
   const made = snapshotRowScope(schema, layer);
   if (made !== layer && isCapturedTenantData(layer) && isRowScopeSnapshot(made)) {
     layerSnapshots.set(layer, made);
@@ -180,7 +186,13 @@ export function composeTenantReadScope(
     let byTenant = keep ? byAuthored!.get(authored) : undefined;
     if (keep && !byTenant) byAuthored!.set(authored, (byTenant = new Map()));
     const known = byTenant?.get(tenantId);
-    if (known) return known;
+    if (known) {
+      if (byTenant!.size > 1) {
+        byTenant!.delete(tenantId);
+        byTenant!.set(tenantId, known);
+      }
+      return known;
+    }
     composeCounters.composed++;
     const result: Record<string, boolean | RowScopeFilter> = Object.create(null);
     const plans: Plan[] = [];

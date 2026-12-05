@@ -704,18 +704,22 @@ export function authorizeResources(resources: RuntimeResources, access: Resource
           requestData(items).map((item) => ({ table: item.table, filter: filterFor(item.table, item.filter) })),
           limit,
         );
-    const writes = (writer: WriteTransaction) => authorizeTransaction(full, access, writer);
-    const methods = writes({
-      query: (request) => underlying.query(request),
-      count: (table, filter) => underlying.count(table, filter),
-      insert: (request) => underlying.insert!(request),
-      update: (request) => underlying.update!(request),
-      remove: (request) => underlying.remove!(request),
-    });
-    if (underlying.insert) guarded.insert = methods.insert;
-    if (underlying.update) guarded.update = methods.update;
-    if (underlying.remove) guarded.remove = methods.remove;
-    if (underlying.transaction) guarded.transaction = (run) => underlying.transaction!((transaction) => run(writes(transaction)));
+    if (underlying.insert || underlying.update || underlying.remove || underlying.transaction) {
+      const writes = (writer: WriteTransaction) => authorizeTransaction(full, access, writer);
+      if (underlying.insert || underlying.update || underlying.remove) {
+        const methods = writes({
+          query: (request) => underlying.query(request),
+          count: (table, filter) => underlying.count(table, filter),
+          insert: (request) => underlying.insert!(request),
+          update: (request) => underlying.update!(request),
+          remove: (request) => underlying.remove!(request),
+        });
+        if (underlying.insert) guarded.insert = methods.insert;
+        if (underlying.update) guarded.update = methods.update;
+        if (underlying.remove) guarded.remove = methods.remove;
+      }
+      if (underlying.transaction) guarded.transaction = (run) => underlying.transaction!((transaction) => run(writes(transaction)));
+    }
     // Raw SQL and DDL are deliberately not part of the authorized App adapter.
     return guarded;
   };

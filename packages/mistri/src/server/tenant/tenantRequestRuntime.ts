@@ -38,6 +38,8 @@ import { captureTenantWriteSource, TenantWriteFailure, type TenantWriteSource } 
 import { tenantWriteFailed, type TenantWriteOperation } from './tenantWriteKindContract.js';
 import type { TenantWriteRuntimeOptions } from './tenantWriteRuntime.js';
 import { tenantRetirement } from './tenantRetirement.js';
+import { brandTenantRequestRuntime, captureTenantRequestRuntime } from './tenantRuntimeBrand.js';
+export { captureTenantRequestRuntime };
 import { checkTenantInvocation, revalidateTenantInvocation, type TenantInvocationGuard } from './tenantInvocation.js';
 import { membershipLapsed } from './tenantStoreContract.js';
 import { evidenceRefused, type AdmissionCache } from './tenantAdmissionCache.js';
@@ -123,7 +125,6 @@ const optionKeys = [
   'now',
   'admissions',
 ];
-const runtimes = new WeakSet<object>();
 /* The requests whose last run released an answer its committed transaction
    proved: the context owner need not observe the membership again for them
    (tenantContexts.ts). */
@@ -145,10 +146,6 @@ const refusedMembership = new WeakSet<object>();
 export const tenantMembershipRefused = (error: unknown): boolean =>
   error !== null && typeof error === 'object' && refusedMembership.has(error);
 export type TenantRequestRuntime<Request> = ReturnType<typeof bindTenantRequestRuntime<Request>>;
-export function captureTenantRequestRuntime<Request>(runtime: TenantRequestRuntime<Request>): TenantRequestRuntime<Request> {
-  if (!runtimes.has(runtime)) return denyTenant();
-  return runtime;
-}
 /** Shared admission, one owned transaction, buffered release and draining
  * retirement. Record/command field grants and receipt disclosure remain callers'
  * responsibilities. Auth callbacks are pure; business effects run after issuance. */
@@ -158,7 +155,7 @@ export function createTenantRequestRuntime<Request>(options: TenantWriteRuntimeO
   const reader = captureTenantReadSource(raw.reader as TenantReadSource),
     writer = captureTenantWriteSource(raw.writer as TenantWriteSource);
   const runtime = Object.freeze({ ...binding, retire: tenantRetirement([binding.retire], [reader.close, writer.close]) });
-  runtimes.add(runtime);
+  brandTenantRequestRuntime(runtime);
   return runtime;
 }
 
@@ -726,6 +723,6 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
       }
     },
   });
-  runtimes.add(runtime);
+  brandTenantRequestRuntime(runtime);
   return runtime;
 }

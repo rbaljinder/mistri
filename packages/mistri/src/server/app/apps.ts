@@ -7,6 +7,7 @@
  * verbatim. That boundary is the design (docs/apps.md): the core stays a
  * database browser, and an app composes it rather than growing into it.
  */
+import { mergeAppPages, assertAppScopes } from './appScopes.js';
 import { chooseProblems } from './appChoices.js';
 import { zoneColumnProblem } from './readerZone.js';
 import { catalogColumnProblems, menuWhenProblems, sharedProfileProblems } from './appTenantProfile.js';
@@ -316,41 +317,7 @@ export interface LoadedApp {
   modules?: string[];
 }
 
-/**
- * Every key a loaded App has, for the tenant start, which takes an App only
- * by keys it names (evidence.ts tenantOptions). One list the compiler holds
- * to the interface: `pageFiles`, then `fonts`, each grew on LoadedApp alone
- * and stopped every tenant start with only "the tenant context could not be
- * verified".
- */
-export const LOADED_APP_KEYS = [
-  'path',
-  'dir',
-  'app',
-  'pages',
-  'sources',
-  'authority',
-  'origins',
-  'build',
-  'components',
-  'entry',
-  'env',
-  'presentation',
-  'deploymentAuth',
-  'commands',
-  'loaders',
-  'challenges',
-  'pageFiles',
-  'messageFiles',
-  'fonts',
-  'brand',
-  'routes',
-  'middleware',
-  'modules',
-] as const satisfies readonly (keyof LoadedApp)[];
-/* A key added to LoadedApp and not above fails to compile here. */
-const everyLoadedAppKey: Exclude<keyof LoadedApp, (typeof LOADED_APP_KEYS)[number]> extends never ? true : never = true;
-void everyLoadedAppKey;
+export { LOADED_APP_KEYS } from './appKeys.js';
 
 /** The commands module an App keeps beside its manifest, when `--commands` names none. */
 export function besideCommands(home: string): string | undefined {
@@ -1676,21 +1643,7 @@ export function appRoutes(loaded: RoutedApp, schema: DatabaseSchema, realm?: App
   });
 }
 
-/**
- * The app's pages joined onto the config file's. A shared id is refused
- * with both files named: two definitions under one id would mean the last
- * one loaded silently wins, and which that is would be a fact about load
- * order rather than about either file.
- */
-export function mergeAppPages(configPages: PageDef[], loaded: LoadedApp, configPath?: string): PageDef[] {
-  const have = new Set(configPages.map((p) => p.id));
-  for (const p of loaded.pages) {
-    if (have.has(p.id)) {
-      throw new Error(`${loaded.path}: page id "${p.id}" is already defined in ${configPath ?? 'the config file'}.`);
-    }
-  }
-  return [...configPages, ...loaded.pages];
-}
+export { mergeAppPages, assertAppScopes };
 
 /**
  * Resolve the app for one connection. Most servers have no app, and an app
@@ -1791,56 +1744,6 @@ export function schemaStamp(schema: DatabaseSchema): string {
  * this exists for (docs/apps.md) is someone saving every few seconds with the
  * browser open, and half of those saves are between two keystrokes.
  */
-/**
- * The rule that keeps "which app answers here" a lookup, not a guess:
- * with one app, its scope is its own business (unscoped means every
- * connection, as always); with more than one, every app must name its
- * connection and no two may name the same one. Refused at startup with
- * the apps and the fix named, because two apps both claiming a
- * connection is a question the server must not answer by ordering.
- */
-export function assertAppScopes(apps: LoadedApp[], resolve: (scope: string) => string = (s) => s): void {
-  const ids = new Set<string>();
-  for (const { app } of apps) {
-    if (ids.has(app.id)) throw new Error(`App ID "${app.id}" is duplicated. Every app on this server must have a unique ID.`);
-    ids.add(app.id);
-  }
-  const unscoped = apps.filter((x) => !x.app.connection);
-  if (apps.length > 1 && unscoped.length) {
-    throw new Error(
-      `With more than one app, every app must name its "connection" — ${unscoped.map((x) => `"${x.app.name}" (${x.path})`).join(', ')} name${unscoped.length === 1 ? 's' : ''} none.`,
-    );
-  }
-  /* Compared as the registry knows them, not as spelled: one app naming a
-     connection by id and another by its name were two spellings of one
-     scope, and both passed. `resolve` maps either spelling to the id. */
-  const seen = new Map<string, LoadedApp>();
-  for (const x of apps) {
-    const bindings = x.app.sources
-      ? Object.values(x.app.sources).map((source) => [source.connection, source.schema] as const)
-      : x.app.connection
-        ? [[x.app.connection, undefined] as const]
-        : [];
-    /* One App's sources may share a connection when each is scoped to a
-       schema of its own (appResourceBlocks.ts); two Apps may not share one. */
-    const schemas = new Map<string, Array<string | undefined>>();
-    for (const [binding, schema] of bindings) {
-      const scope = resolve(binding);
-      const other = seen.get(scope);
-      if (other && other !== x) {
-        throw new Error(`"${other.app.name}" and "${x.app.name}" both claim connection "${binding}" — one connection, one app source.`);
-      }
-      const beside = schemas.get(scope) ?? [];
-      if (beside.length && (!schema || beside.includes(undefined) || beside.includes(schema))) {
-        throw new Error(
-          `"${x.app.name}" binds connection "${binding}" to several sources; sources that share a connection each need a schema of their own.`,
-        );
-      }
-      schemas.set(scope, [...beside, schema]);
-      seen.set(scope, x);
-    }
-  }
-}
 
 /**
  * Which app answers for this connection: the one naming it (by id or

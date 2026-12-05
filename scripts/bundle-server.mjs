@@ -104,7 +104,27 @@ function collectStaticGraph(entryFile) {
 }
 
 const cliEntryReachable = collectStaticGraph(ENTRY);
-const serveReachable = collectStaticGraph(resolve(SERVER_DIST, 'cli/serve.js'));
+const serveReachable = new Set([
+  ...collectStaticGraph(resolve(SERVER_DIST, 'cli/serve.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'cli/apps.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'cli/commandHost.js')),
+]);
+const TENANT_LEAF_BRANDS = new Set([
+  resolve(SERVER_DIST, 'tenant/backstopCheck.js'),
+  resolve(SERVER_DIST, 'tenant/tenantWriterHealth.js'),
+  resolve(SERVER_DIST, 'tenant/tenantApiRequest.js'),
+  resolve(SERVER_DIST, 'tenant/tenantServiceBrand.js'),
+  resolve(SERVER_DIST, 'tenant/tenantRuntimeBrand.js'),
+]);
+for (const leaf of TENANT_LEAF_BRANDS) serveReachable.add(leaf);
+const postgresServeReachable = new Set([
+  ...collectStaticGraph(resolve(SERVER_DIST, 'app/apps.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'app/valueLabels.js')),
+  ...collectStaticGraph(resolve(ROOT, 'packages/engine/dist/adapters/postgres.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'api/postgresApiReadHttp.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'api/postgresApiReadOwner.js')),
+  ...collectStaticGraph(resolve(SERVER_DIST, 'auth/nativeTokenObservation.js')),
+]);
 
 // Precompute the 8 static PostgreSQL auth-store layout SHA-256 digests at build time so
 // production cold starts skip folding all expected auth DDL tables in JS (~40 ms saved).
@@ -218,12 +238,27 @@ await build({
         chunkFileNames: '[name]-[hash].mjs',
         codeSplitting: {
           groups: [
-            { name: 'cli-entry', priority: 30, test: (id) => cliEntryReachable.has(id) },
-            { name: 'serve-core', priority: 20, test: (id) => serveReachable.has(id) && !cliEntryReachable.has(id) },
+            { name: 'cli-entry', priority: 30, includeDependenciesRecursively: false, test: (id) => cliEntryReachable.has(id) },
+            {
+              name: 'serve-core',
+              priority: 20,
+              includeDependenciesRecursively: false,
+              test: (id) => serveReachable.has(id) && !cliEntryReachable.has(id),
+            },
+            {
+              name: 'postgres-serve',
+              priority: 15,
+              includeDependenciesRecursively: false,
+              test: (id) => postgresServeReachable.has(id) && !serveReachable.has(id) && !cliEntryReachable.has(id),
+            },
             {
               name: 'tenant-runtime',
               priority: 10,
-              test: (id) => !serveReachable.has(id) && id.includes('/packages/mistri/dist/server/tenant/'),
+              test: (id) =>
+                !serveReachable.has(id) &&
+                !postgresServeReachable.has(id) &&
+                !TENANT_LEAF_BRANDS.has(id) &&
+                id.includes('/packages/mistri/dist/server/tenant/'),
             },
           ],
         },

@@ -269,7 +269,7 @@ const checkedAgainst = (scope: object, schema: DatabaseSchema) => snapshots.get(
    booleans, finite numbers, arrays and records, nothing else survives captureRowScope — so equal text is an equal
    scope. Bounded per catalog; a reader past the bound is checked as before. */
 const byText = new WeakMap<DatabaseSchema, Map<string, RowScope>>();
-const BY_TEXT_HELD = 4096;
+const BY_TEXT_HELD = 16_384;
 
 /** A scope's text, where the text says all of it: undefined for anything JSON would say the same as something else
  * (an undefined value, which it drops; a non-finite number; an object that is not a plain record). Only for data
@@ -310,7 +310,13 @@ export function snapshotRowScope(schema: DatabaseSchema, input: RowScope): RowSc
   const text = fixed && scope !== input ? rowScopeText(scope) : undefined;
   const held = text === undefined ? undefined : byText.get(schema);
   const known = text === undefined ? undefined : held?.get(text);
-  if (known) return known;
+  if (known) {
+    if (held!.size > 1) {
+      held!.delete(text!);
+      held!.set(text!, known);
+    }
+    return known;
+  }
   rowScopeCounters.checked++;
   let conditions = 0;
   const count = () => {

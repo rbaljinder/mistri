@@ -6,7 +6,7 @@
  * App's failures said in its words. cli/serve.ts listens on it, as a suite's
  * Apps and the Console do.
  */
-import { homeSourceOf, isRowPolicyApp, isTenantApp } from '../../shared/app.js';
+import { homeSourceOf, isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
 import type { Server, ServerResponse } from 'node:http';
 import { Registry } from '@mistriwork/engine/server/connections.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
@@ -47,10 +47,8 @@ import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { apiExposesCommands } from '../../shared/appApi.js';
 import { appMounts, NO_MOUNT, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { consoleDispatchOwners } from './appContext.js';
-import { SurfaceRefused } from './surfaceGate.js';
+import { SurfaceRefused } from './surfaceRefused.js';
 import { listen } from '@mistriwork/engine/server/http/serverCore.js';
-import { embedBoot } from '../embed/boot.js';
-import { embedDoorFor } from '../embed/crossOrigin.js';
 import type { InboundHost } from '../jobs/inboundHost.js';
 import type { TestControl } from './testControl.js';
 import { observerRoute } from '../observe/mount.js';
@@ -66,27 +64,34 @@ interface ApiTransportHandle {
 
 function lazyApiTransport(build: () => Promise<ApiTransportHandle>): ApiTransportHandle {
   let active: Promise<ApiTransportHandle> | undefined;
+  let settled: ApiTransportHandle | undefined;
   let retired = false;
   const get = () => {
     if (!active) {
-      active = build();
+      active = build().then((transport) => {
+        settled = transport;
+        return transport;
+      });
       void active.catch(() => {});
     }
     return active;
   };
   return {
     prepare: async () => {
-      if (!retired) await (await get()).prepare();
+      if (!retired) await (settled ?? (await get())).prepare();
     },
     retire: async () => {
       retired = true;
-      if (active) await (await active).retire();
+      if (settled) await settled.retire();
+      else if (active) await (await active).retire();
     },
-    handle: async (req, res, basePath) => (await get()).handle(req, res, basePath),
-    owner: async () => {
-      const transport = await get();
-      if (!transport.owner) throw new Error('API transport owner is unavailable.');
-      return transport.owner();
+    handle: (req, res, basePath) => (settled ? settled.handle(req, res, basePath) : get().then((t) => t.handle(req, res, basePath))),
+    owner: () => {
+      const resolve = (transport: ApiTransportHandle) => {
+        if (!transport.owner) throw new Error('API transport owner is unavailable.');
+        return transport.owner();
+      };
+      return settled ? resolve(settled) : get().then(resolve);
     },
   };
 }
@@ -493,15 +498,21 @@ export function createApp(options: {
     outside: (req, res, url) =>
       Boolean(apiHost && url.pathname.startsWith('/.well-known/') && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)),
     served: (url) => requestApp(options.apps ?? [], url),
-    // An embed's protocol check, the dev observer and theme bench, before any gate: none is an App's.
+    // The dev observer and theme bench, before any gate: none is an App's.
     ahead: (req, res, url, mount) =>
-      (url.pathname === '/api/embed/boot' &&
-        embedBoot(req, res, url, {
-          origins: embedDoorFor(options.apps?.find((host) => host.auth)?.auth?.embed, options.bound.embedOrigins)?.origins,
-          deferred: Boolean(options.apps?.length),
-        })) ||
-      (!consoleDispatchOwners.has(server) && (observerRoute(req, res, url, mount) || themeBenchRoute(req, res, url, mount))),
+      !consoleDispatchOwners.has(server) && (observerRoute(req, res, url, mount) || themeBenchRoute(req, res, url, mount)),
     answer: async (req, res, url, mount) => {
+      if (url.pathname === '/api/embed/boot') {
+        const [{ embedBoot }, { embedDoorFor }] = await Promise.all([import('../embed/boot.js'), import('../embed/crossOrigin.js')]);
+        if (
+          embedBoot(req, res, url, {
+            origins: embedDoorFor(options.apps?.find((host) => host.auth)?.auth?.embed, options.bound.embedOrigins)?.origins,
+            deferred: Boolean(options.apps?.length),
+          })
+        ) {
+          return;
+        }
+      }
       if (options.testControl && (await options.testControl.handle(req, res, url))) return;
       /* A signed delivery from outside carries no session: it proves itself, and answers before the browser gate.
          The Host is still this deployment's, as the tenant server holds it; the Origin and the body's type are not

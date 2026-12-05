@@ -5,7 +5,7 @@
  */
 import { denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { isRecord } from '@mistriwork/engine/shared/model.js';
-import { SIGN_UP_MODES, type AppSignIn } from '../../shared/app.js';
+import { SIGN_UP_MODES, type AppSignIn } from '../../shared/appModel.js';
 import { EMAIL_DOMAIN, isAuthProvider } from '../../shared/appAuthGrants.js';
 import { instantOf } from './storeObserver.js';
 

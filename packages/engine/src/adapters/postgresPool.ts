@@ -55,6 +55,7 @@ import { transactionScoped } from './postgresPooler.js';
 import {
   isRealPgClient,
   markArrayRowMode,
+  needsPreparedSync,
   preparedClient,
   preparedStatementsEnabled,
   supportsArrayRowMode,
@@ -81,7 +82,7 @@ export interface PgQuery {
 /** Wrap a direct-mode `pg.Client` with named prepared statements when enabled (no-op behind a transaction pooler or on mocks). */
 export async function preparedDirectClient(client: PgQuery): Promise<PgQuery> {
   if (postgresPoolDefaults().pooler !== 'transaction' && preparedStatementsEnabled() && isRealPgClient(client)) {
-    await syncPreparedClient(client);
+    if (needsPreparedSync(client)) await syncPreparedClient(client);
     return preparedClient(client);
   }
   return client;
@@ -959,7 +960,7 @@ export class PgConnectionManager {
       throwIfCancelled(signal);
       let borrowed: PgQuery = scoped ?? client;
       if (!scoped && !destroyAfter && preparedStatementsEnabled() && isRealPgClient(client)) {
-        await syncPreparedClient(client);
+        if (needsPreparedSync(client)) await syncPreparedClient(client);
         borrowed = preparedClient(client);
       }
       if (observeCheckout) {

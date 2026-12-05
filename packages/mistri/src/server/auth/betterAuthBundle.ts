@@ -20,7 +20,7 @@ interface BundledBetterAuth {
 
 let cachedBundle: Promise<BundledBetterAuth | undefined> | undefined;
 
-function installedBetterAuthVersion(): string | undefined {
+export function installedBetterAuthVersion(): string | undefined {
   try {
     let dir = dirname(fileURLToPath(import.meta.resolve('better-auth')));
     for (let i = 0; i < 4; i++) {

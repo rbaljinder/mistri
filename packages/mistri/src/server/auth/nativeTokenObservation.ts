@@ -14,32 +14,21 @@ import { captureTenantData, recordRefusalCause } from '@mistriwork/engine/server
 import { preparedDirectClient, type PgQuery, type PgClient, type PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { apiReadCacheTtlMs } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import { assertPostgresAuthStore, authStoreLayoutTrust } from '../../adapters/auth/postgresAuthStore.js';
-import { POSTGRES_STORE_META_TABLE, STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
-import { cachedStatement } from '@mistriwork/engine/adapters/sqlite.js';
+import { POSTGRES_STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-import {
-  observeSqliteAccountToken,
-  observeSqliteTenantAccountToken,
-  createSqliteAccountCommandTokenObserver,
-} from './sqliteApiTokenObservation.js';
-import { createSqliteApiTokenStore } from './sqliteApiTokenStore.js';
-import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { API_TOKEN_STORE_ID, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
-import { apiReadTokenCatalog } from '../api/apiEventOperations.js';
 import { checkApiReadCatalog } from '../api/apiReadCatalog.js';
-import { narrowApiTokenScope, scopeOperation } from '../api/apiTokenScope.js';
 import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
 import { assertAppApiContext } from '../api/appApiValidation.js';
 import { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import { observePostgresAccountToken } from './postgresApiTokenObservation.js';
-import { ApiTokenStoreUnavailable, throughApiTokenStore, throughApiTokenStoreAsync } from './apiTokenStoreFailure.js';
-import { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
+import { ApiTokenStoreUnavailable, throughApiTokenStoreAsync } from './apiTokenStoreFailure.js';
+import type { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
 import { createPostgresApiTokenStore } from './postgresApiTokenStore.js';
 import type { PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
-import type { DatabaseSync } from 'node:sqlite';
 import type { AppAuthRuntime, AppAuthRuntimeBinding } from './auth.js';
 
 const MAX_API_TOKEN_CACHE = 4_096;
@@ -512,218 +501,6 @@ export async function acquirePostgresTokenObservation(
         }
       },
       /** Provenance/lifetime only, not a fresh token or role observation. */
-      inspect: (handle: unknown): Observation => {
-        try {
-          current();
-          if (!handle || typeof handle !== 'object' || isProxy(handle)) return refuse();
-          const value = handles.get(handle);
-          if (!value || !(value.expiresAt > Date.now())) return refuse();
-          return value;
-        } catch {
-          return refuse();
-        }
-      },
-    });
-  } catch (error) {
-    // Kept for the operator: a server that will not start says why.
-    return refuse(error);
-  }
-}
-
-export function acquireSqliteTokenObservation(
-  owner: NativeTokenOwner<DatabaseSync>,
-  runtime: AppAuthRuntime,
-  app: AppDef,
-  schema: DatabaseSchema | undefined,
-  commands?: {
-    registry: Parameters<typeof createSqliteAccountCommandTokenObserver>[2];
-    evidence: Parameters<typeof createSqliteAccountCommandTokenObserver>[3];
-  },
-  tenantCatalog?: ApiTenantCatalog,
-) {
-  const refuse = (cause?: unknown): never => {
-    throw recordRefusalCause(new Error('Native token observation is unavailable.'), cause);
-  };
-  try {
-    const binding = owner.capture(runtime),
-      db = owner.stores.get(runtime),
-      local = owner.localTokenOf?.(runtime);
-    const capturedApp = captureTenantData(app),
-      capturedSchema = schema === undefined ? undefined : captureTenantData(schema);
-    if (capturedApp.id !== binding.appId) return refuse();
-    if (!capturedApp.api) return refuse();
-    const tenant = tenantCatalog === undefined ? undefined : captureTenantData(tenantCatalog);
-    if (tenant ? commands !== undefined || capturedApp.auth?.rows !== 'tenant' : capturedApp.auth?.rows === 'tenant' || !capturedSchema)
-      return refuse();
-    if (local && !tenant) {
-      const commandContext = commands && captureApiTokenCommandContext(capturedApp, capturedSchema!, commands.registry, commands.evidence);
-      if (!commandContext) {
-        assertAppApiContext(capturedApp);
-        checkApiReadCatalog(capturedApp.api, capturedApp, capturedSchema!);
-      }
-      const ops = commandContext
-        ? commandContext.catalog.operations.map((operation) => scopeOperation(operation))
-        : apiReadTokenCatalog(capturedApp.api, capturedApp, capturedSchema!).operations.map((operation) => scopeOperation(operation));
-      let retired = false;
-      const current = () => {
-        binding.assertCurrent();
-        if (retired) return refuse();
-      };
-      type Observation = ReturnType<typeof observeSqliteAccountToken>;
-      const handles = new WeakMap<object, Observation>();
-      return Object.freeze({
-        retire: () => {
-          retired = true;
-        },
-        observe: (credential: unknown): Readonly<object> => {
-          try {
-            current();
-            if (typeof credential !== 'string' || credential !== local.token) return refuse();
-            const now = Date.now();
-            const subject = Object.freeze({ kind: 'account' as const, id: 'local-operator' });
-            const scope = narrowApiTokenScope(
-              {
-                id: '00000000-0000-4000-8000-000000000001',
-                appId: capturedApp.id,
-                subject,
-                label: 'local-mode',
-                roles: [local.role],
-                createdAt: local.createdAt,
-                createdBy: 'local-operator',
-                expiresAt: local.expiresAt,
-              },
-              capturedApp,
-              { appId: capturedApp.id, subject, eligible: true, roles: [local.role] },
-              ops,
-              now,
-            );
-            const value: Observation = Object.freeze({
-              stage: 'token-observation' as const,
-              authorization: 'pending' as const,
-              tokenId: scope.tokenId,
-              appId: scope.appId,
-              subject: scope.subject,
-              version: '1',
-              expiresAt: local.expiresAt,
-              roles: scope.roles,
-              operations: scope.operations,
-            });
-            const handle = Object.freeze(Object.create(null) as object);
-            handles.set(handle, value);
-            return handle;
-          } catch {
-            return refuse();
-          }
-        },
-        inspect: (handle: unknown): Observation => {
-          try {
-            current();
-            if (!handle || typeof handle !== 'object' || isProxy(handle)) return refuse();
-            const value = handles.get(handle);
-            if (!value || !(value.expiresAt > Date.now())) return refuse();
-            return value;
-          } catch {
-            return refuse();
-          }
-        },
-      });
-    }
-    if (!db) return refuse();
-    const commandObserver =
-      commands && createSqliteAccountCommandTokenObserver(capturedApp, capturedSchema!, commands.registry, commands.evidence);
-    if (!commandObserver && !tenant) {
-      assertAppApiContext(capturedApp);
-      checkApiReadCatalog(capturedApp.api, capturedApp, capturedSchema!);
-    }
-    let retired = false;
-    const current = () => {
-      binding.assertCurrent();
-      if (retired || owner.stores.get(runtime) !== db) return refuse();
-    };
-    const transaction = <T>(work: () => T): T => {
-      current();
-      if (db.isTransaction) return refuse();
-      // A file that will not open a transaction, or will not commit one, has
-      // decided nothing about any credential: that is the store being down.
-      throughApiTokenStore(() => db.exec('BEGIN'));
-      try {
-        current();
-        // SQLite's BEGIN is deferred, so a locked or unreadable file refuses at
-        // the first read, not at BEGIN. This one reads the store's own metadata
-        // and no token, so it can never stand in for a judgement about a
-        // credential — it only answers whether the store can be read at all.
-        throughApiTokenStore(() => {
-          cachedStatement(db, `SELECT store_id FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY LIMIT 1`).get(
-            API_TOKEN_STORE_ID,
-          );
-        });
-        const value = work();
-        current();
-        throughApiTokenStore(() => db.exec('COMMIT'));
-        current();
-        return value;
-      } finally {
-        if (db.isTransaction) db.exec('ROLLBACK');
-      }
-    };
-    const storeId = (() => {
-      try {
-        return transaction(() => {
-          assertSqliteAuthTokenLayout(db);
-          const rows = cachedStatement(
-            db,
-            `SELECT CAST(binding_json AS BLOB) AS binding FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
-          ).all(API_TOKEN_STORE_ID);
-          if (rows.length !== 1 || !(rows[0].binding instanceof Uint8Array)) return refuse();
-          const parsed = parseApiTokenStoreBinding(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rows[0].binding));
-          if (!parsed) return refuse();
-          const id = parsed.store_id;
-          assertApiTokenSecretId(id);
-          // This forces the shared exact metadata/layout validator, including
-          // App binding, even when no token records exist yet.
-          createSqliteApiTokenStore(db, { appId: binding.appId, storeId: id }, current).lookup(id);
-          return id;
-        });
-      } catch (error) {
-        return tokenStoreNotReady(error);
-      }
-    })();
-    type Observation = ReturnType<typeof observeSqliteAccountToken>;
-    const handles = new WeakMap<object, Observation>();
-    return Object.freeze({
-      retire: () => {
-        retired = true;
-      },
-      observe: (credential: unknown): Readonly<object> => {
-        try {
-          const value = transaction(() =>
-            tenant
-              ? observeSqliteTenantAccountToken(
-                  db,
-                  { app: capturedApp, catalog: tenant, storeId, assertCurrent: current, ...owner.oauthOf(runtime) },
-                  credential,
-                  Date.now(),
-                )
-              : commandObserver
-                ? commandObserver(db, { storeId, assertCurrent: current, ...owner.oauthOf(runtime) }, credential, Date.now())
-                : observeSqliteAccountToken(
-                    db,
-                    { app: capturedApp, schema: capturedSchema!, storeId, assertCurrent: current, ...owner.oauthOf(runtime) },
-                    credential,
-                    Date.now(),
-                  ),
-          );
-          current();
-          const handle = Object.freeze(Object.create(null) as object);
-          handles.set(handle, value);
-          return handle;
-        } catch (error) {
-          if (error instanceof ApiTokenStoreUnavailable) throw error;
-          return refuse();
-        }
-      },
-      /** Provenance/lifetime inspection only. Not a new account/role/token
-       * observation: callers must freshly observe before admission. */
       inspect: (handle: unknown): Observation => {
         try {
           current();

@@ -51,13 +51,8 @@ import { commandFlagsOnce } from '../commands/commandFlagCapture.js';
 import { serviceActor } from '../jobs/jobAuthorization.js';
 import { parseTenantSelector } from '../tenant/tenantMembership.js';
 import { commandKeyText } from '../../shared/command.js';
-import {
-  captureAppAuthRuntime,
-  acquirePostgresApiTenantTokenObservation,
-  acquireSqliteApiTenantTokenObservation,
-  type AppAuthRuntime,
-  type Identity,
-} from '../auth/auth.js';
+import { captureAppAuthRuntime, acquirePostgresApiTenantTokenObservation, type AppAuthRuntime, type Identity } from '../auth/auth.js';
+import { acquireSqliteApiTenantTokenObservation } from '../auth/nativeSqliteTokenObservation.js';
 import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalApiDetail } from '../commands/commandErrors.js';
 import { captureTenantEnrollment, type TenantEnrollment } from '../tenant/tenantEnrollment.js';
 import { createTenantApiRequest } from '../tenant/tenantApiRequest.js';

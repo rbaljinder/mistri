@@ -1,7 +1,7 @@
 /** Pure result materialization. The checked-view input is trusted program data,
  * not proof of execution, authorization, count bounds or transaction ownership. */
 import { isProxy } from 'node:util/types';
-import { isTrustedSnapshotRows } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
+import { isTrustedSnapshotRows, isTrustedSnapshotTuples } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import type { createApiReadView } from './apiReadView.js';
 import { rowCodecFieldsOf } from './apiReadRowCodec.js';
 
@@ -92,7 +92,9 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
     if (rowCount > maxRows) return refuse();
     const budget = { bytes: 8 * 1024 * 1024 };
     const encoders = rowCodecFieldsOf(plan.response);
-    const trustedSnapshot = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH && isTrustedSnapshotRows(rawRows, fields);
+    const nativeBytes = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH;
+    const trustedTuples = nativeBytes && isTrustedSnapshotTuples(rawRows, fields);
+    const trustedSnapshot = !trustedTuples && nativeBytes && isTrustedSnapshotRows(rawRows, fields);
 
     if (plan.stage === 'item-read-request-plan') {
       if (boundedCount !== undefined || rowCount > 1) return refuse();
@@ -103,12 +105,13 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
           status: 'not-found' as const,
         });
       }
-      if (trustedSnapshot && encoders && encoders.length === fields.length) {
-        const row = rawRows[0] as Record<string, unknown>;
+      if ((trustedTuples || trustedSnapshot) && encoders && encoders.length === fields.length) {
+        const tuple = trustedTuples ? (rawRows[0] as readonly unknown[]) : undefined;
+        const row = trustedTuples ? undefined : (rawRows[0] as Record<string, unknown>);
         const encoded: Record<string, unknown> = Object.create(null);
         for (let j = 0; j < fields.length; j++) {
           const field = fields[j]!;
-          const val = captureSafeValue(row[field], budget, 1);
+          const val = captureSafeValue(tuple ? tuple[j] : row![field], budget, 1);
           const enc = encoders[j]!;
           if (enc.name !== field) return refuse();
           encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
@@ -118,6 +121,19 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
           authorization: 'pending' as const,
           status: 'found' as const,
           item: Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>,
+        });
+      }
+      if (trustedTuples) {
+        const tuple = rawRows[0] as readonly unknown[];
+        const clean: Record<string, unknown> = Object.create(null);
+        for (let j = 0; j < fields.length; j++) {
+          clean[fields[j]!] = captureSafeValue(tuple[j], budget, 1);
+        }
+        return Object.freeze({
+          stage: 'item-read-result' as const,
+          authorization: 'pending' as const,
+          status: 'found' as const,
+          item: plan.response.encodeRow(clean),
         });
       }
       const rowDesc = Object.getOwnPropertyDescriptor(rawRows, 0);
@@ -184,11 +200,12 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
     const items = Array.from<ReturnType<typeof plan.response.encodeRow>>({ length: pageLen });
     let boundaryRow: Record<string, unknown> | undefined;
 
-    if (trustedSnapshot && directAligned) {
+    if ((trustedTuples || trustedSnapshot) && directAligned) {
       for (let i = 0; i < rowCount; i++) {
-        const row = rawRows[i] as Record<string, unknown>;
+        const tuple = trustedTuples ? (rawRows[i] as readonly unknown[]) : undefined;
+        const row = trustedTuples ? undefined : (rawRows[i] as Record<string, unknown>);
         if (i >= pageLen) {
-          for (let j = 0; j < fields.length; j++) captureSafeValue(row[fields[j]!], budget, 1);
+          for (let j = 0; j < fields.length; j++) captureSafeValue(tuple ? tuple[j] : row![fields[j]!], budget, 1);
           continue;
         }
         const encoded: Record<string, unknown> = Object.create(null);
@@ -196,13 +213,38 @@ export function materializeApiReadResult(checked: ReturnType<typeof createApiRea
         const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
         for (let j = 0; j < fields.length; j++) {
           const field = fields[j]!;
-          const val = captureSafeValue(row[field], budget, 1);
+          const val = captureSafeValue(tuple ? tuple[j] : row![field], budget, 1);
           if (rawBoundary) rawBoundary[field] = val;
           const enc = encoders![j]!;
           encoded[field] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
         }
         items[i] = Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>;
         if (rawBoundary) boundaryRow = rawBoundary;
+      }
+    } else if (trustedTuples) {
+      for (let i = 0; i < rowCount; i++) {
+        const tuple = rawRows[i] as readonly unknown[];
+        if (i >= pageLen) {
+          for (let j = 0; j < fields.length; j++) captureSafeValue(tuple[j], budget, 1);
+          continue;
+        }
+        const clean: Record<string, unknown> = Object.create(null);
+        for (let j = 0; j < fields.length; j++) {
+          clean[fields[j]!] = captureSafeValue(tuple[j], budget, 1);
+        }
+        if (encoders) {
+          const encoded: Record<string, unknown> = Object.create(null);
+          for (let j = 0; j < encoders.length; j++) {
+            const enc = encoders[j]!;
+            if (!Object.hasOwn(clean, enc.name)) return refuse();
+            const val = clean[enc.name];
+            encoded[enc.name] = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+          }
+          items[i] = Object.freeze(encoded) as ReturnType<typeof plan.response.encodeRow>;
+        } else {
+          items[i] = plan.response.encodeRow(clean);
+        }
+        if (more && i === pageLen - 1) boundaryRow = clean;
       }
     } else {
       for (let i = 0; i < rowCount; i++) {
@@ -350,7 +392,9 @@ export function serializeApiReadResult(
     const rowCount = rawRows.length;
     if (rowCount > maxRows) return refuse();
     const budget = { bytes: 8 * 1024 * 1024 };
-    const trustedSnapshot = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH && isTrustedSnapshotRows(rawRows, fields);
+    const nativeBytes = Buffer.byteLength === NATIVE_BUFFER_BYTE_LENGTH;
+    const trustedTuples = nativeBytes && isTrustedSnapshotTuples(rawRows, fields);
+    const trustedSnapshot = !trustedTuples && nativeBytes && isTrustedSnapshotRows(rawRows, fields);
     const prefixes = keyPrefixesOf(plan.response, encoders);
 
     if (plan.stage === 'item-read-request-plan') {
@@ -361,6 +405,20 @@ export function serializeApiReadResult(
         return wire.stage === 'item-read-result' && wire.status === 'found'
           ? Object.freeze({ status: 200 as const, body: JSON.stringify(wire.item) })
           : Object.freeze({ status: 404 as const, body: NOT_FOUND_BODY });
+      }
+      if (trustedTuples) {
+        const tuple = rawRows[0] as readonly unknown[];
+        let json = '';
+        for (let j = 0; j < fields.length; j++) {
+          const field = fields[j]!;
+          const val = captureSafeValue(tuple[j], budget, 1);
+          const enc = encoders[j]!;
+          if (enc.name !== field) return refuse();
+          const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+          json += prefixes[j]! + encodeJsonWireValue(wireVal);
+        }
+        json += '}';
+        return Object.freeze({ status: 200 as const, body: json });
       }
       let row: Record<string, unknown>;
       if (trustedSnapshot) {
@@ -431,13 +489,16 @@ export function serializeApiReadResult(
     let body = '{"items":[';
     let boundaryRow: Record<string, unknown> | undefined;
 
-    if (trustedSnapshot) {
+    if (trustedTuples || trustedSnapshot) {
       let budgetBytes = budget.bytes;
       for (let i = 0; i < rowCount; i++) {
-        const row = rawRows[i] as Record<string, unknown>;
+        const tuple = trustedTuples ? (rawRows[i] as readonly unknown[]) : undefined;
+        const row = trustedTuples ? undefined : (rawRows[i] as Record<string, unknown>);
         if (i >= pageLen) {
           budget.bytes = budgetBytes;
-          for (let j = 0; j < fields.length; j++) captureSafeValue(row[fields[j]!], budget, 1);
+          for (let j = 0; j < fields.length; j++) {
+            captureSafeValue(tuple ? tuple[j] : row![fields[j]!], budget, 1);
+          }
           budgetBytes = budget.bytes;
           continue;
         }
@@ -446,7 +507,7 @@ export function serializeApiReadResult(
         const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
         for (let j = 0; j < fields.length; j++) {
           const field = fields[j]!;
-          const rawVal = row[field];
+          const rawVal = tuple ? tuple[j] : row![field];
           const enc = encoders[j]!;
           if (typeof rawVal === 'string') {
             const len = rawVal.length;

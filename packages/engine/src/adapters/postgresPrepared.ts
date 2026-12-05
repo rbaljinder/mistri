@@ -33,7 +33,7 @@ import { recordCacheOp } from './poolMetrics.js';
 const MAX_PREPARED_PER_CLIENT = 256;
 const MAX_SEEN_PER_CLIENT = 512;
 const MAX_SQL_LENGTH = 16_384;
-const MAX_HASH_CACHE = 2_048;
+const MAX_HASH_CACHE = 4_096;
 
 const PREPARABLE = /^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE)\b/i;
 /* Wildcard projections (`SELECT *`, `RETURNING *`) change result row descriptor whenever an external
@@ -55,6 +55,7 @@ interface ClientPreparedState {
 let globalGen = 0;
 let globalPrefix = 0;
 const states = new WeakMap<object, ClientPreparedState>();
+const wrappedClients = new WeakMap<object, PgQuery>();
 const hashes = new Map<string, string>();
 
 /** Enabled by default on direct connections unless `MISTRI_PG_PREPARED=off`. */
@@ -143,6 +144,12 @@ function observePrologueEpoch(state: ClientPreparedState, result: unknown): void
   state.lastEpoch = marker;
 }
 
+/** Synchronous check: true only when `syncPreparedClient` actually has work to do. */
+export function needsPreparedSync(client: object): boolean {
+  const state = states.get(client);
+  return state !== undefined && (state.needsReset || state.gen !== globalGen);
+}
+
 /**
  * Flush server-side prepared statements on an idle client before a new checkout
  * begins whenever global DDL invalidation moved or the client hit its plan cap.
@@ -168,9 +175,11 @@ export async function syncPreparedClient(client: PgQuery): Promise<void> {
 /**
  * Wrap a direct (session-mode) `PgClient` so repeated parameterized DML/query
  * statements are automatically named with a 2-hit admission filter and bounded
- * per-client plan count.
+ * per-client plan count. Cached per physical client so warm checkouts allocate nothing.
  */
 export function preparedClient(client: PgQuery): PgQuery {
+  const cached = wrappedClients.get(client);
+  if (cached) return cached;
   const state = stateOf(client);
   function query(text: string, params?: unknown[]): Promise<PgResult<Record<string, unknown>>>;
   function query(config: {
@@ -196,19 +205,23 @@ export function preparedClient(client: PgQuery): PgQuery {
     const text = isString ? request : request.text;
     const values = isString ? params : request.values;
     const alreadyNamed = !isString && request.name !== undefined;
-    if (alreadyNamed || !eligible(text, values)) {
-      const pending = isString ? client.query(request, params) : client.query(request);
-      if (isString && values === undefined && (text.includes('AS epoch') || text.includes('AS digest'))) {
-        return pending.then((res) => {
-          observePrologueEpoch(state, res);
-          return res;
-        });
-      }
-      return pending;
+    let name: string | undefined;
+    let wasPrepared = false;
+    if (!alreadyNamed && values !== undefined && values.length > 0) {
+      name = state.prepared.get(text);
+      wasPrepared = name !== undefined;
     }
-    let name = state.prepared.get(text);
-    const wasPrepared = name !== undefined;
-    if (name === undefined) {
+    if (!wasPrepared) {
+      if (alreadyNamed || !eligible(text, values)) {
+        const pending = isString ? client.query(request, params) : client.query(request);
+        if (isString && values === undefined && (text.includes('AS epoch') || text.includes('AS digest'))) {
+          return pending.then((res) => {
+            observePrologueEpoch(state, res);
+            return res;
+          });
+        }
+        return pending;
+      }
       if (state.seen.has(text)) {
         if (
           state.prepared.size < MAX_PREPARED_PER_CLIENT &&
@@ -247,5 +260,6 @@ export function preparedClient(client: PgQuery): PgQuery {
   }
   const wrapped = Object.freeze({ query });
   if (isRealPgClient(client)) arrayModeClients.add(wrapped);
+  wrappedClients.set(client, wrapped);
   return wrapped;
 }

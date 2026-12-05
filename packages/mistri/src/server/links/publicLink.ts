@@ -19,7 +19,7 @@ import { appKeepsInbox } from '../../shared/appNotify.js';
 import { apiOnlyViews } from '../../shared/appPayload.js';
 import { opensTo } from '../../shared/appViewRoles.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
-import { withoutComments } from '../commands/commandTriggerChecks.js';
+import { withoutComments } from '../commands/stripComments.js';
 import { refSeal, refSealed, SEAL } from './refSeal.js';
 
 const LINK_REF_BRAND: unique symbol = Symbol.for('mistri.link-ref');

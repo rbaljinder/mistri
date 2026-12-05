@@ -28,6 +28,8 @@ import { send } from '@mistriwork/engine/server/http/reply.js';
 import { SOURCE_CLIENT } from '@mistriwork/engine/server/devclient.js';
 import { PAGE_LOAD_PATH } from './pageLoad.js';
 import { strayTable, tablesReached } from './tablesReached.js';
+import { SurfaceRefused } from './surfaceRefused.js';
+export { SurfaceRefused };
 
 type Reply = { status: 403; body: { error: string; code: 'surface' } };
 
@@ -69,11 +71,6 @@ export function addressedApp(ctx: Pick<RequestContext, 'signedIn' | 'appHosts' |
  * surface: who is signed in, and signing in and out (`/api/auth/…`, which the door mostly answers first).
  */
 const sessionRoute = (path: string) => path === '/api/whoami' || path.startsWith('/api/auth/');
-
-/** A headless App's request that names no surface, found where its App is resolved: answered 403 `{ code: 'surface' }` (server.ts). */
-export class SurfaceRefused extends Error {
-  readonly code = 'surface';
-}
 
 /**
  * The second look, where a request's App is resolved from its body as well as its address (appData.ts, importRoutes.ts):

@@ -229,7 +229,7 @@ export class ApiAdmission {
   spend(credential: string): Spent {
     let key = this.credentialKeys.get(credential);
     if (key === undefined) {
-      key = `token:${createHash('sha256').update(credential).digest('hex')}`;
+      key = `token_${createHash('sha256').update(credential).digest('hex')}`;
       if (this.credentialKeys.size >= 4096) this.credentialKeys.delete(this.credentialKeys.keys().next().value!);
       this.credentialKeys.set(credential, key);
     }
