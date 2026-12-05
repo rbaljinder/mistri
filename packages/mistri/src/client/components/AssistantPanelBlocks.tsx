@@ -2,7 +2,7 @@
  * Assistant panel rich block renderers (`Words`, `Block`, `DelegationCard`,
  * `RecordCard`, `Steps`, `Link`) extracted from `AssistantPanel.tsx`.
  */
-import { useMemo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AppAction } from '../../shared/app.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
@@ -66,7 +66,7 @@ export function turnCitations(items: readonly PanelItem[], at: number): Readonly
 }
 
 /** The model's words, drawn from their runs (assistantStream.ts `wordsOf`). */
-export function Words({
+export const Words = memo(function Words({
   text,
   onFollow,
   citations,
@@ -77,7 +77,10 @@ export function Words({
   citations?: ReadonlyMap<number, Citation>;
   onFocusCitation?: (ref: number) => void;
 }) {
-  const citeRefs = citations?.size ? new Set(citations.keys()) : undefined;
+  const paragraphs = useMemo(() => {
+    const citeRefs = citations?.size ? new Set(citations.keys()) : undefined;
+    return wordsOf(text, citeRefs);
+  }, [text, citations]);
   const draw = (runs: Run[]) =>
     runs.map((run, at) => {
       if ('link' in run)
@@ -97,7 +100,7 @@ export function Words({
     });
   return (
     <>
-      {wordsOf(text, citeRefs).map((paragraph, p) =>
+      {paragraphs.map((paragraph, p) =>
         'table' in paragraph ? (
           <div key={p} className="assistant-words-table">
             <table>
@@ -133,7 +136,7 @@ export function Words({
       )}
     </>
   );
-}
+});
 
 /** Whether the App's list over a table offers a menu on each row (`rowActions`): a chat table of it offers the same. */
 /* A table drawn here offers its rows' menus where one of the App's views over it does, and only to a reader with a verb to run. */

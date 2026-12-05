@@ -320,10 +320,103 @@ export function keepViewsAgainst(fixed: (schema: DatabaseSchema) => boolean): vo
 const fixedViewCatalog = (schema: DatabaseSchema) => isFixedScopeCatalog(schema) || alsoFixedView(schema);
 
 const VIEW_UNDEFINED = Object.freeze({ '\u0000': 'undefined' });
-function viewCacheText(view: ViewDef): string | undefined {
+const SIMPLE_FILTER_OPS = new Set(['=', '!=', '<', '<=', '>', '>=']);
+
+interface FilterValueSlot {
+  readonly group: number;
+  readonly index: number;
+  readonly paramOffset: number;
+}
+
+interface ViewCacheShape {
+  readonly key: string;
+  readonly filterSlots?: readonly FilterValueSlot[];
+}
+
+function extractSimpleFilterSlots(filter: ViewDef['filter']):
+  | {
+      readonly masked: ViewDef['filter'];
+      readonly slots: readonly FilterValueSlot[];
+    }
+  | undefined {
+  if (!filter?.groups.length) return undefined;
+  const groups = filter.groups;
+  const nonEmpty: number[] = [];
+  for (let g = 0; g < groups.length; g++) {
+    if (groups[g]!.length) nonEmpty.push(g);
+  }
+  if (!nonEmpty.length) return undefined;
+
+  /* When >1 non-empty OR group exists, buildWhere factors identical conditions shared across ALL groups
+     before compiling per-group branches. Only parameterize multi-group filters when no (path, op) pair
+     appears in every non-empty group (which guarantees common === [] for all values — e.g. keyset cursors). */
+  if (nonEmpty.length > 1) {
+    const firstKeys = new Set<string>();
+    for (const c of groups[nonEmpty[0]!]!) firstKeys.add(`${c.path}\0${c.op}`);
+    for (let i = 1; i < nonEmpty.length && firstKeys.size; i++) {
+      const present = new Set<string>();
+      for (const c of groups[nonEmpty[i]!]!) present.add(`${c.path}\0${c.op}`);
+      for (const k of firstKeys) if (!present.has(k)) firstKeys.delete(k);
+    }
+    if (firstKeys.size > 0) return undefined;
+  }
+
+  const slots: FilterValueSlot[] = [];
+  const maskedGroups: NonNullable<ViewDef['filter']>['groups'] = [];
+  let paramOffset = 0;
+  for (let g = 0; g < groups.length; g++) {
+    const group = groups[g]!;
+    if (!group.length) {
+      maskedGroups.push([]);
+      continue;
+    }
+    const maskedGroup = [];
+    for (let i = 0; i < group.length; i++) {
+      const c = group[i]!;
+      const raw = c as unknown as Record<string, unknown>;
+      if (
+        raw.any !== undefined ||
+        raw.within !== undefined ||
+        raw.via !== undefined ||
+        raw.other !== undefined ||
+        raw.equality !== undefined
+      ) {
+        return undefined;
+      }
+      if (c.op === 'isNull' || c.op === 'isNotNull') {
+        maskedGroup.push(c);
+        continue;
+      }
+      if (
+        !SIMPLE_FILTER_OPS.has(c.op) ||
+        typeof c.path !== 'string' ||
+        c.path.includes('->') ||
+        (typeof c.value !== 'string' && typeof c.value !== 'number' && typeof c.value !== 'boolean')
+      ) {
+        return undefined;
+      }
+      slots.push({ group: g, index: i, paramOffset: paramOffset++ });
+      maskedGroup.push({ ...c, value: { '\u0000': 'param', t: typeof c.value } as unknown as typeof c.value });
+    }
+    maskedGroups.push(maskedGroup);
+  }
+  if (!slots.length) return undefined;
+  return { masked: { ...filter, groups: maskedGroups }, slots };
+}
+
+function viewCacheShape(view: ViewDef, stripLimit: boolean): ViewCacheShape | undefined {
   if (view.references !== undefined) return undefined;
+  const extracted = extractSimpleFilterSlots(view.filter);
+  const target: ViewDef =
+    extracted || (stripLimit && view.limit !== undefined)
+      ? {
+          ...view,
+          ...(stripLimit ? { limit: undefined } : {}),
+          ...(extracted ? { filter: extracted.masked } : {}),
+        }
+      : view;
   let plain = true;
-  const text = JSON.stringify(view, function (this: Record<string, unknown>, key, item: unknown) {
+  const text = JSON.stringify(target, function (this: Record<string, unknown>, key, item: unknown) {
     const held = this[key];
     if (held === undefined) {
       if (Array.isArray(this)) plain = false;
@@ -340,11 +433,20 @@ function viewCacheText(view: ViewDef): string | undefined {
       plain = false;
     return item;
   });
-  return plain ? text : undefined;
+  if (!plain) return undefined;
+  return { key: text, ...(extracted ? { filterSlots: extracted.slots } : {}) };
 }
 
-type CachedView = { readonly compiled: CompiledView; readonly bindings: readonly ScopeParamBinding[] | undefined };
-type CachedViewCount = { readonly fragment: SqlFragment; readonly bindings: readonly ScopeParamBinding[] | undefined };
+type CachedView = {
+  readonly compiled: CompiledView;
+  readonly bindings: readonly ScopeParamBinding[] | undefined;
+  readonly whereParamStart: number;
+};
+type CachedViewCount = {
+  readonly fragment: SqlFragment;
+  readonly bindings: readonly ScopeParamBinding[] | undefined;
+  readonly whereParamStart: number;
+};
 
 const viewsKept = new WeakMap<DatabaseSchema, WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CachedView>>>>();
 const viewCountsKept = new WeakMap<DatabaseSchema, WeakMap<DatabaseSchema, WeakMap<SqlStyle, Map<string, CachedViewCount>>>>();
@@ -366,11 +468,11 @@ export function compileView(
   /** The catalog a row scope's `via` targets resolve in, where the reader's own is pruned (rowScope.ts ScopedRelations). */
   policy: DatabaseSchema = schema,
 ): CompiledView {
-  const text =
+  const shape =
     typeof offset === 'number' && fixedViewCatalog(schema) && (policy === schema || fixedViewCatalog(policy))
-      ? viewCacheText(view)
+      ? viewCacheShape(view, true)
       : undefined;
-  if (text === undefined) return compileViewFresh(schema, view, style, offset, scope, policy);
+  if (shape === undefined) return compileViewFresh(schema, view, style, offset, scope, policy);
   const checkedScope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
   const shapeKey = checkedScope ? rowScopeShapeKey(checkedScope) : '';
   const scopePart = checkedScope ? (shapeKey !== null ? `s:${shapeKey}` : `o:${scopeOrdinal(checkedScope)}`) : '0';
@@ -380,29 +482,38 @@ export function compileView(
   if (!byStyle) byPolicy.set(policy, (byStyle = new WeakMap()));
   let kept = byStyle.get(style);
   if (!kept) byStyle.set(style, (kept = new Map()));
-  const key = `${scopePart}\0${text}`;
+  const key = `${scopePart}\0${shape.key}`;
   let found = kept.get(key);
   if (found) {
     kept.delete(key);
     kept.set(key, found);
   } else {
     const bindings: ScopeParamBinding[] | undefined = shapeKey ? [] : undefined;
-    const read = readsOf(() => compileViewFresh(schema, view, style, 0, checkedScope, policy, bindings));
+    const whereMeta = { start: 0 };
+    const read = readsOf(() => compileViewFresh(schema, view, style, 0, checkedScope, policy, bindings, whereMeta));
     if (read.clock !== 0 || read.reader) {
       const params = [...read.value.params];
       params[params.length - 1] = clampOffset(offset);
       return { ...read.value, params };
     }
-    found = { compiled: read.value, bindings };
+    found = { compiled: read.value, bindings, whereParamStart: whereMeta.start };
     kept.set(key, found);
     if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
   }
   const params = [...found.compiled.params];
   if (checkedScope && found.bindings?.length) applyScopeBindings(params, checkedScope, found.bindings);
+  if (shape.filterSlots && view.filter) {
+    for (const slot of shape.filterSlots) {
+      params[found.whereParamStart + slot.paramOffset] = view.filter.groups[slot.group]![slot.index]!.value ?? null;
+    }
+  }
+  const limit = clampLimit(view.limit);
+  params[params.length - 2] = limit;
   params[params.length - 1] = clampOffset(offset);
   return {
     ...found.compiled,
     params,
+    limit,
     columns: found.compiled.columns.map((column) => ({ ...column })),
     joins: found.compiled.joins.map((join) => ({ ...join })),
     ...(found.compiled.numericColumns ? { numericColumns: [...found.compiled.numericColumns] } : {}),
@@ -417,6 +528,7 @@ function compileViewFresh(
   scope?: RowScope,
   policy: DatabaseSchema = schema,
   bindings?: ScopeParamBinding[],
+  whereMeta?: { start: number },
 ): CompiledView {
   // The App's soft keys, where this catalog is the database's own (declaredReferences.ts).
   schema = withViewReferences(schema, view.references);
@@ -622,6 +734,7 @@ function compileViewFresh(
   if (lanes) {
     /* The order is the window's, and so comes first in the statement: its parameters are numbered before the WHERE's. */
     const within = orderClauseSql(order, style, prefix.params.length + 1);
+    if (whereMeta) whereMeta.start = prefix.params.length + within.params.length;
     const filtered = buildWhere(
       conditions,
       style,
@@ -657,6 +770,7 @@ function compileViewFresh(
   /* The other side of a column comparison is a path like any other: resolved
      against this catalog, so a reader's pruned graph refuses one it may not
      read exactly as it refuses the left. */
+  if (whereMeta) whereMeta.start = prefix.params.length;
   const where = buildWhere(conditions, style, prefix.params.length + 1, qualify, qualify, membership, exists, false, typeOf);
 
   /* Placeholder numbering continues across the whole statement, which is the
@@ -1122,8 +1236,8 @@ export function compileViewCount(
   limit?: number,
   policy: DatabaseSchema = schema,
 ): SqlFragment {
-  const text = fixedViewCatalog(schema) && (policy === schema || fixedViewCatalog(policy)) ? viewCacheText(view) : undefined;
-  if (text === undefined) return compileViewCountFresh(schema, view, style, scope, limit, policy);
+  const shape = fixedViewCatalog(schema) && (policy === schema || fixedViewCatalog(policy)) ? viewCacheShape(view, true) : undefined;
+  if (shape === undefined) return compileViewCountFresh(schema, view, style, scope, limit, policy);
   const checkedScope = scope === undefined ? undefined : snapshotRowScope(policy, scope);
   const shapeKey = checkedScope ? rowScopeShapeKey(checkedScope) : '';
   const scopePart = checkedScope ? (shapeKey !== null ? `s:${shapeKey}` : `o:${scopeOrdinal(checkedScope)}`) : '0';
@@ -1133,21 +1247,27 @@ export function compileViewCount(
   if (!byStyle) byPolicy.set(policy, (byStyle = new WeakMap()));
   let kept = byStyle.get(style);
   if (!kept) byStyle.set(style, (kept = new Map()));
-  const key = `${scopePart}\0${limit ?? ''}\0${text}`;
+  const key = `${scopePart}\0${limit ?? ''}\0${shape.key}`;
   let found = kept.get(key);
   if (found) {
     kept.delete(key);
     kept.set(key, found);
   } else {
     const bindings: ScopeParamBinding[] | undefined = shapeKey ? [] : undefined;
-    const read = readsOf(() => compileViewCountFresh(schema, view, style, checkedScope, limit, policy, bindings));
+    const whereMeta = { start: 0 };
+    const read = readsOf(() => compileViewCountFresh(schema, view, style, checkedScope, limit, policy, bindings, whereMeta));
     if (read.clock !== 0 || read.reader) return read.value;
-    found = { fragment: read.value, bindings };
+    found = { fragment: read.value, bindings, whereParamStart: whereMeta.start };
     kept.set(key, found);
     if (kept.size > VIEWS_KEPT) kept.delete(kept.keys().next().value!);
   }
   const params = [...found.fragment.params];
   if (checkedScope && found.bindings?.length) applyScopeBindings(params, checkedScope, found.bindings);
+  if (shape.filterSlots && view.filter) {
+    for (const slot of shape.filterSlots) {
+      params[found.whereParamStart + slot.paramOffset] = view.filter.groups[slot.group]![slot.index]!.value ?? null;
+    }
+  }
   return { text: found.fragment.text, params };
 }
 
@@ -1159,6 +1279,7 @@ function compileViewCountFresh(
   limit?: number,
   policy: DatabaseSchema = schema,
   bindings?: ScopeParamBinding[],
+  whereMeta?: { start: number },
 ): SqlFragment {
   schema = withViewReferences(schema, view.references);
   const base = findTable(schema, view.base);
@@ -1183,6 +1304,7 @@ function compileViewCountFresh(
   }
   const joins = plan.clauses();
   const prefix = relations.finish();
+  if (whereMeta) whereMeta.start = prefix.params.length;
   const where = buildWhere(conditions, style, prefix.params.length + 1, qualify, qualify, membership, exists, false, typeOf);
 
   /* Only filter joins affect row count. Projection-only joins and scalar

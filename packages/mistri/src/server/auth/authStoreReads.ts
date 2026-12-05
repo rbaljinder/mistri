@@ -267,7 +267,33 @@ export function createAuthStoreReads(
     string,
     { value: unknown; epoch: number; untaggedEpoch: number; seq: number; at: number; tags: readonly string[] }
   >();
+  const byTag = new Map<string, Set<string>>();
+  const untaggedKeys = new Set<string>();
   const flights = new Map<string, { epoch: number; untaggedEpoch: number; seq: number; promise: Promise<unknown> }>();
+
+  const removeLocal = (key: string): boolean => {
+    const existing = entries.get(key);
+    if (!existing) return false;
+    entries.delete(key);
+    if (!existing.tags.length) {
+      untaggedKeys.delete(key);
+    } else {
+      for (const tag of existing.tags) {
+        const set = byTag.get(tag);
+        if (set) {
+          set.delete(key);
+          if (!set.size) byTag.delete(tag);
+        }
+      }
+    }
+    return true;
+  };
+
+  const clearLocal = () => {
+    entries.clear();
+    byTag.clear();
+    untaggedKeys.clear();
+  };
 
   const changed = () => {
     bumpGlobal(shared);
@@ -277,13 +303,13 @@ export function createAuthStoreReads(
       void cache.publish('auth.evict', { store: digest });
     }
     if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });
-    entries.clear();
+    clearLocal();
     if (!l2Override) publish('session.evict', { store: digest, from: process.pid });
   };
 
   const dropUntagged = () => {
     shared.untagged += 1;
-    for (const [key, kept] of entries) if (!kept.tags.length) entries.delete(key);
+    for (const key of [...untaggedKeys]) removeLocal(key);
   };
 
   const evictTag = (tag: string) => {
@@ -292,7 +318,7 @@ export function createAuthStoreReads(
     const cache = l2();
     if (shared.value !== before) {
       if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });
-      entries.clear();
+      clearLocal();
       if (cache) {
         if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
         void cache.publish('auth.evict', { store: digest });
@@ -301,12 +327,17 @@ export function createAuthStoreReads(
       return;
     }
     let evicted = 0;
-    for (const [key, kept] of entries) {
-      if (!kept.tags.length || kept.tags.includes(tag)) {
-        entries.delete(key);
-        evicted += 1;
-        if (cache && kept.tags.includes(tag)) void cache.deleteKey(l2EntryKey(cache, key));
+    const taggedKeys = byTag.get(tag);
+    if (taggedKeys) {
+      for (const key of [...taggedKeys]) {
+        if (removeLocal(key)) {
+          evicted += 1;
+          if (cache) void cache.deleteKey(l2EntryKey(cache, key));
+        }
       }
+    }
+    for (const key of [...untaggedKeys]) {
+      if (removeLocal(key)) evicted += 1;
     }
     if (evicted > 0) metrics.cacheOps.record(evicted, { layer: 'auth_l1', result: 'evict' });
     if (cache) {
@@ -323,16 +354,30 @@ export function createAuthStoreReads(
   };
 
   const keepLocal = (key: string, value: unknown, mark: ReadMark, at: number, tags: readonly string[]) => {
-    entries.delete(key);
+    removeLocal(key);
     if (entries.size >= MAX_ENTRIES) {
       const now = clock();
       for (const [name, kept] of entries) {
-        if (now - kept.at >= ttlMs || kept.epoch !== shared.value || !tagsFresh(kept.tags, kept.seq, kept.untaggedEpoch))
-          entries.delete(name);
+        if (now - kept.at >= ttlMs || kept.epoch !== shared.value || !tagsFresh(kept.tags, kept.seq, kept.untaggedEpoch)) removeLocal(name);
       }
-      if (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value!);
+      if (entries.size >= MAX_ENTRIES) {
+        const oldest = entries.keys().next().value;
+        if (oldest !== undefined) removeLocal(oldest);
+      }
     }
     entries.set(key, { value, epoch: mark.epoch, untaggedEpoch: mark.untaggedEpoch, seq: mark.seq, at, tags });
+    if (!tags.length) {
+      untaggedKeys.add(key);
+    } else {
+      for (const tag of tags) {
+        let set = byTag.get(tag);
+        if (!set) {
+          set = new Set();
+          byTag.set(tag, set);
+        }
+        set.add(key);
+      }
+    }
   };
 
   const put = (key: string, value: unknown, mark: ReadMark, rawTags?: AuthSessionTags) => {
@@ -418,7 +463,7 @@ export function createAuthStoreReads(
           metrics.cacheOps.record(1, { layer: 'auth_l1', result: 'hit' });
           return Promise.resolve(kept.value as T);
         }
-        entries.delete(key);
+        removeLocal(key);
       }
       const mark: ReadMark = { epoch: shared.value, untaggedEpoch: shared.untagged, seq: shared.seq, at: now };
       // Nothing kept means nothing shared: each observation is its own read.

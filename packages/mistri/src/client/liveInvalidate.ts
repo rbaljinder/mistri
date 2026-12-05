@@ -94,7 +94,17 @@ const sameLiveKey = (value: unknown, key: Readonly<Record<string, unknown>>): bo
 /* ---------- which queries a change touches ---------- */
 
 /* Families whose read is a text, filed with the tables it answered from. */
-const TEXT = new Set(['run', 'count', 'breakdown', 'measure', 'mistri-ui']);
+const TEXT = new Set([
+  'run',
+  'count',
+  'breakdown',
+  'measure',
+  'mistri-ui',
+  'mistri-page',
+  'mistri-page-record',
+  'mistri-page-rows',
+  'dash-custom',
+]);
 const PLANNED_TEXT = new Set([...PLANNED_SECTION_READS].filter((family) => family !== 'page-list'));
 
 /** A text read with no tables filed: the rule it has always had after a write. */

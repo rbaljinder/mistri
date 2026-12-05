@@ -462,25 +462,31 @@ async function find(context: Context, session: ToolSession, input: Record<string
   };
   const records: Array<Record<string, unknown>> = [];
   const schema = await context.catalogSchema();
-  for (const resource of session.catalog.resources.map((each) => each.name).slice(0, 12)) {
-    const table = schema.tables.find((each) => each.id === resource);
-    const label = table && (await context.naming(table));
-    const [pk, ...more] = table ? primaryKey(table) : [];
-    if (!table || !label || !pk || more.length) continue;
-    try {
-      const { rows } = await context.run(
-        `${table.id} ${label} contains ${JSON.stringify(text.replaceAll('"', ''))} show ${pk}, ${label} limit 5`,
-        5,
-      );
-      for (const row of rows) {
-        const key = { [pk]: row[pk] };
-        context.read(table.id, key, row[label]);
-        records.push({ resource, id: row[pk], label: row[label], address: await context.addressOf(table.id, key) });
+  const perResource = await Promise.all(
+    session.catalog.resources.slice(0, 12).map(async ({ name: resource }) => {
+      const table = schema.tables.find((each) => each.id === resource);
+      const label = table && (await context.naming(table));
+      const [pk, ...more] = table ? primaryKey(table) : [];
+      if (!table || !label || !pk || more.length) return [] as Array<Record<string, unknown>>;
+      try {
+        const { rows } = await context.run(
+          `${table.id} ${label} contains ${JSON.stringify(text.replaceAll('"', ''))} show ${pk}, ${label} limit 5`,
+          5,
+        );
+        const found: Array<Record<string, unknown>> = [];
+        for (const row of rows) {
+          const key = { [pk]: row[pk] };
+          context.read(table.id, key, row[label]);
+          found.push({ resource, id: row[pk], label: row[label], address: await context.addressOf(table.id, key) });
+        }
+        return found;
+      } catch {
+        /* A table this text cannot be compared on is not a match. */
+        return [] as Array<Record<string, unknown>>;
       }
-    } catch {
-      /* A table this text cannot be compared on is not a match. */
-    }
-  }
+    }),
+  );
+  for (const batch of perResource) records.push(...batch);
   return {
     result: {
       ...catalog,

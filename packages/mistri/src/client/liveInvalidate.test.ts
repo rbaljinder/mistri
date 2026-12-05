@@ -297,3 +297,24 @@ test('a change that reaches a reviewed record makes its review stale; one to ano
   expect(reviewFresh(nine)).toBe(false);
   expect(reviewFresh(undefined)).toBe(false);
 });
+
+test('custom page and dashboard reads (mistri-page*, dash-custom) invalidate only when their filed tables change', async () => {
+  const pageLoader = await watch(['mistri-page', 'spoke', 0, 'home', '', {}], 'listing');
+  const pageRecord = await watch(['mistri-page-record', 'spoke', 0, 'item', 'listing', null, 1, null, null], 'listing');
+  const pageRows = await watch(['mistri-page-rows', 'spoke', 0, 'home', false, []], 'listing,seller');
+  const dashCustom = await watch(['dash-custom', 'widget-1', []], 'order');
+
+  invalidateLive(change({ listing: { keys: 'many', kinds: ['update'] } }), client);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(pageLoader).toHaveBeenCalledTimes(2);
+  expect(pageRecord).toHaveBeenCalledTimes(2);
+  expect(pageRows).toHaveBeenCalledTimes(2);
+  expect(dashCustom).toHaveBeenCalledTimes(1);
+
+  invalidateLive(change({ order: { keys: 'many', kinds: ['insert'] } }), client);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(pageLoader).toHaveBeenCalledTimes(2);
+  expect(pageRecord).toHaveBeenCalledTimes(2);
+  expect(pageRows).toHaveBeenCalledTimes(2);
+  expect(dashCustom).toHaveBeenCalledTimes(2);
+});

@@ -128,6 +128,10 @@ const indexName = (table: string, field: string): string => bounded(`${table}_${
 const keyIndexSql = (table: string): string =>
   `CREATE UNIQUE INDEX IF NOT EXISTS "${bounded(`${table}__key_idx`)}" ON "${table}" ("id", (coalesce("${TENANT_FIELD}", '')))`;
 
+/** Tenant equality index so tenant-scoped searches filter by tenant before scanning GIN matches. */
+const tenantIndexSql = (table: string): string =>
+  `CREATE INDEX IF NOT EXISTS "${bounded(`${table}__tenant_idx`)}" ON "${table}" ("${TENANT_FIELD}")`;
+
 /** The searchable fields of a declaration: word characters, without the reserved names, without repeats. */
 const searchableFields = (fields: readonly string[]): string[] => {
   const wanted: string[] = [];
@@ -217,6 +221,7 @@ async function openPool(connectionString: string): Promise<PgPool> {
 export class PostgresTsvectorIndex implements SearchIndex {
   readonly collectionPrefix: string;
   private pool: PgPool | undefined;
+  private poolOpening: Promise<PgPool> | undefined;
   /** The searchable fields each table held when last read; see `readFields` for when it is read again. */
   private readonly fields = new Map<string, string[]>();
 
@@ -227,15 +232,27 @@ export class PostgresTsvectorIndex implements SearchIndex {
     this.collectionPrefix = collectionPrefix;
   }
 
-  /** The pool, opened on first use, never at plug-in, so a deployment that declares the connection but serves no searched App never connects. */
+  /** The pool, opened on first use with single-flight coalescing, never at plug-in, so a deployment that declares the connection but serves no searched App never connects. */
   private async db(): Promise<PgPool> {
-    if (!this.pool) this.pool = await openPool(this.connectionString);
-    return this.pool;
+    if (this.pool) return this.pool;
+    if (!this.poolOpening) {
+      this.poolOpening = openPool(this.connectionString)
+        .then((opened) => {
+          this.pool = opened;
+          return opened;
+        })
+        .finally(() => {
+          this.poolOpening = undefined;
+        });
+    }
+    return this.poolOpening;
   }
 
   /** Ends the pool; the next call reopens it. For tests and shutdown — the index itself is tables in Postgres and survives. */
   async close(): Promise<void> {
-    const pool = this.pool;
+    const opening = this.poolOpening;
+    this.poolOpening = undefined;
+    const pool = this.pool ?? (opening ? await opening.catch(() => undefined) : undefined);
     this.pool = undefined;
     this.fields.clear();
     if (pool) await pool.end();
@@ -250,6 +267,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     if (!held) {
       await pool.query(createTableSql(table, wanted, true));
       await pool.query(keyIndexSql(table));
+      await pool.query(tenantIndexSql(table));
       for (const field of wanted) {
         await pool.query(`CREATE INDEX IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`);
       }
@@ -277,6 +295,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
         await client.query(`DROP TABLE "${table}"`);
         await client.query(`ALTER TABLE "${temp}" RENAME TO "${table}"`);
         await client.query(keyIndexSql(table));
+        await client.query(tenantIndexSql(table));
         for (const field of next) {
           await client.query(`CREATE INDEX IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`);
         }
@@ -316,6 +335,50 @@ export class PostgresTsvectorIndex implements SearchIndex {
         `INSERT INTO "${table}"(${quoted(columns)}) VALUES (${placeholders.join(', ')}) ON CONFLICT ("id", (coalesce("${TENANT_FIELD}", ''))) DO UPDATE SET ${sets}`,
         values,
       );
+    });
+  }
+
+  /** Bulk upsert documents in chunks using multi-row INSERT ... ON CONFLICT DO UPDATE. */
+  async upsertBatch(collection: string, documents: readonly SearchDocument[]): Promise<void> {
+    if (!documents.length) return;
+    if (documents.length === 1) return this.upsert(collection, documents[0]!);
+    const table = collectionTable(collection, this.collectionPrefix);
+    const fieldSet = new Set<string>();
+    for (const doc of documents) {
+      for (const key of Object.keys(doc)) if (key !== 'id' && key !== TENANT_FIELD) fieldSet.add(key);
+    }
+    await this.ensureCollection(table, [...fieldSet]);
+    const pool = await this.db();
+    /* Deduplicate by (id, tenant) within the batch so ON CONFLICT DO UPDATE never affects the same row twice in one statement. */
+    const deduped = new Map<string, SearchDocument>();
+    for (const doc of documents) deduped.set(`${doc[TENANT_FIELD] ?? ''}\0${doc.id}`, doc);
+    const uniqueDocs = [...deduped.values()];
+    await this.afresh(async (fresh) => {
+      const held = (await this.readFields(table, fresh)) ?? [];
+      const columns = ['id', ...held, TENANT_FIELD];
+      const sets = columns
+        .filter((column) => column !== 'id')
+        .map((column) => `"${column}" = EXCLUDED."${column}"`)
+        .join(', ');
+      const chunkSize = Math.max(1, Math.min(100, Math.floor(10_000 / Math.max(1, columns.length))));
+      for (let start = 0; start < uniqueDocs.length; start += chunkSize) {
+        const batch = uniqueDocs.slice(start, start + chunkSize);
+        const values: unknown[] = [];
+        const tuples: string[] = [];
+        let param = 1;
+        for (const doc of batch) {
+          const placeholders: string[] = [];
+          for (const column of columns) {
+            values.push(column === 'id' ? doc.id : (doc[column] ?? null));
+            placeholders.push(`$${param++}`);
+          }
+          tuples.push(`(${placeholders.join(', ')})`);
+        }
+        await pool.query(
+          `INSERT INTO "${table}"(${quoted(columns)}) VALUES ${tuples.join(', ')} ON CONFLICT ("id", (coalesce("${TENANT_FIELD}", ''))) DO UPDATE SET ${sets}`,
+          values,
+        );
+      }
     });
   }
 

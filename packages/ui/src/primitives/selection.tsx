@@ -517,17 +517,39 @@ export interface RangeSliderProps extends Omit<CleanElementProps<'div'>, 'defaul
   fieldClassName?: string;
 }
 
+const rangeFormatters = new Map<string, Intl.NumberFormat>();
+const rangeCurrencySymbols = new Map<string, string>();
+
+function cachedRangeFormatter(key: string, tag: string | undefined, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  let fmt = rangeFormatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(tag, options);
+    if (rangeFormatters.size >= 64) rangeFormatters.delete(rangeFormatters.keys().next().value!);
+    rangeFormatters.set(key, fmt);
+  }
+  return fmt;
+}
+
 function formatRangeValue(n: number, format: 'number' | 'money' | 'percent' | undefined, locale?: string, currency = 'USD'): string {
   const tag = resolveLocale(locale);
-  if (format === 'percent') return new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }).format(n / 100);
-  if (format === 'money') return new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
-  return new Intl.NumberFormat(tag).format(n);
+  if (format === 'percent')
+    return cachedRangeFormatter(`pct:${tag ?? ''}`, tag, { style: 'percent', maximumFractionDigits: 1 }).format(n / 100);
+  if (format === 'money')
+    return cachedRangeFormatter(`cur:${tag ?? ''}:${currency}`, tag, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+  return cachedRangeFormatter(`num:${tag ?? ''}`, tag).format(n);
 }
 
 function currencySymbolFor(locale?: string, currency = 'USD'): string {
   const tag = resolveLocale(locale);
-  const parts = new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).formatToParts(0);
-  return parts.find((p) => p.type === 'currency')?.value ?? '$';
+  const key = `${tag ?? ''}:${currency}`;
+  let symbol = rangeCurrencySymbols.get(key);
+  if (symbol === undefined) {
+    const fmt = cachedRangeFormatter(`cur:${key}`, tag, { style: 'currency', currency, maximumFractionDigits: 0 });
+    symbol = fmt.formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$';
+    if (rangeCurrencySymbols.size >= 64) rangeCurrencySymbols.delete(rangeCurrencySymbols.keys().next().value!);
+    rangeCurrencySymbols.set(key, symbol);
+  }
+  return symbol;
 }
 
 function parseNumericDraft(raw: string): number | null {
@@ -595,7 +617,7 @@ export function RangeSlider(props: RangeSliderProps): React.JSX.Element {
     (n: number) => (formatValue ? formatValue(n) : formatRangeValue(n, format, locale, currency)),
     [formatValue, format, locale, currency],
   );
-  const formatInputNumber = React.useCallback((n: number) => new Intl.NumberFormat(tag).format(n), [tag]);
+  const formatInputNumber = React.useCallback((n: number) => cachedRangeFormatter(`num:${tag ?? ''}`, tag).format(n), [tag]);
 
   const [lowDraft, setLowDraft] = React.useState<string | null>(null);
   const [highDraft, setHighDraft] = React.useState<string | null>(null);

@@ -37,6 +37,7 @@ import {
   type DirectoryTenantStatus,
   type ShardDirectory,
   type ShardDirectoryBinding,
+  type TopologyChangeEvent,
 } from './shardDirectory.js';
 
 const q = (logical: string): string => runtimeTable('postgres', logical);
@@ -218,13 +219,23 @@ export async function openPostgresShardDirectory(
 ): Promise<ShardDirectory> {
   const manager: PgConnectionManager = sharedPgConnections(url, SMALL_STORE_POOL);
   const now = options.now ?? Date.now;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(event?: TopologyChangeEvent) => void>();
   let wakeListener: CommandEventListener | undefined;
 
-  const fireListeners = () => {
+  const parseNotifyEvent = (payload?: string): TopologyChangeEvent | undefined => {
+    if (!payload) return undefined;
+    if (payload.startsWith('lookup:')) {
+      const rest = payload.slice('lookup:'.length);
+      const sep = rest.indexOf('\0');
+      if (sep > 0) return { kind: 'lookup', resource: rest.slice(0, sep), lookupKey: rest.slice(sep + 1) };
+    }
+    return undefined;
+  };
+
+  const fireListeners = (event?: TopologyChangeEvent) => {
     for (const listener of listeners) {
       try {
-        listener();
+        listener(event);
       } catch {
         /* Listener errors never fail directory operations. */
       }
@@ -254,15 +265,15 @@ export async function openPostgresShardDirectory(
     const target = options.listenUrl ?? (manager.pooler === 'transaction' ? undefined : url);
     if (target) {
       try {
-        wakeListener = await listenForWake(target, SHARD_TOPOLOGY_CHANNEL, fireListeners);
+        wakeListener = await listenForWake(target, SHARD_TOPOLOGY_CHANNEL, (payload) => fireListeners(parseNotifyEvent(payload)));
       } catch {
         /* Behind a pooler without a direct listen URL, callers fall back to CachedShardDirectory TTL. */
       }
     }
   }
 
-  const notifyInTx = async (client: PgQuery) => {
-    await client.query(`SELECT pg_notify('${SHARD_TOPOLOGY_CHANNEL}', '')`);
+  const notifyInTx = async (client: PgQuery, payload = '') => {
+    await client.query(`SELECT pg_notify('${SHARD_TOPOLOGY_CHANNEL}', $1)`, [payload]);
   };
 
   const listShards = async (): Promise<readonly DirectoryShardNode[]> => {
@@ -549,16 +560,19 @@ export async function openPostgresShardDirectory(
 
     async putLookup(entry: DirectoryLookupEntry) {
       const metaJson = JSON.stringify({ vbucket: entry.vbucket });
-      await manager.withWriteClient(async (client) => {
-        await client.query(
+      const updated = await manager.withWriteClient(async (client) => {
+        const { rows } = await client.query(
           `INSERT INTO ${ROUTE} (kind, route_key, sub_key, shard_id, tenant_id, status, meta_json)
            VALUES ('lookup', $1, $2, $3, NULL, 'active', $4)
-           ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, meta_json = EXCLUDED.meta_json`,
+           ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, meta_json = EXCLUDED.meta_json
+           RETURNING (xmax <> 0) AS updated`,
           [entry.resource, entry.lookupKey, entry.shardId, metaJson],
         );
-        await notifyInTx(client);
+        const wasUpdate = Boolean((rows[0] as { updated?: boolean } | undefined)?.updated);
+        if (wasUpdate) await notifyInTx(client, `lookup:${entry.resource}\0${entry.lookupKey}`);
+        return wasUpdate;
       });
-      fireListeners();
+      if (updated) fireListeners({ kind: 'lookup', resource: entry.resource, lookupKey: entry.lookupKey });
     },
 
     async getLookup(resource, lookupKey) {
@@ -580,16 +594,41 @@ export async function openPostgresShardDirectory(
       });
     },
 
+    async getLookups(resource, lookupKeys) {
+      const out = new Map<string, DirectoryLookupEntry>();
+      if (!lookupKeys.length) return out;
+      const unique = [...new Set(lookupKeys)];
+      const { rows } = await (
+        await manager.read()
+      ).query(
+        `SELECT route_key, sub_key, shard_id, meta_json FROM ${ROUTE}
+         WHERE kind = 'lookup' AND route_key = $1 AND sub_key = ANY($2::text[])`,
+        [resource, unique],
+      );
+      for (const row of rows) {
+        const r = row as Record<string, unknown>;
+        const meta = JSON.parse(String(r.meta_json)) as { vbucket: number };
+        const entry: DirectoryLookupEntry = Object.freeze({
+          resource: r.route_key as string,
+          lookupKey: r.sub_key as string,
+          shardId: r.shard_id as string,
+          vbucket: Number(meta.vbucket),
+        });
+        out.set(entry.lookupKey, entry);
+      }
+      return out;
+    },
+
     async removeLookup(resource, lookupKey) {
       const deleted = await manager.withWriteClient(async (client) => {
         const res = await client.query(`DELETE FROM ${ROUTE} WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`, [
           resource,
           lookupKey,
         ]);
-        if (res.rowCount) await notifyInTx(client);
+        if (res.rowCount) await notifyInTx(client, `lookup:${resource}\0${lookupKey}`);
         return Boolean(res.rowCount);
       });
-      if (deleted) fireListeners();
+      if (deleted) fireListeners({ kind: 'lookup', resource, lookupKey });
       return deleted;
     },
 

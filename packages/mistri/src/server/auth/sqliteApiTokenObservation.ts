@@ -195,14 +195,27 @@ function observeAccountToken(
  * ceiling before the person's and the API's narrow them. Any other token has
  * `oauth_grant_id IS NULL` and is exactly what it was.
  */
-function oauthRecord(db: DatabaseSync, record: Readonly<TokenRecord>, app: AppDef, oauth: OAuthCeiling | undefined, now: number) {
-  const rows = db
-    .prepare(
-      `SELECT k.app_id AS app_id, k.oauth_api_version AS version, g.revoked_at AS revoked_at, g.expires_at AS expires_at
+const OAUTH_RECORD_SQL = `SELECT k.app_id AS app_id, k.oauth_api_version AS version, g.revoked_at AS revoked_at, g.expires_at AS expires_at
        FROM main."${SQLITE_API_TOKEN_TABLES.token}" k JOIN main."${SQLITE_API_TOKEN_TABLES.grant}" g ON g.grant_id = k.oauth_grant_id
-       WHERE k.token_id = ? COLLATE BINARY`,
-    )
-    .all(record.id);
+       WHERE k.token_id = ? COLLATE BINARY`;
+
+const oauthStmtCache = new WeakMap<
+  DatabaseSync,
+  { schemaVersion: number; readonly versionStmt: ReturnType<DatabaseSync['prepare']>; stmt?: ReturnType<DatabaseSync['prepare']> }
+>();
+
+function oauthRecord(db: DatabaseSync, record: Readonly<TokenRecord>, app: AppDef, oauth: OAuthCeiling | undefined, now: number) {
+  let cache = oauthStmtCache.get(db);
+  if (!cache) {
+    cache = { schemaVersion: -1, versionStmt: db.prepare('PRAGMA main.schema_version') };
+    oauthStmtCache.set(db, cache);
+  }
+  const version = (cache.versionStmt.get() as { schema_version?: unknown } | undefined)?.schema_version;
+  if (typeof version !== 'number' || cache.schemaVersion !== version) {
+    cache.schemaVersion = typeof version === 'number' ? version : -1;
+    cache.stmt = db.prepare(OAUTH_RECORD_SQL);
+  }
+  const rows = (cache.stmt ??= db.prepare(OAUTH_RECORD_SQL)).all(record.id);
   if (!rows.length) return record;
   const [row] = rows;
   if (

@@ -26,7 +26,7 @@
  * back to the sign-in screen with it, and the screen says the sentence.
  */
 import { createHash } from 'node:crypto';
-import { signInState } from './signInState.js';
+import { signInState, signInStateGeneration } from './signInState.js';
 import {
   AUTH_PROVIDERS,
   NAMED_PROVIDER,
@@ -396,49 +396,106 @@ export function identityHooks(options: {
             throw error;
           }
           await signInState.put('idp', session.id, { provider: found.provider.name, at } satisfies Evidence, until);
+          putEvidenceCache(session.id, { provider: found.provider.name, at }, signInStateGeneration());
         },
       },
     },
   };
+  const EVIDENCE_CACHE_MAX = 8_192;
+  const EVIDENCE_CACHE_TTL_MS = 5 * 60_000;
+  let evidenceCacheGen = signInStateGeneration();
+  const evidenceCache = new Map<string, { readonly value: Evidence | null; readonly expiresAt: number }>();
+  const evidenceInFlight = new Map<string, Promise<Evidence | undefined>>();
+  const syncEvidenceCache = () => {
+    const gen = signInStateGeneration();
+    if (evidenceCacheGen !== gen) {
+      evidenceCache.clear();
+      evidenceCacheGen = gen;
+    }
+  };
+  const putEvidenceCache = (id: string, value: Evidence | null, gen: number) => {
+    if (gen !== signInStateGeneration()) return;
+    syncEvidenceCache();
+    evidenceCache.delete(id);
+    while (evidenceCache.size >= EVIDENCE_CACHE_MAX) {
+      const oldest = evidenceCache.keys().next().value;
+      if (oldest !== undefined) evidenceCache.delete(oldest);
+      else break;
+    }
+    evidenceCache.set(id, { value, expiresAt: Date.now() + EVIDENCE_CACHE_TTL_MS });
+  };
   const stepUp: StepUps = {
     evidence: async (id) => {
       if (!id) return undefined;
-      const kept = await signInState.read<Evidence>('idp', id);
-      if (kept && typeof kept.provider === 'string' && (kept.at === null || Number.isSafeInteger(kept.at))) {
-        return { provider: kept.provider, at: kept.at };
-      }
-      if (!options.adapter) return undefined;
-      let db: Pick<LedgerAdapter, 'findOne'>;
-      let row: { provider?: unknown } | null;
-      try {
-        db = await options.adapter();
-        row = await db.findOne<{ provider?: unknown }>({
-          model: IDP_SESSION_MODEL,
-          where: [{ field: 'sessionId', value: id }],
-        });
-      } catch {
-        // Fail closed when the auth store cannot be read: never treat an unknown session as a recent step-up.
-        return { provider: '', at: null };
-      }
-      if (!row || typeof row.provider !== 'string') return undefined;
-      const provider = row.provider;
-      try {
-        const mark = await db.findOne<{ identifier?: unknown; value?: unknown }>({
-          model: 'verification',
-          where: [{ field: 'id', value: stepUpId(id) }],
-        });
-        if (mark && mark.identifier === IDP_STEP_UP && typeof mark.value === 'string') {
-          const parsed = JSON.parse(mark.value) as { session?: unknown; provider?: unknown; at?: unknown };
-          if (parsed.session === id && parsed.provider === provider && (parsed.at === null || Number.isSafeInteger(parsed.at))) {
-            const recovered: Evidence = { provider, at: parsed.at as number | null };
-            void signInState.put('idp', id, recovered, Date.now() + 3_600_000).catch(() => {});
-            return recovered;
-          }
+      syncEvidenceCache();
+      const gen = evidenceCacheGen;
+      const now = Date.now();
+      const cached = evidenceCache.get(id);
+      if (cached) {
+        if (cached.expiresAt > now) {
+          evidenceCache.delete(id);
+          evidenceCache.set(id, cached);
+          return cached.value ?? undefined;
         }
-      } catch {
-        /* Fall through to fail-closed evidence below. */
+        evidenceCache.delete(id);
       }
-      return { provider, at: null };
+      let pending = evidenceInFlight.get(id);
+      if (!pending) {
+        pending = (async (): Promise<Evidence | undefined> => {
+          const kept = await signInState.read<Evidence>('idp', id);
+          if (kept && typeof kept.provider === 'string' && (kept.at === null || Number.isSafeInteger(kept.at))) {
+            const result: Evidence = { provider: kept.provider, at: kept.at };
+            putEvidenceCache(id, result, gen);
+            return result;
+          }
+          if (!options.adapter) {
+            putEvidenceCache(id, null, gen);
+            return undefined;
+          }
+          let db: Pick<LedgerAdapter, 'findOne'>;
+          let row: { provider?: unknown } | null;
+          try {
+            db = await options.adapter();
+            row = await db.findOne<{ provider?: unknown }>({
+              model: IDP_SESSION_MODEL,
+              where: [{ field: 'sessionId', value: id }],
+            });
+          } catch {
+            // Fail closed when the auth store cannot be read: never cache transient failures.
+            return { provider: '', at: null };
+          }
+          if (!row || typeof row.provider !== 'string') {
+            putEvidenceCache(id, null, gen);
+            return undefined;
+          }
+          const provider = row.provider;
+          try {
+            const mark = await db.findOne<{ identifier?: unknown; value?: unknown }>({
+              model: 'verification',
+              where: [{ field: 'id', value: stepUpId(id) }],
+            });
+            if (mark && mark.identifier === IDP_STEP_UP && typeof mark.value === 'string') {
+              const parsed = JSON.parse(mark.value) as { session?: unknown; provider?: unknown; at?: unknown };
+              if (parsed.session === id && parsed.provider === provider && (parsed.at === null || Number.isSafeInteger(parsed.at))) {
+                const recovered: Evidence = { provider, at: parsed.at as number | null };
+                putEvidenceCache(id, recovered, gen);
+                void signInState.put('idp', id, recovered, Date.now() + 3_600_000).catch(() => {});
+                return recovered;
+              }
+            }
+          } catch {
+            /* Fall through to fail-closed evidence below (not cached). */
+            return { provider, at: null };
+          }
+          const fallback: Evidence = { provider, at: null };
+          putEvidenceCache(id, fallback, gen);
+          return fallback;
+        })().finally(() => {
+          if (evidenceInFlight.get(id) === pending) evidenceInFlight.delete(id);
+        });
+        evidenceInFlight.set(id, pending);
+      }
+      return pending;
     },
   };
   return { hooks, stepUp };

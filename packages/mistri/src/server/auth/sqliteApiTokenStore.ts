@@ -47,6 +47,37 @@ function exact(raw: unknown, keys: readonly string[]): Record<string, unknown> {
   return value;
 }
 
+const STORE_META_SQL = `SELECT version, immutable, CAST(binding_json AS BLOB) AS binding_json, typeof(binding_json) AS binding_type,
+  (binding_json = ? COLLATE BINARY) AS matches
+  FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`;
+const LOOKUP_PROJECTION = apiTokenSqlColumns
+  .flatMap((name) => [`${times.has(name) ? name : `CAST(${name} AS BLOB)`} AS "${name}"`, `typeof(${name}) AS "type_${name}"`])
+  .join(',');
+const LOOKUP_SQL = `SELECT ${LOOKUP_PROJECTION} FROM ${table} WHERE token_id = ? COLLATE BINARY AND app_id = ? COLLATE BINARY`;
+const INSERT_SQL = `INSERT INTO ${table} (${apiTokenSqlColumns.join(',')}) VALUES (${apiTokenSqlColumns.map(() => '?').join(',')})`;
+const REVOKE_SQL = `UPDATE ${table} SET version=?,revoked_at=?,revoked_by=?
+  WHERE token_id = ? COLLATE BINARY AND app_id = ? COLLATE BINARY AND version = ? COLLATE BINARY AND revoked_at IS NULL`;
+
+interface SqliteTokenStoreCache {
+  schemaVersion: number;
+  readonly versionStmt: ReturnType<DatabaseSync['prepare']>;
+  metaStmt?: ReturnType<DatabaseSync['prepare']>;
+  lookupStmt?: ReturnType<DatabaseSync['prepare']>;
+  insertStmt?: ReturnType<DatabaseSync['prepare']>;
+  revokeStmt?: ReturnType<DatabaseSync['prepare']>;
+}
+
+const tokenStoreCaches = new WeakMap<DatabaseSync, SqliteTokenStoreCache>();
+
+function sqliteTokenCacheOf(db: DatabaseSync): SqliteTokenStoreCache {
+  let cache = tokenStoreCaches.get(db);
+  if (!cache) {
+    cache = { schemaVersion: -1, versionStmt: db.prepare('PRAGMA main.schema_version') };
+    tokenStoreCaches.set(db, cache);
+  }
+  return cache;
+}
+
 export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: string; storeId: string }, assertCurrent: () => void) {
   try {
     const capturedOwner = exact(snapshot(input, 4096).value, ['appId', 'storeId']);
@@ -55,26 +86,33 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
     const owner = Object.freeze({ appId: capturedOwner.appId, storeId: capturedOwner.storeId });
     const expectedBinding = encodeApiTokenStoreBinding(owner.appId, owner.storeId);
     if (isProxy(db) || !(db instanceof DatabaseSync) || typeof assertCurrent !== 'function' || isProxy(assertCurrent)) return refuse();
+    const cache = sqliteTokenCacheOf(db);
     const active = () => {
       if (!db.isTransaction) return refuse();
       const result = assertCurrent() as unknown;
       if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
       if (result !== undefined || !db.isTransaction) return refuse();
     };
-    const verified = () => {
-      active();
+    const ensureLayout = () => {
+      const row = cache.versionStmt.get() as { schema_version?: unknown } | undefined;
+      const version = typeof row?.schema_version === 'number' ? row.schema_version : -2;
+      if (cache.schemaVersion === version && version >= 0) return;
       try {
         assertSqliteAuthTokenLayout(db);
       } catch {
+        cache.schemaVersion = -1;
         return refuse(layoutMessage(sqliteStoreMetaVersion(db, API_TOKEN_STORE_ID)));
       }
-      const rows = db
-        .prepare(
-          `SELECT version, immutable, CAST(binding_json AS BLOB) AS binding_json, typeof(binding_json) AS binding_type,
-          (binding_json = ? COLLATE BINARY) AS matches
-          FROM main."${STORE_META_TABLE}" WHERE store_id = ? COLLATE BINARY`,
-        )
-        .all(expectedBinding, API_TOKEN_STORE_ID);
+      cache.schemaVersion = version;
+      cache.metaStmt = undefined;
+      cache.lookupStmt = undefined;
+      cache.insertStmt = undefined;
+      cache.revokeStmt = undefined;
+    };
+    const verified = () => {
+      active();
+      ensureLayout();
+      const rows = (cache.metaStmt ??= db.prepare(STORE_META_SQL)).all(expectedBinding, API_TOKEN_STORE_ID);
       if (rows.length !== 1) return refuse();
       const meta = rows[0];
       const binding = meta.binding_type === 'text' ? text(meta.binding_json) : null;
@@ -106,12 +144,7 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
     };
     const lookup = (id: string) => {
       assertApiTokenSecretId(id);
-      const projection = apiTokenSqlColumns
-        .flatMap((name) => [`${times.has(name) ? name : `CAST(${name} AS BLOB)`} AS "${name}"`, `typeof(${name}) AS "type_${name}"`])
-        .join(',');
-      const rows = db
-        .prepare(`SELECT ${projection} FROM ${table} WHERE token_id = ? COLLATE BINARY AND app_id = ? COLLATE BINARY`)
-        .all(id, owner.appId);
+      const rows = (cache.lookupStmt ??= db.prepare(LOOKUP_SQL)).all(id, owner.appId);
       active();
       if (rows.length > 1) return refuse();
       if (!rows.length) return null;
@@ -143,9 +176,7 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
           const stored = captureStoredApiToken(value);
           if (stored.record.appId !== owner.appId) return refuse();
           const row = encodeApiTokenSqlRow(stored);
-          const result = db
-            .prepare(`INSERT INTO ${table} (${apiTokenSqlColumns.join(',')}) VALUES (${apiTokenSqlColumns.map(() => '?').join(',')})`)
-            .run(...apiTokenSqlColumns.map((name) => row[name]));
+          const result = (cache.insertStmt ??= db.prepare(INSERT_SQL)).run(...apiTokenSqlColumns.map((name) => row[name]));
           active();
           if (result.changes !== 1) return refuse();
         }),
@@ -155,17 +186,14 @@ export function createSqliteApiTokenStore(db: DatabaseSync, input: { appId: stri
           assertApiTokenSecretId(request.tokenId);
           if (request.appId !== owner.appId) return refuse();
           const plan = planApiTokenRevocation(lookup(request.tokenId), request);
-          const result = db
-            .prepare(`UPDATE ${table} SET version=?,revoked_at=?,revoked_by=?
-          WHERE token_id = ? COLLATE BINARY AND app_id = ? COLLATE BINARY AND version = ? COLLATE BINARY AND revoked_at IS NULL`)
-            .run(
-              plan.next.version,
-              plan.next.record.revokedAt!,
-              plan.next.record.revokedBy!,
-              plan.where.tokenId,
-              plan.where.appId,
-              plan.where.version,
-            );
+          const result = (cache.revokeStmt ??= db.prepare(REVOKE_SQL)).run(
+            plan.next.version,
+            plan.next.record.revokedAt!,
+            plan.next.record.revokedBy!,
+            plan.where.tokenId,
+            plan.where.appId,
+            plan.where.version,
+          );
           active();
           if (result.changes !== 1) return refuse();
         }),

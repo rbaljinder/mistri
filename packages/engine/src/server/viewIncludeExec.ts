@@ -133,6 +133,19 @@ export async function runChildIncludes(
     return { ok: true, included };
   }
 
+  type PreparedSpec = {
+    readonly spec: (typeof specs)[number];
+    readonly childTable: NonNullable<ReturnType<typeof findTable>>;
+    readonly requestedPaths: readonly string[];
+    readonly outPaths: readonly string[];
+    readonly chunkPlans: ReadonlyArray<{
+      readonly filterGroups: NonNullable<ViewDef['filter']>['groups'];
+      readonly orderBy: ViewDef['orderBy'];
+      readonly tupleCount: number;
+    }>;
+  };
+  const preparedSpecs: PreparedSpec[] = [];
+
   for (let idx = 0; idx < specs.length; idx++) {
     const spec = specs[idx]!;
     const childTable = findTable(schema, spec.from);
@@ -167,8 +180,6 @@ export async function runChildIncludes(
     if (spec.query) extraText = andQuery(extraText, spec.query);
 
     const outPaths = spec.show?.length ? [...new Set([...spec.show, ...childPk])] : childTable.columns.map((c) => c.name);
-    const rowsByParent: Record<string, Record<string, unknown>[]> = Object.create(null);
-    let totalCollected = 0;
 
     type ChunkPlan = {
       filterGroups: NonNullable<ViewDef['filter']>['groups'];
@@ -220,28 +231,62 @@ export async function runChildIncludes(
       }
     }
 
-    for (let cIdx = 0; cIdx < chunkPlans.length; cIdx++) {
-      const remaining = CHILD_TOTAL_CAP - totalCollected;
-      if (remaining <= 0) break;
-      const plan = chunkPlans[cIdx]!;
-      const childView: ViewDef = {
-        id: `include:${spec.alias}`,
-        name: spec.alias,
-        base: childTable.id,
-        columns: requestedPaths.map((path) => ({ path })),
-        ...(plan.filterGroups.length ? { filter: { groups: plan.filterGroups } } : {}),
-        ...(plan.orderBy?.length ? { orderBy: plan.orderBy } : {}),
-      };
-      const fetchLimit = Math.min(plan.tupleCount * spec.limit, remaining);
-      if (idx === specs.length - 1 && cIdx === chunkPlans.length - 1) lastWave?.();
-      const { view: validatedChild, result: childResult } = await readView(
-        adapter,
-        schema,
-        childView,
-        { limit: fetchLimit, offset: 0 },
-        'none',
-      );
+    preparedSpecs.push({ spec, childTable, requestedPaths, outPaths, chunkPlans });
+  }
 
+  type ReadTask = {
+    readonly specIndex: number;
+    readonly view: ViewDef;
+    readonly limit: number;
+  };
+  const tasks: ReadTask[] = [];
+  preparedSpecs.forEach((prepared, specIndex) => {
+    const { spec, childTable, requestedPaths, chunkPlans } = prepared;
+    for (const plan of chunkPlans) {
+      tasks.push({
+        specIndex,
+        view: {
+          id: `include:${spec.alias}`,
+          name: spec.alias,
+          base: childTable.id,
+          columns: requestedPaths.map((path) => ({ path })),
+          ...(plan.filterGroups.length ? { filter: { groups: plan.filterGroups } } : {}),
+          ...(plan.orderBy?.length ? { orderBy: plan.orderBy } : {}),
+        },
+        limit: Math.min(plan.tupleCount * spec.limit, CHILD_TOTAL_CAP),
+      });
+    }
+  });
+
+  const runTask = (task: ReadTask) => readView(adapter, schema, task.view, { limit: task.limit, offset: 0 }, 'none');
+  type ReadResult = Awaited<ReturnType<typeof runTask>>;
+  let taskResults: ReadResult[];
+  if (!lastWave) {
+    taskResults = await Promise.all(tasks.map(runTask));
+  } else if (tasks.length === 0) {
+    lastWave();
+    taskResults = [];
+  } else {
+    const earlier = tasks.length > 1 ? await Promise.all(tasks.slice(0, -1).map(runTask)) : [];
+    lastWave();
+    const finalResult = await runTask(tasks[tasks.length - 1]!);
+    taskResults = [...earlier, finalResult];
+  }
+
+  const resultsBySpec: ReadResult[][] = preparedSpecs.map(() => []);
+  tasks.forEach((task, i) => {
+    resultsBySpec[task.specIndex]!.push(taskResults[i]!);
+  });
+
+  for (let specIndex = 0; specIndex < preparedSpecs.length; specIndex++) {
+    const prepared = preparedSpecs[specIndex]!;
+    const chunkResults = resultsBySpec[specIndex]!;
+    const { spec, outPaths } = prepared;
+    const rowsByParent: Record<string, Record<string, unknown>[]> = Object.create(null);
+    let totalCollected = 0;
+
+    for (const { view: validatedChild, result: childResult } of chunkResults) {
+      if (totalCollected >= CHILD_TOTAL_CAP) break;
       const pathToKey = new Map<string, string>();
       validatedChild.columns.forEach((col, i) => {
         if (childResult.columns[i] !== undefined && !pathToKey.has(col.path)) {

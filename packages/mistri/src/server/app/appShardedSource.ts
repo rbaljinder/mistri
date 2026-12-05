@@ -18,12 +18,12 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { TableShardPlacement } from '@mistriwork/engine/shared/shardPlan.js';
 import { createShardRouter } from '@mistriwork/engine/shared/sharding.js';
 import { openPostgresShardDirectory } from '../../adapters/sharding/postgresShardDirectory.js';
-import type { ShardDirectory } from '../../adapters/sharding/shardDirectory.js';
+import { CachedShardDirectory } from '../../adapters/sharding/shardDirectory.js';
 import type { AppDef } from '../../shared/app.js';
 
 interface OpenedShardedEntry {
   adapter?: ShardedAdapter;
-  directory?: ShardDirectory;
+  directory?: CachedShardDirectory;
   opening?: Promise<{ adapter: ShardedAdapter; schema: DatabaseSchema }>;
   schema?: DatabaseSchema;
 }
@@ -94,13 +94,13 @@ export async function openShardedAppSource(
 
     const nodeById = new Map(shards.nodes.map((node) => [node.id, node]));
     const needsLookup = Object.values(placements).some((p) => p.kind === 'sharded' && p.id === 'directory');
-    let directory: ShardDirectory | undefined;
+    let directory: CachedShardDirectory | undefined;
     if (needsLookup && shards.directory) {
       const resolvedDir = await resolveConnection(`${config.name}:directory`, shards.directory, {
         secrets: true,
         environment: registry.environment,
       });
-      directory = await openPostgresShardDirectory(resolvedDir.url);
+      directory = new CachedShardDirectory(await openPostgresShardDirectory(resolvedDir.url));
     }
 
     const adapter = createShardedAdapter({

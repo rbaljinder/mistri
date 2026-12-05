@@ -97,6 +97,10 @@ export class TenantMovedError extends Error {
   }
 }
 
+export type TopologyChangeEvent =
+  | Readonly<{ readonly kind: 'all' }>
+  | Readonly<{ readonly kind: 'lookup'; readonly resource: string; readonly lookupKey: string }>;
+
 export interface ShardDirectory {
   listShards(): Promise<readonly DirectoryShardNode[]>;
   registerShard(node: Omit<DirectoryShardNode, 'updatedAt'>): Promise<DirectoryShardNode>;
@@ -128,12 +132,13 @@ export interface ShardDirectory {
   /** Opt-in non-tenant lookup vindex for natural keys and legacy PKs. */
   putLookup(entry: DirectoryLookupEntry): Promise<void>;
   getLookup(resource: string, lookupKey: string): Promise<DirectoryLookupEntry | undefined>;
+  getLookups?(resource: string, lookupKeys: readonly string[]): Promise<ReadonlyMap<string, DirectoryLookupEntry>>;
   removeLookup(resource: string, lookupKey: string): Promise<boolean>;
 
   /** Build an immutable ShardRouter snapshot from the currently registered shards. */
   router(): Promise<ShardRouter>;
   /** Subscribe to topology / placement change notifications; returns unsubscribe. */
-  onTopologyChange(listener: () => void): () => void;
+  onTopologyChange(listener: (event?: TopologyChangeEvent) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -147,7 +152,7 @@ export class MemoryShardDirectory implements ShardDirectory {
   private readonly accountTenants = new Map<string, DirectoryAccountTenant>();
   private readonly hosts = new Map<string, DirectoryHostEntry>();
   private readonly lookups = new Map<string, DirectoryLookupEntry>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(event?: TopologyChangeEvent) => void>();
   private readonly strategy: ShardStrategy;
   private readonly buckets: number;
 
@@ -165,10 +170,10 @@ export class MemoryShardDirectory implements ShardDirectory {
 
   private readonly now: () => number;
 
-  private notify(): void {
+  private notify(event?: TopologyChangeEvent): void {
     for (const listener of this.listeners) {
       try {
-        listener();
+        listener(event);
       } catch {
         /* Listener errors must never break directory writes. */
       }
@@ -324,17 +329,28 @@ export class MemoryShardDirectory implements ShardDirectory {
 
   async putLookup(entry: DirectoryLookupEntry): Promise<void> {
     if (!this.shards.has(entry.shardId)) throw new Error(`Unknown shard "${entry.shardId}".`);
-    this.lookups.set(`${entry.resource}\0${entry.lookupKey}`, Object.freeze({ ...entry }));
-    this.notify();
+    const key = `${entry.resource}\0${entry.lookupKey}`;
+    const existed = this.lookups.has(key);
+    this.lookups.set(key, Object.freeze({ ...entry }));
+    if (existed) this.notify({ kind: 'lookup', resource: entry.resource, lookupKey: entry.lookupKey });
   }
 
   async getLookup(resource: string, lookupKey: string): Promise<DirectoryLookupEntry | undefined> {
     return this.lookups.get(`${resource}\0${lookupKey}`);
   }
 
+  async getLookups(resource: string, lookupKeys: readonly string[]): Promise<ReadonlyMap<string, DirectoryLookupEntry>> {
+    const out = new Map<string, DirectoryLookupEntry>();
+    for (const lookupKey of lookupKeys) {
+      const found = this.lookups.get(`${resource}\0${lookupKey}`);
+      if (found) out.set(lookupKey, found);
+    }
+    return out;
+  }
+
   async removeLookup(resource: string, lookupKey: string): Promise<boolean> {
     const deleted = this.lookups.delete(`${resource}\0${lookupKey}`);
-    if (deleted) this.notify();
+    if (deleted) this.notify({ kind: 'lookup', resource, lookupKey });
     return deleted;
   }
 
@@ -350,7 +366,7 @@ export class MemoryShardDirectory implements ShardDirectory {
     });
   }
 
-  onTopologyChange(listener: () => void): () => void {
+  onTopologyChange(listener: (event?: TopologyChangeEvent) => void): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   }
@@ -366,14 +382,20 @@ interface CacheEntry<T> {
 }
 
 /**
- * Bounded in-process cache in front of a `ShardDirectory` so hot-path tenant
- * and lookup routing requires zero control-plane round trips, while still
- * invalidating instantly on `onTopologyChange` or `TenantMovedError`.
+ * Bounded LRU + single-flight in-process cache in front of a `ShardDirectory`
+ * so hot-path tenant, host, and lookup routing requires zero control-plane
+ * round trips, while still invalidating instantly on `onTopologyChange` or
+ * `TenantMovedError`.
  */
 export class CachedShardDirectory {
   private readonly tenantRoutes = new Map<string, CacheEntry<string | undefined>>();
   private readonly lookupRoutes = new Map<string, CacheEntry<DirectoryLookupEntry | undefined>>();
+  private readonly hostRoutes = new Map<string, CacheEntry<DirectoryHostEntry | undefined>>();
+  private readonly tenantInFlight = new Map<string, Promise<string | undefined>>();
+  private readonly lookupInFlight = new Map<string, Promise<DirectoryLookupEntry | undefined>>();
+  private readonly hostInFlight = new Map<string, Promise<DirectoryHostEntry | undefined>>();
   private routerCache?: CacheEntry<ShardRouter>;
+  private routerInFlight?: Promise<ShardRouter>;
   private epoch = 0;
   private readonly unsubscribe: () => void;
   private readonly ttlMs: number;
@@ -387,49 +409,158 @@ export class CachedShardDirectory {
     this.ttlMs = options.ttlMs ?? 60_000;
     this.maxEntries = options.maxEntries ?? 16_384;
     this.now = options.now ?? Date.now;
-    this.unsubscribe = underlying.onTopologyChange(() => this.invalidateAll());
+    this.unsubscribe = underlying.onTopologyChange((event) => {
+      if (event?.kind === 'lookup') {
+        this.invalidateLookup(event.resource, event.lookupKey);
+        return;
+      }
+      this.invalidateAll();
+    });
+  }
+
+  private putLru<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
+    map.delete(key);
+    while (map.size >= this.maxEntries) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+      else break;
+    }
+    map.set(key, { value, expiresAt: this.now() + this.ttlMs });
+  }
+
+  private getLru<T>(map: Map<string, CacheEntry<T>>, key: string, at: number): CacheEntry<T> | undefined {
+    const hit = map.get(key);
+    if (!hit) return undefined;
+    if (hit.expiresAt <= at) {
+      map.delete(key);
+      return undefined;
+    }
+    map.delete(key);
+    map.set(key, hit);
+    return hit;
   }
 
   async shardForTenant(tenantId: string): Promise<string | undefined> {
     const at = this.now();
-    const hit = this.tenantRoutes.get(tenantId);
-    if (hit && hit.expiresAt > at) return hit.value;
-    const seen = this.epoch;
-    const shardId = await this.underlying.shardForTenant(tenantId);
-    if (shardId !== undefined && this.epoch === seen) {
-      if (this.tenantRoutes.size >= this.maxEntries) {
-        const oldest = this.tenantRoutes.keys().next().value;
-        if (oldest !== undefined) this.tenantRoutes.delete(oldest);
-      }
-      this.tenantRoutes.set(tenantId, { value: shardId, expiresAt: this.now() + this.ttlMs });
+    const hit = this.getLru(this.tenantRoutes, tenantId, at);
+    if (hit) return hit.value;
+    let pending = this.tenantInFlight.get(tenantId);
+    if (!pending) {
+      const seen = this.epoch;
+      pending = this.underlying
+        .shardForTenant(tenantId)
+        .then((shardId) => {
+          if (shardId !== undefined && this.epoch === seen) this.putLru(this.tenantRoutes, tenantId, shardId);
+          return shardId;
+        })
+        .finally(() => {
+          if (this.tenantInFlight.get(tenantId) === pending) this.tenantInFlight.delete(tenantId);
+        });
+      this.tenantInFlight.set(tenantId, pending);
     }
-    return shardId;
+    return pending;
+  }
+
+  async getHost(host: string): Promise<DirectoryHostEntry | undefined> {
+    const normalized = host.toLowerCase();
+    const at = this.now();
+    const hit = this.getLru(this.hostRoutes, normalized, at);
+    if (hit) return hit.value;
+    let pending = this.hostInFlight.get(normalized);
+    if (!pending) {
+      const seen = this.epoch;
+      pending = this.underlying
+        .getHost(normalized)
+        .then((entry) => {
+          if (entry !== undefined && this.epoch === seen) this.putLru(this.hostRoutes, normalized, entry);
+          return entry;
+        })
+        .finally(() => {
+          if (this.hostInFlight.get(normalized) === pending) this.hostInFlight.delete(normalized);
+        });
+      this.hostInFlight.set(normalized, pending);
+    }
+    return pending;
   }
 
   async getLookup(resource: string, lookupKey: string): Promise<DirectoryLookupEntry | undefined> {
     const key = `${resource}\0${lookupKey}`;
     const at = this.now();
-    const hit = this.lookupRoutes.get(key);
-    if (hit && hit.expiresAt > at) return hit.value;
-    const seen = this.epoch;
-    const found = await this.underlying.getLookup(resource, lookupKey);
-    if (found !== undefined && this.epoch === seen) {
-      if (this.lookupRoutes.size >= this.maxEntries) {
-        const oldest = this.lookupRoutes.keys().next().value;
-        if (oldest !== undefined) this.lookupRoutes.delete(oldest);
-      }
-      this.lookupRoutes.set(key, { value: found, expiresAt: this.now() + this.ttlMs });
+    const hit = this.getLru(this.lookupRoutes, key, at);
+    if (hit) return hit.value;
+    let pending = this.lookupInFlight.get(key);
+    if (!pending) {
+      const seen = this.epoch;
+      pending = this.underlying
+        .getLookup(resource, lookupKey)
+        .then((found) => {
+          if (found !== undefined && this.epoch === seen) this.putLru(this.lookupRoutes, key, found);
+          return found;
+        })
+        .finally(() => {
+          if (this.lookupInFlight.get(key) === pending) this.lookupInFlight.delete(key);
+        });
+      this.lookupInFlight.set(key, pending);
     }
-    return found;
+    return pending;
+  }
+
+  async getLookups(resource: string, lookupKeys: readonly string[]): Promise<ReadonlyMap<string, DirectoryLookupEntry>> {
+    const out = new Map<string, DirectoryLookupEntry>();
+    if (!lookupKeys.length) return out;
+    const at = this.now();
+    const missing: string[] = [];
+    for (const lookupKey of new Set(lookupKeys)) {
+      const hit = this.getLru(this.lookupRoutes, `${resource}\0${lookupKey}`, at);
+      if (hit?.value) out.set(lookupKey, hit.value);
+      else missing.push(lookupKey);
+    }
+    if (!missing.length) return out;
+    if (this.underlying.getLookups && missing.length > 1) {
+      const seen = this.epoch;
+      const fetched = await this.underlying.getLookups(resource, missing);
+      for (const [k, entry] of fetched) {
+        out.set(k, entry);
+        if (this.epoch === seen) this.putLru(this.lookupRoutes, `${resource}\0${k}`, entry);
+      }
+      return out;
+    }
+    const entries = await Promise.all(missing.map((k) => this.getLookup(resource, k)));
+    missing.forEach((k, i) => {
+      const found = entries[i];
+      if (found) out.set(k, found);
+    });
+    return out;
+  }
+
+  async putLookup(entry: DirectoryLookupEntry): Promise<void> {
+    await this.underlying.putLookup(entry);
+    this.putLru(this.lookupRoutes, `${entry.resource}\0${entry.lookupKey}`, Object.freeze({ ...entry }));
+  }
+
+  async removeLookup(resource: string, lookupKey: string): Promise<boolean> {
+    const deleted = await this.underlying.removeLookup(resource, lookupKey);
+    this.invalidateLookup(resource, lookupKey);
+    return deleted;
   }
 
   async router(): Promise<ShardRouter> {
     const at = this.now();
     if (this.routerCache && this.routerCache.expiresAt > at) return this.routerCache.value;
-    const seen = this.epoch;
-    const built = await this.underlying.router();
-    if (this.epoch === seen) this.routerCache = { value: built, expiresAt: this.now() + this.ttlMs };
-    return built;
+    if (!this.routerInFlight) {
+      const seen = this.epoch;
+      const pending = this.underlying
+        .router()
+        .then((built) => {
+          if (this.epoch === seen) this.routerCache = { value: built, expiresAt: this.now() + this.ttlMs };
+          return built;
+        })
+        .finally(() => {
+          if (this.routerInFlight === pending) this.routerInFlight = undefined;
+        });
+      this.routerInFlight = pending;
+    }
+    return this.routerInFlight;
   }
 
   invalidateTenant(tenantId: string): void {
@@ -446,6 +577,7 @@ export class CachedShardDirectory {
     this.epoch++;
     this.tenantRoutes.clear();
     this.lookupRoutes.clear();
+    this.hostRoutes.clear();
     this.routerCache = undefined;
   }
 

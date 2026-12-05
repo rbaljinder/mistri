@@ -566,10 +566,15 @@ class SearchIndexer {
           offset: 0,
         });
         const followed = await followPaths(adapter, found, read.rows);
-        for (let i = 0; i < read.rows.length; i += 4) {
-          await Promise.all(
-            read.rows.slice(i, i + 4).map((row) => index.upsert(collection, documentOf(row, found, tenantColumn, followed))),
-          );
+        if (index.upsertBatch && read.rows.length > 1) {
+          const docs = read.rows.map((row) => documentOf(row, found, tenantColumn, followed));
+          await index.upsertBatch(collection, docs);
+        } else {
+          for (let i = 0; i < read.rows.length; i += 4) {
+            await Promise.all(
+              read.rows.slice(i, i + 4).map((row) => index.upsert(collection, documentOf(row, found, tenantColumn, followed))),
+            );
+          }
         }
         indexed += read.rows.length;
         if (read.rows.length < page) break;

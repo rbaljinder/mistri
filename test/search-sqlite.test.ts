@@ -236,4 +236,24 @@ describe('the SQLite search pack', () => {
     assert.deepEqual(await index.search('bad-name; DROP TABLE x', 'stone', ['name'], 10), []);
     provider.close();
   });
+
+  test('upsertBatch indexes and updates documents in one transaction with tenant isolation', async () => {
+    const db = new DatabaseSync(':memory:');
+    const index = new SqliteFtsIndex(db, 'mistri');
+    const table = 'mistri_test_app_batch';
+    await index.ensureCollection(table, ['name', 'note', 'mistri_tenant']);
+    await index.upsertBatch(table, [
+      { id: '1', name: 'Oak table', note: 'Dining room', mistri_tenant: 't-a' },
+      { id: '2', name: 'Oak chair', note: 'Living room', mistri_tenant: 't-a' },
+      { id: '1', name: 'Oak bench', note: 'Entryway', mistri_tenant: 't-b' },
+    ]);
+    assert.deepEqual((await index.search(table, 'oak', ['name', 'note'], 10, { field: 'mistri_tenant', value: 't-a' })).sort(), ['1', '2']);
+    assert.deepEqual(await index.search(table, 'oak', ['name', 'note'], 10, { field: 'mistri_tenant', value: 't-b' }), ['1']);
+    // Updating id=1 in t-a via upsertBatch replaces only t-a's copy.
+    await index.upsertBatch(table, [{ id: '1', name: 'Walnut table', note: 'Dining room', mistri_tenant: 't-a' }]);
+    assert.deepEqual(await index.search(table, 'walnut', ['name', 'note'], 10, { field: 'mistri_tenant', value: 't-a' }), ['1']);
+    assert.deepEqual(await index.search(table, 'oak', ['name', 'note'], 10, { field: 'mistri_tenant', value: 't-a' }), ['2']);
+    assert.deepEqual(await index.search(table, 'oak', ['name', 'note'], 10, { field: 'mistri_tenant', value: 't-b' }), ['1']);
+    db.close();
+  });
 });

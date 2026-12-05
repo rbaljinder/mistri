@@ -16,6 +16,7 @@ import { loadAppRuntimeResources, appSourceConnections } from '../app/appRuntime
 import { authorizeResources } from '../app/appAccess.js';
 import { acquireSqliteApiTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
+import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
 import { createApiReadView } from './apiReadView.js';
 import { materializeApiReadResult } from './apiReadResult.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -93,24 +94,38 @@ export async function createSqliteApiReadOwner(
     const single = bindings.size === 1;
     const configs = new Map([...new Set(bindings.values())].map((id) => [id, registry.configOf(id)]));
     if ([...configs.values()].some((config) => !config)) return refuse();
-    const configuration = JSON.stringify([...configs.values()].map((config) => captureTenantData(config))),
-      definition = JSON.stringify(initial.app);
+    const rawInitialApp = data(initial.loaded, 'app');
+    const rawAppFrozen = isDeeplyFrozen(rawInitialApp);
+    const configsFrozen = [...configs.values()].every((config) => isDeeplyFrozen(config));
+    const matchInitialApp = rawAppFrozen ? undefined : compileCapturedTenantMatcher(initial.app);
+    const configMatchers = configsFrozen
+      ? []
+      : [...configs.entries()].map(([id, config]) => [id, compileCapturedTenantMatcher(captureTenantData(config))] as const);
     let retired = false;
     let clearResults = () => {};
     const assertAdapterCurrent = new Map<string, () => void>();
+    const authBinding = captureAppAuthRuntime(initial.auth);
     const current = () => {
       try {
-        const observed = state(host);
         if (
           retired ||
-          observed.loaded !== initial.loaded ||
-          observed.auth !== initial.auth ||
-          JSON.stringify(observed.app) !== definition ||
-          [...configs].some(([id, config]) => registry.configOf(id) !== config) ||
-          JSON.stringify([...configs.values()].map((config) => captureTenantData(config))) !== configuration
+          data(host, 'unavailable') ||
+          data(host, 'loadError') ||
+          data(host, 'app') !== initial.loaded ||
+          data(host, 'auth') !== initial.auth
         )
           return refuse();
-        captureAppAuthRuntime(initial.auth).assertCurrent();
+        const observedRawApp = data(initial.loaded, 'app');
+        if (!(rawAppFrozen && observedRawApp === rawInitialApp)) {
+          if (!(matchInitialApp ?? compileCapturedTenantMatcher(initial.app))(observedRawApp)) return refuse();
+        }
+        for (const [id, config] of configs) if (registry.configOf(id) !== config) return refuse();
+        if (!configsFrozen) {
+          for (const [id, matchConfig] of configMatchers) {
+            if (!matchConfig(configs.get(id))) return refuse();
+          }
+        }
+        authBinding.assertCurrent();
         for (const check of assertAdapterCurrent.values()) check();
       } catch {
         retired = true;

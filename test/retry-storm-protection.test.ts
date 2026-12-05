@@ -46,7 +46,7 @@ import {
 } from '../packages/mistri/src/server/commands/commandErrors.js';
 import { businessCommandHttpError } from '../packages/mistri/src/server/commands/businessCommandHttp.js';
 import { defineCommand, defineCommands } from '../packages/mistri/src/server/commands/businessCommands.js';
-import { bindBusinessCommands } from '../packages/mistri/src/server/commands/businessCommandAccess.js';
+import { bindBusinessCommands, createVerifiedBusinessCommandBinder } from '../packages/mistri/src/server/commands/businessCommandAccess.js';
 import { executeBusinessCommand } from '../packages/mistri/src/server/commands/businessCommandExecution.js';
 import { loadAppRuntimeResources } from '../packages/mistri/src/server/app/appRuntimeResources.js';
 import { defineIntegration, shape } from '../packages/mistri/src/server/integration.js';
@@ -607,6 +607,47 @@ test('executeBusinessCommand coalesces concurrent identical idempotency keys and
     assert.equal(r1.replayed, false);
     assert.equal(r2.replayed, true);
     assert.deepEqual(r2.result, r1.result);
+
+    // Per-request bindings created by createVerifiedBusinessCommandBinder must share coalescing state.
+    let releaseApi!: () => void;
+    const apiGate = new Promise<void>((resolve) => {
+      releaseApi = resolve;
+    });
+    let apiExecutions = 0;
+    const apiCommands = defineCommands({
+      rename: defineCommand({
+        source: 'db',
+        target: 'items',
+        input,
+        validate: (v) => ({ title: String(v.title) }),
+        output: { parse: (v) => v as { title: string; version: number } },
+        async handle({ db: tx, record }, value) {
+          apiExecutions += 1;
+          await apiGate;
+          const updated = await tx.items.update(record, { title: value.title });
+          return { title: value.title, version: Number(updated.version) };
+        },
+      }),
+    });
+    const binder = createVerifiedBusinessCommandBinder({
+      app,
+      resources,
+      registry: apiCommands,
+      writableConnection: () => true,
+    });
+    const req2 = { ...req, expectedVersion: 1, idempotencyKey: 'coalesce-key-000002', input: { title: 'after-2' } };
+    const bindingA = binder(() => {});
+    const bindingB = binder(() => {});
+    assert.notEqual(bindingA, bindingB);
+    const apiFirst = executeBusinessCommand(bindingA, actor, req2, { door: 'api' });
+    await tick();
+    const apiSecond = executeBusinessCommand(bindingB, actor, req2, { door: 'api' });
+    releaseApi();
+    const [a1, a2] = await Promise.all([apiFirst, apiSecond]);
+    assert.equal(apiExecutions, 1, 'distinct per-request bindings from the same binder must coalesce');
+    assert.equal(a1.replayed, false);
+    assert.equal(a2.replayed, true);
+    assert.deepEqual(a2.result, a1.result);
   } finally {
     await registry.closeAll();
     db.close();

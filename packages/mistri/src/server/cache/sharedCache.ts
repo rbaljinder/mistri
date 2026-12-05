@@ -82,14 +82,25 @@ function resolveSecret(config: SharedCacheConfig): Buffer | undefined {
 /* Collision-free JSON codec preserving `Date` values (e.g. Better Auth session/user timestamps). */
 const TYPE_TAG = '__mistriL2Type';
 
+function needsEncode(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  if (value instanceof Date) return true;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) if (needsEncode(value[i])) return true;
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  if (Object.hasOwn(obj, TYPE_TAG)) return true;
+  for (const key in obj) {
+    if (Object.hasOwn(obj, key) && needsEncode(obj[key])) return true;
+  }
+  return false;
+}
+
 function encodeValue(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date) return { [TYPE_TAG]: 'Date', ms: value.getTime() };
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    for (let i = 0; i < value.length; i++) out.push(encodeValue(value[i]));
-    return out;
-  }
+  if (Array.isArray(value)) return value.map(encodeValue);
   const source = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(source)) {
@@ -102,34 +113,25 @@ function encodeValue(value: unknown): unknown {
   return out;
 }
 
-function decodeValue(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    for (let i = 0; i < value.length; i++) out.push(decodeValue(value[i]));
-    return out;
-  }
-  const obj = value as Record<string, unknown>;
-  if (Object.hasOwn(obj, TYPE_TAG)) {
+function decodeReviver(_key: string, value: unknown): unknown {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, TYPE_TAG)) {
+    const obj = value as Record<string, unknown>;
     if (obj[TYPE_TAG] === 'Date' && typeof obj.ms === 'number' && Number.isFinite(obj.ms)) {
       return new Date(obj.ms);
     }
     if (obj[TYPE_TAG] === 'Object' && obj.value && typeof obj.value === 'object' && !Array.isArray(obj.value)) {
-      const inner = obj.value as Record<string, unknown>;
-      const restored: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(inner)) restored[k] = decodeValue(v);
-      return restored;
+      return obj.value;
     }
   }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) out[k] = decodeValue(v);
-  return out;
+  return value;
 }
 
 function sealPayload(keyMaterial: Buffer, aad: string, value: unknown): string | undefined {
   let plaintext: Buffer;
   try {
-    plaintext = Buffer.from(JSON.stringify(encodeValue(value)), 'utf8');
+    const encoded = JSON.stringify(needsEncode(value) ? encodeValue(value) : value);
+    if (encoded === undefined) return undefined;
+    plaintext = Buffer.from(encoded, 'utf8');
   } catch {
     return undefined;
   }
@@ -137,7 +139,9 @@ function sealPayload(keyMaterial: Buffer, aad: string, value: unknown): string |
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', keyMaterial, iv);
   cipher.setAAD(Buffer.from(aad, 'utf8'));
-  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const updated = cipher.update(plaintext);
+  const final = cipher.final();
+  const encrypted = final.byteLength ? Buffer.concat([updated, final]) : updated;
   const tag = cipher.getAuthTag();
   return `${SEAL_PREFIX}${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
 }
@@ -157,8 +161,11 @@ function openPayload<T>(keyMaterial: Buffer, aad: string, raw: string): T | unde
     const decipher = createDecipheriv('aes-256-gcm', keyMaterial, iv);
     decipher.setAAD(Buffer.from(aad, 'utf8'));
     decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return decodeValue(JSON.parse(decrypted.toString('utf8'))) as T;
+    const updated = decipher.update(ciphertext);
+    const final = decipher.final();
+    const decrypted = final.byteLength ? Buffer.concat([updated, final]) : updated;
+    const jsonText = decrypted.toString('utf8');
+    return (jsonText.includes(TYPE_TAG) ? JSON.parse(jsonText, decodeReviver) : JSON.parse(jsonText)) as T;
   } catch {
     return undefined;
   }

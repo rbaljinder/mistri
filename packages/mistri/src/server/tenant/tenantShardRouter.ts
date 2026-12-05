@@ -146,7 +146,7 @@ export function createTenantShardRouter<Cell>(options: TenantShardRouterOptions<
     cell,
     forTenant,
     discoverAccountTenants: (accountId) => directory.tenantsForAccount(accountId),
-    resolveHost: (host) => directory.getHost(host),
+    resolveHost: (host) => cache.getHost(host),
     mintRoutingToken: (shardId, opaque) => encodeSelfRoutingToken(shardId, opaque),
     decodeRoutingToken: (raw) => decodeSelfRoutingToken(raw),
 

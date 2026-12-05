@@ -227,3 +227,83 @@ test('createTenantShardRouter lazily opens cells, retries once on TenantMovedErr
   await router.close();
   assert.deepEqual(closedCells.sort(), ['s0', 's1']);
 });
+
+test('CachedShardDirectory preserves tenant/router caches on fresh lookup insert, targets lookup invalidation, and batches getLookups', async () => {
+  const dir = new MemoryShardDirectory();
+  await dir.registerShard({ shardId: 'cell-a', label: 'Cell A', status: 'active', weight: 1 });
+  await dir.registerShard({ shardId: 'cell-b', label: 'Cell B', status: 'active', weight: 1 });
+  await dir.placeTenant({ tenantId: 'acme', shardId: 'cell-a', displayName: 'Acme' });
+  await dir.upsertHost({
+    host: 'acme.example.com',
+    tenantId: 'acme',
+    shardId: 'cell-a',
+    app: 'desk',
+    kind: 'custom',
+    status: 'active',
+    primary: true,
+  });
+
+  let tenantReads = 0;
+  let hostReads = 0;
+  let lookupBatchCalls = 0;
+  const spyDir = new Proxy(dir, {
+    get(target, prop, receiver) {
+      if (prop === 'shardForTenant') {
+        return async (id: string) => {
+          tenantReads++;
+          return target.shardForTenant(id);
+        };
+      }
+      if (prop === 'getHost') {
+        return async (h: string) => {
+          hostReads++;
+          return target.getHost(h);
+        };
+      }
+      if (prop === 'getLookups') {
+        return async (resource: string, keys: readonly string[]) => {
+          lookupBatchCalls++;
+          return target.getLookups(resource, keys);
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+
+  const cache = new CachedShardDirectory(spyDir, { ttlMs: 60_000 });
+  try {
+    // Prime tenant and host caches.
+    assert.equal(await cache.shardForTenant('acme'), 'cell-a');
+    assert.equal((await cache.getHost('acme.example.com'))?.shardId, 'cell-a');
+    assert.equal(tenantReads, 1);
+    assert.equal(hostReads, 1);
+
+    // Fresh lookup inserts must NOT flush tenantRoutes or hostRoutes.
+    await dir.putLookup({ resource: 'orders', lookupKey: 'ORD-1', shardId: 'cell-a', vbucket: 1 });
+    await dir.putLookup({ resource: 'orders', lookupKey: 'ORD-2', shardId: 'cell-b', vbucket: 2 });
+    assert.equal(await cache.shardForTenant('acme'), 'cell-a');
+    assert.equal((await cache.getHost('acme.example.com'))?.shardId, 'cell-a');
+    assert.equal(tenantReads, 1, 'fresh putLookup must not evict tenant cache');
+    assert.equal(hostReads, 1, 'fresh putLookup must not evict host cache');
+
+    // Batched getLookups fetches misses in one batch and serves subsequent reads from cache.
+    const batch1 = await cache.getLookups('orders', ['ORD-1', 'ORD-2', 'ORD-MISSING']);
+    assert.equal(batch1.get('ORD-1')?.shardId, 'cell-a');
+    assert.equal(batch1.get('ORD-2')?.shardId, 'cell-b');
+    assert.equal(batch1.has('ORD-MISSING'), false);
+    assert.equal(lookupBatchCalls, 1);
+
+    const batch2 = await cache.getLookups('orders', ['ORD-1', 'ORD-2']);
+    assert.equal(batch2.get('ORD-1')?.shardId, 'cell-a');
+    assert.equal(lookupBatchCalls, 1, 'warm batched lookups must hit cache');
+
+    // Overwriting ORD-1 evicts ONLY ORD-1, leaving ORD-2 and tenant cache intact.
+    await dir.putLookup({ resource: 'orders', lookupKey: 'ORD-1', shardId: 'cell-b', vbucket: 1 });
+    assert.equal(await cache.shardForTenant('acme'), 'cell-a');
+    assert.equal(tenantReads, 1, 'lookup overwrite must not evict tenant cache');
+    assert.equal((await cache.getLookup('orders', 'ORD-1'))?.shardId, 'cell-b');
+    assert.equal((await cache.getLookup('orders', 'ORD-2'))?.shardId, 'cell-b');
+  } finally {
+    await cache.close();
+  }
+});

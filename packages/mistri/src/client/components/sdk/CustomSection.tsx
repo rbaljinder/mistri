@@ -39,7 +39,20 @@ import { boundWindowEdges, breakdownText, measureText } from '@mistriwork/engine
 import { windowBounds } from '@mistriwork/engine/shared/queryDates.js';
 import { groupsAsked } from '@mistriwork/engine/shared/appComponents.js';
 import { totalFigure, totalGroups, type TotalGroup, type TotalValue } from '../../../shared/customTotals.js';
+import { fileReads, readsOf, sameReads } from '@mistriwork/kit/client/liveReads.js';
 import { say } from '../../copy/components/components/sdk/CustomSection.js';
+
+function combineReads<T extends object>(target: T, sources: readonly unknown[]): T {
+  if (!sources.length) return target;
+  const combined = new Set<string>();
+  for (const source of sources) {
+    const tables = readsOf(source);
+    if (!tables) return target;
+    for (const table of tables) combined.add(table);
+  }
+  fileReads(target, [...combined].map(encodeURIComponent).join(','));
+  return target;
+}
 
 /** What a section component receives: `SectionProps` in packages/mistri/schema/ui.d.ts; a free-form page's receives `PageProps` (packages/mistri/schema/page.d.ts). */
 type SectionComponentProps =
@@ -266,10 +279,21 @@ function LayoutBody({ id, path, children }: { id: string; path: string; children
   );
 }
 
+const pageDefCache = new Map<
+  string,
+  {
+    seo?: unknown;
+    rows?: unknown;
+    loading?: (ctx: { params: Readonly<Record<string, string | undefined>> }) => ReactNode;
+  }
+>();
+
 export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section: Section }) {
   const host = useUiHost();
-  const fullPlace = pageLoadPlace(frame);
-  const loaderPlace = pageLoadPlace(frame, frame.loader);
+  const fullPlaceKey = JSON.stringify(pageLoadPlace(frame));
+  const fullPlace = useMemo(() => JSON.parse(fullPlaceKey) as Record<string, string>, [fullPlaceKey]);
+  const loaderPlaceKey = JSON.stringify(pageLoadPlace(frame, frame.loader));
+  const loaderPlace = useMemo(() => JSON.parse(loaderPlaceKey) as Record<string, string>, [loaderPlaceKey]);
   const componentId = section.component?.id;
   const layoutIds = frame.layouts;
   const rec = frame.recordQuery;
@@ -313,22 +337,27 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     sort?: string;
     limit?: number;
   };
-  const [pageDef, setPageDef] = useState<{
+  type CachedPageDef = {
     seo?: unknown;
     rows?: RuntimeRowsEntry | Readonly<Record<string, RuntimeRowsEntry>>;
     loading?: (ctx: { params: Readonly<Record<string, string | undefined>> }) => ReactNode;
-  }>();
+  };
+  const [pageDef, setPageDef] = useState<CachedPageDef | undefined>(() =>
+    componentId ? (pageDefCache.get(componentId) as CachedPageDef | undefined) : undefined,
+  );
   const pageSeo = pageDef?.seo;
   // Prefetch the custom component + nested layout modules and CSS in parallel with the server loader.
   useEffect(() => {
     let cancelled = false;
-    setPageDef(undefined);
+    const cached = componentId ? (pageDefCache.get(componentId) as CachedPageDef | undefined) : undefined;
+    setPageDef(cached);
     if (componentId) {
       void loadComponent(componentId)
         .then((mod) => {
           if (cancelled) return;
-          const def = (mod as unknown as { definition?: typeof pageDef }).definition;
-          setPageDef(def ?? {});
+          const def = ((mod as unknown as { definition?: CachedPageDef }).definition ?? {}) as CachedPageDef;
+          pageDefCache.set(componentId, def);
+          setPageDef((prev) => (prev === def ? prev : def));
         })
         .catch(() => {});
     }
@@ -390,7 +419,8 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
           ...(rec.show ? { show: rec.show } : {}),
           ...(rec.include ? { include: rec.include } : {}),
         });
-        return reply.rows[0] ?? null;
+        const row = reply.rows[0];
+        return row ? sameReads(row, reply) : null;
       }
       return (
         (await host.record(rec.from, recordLookup.value, rec.show, {
@@ -423,7 +453,7 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
     queryFn: async (): Promise<readonly UiRow[] | Readonly<Record<string, readonly UiRow[]>>> => {
       if (!rowsPlan || rowsPlan.waiting) return rowsPlan?.isMap ? {} : [];
       const fetchOne = async (entry: (typeof rowsPlan.entries)[number]) => {
-        if (entry.skipped) return [];
+        if (entry.skipped) return [] as readonly UiRow[];
         const reply = await host.rows(entry.spec.from, {
           keys: true,
           page: frame.view,
@@ -434,11 +464,12 @@ export function CustomPageBody({ frame, section }: { frame: UiPageFrame; section
           ...(entry.spec.sort ? { sort: entry.spec.sort } : {}),
           ...(entry.spec.limit !== undefined ? { limit: entry.spec.limit } : {}),
         });
-        return reply.rows;
+        return sameReads(reply.rows, reply);
       };
       if (rowsPlan.isMap) {
         const pairs = await Promise.all(rowsPlan.entries.map(async (entry) => [entry.name, await fetchOne(entry)] as const));
-        return Object.fromEntries(pairs);
+        const activeSources = pairs.filter((_, i) => !rowsPlan.entries[i]!.skipped).map(([, rows]) => rows);
+        return combineReads(Object.fromEntries(pairs), activeSources);
       }
       return rowsPlan.entries[0] ? fetchOne(rowsPlan.entries[0]) : [];
     },
@@ -700,30 +731,43 @@ function DashReads({
     refetchInterval: every(refresh),
     placeholderData: keepPreviousData,
     enabled: askedTotals.length > 0,
-    queryFn: async () =>
-      Object.fromEntries(
-        await Promise.all(
-          askedTotals.map(async ({ name, text, grouped }) => [name, figures(await batchedBreakdown<Reply>({ text }), grouped)] as const),
-        ),
-      ) as Record<string, TotalValue | TotalGroup[]>,
+    queryFn: async () => {
+      const settled = await Promise.all(
+        askedTotals.map(async ({ name, text, grouped }) => {
+          const reply = await batchedBreakdown<Reply>({ text });
+          return { name, value: figures(reply, grouped), source: reply };
+        }),
+      );
+      return combineReads(
+        Object.fromEntries(settled.map((s) => [s.name, s.value])) as Record<string, TotalValue | TotalGroup[]>,
+        settled.map((s) => s.source),
+      );
+    },
   });
   const reads = useQuery({
     queryKey: ['dash-custom', section.component?.id, asked],
     refetchInterval: every(refresh),
     placeholderData: keepPreviousData,
-    queryFn: async () =>
-      Object.fromEntries(
-        await Promise.all(
-          asked.map(async ({ name, base, show, query, limit }) => {
-            const got = await api('/api/view/run', {
-              count: 'none',
-              ...(query ? { query } : {}),
-              view: { id: `dash:custom:${name}`, name, base, columns: show.map((path) => ({ path })), limit },
-            });
-            return [name, rowsByPath(show, got, say('theRowsCouldNotBeRead', { name }), { schema: state.schema, base })] as const;
-          }),
-        ),
-      ) as Record<string, UiRow[]>,
+    queryFn: async () => {
+      const settled = await Promise.all(
+        asked.map(async ({ name, base, show, query, limit }) => {
+          const got = await api('/api/view/run', {
+            count: 'none',
+            ...(query ? { query } : {}),
+            view: { id: `dash:custom:${name}`, name, base, columns: show.map((path) => ({ path })), limit },
+          });
+          return {
+            name,
+            value: rowsByPath(show, got, say('theRowsCouldNotBeRead', { name }), { schema: state.schema, base }),
+            source: got,
+          };
+        }),
+      );
+      return combineReads(
+        Object.fromEntries(settled.map((s) => [s.name, s.value])) as Record<string, UiRow[]>,
+        settled.map((s) => s.source),
+      );
+    },
   });
   if (!section.component) return null;
   /* Worked out as the server worked out the reads' `over = <phrase>`, against the App's today, so the bounds a

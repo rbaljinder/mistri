@@ -40,7 +40,7 @@ import { pwaUrls } from '../app/appPwa.js';
 import { pageAssetHref, uiKitHref } from '../app/appComponents.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
 import { publicHead, type ShellHead } from './publicHead.js';
-import { publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js';
+import { hasLocaleCookie, hasSessionCookie, publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
 import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
@@ -695,6 +695,73 @@ function rewrittenAddress(ctx: RequestContext): string | undefined {
 
 async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<void> {
   const { req, res } = ctx;
+  const segment = ctx.path.split('/')[1] ?? '';
+  const servedHost = (ctx.appHosts ?? []).find((host) => host.app.app.id === decodeSegment(segment));
+  const served = servedHost?.app.app;
+  const placedFormPage = placedPublicFormPage(ctx.path, ctx.policy?.publicPlacement?.isPlacedForm);
+  const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
+  /* `?embed=frame`: an App's page in a host's iframe (clientHttp.ts withFrameAncestors), framed only by the origins listed for it. */
+  const framed =
+    served && ctx.url.searchParams.get('embed') === 'frame'
+      ? embedDoorFor(ctx.appHosts?.find((host) => host.auth)?.auth?.embed, ctx.bound.embedOrigins)?.origins
+      : undefined;
+  /* `?authorize=`: an OAuth consent page (auth/oauthServer.ts). Its one button gives a token away, so nothing
+     frames it, the App's own pages included: a click cannot be borrowed through an overlay. */
+  const consenting = ctx.url.searchParams.has('authorize');
+  const multiLocale = served ? catalogLocales(served).length > 1 : false;
+  const resolvedLocale = served
+    ? requestLocale(served, {
+        visitor: ctx.identity.id === undefined,
+        req,
+        asked: ctx.identity.id === undefined || /^\/[^/]+\/form\/[^/]+$/.test(ctx.path) ? askedLocale(req) : null,
+      })
+    : undefined;
+
+  /* Early zero-DB ISR cache HIT fast path: strictly anonymous public GET/HEAD pages already verified and
+     cached in L1 skip requestRecordBranding, personAddress, publicHead, resolveSource, socialHead, and shell assembly.
+     Any table/tag/app mutation bumps epochs immediately so stale/redirected/deleted routes miss here and re-verify below. */
+  const hasRecordBranding = Boolean(ctx.appHosts?.some((host) => recordBrandingSpec(host.app.app)));
+  const routeMetaKey = served ? `${served.id}#${appGeneration(served)}|${ctx.path}` : undefined;
+  if (
+    served &&
+    routeMetaKey &&
+    !staticAsset &&
+    !observerMounted() &&
+    ctx.identity.id === undefined &&
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    served.auth?.public &&
+    !isTenantApp(served) &&
+    !placedFormPage &&
+    !consenting &&
+    !framed?.size &&
+    !hasRecordBranding &&
+    !hasSessionCookie(req.headers.cookie) &&
+    !(multiLocale && hasLocaleCookie(req.headers.cookie, served.id)) &&
+    !req.headers.authorization &&
+    !(ctx.bound.identityHeader && req.headers[ctx.bound.identityHeader.toLowerCase()])
+  ) {
+    const cache = publicPageCacheFor(ctx.registry);
+    const routeMeta = cache.getRouteMeta(routeMetaKey);
+    if (routeMeta) {
+      const origin = requestOrigin(req, ctx.bound) ?? '';
+      const canonicalSearch = canonicalCacheSearch(served, routeMeta.viewKey, ctx.url.searchParams);
+      const rwKey = !routeMeta.staticHtml && rewrittenPath ? '|rw' : '';
+      const earlyKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${canonicalSearch}${rwKey}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
+      const hit = cache.peekL1(earlyKey, served.id);
+      if (hit && hit.status === 'HIT') {
+        const window = cacheWindowSeconds(routeMeta.plan.policy);
+        await sendHtmlPage(req, res, hit.page, {
+          revalidate: window.revalidate,
+          ...(window.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: window.staleWhileRevalidate } : {}),
+          tags: routeMeta.plan.tags,
+          varyLanguage: routeMeta.plan.varyLanguage,
+          status: 'HIT',
+        });
+        return;
+      }
+    }
+  }
+
   /* The pages as this request arrived with them: the head's source narrows them for its own reader. */
   const pages = ctx.configPages.slice();
   const branding = await requestRecordBranding(ctx, undefined, publicBrandingSurface(ctx.signedIn?.app.app, ctx.path));
@@ -723,9 +790,6 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
      its inside address will draw (clientSurface.ts). */
   /* An App's page is titled with the App's name from its first byte, not
      "tablewalk" until the client boots; a public page's own title stands. */
-  const segment = ctx.path.split('/')[1] ?? '';
-  const servedHost = (ctx.appHosts ?? []).find((host) => host.app.app.id === decodeSegment(segment));
-  const served = servedHost?.app.app;
   /* Who the page is drawn for, so its first paint is guessed in their theme (ui.theme.for, themeResolve.ts). */
   const audience = { public: ctx.identity.id === undefined, roles: sessionRoles(ctx.identity.role) };
   const homePrincipal: HomePrincipal = audience.public ? { signedIn: false } : { signedIn: true, roles: audience.roles };
@@ -746,7 +810,6 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const pageAsset = pageAssets?.pageAsset;
   const layoutAssets = pageAssets?.layoutAssets;
   const named = served?.name;
-  const placedFormPage = placedPublicFormPage(ctx.path, ctx.policy?.publicPlacement?.isPlacedForm);
   const mount = { base: ctx.mount.base, json: mountJson(ctx.mount) };
   /* A public page's content pane drawn on the server (publicRender.ts); a placed form owns a fresh token and never is. */
   const worn = branding && !branding.private ? branding.value.content.name : undefined;
@@ -779,24 +842,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     seoImage: _seoImage,
     ...shellHead
   } = head ?? {};
-  /* `?embed=frame`: an App's page in a host's iframe (clientHttp.ts withFrameAncestors), framed only by the origins listed for it. */
-  const framed =
-    served && ctx.url.searchParams.get('embed') === 'frame'
-      ? embedDoorFor(ctx.appHosts?.find((host) => host.auth)?.auth?.embed, ctx.bound.embedOrigins)?.origins
-      : undefined;
-  /* `?authorize=`: an OAuth consent page (auth/oauthServer.ts). Its one button gives a token away, so nothing
-     frames it, the App's own pages included: a click cannot be borrowed through an overlay. */
-  const consenting = ctx.url.searchParams.has('authorize');
   if (consenting) res.setHeader('x-frame-options', 'DENY');
-  const multiLocale = served ? catalogLocales(served).length > 1 : false;
-  const resolvedLocale = served
-    ? requestLocale(served, {
-        visitor: ctx.identity.id === undefined,
-        req,
-        asked: ctx.identity.id === undefined || /^\/[^/]+\/form\/[^/]+$/.test(ctx.path) ? askedLocale(req) : null,
-      })
-    : undefined;
-  const staticAsset = /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|json|txt|xml)$/i.test(ctx.path);
   const matchedView =
     served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)
       ? (served.views[head.viewKey] as {
@@ -914,7 +960,8 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
               }
             : undefined,
         );
-    const result = await publicPageCacheFor(ctx.registry).getOrRender({
+    const cache = publicPageCacheFor(ctx.registry);
+    const result = await cache.getOrRender({
       key: cacheKey,
       appId: served.id,
       plan: cachePlan,
@@ -922,7 +969,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
         renderHtmlPage(CLIENT_FILES, anonReq, {
           ...baseShell,
           ...(anonPane ? { pane: anonPane } : {}),
-          ...(!placedFormPage && !branding && !ctx.appHosts?.some((host) => recordBrandingSpec(host.app.app))
+          ...(!placedFormPage && !branding && !hasRecordBranding
             ? {
                 data: async () => {
                   const page = await firstPaint({
@@ -943,8 +990,15 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
         }),
     });
     if (result) {
+      if (result.status !== 'BYPASS' && routeMetaKey && !branding && !hasRecordBranding) {
+        cache.rememberRouteMeta(routeMetaKey, {
+          ...(head?.viewKey ? { viewKey: head.viewKey } : {}),
+          staticHtml,
+          plan: cachePlan,
+        });
+      }
       const window = cacheWindowSeconds(cachePlan.policy);
-      sendHtmlPage(req, res, result.page, {
+      await sendHtmlPage(req, res, result.page, {
         revalidate: window.revalidate,
         ...(window.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: window.staleWhileRevalidate } : {}),
         tags: cachePlan.tags,

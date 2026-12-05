@@ -151,7 +151,9 @@ export function launchBackgroundRun(params: LaunchRunParams): void {
   const broadcast: Emit = (event, data) => {
     const seq = ++entry.nextSeq;
     entry.buffer.push({ seq, event, data });
-    if (entry.buffer.length > MAX_BUFFERED_EVENTS) entry.buffer.shift();
+    if (entry.buffer.length >= MAX_BUFFERED_EVENTS * 2) {
+      entry.buffer.splice(0, entry.buffer.length - MAX_BUFFERED_EVENTS);
+    }
     for (const sub of entry.subscribers) {
       try {
         sub(event, data, seq);

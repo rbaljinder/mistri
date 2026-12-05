@@ -40,6 +40,7 @@ import { isProxy } from 'node:util/types';
 import { commandsOf } from '../stores/commandStores.js';
 import { apiScopeName } from '../api/apiRowScope.js';
 import { bindMakerWrites } from './makerWrites.js';
+import { registerCommandCoalescingOwner } from './commandCoalescing.js';
 
 export interface AuthorizedBusinessCommand {
   readonly command: AnyBusinessCommand;
@@ -210,7 +211,9 @@ export function createVerifiedBusinessCommandBinder(options: CommandAccessOption
   const prepared = prepareBind(options);
   return (verify: () => unknown) => {
     if (typeof verify !== 'function' || isProxy(verify)) throw new AppAccessDenied();
-    return bindPrepared(options, prepared, verify);
+    const binding = bindPrepared(options, prepared, verify);
+    registerCommandCoalescingOwner(binding, prepared);
+    return binding;
   };
 }
 

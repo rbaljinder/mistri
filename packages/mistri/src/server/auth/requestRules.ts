@@ -105,6 +105,11 @@ export function homeRealm(tenants: readonly FederatedProviderConfig[], trustedPr
     const key = clientAddress(req, trustedProxies ?? []);
     if (buckets.size > 4096) {
       for (const [k, v] of buckets) if (v.resetAt <= nowMs) buckets.delete(k);
+      while (buckets.size > 4096) {
+        const oldest = buckets.keys().next().value;
+        if (oldest !== undefined) buckets.delete(oldest);
+        else break;
+      }
     }
     const slot = buckets.get(key);
     if (!slot || slot.resetAt <= nowMs) buckets.set(key, { count: 1, resetAt: nowMs + 60_000 });

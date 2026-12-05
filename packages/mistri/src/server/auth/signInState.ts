@@ -34,11 +34,17 @@ export function configureSignInState(cache: CacheStore | undefined, namespace: s
   sharedPending = shared && pending ? scopedCache(pending, `mistri:${namespace}:signin:`) : undefined;
 }
 
+let generation = 0;
+
 /** Forget everything this process holds: tests use it. A configured cache is kept; `configureSignInState(undefined, …)` lets it go. */
 export function resetSignInState(): void {
+  generation += 1;
   local = new MemoryCacheStore(50_000);
   pending = new MemoryCacheStore(10_000);
 }
+
+/** Monotonic counter bumped by resetSignInState() so derived per-process caches clear in lockstep. */
+export const signInStateGeneration = (): number => generation;
 
 /* `closed`: what an operation answers when a worker's primary (cli/primaryCounters.ts) does not, rather than this
    process's own store. A Valkey outage is every instance's at once, and each counting alone for a window is the
