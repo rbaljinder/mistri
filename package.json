@@ -23,7 +23,9 @@
     "packages/search-sqlite",
     "packages/search-postgres",
     "packages/search-typesense",
-    "packages/challenge-turnstile"
+    "packages/challenge-turnstile",
+    "packages/acp",
+    "packages/agent-ui"
   ],
   "type": "module",
   "scripts": {
@@ -227,7 +229,7 @@
       },
       "packages/mistri": {
         "entry": [
-          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,handler,integration,search}.ts",
+          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,mcp,handler,integration,search}.ts",
           "src/client/observe/main.tsx",
           "src/client/observe/index.html",
           "src/client/components/sdk/{index.ts,testing.tsx,page.tsx}",
@@ -266,6 +268,21 @@
       "packages/challenge-turnstile": {
         "project": [
           "src/**"
+        ],
+        "includeEntryExports": true
+      },
+      "packages/acp": {
+        "project": [
+          "src/**"
+        ],
+        "includeEntryExports": true
+      },
+      "packages/agent-ui": {
+        "project": [
+          "src/**"
+        ],
+        "ignoreDependencies": [
+          "react"
         ],
         "includeEntryExports": true
       }

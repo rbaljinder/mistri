@@ -23,6 +23,7 @@ export type {
   AgentPrincipal,
   AgentToolCallInfo,
   AgentToolContext,
+  AgentToolPauseRequest,
   ArtifactStore,
   BlockDefinition,
   FieldSchema,
@@ -31,22 +32,40 @@ export type {
   SandboxAdapter,
   SkillDefinition,
   StoredArtifact,
+  ToolAnnotations,
   ToolAuthority,
   ToolDefinition,
   ToolRunResult,
 } from './agents/agentPrimitives.js';
-export { bindAgentChannel, createDurableAgentWorkflow, runAgentTurn } from './agents/agentRunner.js';
+export { bindAgentChannel, createDurableAgentWorkflow, resumeAgentTurn, runAgentTurn } from './agents/agentRunner.js';
 export type {
   AgentEvent,
+  AgentEventKind,
   AgentReasoningRecord,
+  AgentToolApprovalDecision,
+  AgentTurnCheckpoint,
   AgentTurnResult,
   AgentTurnStep,
   ChannelBindingOptions,
   ChannelIngressKind,
   ChannelMessage,
   DurableStepApi,
+  ExternalAgentRuntime,
+  ExternalAgentTurnOptions,
+  PendingAgentToolCall,
   RunAgentOptions,
 } from './agents/agentRunner.js';
+export { createPermissionBroker, isPermissionAllowed } from './agents/permissionBroker.js';
+export type {
+  PermissionBroker,
+  PermissionBrokerOptions,
+  PermissionDecision,
+  PermissionDecisionKind,
+  PermissionKind,
+  PermissionMode,
+  PermissionRequest,
+  PermissionRequestInput,
+} from './agents/permissionBroker.js';
 export { defineAgentEval, runAgentEval } from './agents/agentEval.js';
 export type { AgentEvalCase, AgentEvalCaseResult, AgentEvalExpectations, AgentEvalReport, AgentEvalSuite } from './agents/agentEval.js';
 export {
@@ -57,4 +76,30 @@ export {
   registerAssistantProvider,
   withModelFallback,
 } from './agents/providers.js';
-export type { AssistantProviderFactory, FallbackEntry, OpenAICompatibleOptions } from './agents/providers.js';
+export type {
+  AssistantProviderFactory,
+  FallbackEntry,
+  ModelFallbackEvent,
+  OpenAICompatibleOptions,
+  WithModelFallbackOptions,
+} from './agents/providers.js';
+export { anthropicModel, resolveAssistantModel } from './assistant/assistantModel.js';
+export type { AssistantModel, ModelBlock, ModelMessage, ModelRequest, ModelTool, ModelUsage } from './assistant/assistantModel.js';
+export { openaiModel } from './assistant/assistantOpenAI.js';
+export { scriptedModel } from './assistant/assistantScripted.js';
+export type { AssistantScript } from './assistant/assistantScripted.js';
+export { createMistriAcpAgentSession } from './acp/acpAgentServer.js';
+export type { MistriAcpAgentSessionOptions, MistriAcpSlashCommand, MistriAcpSlashCommandResult } from './acp/acpAgentServer.js';
+export {
+  closeAgentStream,
+  createAgentStreamBridge,
+  publishAgentEvent,
+  readAgentStreamHistory,
+  subscribeAgentStream,
+} from './agents/agentStream.js';
+export type {
+  AgentStreamBridge,
+  AgentStreamEnvelope,
+  AgentStreamPublishOptions,
+  AgentStreamSubscribeOptions,
+} from './agents/agentStream.js';

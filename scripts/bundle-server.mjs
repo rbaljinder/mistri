@@ -149,10 +149,42 @@ await build({
         if (!id.startsWith(PACKAGES_DIR) || !code.includes('import.meta.url')) return null;
         const rel = toPosix(relative(OUT_DIR, id));
         const expr = `new URL(${JSON.stringify(rel)}, import.meta.url).href`;
-        return {
-          code: code.replace(/\bimport\.meta\.url\b/g, expr),
-          map: null,
+        const ast = this.parse(code);
+        const ranges = [];
+        const walk = (node) => {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node)) {
+            for (const item of node) walk(item);
+            return;
+          }
+          if (
+            node.type === 'MemberExpression' &&
+            !node.computed &&
+            node.property?.type === 'Identifier' &&
+            node.property.name === 'url' &&
+            node.object?.type === 'MetaProperty' &&
+            node.object.meta?.name === 'import' &&
+            node.object.property?.name === 'meta' &&
+            typeof node.start === 'number' &&
+            typeof node.end === 'number'
+          ) {
+            ranges.push([node.start, node.end]);
+            return;
+          }
+          for (const key of Object.keys(node)) {
+            if (key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
+            const child = node[key];
+            if (child && typeof child === 'object') walk(child);
+          }
         };
+        walk(ast);
+        if (!ranges.length) return null;
+        ranges.sort((a, b) => b[0] - a[0]);
+        let out = code;
+        for (const [start, end] of ranges) {
+          out = out.slice(0, start) + expr + out.slice(end);
+        }
+        return { code: out, map: null };
       },
     },
   ],

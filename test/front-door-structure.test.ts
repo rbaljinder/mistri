@@ -21,6 +21,8 @@ const NOT_A_DOOR: Record<string, string> = {
     'a test double of an outside service (virtual services), answering the App as that service would; nobody signs in to it',
   'packages/challenge-turnstile/src/stub.ts':
     'an opt-in loopback test double of Turnstile siteverify for offline tests; never serves an App or user requests',
+  'packages/mistri/src/server/mcp/mcpAgentBridge.ts':
+    'an ephemeral loopback-only (127.0.0.1:0) MCP callback bridge with a per-turn bearer token so sandboxed child agents can call scoped Mistri tools; never serves user requests',
 };
 
 function sources(dir: string): string[] {

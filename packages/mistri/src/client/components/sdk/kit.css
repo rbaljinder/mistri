@@ -241,6 +241,42 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--kit-cluster-min, 16rem)), 1fr));
     min-width: 0;
   }
+  .kit-cluster > :is(button, a.btn) {
+    justify-self: start;
+    width: auto;
+  }
+  .page-body.page-grid-cols-2,
+  .page-body.page-grid-cols-3,
+  .page-body.page-grid-cols-4 {
+    display: grid;
+    gap: var(--space-5);
+  }
+  .page-body.page-grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page-body.page-grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .page-body.page-grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .page-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .page-section-head > .page-section-title {
+    margin: 0;
+    min-width: 0;
+  }
+  .page-section-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: none;
+  }
   /* A main beside a rail. The host is the container the stacking asks about. The two wrap: the main asks for at least
      24rem, so where the box cannot hold that beside the rail (which is never past half of it) the rail drops under the
      main, and a main holding a board or a long list is never squeezed to a strip. Under 40rem the box stacks whatever

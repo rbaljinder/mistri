@@ -800,7 +800,7 @@ test(
         };
         const rpc = (id: number, method: string, params: Record<string, unknown> = {}) => ({ jsonrpc: '2.0', id, method, params });
         const listed = await session(token.token, [rpc(1, 'initialize'), rpc(2, 'tools/list')]);
-        assert.equal(listed.replies[0].result.protocolVersion, '2025-11-25');
+        assert.equal(listed.replies[0].result.protocolVersion, '2026-07-28');
         const tools = listed.replies[1].result.tools as { name: string }[];
         assert.equal(tools.length, 2);
         const get = tools.find((tool) => tool.name.startsWith('get_'))!.name,

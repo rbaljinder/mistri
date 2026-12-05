@@ -319,6 +319,8 @@ export interface AppTenancy {
 
 /** How people sign in: what the auth runtime captures at startup, so changing it needs a restart. */
 export interface AppSignIn {
+  /** Local-first loopback-only zero-sign-in mode (`mode: 'local'`). Refuses non-loopback hosts and production. */
+  mode?: 'local';
   /** How people sign in: email + password, and the social providers whose
       client id and secret the environment holds. Default: email. */
   providers: AppProvider[];
@@ -454,6 +456,7 @@ export function signInOf(auth: AppSignIn | undefined): AppSignIn | undefined;
 export function signInOf(auth: AppSignIn | undefined): AppSignIn | undefined {
   if (!auth) return undefined;
   return {
+    ...(auth.mode === undefined ? {} : { mode: auth.mode }),
     providers: auth.providers,
     signUp: auth.signUp,
     ...(auth.store === undefined ? {} : { store: auth.store }),

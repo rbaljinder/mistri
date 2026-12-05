@@ -1597,7 +1597,7 @@ async function executeUntraced(
                       revokeLinks: links.revokeLinks,
                       publicLink: authorized.publicLink ?? noPublicLinks,
                       ...named,
-                      ...(hasLookup ? { lookup } : {}),
+                      ...(hasLookup ? { lookup, prepared: lookup } : {}),
                       ...(intake ? { intake } : {}),
                       ...(authorized.tenant ? { tenant: authorized.tenant } : {}),
                       ...(placement ? { placement } : {}),

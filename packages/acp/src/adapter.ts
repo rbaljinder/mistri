@@ -1,0 +1,137 @@
+/**
+ * Adapts an ACP coding-agent process (Claude Code, Codex, Gemini CLI, etc.) to
+ * Mistri's `ExternalAgentRuntime` seam (`@mistriwork/mistri/agents`), automatically
+ * wiring Mistri's `PermissionBroker`, `SandboxAdapter`, and scoped `mcpServers`
+ * (including `createScopedMcpBridge` / `createAppMcpBridgeConfig`).
+ */
+import type {
+  AgentTurnResult,
+  AgentTurnStep,
+  ExternalAgentRuntime,
+  ExternalAgentTurnOptions,
+  PermissionMode,
+} from '@mistriwork/mistri/agents';
+import { createAcpClient } from './client.js';
+import type { AcpClient, AcpClientOptions, AcpMcpServerSpec, AcpSessionInfo } from './types.js';
+
+export interface AcpAgentRuntimeOptions extends Omit<AcpClientOptions, 'principal' | 'permissions' | 'sandbox'> {
+  /** Logical identifier for this runtime (e.g. `'claude-code'`, `'codex'`, `'gemini'`). */
+  readonly id: string;
+  /** Default workspace directory used when `prompt()` does not supply `cwd`. */
+  readonly defaultCwd?: string;
+  /** MCP servers injected into `session/new` / `session/load` (e.g., Mistri's `createScopedMcpBridge().mcpServerConfig`). */
+  readonly mcpServers?: readonly AcpMcpServerSpec[];
+  /** Optional `_meta` forwarded to `session/new` (for example Claude Code `settingSources`). */
+  readonly sessionMeta?: Readonly<Record<string, unknown>>;
+  /** Optional authentication method id invoked automatically after `initialize` if listed. */
+  readonly authMethodId?: string;
+}
+
+export interface AcpAgentRuntime extends ExternalAgentRuntime {
+  /** Underlying ACP client once started (lazy-initialized on first `prompt()`). */
+  getClient(): AcpClient | undefined;
+  /** Active ACP session info once created or loaded. */
+  getSession(): AcpSessionInfo | undefined;
+}
+
+/**
+ * Create a Mistri `ExternalAgentRuntime` backed by an ACP v1 coding agent.
+ * Reuses one durable ACP session across turns (or resumes `options.sessionId`) and
+ * returns standard Mistri `AgentTurnResult` + normalized `AgentEvent` streams.
+ */
+export function createAcpAgentRuntime(options: AcpAgentRuntimeOptions): AcpAgentRuntime {
+  let client: AcpClient | undefined;
+  let session: AcpSessionInfo | undefined;
+
+  const ensureClient = (turnOpts: ExternalAgentTurnOptions): AcpClient => {
+    if (client) return client;
+    client = createAcpClient({
+      ...options,
+      cwd: turnOpts.cwd ?? options.cwd ?? options.defaultCwd,
+      principal: turnOpts.principal,
+      permissions: turnOpts.permissions,
+      sandbox: turnOpts.sandbox,
+    });
+    return client;
+  };
+
+  const ensureSession = async (acp: AcpClient, turnOpts: ExternalAgentTurnOptions): Promise<AcpSessionInfo> => {
+    if (session && (!turnOpts.sessionId || session.sessionId === turnOpts.sessionId)) {
+      return session;
+    }
+    const init = await acp.initialize(turnOpts.signal);
+    if (options.authMethodId && init.authMethods.some((m) => m.id === options.authMethodId)) {
+      await acp.authenticate(options.authMethodId, turnOpts.signal);
+    }
+    const cwd = turnOpts.cwd ?? options.defaultCwd ?? options.cwd ?? process.cwd();
+    const mcpServers = options.mcpServers ?? [];
+    if (turnOpts.sessionId && init.agentCapabilities.loadSession) {
+      session = await acp.loadSession({
+        sessionId: turnOpts.sessionId,
+        cwd,
+        mcpServers,
+        signal: turnOpts.signal,
+      });
+    } else {
+      session = await acp.newSession({
+        cwd,
+        mcpServers,
+        mode: turnOpts.mode ?? turnOpts.permissions?.getMode(),
+        _meta: options.sessionMeta,
+        signal: turnOpts.signal,
+      });
+    }
+    return session;
+  };
+
+  return Object.freeze({
+    id: options.id,
+    kind: 'acp',
+    getClient: () => client,
+    getSession: () => session,
+    async prompt(userText: string, turnOpts: ExternalAgentTurnOptions): Promise<AgentTurnResult> {
+      const acp = ensureClient(turnOpts);
+      const sess = await ensureSession(acp, turnOpts);
+      if (turnOpts.mode) {
+        await acp.setMode(sess.sessionId, turnOpts.mode, turnOpts.signal).catch(() => {});
+      }
+      const res = await acp.prompt(sess.sessionId, userText, {
+        signal: turnOpts.signal,
+        emit: turnOpts.emit,
+      });
+      const steps: AgentTurnStep[] = res.toolCalls.map((call) => ({
+        id: call.toolCallId,
+        tool: call.kind ?? 'tool',
+        label: call.title,
+        ...(call.status === 'failed' ? { failed: true } : {}),
+      }));
+      return {
+        agentId: options.id,
+        text: res.text,
+        reasoning: res.reasoning ? [{ id: `reason_${sess.sessionId}`, text: res.reasoning }] : [],
+        steps,
+        blocks: [],
+        artifacts: [],
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        totalTokens: 0,
+        modelSteps: Math.max(1, steps.length),
+        stopReason: res.stopReason,
+      };
+    },
+    async setMode(mode: PermissionMode) {
+      if (client && session) {
+        await client.setMode(session.sessionId, mode);
+      }
+    },
+    async cancel(sessionId?: string) {
+      const target = sessionId ?? session?.sessionId;
+      if (client && target) client.cancel(target);
+    },
+    async close() {
+      const closing = client;
+      client = undefined;
+      session = undefined;
+      await closing?.close();
+    },
+  });
+}

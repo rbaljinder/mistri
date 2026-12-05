@@ -1005,7 +1005,7 @@ test('App MCP session: narrowed discovery and calls through the read owner, one 
     [1, 2, 3],
   );
   assert.equal(first.replies[0].result.protocolVersion, '2025-06-18');
-  assert.deepEqual(first.replies[0].result.capabilities, { tools: {} });
+  assert.deepEqual(first.replies[0].result.capabilities, { tools: {}, resources: {} });
   const tools = first.replies[1].result.tools as { name: string; description: string }[];
   assert.equal(tools.length, 2);
   const get = tools.find((tool) => tool.name.startsWith('get_'))!.name,

@@ -97,11 +97,15 @@ export function said(rule: AppDisplayRule | undefined, value: unknown, ui: AppPa
   const values = (rule as { values?: Record<string, string> } | undefined)?.values;
   if (values && Object.hasOwn(values, text)) return values[text];
   const unit = (rule as { unit?: string } | undefined)?.unit;
+  const unitPosition = (rule as { unitPosition?: 'prefix' | 'suffix' } | undefined)?.unitPosition;
   const locale = (ui as { locale?: string }).locale;
   const n = Number(value);
   const safe = typeof value !== 'boolean' && text.trim() !== '' && Number.isFinite(n) && Number.isSafeInteger(Math.trunc(n));
-  const withUnit = (figure: string) =>
-    unit ? (unit.startsWith('/') ? `${figure}${unit}` : `${figure} ${unitWord(figure, unit)}`) : figure;
+  const withUnit = (figure: string) => {
+    if (!unit) return figure;
+    if (unitPosition === 'prefix') return /^[+\-~#$€£]$/.test(unit) ? `${unit}${figure}` : `${unit} ${figure}`;
+    return unit.startsWith('/') ? `${figure}${unit}` : `${figure} ${unitWord(figure, unit)}`;
+  };
   try {
     if (rule?.format === 'money') {
       const currency = (rule as { currency?: string }).currency ?? (ui as { currency?: string }).currency ?? 'USD';

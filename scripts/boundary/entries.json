@@ -14,7 +14,9 @@
     "@mistriwork/search-sqlite": { "dir": "packages/search-sqlite", "layer": "search" },
     "@mistriwork/search-postgres": { "dir": "packages/search-postgres", "layer": "search" },
     "@mistriwork/search-typesense": { "dir": "packages/search-typesense", "layer": "search" },
-    "@mistriwork/challenge-turnstile": { "dir": "packages/challenge-turnstile", "layer": "challenge" }
+    "@mistriwork/challenge-turnstile": { "dir": "packages/challenge-turnstile", "layer": "challenge" },
+    "@mistriwork/acp": { "dir": "packages/acp", "layer": "acp" },
+    "@mistriwork/agent-ui": { "dir": "packages/agent-ui", "layer": "agent-ui" }
   },
   "entries": {
     "@mistriwork/mistri": { "layer": "mistri", "source": "packages/mistri/src/server/index.ts", "types": null },
@@ -82,6 +84,11 @@
       "layer": "mistri",
       "source": "packages/mistri/src/server/agents.ts",
       "types": "packages/mistri/src/server/agents.ts"
+    },
+    "@mistriwork/mistri/mcp": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/server/mcp.ts",
+      "types": "packages/mistri/src/server/mcp.ts"
     },
     "@mistriwork/mistri/handler": {
       "layer": "mistri",
@@ -178,6 +185,21 @@
       "layer": "challenge",
       "source": "packages/challenge-turnstile/src/index.ts",
       "types": "packages/challenge-turnstile/src/index.ts"
+    },
+    "@mistriwork/acp": {
+      "layer": "acp",
+      "source": "packages/acp/src/index.ts",
+      "types": "packages/acp/src/index.ts"
+    },
+    "@mistriwork/agent-ui": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/index.ts",
+      "types": "packages/agent-ui/src/index.ts"
+    },
+    "@mistriwork/agent-ui/pierre": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/pierre.ts",
+      "types": "packages/agent-ui/src/pierre.ts"
     },
     "@mistriwork/kit": {
       "layer": "kit",

@@ -92,6 +92,7 @@ export const COMPONENT_GLOBS = [
   'packages/*/src/client/**/*.test.{ts,tsx}',
   // @mistriwork/ui's primitives sit at its src/ top; each renders here with no server.
   'packages/ui/src/**/*.test.{ts,tsx}',
+  'packages/agent-ui/src/**/*.test.{ts,tsx}',
   'packages/*/src/embed/**/*.test.{ts,tsx}',
   'examples/apps/*/widgets/**/*.test.{ts,tsx}',
   'examples/apps/*/*/widgets/**/*.test.{ts,tsx}',

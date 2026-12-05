@@ -197,6 +197,14 @@ export function defineBlock<TInput extends Record<string, unknown> = Record<stri
 
 export type ToolAuthority = 'user' | 'readOnly' | 'proposal';
 
+export interface ToolAnnotations {
+  readonly title?: string;
+  readonly readOnlyHint?: boolean;
+  readonly destructiveHint?: boolean;
+  readonly idempotentHint?: boolean;
+  readonly openWorldHint?: boolean;
+}
+
 export interface ToolRunResult {
   /** Compact JSON-serializable summary returned to the model. */
   readonly summary: unknown;
@@ -211,7 +219,11 @@ export interface ToolDefinition<TInput extends Record<string, unknown> = Record<
   readonly name: string;
   readonly description: string;
   readonly input?: InputSchema;
+  /** Full JSON Schema alternative to flat `input` (used by `mcpToolsToAgentTools` to preserve nested objects/arrays/enums). */
+  readonly jsonSchema?: Readonly<Record<string, unknown>>;
   readonly authority?: ToolAuthority;
+  /** MCP-aligned behavioral hints used by permission brokers and MCP bridges. */
+  readonly annotations?: ToolAnnotations;
   /** Roles allowed to invoke this tool; omitted means any role allowed to run the agent. */
   readonly roles?: readonly string[];
   /** Optional custom block name to pair with `blockProps`. */
@@ -236,7 +248,7 @@ export function toolDefinitionToSpec(tool: ToolDefinition): ModelTool {
   return {
     name: tool.name,
     description: tool.description,
-    input_schema: compileInputSchema(tool.input),
+    input_schema: tool.jsonSchema ? { ...tool.jsonSchema } : compileInputSchema(tool.input),
   };
 }
 
@@ -276,18 +288,24 @@ export interface AgentToolCallInfo {
   readonly input: Record<string, unknown>;
 }
 
+export interface AgentToolPauseRequest {
+  readonly risk?: 'low' | 'medium' | 'high';
+  readonly summary: string;
+  readonly payload?: Record<string, unknown>;
+}
+
 export interface AgentHooks {
   /** Runs before the first model call; may append extra system context or reject the turn. */
   beforeTurn?: (
     ctx: AgentToolContext & { userText: string; system: string },
   ) => Promise<{ extraSystem?: string } | void> | { extraSystem?: string } | void;
-  /** Runs before every tool call; may inspect, mutate input, or refuse (`{ allow: false, reason }`). */
+  /** Runs before every tool call; may inspect, mutate input, refuse (`{ allow: false, reason }`), or pause for serializable approval (`{ pause }`). */
   beforeTool?: (
     call: AgentToolCallInfo,
     ctx: AgentToolContext,
   ) =>
-    | Promise<{ allow?: boolean; reason?: string; input?: Record<string, unknown> } | void>
-    | { allow?: boolean; reason?: string; input?: Record<string, unknown> }
+    | Promise<{ allow?: boolean; reason?: string; input?: Record<string, unknown>; pause?: AgentToolPauseRequest } | void>
+    | { allow?: boolean; reason?: string; input?: Record<string, unknown>; pause?: AgentToolPauseRequest }
     | void;
   /** Runs after every tool call for telemetry, auditing, or redaction. */
   afterTool?: (

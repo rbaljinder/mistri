@@ -306,9 +306,10 @@ export interface AppDisplayRule {
   whole?: true;
   /** For "money": round to whole major units ("$679" for 679.17), for estimated figures like monthly payments. */
   round?: true;
-  /** With "number", "money" or no format on a numeric column: the unit said after the figure — "mi", "kg", "/mo" (a leading slash
-      joins without a space: "$242/mo"). At most 12 characters. */
+  /** With "number", "money" or no format on a numeric column: the unit said after (or before with `unitPosition: 'prefix'`) the figure — "mi", "kg", "/mo", "+", "-". At most 12 characters. */
   unit?: string;
+  /** Where `unit` is placed relative to the figure: `'suffix'` (default, e.g. `120 ms`) or `'prefix'` (e.g. `+148`, `-24`). */
+  unitPosition?: 'prefix' | 'suffix';
   /** Value → tone: the value renders as a coloured pill. Keys are values,
       thresholds (">= 5") or "*" for every value no other key names. */
   tone?: Record<string, DisplayTone>;

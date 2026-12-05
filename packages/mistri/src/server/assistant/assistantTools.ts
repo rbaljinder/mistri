@@ -1889,7 +1889,7 @@ export async function answerTool(session: ToolSession, name: string, input: unkn
         }
         const { why: rawWhy, ...rest } = args;
         const why = typeof rawWhy === 'string' && rawWhy.trim() ? rawWhy.trim().slice(0, 300) : undefined;
-        let values: Record<string, string | number | boolean>;
+        let values: Record<string, unknown>;
         try {
           values = validateExternalToolInput(ext, rest);
         } catch (err) {
@@ -1913,7 +1913,7 @@ export async function answerTool(session: ToolSession, name: string, input: unkn
           ],
         };
       }
-      let validated: Record<string, string | number | boolean>;
+      let validated: Record<string, unknown>;
       try {
         validated = validateExternalToolInput(ext, args);
       } catch (err) {

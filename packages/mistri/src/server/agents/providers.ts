@@ -288,13 +288,29 @@ function addUsage(target: ModelUsage, delta: ModelUsage | undefined): void {
   target.cacheWrite += delta.cacheWrite ?? 0;
 }
 
+export interface ModelFallbackEvent {
+  readonly from: string;
+  readonly to: string;
+  readonly attemptIndex: number;
+  readonly error: unknown;
+}
+
+export interface WithModelFallbackOptions {
+  /** Called whenever a retryable failure switches from one model/provider entry to the next. */
+  readonly onFallback?: (event: ModelFallbackEvent) => void;
+}
+
 /**
  * Wrap a primary `AssistantModel` with ordered fallback models/providers.
  * When the primary throws `ModelUnavailable` (rate limit, 5xx, timeout) before any
  * chunks have been emitted to `sink` and the caller has not aborted, tries each
  * fallback entry in order until one succeeds, preserving partial token usage.
  */
-export function withModelFallback(primary: AssistantModel, fallbacks: readonly FallbackEntry[]): AssistantModel {
+export function withModelFallback(
+  primary: AssistantModel,
+  fallbacks: readonly FallbackEntry[],
+  options?: WithModelFallbackOptions,
+): AssistantModel {
   if (!fallbacks.length) return primary;
   return {
     async stream(request, sink, signal) {
@@ -305,7 +321,8 @@ export function withModelFallback(primary: AssistantModel, fallbacks: readonly F
       const { onText, onReasoning } = streamCallbacks(sink);
       const accumulated: ModelUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       let lastError: unknown;
-      for (const attempt of attempts) {
+      for (let i = 0; i < attempts.length; i++) {
+        const attempt = attempts[i]!;
         if (signal.aborted) throw lastError ?? Object.assign(new Error('aborted'), { name: 'AbortError' });
         let emitted = false;
         const trackedSink: ModelStreamSink = {
@@ -340,6 +357,10 @@ export function withModelFallback(primary: AssistantModel, fallbacks: readonly F
               Object.assign(error, { usage: { ...accumulated } });
             }
             throw error;
+          }
+          const next = attempts[i + 1];
+          if (next) {
+            options?.onFallback?.({ from: attempt.modelId, to: next.modelId, attemptIndex: i + 1, error });
           }
         }
       }

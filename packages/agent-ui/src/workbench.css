@@ -1,0 +1,794 @@
+/* Token-only stylesheet for `@mistriwork/agent-ui` workbench, orchestrator, tool, and surface primitives.
+   Every visual value uses Mistri design tokens (`--surface`, `--raised`, `--ground`, `--line`, `--ink`,
+   `--ink-muted`, `--accent`, `--space-*`, `--text-*`, `--radius-*`, `--status-*`, `--mono`). */
+@layer components {
+  /* ==========================================================================
+   * Workbench Shell (`<WorkbenchLayout>`, `<TabStrip>`, `<StatusBar>`, `<CommandPalette>`)
+   * ======================================================================== */
+  .aui-workbench {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    height: 100%;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--ground, var(--surface));
+    color: var(--ink);
+    overflow: hidden;
+  }
+  .aui-workbench-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    min-width: 0;
+  }
+  .aui-workbench-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .aui-workbench-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background: var(--surface);
+  }
+  .aui-workbench-pane[data-slot='sidebar'] {
+    flex: 0 0 auto;
+    background: var(--raised);
+  }
+  .aui-workbench-pane[data-slot='inspector'] {
+    flex: 0 0 auto;
+    background: var(--raised);
+  }
+  .aui-workbench-center {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .aui-workbench-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background: var(--surface);
+  }
+  .aui-workbench-bottom {
+    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background: var(--raised);
+  }
+  .aui-workbench-handle {
+    flex: 0 0 auto;
+    position: relative;
+    background: var(--line);
+    transition: background 120ms ease;
+    touch-action: none;
+    user-select: none;
+  }
+  .aui-workbench-handle[aria-orientation='vertical'] {
+    width: 1px;
+    cursor: col-resize;
+  }
+  .aui-workbench-handle[aria-orientation='vertical']::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -3px;
+  }
+  .aui-workbench-handle[aria-orientation='horizontal'] {
+    height: 1px;
+    cursor: row-resize;
+  }
+  .aui-workbench-handle[aria-orientation='horizontal']::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block: -3px;
+  }
+  @media (hover: hover) {
+    .aui-workbench-handle:hover {
+      background: var(--accent, var(--status-info));
+    }
+  }
+  .aui-workbench-handle:focus-visible {
+    outline: 2px solid var(--accent, var(--status-info));
+    outline-offset: 0;
+    background: var(--accent, var(--status-info));
+  }
+
+  .aui-tabstrip {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
+    min-width: 0;
+  }
+  .aui-tabstrip-list {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-1);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .aui-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    padding: var(--space-1h) var(--space-2h);
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-start-start-radius: var(--radius);
+    border-start-end-radius: var(--radius);
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    cursor: pointer;
+    max-width: 18rem;
+  }
+  .aui-tab[aria-selected='true'] {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @media (hover: hover) {
+    .aui-tab:hover:not([aria-selected='true']) {
+      color: var(--ink);
+      background: color-mix(in srgb, var(--surface) 60%, transparent);
+    }
+  }
+  .aui-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .aui-tab-dirty {
+    width: var(--space-1h);
+    height: var(--space-1h);
+    border-radius: var(--radius-full, 999px);
+    background: var(--status-warning);
+    flex: 0 0 auto;
+  }
+  .aui-tab-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
+    margin-inline-start: auto;
+  }
+
+  .aui-statusbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-1h) var(--space-3);
+    border-top: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--ink-muted);
+    font-size: var(--text-xs);
+    font-family: var(--mono);
+  }
+  .aui-statusbar-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+  .aui-statusbar-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    color: var(--ink-muted);
+  }
+
+  .aui-palette-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: var(--space-8, var(--space-6)) var(--space-4) var(--space-4);
+    background: color-mix(in srgb, var(--ink) 28%, transparent);
+  }
+  .aui-palette {
+    display: flex;
+    flex-direction: column;
+    width: min(36rem, 100%);
+    max-height: 70vh;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-lg, var(--shadow, none));
+    overflow: hidden;
+  }
+  .aui-palette-head {
+    padding: var(--space-2h) var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+  .aui-palette-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .aui-palette-group {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .aui-palette-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-2) var(--space-2h);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-sm);
+    text-align: start;
+    cursor: pointer;
+  }
+  .aui-palette-item[data-active='true'] {
+    border-color: var(--line);
+    background: var(--raised);
+  }
+  .aui-palette-item-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0h, 2px);
+    min-width: 0;
+  }
+  .aui-palette-item-desc {
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+  .aui-palette-shortcut {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+    padding: var(--space-0h, 2px) var(--space-1h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+
+  /* ==========================================================================
+   * Orchestrator (`<SessionTree>`, `<RaceCompare>`, `<ApprovalQueue>`, `<PlanView>`)
+   * ======================================================================== */
+  .aui-session-tree {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .aui-session-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .aui-session-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .aui-session-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .aui-session-row[data-selected='true'] {
+    border-color: var(--accent, var(--status-info));
+    background: color-mix(in srgb, var(--accent, var(--status-info)) 8%, var(--surface));
+  }
+  .aui-session-row-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .aui-session-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--ink);
+    background: transparent;
+    border: none;
+    padding: 0;
+    text-align: start;
+    cursor: pointer;
+  }
+  .aui-session-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    font-family: var(--mono);
+    color: var(--ink-muted);
+  }
+  .aui-session-children {
+    margin-inline-start: var(--space-4);
+    padding-inline-start: var(--space-2);
+    border-inline-start: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .aui-race-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .aui-race-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--surface);
+    min-width: 0;
+  }
+  .aui-race-card[data-winner='true'] {
+    border-color: var(--status-good);
+    background: color-mix(in srgb, var(--status-good) 6%, var(--surface));
+  }
+  .aui-race-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .aui-race-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+  .aui-race-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+  .aui-race-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1h);
+  }
+  .aui-race-summary {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  .aui-race-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: auto;
+  }
+
+  .aui-approval-queue {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+  .aui-approval-queue-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .aui-approval-queue-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .aui-plan {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--surface);
+    min-width: 0;
+  }
+  .aui-plan-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .aui-plan-title {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .aui-plan-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1h);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .aui-plan-step {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+  .aui-plan-step[data-status='in_progress'] {
+    border-color: color-mix(in srgb, var(--status-info) 55%, var(--line));
+    background: color-mix(in srgb, var(--status-info) 6%, var(--surface));
+  }
+  .aui-plan-step-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .aui-plan-step-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--ink);
+  }
+  .aui-plan-step[data-status='completed'] .aui-plan-step-title {
+    color: var(--ink-muted);
+  }
+  .aui-plan-step-detail {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+
+  /* ==========================================================================
+   * Tools, Terminal & Controls (`<ToolCallInspector>`, `<TerminalOutput>`, `<ModeSwitcher>`, `<ModelPicker>`)
+   * ======================================================================== */
+  .aui-tool-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .aui-tool-inspector-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .aui-tool-inspector-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1h);
+  }
+  .aui-tool-card {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .aui-tool-card-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2h);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    list-style: none;
+  }
+  .aui-tool-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2h);
+    border-top: 1px solid var(--line);
+    background: var(--raised);
+  }
+  .aui-tool-section-label {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: var(--space-1);
+  }
+
+  .aui-terminal {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--surface);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .aui-terminal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
+  }
+  .aui-terminal-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+  .aui-terminal-controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1h);
+  }
+  .aui-terminal-body {
+    margin: 0;
+    padding: var(--space-2h) var(--space-3);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    max-height: 24rem;
+    overflow: auto;
+    background: var(--ground, var(--surface));
+    color: var(--ink);
+  }
+  .aui-terminal-body[data-wrap='true'] {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .aui-terminal-body[data-wrap='false'] {
+    white-space: pre;
+  }
+  .aui-ansi-bold {
+    font-weight: 700;
+  }
+  .aui-ansi-dim {
+    opacity: 0.65;
+  }
+  .aui-ansi-italic {
+    font-style: italic;
+  }
+  .aui-ansi-underline {
+    text-decoration: underline;
+  }
+  .aui-ansi-red {
+    color: var(--status-critical);
+  }
+  .aui-ansi-green {
+    color: var(--status-good);
+  }
+  .aui-ansi-yellow {
+    color: var(--status-warning);
+  }
+  .aui-ansi-blue,
+  .aui-ansi-cyan {
+    color: var(--status-info);
+  }
+  .aui-ansi-magenta {
+    color: var(--accent, var(--status-info));
+  }
+  .aui-ansi-muted {
+    color: var(--ink-muted);
+  }
+
+  /* ==========================================================================
+   * Composer Attachments & Slash Commands
+   * ======================================================================== */
+  .kit-agent-composer-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1h);
+  }
+  .kit-agent-composer-slash {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+  .kit-agent-composer-slash-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1h) var(--space-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    font-size: var(--text-xs);
+    text-align: start;
+    cursor: pointer;
+  }
+  .kit-agent-composer-slash-item[data-active='true'] {
+    border-color: var(--line);
+    background: var(--surface);
+  }
+
+  /* ==========================================================================
+   * Surfaces (`<CodeSurface>`, `<FileTree>`)
+   * ======================================================================== */
+  .aui-code-surface {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, var(--radius));
+    background: var(--surface);
+    overflow: hidden;
+    min-width: 0;
+  }
+  .aui-code-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+  }
+  .aui-code-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+  .aui-code-row[data-selected='true'] {
+    background: color-mix(in srgb, var(--accent, var(--status-info)) 12%, var(--surface));
+  }
+  .aui-code-row[data-severity='error'] {
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+  }
+  .aui-code-row[data-severity='warning'] {
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+  }
+  .aui-code-ln {
+    width: 3.5ch;
+    padding: 0 var(--space-2);
+    text-align: end;
+    color: var(--ink-muted);
+    user-select: none;
+    vertical-align: top;
+    cursor: pointer;
+  }
+  .aui-code-text {
+    padding: 0 var(--space-2);
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  .aui-code-marker {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-xs);
+    border-top: 1px solid var(--line);
+    color: var(--ink-muted);
+    background: var(--raised);
+  }
+  .aui-code-edit-wrap {
+    padding: var(--space-2);
+  }
+
+  .aui-file-tree {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .aui-file-tree-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0h, 2px);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .aui-file-tree-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1h);
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    text-align: start;
+    cursor: pointer;
+  }
+  .aui-file-tree-row[aria-selected='true'] {
+    border-color: var(--line);
+    background: var(--surface);
+    font-weight: 600;
+  }
+  @media (hover: hover) {
+    .aui-file-tree-row:hover:not([aria-selected='true']) {
+      background: color-mix(in srgb, var(--surface) 60%, transparent);
+    }
+  }
+  .aui-file-tree-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .aui-file-tree-caret {
+    width: 1.5ch;
+    color: var(--ink-muted);
+    flex: 0 0 auto;
+    text-align: center;
+  }
+}

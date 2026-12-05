@@ -44,7 +44,7 @@ import { API } from 'typescript/unstable/sync';
 import { readEntries, splitName, workspaceProblems, ENTRIES } from './boundary/entries.mjs';
 import { published } from './pack-manifest.mjs';
 
-export const LAYERS = ['engine', 'ui', 'kit', 'browser', 'mistri', 'cloudflare', 'search', 'challenge'];
+export const LAYERS = ['engine', 'ui', 'kit', 'browser', 'mistri', 'cloudflare', 'search', 'challenge', 'acp', 'agent-ui'];
 /** What each layer may import. */
 const MAY = {
   engine: ['engine'],
@@ -58,6 +58,10 @@ const MAY = {
   search: ['search', 'mistri', 'engine'],
   /* Challenge provider packs plug into `@mistriwork/mistri/commands`'s `HumanCheck` seam; core never imports a pack. */
   challenge: ['challenge', 'mistri', 'kit', 'ui', 'engine'],
+  /* ACP host runtime plugs into `@mistriwork/mistri/agents` and `@mistriwork/mistri/mcp`; core never imports it. */
+  acp: ['acp', 'mistri', 'kit', 'ui', 'engine'],
+  /* Opt-in agent/IDE workbench React components built on `@mistriwork/mistri/ui`; core never imports them. */
+  'agent-ui': ['agent-ui', 'mistri', 'kit', 'ui', 'engine'],
 };
 export const ALLOW = 'scripts/boundary/allow.json';
 const WRITE = 'node scripts/check-boundary.mjs --write';

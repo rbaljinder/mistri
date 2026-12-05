@@ -28,15 +28,35 @@ import {
   type ToolDefinition,
   type ToolRunResult,
 } from './agentPrimitives.js';
-import { withModelFallback, type FallbackEntry } from './providers.js';
+import { withModelFallback, type FallbackEntry, type WithModelFallbackOptions } from './providers.js';
+import { validateJsonSchema } from '../mcp/mcpSchema.js';
+import { isPermissionAllowed, type PermissionBroker, type PermissionMode } from './permissionBroker.js';
 
 const DEFAULT_MAX_STEPS = 8;
 const DEFAULT_MAX_OUTPUT = 4096;
 const DEFAULT_MAX_INLINE_CHARS = 6_000;
 const MAX_DELEGATION_DEPTH = 3;
 
+export type AgentEventKind =
+  | 'reasoning'
+  | 'text'
+  | 'running'
+  | 'step'
+  | 'block'
+  | 'artifact'
+  | 'delegated'
+  | 'tool_call'
+  | 'tool_call_update'
+  | 'plan'
+  | 'diff'
+  | 'permission_request'
+  | 'permission_resolved'
+  | 'mode_changed'
+  | 'done'
+  | 'error';
+
 export interface AgentEvent {
-  readonly event: 'reasoning' | 'text' | 'running' | 'step' | 'block' | 'artifact' | 'delegated' | 'done' | 'error';
+  readonly event: AgentEventKind;
   readonly data: Record<string, unknown>;
 }
 
@@ -55,6 +75,39 @@ export interface AgentReasoningRecord {
   readonly durationMs?: number;
 }
 
+/** A tool call paused by `beforeTool` awaiting an external operator approval decision. */
+export interface PendingAgentToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  readonly risk?: 'low' | 'medium' | 'high';
+  readonly summary: string;
+  readonly payload?: Record<string, unknown>;
+}
+
+/** Operator decision passed to `resumeAgentTurn` for one paused tool call. */
+export type AgentToolApprovalDecision =
+  | { readonly approved: true; readonly input?: Record<string, unknown> }
+  | { readonly approved: false; readonly reason?: string };
+
+/** JSON-serializable turn checkpoint returned when `stopReason === 'awaiting_approval'`. */
+export interface AgentTurnCheckpoint {
+  readonly version: 1;
+  readonly agentId: string;
+  readonly messages: readonly ModelMessage[];
+  readonly completedToolResults: readonly ModelBlock[];
+  readonly pendingToolCalls: readonly PendingAgentToolCall[];
+  readonly remainingToolCalls: readonly { readonly id: string; readonly name: string; readonly input: Record<string, unknown> }[];
+  readonly activeSkills: readonly string[];
+  readonly steps: readonly AgentTurnStep[];
+  readonly reasoning: readonly AgentReasoningRecord[];
+  readonly blocks: readonly AssistantBlock[];
+  readonly artifacts: readonly string[];
+  readonly usage: ModelUsage;
+  readonly modelSteps: number;
+  readonly extraSystem?: string;
+}
+
 export interface AgentTurnResult {
   readonly agentId: string;
   readonly text: string;
@@ -66,17 +119,27 @@ export interface AgentTurnResult {
   readonly totalTokens: number;
   readonly modelSteps: number;
   readonly stopReason: string;
+  /** Populated when `stopReason === 'awaiting_approval'`. */
+  readonly pendingToolCalls?: readonly PendingAgentToolCall[];
+  /** JSON-serializable checkpoint to pass into `resumeAgentTurn` when `stopReason === 'awaiting_approval'`. */
+  readonly checkpoint?: AgentTurnCheckpoint;
 }
 
 export interface RunAgentOptions {
   readonly model: AssistantModel;
   readonly fallbacks?: readonly FallbackEntry[];
+  /** Optional hook invoked when `withModelFallback` switches providers/models on transient failure. */
+  readonly onFallback?: WithModelFallbackOptions['onFallback'];
   readonly principal: AgentPrincipal;
   readonly history?: readonly ModelMessage[];
   readonly effort?: 'low' | 'medium' | 'high';
   readonly signal?: AbortSignal;
   readonly artifacts?: ArtifactStore;
   readonly sandbox?: SandboxAdapter;
+  /** Optional interactive permission broker (`plan` / `ask` / `auto` + mid-turn approval suspension). */
+  readonly permissions?: PermissionBroker;
+  /** Optional logical session id propagated to permission requests and events. */
+  readonly sessionId?: string;
   readonly query?: AgentToolContext['query'];
   readonly readRecord?: AgentToolContext['readRecord'];
   readonly emit?: (event: AgentEvent) => void;
@@ -93,13 +156,30 @@ function isToolRunResult(value: unknown): value is ToolRunResult {
   return Boolean(value && typeof value === 'object' && 'summary' in value);
 }
 
-/**
- * Execute one full programmable agent turn with hooks, progressive skill disclosure,
- * custom tools, custom Generative UI blocks, artifact offloading, and subagent delegation.
- */
-export async function runAgentTurn(agent: AgentDefinition, userText: string, options: RunAgentOptions): Promise<AgentTurnResult> {
+interface PendingCallStub {
+  readonly id: string;
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+}
+
+async function executeAgentTurn(
+  agent: AgentDefinition,
+  options: RunAgentOptions,
+  init:
+    | { readonly kind: 'start'; readonly userText: string }
+    | {
+        readonly kind: 'resume';
+        readonly checkpoint: AgentTurnCheckpoint;
+        readonly decisions: Readonly<Record<string, AgentToolApprovalDecision>>;
+      },
+): Promise<AgentTurnResult> {
   if (!hasRoleAccess(agent.roles, options.principal)) {
     throw new AgentValidationError(`Principal "${options.principal.accountId}" is not authorized to run agent "${agent.id}".`);
+  }
+  if (init.kind === 'resume') {
+    if (init.checkpoint.version !== 1 || init.checkpoint.agentId !== agent.id) {
+      throw new AgentValidationError(`Checkpoint does not match agent "${agent.id}".`);
+    }
   }
 
   const depth = options.depth ?? 0;
@@ -136,6 +216,32 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
     }
   }
 
+  const activateSkill = (skill: SkillDefinition) => {
+    activeSkills.set(skill.name, skill);
+    const unlockedTools: string[] = [];
+    for (const t of skill.tools ?? []) {
+      if (hasRoleAccess(t.roles, options.principal)) {
+        toolMap.set(t.name, t);
+        unlockedTools.push(t.name);
+      }
+    }
+    const unlockedBlocks: string[] = [];
+    for (const b of skill.blocks ?? []) {
+      if (hasRoleAccess(b.roles, options.principal)) {
+        blockMap.set(b.name, b);
+        unlockedBlocks.push(b.name);
+      }
+    }
+    return { unlockedTools, unlockedBlocks };
+  };
+
+  if (init.kind === 'resume') {
+    for (const skillName of init.checkpoint.activeSkills) {
+      const skill = availableSkills.find((s) => s.name === skillName);
+      if (skill) activateSkill(skill);
+    }
+  }
+
   const buildSystem = (extraSystem?: string): string => {
     const parts = [agent.instructions.trim()];
     if (extraSystem?.trim()) parts.push(extraSystem.trim());
@@ -159,10 +265,14 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
     return parts.join('\n\n');
   };
 
-  let baseSystem = buildSystem();
-  const beforeTurnResult = await agent.hooks?.beforeTurn?.({ ...toolCtx, userText, system: baseSystem });
-  const extraSystem = beforeTurnResult?.extraSystem;
-  if (extraSystem) baseSystem = buildSystem(extraSystem);
+  let extraSystem: string | undefined;
+  if (init.kind === 'start') {
+    const baseSystem = buildSystem();
+    const beforeTurnResult = await agent.hooks?.beforeTurn?.({ ...toolCtx, userText: init.userText, system: baseSystem });
+    extraSystem = beforeTurnResult?.extraSystem;
+  } else {
+    extraSystem = init.checkpoint.extraSystem;
+  }
 
   const buildTools = (): ModelTool[] => {
     const specs: ModelTool[] = [...toolMap.values()].map(toolDefinitionToSpec);
@@ -227,24 +337,389 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
   };
 
   const fallbackEntries: FallbackEntry[] = [...(options.fallbacks ?? []), ...(agent.fallbackModels ?? []).map((model) => ({ model }))];
-  const activeModel = fallbackEntries.length ? withModelFallback(options.model, fallbackEntries) : options.model;
+  const activeModel = fallbackEntries.length
+    ? withModelFallback(options.model, fallbackEntries, options.onFallback ? { onFallback: options.onFallback } : undefined)
+    : options.model;
 
-  const messages: ModelMessage[] = [...(options.history ?? []), { role: 'user', content: userText }];
+  const messages: ModelMessage[] =
+    init.kind === 'start' ? [...(options.history ?? []), { role: 'user', content: init.userText }] : [...init.checkpoint.messages];
   const maxSteps = agent.limits?.maxSteps ?? DEFAULT_MAX_STEPS;
   const maxTokens = agent.limits?.maxTokens;
   const maxOutputTokens = agent.limits?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT;
   const defaultInlineCap = agent.limits?.maxInlineToolChars ?? DEFAULT_MAX_INLINE_CHARS;
 
-  const usage: ModelUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage: ModelUsage = init.kind === 'resume' ? { ...init.checkpoint.usage } : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const textParts: string[] = [];
-  const reasoningRecords: AgentReasoningRecord[] = [];
-  const steps: AgentTurnStep[] = [];
-  const blocks: AssistantBlock[] = [];
-  const artifactIds: string[] = [];
-  let modelSteps = 0;
+  const reasoningRecords: AgentReasoningRecord[] = init.kind === 'resume' ? [...init.checkpoint.reasoning] : [];
+  const steps: AgentTurnStep[] = init.kind === 'resume' ? [...init.checkpoint.steps] : [];
+  const blocks: AssistantBlock[] = init.kind === 'resume' ? [...init.checkpoint.blocks] : [];
+  const artifactIds: string[] = init.kind === 'resume' ? [...init.checkpoint.artifacts] : [];
+  let modelSteps = init.kind === 'resume' ? init.checkpoint.modelSteps : 0;
   let stopReason = 'end_turn';
 
-  for (let stepIndex = 0; stepIndex <= maxSteps; stepIndex++) {
+  const executeSingleToolCall = async (
+    call: PendingCallStub,
+    execOpts: { readonly skipApprovalGate?: boolean } = {},
+  ): Promise<ModelBlock> => {
+    const { id, name, input } = call;
+    emit({ event: 'running', data: { id, tool: name, label: `Running ${name}…` } });
+
+    let resultText = '';
+    let isError = false;
+    let stepLabel = `Ran ${name}`;
+    let emittedBlock: AssistantBlock | undefined;
+    let offloadedId: string | undefined;
+
+    try {
+      if (name === 'load_skill') {
+        const skillName = String(input.name ?? '');
+        const skill = availableSkills.find((s) => s.name === skillName);
+        if (!skill) throw new AgentValidationError(`Skill "${skillName}" is not available to this principal.`);
+        const { unlockedTools, unlockedBlocks } = activateSkill(skill);
+        stepLabel = `Loaded skill ${skill.name}`;
+        resultText = JSON.stringify({
+          loaded: skill.name,
+          unlockedTools,
+          unlockedBlocks,
+        });
+      } else if (name === 'render_block') {
+        const blockName = String(input.name ?? '');
+        const blockDef = blockMap.get(blockName);
+        if (!blockDef) throw new AgentValidationError(`Block "${blockName}" is not available.`);
+        const validated = validateInput(blockDef.input, input.input ?? {}, `block "${blockName}"`);
+        const resolvedProps = await blockDef.resolve(validated, toolCtx);
+        if (!resolvedProps) {
+          stepLabel = `Skipped ${blockName} (no visible data)`;
+          resultText = JSON.stringify({ shown: 'nothing', reason: 'Block suppressed because no authorized data matched.' });
+        } else {
+          const blockTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : blockDef.title;
+          emittedBlock = {
+            kind: 'custom',
+            name: blockDef.name,
+            ...(blockTitle ? { title: blockTitle } : {}),
+            props: resolvedProps,
+          };
+          stepLabel = `Rendered ${blockTitle ?? blockDef.name}`;
+          resultText = JSON.stringify({ shown: blockDef.name, props: resolvedProps });
+        }
+      } else if (name === 'delegate') {
+        const targetId = String(input.agent ?? '');
+        const task = String(input.task ?? '').trim();
+        const child = subagentMap.get(targetId);
+        if (!child) throw new AgentValidationError(`Subagent "${targetId}" is not available.`);
+        if (!task) throw new AgentValidationError('delegate requires a non-empty task.');
+        const usedNow = usage.input + usage.output + Math.ceil(usage.cacheRead / 10) + usage.cacheWrite;
+        const remainingTokens = maxTokens !== undefined ? Math.max(0, maxTokens - usedNow) : undefined;
+        if (remainingTokens !== undefined && remainingTokens <= 0) {
+          throw new AgentValidationError('Token budget exhausted; cannot delegate.');
+        }
+        const childMaxTokens =
+          remainingTokens !== undefined
+            ? child.limits?.maxTokens !== undefined
+              ? Math.min(child.limits.maxTokens, remainingTokens)
+              : remainingTokens
+            : child.limits?.maxTokens;
+        const boundedChild: AgentDefinition =
+          childMaxTokens !== undefined ? { ...child, limits: { ...child.limits, maxTokens: childMaxTokens } } : child;
+        const childResult = await runAgentTurn(boundedChild, task, {
+          model: options.model,
+          fallbacks: options.fallbacks,
+          onFallback: options.onFallback,
+          principal: options.principal,
+          effort: options.effort,
+          signal,
+          artifacts,
+          sandbox: options.sandbox,
+          permissions: options.permissions,
+          sessionId: options.sessionId,
+          query: options.query,
+          readRecord: options.readRecord,
+          depth: depth + 1,
+          emit: (childEvent) => {
+            if (childEvent.event === 'running') {
+              emit({
+                event: 'running',
+                data: { id, tool: `delegate:${child.id}`, label: `[${child.id}] ${String(childEvent.data.label ?? '')}` },
+              });
+            } else if (childEvent.event === 'permission_request' || childEvent.event === 'permission_resolved') {
+              emit(childEvent);
+            }
+          },
+        });
+        usage.input += childResult.usage.input;
+        usage.output += childResult.usage.output;
+        usage.cacheRead += childResult.usage.cacheRead;
+        usage.cacheWrite += childResult.usage.cacheWrite;
+        for (const b of childResult.blocks) {
+          blocks.push(b);
+          emit({ event: 'block', data: { id: `${id}_${blocks.length}`, block: b } });
+        }
+        stepLabel = `Delegated to ${child.id} (${childResult.steps.length} steps)`;
+        emit({ event: 'delegated', data: { id, agent: child.id, steps: childResult.steps.length } });
+        resultText = JSON.stringify({
+          agent: child.id,
+          answer: childResult.text,
+          steps: childResult.steps.map((s) => s.label),
+        });
+      } else if (name === 'read_artifact') {
+        const artId = String(input.id ?? '');
+        const artifact = await artifacts.get(artId);
+        if (!artifact) throw new AgentValidationError(`Artifact "${artId}" was not found.`);
+        const offset = typeof input.offset === 'number' && input.offset >= 0 ? Math.floor(input.offset) : 0;
+        const length =
+          typeof input.length === 'number' && input.length > 0 ? Math.min(defaultInlineCap, Math.floor(input.length)) : defaultInlineCap;
+        const slice = artifact.content.slice(offset, offset + length);
+        stepLabel = `Read artifact ${artId}`;
+        resultText = JSON.stringify({
+          id: artifact.id,
+          offset,
+          totalChars: artifact.content.length,
+          hasMore: offset + slice.length < artifact.content.length,
+          content: slice,
+        });
+      } else {
+        const toolDef = toolMap.get(name);
+        if (!toolDef) throw new AgentValidationError(`Tool "${name}" is not available to this principal.`);
+        const validated = toolDef.jsonSchema
+          ? validateJsonSchema(toolDef.jsonSchema, input, `tool "${name}"`)
+          : validateInput(toolDef.input, input, `tool "${name}"`);
+        const isReadOnly = toolDef.annotations?.readOnlyHint ?? toolDef.authority === 'readOnly';
+        const isDestructive = toolDef.annotations?.destructiveHint === true;
+        emit({
+          event: 'tool_call',
+          data: {
+            id,
+            name: toolDef.name,
+            title: toolDef.name,
+            kind: isReadOnly ? 'read' : isDestructive ? 'delete' : 'tool',
+            input: validated,
+            status: 'in_progress',
+          },
+        });
+        if (options.permissions && !execOpts.skipApprovalGate) {
+          const permInput = {
+            id: `perm_${id}`,
+            ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+            agentId: agent.id,
+            principal: options.principal,
+            toolName: toolDef.name,
+            title: toolDef.name,
+            kind: (isReadOnly ? 'read' : isDestructive ? 'delete' : 'tool') as 'read' | 'delete' | 'tool',
+            input: validated,
+            readOnly: isReadOnly,
+            destructive: isDestructive,
+            scopeKey: toolDef.name,
+          };
+          if (!isReadOnly) {
+            emit({ event: 'permission_request', data: { request: permInput } });
+          }
+          const decision = await options.permissions.authorize(permInput, signal);
+          if (!isReadOnly) {
+            emit({ event: 'permission_resolved', data: { requestId: permInput.id, decision } });
+          }
+          if (!isPermissionAllowed(decision)) {
+            isError = true;
+            stepLabel = `${toolDef.name}: denied`;
+            resultText = JSON.stringify({
+              denied: true,
+              outcome: decision.outcome,
+              reason: decision.reason ?? `Permission denied for tool "${toolDef.name}".`,
+              ...(decision.feedback ? { feedback: decision.feedback } : {}),
+            });
+            await agent.hooks?.onProposal?.({ tool: toolDef.name, input: validated, denied: true, decision }, toolCtx);
+            const stepRecord: AgentTurnStep = { id, tool: name, label: stepLabel, failed: true };
+            steps.push(stepRecord);
+            emit({ event: 'tool_call_update', data: { id, status: 'failed', label: stepLabel, error: resultText } });
+            emit({ event: 'step', data: { ...stepRecord } });
+            return { type: 'tool_result', tool_use_id: id, content: resultText, is_error: true };
+          }
+        }
+        const raw = await toolDef.run(validated, toolCtx);
+        const structured: ToolRunResult = isToolRunResult(raw) ? raw : { summary: raw };
+        stepLabel = structured.label ?? `Ran ${toolDef.name}`;
+        if (structured.block) emittedBlock = structured.block;
+        const serialized = JSON.stringify(structured.summary ?? {});
+        const cap = toolDef.maxInlineChars ?? defaultInlineCap;
+        if (serialized.length > cap) {
+          const stored = await artifacts.put({ tool: toolDef.name, content: serialized });
+          offloadedId = stored.id;
+          artifactIds.push(stored.id);
+          emit({ event: 'artifact', data: { id: stored.id, tool: toolDef.name, bytes: stored.bytes } });
+          resultText = JSON.stringify({
+            offloaded: true,
+            artifactId: stored.id,
+            bytes: stored.bytes,
+            preview: serialized.slice(0, Math.min(800, cap)),
+            note: `Full output (${serialized.length} chars) offloaded to artifact "${stored.id}". Call read_artifact to inspect slices.`,
+          });
+        } else {
+          resultText = serialized;
+        }
+      }
+    } catch (error) {
+      isError = true;
+      const message = error instanceof AgentValidationError ? error.message : error instanceof Error ? error.message : String(error);
+      stepLabel = `${name}: ${message}`;
+      resultText = JSON.stringify({ error: message });
+    }
+
+    const afterDecision = await agent.hooks?.afterTool?.(
+      { id, name, input },
+      { result: resultText, isError, block: emittedBlock },
+      toolCtx,
+    );
+    if (afterDecision?.result !== undefined) resultText = afterDecision.result;
+
+    const stepRecord: AgentTurnStep = {
+      id,
+      tool: name,
+      label: stepLabel,
+      ...(isError ? { failed: true } : {}),
+      ...(offloadedId ? { offloadedArtifactId: offloadedId } : {}),
+    };
+    steps.push(stepRecord);
+    emit({
+      event: 'tool_call_update',
+      data: {
+        id,
+        status: isError ? 'failed' : 'completed',
+        label: stepLabel,
+        ...(isError ? { error: resultText } : { output: resultText.length <= 2000 ? resultText : `${resultText.slice(0, 2000)}…` }),
+      },
+    });
+    emit({ event: 'step', data: { ...stepRecord } });
+
+    if (emittedBlock) {
+      blocks.push(emittedBlock);
+      emit({ event: 'block', data: { id, block: emittedBlock } });
+    }
+
+    return {
+      type: 'tool_result',
+      tool_use_id: id,
+      content: resultText,
+      ...(isError ? { is_error: true } : {}),
+    };
+  };
+
+  const buildPausedResult = (
+    completedToolResults: ModelBlock[],
+    pendingToolCalls: PendingAgentToolCall[],
+    remainingToolCalls: PendingCallStub[],
+  ): AgentTurnResult => {
+    const totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+    const checkpoint: AgentTurnCheckpoint = {
+      version: 1,
+      agentId: agent.id,
+      messages: [...messages],
+      completedToolResults: [...completedToolResults],
+      pendingToolCalls: [...pendingToolCalls],
+      remainingToolCalls: [...remainingToolCalls],
+      activeSkills: [...activeSkills.keys()],
+      steps: [...steps],
+      reasoning: [...reasoningRecords],
+      blocks: [...blocks],
+      artifacts: [...artifactIds],
+      usage: { ...usage },
+      modelSteps,
+      ...(extraSystem !== undefined ? { extraSystem } : {}),
+    };
+    emit({ event: 'permission_request', data: { paused: true, pendingToolCalls } });
+    emit({ event: 'done', data: { stopReason: 'awaiting_approval', tokens: totalTokens } });
+    return {
+      agentId: agent.id,
+      text: textParts.join(''),
+      reasoning: reasoningRecords,
+      steps,
+      blocks,
+      artifacts: artifactIds,
+      usage,
+      totalTokens,
+      modelSteps,
+      stopReason: 'awaiting_approval',
+      pendingToolCalls,
+      checkpoint,
+    };
+  };
+
+  const runToolBatch = async (
+    calls: readonly PendingCallStub[],
+    existingResults: ModelBlock[],
+  ): Promise<{ readonly paused?: AgentTurnResult; readonly results: ModelBlock[] }> => {
+    const toolResults = [...existingResults];
+    for (let idx = 0; idx < calls.length; idx++) {
+      const stub = calls[idx]!;
+      let input = stub.input;
+      const hookDecision = await agent.hooks?.beforeTool?.({ id: stub.id, name: stub.name, input }, toolCtx);
+      if (hookDecision?.pause) {
+        const pendingCall: PendingAgentToolCall = {
+          id: stub.id,
+          name: stub.name,
+          input: hookDecision.input ?? input,
+          ...(hookDecision.pause.risk ? { risk: hookDecision.pause.risk } : {}),
+          summary: hookDecision.pause.summary,
+          ...(hookDecision.pause.payload ? { payload: hookDecision.pause.payload } : {}),
+        };
+        await agent.hooks?.onProposal?.(
+          { tool: stub.name, input: pendingCall.input, paused: true, summary: pendingCall.summary, risk: pendingCall.risk },
+          toolCtx,
+        );
+        return {
+          paused: buildPausedResult(toolResults, [pendingCall], calls.slice(idx + 1)),
+          results: toolResults,
+        };
+      }
+      if (hookDecision?.allow === false) {
+        const reason = hookDecision.reason ?? `Tool "${stub.name}" was blocked by policy hook.`;
+        const step: AgentTurnStep = { id: stub.id, tool: stub.name, label: `${stub.name}: ${reason}`, failed: true };
+        steps.push(step);
+        emit({ event: 'step', data: { ...step } });
+        toolResults.push({ type: 'tool_result', tool_use_id: stub.id, content: JSON.stringify({ error: reason }), is_error: true });
+        continue;
+      }
+      if (hookDecision?.input) input = hookDecision.input;
+      toolResults.push(await executeSingleToolCall({ id: stub.id, name: stub.name, input }));
+    }
+    return { results: toolResults };
+  };
+
+  // When resuming from an `awaiting_approval` checkpoint, settle pending & remaining tool calls first.
+  if (init.kind === 'resume') {
+    const resumedResults: ModelBlock[] = [...init.checkpoint.completedToolResults];
+    for (const pendingCall of init.checkpoint.pendingToolCalls) {
+      const decision = init.decisions[pendingCall.id];
+      emit({
+        event: 'permission_resolved',
+        data: {
+          requestId: pendingCall.id,
+          decision: decision?.approved ? { outcome: 'allow_once' } : { outcome: 'reject_once', reason: decision?.reason },
+        },
+      });
+      if (!decision || !decision.approved) {
+        const reason = decision?.reason ?? `Approval denied for tool "${pendingCall.name}".`;
+        const step: AgentTurnStep = { id: pendingCall.id, tool: pendingCall.name, label: `${pendingCall.name}: ${reason}`, failed: true };
+        steps.push(step);
+        emit({ event: 'tool_call_update', data: { id: pendingCall.id, status: 'failed', label: step.label, error: reason } });
+        emit({ event: 'step', data: { ...step } });
+        resumedResults.push({
+          type: 'tool_result',
+          tool_use_id: pendingCall.id,
+          content: JSON.stringify({ denied: true, reason }),
+          is_error: true,
+        });
+      } else {
+        const finalInput = decision.input ?? pendingCall.input;
+        resumedResults.push(
+          await executeSingleToolCall({ id: pendingCall.id, name: pendingCall.name, input: finalInput }, { skipApprovalGate: true }),
+        );
+      }
+    }
+    const batch = await runToolBatch(init.checkpoint.remainingToolCalls, resumedResults);
+    if (batch.paused) return batch.paused;
+    messages.push({ role: 'user', content: batch.results });
+  }
+
+  for (let stepIndex = modelSteps; stepIndex <= maxSteps; stepIndex++) {
     const answerOnly = stepIndex === maxSteps;
     const totalUsed = usage.input + usage.output + Math.ceil(usage.cacheRead / 10) + usage.cacheWrite;
     if (maxTokens !== undefined && totalUsed >= maxTokens) {
@@ -300,215 +775,18 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
 
     messages.push({ role: 'assistant', content: reply.content });
 
-    const calls = reply.content.filter((b) => b.type === 'tool_use');
-    if (!calls.length || answerOnly) break;
+    const rawCalls = reply.content.filter((b) => b.type === 'tool_use');
+    if (!rawCalls.length || answerOnly) break;
 
-    const toolResults: ModelBlock[] = [];
+    const callStubs: PendingCallStub[] = rawCalls.map((call, idx) => ({
+      id: String(call.id ?? `call_${stepIndex}_${idx}`),
+      name: String(call.name ?? ''),
+      input: (call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {}) as Record<string, unknown>,
+    }));
 
-    for (const call of calls) {
-      const id = String(call.id ?? `call_${stepIndex}_${toolResults.length}`);
-      const name = String(call.name ?? '');
-      let input = (call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {}) as Record<string, unknown>;
-
-      const hookDecision = await agent.hooks?.beforeTool?.({ id, name, input }, toolCtx);
-      if (hookDecision?.allow === false) {
-        const reason = hookDecision.reason ?? `Tool "${name}" was blocked by policy hook.`;
-        const step: AgentTurnStep = { id, tool: name, label: `${name}: ${reason}`, failed: true };
-        steps.push(step);
-        emit({ event: 'step', data: { ...step } });
-        toolResults.push({ type: 'tool_result', tool_use_id: id, content: JSON.stringify({ error: reason }), is_error: true });
-        continue;
-      }
-      if (hookDecision?.input) input = hookDecision.input;
-
-      emit({ event: 'running', data: { id, tool: name, label: `Running ${name}…` } });
-
-      let resultText = '';
-      let isError = false;
-      let stepLabel = `Ran ${name}`;
-      let emittedBlock: AssistantBlock | undefined;
-      let offloadedId: string | undefined;
-
-      try {
-        if (name === 'load_skill') {
-          const skillName = String(input.name ?? '');
-          const skill = availableSkills.find((s) => s.name === skillName);
-          if (!skill) throw new AgentValidationError(`Skill "${skillName}" is not available to this principal.`);
-          activeSkills.set(skill.name, skill);
-          const unlockedTools: string[] = [];
-          for (const t of skill.tools ?? []) {
-            if (hasRoleAccess(t.roles, options.principal)) {
-              toolMap.set(t.name, t);
-              unlockedTools.push(t.name);
-            }
-          }
-          const unlockedBlocks: string[] = [];
-          for (const b of skill.blocks ?? []) {
-            if (hasRoleAccess(b.roles, options.principal)) {
-              blockMap.set(b.name, b);
-              unlockedBlocks.push(b.name);
-            }
-          }
-          stepLabel = `Loaded skill ${skill.name}`;
-          resultText = JSON.stringify({
-            loaded: skill.name,
-            unlockedTools,
-            unlockedBlocks,
-          });
-        } else if (name === 'render_block') {
-          const blockName = String(input.name ?? '');
-          const blockDef = blockMap.get(blockName);
-          if (!blockDef) throw new AgentValidationError(`Block "${blockName}" is not available.`);
-          const validated = validateInput(blockDef.input, input.input ?? {}, `block "${blockName}"`);
-          const resolvedProps = await blockDef.resolve(validated, toolCtx);
-          if (!resolvedProps) {
-            stepLabel = `Skipped ${blockName} (no visible data)`;
-            resultText = JSON.stringify({ shown: 'nothing', reason: 'Block suppressed because no authorized data matched.' });
-          } else {
-            const blockTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : blockDef.title;
-            emittedBlock = {
-              kind: 'custom',
-              name: blockDef.name,
-              ...(blockTitle ? { title: blockTitle } : {}),
-              props: resolvedProps,
-            };
-            stepLabel = `Rendered ${blockTitle ?? blockDef.name}`;
-            resultText = JSON.stringify({ shown: blockDef.name, props: resolvedProps });
-          }
-        } else if (name === 'delegate') {
-          const targetId = String(input.agent ?? '');
-          const task = String(input.task ?? '').trim();
-          const child = subagentMap.get(targetId);
-          if (!child) throw new AgentValidationError(`Subagent "${targetId}" is not available.`);
-          if (!task) throw new AgentValidationError('delegate requires a non-empty task.');
-          const usedNow = usage.input + usage.output + Math.ceil(usage.cacheRead / 10) + usage.cacheWrite;
-          const remainingTokens = maxTokens !== undefined ? Math.max(0, maxTokens - usedNow) : undefined;
-          if (remainingTokens !== undefined && remainingTokens <= 0) {
-            throw new AgentValidationError('Token budget exhausted; cannot delegate.');
-          }
-          const childMaxTokens =
-            remainingTokens !== undefined
-              ? child.limits?.maxTokens !== undefined
-                ? Math.min(child.limits.maxTokens, remainingTokens)
-                : remainingTokens
-              : child.limits?.maxTokens;
-          const boundedChild: AgentDefinition =
-            childMaxTokens !== undefined ? { ...child, limits: { ...child.limits, maxTokens: childMaxTokens } } : child;
-          const childResult = await runAgentTurn(boundedChild, task, {
-            model: options.model,
-            fallbacks: options.fallbacks,
-            principal: options.principal,
-            effort: options.effort,
-            signal,
-            artifacts,
-            sandbox: options.sandbox,
-            query: options.query,
-            readRecord: options.readRecord,
-            depth: depth + 1,
-            emit: (childEvent) => {
-              if (childEvent.event === 'running') {
-                emit({
-                  event: 'running',
-                  data: { id, tool: `delegate:${child.id}`, label: `[${child.id}] ${String(childEvent.data.label ?? '')}` },
-                });
-              }
-            },
-          });
-          usage.input += childResult.usage.input;
-          usage.output += childResult.usage.output;
-          usage.cacheRead += childResult.usage.cacheRead;
-          usage.cacheWrite += childResult.usage.cacheWrite;
-          for (const b of childResult.blocks) {
-            blocks.push(b);
-            emit({ event: 'block', data: { id: `${id}_${blocks.length}`, block: b } });
-          }
-          stepLabel = `Delegated to ${child.id} (${childResult.steps.length} steps)`;
-          emit({ event: 'delegated', data: { id, agent: child.id, steps: childResult.steps.length } });
-          resultText = JSON.stringify({
-            agent: child.id,
-            answer: childResult.text,
-            steps: childResult.steps.map((s) => s.label),
-          });
-        } else if (name === 'read_artifact') {
-          const artId = String(input.id ?? '');
-          const artifact = await artifacts.get(artId);
-          if (!artifact) throw new AgentValidationError(`Artifact "${artId}" was not found.`);
-          const offset = typeof input.offset === 'number' && input.offset >= 0 ? Math.floor(input.offset) : 0;
-          const length =
-            typeof input.length === 'number' && input.length > 0 ? Math.min(defaultInlineCap, Math.floor(input.length)) : defaultInlineCap;
-          const slice = artifact.content.slice(offset, offset + length);
-          stepLabel = `Read artifact ${artId}`;
-          resultText = JSON.stringify({
-            id: artifact.id,
-            offset,
-            totalChars: artifact.content.length,
-            hasMore: offset + slice.length < artifact.content.length,
-            content: slice,
-          });
-        } else {
-          const toolDef = toolMap.get(name);
-          if (!toolDef) throw new AgentValidationError(`Tool "${name}" is not available to this principal.`);
-          const validated = validateInput(toolDef.input, input, `tool "${name}"`);
-          const raw = await toolDef.run(validated, toolCtx);
-          const structured: ToolRunResult = isToolRunResult(raw) ? raw : { summary: raw };
-          stepLabel = structured.label ?? `Ran ${toolDef.name}`;
-          if (structured.block) emittedBlock = structured.block;
-          const serialized = JSON.stringify(structured.summary ?? {});
-          const cap = toolDef.maxInlineChars ?? defaultInlineCap;
-          if (serialized.length > cap) {
-            const stored = await artifacts.put({ tool: toolDef.name, content: serialized });
-            offloadedId = stored.id;
-            artifactIds.push(stored.id);
-            emit({ event: 'artifact', data: { id: stored.id, tool: toolDef.name, bytes: stored.bytes } });
-            resultText = JSON.stringify({
-              offloaded: true,
-              artifactId: stored.id,
-              bytes: stored.bytes,
-              preview: serialized.slice(0, Math.min(800, cap)),
-              note: `Full output (${serialized.length} chars) offloaded to artifact "${stored.id}". Call read_artifact to inspect slices.`,
-            });
-          } else {
-            resultText = serialized;
-          }
-        }
-      } catch (error) {
-        isError = true;
-        const message = error instanceof AgentValidationError ? error.message : error instanceof Error ? error.message : String(error);
-        stepLabel = `${name}: ${message}`;
-        resultText = JSON.stringify({ error: message });
-      }
-
-      const afterDecision = await agent.hooks?.afterTool?.(
-        { id, name, input },
-        { result: resultText, isError, block: emittedBlock },
-        toolCtx,
-      );
-      if (afterDecision?.result !== undefined) resultText = afterDecision.result;
-
-      const stepRecord: AgentTurnStep = {
-        id,
-        tool: name,
-        label: stepLabel,
-        ...(isError ? { failed: true } : {}),
-        ...(offloadedId ? { offloadedArtifactId: offloadedId } : {}),
-      };
-      steps.push(stepRecord);
-      emit({ event: 'step', data: { ...stepRecord } });
-
-      if (emittedBlock) {
-        blocks.push(emittedBlock);
-        emit({ event: 'block', data: { id, block: emittedBlock } });
-      }
-
-      toolResults.push({
-        type: 'tool_result',
-        tool_use_id: id,
-        content: resultText,
-        ...(isError ? { is_error: true } : {}),
-      });
-    }
-
-    messages.push({ role: 'user', content: toolResults });
+    const batch = await runToolBatch(callStubs, []);
+    if (batch.paused) return batch.paused;
+    messages.push({ role: 'user', content: batch.results });
   }
 
   const totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
@@ -526,6 +804,29 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
   };
   emit({ event: 'done', data: { stopReason, tokens: totalTokens } });
   return result;
+}
+
+/**
+ * Execute one full programmable agent turn with hooks, progressive skill disclosure,
+ * custom tools, custom Generative UI blocks, artifact offloading, subagent delegation,
+ * and optional serializable pause/resume approval checkpoints.
+ */
+export async function runAgentTurn(agent: AgentDefinition, userText: string, options: RunAgentOptions): Promise<AgentTurnResult> {
+  return executeAgentTurn(agent, options, { kind: 'start', userText });
+}
+
+/**
+ * Resume an agent turn paused with `stopReason: 'awaiting_approval'` from its
+ * JSON-serializable `AgentTurnCheckpoint` (safe to store in SQLite/PostgreSQL
+ * across HTTP requests or process restarts).
+ */
+export async function resumeAgentTurn(
+  agent: AgentDefinition,
+  checkpoint: AgentTurnCheckpoint,
+  decisions: Readonly<Record<string, AgentToolApprovalDecision>>,
+  options: RunAgentOptions,
+): Promise<AgentTurnResult> {
+  return executeAgentTurn(agent, options, { kind: 'resume', checkpoint, decisions });
 }
 
 /* ============================================================================
@@ -623,4 +924,33 @@ export function bindAgentChannel(
       return result;
     },
   };
+}
+
+/* ============================================================================
+ * External Agent Runtime Seam (Implemented by `@mistriwork/acp` and custom runners)
+ * ========================================================================== */
+
+export interface ExternalAgentTurnOptions {
+  readonly principal: AgentPrincipal;
+  readonly cwd?: string;
+  readonly sessionId?: string;
+  readonly mode?: PermissionMode;
+  readonly permissions?: PermissionBroker;
+  readonly sandbox?: SandboxAdapter;
+  readonly signal?: AbortSignal;
+  readonly emit?: (event: AgentEvent) => void;
+}
+
+/**
+ * Unified runtime seam implemented by external agent adapters (such as `@mistriwork/acp`
+ * driving Claude Code, Codex, or Gemini CLI) so Mistri Apps and workflows can execute
+ * native `runAgentTurn` and external coding agents through one event and permission model.
+ */
+export interface ExternalAgentRuntime {
+  readonly id: string;
+  readonly kind: string;
+  prompt(userText: string, options: ExternalAgentTurnOptions): Promise<AgentTurnResult>;
+  setMode?(mode: PermissionMode): Promise<void> | void;
+  cancel?(sessionId?: string): Promise<void> | void;
+  close?(): Promise<void> | void;
 }

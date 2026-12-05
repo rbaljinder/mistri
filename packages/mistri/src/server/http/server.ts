@@ -369,66 +369,70 @@ export function createApp(options: {
           handle: (req: import('node:http').IncomingMessage, res: ServerResponse): Promise<boolean> => {
             const rawUrl = req.url ?? '';
             if (!rawUrl.includes('$mcp')) return Promise.resolve(false);
-            apiMcpHandle ??= Promise.all([import('../api/appMcpHttp.js'), import('../api/appMcpSession.js')]).then(
-              ([{ createAppMcpHttp }, mcpSession]) =>
-                createAppMcpHttp({
-                  appId: apiApp.id,
-                  version: apiApp.api!.version,
-                  bound: options.bound,
-                  admission: admission!,
-                  app: apiApp,
-                  challenge: (presented: boolean) => bearerChallenge(apiHost!.auth, 'mcp', presented),
-                  session: async (): Promise<Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>> => {
-                    if (policyApi) {
-                      // Routing from the owner's own catalogs; every call is still the owner's to authorize.
-                      const owner = await acquirePolicyOwner(),
-                        routing = owner.routing;
-                      return {
-                        version: runtimeVersion(),
-                        app: routing.app,
-                        schema: routing.schema,
-                        integers: options.apiReads!.integers,
-                        deliver: mcpSession.tenantAppMcpReads(owner),
-                        tenant: { reads: routing.reads, ...(routing.commands ? { commands: routing.commands } : {}) },
-                        ...(routing.commands
-                          ? {
-                              commands: {
-                                registry: routing.registry!,
-                                evidence: routing.evidence,
-                                deliver: mcpSession.tenantAppMcpCommands(owner),
-                              },
-                            }
-                          : {}),
-                      };
-                    }
-                    const resources = await apiResources();
-                    const readsTransport = apiReads!;
-                    type Deliver = Parameters<typeof createAppMcpSession>[0]['deliver'];
-                    type CommandDeliver = NonNullable<Parameters<typeof createAppMcpSession>[0]['commands']>['deliver'];
-                    type PgReadOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiReadHttp>['owner']>>;
-                    type SqliteReadOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiReadHttp>['owner']>>;
-                    type PgCmdOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiCommandHttp>['owner']>>;
-                    type SqliteCmdOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiCommandHttp>['owner']>>;
-                    const deliver: Deliver = postgres
-                      ? async (...call) => mcpSession.postgresAppMcpReads((await readsTransport.owner!()) as PgReadOwner)(...call)
-                      : async (...call) => mcpSession.sqliteAppMcpReads((await readsTransport.owner!()) as SqliteReadOwner)(...call);
-                    const runs: CommandDeliver | undefined = !apiCommands
-                      ? undefined
-                      : postgres
-                        ? async (...call) => mcpSession.postgresAppMcpCommands((await apiCommands.owner!()) as PgCmdOwner)(...call)
-                        : async (...call) => mcpSession.sqliteAppMcpCommands((await apiCommands.owner!()) as SqliteCmdOwner)(...call);
+            apiMcpHandle ??= Promise.all([
+              import('../api/appMcpHttp.js'),
+              import('../api/appMcpSession.js'),
+              import('../auth/localAuth.js'),
+            ]).then(([{ createAppMcpHttp }, mcpSession, { localApiTokenOf }]) =>
+              createAppMcpHttp({
+                appId: apiApp.id,
+                version: apiApp.api!.version,
+                bound: options.bound,
+                admission: admission!,
+                app: apiApp,
+                challenge: (presented: boolean) => bearerChallenge(apiHost!.auth, 'mcp', presented),
+                localCredential: () => localApiTokenOf(apiHost!.auth),
+                session: async (): Promise<Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>> => {
+                  if (policyApi) {
+                    // Routing from the owner's own catalogs; every call is still the owner's to authorize.
+                    const owner = await acquirePolicyOwner(),
+                      routing = owner.routing;
                     return {
                       version: runtimeVersion(),
-                      app: apiApp,
-                      schema: resources.schema,
+                      app: routing.app,
+                      schema: routing.schema,
                       integers: options.apiReads!.integers,
-                      deliver,
-                      ...(runs
-                        ? { commands: { registry: options.commands!.registry, evidence: apiEvidence(resources), deliver: runs } }
+                      deliver: mcpSession.tenantAppMcpReads(owner),
+                      tenant: { reads: routing.reads, ...(routing.commands ? { commands: routing.commands } : {}) },
+                      ...(routing.commands
+                        ? {
+                            commands: {
+                              registry: routing.registry!,
+                              evidence: routing.evidence,
+                              deliver: mcpSession.tenantAppMcpCommands(owner),
+                            },
+                          }
                         : {}),
                     };
-                  },
-                }),
+                  }
+                  const resources = await apiResources();
+                  const readsTransport = apiReads!;
+                  type Deliver = Parameters<typeof createAppMcpSession>[0]['deliver'];
+                  type CommandDeliver = NonNullable<Parameters<typeof createAppMcpSession>[0]['commands']>['deliver'];
+                  type PgReadOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiReadHttp>['owner']>>;
+                  type SqliteReadOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiReadHttp>['owner']>>;
+                  type PgCmdOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiCommandHttp>['owner']>>;
+                  type SqliteCmdOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiCommandHttp>['owner']>>;
+                  const deliver: Deliver = postgres
+                    ? async (...call) => mcpSession.postgresAppMcpReads((await readsTransport.owner!()) as PgReadOwner)(...call)
+                    : async (...call) => mcpSession.sqliteAppMcpReads((await readsTransport.owner!()) as SqliteReadOwner)(...call);
+                  const runs: CommandDeliver | undefined = !apiCommands
+                    ? undefined
+                    : postgres
+                      ? async (...call) => mcpSession.postgresAppMcpCommands((await apiCommands.owner!()) as PgCmdOwner)(...call)
+                      : async (...call) => mcpSession.sqliteAppMcpCommands((await apiCommands.owner!()) as SqliteCmdOwner)(...call);
+                  return {
+                    version: runtimeVersion(),
+                    app: apiApp,
+                    schema: resources.schema,
+                    integers: options.apiReads!.integers,
+                    deliver,
+                    ...(runs
+                      ? { commands: { registry: options.commands!.registry, evidence: apiEvidence(resources), deliver: runs } }
+                      : {}),
+                  };
+                },
+              }),
             );
             return apiMcpHandle.then((mcp) => mcp.handle(req, res));
           },

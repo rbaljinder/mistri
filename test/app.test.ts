@@ -1871,7 +1871,10 @@ test('display rules take a meter, an avatar and a second line, and refuse their 
   refused({ bar: 5, max: 5 }, /has no "max"/);
   refused({ avatar: 'yes' }, /"avatar" that is not true, false or \{ from, whose \}/);
   refused({ subtitle: 'account.name' }, /"subtitle" that is not one of the resource's own columns/);
-  refused({ sparkline: true }, /It takes: format, currency, minor, whole, round, unit, tone, bar, avatar, icons, values, subtitle/);
+  refused(
+    { sparkline: true },
+    /It takes: format, currency, minor, whole, round, unit, unitPosition, tone, bar, avatar, icons, values, subtitle/,
+  );
 });
 
 test('a list view takes totals over its own numeric columns and a density, and refuses their wrong shapes', () => {

@@ -1,0 +1,296 @@
+/**
+ * Live SSE agent stream hook (`page.useAgentStream(sessionId)`) backed by
+ * `GET /api/agent-stream?session=<id>` and `publishAgentEvent` on the server.
+ *
+ * Uses Mistri's `fetchServer` + `readEvents` so mount prefixes, cookies,
+ * tenant leases, and embed bearer headers travel identically to `/api/live`.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchServer } from '@mistriwork/kit/client/transport.js';
+import { readEvents } from '../assistantStream.js';
+import { say } from '../../copy/components/components/sdk/agentStream.js';
+
+export type AgentStreamStatus = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
+
+export interface AgentStreamEvent {
+  readonly seq: number;
+  readonly sessionId: string;
+  readonly timestamp: number;
+  readonly event: string;
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+export interface AgentStreamToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly label?: string;
+  readonly status: 'running' | 'completed' | 'failed';
+  readonly input?: Readonly<Record<string, unknown>>;
+  readonly output?: string;
+}
+
+export interface AgentStreamApproval {
+  readonly id: string;
+  readonly tool: string;
+  readonly risk?: 'low' | 'medium' | 'high';
+  readonly summary: string;
+  readonly input?: Readonly<Record<string, unknown>>;
+}
+
+export interface AgentStreamDiff {
+  readonly path: string;
+  readonly patch: string;
+}
+
+export interface UseAgentStreamOptions {
+  /** Set `false` to pause subscribing without clearing accumulated state. Default `true`. */
+  readonly enabled?: boolean;
+  /** Reconnect automatically from the last received sequence number on lifetime rollover or transient drop. Default `true`. */
+  readonly reconnect?: boolean;
+  /** Optional callback fired for every arriving `AgentStreamEvent`. */
+  readonly onEvent?: (event: AgentStreamEvent) => void;
+}
+
+export interface AgentStreamState {
+  readonly status: AgentStreamStatus;
+  readonly events: readonly AgentStreamEvent[];
+  readonly text: string;
+  readonly reasoning: string;
+  readonly toolCalls: readonly AgentStreamToolCall[];
+  readonly pendingApprovals: readonly AgentStreamApproval[];
+  readonly diffs: readonly AgentStreamDiff[];
+  readonly error: string | null;
+  readonly clear: () => void;
+}
+
+interface InternalState {
+  status: AgentStreamStatus;
+  events: AgentStreamEvent[];
+  text: string;
+  reasoning: string;
+  toolCalls: AgentStreamToolCall[];
+  pendingApprovals: AgentStreamApproval[];
+  diffs: AgentStreamDiff[];
+  error: string | null;
+}
+
+const EMPTY_STATE: InternalState = {
+  status: 'idle',
+  events: [],
+  text: '',
+  reasoning: '',
+  toolCalls: [],
+  pendingApprovals: [],
+  diffs: [],
+  error: null,
+};
+
+const RECONNECT_BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
+
+function reduceEnvelope(prev: InternalState, envelope: AgentStreamEvent): InternalState {
+  const nextEvents = [...prev.events, envelope];
+  const { event, data } = envelope;
+  let { text, reasoning, status, error } = prev;
+  let toolCalls = prev.toolCalls;
+  let pendingApprovals = prev.pendingApprovals;
+  let diffs = prev.diffs;
+
+  if (status === 'connecting' || status === 'idle') status = 'streaming';
+
+  if (event === 'text') {
+    const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
+    if (piece) text = text + piece;
+  } else if (event === 'reasoning') {
+    const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
+    if (piece) reasoning = reasoning + piece;
+  } else if (event === 'tool_call' || event === 'running') {
+    const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : `call-${envelope.seq}`;
+    const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : id;
+    const label = typeof data.label === 'string' ? data.label : undefined;
+    const input =
+      data.input && typeof data.input === 'object' && !Array.isArray(data.input)
+        ? (data.input as Readonly<Record<string, unknown>>)
+        : undefined;
+    const existing = toolCalls.findIndex((item) => item.id === id);
+    const updated: AgentStreamToolCall = {
+      id,
+      name,
+      ...(label ? { label } : {}),
+      status: 'running',
+      ...(input ? { input } : {}),
+    };
+    toolCalls = existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...updated } : item)) : [...toolCalls, updated];
+  } else if (event === 'tool_call_update' || event === 'step') {
+    const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : undefined;
+    const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : (id ?? `step-${envelope.seq}`);
+    const failed = data.failed === true || data.status === 'failed' || data.status === 'error';
+    const done = failed || data.status === 'completed' || data.status === 'done' || event === 'step';
+    const output = typeof data.output === 'string' ? data.output : undefined;
+    const label = typeof data.label === 'string' ? data.label : undefined;
+    const existing = id ? toolCalls.findIndex((item) => item.id === id) : -1;
+    const nextItem: AgentStreamToolCall = {
+      id: id ?? `step-${envelope.seq}`,
+      name,
+      ...(label ? { label } : {}),
+      status: failed ? 'failed' : done ? 'completed' : 'running',
+      ...(output !== undefined ? { output } : {}),
+    };
+    toolCalls =
+      existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...nextItem } : item)) : [...toolCalls, nextItem];
+  } else if (event === 'permission_request') {
+    const id = typeof data.id === 'string' ? data.id : `perm-${envelope.seq}`;
+    const tool = typeof data.tool === 'string' ? data.tool : typeof data.name === 'string' ? data.name : id;
+    const summary = typeof data.summary === 'string' ? data.summary : tool;
+    const risk = data.risk === 'low' || data.risk === 'medium' || data.risk === 'high' ? data.risk : undefined;
+    const input =
+      data.input && typeof data.input === 'object' && !Array.isArray(data.input)
+        ? (data.input as Readonly<Record<string, unknown>>)
+        : undefined;
+    if (!pendingApprovals.some((item) => item.id === id)) {
+      pendingApprovals = [...pendingApprovals, { id, tool, summary, ...(risk ? { risk } : {}), ...(input ? { input } : {}) }];
+    }
+  } else if (event === 'permission_resolved') {
+    const id = typeof data.id === 'string' ? data.id : undefined;
+    if (id) pendingApprovals = pendingApprovals.filter((item) => item.id !== id);
+  } else if (event === 'diff') {
+    const path = typeof data.path === 'string' ? data.path : '';
+    const patch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
+    if (path || patch) diffs = [...diffs, { path, patch }];
+  } else if (event === 'done') {
+    status = 'done';
+  } else if (event === 'error') {
+    status = 'error';
+    error = typeof data.message === 'string' ? data.message : typeof data.error === 'string' ? data.error : error;
+  }
+
+  return { status, events: nextEvents, text, reasoning, toolCalls, pendingApprovals, diffs, error };
+}
+
+/**
+ * Subscribe a free-form page to live `AgentEvent` updates published for `sessionId`
+ * via `publishAgentEvent` / `createAgentStreamBridge`.
+ */
+export function useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState {
+  const enabled = options?.enabled !== false;
+  const shouldReconnect = options?.reconnect !== false;
+  const onEventRef = useRef(options?.onEvent);
+  onEventRef.current = options?.onEvent;
+  const [state, setState] = useState<InternalState>(EMPTY_STATE);
+  const lastSeqRef = useRef(0);
+
+  const clear = useCallback(() => {
+    lastSeqRef.current = 0;
+    setState(EMPTY_STATE);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = sessionId?.trim() ?? '';
+    lastSeqRef.current = 0;
+    if (!trimmed || !enabled) {
+      setState(EMPTY_STATE);
+      return;
+    }
+
+    const controller = new AbortController();
+    setState({ ...EMPTY_STATE, status: 'connecting' });
+
+    let active = true;
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const scheduleReconnect = (delayMs: number) => {
+      if (!active || controller.signal.aborted || !shouldReconnect) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        if (active && !controller.signal.aborted) void connect();
+      }, delayMs);
+    };
+
+    const connect = async () => {
+      let sawDone = false;
+      let sawLifetimeEnd = false;
+      try {
+        const since = lastSeqRef.current;
+        const query = since > 0 ? `?session=${encodeURIComponent(trimmed)}&since=${since}` : `?session=${encodeURIComponent(trimmed)}`;
+        const response = await fetchServer(`/api/agent-stream${query}`, {
+          method: 'GET',
+          headers: { accept: 'text/event-stream' },
+          signal: controller.signal,
+        });
+        if (!active || controller.signal.aborted) return;
+        if (!response.ok || !response.body) {
+          const retryable = response.status >= 500 || response.status === 429;
+          if (retryable && shouldReconnect && attempt < RECONNECT_BACKOFF_MS.length) {
+            const delay = RECONNECT_BACKOFF_MS[attempt]!;
+            attempt += 1;
+            scheduleReconnect(delay);
+            return;
+          }
+          setState((prev) => ({
+            ...prev,
+            status: 'error',
+            error: say('streamErrorStatus', { status: String(response.status) }),
+          }));
+          return;
+        }
+        attempt = 0;
+        setState((prev) => (prev.status === 'connecting' ? { ...prev, status: 'streaming' } : prev));
+        await readEvents(response.body, (incoming) => {
+          if (!active || controller.signal.aborted) return;
+          if (incoming.event === 'end') {
+            if (incoming.data.reason === 'lifetime') sawLifetimeEnd = true;
+            return;
+          }
+          if (incoming.event !== 'agent') return;
+          const payload = incoming.data;
+          const seq = typeof payload.seq === 'number' ? payload.seq : (incoming.id ?? lastSeqRef.current + 1);
+          if (seq <= lastSeqRef.current) return;
+          lastSeqRef.current = seq;
+          const eventName = typeof payload.event === 'string' ? payload.event : 'text';
+          if (eventName === 'done') sawDone = true;
+          const envelope: AgentStreamEvent = {
+            seq,
+            sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : trimmed,
+            timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+            event: eventName,
+            data:
+              payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+                ? (payload.data as Readonly<Record<string, unknown>>)
+                : {},
+          };
+          setState((prev) => reduceEnvelope(prev, envelope));
+          onEventRef.current?.(envelope);
+        });
+        if (!active || controller.signal.aborted || sawDone) return;
+        if (sawLifetimeEnd && shouldReconnect) {
+          scheduleReconnect(0);
+        }
+      } catch (err) {
+        if (!active || controller.signal.aborted) return;
+        if (shouldReconnect && attempt < RECONNECT_BACKOFF_MS.length) {
+          const delay = RECONNECT_BACKOFF_MS[attempt]!;
+          attempt += 1;
+          scheduleReconnect(delay);
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: err instanceof Error ? err.message : String(err),
+        }));
+      }
+    };
+
+    void connect();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      controller.abort();
+    };
+  }, [sessionId, enabled, shouldReconnect]);
+
+  return {
+    ...state,
+    clear,
+  };
+}

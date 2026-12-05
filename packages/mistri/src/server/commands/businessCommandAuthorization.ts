@@ -1012,7 +1012,7 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
         });
       }
       /* A lookup that only calls integrations, or reads nothing but its input, reads no source: its reader holds no table, only the target as it stands. */
-      if (!lookup && (command.integrations || typeof command.lookup === 'function'))
+      if (!lookup && (command.integrations || typeof command.lookup === 'function' || typeof command.prepare === 'function'))
         lookup = Object.freeze({
           tables: Object.freeze([]),
           tenantOwned: Object.freeze([]),

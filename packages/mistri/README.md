@@ -213,6 +213,9 @@ mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
 mistri docs [topic]           the App reference, offline (below)
 mistri agent init             put the agent skill where coding agents read it (below)
+mistri acp [--app <dir>] [--config <file>]
+                              run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
+mistri mcp config|inspect     emit safe MCP client config or inspect a Streamable HTTP MCP server
 mistri upgrade [--app <dir>] [--check]
                               rewrite an App's source to the names this mistri reads (below)
 mistri compare-openapi <previous.json> <current.json>

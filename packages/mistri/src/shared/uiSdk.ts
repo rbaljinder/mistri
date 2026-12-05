@@ -188,6 +188,7 @@ const PAGE_ONLY = [
   'Popover',
   'Tooltip',
   'defineUiKit',
+  'useAgentStream',
 ] as const;
 
 /**
