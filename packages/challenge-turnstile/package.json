@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/challenge-turnstile",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Cloudflare Turnstile human-check pack for mistri Apps' public doors (auth.challenge), with a local test stub and zero extra dependencies.",
   "keywords": [
     "mistri",
@@ -42,7 +42,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.4.0"
+    "@mistriwork/mistri": "1.4.1"
   },
   "engines": {
     "node": ">=24"
