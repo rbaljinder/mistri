@@ -281,7 +281,9 @@ async function writeVersionMarker(db: MigrationDb, storeId: string, version: num
       [tbl.split('.')[1]!],
     );
     for (const { conname } of constraints) await db.run(`ALTER TABLE ${tbl} DROP CONSTRAINT IF EXISTS "${conname}"`);
+    await db.run(`ALTER TABLE ${tbl} DISABLE TRIGGER USER`);
     await db.run(`UPDATE ${tbl} SET version = $1`, [version]);
+    await db.run(`ALTER TABLE ${tbl} ENABLE TRIGGER USER`);
     return;
   }
   const table = db.dialect === 'sqlite' ? '"__mistri_store_meta"' : 'mistri.store_meta';
