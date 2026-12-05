@@ -31,7 +31,7 @@ if (import.meta.url.endsWith('.ts')) void loadHandler().catch(() => {});
 import type { JobsReadiness } from './appContext.js';
 import { HttpError, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
-import { apiAdmission } from '../api/apiHttpAdmission.js';
+import { apiAdmission, apiTransportBound } from '../api/apiHttpAdmission.js';
 import type { ApiPublicSpec } from '../api/apiPublicSpec.js';
 import { ReadAuditFailed, readAuditRefusal } from '../readAudit.js';
 import type { createAppMcpSession } from '../api/appMcpSession.js';
@@ -248,7 +248,8 @@ export function createApp(options: {
       !['decimal-string', 'number'].includes(options.apiReads.integers) ||
       !Number.isSafeInteger(options.apiReads.requestsPerMinute) ||
       options.apiReads.requestsPerMinute < 1 ||
-      options.apiReads.requestsPerMinute > 1_000_000
+      options.apiReads.requestsPerMinute > 1_000_000 ||
+      !apiTransportBound(options.bound, admission!, apiApp)
     ) {
       throw new Error('API transport configuration is unavailable.');
     }

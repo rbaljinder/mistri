@@ -119,10 +119,10 @@ describe('readView single-PK lookup optimization', () => {
     return { adapter, stats: () => ({ runCount, countCalls }) };
   }
 
-  test('skips countView on exact single-column PK equality lookup at offset 0', async () => {
-    const hit = makeAdapter([{ id: 42, body: 'hello' }], 999);
-    const hitOut = await readView(
-      hit.adapter,
+  test('preserves exact count contract while skipping countView only in countMode=none', async () => {
+    const exact = makeAdapter([{ id: 42, body: 'hello' }], 1);
+    const exactOut = await readView(
+      exact.adapter,
       schema,
       {
         id: 'chirp',
@@ -134,79 +134,27 @@ describe('readView single-PK lookup optimization', () => {
       { limit: 1, offset: 0 },
       'exact',
     );
-    assert.equal(hitOut.total, 1);
-    assert.equal(hit.stats().runCount, 1);
-    assert.equal(hit.stats().countCalls, 0);
+    assert.equal(exactOut.total, 1);
+    assert.equal(exact.stats().runCount, 1);
+    assert.equal(exact.stats().countCalls, 1);
 
-    const miss = makeAdapter([], 999);
-    const missOut = await readView(
-      miss.adapter,
+    const noCount = makeAdapter([{ id: 42, body: 'hello' }], 999);
+    const noCountOut = await readView(
+      noCount.adapter,
       schema,
       {
         id: 'chirp',
         name: 'Chirp',
         base: 'public.chirps',
         columns: [{ path: 'id' }, { path: 'body' }],
-        filter: { groups: [[{ path: 'id', op: '=', value: 404 }]] },
-      },
-      { limit: 1, offset: 0 },
-      'exact',
-    );
-    assert.equal(missOut.total, 0);
-    assert.equal(miss.stats().countCalls, 0);
-  });
-
-  test('still calls countView for non-zero offset, OR filters, or composite PK tables', async () => {
-    const offsetCase = makeAdapter([], 1);
-    const offsetOut = await readView(
-      offsetCase.adapter,
-      schema,
-      {
-        id: 'chirp',
-        name: 'Chirp',
-        base: 'public.chirps',
-        columns: [{ path: 'id' }],
         filter: { groups: [[{ path: 'id', op: '=', value: 42 }]] },
       },
-      { limit: 1, offset: 1 },
-      'exact',
-    );
-    assert.equal(offsetOut.total, 1);
-    assert.equal(offsetCase.stats().countCalls, 1);
-
-    const orCase = makeAdapter([{ id: 1 }], 2);
-    const orOut = await readView(
-      orCase.adapter,
-      schema,
-      {
-        id: 'chirp',
-        name: 'Chirp',
-        base: 'public.chirps',
-        columns: [{ path: 'id' }],
-        filter: { groups: [[{ path: 'id', op: '=', value: 1 }], [{ path: 'id', op: '=', value: 2 }]] },
-      },
       { limit: 1, offset: 0 },
-      'exact',
+      'none',
     );
-    assert.equal(orOut.total, 2);
-    assert.equal(orCase.stats().countCalls, 1);
-
-    const compCase = makeAdapter([{ a: 1, b: 2 }], 5);
-    const compOut = await readView(
-      compCase.adapter,
-      schema,
-      {
-        id: 'pair',
-        name: 'Pair',
-        base: 'public.pair',
-        columns: [{ path: 'a' }, { path: 'b' }],
-        filter: { groups: [[{ path: 'a', op: '=', value: 1 }]] },
-      },
-      { limit: 1, offset: 0 },
-      'exact',
-    );
-    assert.equal(compOut.total, 5);
-    assert.equal(compCase.stats().countCalls, 1);
+    assert.equal(noCountOut.total, undefined);
+    assert.equal(noCount.stats().runCount, 1);
+    assert.equal(noCount.stats().countCalls, 0);
   });
 });
 

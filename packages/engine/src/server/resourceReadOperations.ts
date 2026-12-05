@@ -11,7 +11,6 @@ import {
 } from '../adapters/adapter.js';
 import { snapshotScopedData } from '../adapters/scoped/scopedReads.js';
 import { withPipelinedReadBatch } from '../adapters/postgresPool.js';
-import { markDetachedReadData } from './columnGrants.js';
 import { findTable, resolveOrder, tableDialect, type DatabaseSchema, type Order } from '../shared/schema.js';
 import { withViewComputed, withViewLabels, type ViewDef } from '../shared/view.js';
 import { measureConditions, withBreakdownComputed, withGroupNames, type BreakdownDef } from '../shared/breakdown.js';
@@ -497,37 +496,6 @@ function boundedTotal(n: number | undefined, bound: number | undefined): { total
   return n !== undefined && bound !== undefined && n > bound ? { total: bound, capped: true } : { total: n };
 }
 
-function isSinglePkLookup(schema: DatabaseSchema, view: ViewDef): boolean {
-  const groups = view.filter?.groups;
-  if (!groups || groups.length !== 1) return false;
-  const table = findTable(schema, view.base);
-  if (!table || table.isView || table.union || table.derived) return false;
-  let pk: string | undefined;
-  for (let i = 0; i < table.columns.length; i++) {
-    const col = table.columns[i]!;
-    if (col.primaryKey) {
-      if (pk !== undefined) return false;
-      pk = col.name;
-    }
-  }
-  if (pk === undefined) return false;
-  const group = groups[0]!;
-  for (let i = 0; i < group.length; i++) {
-    const cond = group[i]!;
-    if (
-      cond.path === pk &&
-      cond.op === '=' &&
-      cond.other === undefined &&
-      cond.any === undefined &&
-      cond.value !== null &&
-      cond.value !== undefined
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export async function readView(
   reader: ResourceReader,
   schema: DatabaseSchema,
@@ -560,30 +528,22 @@ export async function readView(
   const limit = clampLimit(page.limit ?? view.limit);
   const offset = clampOffset(page.offset);
   const countBound = countMode === 'none' ? undefined : countLimitOf(countLimit);
-  const step = continuation && snapshotScopedData(continuation);
-  // `given` and `step` are already detached snapshots; only snapshot `view` once if catalog metadata was attached.
-  const safeView = markDetachedReadData(enriched ? snapshotScopedData(view) : view);
-  const pkSingle = !step && offset === 0 && limit >= 1 && countMode === 'exact' && isSinglePkLookup(schema, safeView);
-  const bound = capture(reader, { view: true, viewCount: countMode === 'exact' && !pkSingle });
+  const bound = capture(reader, { view: true, viewCount: countMode === 'exact' });
   const run = bound.runView;
-  const count = countMode === 'none' || pkSingle ? undefined : bound.countView;
+  const count = countMode === 'none' ? undefined : bound.countView;
   if (!run) throw new ResourceReadError(501, `${schema.dialect} connections cannot run views in this build.`);
-  const rowsView: ViewDef = !step
-    ? safeView.limit === limit
-      ? safeView
-      : markDetachedReadData({ ...safeView, limit })
-    : markDetachedReadData({ ...safeView, limit, orderBy: step.orderBy, ...(step.groups ? { filter: { groups: step.groups } } : {}) });
+  const step = continuation && snapshotScopedData(continuation);
+  const rowsView: ViewDef = !step ? view : { ...view, orderBy: step.orderBy, ...(step.groups ? { filter: { groups: step.groups } } : {}) };
   const [read, counted] = !count
-    ? [await run(rowsView, step ? 0 : offset), undefined]
+    ? [await run({ ...snapshotScopedData(rowsView), limit }, step ? 0 : offset), undefined]
     : await withPipelinedReadBatch(() =>
         together(
-          () => run(rowsView, step ? 0 : offset),
-          () => count(safeView, countBound === undefined ? undefined : countBound + 1),
+          () => run({ ...snapshotScopedData(rowsView), limit }, step ? 0 : offset),
+          () => count(snapshotScopedData(view), countBound === undefined ? undefined : countBound + 1),
         ),
       );
   const result = step?.reverse ? { ...read, rows: [...read.rows].reverse() } : read;
-  const rawCount = pkSingle ? result.rows.length : counted;
-  const { total, capped } = boundedTotal(rawCount, countBound);
+  const { total, capped } = boundedTotal(counted, countBound);
   /* A capped total is a floor, not the end: whether a page follows is the
      page's own evidence, as it is when there is no total at all. */
   const more = total === undefined || capped ? result.rows.length >= limit : offset + result.rows.length < total;
