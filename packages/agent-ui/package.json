@@ -62,6 +62,9 @@
     },
     "@pierre/trees": {
       "optional": true
+    },
+    "react": {
+      "optional": true
     }
   },
   "engines": {

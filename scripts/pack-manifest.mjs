@@ -52,6 +52,8 @@ export const CARRIED = {
   'search-postgres': EVERY,
   'search-typesense': EVERY,
   'challenge-turnstile': EVERY,
+  acp: EVERY,
+  'agent-ui': EVERY,
 };
 
 /** What the repository's changelog becomes in a tarball: stable 1.x+ sections once 1.0.0 ships (or 1.0.0-rc.* before GA), then a link to all of it. */
