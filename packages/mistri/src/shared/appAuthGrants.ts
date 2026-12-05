@@ -75,7 +75,15 @@ export function parseAuthGrants(
   }
   const at = `${where}: "auth"`;
   if (!isRecord(raw)) throw new Error(`${at} is not an object.`);
-  allowKeys(raw, ['providers', 'signUp', 'store', 'defaultRole', 'session', 'rows', 'roles', 'public', 'challenge', 'tenancy', 'me'], at);
+  allowKeys(
+    raw,
+    ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session', 'rows', 'roles', 'public', 'challenge', 'tenancy', 'me'],
+    at,
+  );
+  if (raw.mode !== undefined && raw.mode !== 'local') {
+    throw new Error(`${at} has "mode" of "${String(raw.mode)}". Only "local" is supported.`);
+  }
+  const mode = raw.mode as 'local' | undefined;
   const providers = raw.providers === undefined ? ['email'] : raw.providers;
   if (!Array.isArray(providers) || !providers.length || providers.some((p) => !isAuthProvider(p))) {
     throw new Error(
@@ -95,6 +103,12 @@ export function parseAuthGrants(
     throw new Error(`${at} has a "rows" of "${String(raw.rows)}". Use "all", "policy" or "tenant".`);
   }
   const rows = (raw.rows ?? 'all') as AppRows;
+  if (mode === 'local' && rows === 'tenant') {
+    throw new Error(`${at} has "mode": "local" with "rows": "tenant". Tenant Apps require real sign-in providers.`);
+  }
+  if (mode === 'local' && raw.public !== undefined) {
+    throw new Error(`${at} has "mode": "local" with "public". Local mode signs in every loopback request directly.`);
+  }
   for (const [tenants, said] of [
     [TENANT_OIDC, 'oidc.tenants()'],
     [TENANT_SAML, 'saml.tenants()'],
@@ -238,6 +252,7 @@ export function parseAuthGrants(
     }
   }
   const signIn = {
+    ...(mode ? { mode } : {}),
     providers: providers as AppAuth['providers'],
     signUp,
     ...(raw.store === undefined ? {} : { store: (raw.store as string).trim() }),

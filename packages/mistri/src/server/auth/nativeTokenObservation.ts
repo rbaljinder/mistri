@@ -29,7 +29,9 @@ import { createSqliteApiTokenStore } from './sqliteApiTokenStore.js';
 import { assertSqliteAuthTokenLayout } from '../../adapters/auth/sqliteAuthStoreLayout.js';
 import { API_TOKEN_STORE_ID, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
 import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
+import { apiReadTokenCatalog } from '../api/apiEventOperations.js';
 import { checkApiReadCatalog } from '../api/apiReadCatalog.js';
+import { narrowApiTokenScope, scopeOperation } from '../api/apiTokenScope.js';
 import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
 import { assertAppApiContext } from '../api/appApiValidation.js';
 import { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
@@ -50,6 +52,9 @@ interface NativeTokenOwner<Store> {
   readonly stores: WeakMap<AppAuthRuntime, Store>;
   readonly oauthOf: (runtime: AppAuthRuntime) => { oauth?: Readonly<{ roles: readonly string[] }> };
   readonly writeEpochOf?: (runtime: AppAuthRuntime) => number | undefined;
+  readonly localTokenOf?: (
+    runtime: AppAuthRuntime,
+  ) => Readonly<{ token: string; role: string; createdAt: number; expiresAt: number }> | undefined;
 }
 
 /* The first read an API owner makes is the token store's own metadata; a
@@ -469,14 +474,89 @@ export function acquireSqliteTokenObservation(
   };
   try {
     const binding = owner.capture(runtime),
-      db = owner.stores.get(runtime);
+      db = owner.stores.get(runtime),
+      local = owner.localTokenOf?.(runtime);
     const capturedApp = captureTenantData(app),
       capturedSchema = schema === undefined ? undefined : captureTenantData(schema);
-    if (!db || capturedApp.id !== binding.appId) return refuse();
+    if (capturedApp.id !== binding.appId) return refuse();
     if (!capturedApp.api) return refuse();
     const tenant = tenantCatalog === undefined ? undefined : captureTenantData(tenantCatalog);
     if (tenant ? commands !== undefined || capturedApp.auth?.rows !== 'tenant' : capturedApp.auth?.rows === 'tenant' || !capturedSchema)
       return refuse();
+    if (local && !tenant) {
+      const commandContext = commands && captureApiTokenCommandContext(capturedApp, capturedSchema!, commands.registry, commands.evidence);
+      if (!commandContext) {
+        assertAppApiContext(capturedApp);
+        checkApiReadCatalog(capturedApp.api, capturedApp, capturedSchema!);
+      }
+      const ops = commandContext
+        ? commandContext.catalog.operations.map((operation) => scopeOperation(operation))
+        : apiReadTokenCatalog(capturedApp.api, capturedApp, capturedSchema!).operations.map((operation) => scopeOperation(operation));
+      let retired = false;
+      const current = () => {
+        binding.assertCurrent();
+        if (retired) return refuse();
+      };
+      type Observation = ReturnType<typeof observeSqliteAccountToken>;
+      const handles = new WeakMap<object, Observation>();
+      return Object.freeze({
+        retire: () => {
+          retired = true;
+        },
+        observe: (credential: unknown): Readonly<object> => {
+          try {
+            current();
+            if (typeof credential !== 'string' || credential !== local.token) return refuse();
+            const now = Date.now();
+            const subject = Object.freeze({ kind: 'account' as const, id: 'local-operator' });
+            const scope = narrowApiTokenScope(
+              {
+                id: '00000000-0000-4000-8000-000000000001',
+                appId: capturedApp.id,
+                subject,
+                label: 'local-mode',
+                roles: [local.role],
+                createdAt: local.createdAt,
+                createdBy: 'local-operator',
+                expiresAt: local.expiresAt,
+              },
+              capturedApp,
+              { appId: capturedApp.id, subject, eligible: true, roles: [local.role] },
+              ops,
+              now,
+            );
+            const value: Observation = Object.freeze({
+              stage: 'token-observation' as const,
+              authorization: 'pending' as const,
+              tokenId: scope.tokenId,
+              appId: scope.appId,
+              subject: scope.subject,
+              version: '1',
+              expiresAt: local.expiresAt,
+              roles: scope.roles,
+              operations: scope.operations,
+            });
+            const handle = Object.freeze(Object.create(null) as object);
+            handles.set(handle, value);
+            return handle;
+          } catch {
+            return refuse();
+          }
+        },
+        inspect: (handle: unknown): Observation => {
+          try {
+            current();
+            if (!handle || typeof handle !== 'object' || isProxy(handle)) return refuse();
+            const value = handles.get(handle);
+            if (!value || !(value.expiresAt > Date.now())) return refuse();
+            return value;
+          } catch {
+            return refuse();
+          }
+        },
+      });
+    }
+    if (!db) return refuse();
     const commandObserver =
       commands && createSqliteAccountCommandTokenObserver(capturedApp, capturedSchema!, commands.registry, commands.evidence);
     if (!commandObserver && !tenant) {

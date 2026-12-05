@@ -524,10 +524,15 @@ The token is checked once at startup, through the same owner that answers
 1 and a message that names the variable, never its value, before any tool is
 listed. Every call is still authorized again on its own.
 
-The session answers `initialize`, `ping`, `tools/list`, `tools/call` and
-`notifications/cancelled`. `tools/list` is what the token may use now, from a
-fresh native observation: `get_…`, `list_…` and `view_…` tools for its reads, and
-`prepare_…`, `run_…` (`runMany_…` for `targets: 'many'`) and `recover_…` for its commands.
+The session answers `server/discover` (MCP `2026-07-28`), `initialize` (`2025-03-26` through `2026-07-28`),
+`ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`,
+`prompts/list`, `prompts/get`, and `notifications/cancelled`. `tools/list` is what the token may use now, from a
+fresh native observation: `get_…`, `list_…` and `view_…` tools (carrying `readOnlyHint: true`, `idempotentHint: true`,
+and `openWorldHint: false` annotations) for its reads, and `prepare_…`, `run_…` (`runMany_…` for `targets: 'many'`)
+and `recover_…` (with `destructiveHint` on delete commands) for its commands. Authorized read views and resources are
+also exposed under `mistri://<app>/views/<view>`, `mistri://<app>/resources/<resource>`, and
+`mistri://<app>/resources/<resource>/{key}` through the same per-call authorized read owner, and public App skills
+are served through `prompts/list` and `prompts/get`.
 The read-only preparation tool takes `key` and returns `{ version }`, without
 running the command. Pass that revision unchanged to execution.
 A command tool takes `key`, `version` (the record's revision),
@@ -542,16 +547,15 @@ records are delivered by the App's HTTP server.
 ### Over HTTP
 
 Serving an App that declares `api` also answers `POST /api/apps/<app-id>/v<n>/$mcp`, the stateless
-JSON form of MCP's Streamable HTTP transport, for every App it serves — an
+JSON form of MCP's Streamable HTTP transport (echoing `MCP-Protocol-Version`), for every App it serves — an
 ordinary App through the read and command transports' own owners, a tenant
 App through its tenant owner. Each POST is one JSON-RPC message with the
 bearer token in `Authorization`, read afresh every time; a session is made for
 that message and discarded, so nothing a client keeps is authentication. It is
 admitted as the routes are, under the same budgets. A missing token, or one
 the owner refuses, is HTTP 401 with `WWW-Authenticate: Bearer`, the handshake
-included: `initialize` and `ping` first ask the owner whether the token
-observes. An OAuth 2.1 token source would plug in at that same check; it is
-not implemented, and only issued API tokens are accepted.
+included: `server/discover`, `initialize` and `ping` first ask the owner whether the token
+observes. An OAuth 2.1 token source plugs in at that same check (`oauthServer.ts`).
 
 ## OpenAPI export
 

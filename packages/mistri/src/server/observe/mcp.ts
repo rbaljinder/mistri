@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { DOC_TEMPLATE, docResources, docTopicNames, readDoc } from './docShelf.js';
 
-const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25'];
+const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'];
 
 interface Tool {
   name: string;
@@ -347,11 +347,19 @@ export async function serveObserverMcp(base: () => string | undefined, version: 
         const fail = (code: number, message: string) =>
           rpc.id !== undefined && write({ jsonrpc: '2.0', id: rpc.id, error: { code, message } });
         switch (rpc.method) {
+          case 'server/discover':
+            return reply({
+              protocolVersion: VERSIONS.at(-1),
+              capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
+              serverInfo: { name: 'mistri-observe', version },
+              instructions:
+                "After an edit call check: every problem of the App with its code, file, line and fix. Then the running mistri dev server's telemetry: what it did, not a guess. Call recent_errors or tail; on a refusal call get_trace with its traceId, then explain_access for the role.",
+            });
           case 'initialize': {
             const asked = String(rpc.params?.protocolVersion ?? '');
             return reply({
               protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS.at(-1),
-              capabilities: { tools: {}, resources: {}, completions: {} },
+              capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
               serverInfo: { name: 'mistri-observe', version },
               instructions:
                 "After an edit call check: every problem of the App with its code, file, line and fix. Then the running mistri dev server's telemetry: what it did, not a guess. Call recent_errors or tail; on a refusal call get_trace with its traceId, then explain_access for the role.",
@@ -359,6 +367,75 @@ export async function serveObserverMcp(base: () => string | undefined, version: 
           }
           case 'ping':
             return reply({});
+          case 'prompts/list':
+            return reply({
+              prompts: [
+                {
+                  name: 'check-and-fix',
+                  title: 'Check and fix App issues',
+                  description: 'Run mistri check, inspect every problem code, and fix errors before checking runtime telemetry.',
+                },
+                {
+                  name: 'debug-refusal',
+                  title: 'Debug a refusal or 403/422 error',
+                  description: 'Inspect recent_errors, drill into get_trace, and verify role grants with explain_access.',
+                  arguments: [{ name: 'role', description: 'Optional role name to inspect.', required: false }],
+                },
+                {
+                  name: 'audit-performance',
+                  title: 'Audit slow queries and N+1 statements',
+                  description: 'Review slow_queries, n_plus_one, explain_statement, and page_vitals for bottlenecks.',
+                },
+              ],
+            });
+          case 'prompts/get': {
+            const promptName = String(rpc.params?.name ?? '');
+            const promptArgs = rpc.params?.arguments as { role?: unknown } | undefined;
+            const roleArg = typeof promptArgs?.role === 'string' ? promptArgs.role : undefined;
+            if (promptName === 'check-and-fix') {
+              return reply({
+                description: 'Run mistri check and resolve every problem.',
+                messages: [
+                  {
+                    role: 'user',
+                    content: {
+                      type: 'text',
+                      text: 'Call the `check` tool (with design: true). For every error or warning, read the cited mistri://docs/<topic> resource if needed, apply the minimal fix, and re-run `check` until ok is true.',
+                    },
+                  },
+                ],
+              });
+            }
+            if (promptName === 'debug-refusal') {
+              return reply({
+                description: 'Trace a refusal to its exact policy or grant cause.',
+                messages: [
+                  {
+                    role: 'user',
+                    content: {
+                      type: 'text',
+                      text: `Call \`recent_errors\` to find the latest refusal, then \`get_trace\` on its traceId, and call \`explain_access\`${roleArg ? ` for role "${roleArg}"` : ' for the affected role'} to identify the exact grant or policy rule.`,
+                    },
+                  },
+                ],
+              });
+            }
+            if (promptName === 'audit-performance') {
+              return reply({
+                description: 'Audit SQL queries and browser vitals.',
+                messages: [
+                  {
+                    role: 'user',
+                    content: {
+                      type: 'text',
+                      text: 'Call `slow_queries`, `n_plus_one`, and `page_vitals`. For any slow statement, call `explain_statement` on its span_id and summarize concrete index or query improvements.',
+                    },
+                  },
+                ],
+              });
+            }
+            return fail(-32602, `Unknown prompt: ${promptName}`);
+          }
           /* The App reference (docShelf.ts): read here, beside `check`, which cites it. */
           case 'resources/list':
             return reply({ resources: docResources() });

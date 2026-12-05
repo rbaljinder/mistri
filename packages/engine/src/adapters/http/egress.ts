@@ -264,3 +264,170 @@ function requestUntraced(url: URL, asked: EgressRequest, policy: EgressPolicy): 
     outgoing.end(payload);
   });
 }
+
+/** Allowlisted non-secret response headers forwarded by `requestRaw` (e.g. MCP Streamable HTTP session/version headers). */
+const ALLOWED_RAW_HEADERS = new Set(['content-type', 'mcp-session-id', 'mcp-protocol-version', 'www-authenticate', 'retry-after', 'etag']);
+
+export interface EgressRawReply {
+  readonly status: number;
+  readonly contentType: string;
+  readonly text: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly retryAfterMs?: number;
+  readonly errorClaim?: ErrorClaim;
+}
+
+/**
+ * One SSRF-protected request that returns raw UTF-8 text (e.g. `application/json`,
+ * `text/event-stream`, or empty `202`/`204` bodies) and allowlisted protocol headers
+ * while enforcing the exact same network, redirect, size, and timeout rules as `request`.
+ */
+export function requestRaw(url: URL, asked: EgressRequest, policy: EgressPolicy): Promise<EgressRawReply> {
+  if (!tracing()) return requestRawUntraced(url, asked, policy);
+  return inSpan(
+    asked.method,
+    {
+      kind: 'client',
+      attributes: {
+        'http.request.method': asked.method,
+        'server.address': url.hostname,
+        'server.port': url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80,
+        'mistri.outbound.kind': asked.kind ?? 'http',
+      },
+    },
+    async (span) => {
+      span.detail(() => ({
+        request: {
+          method: asked.method,
+          url: url.href,
+          headers: asked.headers,
+          ...(asked.text !== undefined ? { body: asked.text.body } : asked.body !== undefined ? { body: JSON.stringify(asked.body) } : {}),
+        },
+      }));
+      const reply = await requestRawUntraced(url, { ...asked, headers: injectTrace(asked.headers) }, policy);
+      span.setAttribute('http.response.status_code', reply.status);
+      if (reply.status >= 400) span.fail(String(reply.status));
+      span.detail(() => ({
+        response: { status: reply.status, ...(reply.text ? { body: reply.text.slice(0, 64 * 1024) } : {}) },
+      }));
+      return reply;
+    },
+    (error) => (error instanceof HttpSourceError ? error.reason : errorCode(error)),
+  );
+}
+
+function requestRawUntraced(url: URL, asked: EgressRequest, policy: EgressPolicy): Promise<EgressRawReply> {
+  const host = url.host;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && policy.insecure)) {
+    return Promise.reject(
+      new HttpSourceError(
+        'refused',
+        `${url.protocol}// is not allowed; use https, or set "insecure": true for an API on a trusted network.`,
+      ),
+    );
+  }
+  if (url.username || url.password) {
+    return Promise.reject(new HttpSourceError('refused', 'A credential belongs in the connection\'s "auth", not in its URL.'));
+  }
+  const literal = refusedLiteral(url.hostname, policy);
+  if (literal) return Promise.reject(refused(host, [literal]));
+  const payload =
+    asked.text !== undefined
+      ? Buffer.from(asked.text.body, 'utf8')
+      : asked.body === undefined
+        ? undefined
+        : Buffer.from(JSON.stringify(asked.body), 'utf8');
+  const headers = payload
+    ? { ...asked.headers, 'content-type': asked.text?.type ?? 'application/json', 'content-length': String(payload.byteLength) }
+    : asked.headers;
+
+  const signal = asked.signal;
+  if (signal?.aborted) {
+    return Promise.reject(new HttpSourceError('timeout', `${host} was cancelled before the request began.`));
+  }
+
+  return new Promise<EgressRawReply>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => finish(new HttpSourceError('timeout', `${host} was cancelled.`));
+    const finish = (error: Error | null, reply?: EgressRawReply) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      signal?.removeEventListener('abort', onAbort);
+      if (error) {
+        outgoing.destroy();
+        reject(error);
+      } else resolve(reply!);
+    };
+    const deadline = setTimeout(
+      () => finish(new HttpSourceError('timeout', `${host} did not answer within ${policy.timeoutMs / 1000} s.`)),
+      policy.timeoutMs,
+    );
+    const open = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    const outgoing = open(
+      url,
+      {
+        method: asked.method,
+        headers,
+        lookup: checkedLookup(policy, refused) as never,
+        ...(policy.resolver ? { agent: false } : {}),
+        timeout: policy.connectTimeoutMs,
+      },
+      (response: IncomingMessage) => {
+        const status = response.statusCode ?? 0;
+        const retryAfterMs = parseRetryAfterMs(response.headers['retry-after']);
+        const errorClaim = parseErrorClaim(response.headers[ERROR_CLAIM_HEADER] ?? response.headers['x-uber-error-claim']);
+        const picked: Record<string, string> = {};
+        for (const [key, val] of Object.entries(response.headers)) {
+          const lower = key.toLowerCase();
+          if (!ALLOWED_RAW_HEADERS.has(lower) || val === undefined) continue;
+          picked[lower] = Array.isArray(val) ? val.join(', ') : val;
+        }
+        const contentType = picked['content-type'] ?? '';
+        const meta = {
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(errorClaim !== undefined ? { errorClaim } : {}),
+        };
+        if (status >= 300 && status < 400) {
+          return finish(
+            new HttpSourceError(
+              'redirect',
+              `${host} redirected (${status}); redirects are not followed. Point the connection at the final address.`,
+              status,
+            ),
+          );
+        }
+        if (asked.discard || status < 200 || status > 299) {
+          response.resume();
+          return finish(null, { status, contentType, text: '', headers: Object.freeze(picked), ...meta });
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > policy.maxBytes)
+            return finish(new HttpSourceError('too_large', `${host} answered more than ${Math.round(policy.maxBytes / 1024 / 1024)} MB.`));
+          chunks.push(chunk);
+        });
+        response.on('end', () => {
+          finish(null, { status, contentType, text: Buffer.concat(chunks).toString('utf8'), headers: Object.freeze(picked), ...meta });
+        });
+        response.on('aborted', () => finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`)));
+        response.on('close', () => {
+          if (!response.complete) finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`));
+        });
+        response.on('error', () => finish(new HttpSourceError('network', `${host} closed the connection mid-answer.`)));
+      },
+    );
+    signal?.addEventListener('abort', onAbort, { once: true });
+    outgoing.on('timeout', () =>
+      finish(new HttpSourceError('timeout', `${host} did not accept a connection within ${policy.connectTimeoutMs / 1000} s.`)),
+    );
+    outgoing.on('error', (error: NodeJS.ErrnoException) =>
+      finish(
+        error instanceof HttpSourceError ? error : new HttpSourceError('network', `${host}: ${error.code ?? 'the connection failed'}.`),
+      ),
+    );
+    outgoing.end(payload);
+  });
+}

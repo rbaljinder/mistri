@@ -969,7 +969,7 @@ export async function answerAssistant(
             throw new HttpError(403, 'That external tool is not offered to your role.');
           }
         }
-        let validated: Record<string, string | number | boolean>;
+        let validated: Record<string, unknown>;
         try {
           validated = validateExternalToolInput(ext, body.input);
         } catch (err) {

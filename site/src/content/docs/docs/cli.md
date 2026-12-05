@@ -48,6 +48,8 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri deploy [init <cloudflare|cloudrun|ecs>|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init` | put the agent skill where coding agents read it (see below) |
+| `mistri acp [--app <dir>] [--config <file>]` | run Mistri as an Agent Client Protocol (ACP v1) agent over stdio |
+| `mistri mcp config|inspect` | emit safe MCP client config or inspect a Streamable HTTP MCP server |
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
 | `mistri compare-openapi <previous.json> <current.json>` | compare two exported App API documents; no server |
 | `mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]` | a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server |

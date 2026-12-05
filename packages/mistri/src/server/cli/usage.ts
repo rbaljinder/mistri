@@ -60,6 +60,9 @@ over your own database.
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
   mistri agent init               put the agent skill where coding agents read it (see below)
+  mistri acp [--app <dir>] [--config <file>]
+                                  run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
+  mistri mcp config|inspect       emit safe MCP client config or inspect a Streamable HTTP MCP server
   mistri upgrade [--app <dir>] [--check]
                                   rewrite an App's source to the names this mistri reads (see below)
   mistri compare-openapi <previous.json> <current.json>
@@ -1192,7 +1195,7 @@ over your own database.
   mistri explain <check-code|runtime-code>
                                   what a check code or runtime refusal code means, with a fix
   and: new, deploy, suite, virtual, flags, experiments, analytics, theme, schema, messages,
-       flows, jobs, audit, decide, tenant, agent, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
+       flows, jobs, audit, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
        doctor, policy, diff
 
 Common options:

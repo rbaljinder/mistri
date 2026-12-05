@@ -17,6 +17,7 @@
     "../packages/mistri/src/server/jobs.ts",
     "../packages/mistri/src/server/workflows.ts",
     "../packages/mistri/src/server/agents.ts",
+    "../packages/mistri/src/server/mcp.ts",
     "../packages/mistri/src/server/integration.ts",
     "../packages/mistri/src/server/openfeature.ts",
     "../packages/mistri/src/server/testing.ts",
@@ -27,7 +28,9 @@
     "../packages/search-sqlite/src",
     "../packages/search-postgres/src",
     "../packages/search-typesense/src",
-    "../packages/challenge-turnstile/src"
+    "../packages/challenge-turnstile/src",
+    "../packages/acp/src",
+    "../packages/agent-ui/src"
   ],
   "exclude": [
     "../packages/*/src/client",

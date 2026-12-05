@@ -1,0 +1,51 @@
+{
+  "name": "@mistriwork/agent-ui",
+  "version": "1.3.0",
+  "description": "Opt-in React workbench primitives (<AgentThread>, <AgentComposer>, <DiffView>) for coding-agent and AI IDE Mistri Apps, built on @mistriwork/mistri/ui and design tokens.",
+  "keywords": [
+    "mistri",
+    "agent-ui",
+    "ai-ide",
+    "coding-agents",
+    "diff-viewer",
+    "react"
+  ],
+  "homepage": "https://mistriwork.dev",
+  "bugs": {
+    "url": "https://github.com/rbaljinder/mistri/issues"
+  },
+  "license": "MIT",
+  "author": "Baljinder Randhawa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rbaljinder/mistri.git",
+    "directory": "packages/agent-ui"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "mistri-built": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-packages.mjs",
+    "prepack": "node ../../scripts/pack-manifest.mjs strip",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore"
+  },
+  "peerDependencies": {
+    "@mistriwork/mistri": "1.3.0",
+    "react": ">=19"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

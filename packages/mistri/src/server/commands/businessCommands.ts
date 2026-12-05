@@ -389,6 +389,8 @@ type CommandHandlerContext<
   readonly draft?: SavedDraftContext;
   readonly files?: BusinessCommandContext['files'];
   readonly lookup: Lookup;
+  /** Result of the command's pre-transaction `prepare` (or `lookup`) hook, frozen before the DB transaction opens. */
+  readonly prepared: Lookup;
 } & RecordPart<RowOf<Src, Target>, Names<Many, Pub>>;
 
 type LookupRowOf<Src, SourceName extends string, TableName extends string> =
@@ -555,6 +557,13 @@ export interface CommandDefinition<
    * refuses a first attempt, temporarily_unavailable; a replay still answers.
    */
   lookup?(context: CommandLookupContext<Src, Target, Many, Pub, Uses, DeclaredSources>, input: Input): Lookup | Promise<Lookup>;
+  /**
+   * Two-phase non-transactional hook: runs BEFORE the database write transaction
+   * opens (ideal for LLM calls, MCP/ACP turns, or Git worktree commands) so the
+   * SQLite/PostgreSQL write lock is never held across slow I/O. Its JSON result
+   * (up to 512 KiB) is frozen and handed to `handle` as `context.prepared`.
+   */
+  prepare?(context: CommandLookupContext<Src, Target, Many, Pub, Uses, DeclaredSources>, input: Input): Lookup | Promise<Lookup>;
   /** The result's shape: the handler's return type, checked before commit and before a replay.
       Omitted, the handler returns nothing and the receipt keeps an empty body. */
   readonly output?: Shape<Output>;
@@ -647,6 +656,7 @@ export interface BusinessCommand<Input, Output, I extends CommandInput = Command
   /** What `lookup` calls, by integration. */
   readonly integrations?: Readonly<Record<string, readonly string[]>>;
   lookup?(context: BusinessCommandLookupContext, input: Input): unknown;
+  prepare?(context: BusinessCommandLookupContext, input: Input): unknown;
   /**
    * Runnable by a public principal through an App's public form, and by nothing
    * else: a public command may not be granted to a role. It names no existing
@@ -828,6 +838,7 @@ const definitionKeys = new Set([
   'sources',
   'integrations',
   'lookup',
+  'prepare',
   'public',
   'targets',
   'audit',
@@ -1249,9 +1260,14 @@ export function defineCommand<
   const sources = Object.hasOwn(value, 'sources') ? sourcesOption(value.sources) : undefined;
   const integrations = Object.hasOwn(value, 'integrations') ? integrationsOption(value.integrations) : undefined;
   if (Object.hasOwn(value, 'lookup') && typeof value.lookup !== 'function') fail('Command lookup must be a function.');
-  /* A lookup may read no source (it computes from the input, or calls an integration), so it needs none declared;
-     a declared source or integration is read or called only from a lookup, so those need one. */
-  if ((sources !== undefined || integrations !== undefined) && !Object.hasOwn(value, 'lookup')) {
+  if (Object.hasOwn(value, 'prepare') && typeof value.prepare !== 'function') fail('Command prepare must be a function.');
+  if (Object.hasOwn(value, 'lookup') && Object.hasOwn(value, 'prepare')) {
+    fail('Command cannot declare both lookup and prepare; use one pre-transaction hook.');
+  }
+  const hasPrePhase = Object.hasOwn(value, 'lookup') || Object.hasOwn(value, 'prepare');
+  /* A lookup/prepare may read no source (it computes from the input, or calls an integration/LLM), so it needs none declared;
+     a declared source or integration is read or called only from lookup/prepare, so those need one. */
+  if ((sources !== undefined || integrations !== undefined) && !hasPrePhase) {
     fail(
       integrations !== undefined
         ? 'Command integrations are called from its lookup, before the transaction opens: declare a lookup beside them.'
@@ -1442,6 +1458,7 @@ export function defineCommand<
     ...(sources === undefined ? {} : { sources }),
     ...(integrations === undefined ? {} : { integrations }),
     ...(Object.hasOwn(value, 'lookup') ? { lookup: value.lookup as BusinessCommand<Input, Output, I>['lookup'] } : {}),
+    ...(Object.hasOwn(value, 'prepare') ? { prepare: value.prepare as BusinessCommand<Input, Output, I>['prepare'] } : {}),
     ...(value.public === true ? { public: true as const } : {}),
     ...(value.public === true
       ? { targets: (value.targets ?? 'none') as 'one' | 'none' }
@@ -1478,11 +1495,17 @@ export function defineCommand<
     stated.push('the handler returns out.parse({ … }), which the executor already does against `output`. Return the object.');
   }
   if (stated.length) restatements.set(result, stated);
+  const prePhase =
+    typeof value.lookup === 'function'
+      ? (value.lookup as (...args: unknown[]) => unknown)
+      : typeof value.prepare === 'function'
+        ? (value.prepare as (...args: unknown[]) => unknown)
+        : undefined;
   commandRules.set(result, {
     ...(validate ? { validate } : {}),
     ...(typeof value.initial === 'function' ? { initial: value.initial as (...args: unknown[]) => unknown } : {}),
     ...(typeof value.availability === 'function' ? { availability: value.availability as (...args: unknown[]) => unknown } : {}),
-    ...(typeof value.lookup === 'function' ? { lookup: value.lookup as (...args: unknown[]) => unknown } : {}),
+    ...(prePhase ? { lookup: prePhase } : {}),
   });
   return result;
 }

@@ -498,17 +498,35 @@ export function toolSpecs(
   if (assistant?.externalTools) {
     for (const ext of Object.values(assistant.externalTools)) {
       if (ext.access === 'write' && !allowed.has('run')) continue;
-      const properties: Record<string, unknown> = {};
-      const required: string[] = [];
-      for (const [param, field] of Object.entries(ext.input ?? {})) {
-        properties[param] = {
-          type: field.type,
-          ...(field.description ? { description: field.description } : {}),
+      let inputSchema: Record<string, unknown>;
+      if (ext.jsonSchema) {
+        const baseProps =
+          ext.jsonSchema.properties && typeof ext.jsonSchema.properties === 'object' && !Array.isArray(ext.jsonSchema.properties)
+            ? { ...(ext.jsonSchema.properties as Record<string, unknown>) }
+            : {};
+        if (ext.access === 'write' && !Object.hasOwn(baseProps, 'why')) {
+          baseProps.why = { type: 'string', description: 'Short explanation shown to the person on the approval checkpoint.' };
+        }
+        inputSchema = { ...ext.jsonSchema, type: 'object', properties: baseProps };
+      } else {
+        const properties: Record<string, unknown> = {};
+        const required: string[] = [];
+        for (const [param, field] of Object.entries(ext.input ?? {})) {
+          properties[param] = {
+            type: field.type,
+            ...(field.description ? { description: field.description } : {}),
+          };
+          if (field.required) required.push(param);
+        }
+        if (ext.access === 'write') {
+          properties.why = { type: 'string', description: 'Short explanation shown to the person on the approval checkpoint.' };
+        }
+        inputSchema = {
+          type: 'object',
+          properties,
+          ...(required.length ? { required } : {}),
+          additionalProperties: !ext.input,
         };
-        if (field.required) required.push(param);
-      }
-      if (ext.access === 'write') {
-        properties.why = { type: 'string', description: 'Short explanation shown to the person on the approval checkpoint.' };
       }
       filtered.push({
         name: ext.id,
@@ -516,12 +534,7 @@ export function toolSpecs(
           ext.access === 'write'
             ? `${ext.description} (External ${ext.kind.toUpperCase()} action — waits for the person's explicit confirmation before sending.)`
             : `${ext.description} (External ${ext.kind.toUpperCase()} read.)`,
-        input_schema: {
-          type: 'object',
-          properties,
-          ...(required.length ? { required } : {}),
-          additionalProperties: !ext.input,
-        },
+        input_schema: inputSchema,
       });
     }
   }

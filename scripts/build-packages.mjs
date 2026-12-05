@@ -86,6 +86,8 @@ cpSync(join(ROOT, 'packages/kit/src/client'), join(ROOT, 'packages/kit/dist/clie
 for (const name of readdirSync(join(ROOT, 'packages/ui/src')))
   if (name.endsWith('.css')) cpSync(join(ROOT, 'packages/ui/src', name), join(ROOT, 'packages/ui/dist', name));
 cpSync(join(ROOT, 'packages/ui/src/styles'), join(ROOT, 'packages/ui/dist/styles'), { recursive: true });
+for (const name of readdirSync(join(ROOT, 'packages/agent-ui/src')))
+  if (name.endsWith('.css')) cpSync(join(ROOT, 'packages/agent-ui/src', name), join(ROOT, 'packages/agent-ui/dist', name));
 /* The behaviors' declarations are written by hand. UI SDK does not export the type a primitive's slots are inferred
    as, so tsc cannot write a primitive's declaration in a form another package can read (TS2883), and the parts are
    typed from the primitives. The parts are declared once, for an App's components

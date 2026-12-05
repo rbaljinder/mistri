@@ -277,8 +277,8 @@ export function assertLookupOwners(
 }
 
 /** What lookup returned, as the handler receives it: JSON within its bound, detached and frozen. */
-export function lookupResult(value: unknown): unknown {
-  const json = canonicalCommandJson(value === undefined ? null : value, LOOKUP_RESULT_BYTES);
+export function lookupResult(value: unknown, maxBytes = LOOKUP_RESULT_BYTES): unknown {
+  const json = canonicalCommandJson(value === undefined ? null : value, maxBytes);
   const parsed: unknown = JSON.parse(json);
   const freeze = (item: unknown): void => {
     if (!item || typeof item !== 'object') return;

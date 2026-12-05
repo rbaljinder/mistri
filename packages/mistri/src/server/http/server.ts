@@ -32,6 +32,7 @@ import { createPostgresApiCommandHttp } from '../api/postgresApiCommandHttp.js';
 import { apiAdmission } from '../api/apiHttpAdmission.js';
 import { createApiPublicSpec, renderAppApiOpenApi } from '../api/apiPublicSpec.js';
 import { createAppMcpHttp } from '../api/appMcpHttp.js';
+import { localApiTokenOf } from '../auth/auth.js';
 import { ReadAuditFailed, readAuditRefusal } from '../readAudit.js';
 import {
   postgresAppMcpCommands,
@@ -306,6 +307,7 @@ export function createApp(options: {
           admission: admission!,
           app: apiApp,
           challenge: (presented: boolean) => bearerChallenge(apiHost!.auth, 'mcp', presented),
+          localCredential: () => localApiTokenOf(apiHost!.auth),
           session: async (): Promise<Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>> => {
             if (policyApi) {
               // Routing from the owner's own catalogs; every call is still the owner's to authorize.

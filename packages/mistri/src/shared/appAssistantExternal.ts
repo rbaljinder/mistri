@@ -66,6 +66,15 @@ export interface AppAssistantExternalTool {
   access: (typeof EXTERNAL_TOOL_ACCESS)[number];
   roles?: string[];
   input?: Record<string, AppAssistantExternalInputField>;
+  /** Full JSON Schema preserved from live MCP `tools/list` discovery (supports nested objects, arrays, enums). */
+  jsonSchema?: Readonly<Record<string, unknown>>;
+  /** MCP behavioral hints preserved from discovery (never auto-bypasses `access: 'write'` approval). */
+  annotations?: Readonly<{
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  }>;
 }
 
 /** Viewer-safe external tool summary served in `/api/app` (never leaks URL, auth, or roles). */
