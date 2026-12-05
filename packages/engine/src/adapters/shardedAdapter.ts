@@ -50,6 +50,10 @@ import {
 /** Minimal opt-in lookup directory contract needed by `ShardedAdapter` for `id: 'directory'` tables. */
 interface ShardLookupResolver {
   getLookup(resource: string, lookupKey: string): Promise<Readonly<{ readonly shardId: string; readonly vbucket: number }> | undefined>;
+  getLookups?(
+    resource: string,
+    lookupKeys: readonly string[],
+  ): Promise<ReadonlyMap<string, Readonly<{ readonly shardId: string; readonly vbucket: number }>>>;
   putLookup?(
     entry: Readonly<{ readonly resource: string; readonly lookupKey: string; readonly shardId: string; readonly vbucket: number }>,
   ): Promise<void>;
@@ -88,6 +92,8 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
   const opened = new Map<string, Adapter>();
   const pending = new Map<string, Promise<Adapter>>();
   let cachedSchema: DatabaseSchema | undefined;
+  let schemaPromise: Promise<DatabaseSchema> | undefined;
+  let nextReadableShard = 0;
   let closed = false;
 
   const forShard = async (shardId: string): Promise<Adapter> => {
@@ -121,34 +127,42 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
   };
 
   const anyReadableShard = async (): Promise<Adapter> => {
-    const first = router.allShards()[0];
-    if (!first) throw new Refusal('Sharded cluster has no configured shards.');
-    return forShard(first);
+    const shards = router.allShards();
+    if (!shards.length) throw new Refusal('Sharded cluster has no configured shards.');
+    const shardId = shards[nextReadableShard++ % shards.length]!;
+    return forShard(shardId);
   };
 
   const ensureSchema = async (): Promise<DatabaseSchema> => {
     if (cachedSchema) return cachedSchema;
-    const base = await anyReadableShard();
-    const shardSchema = await base.introspect();
-    if (!options.control) {
-      cachedSchema = shardSchema;
-      return cachedSchema;
+    if (!schemaPromise) {
+      schemaPromise = (async () => {
+        const base = await anyReadableShard();
+        const shardSchema = await base.introspect();
+        if (!options.control) {
+          cachedSchema = shardSchema;
+          return cachedSchema;
+        }
+        const controlSchema = await options.control.introspect();
+        const seenTables = new Set(shardSchema.tables.map((t) => t.id));
+        const extraTables = controlSchema.tables.filter((t) => !seenTables.has(t.id));
+        if (!extraTables.length) {
+          cachedSchema = shardSchema;
+          return cachedSchema;
+        }
+        const extraIds = new Set(extraTables.map((t) => t.id));
+        const extraFks = controlSchema.foreignKeys.filter((fk) => extraIds.has(fk.from.table) || extraIds.has(fk.to.table));
+        cachedSchema = {
+          ...shardSchema,
+          tables: [...shardSchema.tables, ...extraTables],
+          foreignKeys: [...shardSchema.foreignKeys, ...extraFks],
+        };
+        return cachedSchema;
+      })().finally(() => {
+        schemaPromise = undefined;
+      });
     }
-    const controlSchema = await options.control.introspect();
-    const seenTables = new Set(shardSchema.tables.map((t) => t.id));
-    const extraTables = controlSchema.tables.filter((t) => !seenTables.has(t.id));
-    if (!extraTables.length) {
-      cachedSchema = shardSchema;
-      return cachedSchema;
-    }
-    const extraIds = new Set(extraTables.map((t) => t.id));
-    const extraFks = controlSchema.foreignKeys.filter((fk) => extraIds.has(fk.from.table) || extraIds.has(fk.to.table));
-    cachedSchema = {
-      ...shardSchema,
-      tables: [...shardSchema.tables, ...extraTables],
-      foreignKeys: [...shardSchema.foreignKeys, ...extraFks],
-    };
-    return cachedSchema;
+    return schemaPromise;
   };
 
   const tableOf = async (tableId: string): Promise<TableMeta> => {
@@ -172,7 +186,8 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       return [{ shardId: '__control__', adapter: await controlAdapter() }];
     }
     if (plan.kind === 'any') {
-      const shardId = router.allShards()[0]!;
+      const shards = router.allShards();
+      const shardId = shards[nextReadableShard++ % shards.length]!;
       return [{ shardId, adapter: await forShard(shardId) }];
     }
     if (plan.kind === 'single') {
@@ -185,10 +200,14 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       if (!lookup) {
         throw new Refusal(`Table "${table.name}" uses directory lookup sharding, but no lookup directory is configured.`);
       }
+      const keys = plan.lookupKeys.map((k) => String(k));
       const shardIds = new Set<string>();
-      for (const k of plan.lookupKeys) {
-        const found = await lookup.getLookup(table.id, String(k));
-        if (found) shardIds.add(found.shardId);
+      if (keys.length > 1 && lookup.getLookups) {
+        const found = await lookup.getLookups(table.id, keys);
+        for (const entry of found.values()) shardIds.add(entry.shardId);
+      } else {
+        const entries = await Promise.all(keys.map((k) => lookup.getLookup(table.id, k)));
+        for (const entry of entries) if (entry) shardIds.add(entry.shardId);
       }
       if (!shardIds.size) return [];
       return Promise.all([...shardIds].map(async (shardId) => ({ shardId, adapter: await forShard(shardId) })));
@@ -254,7 +273,52 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
     },
 
     async countEach(items: readonly CountItem[], limit?: number) {
-      return Promise.all(items.map((item) => this.count(item.table, item.filter, limit)));
+      if (items.length <= 1) return Promise.all(items.map((item) => this.count(item.table, item.filter, limit)));
+      const resolved = await Promise.all(
+        items.map(async (item, index) => {
+          const table = await tableOf(item.table);
+          const plan = planShardRoute(table, placementOf(table), item.filter, router, defaultScatter);
+          const targets = await resolveTargets(table, plan);
+          return { index, item, targets };
+        }),
+      );
+      const out = Array.from({ length: items.length }, () => 0);
+      const byShard = new Map<string, { adapter: Adapter; indices: number[]; batch: CountItem[] }>();
+      const scattered: Promise<void>[] = [];
+      for (const entry of resolved) {
+        if (!entry.targets.length) continue;
+        if (entry.targets.length === 1) {
+          const target = entry.targets[0]!;
+          let group = byShard.get(target.shardId);
+          if (!group) {
+            group = { adapter: target.adapter, indices: [], batch: [] };
+            byShard.set(target.shardId, group);
+          }
+          group.indices.push(entry.index);
+          group.batch.push(entry.item);
+        } else {
+          scattered.push(
+            scatterCount(entry.targets, entry.item.table, entry.item.filter, limit).then((n) => {
+              out[entry.index] = n;
+            }),
+          );
+        }
+      }
+      const grouped = [...byShard.values()].map(async (group) => {
+        if (group.batch.length > 1 && group.adapter.countEach) {
+          const counts = await group.adapter.countEach(group.batch, limit);
+          group.indices.forEach((idx, i) => {
+            out[idx] = counts[i] ?? 0;
+          });
+        } else {
+          const counts = await Promise.all(group.batch.map((item) => group.adapter.count(item.table, item.filter, limit)));
+          group.indices.forEach((idx, i) => {
+            out[idx] = counts[i] ?? 0;
+          });
+        }
+      });
+      await Promise.all([...grouped, ...scattered]);
+      return out;
     },
 
     async estimateCount(tableId: string) {
@@ -327,6 +391,14 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
     },
 
     async countBreakdown(breakdown, limit) {
+      const table = await tableOf(breakdown.base);
+      const placement = placementOf(table);
+      const plan = planViewShardRoute(table, placement, breakdown.filter, router, defaultScatter);
+      const targets = await resolveTargets(table, plan);
+      if (!targets.length) return 0;
+      if (targets.length === 1 && targets[0]!.adapter.countBreakdown) {
+        return targets[0]!.adapter.countBreakdown(breakdown, limit);
+      }
       const result = await this.runBreakdown!({ ...breakdown, limit: limit ?? 1_000 }, 0);
       return result.rows.length;
     },

@@ -361,159 +361,172 @@ export async function createPostgresApiReadOwner(
               throw new ApiReadFailure('invalid_request');
             }
           }
+          const needsMultiStatement =
+            'query' in input &&
+            input.query.length > 0 &&
+            (/(?:^|&)count=true(?:&|$)/i.test(input.query) ||
+              Object.keys(chosenAskOf(frozenApp, laneMeta(lane, pinned.schema).schema, input.query)).length > 0);
           const execute = () =>
-            pinned.withSnapshot(async (read) => {
-              requestCurrent();
-              read.assertCurrent();
-              const resources = map(lane, read);
-              const response = await (async () => {
-                if (spec) {
-                  // Same private projection contract as the SQLite owner: fresh
-                  // native operation IDs, never request roles or publicSpec as
-                  // a bearer bypass. Full renderer support is required first.
-                  const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
-                  return Object.freeze({ status: 200 as const, body: JSON.stringify(narrowApiReadOpenApi(document, observed.operations)) });
-                }
-                if (feed) {
-                  if (!events)
-                    return Object.freeze({
-                      status: 404 as const,
-                      body: JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } }),
-                    });
-                  // The token's events, about records its roles read (apiEventFeed.ts).
-                  const admit = eventFeedAudience(resolvedFull, resources.schema, observed);
-                  const page = await events.withReadClient((client) =>
-                    readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId),
-                  );
-                  requestCurrent();
-                  // Events about records of an audited resource are reads of them: written before the page leaves (readAudit.ts).
-                  // Leases taken for a row's connection are held until its append lands.
-                  const leased: Array<() => void> = [];
-                  try {
-                    await auditEventFeed(
-                      withReadAuditSinkPer(
-                        resolveAppAccess(app, resources.schema, [...observed.roles]),
-                        { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
-                        // Each row goes to the database that holds its resource, which is not always the feed's lane.
-                        async (c) => {
-                          const open = physicals.get(c);
-                          if (open) return open.physical;
-                          leased.push(registry.lease(c));
-                          return (await registry.open(c)).adapter;
-                        },
-                      ),
-                      resources.schema,
-                      (resource) => discovery.connectionFor(resource),
-                      page.items,
-                    );
-                  } finally {
-                    for (const release of leased) release();
-                  }
-                  requestCurrent();
-                  return Object.freeze({ status: 200 as const, body: JSON.stringify(page) });
-                }
-                if (asyncapi) {
-                  const document = renderApiAsyncApi(resolvedFull, commands, { integers, scope: observed.operations });
-                  return Object.freeze({ status: 200 as const, body: JSON.stringify(document) });
-                }
-                if (tools) {
-                  // As on SQLite: discovery narrowed by this fresh observation.
-                  const listed = previewApiMcpReadTools(
-                    app,
-                    resources.schema,
-                    { integers },
-                    { operations: [...observed.operations], roles: [...observed.roles] },
-                    'owner',
-                  );
-                  return Object.freeze({ status: 200 as const, body: JSON.stringify({ tools: listed.tools }) });
-                }
-                const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
-                const scopedReads = () =>
-                  authorizeResources(
-                    { ...resources, schema: laneSchema },
-                    withReadAuditSink(
-                      resolvedAccessOf(lane, laneSchema, observed.roles),
-                      { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
-                      physicals.get(lane)!.physical,
-                      lane,
-                    ),
-                  );
-                // What the call picked (`chosen.<name>`), read again under this token's own reach: never a stored pick.
-                const asked = 'query' in input ? chosenAskOf(frozenApp, laneSchema, input.query) : {};
-                const chosen = Object.keys(asked).length
-                  ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
-                  : undefined;
-                const cursor =
-                  'query' in input
-                    ? createApiCursorReadView(
-                        frozenApp,
-                        laneSchema,
-                        { operationId, query: input.query },
-                        { integers },
-                        {
-                          secret: cursorSecret,
-                          deploymentId,
-                          catalogId: lane,
-                          scopeFingerprint: scopeFingerprintOf(observed),
-                          ttlMs: 15 * 60 * 1000,
-                        },
-                        new Date(),
-                        laneCatalog,
-                        chosen,
-                      )
-                    : undefined;
-                const checked =
-                  'key' in input
-                    ? createApiReadView(
-                        frozenApp,
-                        laneSchema,
-                        { operationId, query: '', key: input.key },
-                        { integers },
-                        new Date(),
-                        laneCatalog,
-                      )
-                    : {
-                        stage: 'checked-read-view' as const,
-                        authorization: 'pending' as const,
-                        execution: 'pending' as const,
-                        plan: cursor!.plan,
-                        view: cursor!.rows,
-                      };
-                // Ordinary grants use the existing resource authorizer. Native
-                // lifetime is enforced by the held bridge and handoff, not the
-                // policy-row-scope-only assertActive argument.
-                const scoped = scopedReads();
-                if (!scoped.adapter.runView) return refuse();
-                const rows = await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view));
+            pinned.withSnapshot(
+              async (read) => {
                 requestCurrent();
                 read.assertCurrent();
-                let count: number | undefined;
-                if (cursor?.plan.count) {
-                  if (!scoped.adapter.countView) return refuse();
-                  count = await scoped.adapter.countView(cursor.count, 10001);
+                const resources = map(lane, read);
+                const response = await (async () => {
+                  if (spec) {
+                    // Same private projection contract as the SQLite owner: fresh
+                    // native operation IDs, never request roles or publicSpec as
+                    // a bearer bypass. Full renderer support is required first.
+                    const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
+                    return Object.freeze({
+                      status: 200 as const,
+                      body: JSON.stringify(narrowApiReadOpenApi(document, observed.operations)),
+                    });
+                  }
+                  if (feed) {
+                    if (!events)
+                      return Object.freeze({
+                        status: 404 as const,
+                        body: JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } }),
+                      });
+                    // The token's events, about records its roles read (apiEventFeed.ts).
+                    const admit = eventFeedAudience(resolvedFull, resources.schema, observed);
+                    const page = await events.withReadClient((client) =>
+                      readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId),
+                    );
+                    requestCurrent();
+                    // Events about records of an audited resource are reads of them: written before the page leaves (readAudit.ts).
+                    // Leases taken for a row's connection are held until its append lands.
+                    const leased: Array<() => void> = [];
+                    try {
+                      await auditEventFeed(
+                        withReadAuditSinkPer(
+                          resolveAppAccess(app, resources.schema, [...observed.roles]),
+                          { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
+                          // Each row goes to the database that holds its resource, which is not always the feed's lane.
+                          async (c) => {
+                            const open = physicals.get(c);
+                            if (open) return open.physical;
+                            leased.push(registry.lease(c));
+                            return (await registry.open(c)).adapter;
+                          },
+                        ),
+                        resources.schema,
+                        (resource) => discovery.connectionFor(resource),
+                        page.items,
+                      );
+                    } finally {
+                      for (const release of leased) release();
+                    }
+                    requestCurrent();
+                    return Object.freeze({ status: 200 as const, body: JSON.stringify(page) });
+                  }
+                  if (asyncapi) {
+                    const document = renderApiAsyncApi(resolvedFull, commands, { integers, scope: observed.operations });
+                    return Object.freeze({ status: 200 as const, body: JSON.stringify(document) });
+                  }
+                  if (tools) {
+                    // As on SQLite: discovery narrowed by this fresh observation.
+                    const listed = previewApiMcpReadTools(
+                      app,
+                      resources.schema,
+                      { integers },
+                      { operations: [...observed.operations], roles: [...observed.roles] },
+                      'owner',
+                    );
+                    return Object.freeze({ status: 200 as const, body: JSON.stringify({ tools: listed.tools }) });
+                  }
+                  const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
+                  const scopedReads = () =>
+                    authorizeResources(
+                      { ...resources, schema: laneSchema },
+                      withReadAuditSink(
+                        resolvedAccessOf(lane, laneSchema, observed.roles),
+                        { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
+                        physicals.get(lane)!.physical,
+                        lane,
+                      ),
+                    );
+                  // What the call picked (`chosen.<name>`), read again under this token's own reach: never a stored pick.
+                  const asked = 'query' in input ? chosenAskOf(frozenApp, laneSchema, input.query) : {};
+                  const chosen = Object.keys(asked).length
+                    ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
+                    : undefined;
+                  const cursor =
+                    'query' in input
+                      ? createApiCursorReadView(
+                          frozenApp,
+                          laneSchema,
+                          { operationId, query: input.query },
+                          { integers },
+                          {
+                            secret: cursorSecret,
+                            deploymentId,
+                            catalogId: lane,
+                            scopeFingerprint: scopeFingerprintOf(observed),
+                            ttlMs: 15 * 60 * 1000,
+                          },
+                          new Date(),
+                          laneCatalog,
+                          chosen,
+                        )
+                      : undefined;
+                  const checked =
+                    'key' in input
+                      ? createApiReadView(
+                          frozenApp,
+                          laneSchema,
+                          { operationId, query: '', key: input.key },
+                          { integers },
+                          new Date(),
+                          laneCatalog,
+                        )
+                      : {
+                          stage: 'checked-read-view' as const,
+                          authorization: 'pending' as const,
+                          execution: 'pending' as const,
+                          plan: cursor!.plan,
+                          view: cursor!.rows,
+                        };
+                  // Ordinary grants use the existing resource authorizer. Native
+                  // lifetime is enforced by the held bridge and handoff, not the
+                  // policy-row-scope-only assertActive argument.
+                  const scoped = scopedReads();
+                  if (!scoped.adapter.runView) return refuse();
+                  const rows = await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () =>
+                    scoped.adapter.runView!(checked.view),
+                  );
                   requestCurrent();
                   read.assertCurrent();
-                }
-                return serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
-              })();
-              // Both row results and spec use one bounded native handoff. No
-              // unguarded document/result promise escapes for a later send.
-              if (Buffer.byteLength(response.body) > 8 * 1024 * 1024) return refuse();
-              requestCurrent();
-              read.assertCurrent();
-              const handoff = await auth.handoff(credential, token, () => {
-                // Auth's callback-entered bit is NOT actual transport entry.
+                  let count: number | undefined;
+                  if (cursor?.plan.count) {
+                    if (!scoped.adapter.countView) return refuse();
+                    count = await scoped.adapter.countView(cursor.count, 10001);
+                    requestCurrent();
+                    read.assertCurrent();
+                  }
+                  return serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
+                })();
+                // Both row results and spec use one bounded native handoff. No
+                // unguarded document/result promise escapes for a later send.
+                if (Buffer.byteLength(response.body) > 8 * 1024 * 1024) return refuse();
                 requestCurrent();
                 read.assertCurrent();
-                auth.inspect(token);
-                actualSendEntered = true;
-                const returned: unknown = send(response);
-                if (isPromise(returned)) void Promise.prototype.then.call(returned, undefined, () => {});
-                if (returned !== undefined) return refuse();
-              });
-              if (!actualSendEntered) return refuse();
-              return handoff.outcome;
-            });
+                const handoff = await auth.handoff(credential, token, () => {
+                  // Auth's callback-entered bit is NOT actual transport entry.
+                  requestCurrent();
+                  read.assertCurrent();
+                  auth.inspect(token);
+                  actualSendEntered = true;
+                  const returned: unknown = send(response);
+                  if (isPromise(returned)) void Promise.prototype.then.call(returned, undefined, () => {});
+                  if (returned !== undefined) return refuse();
+                });
+                if (!actualSendEntered) return refuse();
+                return handoff.outcome;
+              },
+              { singleStatement: !needsMultiStatement },
+            );
           const outcome = await (signal ? withCancellation(signal, execute) : execute());
           requestCurrent();
           answer = Object.freeze({

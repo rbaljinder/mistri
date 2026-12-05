@@ -148,38 +148,42 @@ function ruleOf(app: AppPayloadApp, schema: DatabaseSchema, table: string, path:
 }
 
 interface KeptPublicBook {
-  readonly views: unknown;
   readonly resources: unknown;
   readonly pages: unknown;
   readonly tables: unknown;
+  readonly order: string;
   readonly inbox: boolean;
   readonly assistant: boolean;
   readonly directory: boolean;
   readonly book: AddressBook;
 }
-const PUBLIC_BOOKS = new WeakMap<AppPayloadApp, KeptPublicBook>();
+const PUBLIC_BOOKS_KEPT = 8;
+const PUBLIC_BOOKS = new WeakMap<object, KeptPublicBook[]>();
 
 /** The App's addresses as this reader is served them (client publicAddress.ts builds the same book from the same payload). */
 export function publicAddressBook(app: AppPayloadApp, schema: DatabaseSchema): AddressBook {
   const inbox = app.inbox === true;
   const assistant = app.assistant?.page === true;
   const directory = app.directory !== undefined;
-  const hit = PUBLIC_BOOKS.get(app);
-  if (
-    hit &&
-    hit.views === app.views &&
-    hit.resources === app.resources &&
-    hit.pages === app.pages &&
-    hit.tables === schema.tables &&
-    hit.inbox === inbox &&
-    hit.assistant === assistant &&
-    hit.directory === directory
-  ) {
-    return hit.book;
+  const order = viewOrder(app);
+  const orderKey = order.join('\0');
+  let list = PUBLIC_BOOKS.get(app.views);
+  if (list) {
+    const hit = list.find(
+      (entry) =>
+        entry.resources === app.resources &&
+        entry.pages === app.pages &&
+        entry.tables === schema.tables &&
+        entry.order === orderKey &&
+        entry.inbox === inbox &&
+        entry.assistant === assistant &&
+        entry.directory === directory,
+    );
+    if (hit) return hit.book;
   }
   const book = appAddressBook({
     views: app.views as never,
-    order: viewOrder(app),
+    order,
     resources: app.resources,
     pages: app.pages ?? [],
     tables: schema.tables,
@@ -188,16 +192,18 @@ export function publicAddressBook(app: AppPayloadApp, schema: DatabaseSchema): A
     directory,
     projected: true,
   });
-  PUBLIC_BOOKS.set(app, {
-    views: app.views,
+  if (!list) PUBLIC_BOOKS.set(app.views, (list = []));
+  list.push({
     resources: app.resources,
     pages: app.pages,
     tables: schema.tables,
+    order: orderKey,
     inbox,
     assistant,
     directory,
     book,
   });
+  if (list.length > PUBLIC_BOOKS_KEPT) list.shift();
   return book;
 }
 

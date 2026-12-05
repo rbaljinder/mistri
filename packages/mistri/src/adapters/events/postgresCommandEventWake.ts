@@ -50,7 +50,7 @@ interface ListenClient {
   connect(): Promise<void>;
   query(text: string): Promise<unknown>;
   end(): Promise<void>;
-  on(event: 'notification', listener: (message: { channel: string }) => void): unknown;
+  on(event: 'notification', listener: (message: { channel: string; payload?: string }) => void): unknown;
   on(event: 'error' | 'end', listener: (error?: Error) => void): unknown;
 }
 type ListenClientClass = new (options: {
@@ -92,7 +92,7 @@ export function listenForCommandEvents(
 export async function listenForWake(
   connectionString: string,
   channel: string,
-  wake: () => void,
+  wake: (payload?: string) => void,
   load: () => Promise<unknown> = loadPg,
 ): Promise<CommandEventListener> {
   if (!/^[a-z_][a-z0-9_]*$/.test(channel)) throw new Error('A wake channel is a plain lower-case name.');
@@ -126,7 +126,7 @@ export async function listenForWake(
     next.on('error', reconnect);
     next.on('end', reconnect);
     next.on('notification', (message) => {
-      if (message.channel === channel) wake();
+      if (message.channel === channel) wake(message.payload);
     });
     try {
       await next.connect();

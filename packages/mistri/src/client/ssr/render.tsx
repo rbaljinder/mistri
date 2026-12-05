@@ -31,7 +31,7 @@ import * as React from 'react';
 import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import { createElement, type ReactNode } from 'react';
-import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
+import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ComponentStyleScope, installSurfaceSeam, UiSurfaceSeamContext } from '@mistriwork/ui';
 import type { AppLanding } from '../../shared/app.js';
@@ -195,6 +195,7 @@ interface PreparedPublicPage {
   controller: AbortController;
   buildElement: () => ReactNode;
   cleanup: () => void;
+  readyHtml?: string;
 }
 
 async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promise<PreparedPublicPage> {
@@ -481,20 +482,26 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           );
 
         /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
-           dependent queries (e.g., <Photos> after useRecord resolves). */
+           dependent queries (e.g., <Photos> after useRecord resolves). Capture the hydration-ready HTML directly
+           when a pass succeeds cleanly with no remaining queries so buffered SSR renders once instead of 2-3x. */
+        let readyHtml: string | undefined;
         for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
           if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+          let passHtml: string | undefined;
           try {
-            renderToStaticMarkup(buildElement());
+            passHtml = renderToString(buildElement());
           } catch {
             /* Any throw or Suspense boundary during prefetch is caught; final render handles streaming or fallback. */
           }
           const ran = await drain();
-          if (!ran) break;
+          if (!ran) {
+            readyHtml = passHtml;
+            break;
+          }
         }
 
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        return { mount, format, controller, buildElement, cleanup };
+        return { mount, format, controller, buildElement, cleanup, ...(readyHtml !== undefined ? { readyHtml } : {}) };
       }),
     );
   } catch (error) {
@@ -506,8 +513,15 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
 async function renderPublicPage(input: SsrPageInput): Promise<string> {
   const prepared = await preparePublicPage(input, MOST_MS);
   try {
+    if (prepared.readyHtml !== undefined) return prepared.readyHtml;
     return await withMount(prepared.mount, () =>
-      withFormat(prepared.format, () => renderStream(input.mount, prepared.buildElement(), prepared.controller.signal)),
+      withFormat(prepared.format, () => {
+        try {
+          return Promise.resolve(renderToString(prepared.buildElement()));
+        } catch {
+          return renderStream(input.mount, prepared.buildElement(), prepared.controller.signal);
+        }
+      }),
     );
   } finally {
     prepared.cleanup();

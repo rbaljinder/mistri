@@ -730,3 +730,128 @@ test('configurePublicCachePurgeFromEnv fails fast on partial Cloudflare env and 
     await registry.closeAll();
   }
 });
+
+test('PublicPageCache coalesces concurrent L2 reads, enforces maxBytes LRU, and supports peekL1 + routeMeta', async () => {
+  let now = 2_000_000;
+  let l2Gets = 0;
+  let l2Mgets = 0;
+  const backing = new Map<string, string>();
+  const l2: CacheStore = {
+    kind: 'valkey',
+    async get(k) {
+      l2Gets++;
+      await new Promise((r) => setTimeout(r, 10));
+      return backing.get(k);
+    },
+    async set(k, v) {
+      backing.set(k, v);
+    },
+    async delete(k) {
+      backing.delete(k);
+    },
+    async mget(ks) {
+      l2Mgets++;
+      await new Promise((r) => setTimeout(r, 10));
+      return ks.map((k) => backing.get(k));
+    },
+    async incr(k, ttlMs, by = 1) {
+      const count = Number(backing.get(k) ?? '0') + by;
+      backing.set(k, String(count));
+      return { count, ttlMs };
+    },
+    async close() {},
+  };
+
+  const cache = new PublicPageCache({
+    now: () => now,
+    maxEntries: 64,
+    maxBytes: 1200,
+    l2,
+  });
+  const plan = makePlan();
+  let renders = 0;
+
+  // 1. 10 concurrent callers on a cold cache perform only 1 L2 MGET and 1 render (no K-way Valkey stampede).
+  const firstWave = await Promise.all(
+    Array.from({ length: 10 }, () =>
+      cache.getOrRender({
+        key: 'shop|/a',
+        appId: 'shop',
+        plan,
+        render: async () => {
+          renders++;
+          await new Promise((r) => setTimeout(r, 15));
+          return makeRendered('<html>' + 'a'.repeat(700) + '</html>');
+        },
+      }),
+    ),
+  );
+  assert.equal(renders, 1);
+  assert.equal(l2Gets, 0);
+  assert.equal(l2Mgets, 1);
+  assert.ok(firstWave.every((r) => r?.status === 'MISS'));
+
+  // 2. routeMeta + peekL1 serves synchronous zero-DB HIT and drops cleanly after table invalidation.
+  cache.rememberRouteMeta('shop|/a', { viewKey: 'home', staticHtml: true, plan });
+  assert.equal(cache.getRouteMeta('shop|/a')?.viewKey, 'home');
+  const peeked = cache.peekL1('shop|/a', 'shop');
+  assert.equal(peeked?.status, 'HIT');
+  assert.ok(peeked?.page.html.includes('aaaa'));
+
+  cache.invalidateTables('shop', ['listing']);
+  assert.equal(cache.peekL1('shop|/a', 'shop'), undefined);
+
+  // 3. maxBytes LRU cap evicts oldest entries when byte budget is exceeded.
+  await cache.getOrRender({
+    key: 'shop|/b1',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>' + 'b'.repeat(700) + '</html>'),
+  });
+  await cache.getOrRender({
+    key: 'shop|/b2',
+    appId: 'shop',
+    plan,
+    render: async () => makeRendered('<html>' + 'c'.repeat(700) + '</html>'),
+  });
+  assert.equal(cache.size, 1, `expected maxBytes cap to evict old entries, got size=${cache.size}`);
+});
+
+test('sendHtmlPage compresses large HTML pages (>= 4 KiB) asynchronously and deduplicates concurrent compression', async () => {
+  const bigHtml = `<!doctype html><html><body>${'<p>hello foundry market</p>'.repeat(400)}</body></html>`;
+  const page = makeRendered(bigHtml);
+  const runOne = (headers: Record<string, string>) =>
+    new Promise<{ status: number; headers: Record<string, string>; body?: Buffer }>((resolve) => {
+      let status = 0;
+      let outHeaders: Record<string, string> = {};
+      const req = { method: 'GET', headers } as unknown as IncomingMessage;
+      const res = {
+        destroyed: false,
+        writableEnded: false,
+        writeHead(code: number, h: Record<string, string>) {
+          status = code;
+          outHeaders = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), String(v)]));
+          return res;
+        },
+        end(chunk?: Buffer) {
+          res.writableEnded = true;
+          resolve({ status, headers: outHeaders, body: chunk });
+        },
+      };
+      void sendHtmlPage(req, res as unknown as ServerResponse, page, {
+        revalidate: 60,
+        staleWhileRevalidate: 300,
+        tags: ['mistri:shop'],
+        varyLanguage: false,
+        status: 'HIT',
+      });
+    });
+
+  const [r1, r2] = await Promise.all([runOne({ 'accept-encoding': 'br' }), runOne({ 'accept-encoding': 'br' })]);
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(r1.headers['content-encoding'], 'br');
+  assert.equal(r1.headers['etag'], r2.headers['etag']);
+  assert.ok(r1.body && r1.body.length > 0 && r1.body.length < Buffer.byteLength(bigHtml));
+  assert.deepEqual(r1.body, r2.body);
+});

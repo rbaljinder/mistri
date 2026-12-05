@@ -27,17 +27,20 @@ let lastPointerCheck = 0;
 let quietAt = 0;
 
 function engagedNow(): boolean {
+  if (Number((state as { page?: number }).page ?? 0) > 0) return true;
+  if (Date.now() - lastPointer < POINTER_MS) return true;
   const content = shellQuery<HTMLElement>(CONTENT);
   if (!content) return false;
   if (content.querySelector('input.row-select:checked, tr[aria-selected="true"], [role="option"][aria-selected="true"]')) return true;
   if (content.querySelector('[aria-expanded="true"]') || shellQuery('[role="menu"]:not([data-closed])')) return true;
   const focused = document.activeElement;
   if (focused && focused !== document.body && content.contains(focused) && focused.closest(ROW)) return true;
-  const first = content.querySelector<HTMLElement>('tbody tr:not(.virtual-spacer), [data-row-key]');
-  const height = first?.offsetHeight || 40;
-  if (content.scrollTop > height || (document.scrollingElement?.scrollTop ?? 0) > height) return true;
-  if (Number((state as { page?: number }).page ?? 0) > 0) return true;
-  if (Date.now() - lastPointer < POINTER_MS) return true;
+  const scrollTop = Math.max(content.scrollTop, document.scrollingElement?.scrollTop ?? 0);
+  if (scrollTop > 0) {
+    const first = content.querySelector<HTMLElement>('tbody tr:not(.virtual-spacer), [data-row-key]');
+    const height = first?.offsetHeight || 40;
+    if (scrollTop > height) return true;
+  }
   const selection = document.getSelection();
   const anchor = selection && !selection.isCollapsed ? selection.anchorNode : null;
   return Boolean(anchor && content.contains(anchor) && (anchor.nodeType === 1 ? (anchor as Element) : anchor.parentElement)?.closest(ROW));

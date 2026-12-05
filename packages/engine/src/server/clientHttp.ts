@@ -818,17 +818,26 @@ async function streamPage(
   }
   if (shell?.streamPane && paneMatch && nonce) {
     let opened = false;
+    let flushScheduled = false;
+    const scheduleFlush = () => {
+      if (!coder || flushScheduled) return;
+      flushScheduled = true;
+      queueMicrotask(() => {
+        flushScheduled = false;
+        if (!res.destroyed && !res.writableEnded) coder.flush();
+      });
+    };
     const writer: StreamPaneWriter = {
       open(kind: string) {
         if (opened || res.destroyed) return;
         opened = true;
         out.write(`<main${paneMatch[1]} data-ssr="${escapeHtml(kind)}">`);
-        coder?.flush();
+        scheduleFlush();
       },
       write(chunk: Uint8Array | string) {
         if (res.destroyed) return;
         out.write(chunk);
-        coder?.flush();
+        scheduleFlush();
       },
     };
     try {
@@ -1407,46 +1416,94 @@ interface EncodedPage {
   readonly etag: string;
 }
 
-const encodedPages = new WeakMap<RenderedHtmlPage, Map<'plain' | 'br' | 'gzip', EncodedPage>>();
+interface PageEncodingState {
+  plain?: Buffer;
+  readonly encoded: Map<'plain' | 'br' | 'gzip', EncodedPage>;
+  readonly inFlight: Map<'br' | 'gzip', Promise<EncodedPage>>;
+}
 
-function compressPageSync(page: Buffer, encoding: 'br' | 'gzip'): Buffer {
+const encodedPages = new WeakMap<RenderedHtmlPage, PageEncodingState>();
+
+function encodingStateOf(page: RenderedHtmlPage): PageEncodingState {
+  let state = encodedPages.get(page);
+  if (!state) {
+    state = { encoded: new Map(), inFlight: new Map() };
+    encodedPages.set(page, state);
+  }
+  return state;
+}
+
+function plainBufferOf(page: RenderedHtmlPage, state: PageEncodingState): Buffer {
+  return (state.plain ??= Buffer.from(page.html, 'utf8'));
+}
+
+const HTML_COMPRESS_INLINE_BELOW = 4 * 1024;
+
+function compressPageSync(raw: Buffer, encoding: 'br' | 'gzip'): Buffer {
   return encoding === 'br'
-    ? brotliCompressSync(page, {
+    ? brotliCompressSync(raw, {
         params: {
           [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
           [zlib.BROTLI_PARAM_QUALITY]: 4,
         },
       })
-    : gzipSync(page, { level: 6 });
+    : gzipSync(raw, { level: 6 });
 }
 
-function encodeCachedPage(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | undefined): EncodedPage {
-  let map = encodedPages.get(page);
-  if (!map) {
-    map = new Map();
-    encodedPages.set(page, map);
-  }
+async function compressPageAsync(raw: Buffer, encoding: 'br' | 'gzip'): Promise<Buffer> {
+  return encoding === 'br'
+    ? brotliCompressAsync(raw, {
+        params: {
+          [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+          [zlib.BROTLI_PARAM_QUALITY]: 4,
+        },
+      })
+    : gzipAsync(raw, { level: 6 });
+}
+
+function encodeCachedPageFast(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | undefined): EncodedPage | Promise<EncodedPage> {
+  const state = encodingStateOf(page);
   const key = encoding ?? 'plain';
-  let found = map.get(key);
-  if (!found) {
-    const raw = Buffer.from(page.html, 'utf8');
-    const body = encoding ? compressPageSync(raw, encoding) : raw;
-    found = { body, etag: strongTag(body) };
-    map.set(key, found);
+  const hit = state.encoded.get(key);
+  if (hit) return hit;
+  const raw = plainBufferOf(page, state);
+  if (!encoding) {
+    const plainEntry: EncodedPage = { body: raw, etag: strongTag(raw) };
+    state.encoded.set('plain', plainEntry);
+    return plainEntry;
   }
-  return found;
+  if (raw.byteLength < HTML_COMPRESS_INLINE_BELOW) {
+    const body = compressPageSync(raw, encoding);
+    const entry: EncodedPage = { body, etag: strongTag(body) };
+    state.encoded.set(encoding, entry);
+    return entry;
+  }
+  const existing = state.inFlight.get(encoding);
+  if (existing) return existing;
+  const pending = compressPageAsync(raw, encoding)
+    .then((body) => {
+      const entry: EncodedPage = { body, etag: strongTag(body) };
+      state.encoded.set(encoding, entry);
+      return entry;
+    })
+    .finally(() => {
+      state.inFlight.delete(encoding);
+    });
+  state.inFlight.set(encoding, pending);
+  return pending;
 }
 
-/**
- * Send a rendered (or cached) public HTML page with CDN-friendly Cache-Control,
- * strong ETag + 304 support, Cache-Tag / Surrogate-Key headers, and memoized compression.
- */
-export function sendHtmlPage(req: IncomingMessage, res: ServerResponse, page: RenderedHtmlPage, options: PublicCacheSendOptions): void {
+function writeEncodedHtmlPage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  page: RenderedHtmlPage,
+  options: PublicCacheSendOptions,
+  encoding: 'br' | 'gzip' | undefined,
+  encoded: EncodedPage,
+): void {
   if (res.destroyed || res.writableEnded) return;
   const head = req.method === 'HEAD';
-  const accepts = acceptable(req.headers['accept-encoding']);
-  const encoding = page.supportsCompression ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
-  const { body, etag } = encodeCachedPage(page, encoding);
+  const { body, etag } = encoded;
   const hasSetCookie = typeof res.hasHeader === 'function' ? res.hasHeader('set-cookie') : false;
   const bypass = options.status === 'BYPASS' || hasSetCookie;
   const swr =
@@ -1475,4 +1532,27 @@ export function sendHtmlPage(req: IncomingMessage, res: ServerResponse, page: Re
     ...(encoding ? { 'content-encoding': encoding } : {}),
   });
   res.end(head ? undefined : body);
+}
+
+/**
+ * Send a rendered (or cached) public HTML page with CDN-friendly Cache-Control,
+ * strong ETag + 304 support, Cache-Tag / Surrogate-Key headers, and memoized
+ * off-event-loop compression.
+ */
+export function sendHtmlPage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  page: RenderedHtmlPage,
+  options: PublicCacheSendOptions,
+): void | Promise<void> {
+  if (res.destroyed || res.writableEnded) return;
+  const accepts = acceptable(req.headers['accept-encoding']);
+  const encoding = page.supportsCompression ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
+  const result = encodeCachedPageFast(page, encoding);
+  if (result instanceof Promise) {
+    return result.then((encoded) => {
+      writeEncodedHtmlPage(req, res, page, options, encoding, encoded);
+    });
+  }
+  writeEncodedHtmlPage(req, res, page, options, encoding, result);
 }

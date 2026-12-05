@@ -97,9 +97,7 @@ import {
 import type { AssistantHandoff } from './assistantDoor.js';
 import { ConversationList, DeleteConversation, RenameField, type ConversationSummary } from './ConversationList.js';
 import { DropItem, DropMenu } from '@mistriwork/ui/DropMenu.js';
-import { CommandForm } from './CommandForm.js';
 import { mount, unmount } from '@mistriwork/kit/client/components/mount.js';
-import { NewRecordDialog } from '@mistriwork/kit/client/components/NewRecord.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { useWalk } from '@mistriwork/kit/client/components/walk.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
@@ -108,6 +106,8 @@ import { say } from '../copy/shell/components/AssistantPanel.js';
 import './AssistantPanel.css';
 import { addHostListener, navFollow, portalRoot, removeHostListener, shellById } from '@mistriwork/kit/client/shellHost.js';
 
+const CommandForm = onDemand(() => import('./CommandForm.js'), 'CommandForm');
+const NewRecordDialog = onDemand(() => import('@mistriwork/kit/client/components/NewRecord.js'), 'NewRecordDialog');
 const AssistantMemoryDrawer = onDemand(() => import('./AssistantMemoryDrawer.js'), 'AssistantMemoryDrawer');
 const AssistantRunMonitor = onDemand(() => import('./AssistantRunMonitor.js'), 'AssistantRunMonitor');
 

@@ -299,21 +299,23 @@ export function PageView(props: PageProps) {
           figure: figure ? ((columnLabel(base.id, figure) as string | null) ?? humanName(figure.split('.').pop() ?? figure)) : undefined,
         }
       : undefined;
+  const renderContextValue = useMemo(
+    () => ({
+      ...(adornment?.adorn && !props.preview ? { adorn: adornment.adorn } : {}),
+      ...(adornment?.held.length && !props.preview ? { adornHeld: adornment.held } : {}),
+      preview: Boolean(props.preview),
+      connection: props.preview?.connection ?? host?.owner.connection,
+      isCurrent: host ? isCurrent : undefined,
+      openRelated: host ? openRelated : undefined,
+      actions: props.preview || gone ? undefined : props.actions,
+      onGone,
+      recordName: entry.label,
+      ...(host ? { onActionDone: host.onActionDone } : {}),
+    }),
+    [adornment, props.preview, props.actions, host, isCurrent, openRelated, gone, onGone, entry.label],
+  );
   return (
-    <PageRenderContext.Provider
-      value={{
-        ...(adornment?.adorn && !props.preview ? { adorn: adornment.adorn } : {}),
-        ...(adornment?.held.length && !props.preview ? { adornHeld: adornment.held } : {}),
-        preview: Boolean(props.preview),
-        connection: props.preview?.connection ?? host?.owner.connection,
-        isCurrent: host ? isCurrent : undefined,
-        openRelated: host ? openRelated : undefined,
-        actions: props.preview || gone ? undefined : props.actions,
-        onGone,
-        recordName: entry.label,
-        ...(host ? { onActionDone: host.onActionDone } : {}),
-      }}
-    >
+    <PageRenderContext.Provider value={renderContextValue}>
       <ProblemScopeProvider>
         {props.preview ? (
           <div className="page-head">

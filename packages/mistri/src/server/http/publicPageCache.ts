@@ -96,7 +96,11 @@ interface CacheEntry {
 
 interface InFlightRender {
   readonly snapshot: LocalEpochSnapshot;
-  readonly promise: Promise<{ readonly page: RenderedHtmlPage | undefined; readonly valid: boolean }>;
+  readonly promise: Promise<{
+    readonly page: RenderedHtmlPage | undefined;
+    readonly valid: boolean;
+    readonly status?: 'HIT' | 'STALE';
+  }>;
 }
 
 interface InvalidationNotice {
@@ -173,13 +177,23 @@ export interface PublicCacheInvalidationEvent {
 
 export type PublicCachePurgeHook = (event: PublicCacheInvalidationEvent) => void | Promise<void>;
 
+const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_ROUTE_META = 1_024;
+
+interface PublicRouteMeta {
+  readonly viewKey?: string;
+  readonly staticHtml: boolean;
+  readonly plan: PublicCachePlan;
+}
+
 /**
  * Bounded LRU + optional Valkey L2 ISR cache with stampede coalescing,
  * background stale-while-revalidate, O(1) version-epoch invalidation, and
  * optional non-blocking CDN edge purge hooks.
  */
 export class PublicPageCache {
-  private readonly entries = new Map<string, CacheEntry>();
+  private readonly entries = new Map<string, CacheEntry & { readonly bytes: number }>();
+  private readonly routeMeta = new Map<string, PublicRouteMeta>();
   private readonly inFlight = new Map<string, InFlightRender>();
   private readonly revalidating = new Set<string>();
   private readonly appEpochs = new Map<string, number>();
@@ -190,15 +204,25 @@ export class PublicPageCache {
   private readonly instanceId = Math.random().toString(36).slice(2, 10);
   private readonly l2: CacheStore | undefined;
   private readonly maxEntries: number;
+  private readonly maxBytes: number;
   private readonly maxTagEpochs: number;
   private readonly now: () => number;
+  private totalBytes = 0;
   private l2EpochSeq = 0;
   private unsubscribe?: () => void;
 
   constructor(
-    options: { maxEntries?: number; maxTagEpochs?: number; now?: () => number; l2?: CacheStore; onInvalidate?: PublicCachePurgeHook } = {},
+    options: {
+      maxEntries?: number;
+      maxBytes?: number;
+      maxTagEpochs?: number;
+      now?: () => number;
+      l2?: CacheStore;
+      onInvalidate?: PublicCachePurgeHook;
+    } = {},
   ) {
     this.maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+    this.maxBytes = Math.max(1024, options.maxBytes ?? DEFAULT_MAX_BYTES);
     this.maxTagEpochs = Math.max(1, options.maxTagEpochs ?? DEFAULT_MAX_TAG_EPOCHS);
     this.now = options.now ?? Date.now;
     this.l2 = options.l2?.kind === 'valkey' ? options.l2 : undefined;
@@ -221,10 +245,43 @@ export class PublicPageCache {
           onReconnect: () => {
             /* Conservative: drop local entries on Valkey pub/sub reconnect so missed invalidations cannot linger. */
             this.entries.clear();
+            this.totalBytes = 0;
           },
         },
       );
     }
+  }
+
+  /** Remember resolved public route metadata for zero-DB early ISR cache checks. */
+  rememberRouteMeta(routeKey: string, meta: PublicRouteMeta): void {
+    this.routeMeta.delete(routeKey);
+    this.routeMeta.set(routeKey, meta);
+    while (this.routeMeta.size > DEFAULT_MAX_ROUTE_META) {
+      const oldest = this.routeMeta.keys().next().value;
+      if (oldest !== undefined) this.routeMeta.delete(oldest);
+      else break;
+    }
+  }
+
+  /** Look up previously cached public route metadata for a path. */
+  getRouteMeta(routeKey: string): PublicRouteMeta | undefined {
+    const found = this.routeMeta.get(routeKey);
+    if (!found) return undefined;
+    this.routeMeta.delete(routeKey);
+    this.routeMeta.set(routeKey, found);
+    return found;
+  }
+
+  /** Fast L1-only lookup for zero-DB ISR HITs (returns undefined on miss or expired/invalidated entry). */
+  peekL1(key: string, appId: string): PublicCacheResult | undefined {
+    if (key.length > MAX_KEY_LENGTH) return undefined;
+    const now = this.now();
+    const hit = this.readValidL1(key, appId, now);
+    if (!hit) return undefined;
+    if (now < hit.freshUntil) return { status: 'HIT', page: hit.page };
+    if (now < hit.staleUntil) return { status: 'STALE', page: hit.page };
+    this.deleteL1(key);
+    return undefined;
   }
 
   /** Register a non-blocking edge purge hook fired whenever tables, tags, or an App invalidate. Returns an unsubscribe fn. */
@@ -292,6 +349,8 @@ export class PublicPageCache {
     this.unsubscribe = undefined;
     this.purgeHooks.clear();
     this.entries.clear();
+    this.routeMeta.clear();
+    this.totalBytes = 0;
     this.inFlight.clear();
     this.revalidating.clear();
     this.appEpochs.clear();
@@ -334,30 +393,32 @@ export class PublicPageCache {
         this.revalidateInBackground(key, appId, plan, render);
         return { status: 'STALE', page: hit.page };
       }
-      this.entries.delete(key);
+      this.deleteL1(key);
     }
 
-    /* Check shared Valkey L2 cache when configured. */
-    if (this.l2) {
-      const l2Hit = await this.readL2(key, appId, plan, now);
-      if (l2Hit) {
-        this.putL1(key, l2Hit);
-        if (now < l2Hit.freshUntil) return { status: 'HIT', page: l2Hit.page };
-        if (now < l2Hit.staleUntil) {
-          this.revalidateInBackground(key, appId, plan, render);
-          return { status: 'STALE', page: l2Hit.page };
-        }
-      }
-    }
-
-    /* Stampede coalescing: concurrent misses share one render only while its epoch snapshot remains valid. */
+    /* Stampede coalescing covers both shared L2 lookup and origin SSR render so concurrent
+       misses on a cold pod execute a single Valkey MGET and at most one SSR render. */
     let active = this.inFlight.get(key);
     if (!active || !this.snapshotValid(appId, active.snapshot)) {
       const snapshot = this.snapshotEpochs(appId, plan);
       const flight: InFlightRender = {
         snapshot,
         promise: (async () => {
-          const l2Snapshot = this.l2 ? await this.snapshotL2Epochs(appId, plan) : undefined;
+          let l2Snapshot: L2EpochSnapshot | undefined;
+          if (this.l2) {
+            const l2Check = await this.readL2WithSnapshot(key, appId, plan, this.now());
+            if (l2Check.entry) {
+              this.putL1(key, l2Check.entry);
+              const at = this.now();
+              if (at < l2Check.entry.freshUntil) return { page: l2Check.entry.page, valid: true, status: 'HIT' as const };
+              if (at < l2Check.entry.staleUntil) {
+                this.revalidateInBackground(key, appId, plan, render);
+                return { page: l2Check.entry.page, valid: true, status: 'STALE' as const };
+              }
+            }
+            /* Reuse the epoch snapshot already fetched during readL2 instead of issuing a second MGET. */
+            l2Snapshot = l2Check.snapshot;
+          }
           const page = await render();
           if (!page) return { page: undefined, valid: false };
           const entry = this.makeEntry(page, plan.policy, snapshot, l2Snapshot);
@@ -375,8 +436,9 @@ export class PublicPageCache {
       active = flight;
     }
 
-    const { page, valid } = await active.promise;
+    const { page, valid, status } = await active.promise;
     if (!page) return undefined;
+    if (status) return { status, page };
     return { status: page.complete && valid ? 'MISS' : 'BYPASS', page };
   }
 
@@ -408,11 +470,18 @@ export class PublicPageCache {
       });
   }
 
+  private deleteL1(key: string): void {
+    const existing = this.entries.get(key);
+    if (!existing) return;
+    this.entries.delete(key);
+    this.totalBytes = Math.max(0, this.totalBytes - existing.bytes);
+  }
+
   private readValidL1(key: string, appId: string, now: number): CacheEntry | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     if (now >= entry.staleUntil || !this.epochsValid(appId, entry)) {
-      this.entries.delete(key);
+      this.deleteL1(key);
       return undefined;
     }
     /* Refresh LRU order. */
@@ -422,11 +491,14 @@ export class PublicPageCache {
   }
 
   private putL1(key: string, entry: CacheEntry): void {
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    while (this.entries.size > this.maxEntries) {
+    const bytes = Buffer.byteLength(entry.page.html, 'utf8');
+    this.deleteL1(key);
+    if (bytes > this.maxBytes) return;
+    this.entries.set(key, { ...entry, bytes });
+    this.totalBytes += bytes;
+    while (this.entries.size > this.maxEntries || this.totalBytes > this.maxBytes) {
       const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) this.entries.delete(oldest);
+      if (oldest !== undefined) this.deleteL1(oldest);
       else break;
     }
   }
@@ -553,6 +625,15 @@ export class PublicPageCache {
     return keys.map((k, i) => this.pendingL2Epochs.get(k) ?? values[i]);
   }
 
+  private buildL2Snapshot(appId: string, plan: PublicCachePlan, epochByKey: ReadonlyMap<string, string>): L2EpochSnapshot {
+    const appEpoch = epochByKey.get(this.l2AppEpochKey(appId)) ?? '';
+    const tableEpochs: Record<string, string> = {};
+    for (const table of plan.tables) tableEpochs[table] = epochByKey.get(this.l2TableEpochKey(appId, table)) ?? '';
+    const tagEpochs: Record<string, string> = {};
+    for (const tag of plan.customTags) tagEpochs[tag] = epochByKey.get(this.l2TagEpochKey(appId, tag)) ?? '';
+    return { appEpoch, tableEpochs, tagEpochs };
+  }
+
   private async snapshotL2Epochs(appId: string, plan: PublicCachePlan): Promise<L2EpochSnapshot> {
     const keys = [
       this.l2AppEpochKey(appId),
@@ -576,8 +657,13 @@ export class PublicPageCache {
     }
   }
 
-  private async readL2(key: string, appId: string, plan: PublicCachePlan, now: number): Promise<CacheEntry | undefined> {
-    if (!this.l2) return undefined;
+  private async readL2WithSnapshot(
+    key: string,
+    appId: string,
+    plan: PublicCachePlan,
+    now: number,
+  ): Promise<{ readonly entry?: CacheEntry; readonly snapshot?: L2EpochSnapshot }> {
+    if (!this.l2) return {};
     try {
       const localBefore = this.snapshotEpochs(appId, plan);
       const epochKeys = [
@@ -587,19 +673,20 @@ export class PublicPageCache {
       ];
       const allKeys = [this.l2Key(key), ...epochKeys];
       const fetched = this.l2.mget ? await this.l2.mget(allKeys) : await Promise.all(allKeys.map((k) => this.l2!.get(k)));
-      const raw = fetched[0];
-      if (!raw) return undefined;
-      const parsed = JSON.parse(raw) as CacheEntry;
-      if (!parsed?.page || typeof parsed.page.html !== 'string') return undefined;
-      if (now >= parsed.staleUntil) return undefined;
-      if (!this.snapshotValid(appId, localBefore)) return undefined;
-
-      /* Verify authoritative Valkey L2 invalidation epochs so restarted pods never resurrect stale HTML. */
       const epochByKey = new Map<string, string>();
       epochKeys.forEach((epochKey, i) => {
         epochByKey.set(epochKey, this.pendingL2Epochs.get(epochKey) ?? fetched[1 + i] ?? '');
       });
-      if ((epochByKey.get(this.l2AppEpochKey(appId)) ?? '') !== (parsed.l2AppEpoch ?? '')) return undefined;
+      const snapshot = this.buildL2Snapshot(appId, plan, epochByKey);
+      const raw = fetched[0];
+      if (!raw) return { snapshot };
+      const parsed = JSON.parse(raw) as CacheEntry;
+      if (!parsed?.page || typeof parsed.page.html !== 'string') return { snapshot };
+      if (now >= parsed.staleUntil) return { snapshot };
+      if (!this.snapshotValid(appId, localBefore)) return { snapshot };
+
+      /* Verify authoritative Valkey L2 invalidation epochs so restarted pods never resurrect stale HTML. */
+      if ((epochByKey.get(this.l2AppEpochKey(appId)) ?? '') !== (parsed.l2AppEpoch ?? '')) return { snapshot };
 
       const parsedTables = Object.keys(parsed.tableEpochs ?? {});
       const parsedTags = Object.keys(parsed.tagEpochs ?? {});
@@ -618,22 +705,25 @@ export class PublicPageCache {
       }
       for (const table of new Set([...plan.tables, ...parsedTables])) {
         const current = epochByKey.get(this.l2TableEpochKey(appId, table)) ?? '';
-        if (current !== (parsed.l2TableEpochs?.[table] ?? '')) return undefined;
+        if (current !== (parsed.l2TableEpochs?.[table] ?? '')) return { snapshot };
       }
       for (const tag of new Set([...plan.customTags, ...parsedTags])) {
         const current = epochByKey.get(this.l2TagEpochKey(appId, tag)) ?? '';
-        if (current !== (parsed.l2TagEpochs?.[tag] ?? '')) return undefined;
+        if (current !== (parsed.l2TagEpochs?.[tag] ?? '')) return { snapshot };
       }
 
       /* Re-bind local epoch counters to this instance's current epochs so L1 tracks future local/pubsub bumps. */
       return {
-        ...parsed,
-        appEpoch: localBefore.appEpoch,
-        tableEpochs: localBefore.tableEpochs,
-        tagEpochs: localBefore.tagEpochs,
+        snapshot,
+        entry: {
+          ...parsed,
+          appEpoch: localBefore.appEpoch,
+          tableEpochs: localBefore.tableEpochs,
+          tagEpochs: localBefore.tagEpochs,
+        },
       };
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -745,6 +835,7 @@ export function createCloudflarePurgeHook(options: CloudflarePurgeOptions): Publ
           body: JSON.stringify({ tags: batch }),
           signal: AbortSignal.timeout(timeoutMs),
         });
+        void res.body?.cancel?.().catch(() => {});
         if (!res.ok) {
           options.onError?.(new Error(`Cloudflare Cache-Tag purge returned HTTP ${res.status}.`), batch);
         }
@@ -856,6 +947,7 @@ export function createWebhookPurgeHook(options: WebhookPurgeOptions): PublicCach
             body,
             signal: AbortSignal.timeout(timeoutMs),
           });
+          void res.body?.cancel?.().catch(() => {});
           if (!res.ok) {
             options.onError?.(new Error(`CDN purge webhook returned HTTP ${res.status}.`), batch);
           }

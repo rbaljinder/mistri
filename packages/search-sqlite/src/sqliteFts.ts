@@ -107,6 +107,17 @@ export class SqliteFtsIndex implements SearchIndex {
   readonly collectionPrefix: string;
   /** The fields each collection holds, as `ensureCollection` last left them. */
   private readonly fields = new Map<string, string[]>();
+  private readonly ensuredKeys = new Set<string>();
+  private readonly stmts = new Map<
+    string,
+    {
+      readonly keyLookup: ReturnType<DatabaseSync['prepare']>;
+      readonly deleteRowid: ReturnType<DatabaseSync['prepare']>;
+      readonly insertKey: ReturnType<DatabaseSync['prepare']>;
+      readonly insertRow: ReturnType<DatabaseSync['prepare']>;
+      readonly insertRowWithId: ReturnType<DatabaseSync['prepare']>;
+    }
+  >();
 
   constructor(
     private readonly db: DatabaseSync,
@@ -126,6 +137,7 @@ export class SqliteFtsIndex implements SearchIndex {
     if (!have) {
       this.db.exec(`CREATE VIRTUAL TABLE "${table}" USING fts5(${definition(wanted)}, tokenize='unicode61')`);
       this.fields.set(table, [...wanted]);
+      this.stmts.delete(table);
       this.ensureKeys(table);
       return;
     }
@@ -152,17 +164,42 @@ export class SqliteFtsIndex implements SearchIndex {
       throw error;
     }
     this.fields.set(table, next);
+    this.stmts.delete(table);
   }
 
   /** The (tenant, key)-to-rowid map for `table`, created when absent and backfilled once from the rows already there. An untenanted record keys on the empty tenant. */
   private ensureKeys(table: string): void {
+    if (this.ensuredKeys.has(table)) return;
     const keys = `${table}__keys`;
     const found = this.db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = ?`).get(keys) as
       | { count: number }
       | undefined;
-    if (found && found.count > 0) return;
+    if (found && found.count > 0) {
+      this.ensuredKeys.add(table);
+      return;
+    }
     this.db.exec(`CREATE TABLE "${keys}"(tenant TEXT NOT NULL, id TEXT NOT NULL, rowid INTEGER NOT NULL, PRIMARY KEY (tenant, id))`);
     this.db.exec(`INSERT INTO "${keys}"(tenant, id, rowid) SELECT coalesce("${TENANT_FIELD}", ''), id, rowid FROM "${table}"`);
+    this.ensuredKeys.add(table);
+  }
+
+  private statementsFor(table: string, held: readonly string[]) {
+    let cached = this.stmts.get(table);
+    if (!cached) {
+      const keys = `${table}__keys`;
+      const columns = ['id', ...held, TENANT_FIELD];
+      const quotedCols = columns.map(quote).join(', ');
+      const placeholders = columns.map(() => '?').join(', ');
+      cached = {
+        keyLookup: this.db.prepare(`SELECT rowid FROM "${keys}" WHERE tenant = ? AND id = ?`),
+        deleteRowid: this.db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`),
+        insertKey: this.db.prepare(`INSERT INTO "${keys}"(tenant, id, rowid) VALUES (?, ?, ?)`),
+        insertRow: this.db.prepare(`INSERT INTO "${table}"(${quotedCols}) VALUES (${placeholders})`),
+        insertRowWithId: this.db.prepare(`INSERT INTO "${table}"("rowid", ${quotedCols}) VALUES (?, ${placeholders})`),
+      };
+      this.stmts.set(table, cached);
+    }
+    return cached;
   }
 
   /** One unit of work or none: a delete without its insert would lose a document. */
@@ -181,47 +218,51 @@ export class SqliteFtsIndex implements SearchIndex {
     }
   }
 
+  private writeOne(stmts: ReturnType<SqliteFtsIndex['statementsFor']>, columns: readonly string[], document: SearchDocument): void {
+    const tenant = document[TENANT_FIELD] ?? '';
+    const values: SQLInputValue[] = columns.map((column) =>
+      column === 'id' ? document.id : ((document[column] ?? null) as SQLInputValue),
+    );
+    const known = (stmts.keyLookup.get(tenant, document.id) as { rowid: number } | undefined)?.rowid;
+    if (known !== undefined) {
+      stmts.deleteRowid.run(known);
+      stmts.insertRowWithId.run(known, ...values);
+      return;
+    }
+    const result = stmts.insertRow.run(...values);
+    stmts.insertKey.run(tenant, document.id, result.lastInsertRowid);
+  }
+
   /** The record's document, replacing the document its tenant and key already had; a document whose collection was never ensured is ensured from its own fields. */
   async upsert(collection: string, document: SearchDocument): Promise<void> {
     const table = identifier(collection, 'A search collection');
     const fields = Object.keys(document).filter((key) => key !== 'id' && key !== TENANT_FIELD);
     await this.ensureCollection(table, fields);
     const held = this.fields.get(table)!;
-    const keys = `${table}__keys`;
-    const tenant = document[TENANT_FIELD] ?? '';
     const columns = ['id', ...held, TENANT_FIELD];
-    const values: SQLInputValue[] = columns.map((column) =>
-      column === 'id' ? document.id : ((document[column] ?? null) as SQLInputValue),
-    );
-    const insert = (extra: string[], extraValues: SQLInputValue[]) =>
-      this.db
-        .prepare(
-          `INSERT INTO "${table}"(${[...extra, ...columns].map(quote).join(', ')}) VALUES (${[...extra, ...columns].map(() => '?').join(', ')})`,
-        )
-        .run(...extraValues, ...values);
-    /* A known key reuses its rowid: the old row is deleted by rowid and
-       the new one takes the same rowid, so the map never moves. A new key
-       records the rowid its insert got. The map holds every row (see
-       ensureKeys), so a key it lacks has no row to delete — a delete by
-       `id` would scan the whole table, since FTS5 indexes no such column. */
+    const stmts = this.statementsFor(table, held);
     this.transact(() => {
-      const known = this.keyRowid(table, tenant, document.id);
-      if (known !== undefined) {
-        this.db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`).run(known);
-        insert(['rowid'], [known]);
-        return;
-      }
-      const result = insert([], []);
-      this.db.prepare(`INSERT INTO "${keys}"(tenant, id, rowid) VALUES (?, ?, ?)`).run(tenant, document.id, result.lastInsertRowid);
+      this.writeOne(stmts, columns, document);
     });
   }
 
-  /** The rowid the key map holds for this tenant's `id`, or undefined where the map holds none. */
-  private keyRowid(table: string, tenant: string, id: string): number | undefined {
-    const row = this.db.prepare(`SELECT rowid FROM "${table}__keys" WHERE tenant = ? AND id = ?`).get(tenant, id) as
-      | { rowid: number }
-      | undefined;
-    return row?.rowid;
+  /** Bulk upsert an entire batch of documents inside a single SQLite transaction. */
+  async upsertBatch(collection: string, documents: readonly SearchDocument[]): Promise<void> {
+    if (!documents.length) return;
+    const table = identifier(collection, 'A search collection');
+    const fieldSet = new Set<string>();
+    for (const document of documents) {
+      for (const key of Object.keys(document)) {
+        if (key !== 'id' && key !== TENANT_FIELD) fieldSet.add(key);
+      }
+    }
+    await this.ensureCollection(table, [...fieldSet]);
+    const held = this.fields.get(table)!;
+    const columns = ['id', ...held, TENANT_FIELD];
+    const stmts = this.statementsFor(table, held);
+    this.transact(() => {
+      for (const document of documents) this.writeOne(stmts, columns, document);
+    });
   }
 
   /**

@@ -39,21 +39,41 @@ export interface SliderProps extends FieldFrame {
   ref?: Ref<HTMLInputElement>;
 }
 
+const sliderFormatters = new Map<string, Intl.NumberFormat>();
+const sliderCurrencySymbols = new Map<string, string>();
+
+function cachedSliderFormatter(key: string, tag: string | undefined, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  let fmt = sliderFormatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(tag, options);
+    if (sliderFormatters.size >= 64) sliderFormatters.delete(sliderFormatters.keys().next().value!);
+    sliderFormatters.set(key, fmt);
+  }
+  return fmt;
+}
+
 function formatSliderPreset(n: number, preset: 'number' | 'money' | 'percent', locale?: string, currency = 'USD'): string {
   const tag = resolveLocale(locale);
   if (preset === 'percent') {
-    return new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }).format(n / 100);
+    return cachedSliderFormatter(`pct:${tag ?? ''}`, tag, { style: 'percent', maximumFractionDigits: 1 }).format(n / 100);
   }
   if (preset === 'money') {
-    return new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+    return cachedSliderFormatter(`cur:${tag ?? ''}:${currency}`, tag, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
   }
-  return new Intl.NumberFormat(tag).format(n);
+  return cachedSliderFormatter(`num:${tag ?? ''}`, tag).format(n);
 }
 
 function sliderCurrencySymbol(locale?: string, currency = 'USD'): string {
   const tag = resolveLocale(locale);
-  const parts = new Intl.NumberFormat(tag, { style: 'currency', currency, maximumFractionDigits: 0 }).formatToParts(0);
-  return parts.find((p) => p.type === 'currency')?.value ?? '$';
+  const key = `${tag ?? ''}:${currency}`;
+  let symbol = sliderCurrencySymbols.get(key);
+  if (symbol === undefined) {
+    const fmt = cachedSliderFormatter(`cur:${key}`, tag, { style: 'currency', currency, maximumFractionDigits: 0 });
+    symbol = fmt.formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$';
+    if (sliderCurrencySymbols.size >= 64) sliderCurrencySymbols.delete(sliderCurrencySymbols.keys().next().value!);
+    sliderCurrencySymbols.set(key, symbol);
+  }
+  return symbol;
 }
 
 function DefaultSlider(props: SliderProps): ReactNode {
@@ -76,7 +96,8 @@ function DefaultSlider(props: SliderProps): ReactNode {
   const resolvedPrefix =
     props.prefix !== undefined ? props.prefix : props.format === 'money' ? sliderCurrencySymbol(props.locale, props.currency) : undefined;
   const resolvedSuffix = props.suffix !== undefined ? props.suffix : props.format === 'percent' ? '%' : undefined;
-  const formattedNumber = new Intl.NumberFormat(resolveLocale(props.locale)).format(props.value);
+  const localeTag = resolveLocale(props.locale);
+  const formattedNumber = cachedSliderFormatter(`num:${localeTag ?? ''}`, localeTag).format(props.value);
 
   const emitValue = (next: number, event?: Event | { nativeEvent: Event }) => {
     const info = changeDetails('slide', event);

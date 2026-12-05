@@ -11,10 +11,16 @@
  */
 import { isPublicVisitor } from './publicVisitor.js';
 import { PUBLIC_READ_GETS, PUBLIC_READ_POSTS } from '../shared/tenantPublicReads.js';
-import { isTenantMutationPath, tenantExport, tenantMutationApi, tenantReadApi } from './tenantTransport.js';
 import { tenantMutationState } from './tenantMutationState.js';
 import { hasUnresolvedAdministration, hasUnresolvedInvitations } from './tenantAccountState.js';
+import { MUTATION_PATHS } from '@mistriwork/kit/client/writePaths.js';
 import { appComponents } from './components/sdk/appComponents.js';
+
+const TENANT_MUTATION_PATHS = new Set(/** @type {readonly string[]} */ (MUTATION_PATHS));
+
+/** @type {Promise<typeof import('./tenantTransport.js')> | undefined} */
+let tenantTransportPromise;
+const loadTenantTransport = () => (tenantTransportPromise ??= import('./tenantTransport.js'));
 
 /** @satisfies {Partial<import('@mistriwork/kit/client/shellMode.js').ShellMode>} */
 export const surfaceShell = {
@@ -23,10 +29,15 @@ export const surfaceShell = {
   publicRead: (path) => PUBLIC_READ_GETS.has(path) || PUBLIC_READ_POSTS.has(path),
   tenant: {
     /** @type {(path: string, body: Record<string, unknown> | undefined, connection: string | null | undefined, headers?: Readonly<Record<string, string>>) => Promise<unknown>} */
-    read: (path, body, connection, headers) => tenantReadApi(path, body, connection, undefined, headers),
-    mutate: tenantMutationApi,
-    isMutation: isTenantMutationPath,
-    exportFile: tenantExport,
+    read: (path, body, connection, headers) =>
+      loadTenantTransport().then((mod) => mod.tenantReadApi(path, body, connection, undefined, headers)),
+    /** @type {(path: string, body: unknown, connection: string | null | undefined, signal?: AbortSignal, headers?: Readonly<Record<string, string>>) => Promise<unknown>} */
+    mutate: (path, body, connection, signal, headers) =>
+      loadTenantTransport().then((mod) => mod.tenantMutationApi(path, body, connection, signal, headers)),
+    /** @param {string} path */
+    isMutation: (path) => TENANT_MUTATION_PATHS.has(path),
+    /** @type {(body: { q: string; format: string; columns: readonly string[] }) => Promise<Response>} */
+    exportFile: (body) => loadTenantTransport().then((mod) => mod.tenantExport(body)),
   },
   mutations: tenantMutationState,
   accountBusy: () => hasUnresolvedAdministration() || hasUnresolvedInvitations(),

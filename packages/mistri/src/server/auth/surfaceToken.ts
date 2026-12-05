@@ -42,7 +42,17 @@ interface SurfaceClaims {
   readonly expires: number;
 }
 
-const keyFor = (secret: string): Buffer => Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.surface-token', 'v1', 32));
+const derivedKeys = new Map<string, Buffer>();
+const MAX_DERIVED_KEYS = 32;
+
+const keyFor = (secret: string): Buffer => {
+  let key = derivedKeys.get(secret);
+  if (key) return key;
+  key = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.surface-token', 'v1', 32));
+  if (derivedKeys.size >= MAX_DERIVED_KEYS) derivedKeys.delete(derivedKeys.keys().next().value!);
+  derivedKeys.set(secret, key);
+  return key;
+};
 
 const mac = (key: Buffer, body: string) => createHmac('sha256', key).update(`${KIND}.${body}`).digest();
 

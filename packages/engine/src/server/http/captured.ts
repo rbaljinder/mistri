@@ -18,6 +18,9 @@ export class CapturedReply extends EventEmitter {
   readonly req = undefined;
   private readonly headers = new Map<string, number | string | readonly string[]>();
   private chunks: Buffer[] = [];
+  private capturedText?: string;
+  private hasCapturedBody = false;
+  private capturedBody: unknown;
 
   setHeader(name: string, value: number | string | readonly string[]): this {
     this.headers.set(name.toLowerCase(), value);
@@ -49,6 +52,27 @@ export class CapturedReply extends EventEmitter {
     this.emit('finish');
     return this;
   }
+  /** Capture an already-frozen JSON payload by reference without JSON stringify/parse round-tripping. */
+  captureFrozen(status: number, body: unknown, headers?: OutgoingHttpHeaders): this {
+    this.statusCode = status;
+    for (const [name, value] of Object.entries(headers ?? {})) if (value !== undefined) this.setHeader(name, value as string);
+    this.hasCapturedBody = true;
+    this.capturedBody = body;
+    this.headersSent = true;
+    this.writableEnded = true;
+    this.emit('finish');
+    return this;
+  }
+  /** Capture serialized JSON text directly without UTF-8 Buffer encode/decode round-tripping. */
+  captureJsonText(status: number, text: string, headers?: OutgoingHttpHeaders): this {
+    this.statusCode = status;
+    for (const [name, value] of Object.entries(headers ?? {})) if (value !== undefined) this.setHeader(name, value as string);
+    this.capturedText = text;
+    this.headersSent = true;
+    this.writableEnded = true;
+    this.emit('finish');
+    return this;
+  }
   destroy(): this {
     this.destroyed = true;
     this.emit('close');
@@ -58,7 +82,8 @@ export class CapturedReply extends EventEmitter {
   /** As the route answered: its status and its JSON, or undefined when it sent nothing. */
   answer(): { status: number; body: unknown } | undefined {
     if (!this.writableEnded) return undefined;
-    const text = Buffer.concat(this.chunks).toString('utf8');
+    if (this.hasCapturedBody) return { status: this.statusCode, body: this.capturedBody };
+    const text = this.capturedText !== undefined ? this.capturedText : Buffer.concat(this.chunks).toString('utf8');
     try {
       return { status: this.statusCode, body: text ? JSON.parse(text) : null };
     } catch {

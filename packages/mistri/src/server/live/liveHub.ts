@@ -354,22 +354,26 @@ export class LiveHub {
     const head = this.position ?? (await this.store.head());
     if (stopped()) return;
     let from = (this.position = head);
-    for (let entry = this.joining.shift(); entry; entry = stopped() ? undefined : this.joining.shift()) {
-      if (!this.attached.has(entry)) {
+    while (this.joining.length && !stopped()) {
+      const joiningBatch = this.joining.splice(0, this.joining.length);
+      for (const entry of joiningBatch) {
+        if (stopped()) break;
+        if (!this.attached.has(entry)) {
+          entry.joined?.();
+          entry.joined = undefined;
+          continue;
+        }
+        try {
+          await this.join(entry, from);
+          if (entry.at) entry.tap.placed(entry.at);
+        } catch (error) {
+          liveFault('join', error);
+          this.unindexEntry(entry);
+          guard('subscriber', () => entry.tap.fail());
+        }
         entry.joined?.();
         entry.joined = undefined;
-        continue;
       }
-      try {
-        await this.join(entry, from);
-        if (entry.at) entry.tap.placed(entry.at);
-      } catch (error) {
-        liveFault('join', error);
-        this.unindexEntry(entry);
-        guard('subscriber', () => entry.tap.fail());
-      }
-      entry.joined?.();
-      entry.joined = undefined;
     }
     if (stopped()) return;
     for (;;) {
@@ -404,8 +408,8 @@ export class LiveHub {
         }
       }
       const authorities = new Map<Attached, LiveAuthority>();
+      const CONCURRENCY = 16;
       if (live.length) {
-        const CONCURRENCY = 16;
         for (let at = 0; at < live.length; at += CONCURRENCY) {
           await Promise.all(
             live.slice(at, at + CONCURRENCY).map(async (entry) => {
@@ -419,7 +423,7 @@ export class LiveHub {
         }
       }
       const deliveries = new Map<Attached, LiveDelivery>();
-      const tasks: Array<Promise<void>> = [];
+      const pendingDeliveries: Array<{ readonly entry: Attached; readonly authority: LiveAuthority; readonly delivery: LiveDelivery }> = [];
       for (const entry of live) {
         const authority = authorities.get(entry);
         const startAt = entry.at;
@@ -452,17 +456,21 @@ export class LiveHub {
           entry.at = lastPos;
           continue;
         }
-        tasks.push(
-          (async () => {
-            for (const { change, position } of rows) {
-              if (!entry.at || !livePast(position, entry.at)) continue;
-              await deliverChange(change, authority, delivery, memo);
-              entry.at = position;
-            }
-          })(),
-        );
+        pendingDeliveries.push({ entry, authority, delivery });
       }
-      if (tasks.length) await Promise.all(tasks);
+      if (pendingDeliveries.length) {
+        for (let at = 0; at < pendingDeliveries.length; at += CONCURRENCY) {
+          await Promise.all(
+            pendingDeliveries.slice(at, at + CONCURRENCY).map(async ({ entry, authority, delivery }) => {
+              for (const { change, position } of rows) {
+                if (!entry.at || !livePast(position, entry.at)) continue;
+                await deliverChange(change, authority, delivery, memo);
+                entry.at = position;
+              }
+            }),
+          );
+        }
+      }
       if (stopped()) return;
       from = this.position = rows[rows.length - 1].position;
       this.unsettledMs = UNSETTLED_MS;

@@ -221,9 +221,15 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
   const span = Math.max(1, to - from);
   const at = (day: number) => `${(((day - from) / span) * 100).toFixed(3)}%`;
   const locale = formatLocale();
-  const dayName = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  const monthName = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
-  const weekName = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const { dayName, monthName, weekName, yearName } = useMemo(
+    () => ({
+      dayName: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
+      monthName: new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }),
+      weekName: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      yearName: new Intl.NumberFormat(locale, { useGrouping: false }),
+    }),
+    [locale],
+  );
   const said = (bar: GanttBar) =>
     bar.mark
       ? sayCopy('onDay', { title: bar.title, day: dayName.format(bar.first * DAY) })
@@ -282,7 +288,6 @@ export function GanttList({ table, spec, entry, interactive = true, label, refer
   const step = all[0]?.month ? monthStep(width, all.length) : 1;
   const ticks = all.filter((tick) => !tick.month || tick.index % step === 0);
   const years = yearsOf(from, to);
-  const yearName = new Intl.NumberFormat(locale, { useGrouping: false });
   return (
     <div className="gantt">
       <div className="gantt-chart" role="list" aria-label={label ?? table.name} onKeyDown={onKey}>

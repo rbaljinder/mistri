@@ -80,6 +80,35 @@ export class TypesenseClient implements SearchIndex {
     this.expect(reply, `index a record in "${collection}"`);
   }
 
+  async upsertBatch(collection: string, documents: readonly SearchDocument[]): Promise<void> {
+    if (!documents.length) return;
+    if (documents.length === 1) return this.upsert(collection, documents[0]!);
+    const jsonl = documents.map((doc) => JSON.stringify(doc)).join('\n');
+    const url = new URL(`collections/${encodeURIComponent(collection)}/documents/import`, this.connection.base);
+    url.search = new URLSearchParams({ action: 'upsert' }).toString();
+    const headers: Record<string, string> = { accept: 'text/plain' };
+    if (this.connection.apiKey) headers['x-typesense-api-key'] = this.connection.apiKey;
+    let reply: EgressReply;
+    try {
+      reply = await request(url, { method: 'POST', headers, text: { type: 'text/plain', body: jsonl } }, this.connection.policy);
+    } catch (error) {
+      throw new SearchUnavailable(
+        `search "${this.connection.label}": ${error instanceof HttpSourceError ? error.message : 'the request failed.'}`,
+      );
+    }
+    if (reply.status === 404) {
+      for (const document of documents) await this.upsert(collection, document);
+      return;
+    }
+    this.expect(reply, `bulk-index records in "${collection}"`);
+    const result = reply.json as { success?: boolean; error?: string } | undefined;
+    if (result && typeof result === 'object' && result.success === false) {
+      throw new SearchUnavailable(
+        `search "${this.connection.label}" could not bulk-index records in "${collection}": ${result.error ?? 'rejected.'}`,
+      );
+    }
+  }
+
   /** Gone from the index; a document that was never there is gone already. With `scope`, only if it is that tenant's (a delete by filter, so it is one step). */
   async remove(collection: string, id: string, scope?: SearchScope): Promise<void> {
     if (scope) {

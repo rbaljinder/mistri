@@ -1,7 +1,7 @@
 /** Collapsible AI reasoning / thinking trace built on UI SDK Collapsible and ScrollArea. */
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.js';
 import { cx } from '../internal/cx.js';
 import { Collapsible } from '../primitives/layout.js';
@@ -99,11 +99,24 @@ export function AiReasoning({
     wasStreamingRef.current = streaming;
   }, [autoCollapse, streaming, controlledOpen, onOpenChange]);
 
-  /* Keep the newest reasoning lines in view while streaming into an open pane. */
-  useLayoutEffect(() => {
+  /* Keep the newest reasoning lines in view while streaming into an open pane, coalesced per animation frame. */
+  const viewportRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
     if (!isOpen || !streaming) return;
-    const viewport = bodyRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
-    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+    if (typeof requestAnimationFrame !== 'function') {
+      const vp =
+        viewportRef.current ??
+        (viewportRef.current = bodyRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null);
+      if (vp) vp.scrollTop = vp.scrollHeight;
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      const vp =
+        (viewportRef.current?.isConnected ? viewportRef.current : null) ??
+        (viewportRef.current = bodyRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null);
+      if (vp) vp.scrollTop = vp.scrollHeight;
+    });
+    return () => cancelAnimationFrame(id);
   }, [isOpen, streaming, text]);
 
   const durationText = formatReasoningDuration(durationMs);

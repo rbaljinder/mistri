@@ -346,7 +346,12 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     const days = new Map<string, CalendarCard[]>();
     for (const card of all) {
       const day = card.day < first ? first : card.day;
-      days.set(day, [...(days.get(day) ?? []), card]);
+      let list = days.get(day);
+      if (!list) {
+        list = [];
+        days.set(day, list);
+      }
+      list.push(card);
     }
     return days;
   }, [all, first]);
@@ -452,9 +457,20 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     const say = new Intl.DateTimeFormat(locale, { weekday: 'short' });
     return Array.from({ length: 7 }, (_, i) => say.format(new Date(2024, 0, 1 + i)));
   }, [locale]);
-  const fullDate = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' });
-  /* The first of a month names its month ("Dec 1"): the days of the months either side then say whose they are. */
-  const firstOf = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+  const { fullDate, firstOf, shortDate, weekTitle, dayTitle, monthTitle, clock } = useMemo(
+    () => ({
+      fullDate: new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }),
+      /* The first of a month names its month ("Dec 1"): the days of the months either side then say whose they are. */
+      firstOf: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),
+      shortDate: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),
+      weekTitle: new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', year: 'numeric' }),
+      dayTitle: new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+      monthTitle: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }),
+      /* A timed record's hours, as the agenda says them under its title. */
+      clock: new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
+    }),
+    [locale],
+  );
   /* A week or a day: its days, and its name over the grid ("November 2 – 8, 2026", "Tuesday, November 3, 2026"). */
   const periodDays = useMemo(
     () => (timed ? Array.from({ length: span === 'week' ? 7 : 1 }, (_, i) => addDays(first, i)) : []),
@@ -462,11 +478,10 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
   );
   const periodTitle =
     span === 'week'
-      ? new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', year: 'numeric' }).formatRange(at(first), at(addDays(next, -1)))
+      ? weekTitle.formatRange(at(first), at(addDays(next, -1)))
       : span === 'day'
-        ? new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(at(first))
-        : new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(month);
-  const shortDate = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+        ? dayTitle.format(at(first))
+        : monthTitle.format(month);
   const spanned = (card: CalendarCard) => shortDate.formatRange(at(card.day), at(card.last));
   const today = iso(appNow());
 
@@ -657,8 +672,6 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
       {item.title}
     </span>
   );
-  /* A timed record's hours, as the agenda says them under its title. */
-  const clock = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
   const hoursOf = (item: CalendarCard) => {
     const record = timedRecords.find((candidate) => candidate.id === item.id);
     if (!record) return null;
@@ -846,7 +859,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
       ref={gridRef}
       data-fit={fit ? '' : undefined}
       style={fit ? ({ '--calendar-row': `${fit.row}px` } as CSSProperties) : undefined}
-      aria-label={new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(month)}
+      aria-label={monthTitle.format(month)}
     >
       <thead>
         <tr>

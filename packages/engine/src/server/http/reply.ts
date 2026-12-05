@@ -16,6 +16,7 @@ import type { ResourceHttpPath, ResourceHttpReply } from '../../shared/resourceH
 import { ROW_LOCKED_MESSAGE, ROW_LOCKED_RETRY_AFTER_SECONDS } from '../../adapters/writeLanes.js';
 import { POOL_BUSY_MESSAGE, poolBusyRetryAfterSeconds } from '../../adapters/poolMetrics.js';
 import { ERROR_CLAIM_HEADER } from '../../shared/retry.js';
+import { CapturedReply } from './captured.js';
 
 // Policy callbacks may catch an operation failure, but the context still owns
 // its outcome. Do not publish a partial success before that context settles.
@@ -134,6 +135,17 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
     traceLink && status >= 400 && body && typeof body === 'object' && !Array.isArray(body)
       ? traceLink(currentSpan()?.traceId, res.req)
       : undefined;
+  if (res instanceof CapturedReply) {
+    const captured = res as unknown as CapturedReply;
+    if (!observe && isCapturedTenantData(body)) {
+      captured.captureFrozen(status, body, { 'content-type': 'application/json; charset=utf-8' });
+      return;
+    }
+    captured.captureJsonText(status, JSON.stringify(observe ? { ...(body as object), observe } : body), {
+      'content-type': 'application/json; charset=utf-8',
+    });
+    return;
+  }
   if (!observe) {
     const frozen = frozenEntryOf(body);
     if (frozen) {
@@ -167,6 +179,15 @@ export function sendRevalidated(res: ServerResponse, body: unknown, principal: s
     return;
   }
   if (res.destroyed || res.writableEnded) return;
+  if (res instanceof CapturedReply) {
+    const captured = res as unknown as CapturedReply;
+    if (isCapturedTenantData(body)) {
+      captured.captureFrozen(200, body, { 'content-type': 'application/json; charset=utf-8' });
+      return;
+    }
+    captured.captureJsonText(200, JSON.stringify(body), { 'content-type': 'application/json; charset=utf-8' });
+    return;
+  }
   const frozen = frozenEntryOf(body);
   const json = frozen ? frozen.json : Buffer.from(JSON.stringify(body));
   if (String(res.getHeader('cache-control') ?? '').includes('no-store')) {

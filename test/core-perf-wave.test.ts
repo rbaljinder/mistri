@@ -589,3 +589,130 @@ test('Wave 7: findColumn indexes frozen tables in O(1) and tracks live mutations
   assert.equal(findColumn(mutableTable, 'col_c')?.name, 'col_c');
   assert.equal(ANSI_STYLE.quote('col_c'), '"col_c"');
 });
+
+test('v1.2.1 perf: compileView & compileViewCount parameterize limit, simple scalar filters, and keyset cursors', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE listing (
+      id INTEGER PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      price INTEGER NOT NULL
+    );
+  `);
+  db.exec('BEGIN');
+  const full = freezeDerivedCatalog(readSqliteReadCatalog(db).schema);
+  db.exec('COMMIT');
+  db.close();
+
+  const scope = snapshotRowScope(full, {
+    listing: { groups: [[{ column: 'tenant_id', op: '=', value: 't1' }]] },
+  });
+
+  // 1. Single-group scalar filter + varying limit reuse identical SQL template with distinct bound params.
+  const v1: ViewDef = {
+    id: 'cat',
+    name: 'Catalog',
+    base: 'listing',
+    columns: [{ path: 'id' }, { path: 'category' }, { path: 'price' }],
+    filter: {
+      groups: [
+        [
+          { path: 'category', op: '=', value: 'lighting' },
+          { path: 'price', op: '<=', value: 500 },
+        ],
+      ],
+    },
+    limit: 20,
+  };
+  const v2: ViewDef = {
+    ...v1,
+    filter: {
+      groups: [
+        [
+          { path: 'category', op: '=', value: 'seating' },
+          { path: 'price', op: '<=', value: 1200 },
+        ],
+      ],
+    },
+    limit: 50,
+  };
+  const c1 = compileView(full, v1, POSTGRES_STYLE, 0, scope, full);
+  const c2 = compileView(full, v2, POSTGRES_STYLE, 0, scope, full);
+  assert.equal(c2.text, c1.text);
+  assert.deepEqual(c1.params, ['t1', 'lighting', 500, 20, 0]);
+  assert.deepEqual(c2.params, ['t1', 'seating', 1200, 50, 0]);
+
+  const cnt1 = compileViewCount(full, v1, POSTGRES_STYLE, scope, 1000, full);
+  const cnt2 = compileViewCount(full, v2, POSTGRES_STYLE, scope, 1000, full);
+  assert.equal(cnt2.text, cnt1.text);
+  assert.deepEqual(cnt1.params, ['t1', 'lighting', 500]);
+  assert.deepEqual(cnt2.params, ['t1', 'seating', 1200]);
+
+  // 2. Non-overlapping multi-group keyset cursor: (price > X) OR (price = X AND id > Y).
+  const cursorA: ViewDef = {
+    ...v1,
+    filter: {
+      groups: [
+        [{ path: 'price', op: '>', value: 100 }],
+        [
+          { path: 'price', op: '=', value: 100 },
+          { path: 'id', op: '>', value: 42 },
+        ],
+      ],
+    },
+  };
+  const cursorB: ViewDef = {
+    ...v1,
+    filter: {
+      groups: [
+        [{ path: 'price', op: '>', value: 250 }],
+        [
+          { path: 'price', op: '=', value: 250 },
+          { path: 'id', op: '>', value: 99 },
+        ],
+      ],
+    },
+  };
+  const kA = compileView(full, cursorA, POSTGRES_STYLE, 0, scope, full);
+  const kB = compileView(full, cursorB, POSTGRES_STYLE, 0, scope, full);
+  assert.equal(kB.text, kA.text);
+  assert.deepEqual(kA.params, ['t1', 100, 100, 42, 20, 0]);
+  assert.deepEqual(kB.params, ['t1', 250, 250, 99, 20, 0]);
+
+  // 3. Overlapping OR groups where buildWhere factors shared conditions still compile accurately.
+  const overlapSame: ViewDef = {
+    ...v1,
+    filter: {
+      groups: [
+        [
+          { path: 'category', op: '=', value: 'lighting' },
+          { path: 'price', op: '<', value: 100 },
+        ],
+        [
+          { path: 'category', op: '=', value: 'lighting' },
+          { path: 'price', op: '>', value: 500 },
+        ],
+      ],
+    },
+  };
+  const overlapDiff: ViewDef = {
+    ...v1,
+    filter: {
+      groups: [
+        [
+          { path: 'category', op: '=', value: 'lighting' },
+          { path: 'price', op: '<', value: 100 },
+        ],
+        [
+          { path: 'category', op: '=', value: 'seating' },
+          { path: 'price', op: '>', value: 500 },
+        ],
+      ],
+    },
+  };
+  const oSame = compileView(full, overlapSame, POSTGRES_STYLE, 0, scope, full);
+  const oDiff = compileView(full, overlapDiff, POSTGRES_STYLE, 0, scope, full);
+  assert.notEqual(oSame.text, oDiff.text);
+  assert.ok(oDiff.params.includes('seating'));
+});

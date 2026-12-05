@@ -17,7 +17,13 @@ interface InFlightCommand<T> {
 }
 
 const IN_FLIGHT_MAX = 1_024;
-const inFlightCommands = new WeakMap<BusinessCommandBinding, Map<string, InFlightCommand<unknown>>>();
+const coalescingOwners = new WeakMap<BusinessCommandBinding, object>();
+const inFlightCommands = new WeakMap<object, Map<string, InFlightCommand<unknown>>>();
+
+/** Associate a per-request command binding with its shared immutable owner so concurrent retries coalesce. */
+export function registerCommandCoalescingOwner(binding: BusinessCommandBinding, owner: object): void {
+  coalescingOwners.set(binding, owner);
+}
 
 function waitForInFlight<T extends { readonly replayed: boolean }>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(new BusinessCommandExecutionError('cancelled'));
@@ -56,10 +62,11 @@ export function enterInFlightCommand<T extends { readonly replayed: boolean }>(
   fingerprint: string,
   signal: AbortSignal,
 ): CoalescedFlight<T> {
-  let map = inFlightCommands.get(binding);
+  const owner = coalescingOwners.get(binding) ?? binding;
+  let map = inFlightCommands.get(owner);
   if (!map) {
     map = new Map<string, InFlightCommand<unknown>>();
-    inFlightCommands.set(binding, map);
+    inFlightCommands.set(owner, map);
   }
   const existing = map.get(key) as InFlightCommand<T> | undefined;
   if (existing) {
