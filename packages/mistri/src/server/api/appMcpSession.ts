@@ -32,7 +32,7 @@ import type { createPostgresApiReadOwner } from './postgresApiReadOwner.js';
 import type { createPostgresApiCommandOwner } from './postgresApiCommandOwner.js';
 import type { createTenantApiOwner } from './tenantApiReadOwner.js';
 
-const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25'];
+const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'];
 type Id = string | number;
 type Answer = Readonly<{ status: number; body: string }>;
 type Listing = Readonly<{ tools: true }>;
@@ -445,6 +445,53 @@ export function createAppMcpSession(options: {
     return refused(id, 'No such tool.');
   };
 
+  /* Build authorized MCP resources & prompts from a fresh owner tool listing, so
+     resources/list, resources/templates/list, resources/read, and prompts/* never
+     bypass the token's live grants or expose ungranted resources. */
+  const observeAuthorizedToolNames = async (signal: AbortSignal): Promise<Set<string> | undefined> => {
+    let names: Set<string> | undefined;
+    await (commands ? commands.deliver : deliver)(credential, { tools: true }, signal, (answer) => {
+      refusedAnswer(answer);
+      if (answer.status !== 200) return;
+      try {
+        const parsed = JSON.parse(answer.body) as { tools?: Array<{ name?: unknown }> };
+        names = new Set(
+          Array.isArray(parsed.tools) ? parsed.tools.map((t) => (typeof t?.name === 'string' ? t.name : '')).filter(Boolean) : [],
+        );
+      } catch {
+        names = undefined;
+      }
+    }).catch((error) => refusedToken(error));
+    return names;
+  };
+
+  const operationByReadTool = new Map(catalog.operations.map((op) => [op.id, op]));
+  const toolNameByOperationId = new Map<string, string>();
+  for (const [toolName, opId] of reads) toolNameByOperationId.set(opId, toolName);
+
+  const authorizedPrompts = () => {
+    const skills = Object.values(app.assistant?.skills ?? {}).filter((s) => !s.roles || s.roles.length === 0);
+    return skills.map((skill) => ({
+      name: skill.id,
+      title: skill.label,
+      description: skill.description,
+      instructions: skill.instructions,
+    }));
+  };
+
+  const appCapabilities = () => ({
+    tools: {},
+    resources: {},
+    ...(authorizedPrompts().length > 0 ? { prompts: {} } : {}),
+  });
+
+  const serverDescriptor = (protocolVersion: string) => ({
+    protocolVersion,
+    capabilities: appCapabilities(),
+    serverInfo: { name: 'mistri-app', version: options.version },
+    instructions: `${app.name} through its App API. Each tool and resource reads${commands ? ' or runs' : ''} what this token may, checked again on every call.`,
+  });
+
   const dispatch = async (message: Json) => {
     const id = message.id,
       method = message.method;
@@ -453,7 +500,7 @@ export function createAppMcpSession(options: {
     if (id === undefined || id === null) return;
     if (typeof id !== 'string' && typeof id !== 'number') return fail(null, -32600, 'The request id is not valid.');
     try {
-      if (options.verifyHandshake && (method === 'initialize' || method === 'ping')) {
+      if (options.verifyHandshake && (method === 'initialize' || method === 'server/discover' || method === 'ping')) {
         let observed = false;
         await (commands ? commands.deliver : deliver)(credential, { tools: true }, new AbortController().signal, (answer) => {
           refusedAnswer(answer);
@@ -461,14 +508,12 @@ export function createAppMcpSession(options: {
         }).catch((error) => refusedToken(error));
         if (!observed) return fail(id, -32603, 'The App API is unavailable to this credential.');
       }
+      if (method === 'server/discover') {
+        return reply(id, serverDescriptor(VERSIONS[VERSIONS.length - 1]!));
+      }
       if (method === 'initialize') {
         const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
-        return reply(id, {
-          protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[VERSIONS.length - 1],
-          capabilities: { tools: {} },
-          serverInfo: { name: 'mistri-app', version: options.version },
-          instructions: `${app.name} through its App API. Each tool reads${commands ? ' or runs' : ''} what this token may, checked again on every call.`,
-        });
+        return reply(id, serverDescriptor(VERSIONS.includes(asked) ? asked : VERSIONS[VERSIONS.length - 1]!));
       }
       if (method === 'ping') return reply(id, {});
       if (method === 'tools/list') {
@@ -484,6 +529,111 @@ export function createAppMcpSession(options: {
         }).catch((error) => refusedToken(error));
         if (!written) fail(id, -32603, 'The tools are unavailable to this credential.');
         return;
+      }
+      if (method === 'resources/list') {
+        const allowed = await observeAuthorizedToolNames(new AbortController().signal);
+        if (!allowed) return fail(id, -32603, 'The resources are unavailable to this credential.');
+        const resources: Array<Record<string, unknown>> = [];
+        for (const op of catalog.operations) {
+          const toolName = toolNameByOperationId.get(op.id);
+          if (!toolName || !allowed.has(toolName)) continue;
+          if (op.kind === 'list') {
+            resources.push({
+              uri: `mistri://${encodeURIComponent(app.id)}/resources/${encodeURIComponent(op.resource)}`,
+              name: op.resource,
+              title: `${app.name}: ${op.resource} list`,
+              description: `List exposed ${op.resource} records from ${app.name}.`,
+              mimeType: 'application/json',
+            });
+          } else if (op.kind === 'view') {
+            const viewId = op.id.slice(5);
+            resources.push({
+              uri: `mistri://${encodeURIComponent(app.id)}/views/${encodeURIComponent(viewId)}`,
+              name: viewId,
+              title: `${app.name}: ${app.views[viewId]?.label ?? viewId}`,
+              description: `Read exposed view "${viewId}" from ${app.name}.`,
+              mimeType: 'application/json',
+            });
+          }
+        }
+        return reply(id, { resources });
+      }
+      if (method === 'resources/templates/list') {
+        const allowed = await observeAuthorizedToolNames(new AbortController().signal);
+        if (!allowed) return fail(id, -32603, 'The resource templates are unavailable to this credential.');
+        const resourceTemplates: Array<Record<string, unknown>> = [];
+        for (const op of catalog.operations) {
+          if (op.kind !== 'item') continue;
+          const toolName = toolNameByOperationId.get(op.id);
+          if (!toolName || !allowed.has(toolName)) continue;
+          resourceTemplates.push({
+            uriTemplate: `mistri://${encodeURIComponent(app.id)}/resources/${encodeURIComponent(op.resource)}/{key}`,
+            name: op.resource,
+            title: `${app.name}: ${op.resource} record`,
+            description: `Read one ${op.resource} record by key from ${app.name}.`,
+            mimeType: 'application/json',
+          });
+        }
+        return reply(id, { resourceTemplates });
+      }
+      if (method === 'resources/read') {
+        const uri = typeof params.uri === 'string' ? params.uri : '';
+        const prefix = `mistri://${encodeURIComponent(app.id)}/`;
+        if (!uri.startsWith(prefix)) return fail(id, -32002, 'Unknown resource URI.');
+        const rest = uri.slice(prefix.length).split('/');
+        let request: Request | undefined;
+        if (rest[0] === 'views' && rest.length === 2) {
+          const viewId = decodeURIComponent(rest[1]!);
+          const opId = `view:${viewId}`;
+          if (operationByReadTool.has(opId)) request = { operationId: opId, query: '' };
+        } else if (rest[0] === 'resources' && rest.length === 2) {
+          const resource = decodeURIComponent(rest[1]!);
+          const opId = `list:${resource}`;
+          if (operationByReadTool.has(opId)) request = { operationId: opId, query: '' };
+        } else if (rest[0] === 'resources' && rest.length === 3) {
+          const resource = decodeURIComponent(rest[1]!);
+          const key = decodeURIComponent(rest[2]!);
+          const opId = `item:${resource}`;
+          if (operationByReadTool.has(opId)) request = { operationId: opId, key };
+        }
+        if (!request) return fail(id, -32002, 'Resource not found.');
+        let written = false;
+        const ac = new AbortController();
+        try {
+          await deliver(credential, request, ac.signal, (answer) => {
+            written = true;
+            refusedAnswer(answer);
+            if (answer.status !== 200) {
+              fail(id, answer.status === 404 ? -32002 : -32603, 'The resource could not be read.');
+              return;
+            }
+            reply(id, { contents: [{ uri, mimeType: 'application/json', text: answer.body }] });
+          });
+        } catch (error) {
+          if (written) return;
+          refusedToken(error);
+          return fail(id, -32603, 'The resource could not be read.');
+        }
+        if (!written) fail(id, -32603, 'The resource could not be read.');
+        return;
+      }
+      if (method === 'prompts/list') {
+        const allowed = await observeAuthorizedToolNames(new AbortController().signal);
+        if (!allowed) return fail(id, -32603, 'The prompts are unavailable to this credential.');
+        return reply(id, {
+          prompts: authorizedPrompts().map(({ name, title, description }) => ({ name, title, description })),
+        });
+      }
+      if (method === 'prompts/get') {
+        const allowed = await observeAuthorizedToolNames(new AbortController().signal);
+        if (!allowed) return fail(id, -32603, 'The prompts are unavailable to this credential.');
+        const promptName = typeof params.name === 'string' ? params.name : '';
+        const found = authorizedPrompts().find((p) => p.name === promptName);
+        if (!found) return fail(id, -32602, `Unknown prompt: ${promptName}`);
+        return reply(id, {
+          description: found.description,
+          messages: [{ role: 'user', content: { type: 'text', text: found.instructions } }],
+        });
       }
       if (method === 'tools/call') {
         waiting.delete(id);

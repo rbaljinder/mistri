@@ -6,8 +6,9 @@
  * reasoning traces, token/step ceilings, and custom assertions.
  */
 import type { AssistantModel } from '../assistant/assistantModel.js';
-import type { AgentDefinition, AgentPrincipal, AgentToolContext } from './agentPrimitives.js';
+import type { AgentDefinition, AgentPrincipal, AgentToolContext, ArtifactStore, SandboxAdapter } from './agentPrimitives.js';
 import { runAgentTurn, type AgentTurnResult } from './agentRunner.js';
+import type { PermissionBroker } from './permissionBroker.js';
 
 export interface AgentEvalExpectations {
   /** Substring or regex expected in the agent's final answer text. */
@@ -80,6 +81,9 @@ export async function runAgentEval(
     model: AssistantModel | ((testCase: AgentEvalCase) => AssistantModel);
     query?: AgentToolContext['query'];
     readRecord?: AgentToolContext['readRecord'];
+    sandbox?: SandboxAdapter | ((testCase: AgentEvalCase) => SandboxAdapter | undefined);
+    artifacts?: ArtifactStore | ((testCase: AgentEvalCase) => ArtifactStore | undefined);
+    permissions?: PermissionBroker | ((testCase: AgentEvalCase) => PermissionBroker | undefined);
   },
 ): Promise<AgentEvalReport> {
   const results: AgentEvalCaseResult[] = [];
@@ -87,11 +91,17 @@ export async function runAgentEval(
   for (const testCase of suite.cases) {
     const model = typeof options.model === 'function' ? options.model(testCase) : options.model;
     const principal = testCase.principal ?? suite.defaultPrincipal;
+    const sandbox = typeof options.sandbox === 'function' ? options.sandbox(testCase) : options.sandbox;
+    const artifacts = typeof options.artifacts === 'function' ? options.artifacts(testCase) : options.artifacts;
+    const permissions = typeof options.permissions === 'function' ? options.permissions(testCase) : options.permissions;
     const turn = await runAgentTurn(suite.agent, testCase.prompt, {
       model,
       principal,
       query: options.query,
       readRecord: options.readRecord,
+      ...(sandbox ? { sandbox } : {}),
+      ...(artifacts ? { artifacts } : {}),
+      ...(permissions ? { permissions } : {}),
     });
 
     const failures: string[] = [];

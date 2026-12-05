@@ -460,6 +460,10 @@
       "mistri-built": "./dist/server/journalStore.js",
       "default": "./src/server/journalStore.ts"
     },
+    "./server/jsonrpc.js": {
+      "mistri-built": "./dist/server/jsonrpc.js",
+      "default": "./src/server/jsonrpc.ts"
+    },
     "./server/layouts.js": {
       "mistri-built": "./dist/server/layouts.js",
       "default": "./src/server/layouts.ts"

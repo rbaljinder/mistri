@@ -150,7 +150,7 @@ export function projectApiMcpCommandTools(
         receipt: closed({ id: envelope.receiptIdSchema, status: { const: 'applied' }, replayed: { type: 'boolean' } }),
         result: operation.outputSchema,
       }),
-      annotations: { readOnlyHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     });
     bindings.push({ name, command: operation.command, version: operation.version, kind: 'create', resource: operation.resource });
   }
@@ -165,8 +165,10 @@ export function projectApiMcpCommandTools(
     const input = rendered.schema;
     const receipt = (extra: Json) => closed({ id: envelope.receiptIdSchema, status: { const: 'applied' }, ...extra });
     const applied = closed({ receipt: receipt({ replayed: { type: 'boolean' } }), result: operation.outputSchema });
+    const isDelete = operation.command.startsWith('delete-');
     const push = (kind: ApiMcpCommandBinding['kind'], title: string, description: string, inputSchema: Json, outputSchema: unknown) => {
       const name = named(kind, operation.command);
+      const isRead = kind === 'recover' || kind === 'prepare';
       tools.push({
         name,
         title: `${app.name}: ${title}`.slice(0, 256),
@@ -175,7 +177,12 @@ export function projectApiMcpCommandTools(
         ).slice(0, 1024),
         inputSchema,
         outputSchema,
-        annotations: { readOnlyHint: kind === 'recover' || kind === 'prepare', idempotentHint: true },
+        annotations: {
+          readOnlyHint: isRead,
+          ...(isRead ? {} : { destructiveHint: isDelete }),
+          idempotentHint: true,
+          openWorldHint: false,
+        },
       });
       bindings.push({ name, command: operation.command, version: operation.version, kind, resource: operation.resource });
     };

@@ -20,6 +20,7 @@
  *     `session()` is the whole server-side check, answering the `who` the
  *     journal and the write scope already read.
  */
+import { buildLocalAuthRuntime, localApiTokenRecordOf } from './localAuth.js';
 import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { installedBetterAuthVersion } from './betterAuthBundle.js';
@@ -302,7 +303,12 @@ const oauthOf = (runtime: AppAuthRuntime) => {
 const writeEpochOf = (runtime: AppAuthRuntime) => nativeTokenReads.get(runtime)?.writeEpoch?.();
 // What the token observers (nativeTokenObservation.ts / nativeSqliteTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
 const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf, writeEpochOf };
-export const nativeSqliteTokenOwner = { capture: captureAppAuthRuntime, stores: nativeTokenFiles, oauthOf };
+export const nativeSqliteTokenOwner = {
+  capture: captureAppAuthRuntime,
+  stores: nativeTokenFiles,
+  oauthOf,
+  localTokenOf: localApiTokenRecordOf,
+};
 
 /** Native issued-proof age only; not a support grant or a structural provider port. */
 export function captureNativeSignInAge(runtime: AppAuthRuntime) {
@@ -1105,7 +1111,7 @@ export async function createAppAuth(
   /* The sign-in settings only: the role grants are the App's, re-read per
      request, and a reload may change them without a restart. */
   const spec = captureTenantData(signInOf(loaded.app.auth));
-  tenantRecord(spec, ['providers', 'signUp', 'store', 'defaultRole', 'session']);
+  tenantRecord(spec, ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session']);
   const { idleSeconds, absoluteMs } = resolveSessionPolicy(spec.session);
   tenantIdentifier(loaded.app.id, 1024);
   tenantIdentifier(loaded.app.name, 1024);
@@ -1123,6 +1129,9 @@ export async function createAppAuth(
     return denyTenant();
   tenantIdentifier(spec.defaultRole, 1024);
   if (spec.store !== undefined) tenantIdentifier(spec.store, 4096);
+
+  if (spec.mode === 'local')
+    return buildLocalAuthRuntime(loaded.app.id, loaded.path, spec, opts.listenHost, environment, denyTenant, registerAppAuthRuntime);
   const at = loaded.path;
   const store = appAuthStore(loaded, environment);
   const postgres = isPostgresAuthStore(store);

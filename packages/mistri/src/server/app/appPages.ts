@@ -676,7 +676,17 @@ function hostImportMessage(message: string): string {
 /** Rolldown's parser: an optional peer, so asked for only by an App that has pages. */
 type Parse = (code: string, options: { lang: 'ts' | 'tsx' | 'js' | 'jsx' }) => unknown;
 export async function astParser(): Promise<Parse> {
-  return ((await import('rolldown/parseAst')) as { parseAst: Parse }).parseAst;
+  try {
+    return ((await import('rolldown/parseAst')) as { parseAst: Parse }).parseAst;
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException)?.code === 'ERR_MODULE_NOT_FOUND' && /rolldown/.test(String(error));
+    if (missing) {
+      throw new Error(
+        'Free-form pages (*.page.tsx) and custom components are compiled with rolldown: install peer dependencies beside mistri (`npm i -D rolldown react react-dom @types/react`).',
+      );
+    }
+    throw error;
+  }
 }
 
 /** The compiled module with each host module's import pointed at its stand-in; nothing else is left bare. */

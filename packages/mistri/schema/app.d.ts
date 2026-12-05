@@ -648,9 +648,10 @@ export interface AppDisplayRule {
   /** For "money": round to whole major units — "$679" for 679.17 — for estimated figures such as a monthly payment:
       `est_monthly: { format: 'money', minor: true, round: true }`. Use `whole: true` when cents should only drop if zero. */
   round?: true;
-  /** With "number", "money" or no format on a numeric column: the unit said after the figure — "mi", "kg", "/mo" (a leading slash joins
-      without a space: "$242/mo"). At most 12 characters. */
+  /** With "number", "money" or no format on a numeric column: the unit said after (or before with `unitPosition: 'prefix'`) the figure — "mi", "kg", "/mo", "+", "-". At most 12 characters. */
   unit?: string | AppMessageRef;
+  /** Where `unit` is placed relative to the figure: `'suffix'` (default) or `'prefix'` (e.g. `+148`, `-24`). */
+  unitPosition?: 'prefix' | 'suffix';
   /** Value → tone pills. Keys may be exact values or numeric thresholds
       (">= 90"); for numbers, the first satisfied threshold wins. On a date
       (the `date` and `datetime` formats too) a key may be a date comparison
@@ -1399,6 +1400,9 @@ export type AuthProvider = 'email' | 'github' | 'google' | `oidc:${string}` | `s
 
 /** Sign-in for this App, through Better Auth. Present, every request needs a session. */
 export interface AppAuth<Resource extends string = string, Role extends string = string> {
+  /** Local-first loopback-only zero-sign-in mode (`mode: 'local'`). Automatically signs in loopback requests
+      under `defaultRole` without `auth.db` or a login screen, and refuses non-loopback hosts or production. */
+  mode?: 'local';
   /** How people sign in. GitHub and Google read their credentials from the environment; `oidc('workforce')` is the
       identity provider the config file names "workforce", `saml('okta')` a SAML one; `oidc.tenants()` and
       `saml.tenants()` are each tenant's own, in a tenant App. */
@@ -4677,7 +4681,7 @@ type FeatureLocalRefs<F> = {
   resources?: { [T in Keys<ResourcesOf<F>>]?: ResourceGuard<T, ResourcesOf<F>[T]> };
   nav?: FragmentRefs<F>;
   name?: never; connection?: never; sources?: never; ui?: never; features?: never;
-  auth?: { providers?: never; signUp?: never; store?: never; defaultRole?: never; session?: never; rows?: never; tenancy?: never };
+  auth?: { mode?: never; providers?: never; signUp?: never; store?: never; defaultRole?: never; session?: never; rows?: never; tenancy?: never };
 };
 /** A feature, typed like an App: an identity that carries the types; the value passes through. */
 /* Handed back as inferred — readonly, not through `Authored` — because the App lists it and `satisfies App` judges

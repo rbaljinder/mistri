@@ -506,7 +506,7 @@ test('--app-mcp answers the App API as MCP tools on stdio: reads, a command, its
   });
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'mistri-app');
-  assert.deepEqual(init.result.capabilities, { tools: {} });
+  assert.deepEqual(init.result.capabilities, { tools: {}, resources: {} });
   mcp.notify('notifications/initialized');
   const tools = (await mcp.request('tools/list')).result.tools as { name: string; inputSchema: object }[];
   const named = (prefix: string) =>

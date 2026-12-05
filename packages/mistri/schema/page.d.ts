@@ -561,6 +561,8 @@ export interface PageDefinition<
   /** One of the form views the page opens (`forms`): `page.useForm('apply')` — "Continue your application" from the
       draft the form itself resumes, `open()`, `goTo(step)`, `startOver()`, and how the last opening ended. */
   useForm<const N extends F>(form: N): PageForm<FormInput<N>>;
+  /** Subscribe to live SSE agent events published for `sessionId` via `publishAgentEvent` / `createAgentStreamBridge`. */
+  useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState;
   /** One of the page's address parameters, read as its declared kind and written: `/{app}/pick-walk?list=12` is `12` for
       `params: { list: 'id' }`, and an address that does not fit the kind reads as undefined. A change refines the place
       the reader is on, unless `{ push: true }` makes it a step Back returns from. */
@@ -1009,8 +1011,15 @@ export declare function useAddressState(
 export declare function CommandForm<const R extends ResourceName = ResourceName>(props: {
   command: CommandName;
   record?: RecordKey<R>;
+  /** `'modal'` (default) renders a button opening the dialog; `'inline'` renders the command's fields directly on the canvas. */
+  mode?: 'modal' | 'inline';
+  /** Initial input values for the form. */
+  values?: Readonly<Record<string, unknown>>;
   label?: ReactTypes.ReactNode;
+  submitLabel?: string;
   variant?: 'primary' | 'secondary' | 'soft' | 'outline' | 'ghost' | 'danger' | 'danger-soft';
+  /** Reset inline fields back to their initial values after the command succeeds. */
+  resetOnSuccess?: boolean;
   onDone?: (outcome: CommandOutcome) => void;
   className?: string;
 }): ReactTypes.ReactElement | null;
@@ -1143,12 +1152,17 @@ export declare function RecordList<
 /** A block's place in the page's grid, as a dashboard section's: the whole width, half, a third or two thirds. */
 export type BlockWidth = 'full' | 'half' | 'third' | 'two-thirds';
 
-/** The page's grid: blocks and panels side by side by their `width`, wrapping as a dashboard's sections do. */
-export declare function PageGrid(props: { children?: ReactTypes.ReactNode; className?: string }): ReactTypes.ReactElement;
+/** The page's grid: blocks and panels side by side by their `width`, or evenly across `columns` (2, 3, or 4). */
+export declare function PageGrid(props: {
+  columns?: 2 | 3 | 4;
+  children?: ReactTypes.ReactNode;
+  className?: string;
+}): ReactTypes.ReactElement;
 
-/** A titled region of the grid: `<Panel title="Open lines" width="half">…</Panel>`. */
+/** A titled region of the grid: `<Panel title="Open lines" width="half" actions={...}>…</Panel>`. */
 export declare function Panel(props: {
   title?: ReactTypes.ReactNode;
+  actions?: ReactTypes.ReactNode;
   width?: BlockWidth;
   className?: string;
   children?: ReactTypes.ReactNode;
@@ -1420,3 +1434,56 @@ export declare function defineLayout(definition: {
   readonly bare?: boolean;
   readonly component: (props: LayoutProps) => ReactTypes.ReactNode;
 }): LayoutDefinition;
+
+export type AgentStreamStatus = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
+
+export interface AgentStreamEvent {
+  readonly seq: number;
+  readonly sessionId: string;
+  readonly timestamp: number;
+  readonly event: string;
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+export interface AgentStreamToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly label?: string;
+  readonly status: 'running' | 'completed' | 'failed';
+  readonly input?: Readonly<Record<string, unknown>>;
+  readonly output?: string;
+}
+
+export interface AgentStreamApproval {
+  readonly id: string;
+  readonly tool: string;
+  readonly risk?: 'low' | 'medium' | 'high';
+  readonly summary: string;
+  readonly input?: Readonly<Record<string, unknown>>;
+}
+
+export interface AgentStreamDiff {
+  readonly path: string;
+  readonly patch: string;
+}
+
+export interface UseAgentStreamOptions {
+  readonly enabled?: boolean;
+  readonly reconnect?: boolean;
+  readonly onEvent?: (event: AgentStreamEvent) => void;
+}
+
+export interface AgentStreamState {
+  readonly status: AgentStreamStatus;
+  readonly events: readonly AgentStreamEvent[];
+  readonly text: string;
+  readonly reasoning: string;
+  readonly toolCalls: readonly AgentStreamToolCall[];
+  readonly pendingApprovals: readonly AgentStreamApproval[];
+  readonly diffs: readonly AgentStreamDiff[];
+  readonly error: string | null;
+  readonly clear: () => void;
+}
+
+/** Subscribe a free-form page to live SSE agent events published via `publishAgentEvent` / `createAgentStreamBridge`. */
+export declare function useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState;

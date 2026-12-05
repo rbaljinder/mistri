@@ -188,6 +188,7 @@ export function previewApiMcpReadTools(
           : 'Private non-callable read preview. Authentication, execution and cursor verification are not implemented.',
       inputSchema: { type: 'object', additionalProperties: false, properties, required },
       outputSchema: resolve(response),
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     });
     bindings.push({ name, operationId: operation.id });
   }

@@ -28,6 +28,7 @@ import { appEntrypoint } from '../app/appEntrypoint.js';
 import { ensureAppLive, liveStartupLines, settleLiveStartup } from '../live/liveBinding.js';
 import { closeLiveStreams } from '../live/liveStream.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
+import { closeAgentStreams } from '../http/agentStreamRoute.js';
 import { appEmailsContacts, appSendsEmail, emailProblems } from '../email/emailPredicates.js';
 import type { StoreTarget } from '../commands/appCommandEvents.js';
 import { diagnosticsFromEnvironment } from '@mistriwork/engine/server/operations/diagnostics.js';
@@ -358,6 +359,7 @@ export async function startServing(
       if (drainMs) await new Promise((resolve) => setTimeout(resolve, drainMs));
       /* Live streams never finish on their own: each is told the server is stopping, and its page reconnects elsewhere. */
       closeLiveStreams();
+      closeAgentStreams();
       const listenerClosed = attempt(() =>
         server
           ? new Promise<void>((resolve, reject) => {
@@ -599,9 +601,11 @@ export async function startServing(
         /* Which store, and who chose it: the deployment's config file wins over the App's own auth.store (deploymentAuth.ts). */
         const chosen = authStoreFrom(host.app);
         console.log(
-          `mistri: "${host.app.app.name}" signs people in (${auth.spec.providers.join(', ')}; sessions in ${auth.store}${chosen ? `, from ${chosen}` : ''})`,
+          auth.spec.mode === 'local'
+            ? `mistri: "${host.app.app.name}" uses local loopback-only auth (role: ${auth.spec.defaultRole}; no sign-in required on loopback)`
+            : `mistri: "${host.app.app.name}" signs people in (${auth.spec.providers.join(', ')}; sessions in ${auth.store}${chosen ? `, from ${chosen}` : ''})`,
         );
-        if ((serving.testControl || opts.dev) && serving.apiReads?.engine === 'sqlite') {
+        if ((serving.testControl || opts.dev) && serving.apiReads?.engine === 'sqlite' && auth.spec.mode !== 'local') {
           const { DatabaseSync } = await import('node:sqlite');
           const { randomUUID } = await import('node:crypto');
           const { SQLITE_API_TOKEN_TABLES } = await import('../../adapters/auth/sqliteApiTokenLayout.js');

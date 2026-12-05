@@ -1303,6 +1303,7 @@ function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     'whole',
     'round',
     'unit',
+    'unitPosition',
     'tone',
     'bar',
     'avatar',
@@ -1350,7 +1351,7 @@ function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     if (r.copy !== true) throw new Error(`${at} has a "copy" that is not true; a value with a copy button says copy: true.`);
     if (r.signature !== undefined) throw new Error(`${at} has "copy" beside "signature": a signature is a picture, not text to copy.`);
   }
-  /* A unit is said after a figure, so it belongs to the formats that make one. */
+  /* A unit is said after (or before with unitPosition: 'prefix') a figure, so it belongs to the formats that make one. */
   if (r.unit !== undefined) {
     if (typeof r.unit !== 'string' || !r.unit.trim() || r.unit.trim().length > 12 || /[\n<>]/.test(r.unit)) {
       throw new Error(`${at} has a "unit" that is not a short word of at most 12 characters, like "mi" or "/mo".`);
@@ -1358,6 +1359,14 @@ function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     // With no format the column's number is the figure (a text value stays itself); another format makes no figure to follow.
     if (r.format !== undefined && r.format !== 'number' && r.format !== 'money')
       throw new Error(`${at} has "unit", which a number says after the figure: format "number", "money", or none on a numeric column.`);
+  }
+  if (r.unitPosition !== undefined) {
+    if (r.unitPosition !== 'prefix' && r.unitPosition !== 'suffix') {
+      throw new Error(`${at} has a "unitPosition" of "${String(r.unitPosition)}". Use "prefix" or "suffix".`);
+    }
+    if (r.unit === undefined) {
+      throw new Error(`${at} has "unitPosition" without "unit". Declare "unit" beside it.`);
+    }
   }
   /* A list of items is a text of lines: nothing about it is a number, a tone or a bar. */
   if (r.format === 'items' && ['currency', 'tone', 'bar', 'avatar', 'icons'].some((key) => r[key] !== undefined)) {
@@ -1557,6 +1566,7 @@ function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     ...(r.whole === true ? { whole: true as const } : {}),
     ...(r.round === true ? { round: true as const } : {}),
     ...(r.unit === undefined ? {} : { unit: (r.unit as string).trim() }),
+    ...(r.unitPosition === undefined ? {} : { unitPosition: r.unitPosition as 'prefix' | 'suffix' }),
     ...(r.tone === undefined ? {} : { tone: r.tone as AppDisplayRule['tone'] }),
     ...(r.bar === undefined ? {} : { bar: true }),
     ...(max === undefined ? {} : { max }),

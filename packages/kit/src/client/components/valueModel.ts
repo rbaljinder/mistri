@@ -78,6 +78,7 @@ export interface DisplayRule {
   /** Value → the theme's chart color it is drawn in (1–8): a board card's category stripe and chip. */
   colors?: Record<string, number>;
   unit?: string;
+  unitPosition?: 'prefix' | 'suffix';
   /** true masks every value; `{ prefix }` only the values starting with it, the rest dressing by the rule as usual. */
   masked?: true | { prefix: string };
   /** A value renderer: the App's component draws the value (valueRenderers.tsx); the rest of the rule dresses it meanwhile. */
@@ -247,8 +248,9 @@ export { subtitlePath, leadTonePath };
 
 /** A figure and its unit: "85,780 mi", "$242/mo" when the unit opens with a slash, and "100%" (a reader in Paris
     reads "100 %") when it is a percent sign, placed as the locale places it. */
-export function withUnit(figure: string, unit: string | undefined): string {
+export function withUnit(figure: string, unit: string | undefined, position?: 'prefix' | 'suffix'): string {
   if (!unit) return figure;
+  if (position === 'prefix') return /^[+\-~#$€£]$/.test(unit) ? `${unit}${figure}` : `${unit} ${figure}`;
   if (unit === '%') return withPercentSign(figure);
   if (unit.startsWith('/')) return `${figure}${unit}`;
   return `${figure} ${unitWord(figure, unit)}`;
@@ -482,11 +484,11 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
       !safe || text.trim() === ''
         ? null
         : rule.format === 'money'
-          ? withUnit(moneyText(rule, typeof value === 'string' ? text : n), rule.unit)
+          ? withUnit(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition)
           : rule.format === 'percent'
             ? formatPercent(n)
             : rule.format === 'number' || rule.unit
-              ? withUnit(formatNumber(n), rule.unit)
+              ? withUnit(formatNumber(n), rule.unit, rule.unitPosition)
               : null;
     const icon = iconFor(rule, text);
     return {
@@ -512,7 +514,11 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   if (named !== undefined) return { kind: 'word', text, label: named };
   /* To the currency's minor digits, always: "5294" is $5,294.00, "1999" cents $19.99. */
   if (rule.format === 'money' && safe)
-    return { kind: 'money', text: withUnit(moneyText(rule, typeof value === 'string' ? text : n), rule.unit), title: text };
+    return {
+      kind: 'money',
+      text: withUnit(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition),
+      title: text,
+    };
   if (rule.format === 'percent' && safe) {
     const said = formatPercent(n);
     const fill = Math.max(0, Math.min(100, n));
@@ -524,7 +530,7 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   }
   /* A unit with no format is a number's: a numeric value says "85,780 mi", and a text one stays itself. */
   if ((rule.format === 'number' || (rule.format === undefined && rule.unit)) && safe && text.trim() !== '')
-    return { kind: 'number', text: withUnit(formatNumber(n), rule.unit), title: text };
+    return { kind: 'number', text: withUnit(formatNumber(n), rule.unit, rule.unitPosition), title: text };
   /* A duration is a figure too: tabular, and the stored seconds in the title.
      An interval the database hands back as text is not a number, and stays itself. */
   if (rule.format === 'duration' && safe) return { kind: 'number', text: sayDuration(n, formatLocale()), title: `${text} s` };

@@ -49,6 +49,9 @@ interface NativeTokenOwner<Store> {
   readonly stores: WeakMap<AppAuthRuntime, Store>;
   readonly oauthOf: (runtime: AppAuthRuntime) => { oauth?: Readonly<{ roles: readonly string[] }> };
   readonly writeEpochOf?: (runtime: AppAuthRuntime) => number | undefined;
+  readonly localTokenOf?: (
+    runtime: AppAuthRuntime,
+  ) => Readonly<{ token: string; role: string; createdAt: number; expiresAt: number }> | undefined;
 }
 
 /* The first read an API owner makes is the token store's own metadata; a

@@ -5,6 +5,7 @@
  */
 import * as mistriApp from '@mistriwork/mistri/app';
 import * as mistriAgents from '@mistriwork/mistri/agents';
+import * as mistriMcp from '@mistriwork/mistri/mcp';
 import * as mistriPage from '@mistriwork/mistri/page';
 import * as mistriUi from '@mistriwork/mistri/ui';
 import * as mistriUiTesting from '@mistriwork/mistri/ui/testing';
@@ -38,6 +39,9 @@ import * as searchSqlite from '@mistriwork/search-sqlite';
 import * as searchPostgres from '@mistriwork/search-postgres';
 import * as searchTypesense from '@mistriwork/search-typesense';
 import * as challengeTurnstile from '@mistriwork/challenge-turnstile';
+import * as acp from '@mistriwork/acp';
+import * as agentUi from '@mistriwork/agent-ui';
+import * as agentUiPierre from '@mistriwork/agent-ui/pierre';
 
 /** Compiles only when the module exports at least one value. */
 const some = <A>(any: [A] extends [never] ? false : true) => any;
@@ -45,6 +49,7 @@ const some = <A>(any: [A] extends [never] ? false : true) => any;
 export const entries = {
   '@mistriwork/mistri/app': some<keyof typeof mistriApp>(true),
   '@mistriwork/mistri/agents': some<keyof typeof mistriAgents>(true),
+  '@mistriwork/mistri/mcp': some<keyof typeof mistriMcp>(true),
   '@mistriwork/mistri/page': some<keyof typeof mistriPage>(true),
   '@mistriwork/mistri/ui': some<keyof typeof mistriUi>(true),
   '@mistriwork/mistri/ui/testing': some<keyof typeof mistriUiTesting>(true),
@@ -78,4 +83,7 @@ export const entries = {
   '@mistriwork/search-postgres': some<keyof typeof searchPostgres>(true),
   '@mistriwork/search-typesense': some<keyof typeof searchTypesense>(true),
   '@mistriwork/challenge-turnstile': some<keyof typeof challengeTurnstile>(true),
+  '@mistriwork/acp': some<keyof typeof acp>(true),
+  '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
+  '@mistriwork/agent-ui/pierre': some<keyof typeof agentUiPierre>(true),
 };

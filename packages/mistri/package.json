@@ -114,6 +114,13 @@
       },
       "default": "./src/server/agents.ts"
     },
+    "./mcp": {
+      "mistri-built": {
+        "types": "./dist/server/mcp.d.ts",
+        "default": "./dist/server/mcp.js"
+      },
+      "default": "./src/server/mcp.ts"
+    },
     "./handler": {
       "mistri-built": {
         "types": "./dist/server/handler.d.ts",

@@ -205,7 +205,7 @@ export async function runCommandLookupPhase(ctx: CommandLookupInput): Promise<Co
             input,
           );
       checkCancelled();
-      if (!lookupHeld) lookup = lookupResult(value);
+      if (!lookupHeld) lookup = lookupResult(value, typeof command.prepare === 'function' ? 512 * 1024 : undefined);
     } catch (error) {
       if (signal.aborted) throw new BusinessCommandExecutionError('cancelled');
       if (error instanceof AppAccessDenied) throw error;

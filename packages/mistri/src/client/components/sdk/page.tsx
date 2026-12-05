@@ -67,6 +67,19 @@ export { defineUiKit } from '@mistriwork/ui';
 export { Avatar, CheckCards, Drawer, Modal, Pagination, Popover, Tabs, Tooltip } from '@mistriwork/ui';
 export { PageHeader } from '@mistriwork/ui/views.js';
 export { DateNav } from './DateNav.js';
+export {
+  useAgentStream,
+  type AgentStreamApproval,
+  type AgentStreamDiff,
+  type AgentStreamEvent,
+  type AgentStreamState,
+  type AgentStreamStatus,
+  type AgentStreamToolCall,
+  type UseAgentStreamOptions,
+} from './agentStream.js';
+import { useAgentStream } from './agentStream.js';
+
+const InlineCommandForm = onDemand(() => import('./InlineCommandForm.js'), 'InlineCommandForm');
 
 /* The platform's blocks (blocks.tsx): a part of their own, loaded when a page first draws one. They draw the
    platform's rooms, which reach this module again through the host, so the module that draws a free-form page hands
@@ -103,26 +116,36 @@ export const Choose = reserved(onDemand(paramControls, 'Choose', { quiet: true }
 export const Search = reserved(onDemand(paramControls, 'Search', { quiet: true }));
 export const DateRange = reserved(onDemand(paramControls, 'DateRange', { quiet: true }));
 
-/** The page's grid: blocks and panels side by side by their `width`, wrapping as a dashboard's sections do. */
-export function PageGrid({ children, className }: { children?: ReactNode; className?: string }) {
-  return <div className={className ? `page-body ${className}` : 'page-body'}>{children}</div>;
+/** The page's grid: blocks and panels side by side by their `width`, or evenly across `columns` (2, 3, or 4). */
+export function PageGrid({ columns, children, className }: { columns?: 2 | 3 | 4; children?: ReactNode; className?: string }) {
+  const cols = columns ? ` page-grid-cols-${columns}` : '';
+  return <div className={`page-body${cols}${className ? ` ${className}` : ''}`}>{children}</div>;
 }
 
-/** A titled region of the grid, a dashboard section's box: `<Panel title="Open lines" width="half">…</Panel>`. */
+/** A titled region of the grid, a dashboard section's box: `<Panel title="Open lines" width="half" actions={...}>…</Panel>`. */
 export function Panel({
   title,
+  actions,
   width = 'full',
   className,
   children,
 }: {
   title?: ReactNode;
+  actions?: ReactNode;
   width?: 'full' | 'half' | 'third' | 'two-thirds';
   className?: string;
   children?: ReactNode;
 }) {
   return (
     <section className={`page-section width-${width}${className ? ` ${className}` : ''}`}>
-      {title !== undefined && <h2 className="page-section-title">{title}</h2>}
+      {actions !== undefined ? (
+        <div className="page-section-head">
+          {title !== undefined && <h2 className="page-section-title">{title}</h2>}
+          <div className="page-section-actions">{actions}</div>
+        </div>
+      ) : (
+        title !== undefined && <h2 className="page-section-title">{title}</h2>
+      )}
       {children}
     </section>
   );
@@ -228,6 +251,7 @@ export interface PageDefinition<D = unknown> {
   readonly useAction: typeof useAction;
   readonly useForm: typeof useForm;
   readonly useLoader: typeof useLoader;
+  readonly useAgentStream: typeof useAgentStream;
   readonly useRecordKey: (resource: string) => Readonly<Record<string, unknown>>;
   readonly useParam: (name: string) => [ParamValue | undefined, (value: string | number | undefined, options?: { push?: boolean }) => void];
   /** The param controls, held to the page's params and reads by the types (schema/page.d.ts); the same components at run time. */
@@ -291,6 +315,7 @@ export function definePage<D = unknown>(
     useAction,
     useForm,
     useLoader,
+    useAgentStream,
     useRecordKey,
     useParam,
     Choose,
@@ -301,28 +326,53 @@ export function definePage<D = unknown>(
 }
 
 /**
- * A command's own form, behind a button: `<CommandForm command="releaseOrder" />`, or on one record,
- * `<CommandForm command="pickList" record={{ id: 12 }} />`. The platform's dialog, the one pipeline;
- * the button is not drawn for a reader who may not run the command.
+ * A command's own form: behind a trigger button (`mode="modal"`, default) or rendered directly on the page canvas
+ * (`mode="inline"`). Runs through the one command pipeline and is omitted for readers not granted the command.
  */
 export function CommandForm({
   command,
   record,
+  mode = 'modal',
+  values,
   label,
-  variant = 'secondary',
+  submitLabel,
+  variant = mode === 'inline' ? 'primary' : 'secondary',
+  resetOnSuccess,
   className,
   onDone,
 }: {
   command: string;
   record?: Readonly<Record<string, unknown>>;
+  /** `'modal'` (default) renders a button opening the dialog; `'inline'` renders the command's fields directly on the canvas. */
+  mode?: 'modal' | 'inline';
+  /** Initial input values for the form. */
+  values?: Readonly<Record<string, unknown>>;
   label?: ReactNode;
+  submitLabel?: string;
   variant?: ButtonVariant;
+  /** Reset inline fields back to their initial values after the command succeeds. */
+  resetOnSuccess?: boolean;
   className?: string;
   onDone?: (outcome: Awaited<ReturnType<ReturnType<typeof useCommand>['open']>>) => void;
 }) {
   const handle = useCommand(command);
   const key = record ?? {};
   if (!handle.granted) return null;
+  if (mode === 'inline') {
+    return (
+      <InlineCommandForm
+        command={command}
+        record={record}
+        values={values}
+        label={label}
+        submitLabel={submitLabel}
+        variant={variant}
+        resetOnSuccess={resetOnSuccess}
+        className={className}
+        onDone={onDone}
+      />
+    );
+  }
   const loading = handle.isPending(key);
   const unavailable = handle.available(key) === false;
   return (
@@ -335,7 +385,7 @@ export function CommandForm({
       onClick={() => {
         if (handle.isPending(key) || unavailable) return;
         void handle
-          .open(key)
+          .open(key, values)
           .then((outcome) => onDone?.(outcome))
           .catch(() => undefined);
       }}

@@ -64,6 +64,8 @@ export function createAppMcpHttp(
     /** Everything the session needs but the credential: made once (lazily, on
      * the first admitted POST, when it is a function), used for every POST. */
     session: SessionOptions | (() => Promise<SessionOptions>);
+    /** Optional ephemeral loopback credential used only when `auth.mode === 'local'` and no bearer header is sent. */
+    localCredential?: () => string | undefined;
   }>,
 ) {
   if (!(options.admission instanceof ApiAdmission) || !apiTransportBound(options.bound, options.admission, options.app))
@@ -106,8 +108,14 @@ export function createAppMcpHttp(
     try {
       credential = readApiBearerHeader(req.rawHeaders).credential;
     } catch {
-      unauthenticated(res, admitted.client, req.headers.authorization !== undefined);
-      return true;
+      const remote = req.socket?.remoteAddress;
+      const isLoopback = !remote || remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+      const local = req.headers.authorization === undefined && isLoopback ? options.localCredential?.() : undefined;
+      if (!local) {
+        unauthenticated(res, admitted.client, req.headers.authorization !== undefined);
+        return true;
+      }
+      credential = local;
     }
     const spent = options.admission.spend(credential);
     if (!spent.ok) {
@@ -162,7 +170,11 @@ export function createAppMcpHttp(
     const reply = lines.join('').trim();
     // A notification, or a client's response, has nothing to answer.
     if (!reply) answer(res, 202);
-    else answer(res, 200, reply);
+    else {
+      const askedVersion = typeof req.headers['mcp-protocol-version'] === 'string' ? req.headers['mcp-protocol-version'] : '';
+      const protocolVersion = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'].includes(askedVersion) ? askedVersion : '2026-07-28';
+      answer(res, 200, reply, { 'mcp-protocol-version': protocolVersion });
+    }
     return true;
   };
   return Object.freeze({

@@ -2,8 +2,8 @@
  * Server-side outbound HTTP / MCP tool bridge and HMAC-SHA256 inbound webhook verification (Wave 3B).
  *
  * Security invariants:
- * - Every outbound request routes through Mistri's SSRF-protected `egress.request` (no redirects,
- *   no link-local / cloud metadata, bounded timeout and response size).
+ * - Every outbound request routes through Mistri's SSRF-protected `egress.request` / `egress.requestRaw`
+ *   (no redirects, no link-local / cloud metadata, bounded timeout and response size).
  * - `${ENV_VAR}` references in `url` and `authValue` expand only inside this module right before
  *   the request is sent, and are never echoed to the model, logs, or browser.
  * - `access: 'write'` external tools never auto-execute from a model tool call: they pause at an
@@ -13,12 +13,16 @@
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { DEFAULT_POLICY, request, type EgressPolicy } from '@mistriwork/engine/adapters/http/egress.js';
+import { JsonRpcError } from '@mistriwork/engine/server/jsonrpc.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import {
   validateExternalEndpointUrl,
   type AppAssistantExternalTool,
   type AppAssistantMcpServer,
 } from '../../shared/appAssistantExternal.js';
+import { createMcpClient, createStreamableHttpMcpTransport, flattenMcpContent, McpHttpError } from '../mcp/mcpClient.js';
+import { validateJsonSchema } from '../mcp/mcpSchema.js';
+import type { McpContentBlock, McpToolAnnotations } from '../mcp/mcpTypes.js';
 
 const MAX_EXTERNAL_OUTPUT = 8_000;
 const EXTERNAL_TIMEOUT_MS = 10_000;
@@ -27,8 +31,11 @@ const WEBHOOK_REPLAY_TTL_MS = 5 * 60_000;
 const WEBHOOK_REPLAY_MAX_ENTRIES = 4096;
 const webhookReplayCache = new Map<string, number>();
 
-/** Validate and coerce arguments against an external tool's declared `input` schema. */
-export function validateExternalToolInput(tool: AppAssistantExternalTool, raw: unknown): Record<string, string | number | boolean> {
+/** Validate and coerce arguments against an external tool's declared `input` or full MCP `jsonSchema`. */
+export function validateExternalToolInput(tool: AppAssistantExternalTool, raw: unknown): Record<string, unknown> {
+  if (tool.jsonSchema) {
+    return validateJsonSchema(tool.jsonSchema, raw, `External tool "${tool.id}"`);
+  }
   const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const schema = tool.input;
   if (!schema) {
@@ -69,24 +76,14 @@ function truncateExternal(text: string): string {
   return clean.length > MAX_EXTERNAL_OUTPUT ? `${clean.slice(0, MAX_EXTERNAL_OUTPUT - 1)}…` : clean;
 }
 
-function extractMcpText(payload: unknown): { isError: boolean; text: string } {
-  if (!payload || typeof payload !== 'object') return { isError: false, text: String(payload ?? '') };
-  const rpc = payload as {
-    error?: { message?: unknown; code?: unknown };
-    result?: { isError?: boolean; content?: Array<{ type?: string; text?: string }> } | unknown;
-  };
-  if (rpc.error) {
-    return { isError: true, text: `MCP error: ${String(rpc.error.message ?? 'unknown error')}` };
+function parseMcpToolResult(raw: unknown): { isError: boolean; text: string } {
+  if (!raw || typeof raw !== 'object') return { isError: false, text: String(raw ?? '') };
+  const res = raw as { isError?: boolean; content?: McpContentBlock[]; structuredContent?: unknown };
+  if (Array.isArray(res.content)) {
+    const text = flattenMcpContent(res.content, res.structuredContent) || JSON.stringify(res);
+    return { isError: Boolean(res.isError), text };
   }
-  const res = rpc.result as { isError?: boolean; content?: Array<{ type?: string; text?: string }> } | undefined;
-  if (res && typeof res === 'object' && Array.isArray(res.content)) {
-    const joined = res.content
-      .map((part) => (typeof part?.text === 'string' ? part.text : JSON.stringify(part)))
-      .filter(Boolean)
-      .join('\n');
-    return { isError: Boolean(res.isError), text: joined || JSON.stringify(res) };
-  }
-  return { isError: false, text: JSON.stringify(rpc.result ?? payload) };
+  return { isError: Boolean(res.isError), text: JSON.stringify(raw) };
 }
 
 /** Invoke a declarative external HTTP or MCP (Streamable HTTP JSON-RPC 2.0) tool through Mistri egress. */
@@ -99,7 +96,7 @@ export async function invokeExternalTool(
   const expandedUrl = expandEnvReferences(tool.url);
   const target = validateExternalEndpointUrl(expandedUrl, `externalTools.${tool.id}.url`);
 
-  const headers: Record<string, string> = { accept: 'application/json' };
+  const headers: Record<string, string> = {};
   if (tool.authHeader && tool.authValue) {
     headers[tool.authHeader.toLowerCase()] = expandEnvReferences(tool.authValue);
   }
@@ -112,16 +109,36 @@ export async function invokeExternalTool(
     maxBytes: 256 * 1024,
   };
 
-  let method: 'GET' | 'POST' = tool.kind === 'mcp' ? 'POST' : tool.method;
-  let body: Record<string, unknown> | undefined;
   if (tool.kind === 'mcp') {
-    body = {
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method: 'tools/call',
-      params: { name: tool.mcpTool!, arguments: args },
-    };
-  } else if (method === 'GET') {
+    const transport = createStreamableHttpMcpTransport({
+      url: target.href,
+      headers,
+      egressPolicy: policy,
+    });
+    try {
+      const rawResult = await transport.request('tools/call', { name: tool.mcpTool!, arguments: args }, { ...(signal ? { signal } : {}) });
+      const parsed = parseMcpToolResult(rawResult);
+      return {
+        ok: !parsed.isError,
+        status: 200,
+        output: truncateExternal(parsed.text || 'HTTP 200'),
+      };
+    } catch (err) {
+      if (err instanceof McpHttpError) {
+        return { ok: false, status: err.status, output: truncateExternal(`HTTP ${err.status}`) };
+      }
+      if (err instanceof JsonRpcError) {
+        return { ok: false, status: 200, output: truncateExternal(`MCP error: ${err.message}`) };
+      }
+      throw err;
+    } finally {
+      await transport.close?.();
+    }
+  }
+
+  const method: 'GET' | 'POST' = tool.method;
+  let body: Record<string, unknown> | undefined;
+  if (method === 'GET') {
     for (const [k, v] of Object.entries(args)) {
       target.searchParams.set(k, String(v));
     }
@@ -133,7 +150,7 @@ export async function invokeExternalTool(
     target,
     {
       method,
-      headers,
+      headers: { accept: 'application/json', ...headers },
       ...(body !== undefined ? { body } : {}),
       kind: 'webhook',
       ...(signal ? { signal } : {}),
@@ -142,14 +159,6 @@ export async function invokeExternalTool(
   );
 
   const okHttp = reply.status >= 200 && reply.status < 300;
-  if (tool.kind === 'mcp') {
-    const parsed = extractMcpText(reply.json);
-    return {
-      ok: okHttp && !parsed.isError,
-      status: reply.status,
-      output: truncateExternal(parsed.text || `HTTP ${reply.status}`),
-    };
-  }
   const serialized = reply.json !== undefined ? JSON.stringify(reply.json) : `HTTP ${reply.status}`;
   return {
     ok: okHttp,
@@ -240,6 +249,8 @@ interface RawDiscoveredMcpTool {
   readonly title?: string;
   readonly description?: string;
   readonly input?: AppAssistantExternalTool['input'];
+  readonly jsonSchema?: Readonly<Record<string, unknown>>;
+  readonly annotations?: McpToolAnnotations;
 }
 
 const MCP_CACHE_TTL_MS = 60_000;
@@ -266,6 +277,8 @@ function projectMcpTools(server: AppAssistantMcpServer, rawTools: readonly RawDi
       access: server.defaultAccess,
       ...(server.roles ? { roles: server.roles } : {}),
       ...(item.input ? { input: item.input } : {}),
+      ...(item.jsonSchema ? { jsonSchema: item.jsonSchema } : {}),
+      ...(item.annotations ? { annotations: item.annotations } : {}),
     });
   }
   return tools;
@@ -292,8 +305,10 @@ function mapMcpInputSchema(raw: unknown): AppAssistantExternalTool['input'] {
 }
 
 /**
- * Discover tools from a declarative MCP server via Streamable HTTP JSON-RPC 2.0 `tools/list`.
- * Routes strictly through Mistri's SSRF-protected egress client and caches raw tool metadata briefly per endpoint
+ * Discover tools from a declarative MCP server via Streamable HTTP JSON-RPC 2.0
+ * (`2026-07-28` `server/discover` or `2025-*` `initialize` + paginated `tools/list`,
+ * supporting both JSON and SSE responses). Routes strictly through Mistri's
+ * SSRF-protected egress client and caches raw tool metadata briefly per endpoint
  * (never caching auth headers, auth values, or caller roles).
  */
 export async function discoverMcpServerTools(
@@ -324,73 +339,37 @@ export async function discoverMcpServerTools(
       tools: projectMcpTools(server, cached.rawTools),
     };
   }
-  try {
-    const target = validateExternalEndpointUrl(expandedUrl, `mcpServers.${server.id}.url`);
-    const headers: Record<string, string> = { accept: 'application/json' };
-    if (server.authHeader && server.authValue) {
-      headers[server.authHeader.toLowerCase()] = expandEnvReferences(server.authValue);
-    }
-    const policy: EgressPolicy = {
-      ...DEFAULT_POLICY,
-      insecure: target.protocol === 'http:',
-      allowLinkLocal: false,
+  const client = createMcpClient({
+    url: validateExternalEndpointUrl(expandedUrl, `mcpServers.${server.id}.url`).href,
+    headers:
+      server.authHeader && server.authValue ? { [server.authHeader.toLowerCase()]: expandEnvReferences(server.authValue) } : undefined,
+    egressPolicy: {
       timeoutMs: EXTERNAL_TIMEOUT_MS,
       maxBytes: 256 * 1024,
-    };
-    const reply = await request(
-      target,
-      {
-        method: 'POST',
-        headers,
-        body: { jsonrpc: '2.0', id: Date.now(), method: 'tools/list', params: {} },
-        kind: 'webhook',
-        ...(signal ? { signal } : {}),
-      },
-      policy,
-    );
-    if (reply.status < 200 || reply.status >= 300) {
-      return {
-        id: server.id,
-        label: server.label,
-        ...(server.description ? { description: server.description } : {}),
-        defaultAccess: server.defaultAccess,
-        ok: false,
-        error: `MCP server returned HTTP ${reply.status}.`,
-        tools: [],
-      };
-    }
-    const rpc = reply.json as { error?: { message?: unknown }; result?: { tools?: unknown[] } } | undefined;
-    if (rpc?.error) {
-      return {
-        id: server.id,
-        label: server.label,
-        ...(server.description ? { description: server.description } : {}),
-        defaultAccess: server.defaultAccess,
-        ok: false,
-        error: String(rpc.error.message ?? 'MCP tools/list error'),
-        tools: [],
-      };
-    }
-    const rawItems = Array.isArray(rpc?.result?.tools) ? rpc!.result!.tools! : [];
+    },
+    allowStatelessFallback: true,
+    statelessFirst: true,
+  });
+  try {
+    const discovered = await client.listTools({ signal });
     const rawTools: RawDiscoveredMcpTool[] = [];
-    for (const item of rawItems.slice(0, 32)) {
-      if (!item || typeof item !== 'object') continue;
-      const t = item as { name?: unknown; title?: unknown; description?: unknown; inputSchema?: unknown };
-      if (typeof t.name !== 'string' || !t.name.trim() || t.name.length > 80) continue;
-      const mcpTool = t.name.trim();
+    for (const item of discovered.slice(0, 128)) {
+      const mcpTool = item.name;
       const safeName = mcpTool
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '_')
         .slice(0, 32);
-      const title = typeof t.title === 'string' && t.title.trim() ? t.title.trim().slice(0, 80) : undefined;
-      const description = typeof t.description === 'string' && t.description.trim() ? t.description.trim().slice(0, 240) : undefined;
-      const input = mapMcpInputSchema(t.inputSchema);
+      const title = item.title?.slice(0, 80);
+      const description = item.description?.slice(0, 240);
+      const input = mapMcpInputSchema(item.inputSchema);
       rawTools.push({
         mcpTool,
         safeName,
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         ...(input ? { input } : {}),
+        jsonSchema: item.inputSchema,
+        ...(item.annotations ? { annotations: item.annotations } : {}),
       });
     }
     if (mcpDiscoveryCache.size >= MCP_CACHE_MAX_ENTRIES) {
@@ -423,6 +402,8 @@ export async function discoverMcpServerTools(
       error: err instanceof Error ? err.message : 'MCP discovery failed.',
       tools: [],
     };
+  } finally {
+    await client.close();
   }
 }
 

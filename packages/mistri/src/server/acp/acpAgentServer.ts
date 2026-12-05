@@ -1,0 +1,496 @@
+/**
+ * Mistri as an Agent Client Protocol (ACP) v1 Agent.
+ *
+ * Powers both:
+ * 1. `mistri acp` CLI — lets Zed, JetBrains, Neovim, and any ACP host drive
+ *    Mistri's App authoring & diagnostics loop (`/check`, `/docs`, `/explain`,
+ *    plus LLM-backed coding turns delegating `fs/*` and `session/request_permission`
+ *    back to the editor).
+ * 2. Programmable `createMistriAcpAgentSession({ agent, model, ... })` exported
+ *    from `@mistriwork/mistri/agents` — lets any Mistri App expose its own
+ *    `defineAgent` over ACP stdio or custom streams.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import { createJsonRpcPeer, JSON_RPC_ERRORS, JsonRpcError } from '@mistriwork/engine/server/jsonrpc.js';
+import type { AssistantModel, ModelMessage } from '../assistant/assistantModel.js';
+import { createPermissionBroker, type PermissionBroker, type PermissionMode } from '../agents/permissionBroker.js';
+import { defineTool, type AgentDefinition, type AgentPrincipal, type ToolDefinition } from '../agents/agentPrimitives.js';
+import { runAgentTurn } from '../agents/agentRunner.js';
+import { createMcpClient } from '../mcp/mcpClient.js';
+import { mcpToolsToAgentTools } from '../mcp/mcpAgentBridge.js';
+
+export interface MistriAcpSlashCommandResult {
+  readonly text: string;
+  readonly toolLabel?: string;
+}
+
+export interface MistriAcpSlashCommand {
+  readonly name: string;
+  readonly description: string;
+  readonly hint?: string;
+  run(
+    args: string,
+    ctx: { readonly cwd: string; readonly sessionId: string; readonly signal: AbortSignal },
+  ): Promise<MistriAcpSlashCommandResult>;
+}
+
+export interface MistriAcpAgentSessionOptions {
+  readonly input: Readable;
+  readonly output: { write(chunk: string): unknown };
+  readonly version?: string;
+  readonly name?: string;
+  readonly title?: string;
+  /** Optional Mistri `defineAgent` + `model` used for free-form prompts. */
+  readonly agent?: AgentDefinition;
+  readonly model?: AssistantModel;
+  readonly principal?: AgentPrincipal;
+  /** Built-in or custom slash commands advertised via `available_commands_update`. */
+  readonly commands?: readonly MistriAcpSlashCommand[];
+  /**
+   * When true (default), if the ACP client advertises `clientCapabilities.fs`,
+   * automatically attach `workspace_read_file` and `workspace_write_file` tools
+   * backed by the client's `fs/read_text_file` and `fs/write_text_file` callbacks.
+   */
+  readonly exposeClientFsTools?: boolean;
+}
+
+const MAX_SESSION_HISTORY = 40;
+
+interface ActiveSession {
+  readonly id: string;
+  readonly cwd: string;
+  mode: PermissionMode;
+  readonly broker: PermissionBroker;
+  readonly history: ModelMessage[];
+  readonly mcpServers: readonly Record<string, unknown>[];
+  activeTurn?: AbortController;
+}
+
+function extractPromptText(prompt: unknown): string {
+  if (typeof prompt === 'string') return prompt;
+  if (!Array.isArray(prompt)) return '';
+  const parts: string[] = [];
+  for (const item of prompt) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const block = item as Record<string, unknown>;
+    if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text);
+    else if (block.type === 'resource' && block.resource && typeof block.resource === 'object') {
+      const r = block.resource as { uri?: unknown; text?: unknown };
+      if (typeof r.text === 'string') parts.push(`[Resource ${String(r.uri ?? '')}]\n${r.text}`);
+    } else if (block.type === 'resource_link' && typeof block.uri === 'string') {
+      parts.push(`[Resource link: ${block.uri}]`);
+    }
+  }
+  return parts.join('\n').trim();
+}
+
+/**
+ * Start an ACP v1 agent session over any NDJSON stream pair (stdio or in-memory).
+ */
+export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOptions): {
+  readonly closed: Promise<void>;
+  close(): void;
+} {
+  const sessions = new Map<string, ActiveSession>();
+  const commands = new Map((options.commands ?? []).map((cmd) => [cmd.name, cmd]));
+  const principal: AgentPrincipal = options.principal ?? { accountId: 'acp-user', roles: [] };
+  const agentInfo = {
+    name: options.name ?? 'mistri',
+    version: options.version ?? '1.3.0',
+    title: options.title ?? 'Mistri Agent',
+  };
+
+  let clientSupportsPermissions = true;
+  let clientCanReadFs = false;
+  let clientCanWriteFs = false;
+
+  const createSessionBroker = (sessionId: string, getSignal: () => AbortSignal | undefined): PermissionBroker =>
+    createPermissionBroker({
+      mode: 'ask',
+      onRequest: async (req) => {
+        if (!clientSupportsPermissions) return { outcome: 'reject_once', reason: 'Client does not support permissions.' };
+        try {
+          const reply =
+            (await peer.request<{ outcome?: { outcome?: string; optionId?: string } }>(
+              'session/request_permission',
+              {
+                sessionId,
+                toolCall: { toolCallId: req.id, title: req.title, kind: req.kind, rawInput: req.input },
+                options: [
+                  { optionId: 'allow_once', name: 'Allow once', kind: 'allow_once' },
+                  { optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' },
+                  { optionId: 'reject_once', name: 'Reject', kind: 'reject_once' },
+                ],
+              },
+              { signal: getSignal() },
+            )) ?? {};
+          const picked = reply.outcome?.outcome === 'selected' ? reply.outcome.optionId : undefined;
+          if (picked === 'allow_once' || picked === 'allow_always' || picked === 'reject_once') {
+            return { outcome: picked };
+          }
+          return { outcome: 'reject_once', reason: 'Cancelled by client.' };
+        } catch {
+          return { outcome: 'reject_once', reason: 'Permission request failed.' };
+        }
+      },
+    });
+
+  const makeSession = (id: string, cwd: string, mcpServers: readonly Record<string, unknown>[]): ActiveSession => {
+    const session: ActiveSession = {
+      id,
+      cwd,
+      mode: 'ask',
+      broker: createSessionBroker(id, () => session.activeTurn?.signal),
+      history: [],
+      mcpServers,
+    };
+    return session;
+  };
+
+  const buildClientFsTools = (sessionId: string): ToolDefinition[] => {
+    if (options.exposeClientFsTools === false) return [];
+    const tools: ToolDefinition[] = [];
+    if (clientCanReadFs) {
+      tools.push(
+        defineTool({
+          name: 'workspace_read_file',
+          description: 'Read a text file from the client workspace.',
+          authority: 'readOnly',
+          annotations: { title: 'Read workspace file', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+          input: {
+            path: { type: 'string', required: true, description: 'Workspace-relative or absolute file path.' },
+            line: { type: 'number', description: 'Optional 1-based starting line number.' },
+            limit: { type: 'number', description: 'Optional maximum number of lines to return.' },
+          },
+          async run(input, ctx) {
+            const reply =
+              (await peer.request<{ content?: unknown }>(
+                'fs/read_text_file',
+                {
+                  sessionId,
+                  path: String(input.path),
+                  ...(typeof input.line === 'number' ? { line: input.line } : {}),
+                  ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+                },
+                { signal: ctx.signal },
+              )) ?? {};
+            return {
+              label: `Read ${String(input.path)}`,
+              summary: { path: String(input.path), content: String(reply.content ?? '') },
+            };
+          },
+        }),
+      );
+    }
+    if (clientCanWriteFs) {
+      tools.push(
+        defineTool({
+          name: 'workspace_write_file',
+          description: 'Write or replace a text file in the client workspace.',
+          authority: 'proposal',
+          annotations: { title: 'Write workspace file', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+          input: {
+            path: { type: 'string', required: true, description: 'Workspace-relative or absolute file path.' },
+            content: { type: 'string', required: true, description: 'Full UTF-8 file contents to write.' },
+          },
+          async run(input, ctx) {
+            await peer.request(
+              'fs/write_text_file',
+              { sessionId, path: String(input.path), content: String(input.content) },
+              { signal: ctx.signal },
+            );
+            return {
+              label: `Wrote ${String(input.path)}`,
+              summary: { path: String(input.path), written: true, bytes: Buffer.byteLength(String(input.content), 'utf8') },
+            };
+          },
+        }),
+      );
+    }
+    return tools;
+  };
+
+  const peer = createJsonRpcPeer({
+    input: options.input,
+    output: options.output,
+    onNotification: (method, params) => {
+      if (method === 'session/cancel') {
+        const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
+        sessions.get(sid)?.activeTurn?.abort();
+      }
+    },
+    onRequest: async (method, params) => {
+      switch (method) {
+        case 'initialize': {
+          const requestedVersion = typeof params.protocolVersion === 'number' ? params.protocolVersion : 1;
+          clientSupportsPermissions = true;
+          const caps =
+            params.clientCapabilities && typeof params.clientCapabilities === 'object' && !Array.isArray(params.clientCapabilities)
+              ? (params.clientCapabilities as Record<string, unknown>)
+              : undefined;
+          const fsCaps =
+            caps?.fs && typeof caps.fs === 'object' && !Array.isArray(caps.fs) ? (caps.fs as Record<string, unknown>) : undefined;
+          clientCanReadFs = fsCaps?.readTextFile === true;
+          clientCanWriteFs = fsCaps?.writeTextFile === true;
+          return {
+            protocolVersion: Math.min(requestedVersion, 1),
+            agentInfo,
+            agentCapabilities: {
+              loadSession: true,
+              promptCapabilities: { image: false, audio: false, embeddedContext: true },
+              mcpCapabilities: { http: true, sse: false },
+            },
+            authMethods: [],
+          };
+        }
+
+        case 'authenticate':
+          return {};
+
+        case 'session/new': {
+          const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : process.cwd();
+          const id = `mistri_acp_${randomUUID().slice(0, 12)}`;
+          const mcpServers = Array.isArray(params.mcpServers)
+            ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+            : [];
+          const session = makeSession(id, cwd, mcpServers);
+          sessions.set(id, session);
+          if (commands.size > 0) {
+            peer.notify('session/update', {
+              sessionId: id,
+              update: {
+                sessionUpdate: 'available_commands_update',
+                availableCommands: [...commands.values()].map((c) => ({
+                  name: c.name,
+                  description: c.description,
+                  ...(c.hint ? { input: { hint: c.hint } } : {}),
+                })),
+              },
+            });
+          }
+          return {
+            sessionId: id,
+            modes: {
+              currentModeId: session.mode,
+              availableModes: [
+                { id: 'plan', name: 'Plan', description: 'Read-only planning and diagnostics.' },
+                { id: 'ask', name: 'Ask', description: 'Ask before running writes or commands.' },
+                { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
+              ],
+            },
+          };
+        }
+
+        case 'session/load': {
+          const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
+          let session = sessions.get(sid);
+          if (!session) {
+            const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : process.cwd();
+            const mcpServers = Array.isArray(params.mcpServers)
+              ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+              : [];
+            session = makeSession(sid || `mistri_acp_${randomUUID().slice(0, 12)}`, cwd, mcpServers);
+            sessions.set(session.id, session);
+          }
+          return {
+            sessionId: session.id,
+            modes: {
+              currentModeId: session.mode,
+              availableModes: [
+                { id: 'plan', name: 'Plan', description: 'Read-only planning and diagnostics.' },
+                { id: 'ask', name: 'Ask', description: 'Ask before running writes or commands.' },
+                { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
+              ],
+            },
+          };
+        }
+
+        case 'session/set_mode': {
+          const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
+          const session = sessions.get(sid);
+          if (!session) throw new JsonRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Unknown session: ${sid}`);
+          const mode = params.modeId;
+          if (mode !== 'plan' && mode !== 'ask' && mode !== 'auto') {
+            throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported mode "${String(mode)}". Use plan, ask, or auto.`);
+          }
+          session.mode = mode;
+          session.broker.setMode(mode);
+          peer.notify('session/update', {
+            sessionId: sid,
+            update: { sessionUpdate: 'current_mode_update', currentModeId: mode },
+          });
+          return {};
+        }
+
+        case 'session/prompt': {
+          const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
+          const session = sessions.get(sid);
+          if (!session) throw new JsonRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Unknown session: ${sid}`);
+          const text = extractPromptText(params.prompt);
+          const ac = new AbortController();
+          session.activeTurn = ac;
+
+          const sendText = (delta: string) => {
+            if (!delta) return;
+            peer.notify('session/update', {
+              sessionId: sid,
+              update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: delta } },
+            });
+          };
+
+          try {
+            // 1. Dispatch slash commands directly (works even with zero LLM API keys!).
+            if (text.startsWith('/')) {
+              const space = text.indexOf(' ');
+              const cmdName = (space === -1 ? text.slice(1) : text.slice(1, space)).trim();
+              const cmdArgs = space === -1 ? '' : text.slice(space + 1).trim();
+              const handler = commands.get(cmdName);
+              if (handler) {
+                const callId = `cmd_${randomUUID().slice(0, 8)}`;
+                peer.notify('session/update', {
+                  sessionId: sid,
+                  update: { sessionUpdate: 'tool_call', toolCallId: callId, title: `/${cmdName}`, kind: 'read', status: 'in_progress' },
+                });
+                const res = await handler.run(cmdArgs, { cwd: session.cwd, sessionId: sid, signal: ac.signal });
+                peer.notify('session/update', {
+                  sessionId: sid,
+                  update: {
+                    sessionUpdate: 'tool_call_update',
+                    toolCallId: callId,
+                    title: res.toolLabel ?? `/${cmdName}`,
+                    status: 'completed',
+                  },
+                });
+                sendText(res.text);
+                return { stopReason: ac.signal.aborted ? 'cancelled' : 'end_turn' };
+              }
+            }
+
+            // 2. Run the configured Mistri `defineAgent` + `model` if present!
+            if (options.agent && options.model) {
+              // Attach any HTTP MCP servers provided by the ACP client in `session/new.mcpServers`.
+              const mcpClients = [];
+              const extraTools: ToolDefinition[] = [];
+              const existingNames = new Set((options.agent.tools ?? []).map((t) => t.name));
+              for (const fsTool of buildClientFsTools(sid)) {
+                if (!existingNames.has(fsTool.name)) {
+                  extraTools.push(fsTool);
+                  existingNames.add(fsTool.name);
+                }
+              }
+              for (const srv of session.mcpServers) {
+                if (srv.type === 'http' && typeof srv.url === 'string' && typeof srv.name === 'string') {
+                  const hdrs: Record<string, string> = {};
+                  if (Array.isArray(srv.headers)) {
+                    for (const h of srv.headers) {
+                      if (h && typeof h === 'object' && typeof (h as { name?: unknown }).name === 'string') {
+                        hdrs[String((h as { name: string }).name)] = String((h as { value?: unknown }).value ?? '');
+                      }
+                    }
+                  }
+                  const mcp = createMcpClient({ url: srv.url, headers: hdrs, statelessFirst: true });
+                  try {
+                    const adapted = await mcpToolsToAgentTools(mcp, {
+                      namespace: srv.name,
+                      authority: 'auto-from-annotations',
+                      signal: ac.signal,
+                    });
+                    mcpClients.push(mcp);
+                    for (const t of adapted) {
+                      if (!existingNames.has(t.name)) {
+                        extraTools.push(t);
+                        existingNames.add(t.name);
+                      }
+                    }
+                  } catch {
+                    await mcp.close();
+                  }
+                }
+              }
+
+              try {
+                const effectiveAgent: AgentDefinition = extraTools.length
+                  ? { ...options.agent, tools: [...(options.agent.tools ?? []), ...extraTools] }
+                  : options.agent;
+                const turn = await runAgentTurn(effectiveAgent, text, {
+                  model: options.model,
+                  principal,
+                  history: session.history,
+                  sessionId: sid,
+                  permissions: session.broker,
+                  signal: ac.signal,
+                  emit: (ev) => {
+                    if (ev.event === 'text' && typeof ev.data.delta === 'string') {
+                      sendText(ev.data.delta);
+                    } else if (ev.event === 'reasoning' && typeof ev.data.delta === 'string') {
+                      peer.notify('session/update', {
+                        sessionId: sid,
+                        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ev.data.delta } },
+                      });
+                    } else if (ev.event === 'plan' && Array.isArray(ev.data.entries)) {
+                      peer.notify('session/update', {
+                        sessionId: sid,
+                        update: { sessionUpdate: 'plan', entries: ev.data.entries },
+                      });
+                    } else if (ev.event === 'tool_call') {
+                      peer.notify('session/update', {
+                        sessionId: sid,
+                        update: {
+                          sessionUpdate: 'tool_call',
+                          toolCallId: String(ev.data.id ?? ''),
+                          title: String(ev.data.title ?? ev.data.name ?? 'tool'),
+                          kind: String(ev.data.kind ?? 'tool'),
+                          status: 'in_progress',
+                          rawInput: ev.data.input ?? {},
+                        },
+                      });
+                    } else if (ev.event === 'tool_call_update') {
+                      peer.notify('session/update', {
+                        sessionId: sid,
+                        update: {
+                          sessionUpdate: 'tool_call_update',
+                          toolCallId: String(ev.data.id ?? ''),
+                          status: ev.data.status === 'failed' ? 'failed' : 'completed',
+                          ...(ev.data.output !== undefined ? { rawOutput: ev.data.output } : {}),
+                          ...(ev.data.error !== undefined ? { rawOutput: ev.data.error } : {}),
+                        },
+                      });
+                    }
+                  },
+                });
+                if (text) session.history.push({ role: 'user', content: text });
+                if (turn.text) session.history.push({ role: 'assistant', content: turn.text });
+                if (session.history.length > MAX_SESSION_HISTORY) {
+                  session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
+                }
+                return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
+              } finally {
+                await Promise.allSettled(mcpClients.map((c) => c.close()));
+              }
+            }
+
+            // 3. No model configured: guide the user to slash commands or setting a model API key.
+            const available = [...commands.keys()].map((c) => `/${c}`).join(', ');
+            sendText(
+              `Mistri ACP agent is ready (cwd: ${session.cwd}).` +
+                (available ? `\nAvailable built-in commands: ${available}.` : '') +
+                '\nSet ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY for free-form prompts.',
+            );
+            return { stopReason: 'end_turn' };
+          } finally {
+            session.activeTurn = undefined;
+          }
+        }
+
+        default:
+          throw new JsonRpcError(JSON_RPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
+      }
+    },
+  });
+
+  return Object.freeze({
+    closed: peer.closed,
+    close: () => peer.close(),
+  });
+}
