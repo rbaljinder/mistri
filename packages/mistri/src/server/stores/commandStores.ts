@@ -8,6 +8,7 @@ import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import type { PostgresAdapter } from '@mistriwork/engine/adapters/postgres.js';
 import type { SqliteAdapter } from '@mistriwork/engine/adapters/sqlite.js';
 import { storeHostOf, writeViewOf, type PostgresStoreHost, type SqliteStoreHost } from '@mistriwork/engine/adapters/storeHost.js';
+import { captureRowScope } from '@mistriwork/engine/shared/rowScope.js';
 import type { PostgresCommands, SqliteCommands } from './commandStoresImpl.js';
 
 let implPromise: Promise<typeof import('./commandStoresImpl.js')> | undefined;
@@ -19,12 +20,18 @@ function lazySqliteCommands(host: SqliteStoreHost): SqliteCommands {
   return {
     commandTransaction: async (run, events) => (await target()).commandTransaction(run, events),
     verifiedCommandTransaction: async (verify, run, events) => (await target()).verifiedCommandTransaction(verify, run, events),
-    scopeCommandTransaction: async (input, run, events, triggers) => (await target()).scopeCommandTransaction(input, run, events, triggers),
+    scopeCommandTransaction: async (input, run, events, triggers) => {
+      const scope = captureRowScope(input);
+      return (await target()).scopeCommandTransaction(scope, run, events, triggers);
+    },
     publicPlacementCommandTransaction: async (input, admission, run) =>
       (await target()).publicPlacementCommandTransaction(input, admission, run),
     publicPlacementReceipt: async (owner, submission) => (await target()).publicPlacementReceipt(owner, submission),
-    scopeVerifiedCommandTransaction: async (input, verify, tenant, run, boundInput) =>
-      (await target()).scopeVerifiedCommandTransaction(input, verify, tenant, run, boundInput),
+    scopeVerifiedCommandTransaction: async (input, verify, tenant, run, boundInput) => {
+      const scope = captureRowScope(input);
+      const bound = boundInput === undefined ? undefined : captureRowScope(boundInput);
+      return (await target()).scopeVerifiedCommandTransaction(scope, verify, tenant, run, bound);
+    },
   };
 }
 
@@ -34,12 +41,18 @@ function lazyPostgresCommands(host: PostgresStoreHost): PostgresCommands {
   return {
     commandTransaction: async (run, events) => (await target()).commandTransaction(run, events),
     verifiedCommandTransaction: async (verify, run, events) => (await target()).verifiedCommandTransaction(verify, run, events),
-    scopeCommandTransaction: async (input, run, events, triggers) => (await target()).scopeCommandTransaction(input, run, events, triggers),
+    scopeCommandTransaction: async (input, run, events, triggers) => {
+      const scope = captureRowScope(input);
+      return (await target()).scopeCommandTransaction(scope, run, events, triggers);
+    },
     publicPlacementCommandTransaction: async (input, admission, run) =>
       (await target()).publicPlacementCommandTransaction(input, admission, run),
     publicPlacementReceipt: async (owner, submission) => (await target()).publicPlacementReceipt(owner, submission),
-    scopeVerifiedCommandTransaction: async (input, verify, tenant, run, boundInput, options) =>
-      (await target()).scopeVerifiedCommandTransaction(input, verify, tenant, run, boundInput, options),
+    scopeVerifiedCommandTransaction: async (input, verify, tenant, run, boundInput, options) => {
+      const scope = captureRowScope(input);
+      const bound = boundInput === undefined ? undefined : captureRowScope(boundInput);
+      return (await target()).scopeVerifiedCommandTransaction(scope, verify, tenant, run, bound, options);
+    },
   };
 }
 

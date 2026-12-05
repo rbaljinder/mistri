@@ -9,6 +9,7 @@
  * closing automatically once the sweep goes idle.
  */
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
+import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { bucketResources } from '../files/fileStorage.js';
 import type { BuiltInJob } from '../jobs/jobHost.js';
 import { parseEvery } from '../jobs/jobSchedule.js';
@@ -28,6 +29,7 @@ export function tenantFilesSweep(
     Object.entries(ownership.ownership).flatMap(([resource, rule]) => (rule.kind === 'tenant' ? [[resource, rule.column] as const] : [])),
   );
   let shared: Promise<Adapter> | undefined;
+  let sharedSchema: Promise<DatabaseSchema> | undefined;
   let inFlight = 0;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -47,6 +49,17 @@ export function tenantFilesSweep(
     return shared;
   };
 
+  const acquireSchema = (adapter: Adapter): Promise<DatabaseSchema> => {
+    if (ownership.schema) return Promise.resolve(ownership.schema);
+    if (!sharedSchema) {
+      sharedSchema = adapter.introspect();
+      void sharedSchema.catch(() => {
+        sharedSchema = undefined;
+      });
+    }
+    return sharedSchema;
+  };
+
   const releaseAdapter = () => {
     inFlight -= 1;
     if (inFlight > 0 || !shared) return;
@@ -55,6 +68,7 @@ export function tenantFilesSweep(
       if (inFlight > 0 || !shared) return;
       const closing = shared;
       shared = undefined;
+      sharedSchema = undefined;
       void closing.then(
         (adapter) => adapter.close().catch(() => {}),
         () => {},
@@ -72,8 +86,9 @@ export function tenantFilesSweep(
         inFlight += 1;
         try {
           const adapter = await acquireAdapter();
+          const schema = await acquireSchema(adapter);
           const lines: string[] = [];
-          const code = await sweepTenantFiles(app, ownership.schema, adapter, owners, tenantId!, (line) => lines.push(line.trim()));
+          const code = await sweepTenantFiles(app, schema, adapter, owners, tenantId!, (line) => lines.push(line.trim()));
           for (const line of lines) console.log(`mistri: files sweep of ${app.id} for tenant ${tenantId}: ${line}`);
           // A failed delete is retried with the job: an object no row names is still there tomorrow if not today.
           if (code !== 0) throw new Error(`the files sweep of ${app.id} for tenant ${tenantId} did not finish.`);
