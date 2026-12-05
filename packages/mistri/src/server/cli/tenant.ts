@@ -15,7 +15,7 @@ import { loadConfig, type Registry } from '@mistriwork/engine/server/connections
 import { loadApp } from '../app/apps.js';
 import { checkAuthorityLock } from '../app/authorityLock.js';
 import { openBrowser } from '@mistriwork/engine/server/cli/browser.js';
-import type { Options } from '@mistriwork/engine/server/cli/args.js';
+import { DEFAULT_SHUTDOWN_TIMINGS, shutdownTimings, type Options } from '@mistriwork/engine/server/cli/args.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import type { StartupApps } from './apps.js';
 import { apiReadStartupOptions, apiServingLine } from '@mistriwork/engine/server/cli/startupOptions.js';
@@ -296,6 +296,8 @@ export async function startTenantServing(
         provisionSqliteApiTokenStore(auth.store, { appId: loaded.app.id, storeId: randomUUID(), exclusions });
       }
     }
+    const timings = shutdownTimings(opts);
+    const shutdown = typeof timings === 'string' ? DEFAULT_SHUTDOWN_TIMINGS : timings;
     try {
       owner = await createTenantAuthenticatedHttpServer({
         loaded,
@@ -303,6 +305,7 @@ export async function startTenantServing(
         enrollment,
         browser: true,
         bound: { host: opts.host, port: opts.port, allowedHosts: opts.allowedHosts },
+        shutdown,
         /* The public forms' and reads' per-client budgets, and the address the human check is told, are the visitor's
            behind a proxy `--trust-proxy` names, as the App API's are. */
         ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}),

@@ -13,10 +13,12 @@ A change to any of these is **breaking**:
   `test/fixtures/public-surface.json`. A key may be added; its meaning, its
   accepted values and its default may not change.
 - **The public package surface.** The Stable `@mistriwork/mistri/*` exports (`app`,
-  `commands`, `policy`, `jobs`, `workflows`, `integration`, `maintenance`, `ui`,
-  `ui/testing`, `page`, `handler`, `testing`, `react`, `react/headless`, and the
-  schema files) and their documented types, except Preview names listed in
-  `packages/mistri/src/shared/preview.ts`.
+  `commands`, `policy`, `jobs`, `workflows`, `integration`, `maintenance`, `search`, `ui`,
+  `ui/testing`, `page`, `handler`, `testing`, `react`, `react/headless`, `react/next`,
+  `react/react-router`, `react/tanstack-router`, and the schema files) plus `@mistriwork/ui`,
+  `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`,
+  `@mistriwork/challenge-turnstile`, and `create-mistri` and their documented types, except
+  Preview names listed in `packages/mistri/src/shared/preview.ts`.
 - **CLI commands, flags and exit codes.** A command, a flag, its meaning and
   the exit codes `mistri check` and the other commands document.
 - **The HTTP and App API.** Routes, request and response shapes, error codes,
@@ -73,27 +75,27 @@ page](../site/src/content/docs/docs/status.md), which are the list; the
 entries in the inventory (and an `@preview` tag on the root keys and exports in
 the types).
 
-At 1.0 some features stay preview, and the status page and
+Some features stay preview, and the status page and
 `packages/mistri/src/shared/preview.ts` name them in full: feature flags,
 audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
-Console, behavior analytics, SCIM, the Gantt presentation, a resource's
-`search` (with `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
-`@mistriwork/search-typesense`, and `@mistriwork/mistri/search`),
-`@mistriwork/challenge-turnstile`, `ui.pwa`, control kits (`uiKit`),
+Console, behavior analytics, SCIM, control kits (`uiKit`),
 `@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
 `@mistriwork/mistri/agents`, extended assistant keys and
-`useAssistantContext`, horizontal PostgreSQL sharding, the embed router
-adapters (`@mistriwork/mistri/react/next`, `/react-router`,
-`/tanstack-router`), `mistri deploy` / `@mistriwork/cloudflare`, `replay`, and
-row-policy triggers. The release promotes mounting in a host's server, sign-in
-from a host app, embedding in a React app (including
-`@mistriwork/mistri/react/headless`), public custom sites, joined data and
-CTEs, free-form pages, read replicas, `mistri doctor` / `policy explain` /
-`diff`, `roundTrips`, command aggregates, and everyday App DSL options. Everything else the status page lists
-is covered. The database browser and its MCP server are promised in their own
-repository (https://github.com/rbaljinder/tablewalk). The preview features stay
-outside the promise until a release promotes them, and so does any feature
-added in a 1.x release that ships as preview.
+`useAssistantContext`, horizontal PostgreSQL sharding, `mistri deploy` /
+`@mistriwork/cloudflare`, and row-policy triggers. The 1.x line promotes
+mounting in a host's server, sign-in from a host app, embedding in a React
+app (including `@mistriwork/mistri/react/headless` and the embed router
+adapters), public custom sites, joined data and CTEs, free-form pages, read
+replicas, `mistri doctor` / `policy explain` / `diff`, `roundTrips`,
+`replay`, command aggregates, `gantt()`, `ui.pwa`, full-text `search` (with
+`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
+`@mistriwork/search-typesense`, and `@mistriwork/mistri/search`),
+`@mistriwork/challenge-turnstile`, `create-mistri`, and everyday App DSL
+options. Everything else the status page lists is covered. The database
+browser and its MCP server are promised in their own repository
+(https://github.com/rbaljinder/tablewalk). The preview features stay outside
+the promise until a release promotes them, and so does any feature added in
+a 1.x release that ships as preview.
 
 ## Outside the promise
 

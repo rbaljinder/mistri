@@ -51,6 +51,7 @@ over your own database.
                                   start a resource's flows on records already there (see below)
   mistri jobs run <name>          run one of an App's jobs at times now, once (see below)
   mistri audit reads              who read an audited resource's rows, as JSON lines (see below)
+  mistri secrets rotate           re-seal integration secrets and delegated OIDC tokens under MISTRI_SECRETS_KEY (see below)
   mistri decide eval <name>       measure a decision on settled records, and pin its model (see below)
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
@@ -295,10 +296,10 @@ Options:
                       App API, a job or kept receipts depend on it.
       --reindex [resource]
                       With --app and a search provider plugged in (search
-                      providers are packs, after 1.0): read every searched
-                      resource (or the one named) from the database into its
-                      search index, then exit. Run it after declaring search,
-                      and after writes made outside the App.
+                      providers are packs): read every searched resource (or
+                      the one named) from the database into its search index,
+                      then exit. Run it after declaring search, and after
+                      writes made outside the App.
       --demo          Build a throwaway sample database and open it. Nothing of
                       yours is touched; it lives in the temp directory.
       --open          Open a browser once the server is up
@@ -772,6 +773,21 @@ Reading the read audit — who read an audited resource's rows, and by which rou
   migrate stores up, never here.
   Exit codes: 1 could not run.
 
+Rotating sealing keys — re-sealing stored secrets under a new primary MISTRI_SECRETS_KEY:
+  mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
+                        [--provider <name>...] [--operator <name>] [--json]
+                        [<db> | --db <target> | --config <path>]
+  Re-seals stored integration secrets and delegated OIDC user tokens opened by a
+  retired key in MISTRI_SECRETS_KEY_PREVIOUS under the current primary
+  MISTRI_SECRETS_KEY, leaving rows already sealed under the primary key
+  untouched. Safe to run idempotently before removing MISTRI_SECRETS_KEY_PREVIOUS.
+  --dry-run scans and decrypts without writing; --store names the auth store
+  holding delegated OIDC tokens (defaults to the App's configured auth.store);
+  --provider names an OIDC provider id (repeatable; defaults to forwardTokens
+  providers in mistri.json); --operator records who ran the rotation on
+  integration secrets; --json prints structured counts.
+  Exit codes: 0 rotated cleanly, 1 unreadable rows or runtime error, 2 bad usage.
+
 Running a job now — one of an App's jobs at times, once, by hand:
   mistri jobs run <name> [--app <dir>] --jobs <file> [--wait <seconds>]
                   [--policy <file> [--tenant <id>]] [<db> | --db <target> | --config <path>]
@@ -1195,7 +1211,7 @@ over your own database.
   mistri explain <check-code|runtime-code>
                                   what a check code or runtime refusal code means, with a fix
   and: new, deploy, suite, virtual, flags, experiments, analytics, theme, schema, messages,
-       flows, jobs, audit, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
+       flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
        doctor, policy, diff
 
 Common options:

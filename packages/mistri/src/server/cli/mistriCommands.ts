@@ -29,6 +29,8 @@ export const MISTRI_COMMANDS: Subcommands = {
   decide: { run: async (argv) => (await import('./decideCommand.js')).runDecideCommand(argv) },
   /* Who read an audited resource's rows (readAuditStore.ts). */
   audit: { run: async (argv) => (await import('./auditCommand.js')).runAuditCommand(argv) },
+  /* Zero-downtime rotation of stored integration secrets and delegated OIDC tokens. */
+  secrets: { run: async (argv) => (await import('./secretsCommand.js')).runSecretsCommand(argv) },
   /* A job at times run now, by hand. */
   jobs: { run: async (argv) => (await import('./jobsCommand.js')).runJobsCommand(argv) },
   analytics: { run: async (argv) => (await import('./analyticsCommand.js')).runAnalyticsCommand(argv) },

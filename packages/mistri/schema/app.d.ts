@@ -1619,7 +1619,7 @@ export interface AppTreeList<Column extends string = string, OneHop extends stri
 
 /** Records as bars along time from `start` to `end` — a project plan, a rota — in a row per value of `by` (or per
     record), with today ruled across and the weeks or months marked above; a record with no end is a mark on its
-    start. A bar opens its record. Read whole, up to 500 records. @preview */
+    start. A bar opens its record. Read whole, up to 500 records. */
 export interface AppGanttList<Column extends string = string, OneHop extends string = Column | `${Column}.${string}`> {
   kind: 'gantt';
   readonly [madeBy]: 'gantt';
@@ -3745,7 +3745,7 @@ export interface AppUi {
   export?: boolean;
   /** true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves
       its worker, its painted icons and an offline page for failed navigations. Offline data is not part of it: with
-      no connection the App opens to its offline page, and its lists, records and writes need the network. @preview */
+      no connection the App opens to its offline page, and its lists, records and writes need the network. */
   pwa?: boolean;
   /** true serves the App headless: its front end is your own (a same-domain Next.js page using the hooks of
       `@mistriwork/mistri/react/headless`), and every data request names one of its `surfaces/*.surface.ts` in the
@@ -5100,7 +5100,7 @@ export declare function calendar<const D extends string, const O extends Omit<Ap
 export declare function tree<const Pa extends string, const P extends string, const O extends Omit<AppTreeList, Made | 'kind' | 'parent' | 'primary'> = {}>(
   parent: Pa, primary: P, opts?: O,
 ): NoInfer<{ kind: 'tree'; readonly [madeBy]: 'tree'; parent: Pa; primary: P } & O>;
-/** A Gantt chart: `gantt('starts_on', 'due_on', 'name', { by: 'owner_id.name' })`. @preview */
+/** A Gantt chart: `gantt('starts_on', 'due_on', 'name', { by: 'owner_id.name' })`. */
 export declare function gantt<
   const S extends string,
   const E extends string,

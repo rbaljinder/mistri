@@ -271,10 +271,23 @@ export async function createSuite(
   /* The suite's own reads (its sign-in entry, its flag console) wait in a pool's line as their client's
      (poolAdmission.ts); an App it hands the request to files it again, under its own door. Its own answers
      (a stop, a Host it does not serve) carry the baseline headers like every App's. */
+  const probePathOf = (req: IncomingMessage): string | undefined => {
+    try {
+      const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+      if (!mount.base) return path;
+      return path.startsWith(`${mount.base}/`) ? path.slice(mount.base.length) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const server = frontDoor(
     {
       trustedProxies: addresses.trustedProxies,
       guard: (req, res) => {
+        const probed = probePathOf(req);
+        if (probed === '/healthz' || probed === '/readyz') {
+          return probe(req, res, probed, () => !stopping);
+        }
         if (stopping) {
           res.writeHead(503).end('The suite is stopping.');
           return true;
@@ -290,18 +303,7 @@ export async function createSuite(
       res.once('finish', () => {
         if (stopping) setImmediate(() => server.closeIdleConnections());
       });
-      /* The orchestrator's probes are the suite's own, answered before any App: they went to the App at the root,
-       and a suite whose Apps are all mounted under a path has none, so /readyz answered 404 for its whole life and
-       an orchestrator, or @mistriwork/mistri/testing's host, waited out its timeout for a suite that was serving. */
-      const probed = (() => {
-        try {
-          const path = new URL(req.url ?? '/', 'http://localhost').pathname;
-          if (!mount.base) return path;
-          return path.startsWith(`${mount.base}/`) ? path.slice(mount.base.length) : undefined;
-        } catch {
-          return undefined;
-        }
-      })();
+      const probed = probePathOf(req);
       if (probed !== undefined && probe(req, res, probed, () => !stopping)) return;
       const intent = getTenantHostIntent(req);
       /* Caddy's on-demand TLS asks before it issues a certificate for a name a handshake brought: yes for a custom

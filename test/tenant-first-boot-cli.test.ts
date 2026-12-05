@@ -25,7 +25,7 @@ import { scratch } from './support/scratch.js';
 const binding = { appId: 'lending', source: { id: 'business', connection: 'business-db' }, storeId: 'lending-store' };
 const PASSWORD = 'first-boot-password-123';
 
-async function fixture(t: TestContext, platform = true, named = true, branded = false) {
+async function fixture(t: TestContext, platform = true, named = true, branded = false, sandboxes = false) {
   const { directory } = scratch(t, 'mistri-tenant-first-boot-');
   const appDir = join(directory, 'app');
   mkdirSync(appDir);
@@ -40,6 +40,7 @@ async function fixture(t: TestContext, platform = true, named = true, branded = 
   // As `mistri migrate stores up --policy` does before a first start.
   await maintenance.provisionStores({ sqlite: data }, { app: { tenant: binding }, only: ['tenant-store', 'tenant-administration'] });
   if (branded) await maintenance.provisionStores({ sqlite: data }, { only: ['branding'] });
+  if (sandboxes) await maintenance.provisionStores({ sqlite: data }, { only: ['tenant-sandboxes'] });
   writeFileSync(
     join(appDir, 'app.json'),
     JSON.stringify({
@@ -47,7 +48,10 @@ async function fixture(t: TestContext, platform = true, named = true, branded = 
       name: 'Lending',
       ...(branded ? { branding: { allow: ['name', 'accent'], editors: ['staff'] } } : {}),
       sources: { business: { connection: 'business-db' } },
-      resources: { ...(platform ? { dealer: { owner: 'platform' } } : {}), lead: { owner: 'tenant' } },
+      resources: {
+        ...(platform ? { dealer: { owner: 'platform' } } : {}),
+        lead: { owner: 'tenant', ...(sandboxes ? { clone: 'sample' } : {}) },
+      },
       auth: {
         ...(named ? { store: join(directory, 'auth.db') } : {}),
         signUp: 'invite',
@@ -443,3 +447,46 @@ test(
     assert.equal(f.memberships().length, 5);
   },
 );
+
+test('mistri tenant clone --samples and mistri tenant clock --ahead --rate exercise sandbox CLI flags and refusals', async (t) => {
+  const f = await fixture(t, true, true, false, true);
+  assert.equal((await f.run('init', 'north')).code, 0);
+
+  /* Seed one sample-marked row under source tenant north. */
+  const db = new DatabaseSync(join(f.directory, 'business.db'));
+  db.prepare('INSERT INTO lead (id, tenant_id) VALUES (?, ?)').run('lead-1', 'north');
+  db.close();
+
+  /* Flag-scope refusals before valid calls. */
+  const badSamples = await f.run('init', 'west', '--samples');
+  assert.equal(badSamples.code, 1);
+  assert.match(badSamples.err, /--samples is for clone/);
+
+  const badClockScope = await f.run('init', 'west', '--ahead', '1h');
+  assert.equal(badClockScope.code, 1);
+  assert.match(badClockScope.err, /--ahead and --rate are clock's/);
+
+  const badAhead = await f.run('clock', 'demo', '--ahead', 'not-a-duration');
+  assert.equal(badAhead.code, 1);
+  assert.match(badAhead.err, /--ahead is a duration/);
+
+  const badRate = await f.run('clock', 'demo', '--ahead', '1h', '--rate', '0');
+  assert.equal(badRate.code, 1);
+  assert.match(badRate.err, /--rate is a whole number/);
+
+  /* Clone north -> demo with --samples copies sample-marked rows into sandbox tenant demo. */
+  const cloned = await f.run('clone', 'north', 'demo', '--samples');
+  assert.equal(cloned.code, 0, `${cloned.out}\n${cloned.err}`);
+  const afterClone = new DatabaseSync(join(f.directory, 'business.db'), { readOnly: true });
+  const demoLeads = afterClone.prepare('SELECT id FROM lead WHERE tenant_id = ?').all('demo');
+  afterClone.close();
+  assert.equal(demoLeads.length, 1);
+
+  /* Advance and accelerate demo's sandbox dev clock, then reset it back to real time. */
+  const ticked = await f.run('clock', 'demo', '--ahead', '2h', '--rate', '4');
+  assert.equal(ticked.code, 0, `${ticked.out}\n${ticked.err}`);
+  assert.match(ticked.out, /demo reads 2h ahead of real time, running 4 times as fast/);
+
+  const reset = await f.run('clock', 'demo', '--ahead', '0');
+  assert.equal(reset.code, 0, `${reset.out}\n${reset.err}`);
+});

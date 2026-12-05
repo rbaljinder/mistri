@@ -58,7 +58,7 @@ describe('the public surface', () => {
   });
 
   test('`check` names the Preview keys an App uses, nested ones too, from the same rules as the inventory', () => {
-    assert.deepEqual(previewKeysUsed({ ui: { pwa: true }, flags: { a: {} }, audiences: {} }), ['ui.pwa', 'flags']);
+    assert.deepEqual(previewKeysUsed({ ui: { pwa: true }, flags: { a: {} }, audiences: {} }), ['flags']);
     assert.deepEqual(
       previewKeysUsed({
         resources: { leads: { triggers: [] }, jobs: { triggers: ['t'] } },
@@ -77,7 +77,7 @@ describe('the public surface', () => {
         },
         resources: { deal: { display: { amount: { format: 'money', whole: true, round: true }, site: { format: 'url' } } } },
       }),
-      ['views.plan[kind=list].presentation[kind=gantt]'],
+      [],
     );
     /* Every Preview rule is read off a path the inventory names, so each key the inventory marks Preview is found. */
     const marked = Object.entries((readInventory() as Inventory).sections.dsl).filter(
@@ -114,8 +114,31 @@ describe('the public surface', () => {
     assert.equal(inv.sections.cli['command doctor'], 'public');
     assert.equal(inv.sections.cli['command policy'], 'public');
     assert.equal(inv.sections.cli['command diff'], 'public');
+    assert.equal(inv.sections.cli['flag --reindex'], 'public');
     assert.equal(inv.sections.package['./testing: roundTrips'], 'public');
+    assert.equal(inv.sections.package['./testing: replay'], 'public');
+    assert.equal(inv.sections.package['./testing: TestReplay'], 'public');
     assert.equal(inv.sections.package['./commands: count'], 'public');
+    assert.equal(inv.sections.package['./app: gantt'], 'public');
+    assert.equal(inv.sections.package['./app: AppGanttList'], 'public');
+    assert.equal(inv.sections.package['./page: Gantt'], 'public');
+    assert.equal(inv.sections.package['export ./search'], 'public');
+    assert.equal(inv.sections.package['./search: plugSearch'], 'public');
+    assert.equal(inv.sections.package['export ./react/next'], 'public');
+    assert.equal(inv.sections.package['export ./react/react-router'], 'public');
+    assert.equal(inv.sections.package['export ./react/tanstack-router'], 'public');
+    for (const pack of [
+      '@mistriwork/search-sqlite',
+      '@mistriwork/search-postgres',
+      '@mistriwork/search-typesense',
+      '@mistriwork/challenge-turnstile',
+    ]) {
+      assert.equal(inv.sections[`package ${pack}`]?.[`entry ${pack}`], 'public', `${pack} should be public`);
+    }
+    assert.deepEqual(
+      previewKeysUsed({ ui: { pwa: true }, resources: { deal: { search: { connection: 'search', fields: ['name'] } } } }),
+      [],
+    );
   });
 
   test("an App's preview root keys say @preview where an editor shows them", () => {

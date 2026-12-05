@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { runDeployCommand } from '../packages/mistri/src/server/deploy/command.js';
+import { formatGcloudKeyValues } from '../packages/mistri/src/server/deploy/targets/cloudrun.js';
 import type {
   DeployLedger,
   DeployRow,
@@ -361,4 +362,87 @@ test('multiple initialized targets refuse without --target or --dir', async () =
   const ambiguous = await run(['status']);
   assert.equal(ambiguous.code, 1);
   assert.match(ambiguous.printed.join('\n'), /multiple deploy targets are initialized.*--target/);
+});
+
+test('formatGcloudKeyValues escapes commas using gcloud custom delimiter syntax', () => {
+  assert.equal(
+    formatGcloudKeyValues([
+      ['A', '1'],
+      ['B', 'two'],
+    ]),
+    'A=1,B=two',
+  );
+  assert.equal(
+    formatGcloudKeyValues([
+      ['MISTRI_ALLOWED_HOSTS', 'a.example.com,b.example.com'],
+      ['MISTRI_DEPLOY_ID', 'dep-1'],
+    ]),
+    '^@^MISTRI_ALLOWED_HOSTS=a.example.com,b.example.com@MISTRI_DEPLOY_ID=dep-1',
+  );
+});
+
+test('cloudrun validates maxInstances, timeoutSeconds, proxy-trust conflicts, and passes port/timeout/escaped env/optional secrets', async () => {
+  await run(['init', 'cloudrun', '--app', 'apps/shop', '--config', 'mistri.json']);
+  const spec = JSON.parse(readFileSync('deploy/cloudrun/cloudrun.json', 'utf8'));
+  assert.equal(spec.memory, '1Gi');
+  assert.equal(spec.port, 4111);
+  assert.equal(spec.timeoutSeconds, 900);
+  const yaml = readFileSync('deploy/cloudrun/service.yaml', 'utf8');
+  assert.match(yaml, /timeoutSeconds: 900/);
+  assert.match(yaml, /containerPort: 4111/);
+
+  configureCloudRun({
+    minInstances: 2,
+    maxInstances: 1,
+    timeoutSeconds: 4000,
+    vars: {
+      MISTRI_PUBLIC_URL: 'https://shop.example.com',
+      MISTRI_TRUST_PROXY_HOPS: '1',
+      MISTRI_TRUST_PROXY_CLOUDFLARE: '1',
+      MISTRI_DRAIN_DELAY: '0',
+      MISTRI_SHUTDOWN_GRACE: '8',
+    },
+  });
+  const bad = await run(['--dry-run']);
+  assert.equal(bad.code, 7);
+  const badText = bad.said.join('\n');
+  assert.match(badText, /maxInstances \(1\) must be >= minInstances \(2\)/);
+  assert.match(badText, /timeoutSeconds \(4000\) must be an integer between 1 and 3600/);
+  assert.match(badText, /pick one proxy-trust mode/);
+
+  /* Add optional rotation secret to mistri-deploy.json and multi-host comma-separated MISTRI_ALLOWED_HOSTS */
+  const deployFile = join(dir, 'deploy/cloudrun/mistri-deploy.json');
+  const deployCfg = JSON.parse(readFileSync(deployFile, 'utf8'));
+  deployCfg.optionalSecrets = ['MISTRI_FORM_KEY_PREVIOUS', 'MISTRI_SECRETS_KEY_PREVIOUS'];
+  writeFileSync(deployFile, JSON.stringify(deployCfg, null, 2));
+
+  configureCloudRun({
+    minInstances: 1,
+    maxInstances: 3,
+    port: 4111,
+    timeoutSeconds: 900,
+    vars: {
+      MISTRI_PUBLIC_URL: 'https://shop.example.com',
+      MISTRI_ALLOWED_HOSTS: 'shop.example.com,admin.example.com',
+      MISTRI_TRUST_PROXY_HOPS: '1',
+      MISTRI_DRAIN_DELAY: '0',
+      MISTRI_SHUTDOWN_GRACE: '8',
+    },
+  });
+
+  const ok = await run(
+    ['--yes'],
+    {
+      secrets: ['BETTER_AUTH_SECRET', 'APP_DB_PASSWORD', 'MISTRI_SECRETS_KEY_PREVIOUS'],
+    },
+    [],
+  );
+  assert.equal(ok.code, 0, ok.said.join('\n'));
+  const deployCmd = ok.calls.find((c) => c.startsWith('gcloud run deploy shop'));
+  assert.ok(deployCmd, 'expected gcloud run deploy call');
+  assert.match(deployCmd!, /--port 4111/);
+  assert.match(deployCmd!, /--timeout 900/);
+  assert.match(deployCmd!, /\^@\^.*MISTRI_ALLOWED_HOSTS=shop\.example\.com,admin\.example\.com/);
+  assert.match(deployCmd!, /MISTRI_SECRETS_KEY_PREVIOUS=MISTRI_SECRETS_KEY_PREVIOUS:latest/);
+  assert.doesNotMatch(deployCmd!, /MISTRI_FORM_KEY_PREVIOUS=/);
 });

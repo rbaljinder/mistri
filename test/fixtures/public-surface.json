@@ -1839,6 +1839,9 @@
         "app: resources.*.rollups.*.segment",
         "app: resources.*.rollups.*.sort",
         "app: resources.*.rollups.*.whose",
+        "app: resources.*.search",
+        "app: resources.*.search.connection",
+        "app: resources.*.search.fields",
         "app: resources.*.segments",
         "app: resources.*.segments.*.label",
         "app: resources.*.segments.*.label = <presentationCopy>",
@@ -1937,6 +1940,7 @@
         "app: ui.messages.kind = \"fromRecord\"",
         "app: ui.messages.tenantField",
         "app: ui.microphone",
+        "app: ui.pwa",
         "app: ui.redirects",
         "app: ui.redirects.*.status",
         "app: ui.redirects.*.status = 301",
@@ -2676,6 +2680,13 @@
         "app: views.*[kind=list].presentation[kind=custom].kind = \"custom\"",
         "app: views.*[kind=list].presentation[kind=custom].props",
         "app: views.*[kind=list].presentation[kind=custom].show",
+        "app: views.*[kind=list].presentation[kind=gantt].by",
+        "app: views.*[kind=list].presentation[kind=gantt].end",
+        "app: views.*[kind=list].presentation[kind=gantt].kind",
+        "app: views.*[kind=list].presentation[kind=gantt].kind = \"gantt\"",
+        "app: views.*[kind=list].presentation[kind=gantt].primary",
+        "app: views.*[kind=list].presentation[kind=gantt].progress",
+        "app: views.*[kind=list].presentation[kind=gantt].start",
         "app: views.*[kind=list].presentation[kind=queue].badge",
         "app: views.*[kind=list].presentation[kind=queue].kind",
         "app: views.*[kind=list].presentation[kind=queue].kind = \"queue\"",
@@ -3931,9 +3942,6 @@
         "app: resources.*.placement[kind=sharded].scatter = \"refuse\"",
         "app: resources.*.placement[kind=unsharded].kind",
         "app: resources.*.placement[kind=unsharded].kind = \"unsharded\"",
-        "app: resources.*.search",
-        "app: resources.*.search.connection",
-        "app: resources.*.search.fields",
         "app: resources.*.triggers",
         "app: sources.*.sharding",
         "app: sources.*.sharding.buckets",
@@ -3948,15 +3956,7 @@
         "app: sources.*.sharding.groups.*.strategy = \"hash\"",
         "app: sources.*.sharding.groups.*.strategy = \"list\"",
         "app: sources.*.sharding.groups.*.strategy = \"range\"",
-        "app: ui.pwa",
-        "app: uiKit",
-        "app: views.*[kind=list].presentation[kind=gantt].by",
-        "app: views.*[kind=list].presentation[kind=gantt].end",
-        "app: views.*[kind=list].presentation[kind=gantt].kind",
-        "app: views.*[kind=list].presentation[kind=gantt].kind = \"gantt\"",
-        "app: views.*[kind=list].presentation[kind=gantt].primary",
-        "app: views.*[kind=list].presentation[kind=gantt].progress",
-        "app: views.*[kind=list].presentation[kind=gantt].start"
+        "app: uiKit"
       ]
     },
     "icons": {
@@ -4271,7 +4271,6 @@
         "./app: AnalyticsStep",
         "./app: AppFlagGate",
         "./app: AppFlagValues",
-        "./app: AppGanttList",
         "./app: AssistantAgentDeclaration",
         "./app: AssistantBackgroundRunsDeclaration",
         "./app: AssistantCustomBlockDeclaration",
@@ -4299,7 +4298,6 @@
         "./app: FlagValue",
         "./app: experiment",
         "./app: flag",
-        "./app: gantt",
         "./behaviors: Change",
         "./behaviors: CommitProps",
         "./behaviors: Committing",
@@ -4420,7 +4418,6 @@
         "./openfeature: createOpenFeatureProvider",
         "./page: DateNav",
         "./page: FlagReader",
-        "./page: Gantt",
         "./page: SlotName",
         "./page: SlotProps",
         "./page: Tile",
@@ -4849,20 +4846,6 @@
         "./primitives: VisuallyHiddenProps",
         "./primitives: YesNo",
         "./primitives: YesNoProps",
-        "./react/next: useNextNavigator",
-        "./react/react-router: useReactRouterNavigator",
-        "./react/tanstack-router: useTanStackNavigator",
-        "./search: MEMORY_SEARCH_CONNECTION",
-        "./search: SearchDocument",
-        "./search: SearchIndex",
-        "./search: SearchProvider",
-        "./search: SearchScope",
-        "./search: SearchUnavailable",
-        "./search: memorySearchProvider",
-        "./search: plugSearch",
-        "./search: searchProviderOf",
-        "./testing: TestReplay",
-        "./testing: replay",
         "./ui: FlagReader",
         "./ui: Tile",
         "./ui: useAnalytics",
@@ -5054,10 +5037,6 @@
         "export ./charts",
         "export ./openfeature",
         "export ./primitives",
-        "export ./react/next",
-        "export ./react/react-router",
-        "export ./react/tanstack-router",
-        "export ./search",
         "export ./views"
       ],
       "public": [
@@ -5114,6 +5093,7 @@
         "./app: AppFormField",
         "./app: AppFormLines",
         "./app: AppFormView",
+        "./app: AppGanttList",
         "./app: AppHasFilter",
         "./app: AppHome",
         "./app: AppHomeRule",
@@ -5386,6 +5366,7 @@
         "./app: flows",
         "./app: fromRecord",
         "./app: funnel",
+        "./app: gantt",
         "./app: header",
         "./app: headline",
         "./app: hero",
@@ -5690,6 +5671,7 @@
         "./maintenance: revokePlatformMembership",
         "./maintenance: revokeTenantMailLinks",
         "./maintenance: revokeTenantMembership",
+        "./maintenance: rotateDelegatedTokens",
         "./maintenance: rotateIntegrationSecrets",
         "./maintenance: setPlatformStatus",
         "./maintenance: tenantJobPolicies",
@@ -5825,6 +5807,7 @@
         "./page: FileFieldProps",
         "./page: Fragment",
         "./page: Gallery",
+        "./page: Gantt",
         "./page: Heading",
         "./page: HeadingProps",
         "./page: Icon",
@@ -6037,6 +6020,9 @@
         "./react/headless: useOptions",
         "./react/headless: useRecord",
         "./react/headless: useRows",
+        "./react/next: useNextNavigator",
+        "./react/react-router: useReactRouterNavigator",
+        "./react/tanstack-router: useTanStackNavigator",
         "./react: App",
         "./react: AppProps",
         "./react: Assistant",
@@ -6059,6 +6045,15 @@
         "./react: RouterMoves",
         "./react: browserNavigator",
         "./react: routerNavigator",
+        "./search: MEMORY_SEARCH_CONNECTION",
+        "./search: SearchDocument",
+        "./search: SearchIndex",
+        "./search: SearchProvider",
+        "./search: SearchScope",
+        "./search: SearchUnavailable",
+        "./search: memorySearchProvider",
+        "./search: plugSearch",
+        "./search: searchProviderOf",
         "./testing: AuthorizationCase",
         "./testing: BodyMatcher",
         "./testing: DecisionEvaluation",
@@ -6086,6 +6081,7 @@
         "./testing: TestReadAuditQuery",
         "./testing: TestRecordKey",
         "./testing: TestRefusal",
+        "./testing: TestReplay",
         "./testing: TestRequest",
         "./testing: TestResult",
         "./testing: TestRow",
@@ -6114,6 +6110,7 @@
         "./testing: createWorkflowDriver",
         "./testing: defineService",
         "./testing: evaluateDecision",
+        "./testing: replay",
         "./testing: roundTrips",
         "./testing: settled",
         "./testing: startService",
@@ -6356,10 +6353,14 @@
         "export ./policy",
         "export ./react",
         "export ./react/headless",
+        "export ./react/next",
+        "export ./react/react-router",
+        "export ./react/tanstack-router",
         "export ./schema/app.schema.json",
         "export ./schema/check.schema.json",
         "export ./schema/page.schema.json",
         "export ./schema/theme.schema.json",
+        "export ./search",
         "export ./testing",
         "export ./ui",
         "export ./ui/testing",
@@ -6374,10 +6375,6 @@
         "entry @mistriwork/mistri/charts",
         "entry @mistriwork/mistri/openfeature",
         "entry @mistriwork/mistri/primitives",
-        "entry @mistriwork/mistri/react/next",
-        "entry @mistriwork/mistri/react/react-router",
-        "entry @mistriwork/mistri/react/tanstack-router",
-        "entry @mistriwork/mistri/search",
         "entry @mistriwork/mistri/views"
       ],
       "public": [
@@ -6392,6 +6389,10 @@
         "entry @mistriwork/mistri/policy",
         "entry @mistriwork/mistri/react",
         "entry @mistriwork/mistri/react/headless",
+        "entry @mistriwork/mistri/react/next",
+        "entry @mistriwork/mistri/react/react-router",
+        "entry @mistriwork/mistri/react/tanstack-router",
+        "entry @mistriwork/mistri/search",
         "entry @mistriwork/mistri/testing",
         "entry @mistriwork/mistri/ui",
         "entry @mistriwork/mistri/ui/testing",
@@ -6416,22 +6417,22 @@
       ]
     },
     "package @mistriwork/search-sqlite": {
-      "preview": [
+      "public": [
         "entry @mistriwork/search-sqlite"
       ]
     },
     "package @mistriwork/search-postgres": {
-      "preview": [
+      "public": [
         "entry @mistriwork/search-postgres"
       ]
     },
     "package @mistriwork/search-typesense": {
-      "preview": [
+      "public": [
         "entry @mistriwork/search-typesense"
       ]
     },
     "package @mistriwork/challenge-turnstile": {
-      "preview": [
+      "public": [
         "entry @mistriwork/challenge-turnstile"
       ]
     },
@@ -6478,6 +6479,7 @@
         "command observe",
         "command policy",
         "command schema",
+        "command secrets",
         "command seed",
         "command shot",
         "command tenant",
@@ -6599,6 +6601,7 @@
         "flag --read-pool",
         "flag --recipes",
         "flag --record",
+        "flag --reindex",
         "flag --repeatable",
         "flag --replicas",
         "flag --resource",
@@ -6654,8 +6657,7 @@
         "command deploy",
         "command experiments",
         "command flags",
-        "command suite",
-        "flag --reindex"
+        "command suite"
       ]
     },
     "checkCodes": {

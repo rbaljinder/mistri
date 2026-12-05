@@ -124,11 +124,14 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    Lowered for 1.2.0 CSS slimdown: extracted 1,103 lines of strictly Workbench-only rules from `style.css` into
    `workbenchBase.css` and removed `/sql.css` from App first-paint `index.html` (both now imported by
    `workbenchLook.css`). Measured: public style 461.6 KB / 60.8 KB br, site style 465.3 KB / 61.6 KB br, app style
-   466.0 KB / 61.9 KB br; lowered ~3% above. */
+   466.0 KB / 61.9 KB br; lowered ~3% above.
+
+   Lowered for 1.3.1: `site` script measured 896.3 KB raw / 249.9 KB br (>5% under 978 KB / 272 KB after lazy-loading
+   `tenantTransport.ts`); lowered to ~3% above (946,000 raw / 264,000 br). */
 export const BUDGET = {
   mistri: {
     public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 487_000, br: 64_200 } },
-    site: { script: { raw: 978_000, br: 272_000 }, style: { raw: 491_000, br: 65_100 } },
+    site: { script: { raw: 946_000, br: 264_000 }, style: { raw: 491_000, br: 65_100 } },
     app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 492_000, br: 65_400 } },
   },
 };

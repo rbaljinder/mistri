@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/agent-ui",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Opt-in React workbench primitives (<AgentThread>, <AgentComposer>, <DiffView>) for coding-agent and AI IDE Mistri Apps, built on @mistriwork/mistri/ui and design tokens.",
   "keywords": [
     "mistri",
@@ -42,7 +42,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.3.0",
+    "@mistriwork/mistri": "1.3.1",
     "react": ">=19"
   },
   "engines": {

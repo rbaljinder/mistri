@@ -42,7 +42,7 @@ rows are a grid.
 | `calendar(date, primary, { end?, lines?, badge? })` | A month grid; with `end`, a bar across the days. |
 | `cards(primary, { value?, badge?, icon?, description?, lines?, facts?, image?, media? })` | A grid of cards; a page's related list takes the same. |
 | `tree(parent, primary, { lines? })` | A collapsible hierarchy over a self-referencing `parent` column (up to 2,000 rows). |
-| `gantt(start, end, primary, { by?, progress? })` | Bars along time from `start` to `end`, grouped in rows by `by` with optional `progress` (up to 500 rows; Preview). |
+| `gantt(start, end, primary, { by?, progress? })` | Bars along time from `start` to `end`, grouped in rows by `by` with optional `progress` (up to 500 rows). |
 | `customList(component, { show })` | Rows drawn by a custom component. |
 
 ## Dashboard sections

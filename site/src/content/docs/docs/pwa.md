@@ -9,9 +9,6 @@ An App opts into being an installable PWA with one key:
 ui: { pwa: true }
 ```
 
-**Preview.** It works as documented and may change in any 1.x release.
-`mistri check` lists it among the App's Preview features.
-
 ## What an opted-in App serves
 
 Nothing is written to disk and nothing joins the first-paint bundle. The
@@ -72,5 +69,5 @@ App.
 
 ## See also
 
-- [Status & roadmap](/docs/status/): PWA stays Preview at 1.0.
+- [Status & roadmap](/docs/status/): stable and preview features.
 - [The App DSL: ui](/docs/dsl-ui/): the `ui.pwa` key.
