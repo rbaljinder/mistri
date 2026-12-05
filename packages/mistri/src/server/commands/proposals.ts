@@ -32,18 +32,8 @@ const LIST_LIMIT = 200;
    agent, which nothing admits yet, so nothing here mints it. */
 const MAKERS: ReadonlySet<string> = new Set<MakerKind>(['assistant', 'job', 'decision', 'flow']);
 
-/**
- * A proposal refusal the command codes say but not with their usual status: a proposal past its time is 410, gone,
- * where every other `ineligible_state` is 409. `businessCommandHttpError` reads the status this carries.
- */
-export class ProposalRefusal extends BusinessCommandExecutionError {
-  constructor(
-    readonly status: 404 | 409 | 410,
-    reason: string,
-  ) {
-    super(status === 404 ? 'not_found' : 'ineligible_state', 'not_applied', undefined, undefined, reason);
-  }
-}
+import { ProposalRefusal } from './businessCommandHttpErrors.js';
+export { ProposalRefusal };
 const gone = () => new ProposalRefusal(410, 'This proposal has expired.');
 const taken = () => new ProposalRefusal(409, 'This proposal was already decided.');
 const missing = () => new ProposalRefusal(404, 'No such proposal.');

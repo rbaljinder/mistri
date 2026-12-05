@@ -14,7 +14,6 @@ import { basename, dirname, relative, resolve as resolvePath } from 'node:path';
 import { captureAppAuthRuntime, createAppAuth, ignoredAdminEnvironment } from '../auth/auth.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import { testControlFrom } from '../http/testControl.js';
-import { openWebhook } from '../webhooks.js';
 import type { Webhook } from '../commands/commandEffects.js';
 import { loadConfig, type Registry } from '@mistriwork/engine/server/connections.js';
 import { configLocations } from '@mistriwork/engine/server/config/locations.js';
@@ -24,11 +23,9 @@ import { appUsesCommands } from '../../shared/appCommandIds.js';
 import { appAdvisories, appProblems, assertAppScopes, mergeAppPages, reloadApp, type AppHost, type LoadedApp } from '../app/apps.js';
 import { loadedFiles, watchApp, watchedDirs } from '../app/appWatch.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
-import { loadHttpAppPolicy, type HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { appLive } from '../app/appLive.js';
-import { policyStartupLines } from './policyStartup.js';
-import { validateBusinessCommandStartup } from '../commands/businessCommandLoader.js';
 import { ensureAppRecordHistory, historyRules } from '../recordHistory.js';
 import { auditedResources, ensureAppReadAudit } from '../readAuditStore.js';
 import { ensureAppLive, liveStartupLines, settleLiveStartup } from '../live/liveBinding.js';
@@ -36,11 +33,7 @@ import { closeLiveStreams } from '../live/liveStream.js';
 import { closeAgentStreams } from '../http/agentStreamRoute.js';
 import { appKeepsInbox, ensureAppInbox } from '../inbox.js';
 import { InboxUnavailable } from '../../adapters/inbox/inbox.js';
-import { purgeAppAssistants, purgeOnSchedule } from '../assistant/assistantRetention.js';
-import { assistantStoreFor } from '../assistant/assistantStores.js';
-import { assistantModel } from '../assistant/assistantModel.js';
-import { appSendsEmail, createEmailOutbox, emailProblems } from '../email/outbox.js';
-import { appEmailsContacts } from '../email/contactMail.js';
+import { appEmailsContacts, appSendsEmail, emailProblems } from '../email/emailPredicates.js';
 import type { StoreTarget } from '../commands/appCommandEvents.js';
 import { diagnosticsFromEnvironment } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { collectCapacity } from '../operations/capacity.js';
@@ -60,14 +53,12 @@ import { closeDevClientHmr, retireDevClient } from '@mistriwork/engine/server/de
 import { refusalReasons } from '@mistriwork/engine/server/evidence.js';
 import { authoringApp } from '@mistriwork/engine/server/http/refusalReport.js';
 import { appHome, outward, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
-import { servesLinks } from '../links/linkLookup.js';
-import { configureLinkBase } from '../links/linkToken.js';
 import { appPublicLinks, configurePublicLinks, type PublicLinkRender } from '../links/publicLink.js';
 import { adviseConnectionLimits } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { startTelemetry } from '@mistriwork/engine/adapters/telemetry/start.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
-import { withTenantApiRequests } from '../tenant/tenantApiRequest.js';
 import { pausedTenantWriters } from '../tenant/tenantWriterHealth.js';
+import { freezeDeep } from '../api/apiHttpAdmission.js';
 import {
   emailConfigOf,
   emailOf,
@@ -268,7 +259,7 @@ export async function startServing(
     }
   }
   let server: ReturnType<typeof createApp> | undefined;
-  let outbox: ReturnType<typeof createEmailOutbox> | undefined;
+  let outbox: ReturnType<typeof import('../email/outbox.js').createEmailOutbox> | undefined;
   let stopAssistantPurge: (() => void) | undefined;
   let stopCdnPurge: (() => void) | undefined;
   let contactMail: import('../email/contactMail.js').ContactMail | undefined;
@@ -478,25 +469,33 @@ export async function startServing(
         `mistri: CDN cache purge failed (${tags.length} tag${tags.length === 1 ? '' : 's'}): ${(error as Error)?.message ?? String(error)}`,
       );
     });
-    for (const host of serving.apps) {
-      const app = host.app;
-      const scoped = app.app.connection;
-      const match = scoped && registry.list().find((c) => c.id === scoped || c.name === scoped);
-      if (!match || isTenantApp(app.app)) continue;
-      const missing = appMissingTables(app.app, (await track(loadAppRuntimeResources(registry, app.app, match.id))).schema);
-      if (stopping) return undefined;
-      if (!missing.length) continue;
-      const dir = relative(process.cwd(), app.dir ?? dirname(app.path)) || '.';
-      const quoted = missing.map((name) => `"${name}"`);
-      const named =
-        quoted.length === 1 ? `the table ${quoted[0]}` : `the tables ${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
-      const why =
-        `${app.path}: "${app.app.name}" declares ${named}, which ${match.name} does not have. ` +
-        `Apply the schema first: mistri migrate up --app ${dir} (mistri migrate diff init --app ${dir} writes the first migration from schema.sql).`;
-      console.error(`App error: ${why}`);
-      said = new Error(why);
-      throw said;
-    }
+    // Freeze served App definitions and connection configs so hot API admission checks
+    // use O(1) reference identity (`isDeeplyFrozen`) instead of walking every property per request.
+    for (const host of serving.apps) freezeDeep(host.app.app);
+    for (const cfg of registry.configs()) freezeDeep(cfg);
+
+    const checkMissingTables = async (): Promise<void> => {
+      for (const host of serving.apps) {
+        const app = host.app;
+        const scoped = app.app.connection;
+        const match = scoped && registry.list().find((c) => c.id === scoped || c.name === scoped);
+        if (!match || isTenantApp(app.app)) continue;
+        const missing = appMissingTables(app.app, (await track(loadAppRuntimeResources(registry, app.app, match.id))).schema);
+        if (stopping) return;
+        if (!missing.length) continue;
+        const dir = relative(process.cwd(), app.dir ?? dirname(app.path)) || '.';
+        const quoted = missing.map((name) => `"${name}"`);
+        const named =
+          quoted.length === 1 ? `the table ${quoted[0]}` : `the tables ${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+        const why =
+          `${app.path}: "${app.app.name}" declares ${named}, which ${match.name} does not have. ` +
+          `Apply the schema first: mistri migrate up --app ${dir} (mistri migrate diff init --app ${dir} writes the first migration from schema.sql).`;
+        console.error(`App error: ${why}`);
+        said = new Error(why);
+        throw said;
+      }
+    };
+
     /* Sign-in, for the app that asked. One per server: the session is a
      cookie on this origin, and two apps with two ideas of who is signed in
      would share it. The public URL is what the cookies and the OAuth
@@ -504,6 +503,8 @@ export async function startServing(
      address, unless MISTRI_PUBLIC_URL says otherwise. */
     const withAuth = serving.apps.filter((h) => h.app.app.auth);
     if (withAuth.length && serving.apps.length !== 1) {
+      await checkMissingTables();
+      if (stopping) return undefined;
       console.error('App error: an authenticated application requires its own application server.');
       throw new Error('An authenticated application requires its own application server.');
     }
@@ -514,6 +515,8 @@ export async function startServing(
     if (unread) console.error(unread);
     if (withAuth.length === 1) {
       if (opts.port === 0 && !opts.embedded) {
+        await checkMissingTables();
+        if (stopping) return undefined;
         console.error('App error: authenticated applications require a stable nonzero --port; choose a free port explicitly.');
         throw new Error('Authenticated applications require a stable nonzero --port.');
       }
@@ -527,35 +530,57 @@ export async function startServing(
           `http://127.0.0.1:${opts.port}`,
         ]),
       ];
-      try {
-        /* The OAuth authorization server issues tokens for the App's network
-           API: served only beside that API, never as a door to nothing. */
-        const oauth = apiOff ? undefined : oauthServerOf(registry);
-        if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
-          throw new Error(
-            `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Declare api in "${host.app.app.id}", or take "${host.app.app.id}" off its "apps".`,
-          );
-        }
-        const mail = emailOf(registry);
-        const auth = await track(
-          createAppAuth(host.app, {
-            baseURL: `${publicURL}${mount.base}`,
-            trustedOrigins,
-            excludeConnections: registry.configs(),
-            identity: identityProvidersOf(registry),
-            embed: embedIssuersOf(registry),
-            scim: scimDirectoriesOf(registry),
-            ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
-            listenHost: opts.host,
-            ...(opts.dev && process.env.NODE_ENV !== 'production' && !host.app.build ? { development: true } : {}),
-            ...(mail ? { mail } : {}),
-            ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
-          }).then((auth) => {
-            host.auth = auth;
-            return auth;
-          }),
-        );
+      /* The OAuth authorization server issues tokens for the App's network
+         API: served only beside that API, never as a door to nothing. */
+      const oauth = apiOff ? undefined : oauthServerOf(registry);
+      if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
+        await checkMissingTables();
         if (stopping) return undefined;
+        const err = new Error(
+          `the config file's OAuth authorization server "${oauth.name}" issues tokens for "${host.app.app.id}"'s API, which this server does not serve. Declare api in "${host.app.app.id}", or take "${host.app.app.id}" off its "apps".`,
+        );
+        console.error(`App error: ${startupReport(err)}`);
+        throw err;
+      }
+      const mail = emailOf(registry);
+      // Overlap data-DB introspection (missing-tables check + pool warmup) with Better Auth
+      // initialization & auth-DB attestation so cold start pays one DB wait instead of two.
+      if (!isTenantApp(host.app.app)) {
+        for (const entry of registry.list()) {
+          if (entry.id !== host.app.app.connection && entry.name !== host.app.app.connection) {
+            void track(registry.open(entry.id).catch(() => {}));
+          }
+        }
+      }
+      const missingPromise = checkMissingTables();
+      const authPromise = track(
+        createAppAuth(host.app, {
+          baseURL: `${publicURL}${mount.base}`,
+          trustedOrigins,
+          excludeConnections: registry.configs(),
+          identity: identityProvidersOf(registry),
+          embed: embedIssuersOf(registry),
+          scim: scimDirectoriesOf(registry),
+          ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+          listenHost: opts.host,
+          ...(opts.dev && process.env.NODE_ENV !== 'production' && !host.app.build ? { development: true } : {}),
+          ...(mail ? { mail } : {}),
+          ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
+        }),
+      );
+      const [missingResult, authResult] = await Promise.allSettled([missingPromise, authPromise]);
+      if (missingResult.status === 'rejected') {
+        if (authResult.status === 'fulfilled') await Promise.resolve(authResult.value.close()).catch(() => {});
+        throw missingResult.reason;
+      }
+      if (authResult.status === 'rejected') {
+        console.error(`App error: ${startupReport(authResult.reason)}`);
+        throw authResult.reason;
+      }
+      const auth = authResult.value;
+      host.auth = Object.freeze(auth);
+      if (stopping) return undefined;
+      try {
         /* Which store, and who chose it: the deployment's config file wins over the App's own auth.store (deploymentAuth.ts). */
         const chosen = authStoreFrom(host.app);
         console.log(
@@ -586,11 +611,18 @@ export async function startServing(
         console.error(`App error: ${startupReport(err)}`);
         throw err;
       }
+    } else {
+      await checkMissingTables();
+      if (stopping) return undefined;
     }
     if (opts.policy) {
       try {
         const host = serving.apps[0];
         const auth = host.auth!;
+        const [{ loadHttpAppPolicy }, { withTenantApiRequests }] = await Promise.all([
+          import('../policy/appPolicyHttp.js'),
+          import('../tenant/tenantApiRequest.js'),
+        ]);
         await track(
           loadHttpAppPolicy({
             registry,
@@ -609,6 +641,7 @@ export async function startServing(
         startedModules = moduleTexts();
         if (stopping) return undefined;
       } catch (error) {
+        const { policyStartupLines } = await import('./policyStartup.js');
         for (const line of await policyStartupLines(error, serving.apps[0]?.app)) console.error(line);
         said = error;
         throw error;
@@ -647,20 +680,28 @@ export async function startServing(
       console.log(`mistri: ${line}`);
     /* The assistant's conversations likewise: a store provisioned once, attested here —
        when there is a model to talk to; without one the assistant is not offered at all. */
-    for (const host of serving.apps) {
-      if (!host.app.app.assistant || !assistantModel()) continue;
-      try {
-        await track(assistantStoreFor(registry, host));
-      } catch (error) {
-        console.error(`App error: ${startupReport(error)}`);
-        throw error;
+    if (serving.apps.some((host) => host.app.app.assistant)) {
+      const [{ assistantModel }, { assistantStoreFor }, { purgeAppAssistants, purgeOnSchedule }] = await Promise.all([
+        import('../assistant/assistantModel.js'),
+        import('../assistant/assistantStores.js'),
+        import('../assistant/assistantRetention.js'),
+      ]);
+      if (assistantModel()) {
+        for (const host of serving.apps) {
+          if (!host.app.app.assistant) continue;
+          try {
+            await track(assistantStoreFor(registry, host));
+          } catch (error) {
+            console.error(`App error: ${startupReport(error)}`);
+            throw error;
+          }
+          if (stopping) return undefined;
+        }
+        /* And kept for the retention period, as a tenant App's are: purged now and every six hours, over the Apps
+           served at the time, so a reload that adds or drops an assistant is followed. */
+        stopAssistantPurge = purgeOnSchedule(() => track(purgeAppAssistants(registry, serving.apps, Date.now())));
       }
-      if (stopping) return undefined;
     }
-    /* And kept for the retention period, as a tenant App's are: purged now and every six hours, over the Apps
-       served at the time, so a reload that adds or drops an assistant is followed. */
-    if (serving.apps.some((host) => host.app.app.assistant) && assistantModel())
-      stopAssistantPurge = purgeOnSchedule(() => track(purgeAppAssistants(registry, serving.apps, Date.now())));
     /* A `noOverlap` on PostgreSQL is the database's to hold (appDataRules.ts): an App whose table lacks the
        exclusion constraint does not serve, with the statement to run. Served without it, a rule that held in
        development on SQLite would be nothing at all here. */
@@ -755,7 +796,10 @@ export async function startServing(
           throw new Error(`"analytics" names App "${analyticsConfig.app}", but this server serves "${only.app.app.id}".`);
         if (isTenantApp(only.app.app)) throw new Error('analytics for tenant Apps is not available yet.');
         const opened = new Map<string, Webhook>();
-        const { openAnalyticsHost, bindAnalyticsServer } = await import('../analytics/host.js');
+        const [{ openAnalyticsHost, bindAnalyticsServer }, { openWebhook }] = await Promise.all([
+          import('../analytics/host.js'),
+          import('../webhooks.js'),
+        ]);
         analytics = await track(
           openAnalyticsHost({
             configuration: analyticsConfig,
@@ -779,6 +823,7 @@ export async function startServing(
       }
     }
     if (serving.apps.some((host) => appSendsEmail(host.app.app))) {
+      const { createEmailOutbox } = await import('../email/outbox.js');
       outbox = createEmailOutbox({
         registry,
         hosts: () => serving.apps,
@@ -935,6 +980,10 @@ export async function startServing(
                     }
                     let policy: HttpAppPolicy;
                     try {
+                      const [{ loadHttpAppPolicy }, { withTenantApiRequests }] = await Promise.all([
+                        import('../policy/appPolicyHttp.js'),
+                        import('../tenant/tenantApiRequest.js'),
+                      ]);
                       policy = await loadHttpAppPolicy({
                         registry,
                         app: candidate.app.app,
@@ -1047,6 +1096,7 @@ export async function startServing(
                         const resources = await loadAppRuntimeResources(registry, candidate.app.app, owner, (id) =>
                           releases.push(registry.lease(id)),
                         );
+                        const { validateBusinessCommandStartup } = await import('../commands/businessCommandLoader.js');
                         await validateBusinessCommandStartup(
                           candidate.app.app,
                           serving.commands.registry,
@@ -1172,6 +1222,9 @@ export async function startServing(
      and something is already there, roll on to the next one and say so; if it
      was named explicitly with --port, respect that and fail with one clear
      line rather than a guess the caller did not ask for. */
+    const appHasLinks = (app: AppHost['app']['app']) =>
+      Object.values(app.resources ?? {}).some((resource) => resource.links && Object.keys(resource.links).length > 0);
+    const linkTokenMod = serving.apps.some((host) => appHasLinks(host.app.app)) ? await import('../links/linkToken.js') : undefined;
     const FIRST_PORT = opts.port;
     activeServer.on('error', (err: NodeJS.ErrnoException) => {
       if (stopping) {
@@ -1207,11 +1260,16 @@ export async function startServing(
       }
       /* A capability link is minted for the address a recipient opens, which is known once the port is (links/linkToken.ts). */
       const origin = publicUrl(opts, mount.base).replace(/\/+$/, '');
-      for (const host of serving.apps)
-        if (servesLinks(host.app.app))
-          stopWatchers.push(
-            configureLinkBase(host.app.app.id, origin + outward(mount, `/${encodeURIComponent(host.app.app.id)}/l`).slice(0, -2)),
-          );
+      if (linkTokenMod) {
+        for (const host of serving.apps)
+          if (appHasLinks(host.app.app))
+            stopWatchers.push(
+              linkTokenMod.configureLinkBase(
+                host.app.app.id,
+                origin + outward(mount, `/${encodeURIComponent(host.app.app.id)}/l`).slice(0, -2),
+              ),
+            );
+      }
       // A public link (context.publicLink) in an App without tenants: a tenant App's is said by its tenant's address.
       for (const host of serving.apps)
         if (!isTenantApp(host.app.app)) stopWatchers.push(configurePublicLinks(host.app.app.id, (path) => origin + outward(mount, path)));

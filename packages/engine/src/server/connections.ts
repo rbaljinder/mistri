@@ -393,6 +393,18 @@ export class Registry {
     return [...this.entries.values()].map((e) => e.config);
   }
 
+  /** True when open read-pooled adapters exist and all of them would immediately refuse the current caller. */
+  readPoolSaturated(): boolean {
+    let checked = 0;
+    for (const entry of this.entries.values()) {
+      const check = entry.adapter?.readPoolSaturated;
+      if (!check) continue;
+      checked++;
+      if (!check.call(entry.adapter)) return false;
+    }
+    return checked > 0;
+  }
+
   /**
    * One connection's URL as opening it would read it (see `openableUrls`): what a store beside it must be
    * located by, since the stored text may be a `${VAR}` reference.
@@ -662,18 +674,15 @@ export class Registry {
           label: entry.config.name,
           // An address a browser beyond this machine typed reaches the public network only, with nothing filled in.
           ...(entry.sealed ? { network: UNTRUSTED_NETWORK } : {}),
-          ...(entry.config.pool
-            ? {
-                postgres: {
-                  ...(entry.config.pool.read !== undefined ? { readers: entry.config.pool.read } : {}),
-                  ...(entry.config.pool.write !== undefined ? { writers: entry.config.pool.write } : {}),
-                  ...(entry.config.pool.idleSeconds !== undefined ? { idleSeconds: entry.config.pool.idleSeconds } : {}),
-                  ...(entry.config.pool.minIdle !== undefined ? { minIdle: entry.config.pool.minIdle } : {}),
-                  ...(entry.config.pool.connectTimeoutMs !== undefined ? { connectTimeoutMs: entry.config.pool.connectTimeoutMs } : {}),
-                  ...(entry.config.pool.queryTimeoutMs !== undefined ? { queryTimeoutMs: entry.config.pool.queryTimeoutMs } : {}),
-                },
-              }
-            : {}),
+          postgres: {
+            pipelineReads: true,
+            ...(entry.config.pool?.read !== undefined ? { readers: entry.config.pool.read } : {}),
+            ...(entry.config.pool?.write !== undefined ? { writers: entry.config.pool.write } : {}),
+            ...(entry.config.pool?.idleSeconds !== undefined ? { idleSeconds: entry.config.pool.idleSeconds } : {}),
+            ...(entry.config.pool?.minIdle !== undefined ? { minIdle: entry.config.pool.minIdle } : {}),
+            ...(entry.config.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: entry.config.pool.connectTimeoutMs } : {}),
+            ...(entry.config.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: entry.config.pool.queryTimeoutMs } : {}),
+          },
         });
       }
       const read = await adapter.introspect();

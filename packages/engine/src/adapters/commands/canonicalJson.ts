@@ -79,7 +79,20 @@ export function snapshot(
   };
   const string = (text: string) => {
     const len = text.length;
-    if (len > maxBytes - bytes) invalid();
+    if (len + 2 > maxBytes - bytes) invalid();
+    let plainAscii = true;
+    for (let i = 0; i < len; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 32 || c === 34 || c === 92 || c >= 0x80) {
+        plainAscii = false;
+        break;
+      }
+    }
+    if (plainAscii) {
+      bytes += len + 2;
+      tokens.push('"' + text + '"');
+      return;
+    }
     const rawBytes = Buffer.byteLength(text, 'utf8');
     if (rawBytes > maxBytes - bytes) invalid();
     const encoded = JSON.stringify(text);

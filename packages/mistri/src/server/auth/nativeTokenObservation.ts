@@ -13,8 +13,7 @@ import { isAsyncFunction, isGeneratorFunction, isPromise, isProxy } from 'node:u
 import { captureTenantData, recordRefusalCause } from '@mistriwork/engine/server/evidence.js';
 import { preparedDirectClient, type PgQuery, type PgClient, type PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { apiReadCacheTtlMs } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
-import { assertPostgresAuthStore } from '../../adapters/auth/postgresAuthStore.js';
-import { layoutTrust } from '../../adapters/commands/postgresRelations.js';
+import { assertPostgresAuthStore, authStoreLayoutTrust } from '../../adapters/auth/postgresAuthStore.js';
 import { POSTGRES_STORE_META_TABLE, STORE_META_TABLE, postgresStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
 import { cachedStatement } from '@mistriwork/engine/adapters/sqlite.js';
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
@@ -44,7 +43,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AppAuthRuntime, AppAuthRuntimeBinding } from './auth.js';
 
 const MAX_API_TOKEN_CACHE = 4_096;
-const credentialDigest = (raw: string): string => createHash('sha256').update(raw).digest('base64url');
+const credentialDigests = new Map<string, string>();
+const credentialDigest = (raw: string): string => {
+  let digest = credentialDigests.get(raw);
+  if (digest === undefined) {
+    digest = createHash('sha256').update(raw).digest('base64url');
+    if (credentialDigests.size >= MAX_API_TOKEN_CACHE) credentialDigests.delete(credentialDigests.keys().next().value!);
+    credentialDigests.set(raw, digest);
+  }
+  return digest;
+};
 
 /** The runtime-private lookups auth.ts lends an observer: the genuine binding, the native store, the OAuth ceiling. */
 interface NativeTokenOwner<Store> {
@@ -94,7 +102,14 @@ export async function acquirePostgresTokenObservation(
     const tenant = tenantCatalog === undefined ? undefined : captureTenantData(tenantCatalog);
     if (tenant ? commands !== undefined || capturedApp.auth?.rows !== 'tenant' : capturedApp.auth?.rows === 'tenant' || !capturedSchema)
       return refuse();
-    const commandContext = commands && captureApiTokenCommandContext(capturedApp, capturedSchema!, commands.registry, commands.evidence);
+    const commandContext =
+      commands &&
+      (await import('./apiTokenCommandContext.js')).captureApiTokenCommandContext(
+        capturedApp,
+        capturedSchema!,
+        commands.registry,
+        commands.evidence,
+      );
     if (!commandContext && !tenant) {
       assertAppApiContext(capturedApp);
       checkApiReadCatalog(capturedApp.api, capturedApp, capturedSchema!);
@@ -107,7 +122,7 @@ export async function acquirePostgresTokenObservation(
       binding.assertCurrent();
       if (retired || owner.stores.get(runtime) !== pool) return refuse();
     };
-    const trust = layoutTrust();
+    const trust = authStoreLayoutTrust(pool);
     const authTokenTable = runtimeTable('postgres', 'auth_api_token');
     const transaction = <T>(
       work: (client: PgQuery, operations: TransactionOperations, tableLocked: boolean) => Promise<T>,
@@ -305,14 +320,71 @@ export async function acquirePostgresTokenObservation(
           // Claim before the first await; concurrent calls cannot reuse a send.
           handedOff.add(expectedHandle);
           const cached = cacheTtlMs > 0 ? cachedHandles.get(expectedHandle) : undefined;
-          if (
-            cached &&
+          const credentialMatchesCached =
+            cached !== undefined &&
             typeof credential === 'string' &&
-            (handleCredentials.get(expectedHandle) === credential || credentialDigest(credential) === cached.digest) &&
-            now < cached.validUntil &&
-            cached.epoch === currentEpoch()
-          ) {
+            (handleCredentials.get(expectedHandle) === credential || credentialDigest(credential) === cached.digest);
+          if (credentialMatchesCached && now < cached.validUntil && cached.epoch === currentEpoch()) {
             current();
+            entered = true;
+            const result: unknown = send();
+            if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
+            if (result !== undefined) return refuse();
+            current();
+            return Object.freeze({ stage: 'token-handoff' as const, outcome: 'complete' as const });
+          }
+          // When read caching is enabled and a handle crossed its 30s TTL boundary while the
+          // business query ran, coalesce concurrent revalidations onto a single fresh DB observation
+          // instead of stampeding the auth store with N parallel LOCK TABLE transactions.
+          if (credentialMatchesCached) {
+            const digest = cached.digest;
+            const refreshed = getCached(digest);
+            let observed: Observation;
+            if (refreshed && refreshed.validUntil > cached.validUntil && refreshed.epoch === currentEpoch()) {
+              observed = refreshed.value;
+            } else {
+              const epochBefore = currentEpoch();
+              const loadFresh = () =>
+                transaction(
+                  (client, operations, tableLocked) =>
+                    observePostgresAccountToken(
+                      client,
+                      operations,
+                      {
+                        app: observeInput.app,
+                        schema: observeInput.schema,
+                        storeId,
+                        assertCurrent: current,
+                        trust,
+                        tableLocked,
+                        knownSubject: expected.subject,
+                        ...owner.oauthOf(runtime),
+                      },
+                      credential,
+                      Date.now,
+                      commandContext?.catalog,
+                      tenant,
+                    ),
+                  true,
+                );
+              let flight = inFlight.get(digest);
+              if (!flight || flight.epoch !== epochBefore) {
+                const started: InFlightObservation = {
+                  epoch: epochBefore,
+                  promise: loadFresh().finally(() => {
+                    if (inFlight.get(digest) === started) inFlight.delete(digest);
+                  }),
+                };
+                inFlight.set(digest, started);
+                flight = started;
+              }
+              observed = await flight.promise;
+              if (flight.epoch !== currentEpoch()) observed = await loadFresh();
+              else putCached(digest, observed, flight.epoch);
+            }
+            current();
+            if (!(observed.expiresAt > Date.now()) || (observed !== expected && JSON.stringify(observed) !== JSON.stringify(expected)))
+              return refuse();
             entered = true;
             const result: unknown = send();
             if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});

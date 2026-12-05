@@ -49,7 +49,7 @@ import {
 } from './postgresCatalogRows.js';
 import { Refusal } from './adapter.js';
 import type { EpochCache } from './epochCache.js';
-import type { PgQuery } from './postgresPool.js';
+import { pipelines, type PgQuery } from './postgresPool.js';
 import { RESERVED_SCHEMAS } from './reservedSql.js';
 import { POSTGRES_INLINE_STYLE, POSTGRES_STYLE, type SqlStyle } from '../shared/filter.js';
 
@@ -93,10 +93,13 @@ interface CatalogSource {
   readonly dialect: 'postgres';
 }
 
-/** True when `db` is a Pool or pipelined pg client that handles concurrent `query()` calls without deprecation warnings. */
-function supportsConcurrentQueries(db: PgQuery): boolean {
-  const candidate = db as { pipeline?: unknown; totalCount?: unknown; connect?: unknown };
-  return candidate.pipeline === true || (typeof candidate.connect === 'function' && typeof candidate.totalCount === 'number');
+/** True when `db` is a Pool or pipelined session-mode pg client that handles concurrent `query()` calls without deprecation warnings. */
+export function supportsConcurrentQueries(db: PgQuery): boolean {
+  const candidate = db as { pipeline?: unknown; totalCount?: unknown; connect?: unknown; settle?: unknown };
+  if (typeof candidate.settle === 'function') return false;
+  return (
+    pipelines(db) || candidate.pipeline === true || (typeof candidate.connect === 'function' && typeof candidate.totalCount === 'number')
+  );
 }
 
 export async function describePostgresCatalog(db: PgQuery, source: CatalogSource): Promise<DatabaseSchema> {
@@ -129,32 +132,68 @@ export async function describePostgresCatalog(db: PgQuery, source: CatalogSource
           ORDER BY n.nspname, c.relname`,
         [schemaParam],
       ),
-    /* 2. Columns, in one pass over information_schema. */
+    /* 2. Columns, directly over pg_catalog (same shape & privilege filter as
+          information_schema.columns, without expanding the full system view or
+          running correlated pg_enum lookups on non-enum columns). */
     () =>
       db.query(
-        /* `col_description` joined on rather than left out.
-
-           A column comment is the table's own documentation — the one place a
-           schema explains itself — and SQLite has none to read. It lives in `pg_description` rather
-           than `information_schema`, which is why it needs the join. */
-        `SELECT c.table_schema, c.table_name, c.column_name, c.data_type,
-                c.is_nullable, c.column_default, c.ordinal_position, c.is_identity, c.identity_generation, c.is_generated,
-                c.character_maximum_length, c.numeric_scale,
-                col_description(pc.oid, c.ordinal_position::int) AS comment,
+        `SELECT n.nspname AS table_schema,
+                c.relname AS table_name,
+                a.attname::text AS column_name,
+                CASE
+                  WHEN t.typtype = 'd' THEN
+                    CASE
+                      WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY'
+                      WHEN bn.nspname = 'pg_catalog' THEN format_type(t.typbasetype, NULL)
+                      ELSE 'USER-DEFINED'
+                    END
+                  ELSE
+                    CASE
+                      WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY'
+                      WHEN tn.nspname = 'pg_catalog' THEN format_type(a.atttypid, NULL)
+                      ELSE 'USER-DEFINED'
+                    END
+                END AS data_type,
+                CASE WHEN a.attnotnull OR (t.typtype = 'd' AND t.typnotnull) THEN 'NO' ELSE 'YES' END AS is_nullable,
+                CASE WHEN a.attgenerated = '' THEN pg_get_expr(ad.adbin, ad.adrelid) ELSE NULL END AS column_default,
+                a.attnum::int AS ordinal_position,
+                CASE WHEN a.attidentity IN ('a','d') THEN 'YES' ELSE 'NO' END AS is_identity,
+                CASE a.attidentity WHEN 'a' THEN 'ALWAYS' WHEN 'd' THEN 'BY DEFAULT' ELSE NULL END AS identity_generation,
+                CASE WHEN a.attgenerated <> '' THEN 'ALWAYS' ELSE 'NEVER' END AS is_generated,
+                CASE WHEN COALESCE(NULLIF(t.typbasetype, 0), a.atttypid) IN (1042, 1043)
+                          AND (CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) > 0
+                     THEN (CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) - 4
+                     ELSE NULL END AS character_maximum_length,
+                CASE WHEN COALESCE(NULLIF(t.typbasetype, 0), a.atttypid) = 1700
+                          AND (CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) > 0
+                     THEN CASE WHEN (((CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) - 4) & 65535) > 32767
+                               THEN (((CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) - 4) & 65535) - 65536
+                               ELSE (((CASE WHEN t.typtype = 'd' THEN t.typtypmod ELSE a.atttypmod END) - 4) & 65535) END
+                     ELSE NULL END AS numeric_scale,
+                col_description(c.oid, a.attnum) AS comment,
                 /* Cast to text before aggregating: enumlabel has type "name",
                    and the driver hands a name[] back as the literal string
-                   '{open,held,closed}' rather than an array — the same value,
-                   typed as something no caller can use. */
-                (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder)
-                   FROM pg_enum e
-                   JOIN pg_type t ON t.oid = e.enumtypid
-                   JOIN pg_namespace tn ON tn.oid = t.typnamespace
-                  WHERE t.typname = c.udt_name AND tn.nspname = c.udt_schema) AS enum_labels
-           FROM information_schema.columns c
-           LEFT JOIN pg_namespace pn ON pn.nspname = c.table_schema
-           LEFT JOIN pg_class pc ON pc.relname = c.table_name AND pc.relnamespace = pn.oid
-          WHERE c.table_schema ${source.schemas.length ? '= ANY($1)' : '<> ALL($1)'}
-          ORDER BY c.table_schema, c.table_name, c.ordinal_position`,
+                   '{open,held,closed}' rather than an array. Only queried for
+                   columns whose type (or domain base type) is an enum. */
+                CASE
+                  WHEN t.typtype = 'e' THEN (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = t.oid)
+                  WHEN bt.typtype = 'e' THEN (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = bt.oid)
+                  ELSE NULL
+                END AS enum_labels
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+           JOIN pg_type t ON t.oid = a.atttypid
+           JOIN pg_namespace tn ON tn.oid = t.typnamespace
+           LEFT JOIN pg_type bt ON t.typtype = 'd' AND bt.oid = t.typbasetype
+           LEFT JOIN pg_namespace bn ON bn.oid = bt.typnamespace
+           LEFT JOIN pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum
+          WHERE c.relkind IN ('r','v','m','p','f')
+            AND ${notExtensionMember('c')}
+            ${filterSchemas}
+            AND n.nspname !~ '^pg_(toast_)?temp_'
+            AND (pg_has_role(c.relowner, 'USAGE') OR has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES'))
+          ORDER BY n.nspname, c.relname, a.attnum`,
         [schemaParam],
       ),
     /* Checks, for the other half of the vocabulary. A `status text CHECK
@@ -227,7 +266,9 @@ export async function describePostgresCatalog(db: PgQuery, source: CatalogSource
            JOIN pg_catalog.pg_class c      ON c.oid ${EQ} con.conrelid
            JOIN pg_catalog.pg_namespace n  ON n.oid ${EQ} c.relnamespace
           WHERE con.contype ${EQ} 'p'
+            ${filterSchemas}
           ORDER BY n.nspname, c.relname, con.conname`,
+        [schemaParam],
       ),
     /* Only the leading column of each index.
 
@@ -260,7 +301,9 @@ export async function describePostgresCatalog(db: PgQuery, source: CatalogSource
            JOIN pg_namespace n ON n.oid = c.relnamespace
            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
           WHERE i.indisvalid
+            ${filterSchemas}
           ORDER BY n.nspname, c.relname, a.attname`,
+        [schemaParam],
       ),
   ] as const;
 

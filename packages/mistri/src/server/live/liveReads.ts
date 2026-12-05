@@ -35,8 +35,19 @@ function strings(value: unknown, out: Set<string>, depth = 0): boolean {
     if (value.length <= 256 && IDENTIFIER.test(value)) out.add(value);
     return true;
   }
-  if (Array.isArray(value)) return value.every((item) => strings(item, out, depth + 1));
-  if (value && typeof value === 'object') return Object.values(value).every((item) => strings(item, out, depth + 1));
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (!strings(value[i], out, depth + 1)) return false;
+    }
+    return true;
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const k in obj) {
+      if (Object.hasOwn(obj, k) && !strings(obj[k], out, depth + 1)) return false;
+    }
+    return true;
+  }
   return true;
 }
 

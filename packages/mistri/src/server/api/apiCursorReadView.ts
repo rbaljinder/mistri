@@ -202,6 +202,7 @@ interface CachedSimpleBaseline {
   readonly plan: ReturnType<typeof planApiReadRequest> | ReturnType<typeof planApiViewReadRequest>;
   readonly baseline: ReturnType<typeof buildCheckedReadView>;
   readonly orderKey: string;
+  readonly queryFingerprint: string;
 }
 const simpleBaselineCache = new WeakMap<object, WeakMap<object, Map<string, CachedSimpleBaseline>>>();
 
@@ -242,9 +243,50 @@ export function createApiCursorReadView(
       : checkApiReadCatalog(capturedApp.api!, capturedApp, capturedSchema);
     const operation = catalog.operations.find((operation) => operation.id === raw.operationId);
     if (!operation || operation.kind === 'item') return refuse();
-    const canCacheSimple = trustedFrozen && chosen === undefined && !raw.query.includes('cursor=');
+    // Fast-path simple cursor extraction: when the query has a single plain `cursor=<token>`
+    // parameter and no duplicate/encoded `cursor` spelling, strip it ONLY to look up the
+    // cached baseline plan/view while preserving exact strict validation semantics.
+    let cursorFromFastStrip: string | undefined;
+    let baselineQuery = raw.query;
+    let canCacheSimple = trustedFrozen && chosen === undefined;
+    if (canCacheSimple && raw.query.includes('cursor')) {
+      const stripped = raw.query.startsWith('?') ? raw.query.slice(1) : raw.query;
+      const parts = stripped.split('&');
+      const kept: string[] = [];
+      let foundCursor: string | undefined;
+      let clean = true;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i]!;
+        const eq = part.indexOf('=');
+        const rawKey = eq >= 0 ? part.slice(0, eq) : part;
+        if (rawKey.includes('%') || rawKey.includes('+')) {
+          clean = false;
+          break;
+        }
+        if (rawKey === 'cursor') {
+          if (foundCursor !== undefined || eq < 0) {
+            clean = false;
+            break;
+          }
+          const rawVal = part.slice(eq + 1);
+          if (!rawVal || rawVal.includes('%') || rawVal.includes('+')) {
+            clean = false;
+            break;
+          }
+          foundCursor = rawVal;
+        } else {
+          kept.push(part);
+        }
+      }
+      if (clean && foundCursor !== undefined) {
+        cursorFromFastStrip = foundCursor;
+        baselineQuery = kept.join('&');
+      } else {
+        canCacheSimple = false;
+      }
+    }
     let simpleMap: Map<string, CachedSimpleBaseline> | undefined;
-    const simpleKey = canCacheSimple ? `${operation.id}\0${integers}\0${raw.query}` : '';
+    const simpleKey = canCacheSimple ? `${operation.id}\0${integers}\0${baselineQuery}` : '';
     let cachedSimple: CachedSimpleBaseline | undefined;
     if (canCacheSimple) {
       let bySchema = simpleBaselineCache.get(catalog);
@@ -256,10 +298,15 @@ export function createApiCursorReadView(
     let plan: ReturnType<typeof planApiReadRequest> | ReturnType<typeof planApiViewReadRequest>;
     let baseline: ReturnType<typeof buildCheckedReadView>;
     let orderKey: string;
+    let cachedQueryFingerprint: string | undefined;
     if (cachedSimple) {
-      plan = cachedSimple.plan;
+      plan =
+        cursorFromFastStrip === undefined
+          ? cachedSimple.plan
+          : (Object.freeze({ ...cachedSimple.plan, unverifiedCursor: cursorFromFastStrip }) as typeof cachedSimple.plan);
       baseline = cachedSimple.baseline;
       orderKey = cachedSimple.orderKey;
+      cachedQueryFingerprint = cachedSimple.queryFingerprint;
     } else {
       // Parse the ORIGINAL request first, including duplicate/encoded cursor
       // spellings. Only a successful strict parse permits removing that member.
@@ -281,12 +328,25 @@ export function createApiCursorReadView(
       orderKey = plan.order.map((o) => `${o.column}:${o.direction}`).join('\0');
       if (
         simpleMap &&
-        plan.unverifiedCursor === undefined &&
         plan.filters.length === 0 &&
-        !('standingFilter' in plan && plan.standingFilter !== undefined)
+        !('standingFilter' in plan && plan.standingFilter !== undefined) &&
+        (plan.unverifiedCursor === undefined || cursorFromFastStrip === plan.unverifiedCursor)
       ) {
+        const qfp = boundedCache(
+          simpleQueryFingerprintCache,
+          `${baselinePlan.resource}\0${baselinePlan.responseFields.join('\0')}\0${baselinePlan.limit}\0${baselinePlan.count ? 1 : 0}`,
+          () =>
+            fingerprint({
+              resource: baselinePlan.resource,
+              filters: baselinePlan.filters,
+              fields: baselinePlan.responseFields,
+              limit: baselinePlan.limit,
+              count: baselinePlan.count,
+            }),
+        );
+        cachedQueryFingerprint = qfp;
         if (simpleMap.size >= 128) simpleMap.delete(simpleMap.keys().next().value!);
-        simpleMap.set(simpleKey, { plan, baseline, orderKey });
+        simpleMap.set(simpleKey, { plan: baselinePlan, baseline, orderKey, queryFingerprint: qfp });
       }
     }
     const actualCatalog = trustedFrozen
@@ -319,7 +379,8 @@ export function createApiCursorReadView(
       integers,
       scopeFingerprint: boundedCache(scopeFingerprintCache, scopeKey, () => fingerprint({ ...metadata, actualCatalog })),
       queryFingerprint:
-        plan.filters.length === 0 && !('standingFilter' in plan && plan.standingFilter !== undefined)
+        cachedQueryFingerprint ??
+        (plan.filters.length === 0 && !('standingFilter' in plan && plan.standingFilter !== undefined)
           ? boundedCache(
               simpleQueryFingerprintCache,
               `${plan.resource}\0${plan.responseFields.join('\0')}\0${plan.limit}\0${plan.count ? 1 : 0}`,
@@ -343,7 +404,7 @@ export function createApiCursorReadView(
               ...(plan.stage === 'resource-read-request-plan' && plan.segment !== undefined
                 ? { segment: plan.segment, standingFilter: plan.standingFilter }
                 : {}),
-            }),
+            })),
       orderFingerprint: boundedCache(orderFingerprintCache, orderKey, () => fingerprint(plan.order)),
     };
     let cursor: ReturnType<typeof createApiReadCursorCodec> | undefined;

@@ -1334,6 +1334,8 @@ export interface Adapter {
      (commands/commandJournalTypes.ts): an adapter that hosts its journal
      offers them, and the engine neither calls nor names them. */
 
+  /** True when the adapter's read pool admission line would immediately refuse the current caller. */
+  readPoolSaturated?(): boolean;
   close(): Promise<void>;
 }
 

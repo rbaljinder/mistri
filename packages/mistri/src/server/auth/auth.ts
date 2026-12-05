@@ -25,6 +25,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { loadBundledBetterAuth } from './betterAuthBundle.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
@@ -100,13 +101,13 @@ import {
 } from '@mistriwork/engine/server/startupWarnings.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-import { createSqliteAccountCommandTokenObserver } from './sqliteApiTokenObservation.js';
+import type { createSqliteAccountCommandTokenObserver } from './sqliteApiTokenObservation.js';
 
 import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
 
 import { timedSum } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 
-import { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
+import type { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
 
 import { createNativeSignInAge, RECENT_SIGN_IN_MAX_MS } from './nativeSignInAge.js';
 import { acquirePostgresTokenObservation, acquireSqliteTokenObservation } from './nativeTokenObservation.js';
@@ -761,7 +762,7 @@ function registerAppAuthRuntime(
   /* Listed once: a tenant request asks `assertCurrent` dozens of times, and
      listing the captured descriptors anew each time was one of the largest
      allocations a request made. The runtime itself is still read every time. */
-  const frozen = Object.isFrozen(runtime);
+  let frozen = Object.isFrozen(runtime);
   const descKeys = frozen ? [] : Object.keys(runtime);
   const descValues = frozen ? [] : descKeys.map((key) => Object.getOwnPropertyDescriptor(runtime, key)!);
   const prototype = Object.getPrototypeOf(runtime);
@@ -773,6 +774,8 @@ function registerAppAuthRuntime(
       if (closed()) return denyTenant();
       if (frozen) return;
       if (Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
+      const nowFrozen = Object.isFrozen(runtime);
+      if (nowFrozen && Reflect.ownKeys(runtime).length !== descKeys.length) return denyTenant();
       for (let i = 0; i < descKeys.length; i++) {
         const captured = descValues[i]!;
         const current = Object.getOwnPropertyDescriptor(runtime, descKeys[i]!);
@@ -781,11 +784,11 @@ function registerAppAuthRuntime(
           !('value' in current) ||
           current.value !== captured.value ||
           current.enumerable !== captured.enumerable ||
-          current.configurable !== captured.configurable ||
-          current.writable !== captured.writable
+          (!nowFrozen && (current.configurable !== captured.configurable || current.writable !== captured.writable))
         )
           return denyTenant();
       }
+      if (nowFrozen) frozen = true;
     } catch {
       return denyTenant();
     }
@@ -1299,64 +1302,102 @@ export async function createAppAuth(
 
   /* Imported through a variable so the type checker does not demand the
      package be installed to compile this file, and so a missing install is
-     one sentence naming the command. */
+     one sentence naming the command. When the build emitted a pre-bundled
+     `betterAuthCore.mjs` matching the installed `better-auth` version (and no
+     external `@better-auth/sso` / `@better-auth/scim` plugin is active, which
+     must share Node's module copy of `@better-auth/core/context`), loading the
+     single chunk skips ~400 ESM file stats and package.json reads at cold start. */
+  const hasExternalAuthPlugins =
+    sessions &&
+    ((opts.scim?.length ?? 0) > 0 ||
+      spec.providers.some((p) => typeof p === 'string' && p.startsWith('saml')) ||
+      (opts.identity ?? []).some((provider) => (provider as { protocol?: unknown }).protocol === 'saml'));
+  const canPreopenPgStore =
+    postgres &&
+    !hasExternalAuthPlugins &&
+    (!sessions || (environment.BETTER_AUTH_SECRET ?? '').trim().length >= 32) &&
+    !opts.scim?.length &&
+    !opts.identity?.length &&
+    spec.providers.every((p) => typeof p === 'string' && !p.startsWith('oidc') && !p.startsWith('saml'));
+  const earlyPgStore = canPreopenPgStore ? openPostgresAuthStore(store, { federation: false, scim: false }) : undefined;
+  void earlyPgStore?.catch(() => {});
+  let bundledAuth: Awaited<ReturnType<typeof loadBundledBetterAuth>>;
+  try {
+    bundledAuth = hasExternalAuthPlugins ? undefined : await loadBundledBetterAuth();
+  } catch (err) {
+    void earlyPgStore?.then(
+      (h) => h.close(),
+      () => {},
+    );
+    throw err;
+  }
   const load = async (name: string): Promise<Record<string, unknown>> => {
+    if (bundledAuth && Object.hasOwn(bundledAuth.modules, name)) return bundledAuth.modules[name]!;
     try {
       return (await import(name)) as Record<string, unknown>;
     } catch {
       throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
     }
   };
-  const [
-    { betterAuth },
-    { toNodeHandler, fromNodeHeaders },
-    { admin },
-    { createAuthMiddleware },
-    { getMigrations },
-    { transactions, jose, APIError },
-  ] = await Promise.all([
-    load('better-auth') as Promise<{ betterAuth: (o: Record<string, unknown>) => AuthLike }>,
-    load('better-auth/node') as Promise<{
-      toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-      fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
-    }>,
-    load('better-auth/plugins/admin') as Promise<{ admin: (o: Record<string, unknown>) => unknown }>,
-    load('better-auth/api') as Promise<{
-      createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
-    }>,
-    load('better-auth/db/migration') as Promise<{
-      getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
-    }>,
-    /* Better Auth's own transaction context, which its adapter calls read: the
-       account-administration trail joins a change's transaction through it. The
-       context lives in module state, so it must be the very copy better-auth
-       loaded: resolved from better-auth's own place, never ours, a second copy
-       (another version hoisted beside it) would put the trail outside the
-       change's transaction without a word. */
-    (async () => {
-      try {
-        const fromBetterAuth = createRequire(import.meta.resolve('better-auth'));
-        const beside = async (name: string) => (await import(pathToFileURL(fromBetterAuth.resolve(name)).href)) as Record<string, unknown>;
-        const [txMod, joseMod, errorMod] = await Promise.all([
-          beside('@better-auth/core/context'),
-          /* The ID token verifier (identityProviders.ts): jose, the copy
-             Better Auth itself verifies with, and its error class, so a hook's
-             refusal is one Better Auth recognises and sends back with a code. */
-          beside('jose'),
-          beside('@better-auth/core/error'),
-        ]);
-        return {
-          transactions: txMod as unknown as AuditTransactions & {
-            tryGetCurrentAuthEndpointContext(): object | undefined;
+  const [{ betterAuth }, { toNodeHandler, fromNodeHeaders }, { admin }, { createAuthMiddleware }, { transactions, jose, APIError }] =
+    bundledAuth
+      ? [
+          bundledAuth.modules['better-auth'] as { betterAuth: (o: Record<string, unknown>) => AuthLike },
+          bundledAuth.modules['better-auth/node'] as {
+            toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+            fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
           },
-          jose: joseMod as unknown as Jose,
-          APIError: errorMod.APIError as new (status: string, body: { code: string; message: string }) => Error,
-        };
-      } catch {
-        throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
-      }
-    })(),
-  ]);
+          bundledAuth.modules['better-auth/plugins/admin'] as { admin: (o: Record<string, unknown>) => unknown },
+          bundledAuth.modules['better-auth/api'] as {
+            createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
+          },
+          {
+            transactions: bundledAuth.transactions as AuditTransactions & { tryGetCurrentAuthEndpointContext(): object | undefined },
+            jose: bundledAuth.jose as Jose,
+            APIError: bundledAuth.APIError,
+          },
+        ]
+      : await Promise.all([
+          load('better-auth') as Promise<{ betterAuth: (o: Record<string, unknown>) => AuthLike }>,
+          load('better-auth/node') as Promise<{
+            toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+            fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
+          }>,
+          load('better-auth/plugins/admin') as Promise<{ admin: (o: Record<string, unknown>) => unknown }>,
+          load('better-auth/api') as Promise<{
+            createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
+          }>,
+          /* Better Auth's own transaction context, which its adapter calls read: the
+           account-administration trail joins a change's transaction through it. The
+           context lives in module state, so it must be the very copy better-auth
+           loaded: resolved from better-auth's own place, never ours, a second copy
+           (another version hoisted beside it) would put the trail outside the
+           change's transaction without a word. */
+          (async () => {
+            try {
+              const fromBetterAuth = createRequire(import.meta.resolve('better-auth'));
+              const beside = async (name: string) =>
+                (await import(pathToFileURL(fromBetterAuth.resolve(name)).href)) as Record<string, unknown>;
+              const [txMod, joseMod, errorMod] = await Promise.all([
+                beside('@better-auth/core/context'),
+                /* The ID token verifier (identityProviders.ts): jose, the copy
+                 Better Auth itself verifies with, and its error class, so a hook's
+                 refusal is one Better Auth recognises and sends back with a code. */
+                beside('jose'),
+                beside('@better-auth/core/error'),
+              ]);
+              return {
+                transactions: txMod as unknown as AuditTransactions & {
+                  tryGetCurrentAuthEndpointContext(): object | undefined;
+                },
+                jose: joseMod as unknown as Jose,
+                APIError: errorMod.APIError as new (status: string, body: { code: string; message: string }) => Error,
+              };
+            } catch {
+              throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
+            }
+          })(),
+        ]);
 
   const secret = sessions
     ? (environment.BETTER_AUTH_SECRET ?? '').trim()
@@ -1431,8 +1472,24 @@ export async function createAppAuth(
   /* The directories that provision this App (scimConfig.ts), judged before the store opens: none where no one signs in. */
   const directories = sessions ? scimEntriesFor(loaded.app, opts.scim ?? [], opts.identity ?? [], at) : [];
   const authFeatures = { federation: Boolean(federation), scim: directories.length > 0 };
-  separate();
-  const handle: AuthStoreHandle = postgres ? await openPostgresAuthStore(store, authFeatures) : openSqliteAuthStore(store, separate);
+  try {
+    separate();
+  } catch (err) {
+    void earlyPgStore?.then(
+      (h) => h.close(),
+      () => {},
+    );
+    throw err;
+  }
+  const handle: AuthStoreHandle = postgres
+    ? earlyPgStore && !authFeatures.federation && !authFeatures.scim
+      ? await earlyPgStore
+      : (void earlyPgStore?.then(
+          (h) => h.close(),
+          () => {},
+        ),
+        await openPostgresAuthStore(store, authFeatures))
+    : openSqliteAuthStore(store, separate);
   separate();
   let closed = false;
   const close = () => {
@@ -1548,6 +1605,9 @@ export async function createAppAuth(
        check (1.7.3 and later), which on a file not yet migrated logs a
        mismatch for tables the migration is about to create. */
     await handle.prepare(async () => {
+      const { getMigrations } = (await load('better-auth/db/migration')) as {
+        getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
+      };
       const { runMigrations } = await getMigrations(options);
       await runMigrations();
       // Better Auth makes the trail's table; its append-only triggers are mistri's.

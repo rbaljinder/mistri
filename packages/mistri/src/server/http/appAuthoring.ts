@@ -8,7 +8,7 @@
 import { appError } from '../app/appErrors.js';
 import { fieldAccessiblePage } from '../app/appFieldProjection.js';
 import { appForConnection } from '../app/apps.js';
-import { readHttpPolicyRecord, requireHttpPolicyRecord } from '../policy/appPolicyHttp.js';
+import { readHttpPolicyRecord, requireHttpPolicyRecord } from '../policy/appPolicyHttpHelpers.js';
 import { defaultPage } from './appProjection.js';
 import type { PostContext } from '@mistriwork/engine/server/http/context.js';
 import type { PageHooks } from '@mistriwork/engine/server/http/pageRoutes.js';

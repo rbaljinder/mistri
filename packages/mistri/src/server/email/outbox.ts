@@ -28,8 +28,7 @@ import { asBackgroundWork } from '@mistriwork/engine/adapters/writeLanes.js';
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { onMailQueued, type InboxMailStore, type MailOutcome, type QueuedMail } from '../../adapters/inbox/inboxMail.js';
 import { storesOf } from '../stores/appStores.js';
-import { grantsByRole, isRowPolicyApp, resolveAppAccess, type AppDef, type AppFormView } from '../../shared/app.js';
-import { appKeepsInbox } from '../../shared/appNotify.js';
+import { grantsByRole, isRowPolicyApp, resolveAppAccess, type AppDef } from '../../shared/app.js';
 import { recordSegments } from '../../shared/appAddress.js';
 import { noticeLines, recipientLocale } from './noticeBody.js';
 import { INBOX_SEGMENT } from '../../shared/appAddress.js';
@@ -40,7 +39,8 @@ import type { AppHost } from '../app/apps.js';
 import { appRoutes } from '../app/apps.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { AppAccessDenied, authorizeResources } from '../app/appAccess.js';
-import { httpPolicyReads, type HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import { httpPolicyReads } from '../policy/appPolicyHttpHelpers.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { nativeMailAccount } from '../auth/authAccounts.js';
 import { appInboxConnection, ensureAppInbox, noticeForReader } from '../inbox.js';
@@ -49,6 +49,9 @@ import { keptReason, NOTICE_WORDS_UNOPENED, openNoticeWords } from '../app/notic
 import { appPublicLinks, PUBLIC_LINK_UNSAID, sayPublicLinks } from '../links/publicLink.js';
 import { holdsLinkRef, LINK_REF_UNSAID } from '../links/linkToken.js';
 import { EmailFailure, type EmailTransport } from './email.js';
+import { appSendsEmail, emailProblems } from './emailPredicates.js';
+
+export { appSendsEmail, emailProblems };
 
 /** An address's account: its id and roles. */
 export interface MailAccount {
@@ -91,31 +94,6 @@ export const retryDelay = (attempts: number) => Math.min(3_600_000, 60_000 * 2 *
 
 const holdsMail = (adapter: unknown): adapter is { inboxMail(): InboxMailStore } =>
   typeof adapter === 'object' && adapter !== null && typeof (adapter as { inboxMail?: unknown }).inboxMail === 'function';
-
-/** Whether an App's rules email anyone: then its server needs an email service. */
-export function appSendsEmail(app: AppDef): boolean {
-  return appKeepsInbox(app) && Object.values(app.resources ?? {}).some((resource) => resource.notify?.some((rule) => rule.email));
-}
-
-/** What of an App mails someone: its notify rules, a status check's step-up by email, a form's address proof. */
-function mailingParts(app: AppDef): string[] {
-  const parts = appSendsEmail(app) ? ['a notify rule says email: true'] : [];
-  for (const [key, view] of Object.entries(app.views)) {
-    const form = view as AppFormView;
-    // A step-up on an integration's channel (`{ sms: 'mobile', show }`) sends no mail.
-    if (form.statusCheck?.stepUp && !form.statusCheck.stepUp.channel) parts.push(`form "${key}" declares a status check stepUp`);
-    if (form.link?.email?.verified) parts.push(`form "${key}" proves the applicant's email with a code`);
-  }
-  return parts;
-}
-
-/** Refuse at startup what cannot be served: mail with no email service. */
-export function emailProblems(app: AppDef, hasTransport: boolean): string | undefined {
-  const parts = mailingParts(app);
-  if (parts.length && !hasTransport)
-    return `${app.name}: ${parts[0]}, and this server has no email service. Add one to the config file: { "name": "mail", "kind": "email", "url": "smtps://…" or "log:", "from": "…" }.`;
-  return undefined;
-}
 
 const defaultAccount = async (host: AppHost, email: string): Promise<MailAccount | null> => {
   if (!host.auth) return null;

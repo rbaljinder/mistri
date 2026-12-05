@@ -14,7 +14,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { openIntegrationStore, type IntegrationStore } from '../../adapters/integrations/integrationStore.js';
 import { EMAIL_CHANNEL } from '../../adapters/inbox/inbox.js';
-import type { AppDef } from '../../shared/app.js';
 import type { AppHost } from '../app/apps.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
@@ -25,14 +24,10 @@ import type { EmailTransport } from './email.js';
 import { createUnsubscribeRoute, issueUnsubscribeToken, UNSUBSCRIBE_PATH } from './unsubscribe.js';
 import { causeText } from '../observe/failureCause.js';
 import type { PublicLinkRender } from '../links/publicLink.js';
+export { appEmailsContacts } from './emailPredicates.js';
 
 /* Queued mail is looked at every ten seconds: a person may be waiting on it, and a write never waits for it. */
 const LOOP_MS = 10_000;
-
-/** Whether an App emails an address a record holds. */
-export function appEmailsContacts(app: AppDef): boolean {
-  return Object.values(app.resources ?? {}).some((resource) => resource.notify?.some((rule) => rule.send?.channel === EMAIL_CHANNEL));
-}
 
 /** Where an App's resources live: each one's connection, and its engine as far as the store cares. */
 export async function contactMailPlaces(

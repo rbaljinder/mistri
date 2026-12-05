@@ -89,10 +89,36 @@ export function sendRowLocked(res: ServerResponse, extra: Record<string, unknown
  * never began and the same request may be sent again. `extra` is the route's
  * own fields (`deleted: false`); `write` is for a route that writes; `refusal` is the PoolBusy, which says how long to wait.
  */
+const BUSY_READ_JSON = Buffer.from(JSON.stringify({ error: POOL_BUSY_MESSAGE, code: 'server_busy' }));
+
 export function sendBusy(res: ServerResponse, extra: Record<string, unknown> = {}, write = false, refusal?: unknown): void {
   currentSpan()?.event('pool busy', { 'mistri.refusal': 'server_busy' });
+  const retryAfter = String(poolBusyRetryAfterSeconds(refusal));
+  if (!write && !traceLink && !policyResponses.has(res) && !(res instanceof CapturedReply)) {
+    let hasExtra = false;
+    for (const _ in extra) {
+      hasExtra = true;
+      break;
+    }
+    if (!hasExtra) {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(503, {
+        'retry-after': retryAfter,
+        [ERROR_CLAIM_HEADER]: 'claimed',
+        'content-type': 'application/json; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'content-length': BUSY_READ_JSON.length,
+      });
+      res.end(BUSY_READ_JSON);
+      return;
+    }
+  }
   if (!res.headersSent) {
-    res.setHeader('retry-after', String(poolBusyRetryAfterSeconds(refusal)));
+    res.setHeader('retry-after', retryAfter);
     res.setHeader(ERROR_CLAIM_HEADER, 'claimed');
   }
   send(res, 503, {
@@ -240,7 +266,8 @@ export function acceptedEncoding(res: ServerResponse): 'br' | 'gzip' | undefined
   const raw = res.req?.headers['accept-encoding'];
   if (!raw) return undefined;
   const header = typeof raw === 'string' ? raw : String(raw);
-  // Fast path for standard browser headers (no q-weights, no Map/split allocations).
+  // Fast paths for standard client headers (no q-weights, no Map/split allocations).
+  if (header === 'identity') return undefined;
   if (header === 'gzip, deflate, br, zstd' || header === 'gzip, deflate, br' || header === 'br, gzip' || header === 'br') return 'br';
   if (header === 'gzip, deflate' || header === 'gzip') return 'gzip';
   const weights = new Map<string, number>();
@@ -262,7 +289,13 @@ export function acceptedEncoding(res: ServerResponse): 'br' | 'gzip' | undefined
 }
 
 function addVary(res: ServerResponse, name: string): void {
-  const current = String(res.getHeader('vary') ?? '');
+  const raw = res.getHeader('vary');
+  if (raw === undefined || raw === '') {
+    res.setHeader('vary', name);
+    return;
+  }
+  const current = String(raw);
+  if (current.toLowerCase() === name.toLowerCase()) return;
   const names = current
     .split(',')
     .map((part) => part.trim())
@@ -288,19 +321,38 @@ function writeJson(
     res.end(json);
     return;
   }
+  const encoding = json.length >= COMPRESS_FROM ? acceptedEncoding(res) : undefined;
+  if (json.length >= COMPRESS_FROM) addVary(res, 'Accept-Encoding');
+  if (!encoding) {
+    if (res.destroyed || res.writableEnded) return;
+    res.writeHead(
+      status,
+      extra
+        ? {
+            'content-type': 'application/json; charset=utf-8',
+            'x-content-type-options': 'nosniff',
+            ...extra,
+            'content-length': json.length,
+          }
+        : {
+            'content-type': 'application/json; charset=utf-8',
+            'x-content-type-options': 'nosniff',
+            'content-length': json.length,
+          },
+    );
+    res.end(json);
+    return;
+  }
   const headers: OutgoingHttpHeaders = {
     'content-type': 'application/json; charset=utf-8',
     'x-content-type-options': 'nosniff',
     ...extra,
   };
-  const encoding = json.length >= COMPRESS_FROM ? acceptedEncoding(res) : undefined;
-  if (json.length >= COMPRESS_FROM) addVary(res, 'Accept-Encoding');
   const finish = (bytes: Buffer, applied?: 'br' | 'gzip') => {
     if (res.destroyed || res.writableEnded) return;
     res.writeHead(status, { ...headers, ...(applied ? { 'content-encoding': applied } : {}), 'content-length': bytes.length });
     res.end(bytes);
   };
-  if (!encoding) return finish(json);
   const frozenKept = frozen ? (encoding === 'br' ? frozen.br : frozen.gzip) : undefined;
   if (frozenKept) return finish(frozenKept, encoding);
   const key = tag && `${tag}:${encoding}`;

@@ -400,6 +400,7 @@ export async function createPinnedPostgresReadOwner(
   let retired = false,
     drift = false,
     lastVerifiedAt = 0;
+  let revalidating: Promise<void> | undefined;
   const current = () => {
     if (retired) return refuse();
     assertCurrent();
@@ -415,15 +416,33 @@ export async function createPinnedPostgresReadOwner(
       const work = Promise.resolve().then(async () => {
         current();
         if (typeof callback !== 'function' || isProxy(callback)) return refuse();
-        const now = Date.now();
-        if (
-          options?.singleStatement !== false &&
-          catalogTrustMs > 0 &&
-          fastRun &&
-          baseline.fastFacts !== undefined &&
-          now >= lastVerifiedAt &&
-          now - lastVerifiedAt < catalogTrustMs
-        ) {
+        if (options?.singleStatement !== false && catalogTrustMs > 0 && fastRun && baseline.fastFacts !== undefined) {
+          const now = Date.now();
+          if (!(now >= lastVerifiedAt && now - lastVerifiedAt < catalogTrustMs)) {
+            if (!revalidating) {
+              const flight = run(async (lease) => {
+                current();
+                if (typeof lease.assertCurrent !== 'function') return refuse();
+                const leaseCurrent = () => {
+                  current();
+                  lease.assertCurrent!();
+                };
+                leaseCurrent();
+                const observedFast = await captureFastFacts(lease, wanted, wantedSchemas, wantedNames, leaseCurrent);
+                leaseCurrent();
+                if (observedFast !== baseline.fastFacts) {
+                  drift = true;
+                  return refuse();
+                }
+                lastVerifiedAt = Date.now();
+              }).finally(() => {
+                if (revalidating === flight) revalidating = undefined;
+              });
+              revalidating = flight;
+            }
+            await revalidating;
+            current();
+          }
           const MULTI_STATEMENT_FALLBACK = Symbol('multi-statement-fallback');
           try {
             const result = await fastRun(async (exec, checkoutCurrent) => {
@@ -432,7 +451,7 @@ export async function createPinnedPostgresReadOwner(
               let active = true;
               let executed = 0;
               let multiStatement = false;
-              const operations = new TransactionOperations();
+              let inflight: Promise<unknown> | undefined;
               const held = () => {
                 current();
                 if (!active) return refuse();
@@ -451,7 +470,7 @@ export async function createPinnedPostgresReadOwner(
                       executed += 1;
                       const captured = captureSqlFragment(statement);
                       const capturedHint = captureExecuteHint(hint);
-                      return operations.run(async () => {
+                      const op = (async () => {
                         held();
                         try {
                           const res = await exec(captured, capturedHint);
@@ -465,18 +484,28 @@ export async function createPinnedPostgresReadOwner(
                           if (code && SCHEMA_DRIFT_CODES.has(code)) lastVerifiedAt = 0;
                           throw error;
                         }
-                      });
+                      })();
+                      inflight = op;
+                      void op.then(
+                        () => {
+                          if (inflight === op) inflight = undefined;
+                        },
+                        () => {
+                          if (inflight === op) inflight = undefined;
+                        },
+                      );
+                      return op;
                     },
                   }),
                 );
                 if (multiStatement) throw MULTI_STATEMENT_FALLBACK;
                 held();
-                await operations.finish();
+                if (inflight) await Promise.allSettled([inflight]);
                 held();
                 return output;
               } finally {
                 active = false;
-                await operations.finish();
+                if (inflight) await Promise.allSettled([inflight]);
               }
             });
             current();

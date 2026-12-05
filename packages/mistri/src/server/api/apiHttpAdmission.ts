@@ -133,17 +133,35 @@ export function compileCapturedTenantMatcher(captured: unknown): (raw: unknown) 
 }
 
 /** Outstanding requests retained across adapter awaits, independent of arrivals. */
-export const API_PENDING_LIMIT = 256;
+export const API_PENDING_LIMIT = 640;
 
 /** The most unauthenticated requests one address may make a minute, whatever the token budget. */
 const API_UNAUTHENTICATED_PER_MINUTE = 60;
 
 const loopbackAddress = (address: string | undefined) => /^(localhost|127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(address ?? '');
 
+/** Recursively freeze plain-data objects and arrays in place so hot admission checks
+ * can use O(1) reference identity (`isDeeplyFrozen`) instead of re-walking every property. */
+export function freezeDeep<T>(value: T, seen = new Set<object>()): T {
+  if (value === null || typeof value !== 'object' || isProxy(value) || seen.has(value)) return value;
+  const proto = Object.getPrototypeOf(value);
+  if (Array.isArray(value) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return value;
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (desc && Object.hasOwn(desc, 'value')) freezeDeep(desc.value, seen);
+  }
+  return Object.freeze(value);
+}
+
 /** Claim `/api/apps` and its normalization aliases too, so a raw parser refuses
  * them; they must never fall through to the cookie-authenticated dispatcher. */
 export function claimsApiNamespace(raw: string): boolean {
   if (raw.startsWith('/api/apps/')) return true;
+  if (raw === '/api/apps' || raw.startsWith('/api/apps?')) return true;
+  if (raw.charCodeAt(0) === 47 && !raw.includes('%') && !raw.includes('..') && !raw.includes('\\') && !raw.includes('//')) {
+    return false;
+  }
   try {
     const path = new URL(raw, 'http://localhost').pathname;
     return path === '/api/apps' || path.startsWith('/api/apps/');
@@ -184,6 +202,7 @@ export class ApiAdmission {
   readonly network: boolean;
   private readonly tokens: FixedWindowLimiter;
   private readonly unauthenticated: FixedWindowLimiter;
+  private readonly credentialKeys = new Map<string, string>();
 
   constructor(
     readonly requestsPerMinute: number,
@@ -208,7 +227,12 @@ export class ApiAdmission {
 
   /** The credential's own budget, before the owner does any work for it. */
   spend(credential: string): Spent {
-    const key = `token:${createHash('sha256').update(credential).digest('hex')}`;
+    let key = this.credentialKeys.get(credential);
+    if (key === undefined) {
+      key = `token:${createHash('sha256').update(credential).digest('hex')}`;
+      if (this.credentialKeys.size >= 4096) this.credentialKeys.delete(this.credentialKeys.keys().next().value!);
+      this.credentialKeys.set(credential, key);
+    }
     const decision = this.tokens.take(key);
     return decision.ok ? { ok: true } : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
   }
@@ -240,10 +264,18 @@ type ApiAdmitted = Readonly<
  * and a foreign peer (off the network), Host or Origin is refused. `client` is
  * the address a later unauthenticated request is charged to. */
 export function admitApiRequest(req: IncomingMessage, bound: Bound, admission: ApiAdmission): ApiAdmitted {
-  if (
-    ['host', 'origin'].some((name) => req.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === name).length > 1)
-  )
-    return { ok: false, status: 400, code: 'invalid_request' };
+  const rawHeaders = req.rawHeaders;
+  let hostCount = 0;
+  let originCount = 0;
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    const name = rawHeaders[i]!;
+    const len = name.length;
+    if (len === 4 && (name === 'Host' || name === 'host' || name.toLowerCase() === 'host')) {
+      if (++hostCount > 1) return { ok: false, status: 400, code: 'invalid_request' };
+    } else if (len === 6 && (name === 'Origin' || name === 'origin' || name.toLowerCase() === 'origin')) {
+      if (++originCount > 1) return { ok: false, status: 400, code: 'invalid_request' };
+    }
+  }
   if (
     (!admission.network && !loopbackAddress(req.socket.remoteAddress)) ||
     /* The bearer is the credential and no browser's: the Origin is checked on every request, a host's vouch never
@@ -259,5 +291,10 @@ export function admitApiRequest(req: IncomingMessage, bound: Bound, admission: A
  * document answers only a request that presents no credential, so a bad one
  * is still refused rather than quietly ignored. */
 export function presentsCredential(req: IncomingMessage): boolean {
-  return req.rawHeaders.some((value, index) => index % 2 === 0 && value.toLowerCase() === 'authorization');
+  const rawHeaders = req.rawHeaders;
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    const name = rawHeaders[i]!;
+    if (name.length === 13 && (name === 'Authorization' || name === 'authorization' || name.toLowerCase() === 'authorization')) return true;
+  }
+  return false;
 }

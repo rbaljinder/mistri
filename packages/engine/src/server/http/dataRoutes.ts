@@ -35,7 +35,19 @@ import { readRoutes, type ReadHooks } from './readRoutes.js';
 import { toleratesLag } from './readRouting.js';
 import { COMPOSE_PATH, composeRecordPage, type ComposeHooks } from './recordCompose.js';
 import { recordWriteRoutes, type RecordHooks } from './recordWrites.js';
-import { FILE_UPLOAD_BODY, FILE_UPLOAD_PATH, httpRead, readJson, send } from './reply.js';
+import { PoolBusy, recordPoolRefusal } from '../../adapters/poolMetrics.js';
+import { FILE_UPLOAD_BODY, FILE_UPLOAD_PATH, httpRead, readJson, send, sendBusy } from './reply.js';
+
+const READ_POST_PATHS = new Set([
+  '/api/view/run',
+  '/api/query',
+  '/api/run',
+  '/api/count',
+  '/api/counts',
+  '/api/breakdown',
+  '/api/batch',
+  '/api/export',
+]);
 
 /** What a POST is given beside its body and source, by the product. */
 type PostExtras = Partial<Pick<PostContext, 'appNow' | 'zone' | 'appHost' | 'recipient' | 'me'>>;
@@ -91,6 +103,11 @@ export interface DataHooks {
  */
 export async function postData(ctx: RequestContext, hooks: DataHooks): Promise<void> {
   const { res, url, path, identity, appHosts, registry } = ctx;
+  const isReadPost = READ_POST_PATHS.has(path);
+  if (isReadPost && registry.readPoolSaturated()) {
+    recordPoolRefusal('read', 'queue_full');
+    return sendBusy(res, {}, false, new PoolBusy('read', 'queue_full'));
+  }
   const selector = sourceSelector(ctx);
   // POST bodies can name a connection too, and the body is read once and
   // reused by the handler below.
@@ -113,6 +130,10 @@ export async function postData(ctx: RequestContext, hooks: DataHooks): Promise<v
   const source = await hooks.source(ctx, inBody ?? inQuery);
   if (res.destroyed) return;
   const { adapter, schema, resources, access, wholeRowWrites, connectionId } = source;
+  if (isReadPost && adapter.readPoolSaturated?.()) {
+    recordPoolRefusal('read', 'queue_full');
+    return sendBusy(res, {}, false, new PoolBusy('read', 'queue_full'));
+  }
   if (hooks.gates.read?.(ctx, source, { path, body })) return;
   const appConfigured = Boolean(appHosts?.length);
   /* One POST on this source, into the reply it is given: this request's

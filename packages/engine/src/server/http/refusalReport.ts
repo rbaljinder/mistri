@@ -115,6 +115,20 @@ export function reportRefusal(
   /* A refusal that said its rule (sayRefusal) is the operator's business too: a role or a policy that refuses
      what its author meant it to allow is found here, not first with diagnostics on (field report TR7). */
   if (status < 500 && !recorded(error).length && !refusalSaid(error) && !always) return undefined;
+  if (status === 503 && code === 'server_busy') {
+    const now = Date.now();
+    if (now - lastBusyLogAt < BUSY_LOG_INTERVAL_MS) {
+      suppressedBusyLogs += 1;
+      return authors.has(req) || causeForTests() ? reasons.at(-1) : undefined;
+    }
+    const suppressed = suppressedBusyLogs;
+    suppressedBusyLogs = 0;
+    lastBusyLogAt = now;
+    const path = redactLinkTokens((req.url ?? '').split('?')[0]);
+    const suffix = suppressed > 0 ? ` (+${suppressed} similar suppressed)` : '';
+    console.error(`${product()}: ${req.method ?? 'GET'} ${path} refused (503 server_busy)${heard ? `: ${heard}` : ''}${suffix}`);
+    return authors.has(req) || causeForTests() ? reasons.at(-1) : undefined;
+  }
   const path = redactLinkTokens((req.url ?? '').split('?')[0]);
   const refused = `${product()}: ${req.method ?? 'GET'} ${path} refused (${status}${code ? ` ${code}` : ''})`;
   /* The author's own mistake leads with what to fix; the sentence its caller was told follows, as what it was. */
@@ -130,3 +144,7 @@ export function reportRefusal(
   // The innermost reason is the one that names the rule, the table or the column.
   return authors.has(req) || causeForTests() ? reasons.at(-1) : undefined;
 }
+
+const BUSY_LOG_INTERVAL_MS = 5_000;
+let lastBusyLogAt = 0;
+let suppressedBusyLogs = 0;
