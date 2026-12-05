@@ -26,6 +26,14 @@ export type Computed = {
   opportunity: { weighted: number | null };
 };
 
+/** Each rollup column's value, by table: counts and sums are always numbers;
+    averages, extremes and latest values are typed from their target column. */
+export type Rollups = {
+  account: { open_deals: number; open_pipeline: number; won_value: number; open_tasks: number };
+  contact: { conversations: number; minutes_logged: number; last_contacted: string | null };
+  opportunity: { lines: number; units: number; activities: number; open_tasks: number };
+};
+
 /** Each table's row as a command handler reads it, every column with its
     value's type: what `defineSource<Rows>` in @mistriwork/mistri/commands types. */
 export type Rows = {
@@ -126,5 +134,5 @@ export type Flags<Manifest> = AppFlagValues<Manifest>;
 export type FlagName<Manifest> = keyof Flags<Manifest>;
 
 declare module '@mistriwork/mistri/app' {
-  interface Register { schema(): { columns: Columns; references: References; rows: Rows; keys: Keys; segments: Segments } }
+  interface Register { schema(): { columns: Columns; references: References; rows: Rows; computed: Computed; rollups: Rollups; keys: Keys; segments: Segments } }
 }

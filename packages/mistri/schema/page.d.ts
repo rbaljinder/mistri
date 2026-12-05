@@ -129,8 +129,8 @@ type TableName = Extract<keyof SchemaColumns, string>;
 /* One table's column kinds, stored row, derived values and references, or nothing for a name the schema does not have. */
 type KindsOf<T> = T extends keyof SchemaColumns ? SchemaColumns[T] : {};
 type RowsOf<T> = T extends keyof SchemaRows ? SchemaRows[T] : {};
-type ComputedOf<T> = T extends keyof SchemaComputed ? SchemaComputed[T] : {};
-type RollupsOf<T> = T extends keyof SchemaRollups ? SchemaRollups[T] : {};
+type ComputedOf<T> = [SchemaComputed] extends [never] ? {} : T extends keyof SchemaComputed ? SchemaComputed[T] : {};
+type RollupsOf<T> = [SchemaRollups] extends [never] ? {} : T extends keyof SchemaRollups ? SchemaRollups[T] : {};
 type RefsOf<T> = T extends keyof SchemaReferences ? SchemaReferences[T] : {};
 
 /** A view of the App by its key, as the generated types list them; any text before there are any. */

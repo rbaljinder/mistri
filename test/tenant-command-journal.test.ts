@@ -529,7 +529,7 @@ test('null/nonobject tenant binding cannot downgrade to ordinary namespace', (t)
 test('JSON byte and capture budgets refuse and poison receipt publication', async (t) => {
   const f = fixture(t);
   for (const [entry, change] of [
-    [{ ...receipt(), resultJson: JSON.stringify('é'.repeat(8192)) }, audit],
+    [{ ...receipt(), resultJson: JSON.stringify('é'.repeat(131_072)) }, audit],
     [receipt(), { ...audit, keyJson: JSON.stringify('x'.repeat(8192)) }],
     [receipt(), { ...audit, changesJson: JSON.stringify('x'.repeat(4_194_304)) }],
     [{ ...receipt(), extra: 'x'.repeat(1_048_577) }, audit],

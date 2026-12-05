@@ -196,18 +196,12 @@ export type PageProps<N extends ([PageLoaders] extends [never] ? string : keyof 
 
 type SchemaComputed = Register extends { schema(): { computed: infer M } } ? M : never;
 type SchemaRollups = Register extends { schema(): { rollups: infer U } } ? U : never;
-type DerivedCell<F, P> = F extends keyof SchemaComputed
-  ? P extends keyof SchemaComputed[F]
-    ? SchemaComputed[F][P]
-    : F extends keyof SchemaRollups
-      ? P extends keyof SchemaRollups[F]
-        ? SchemaRollups[F][P]
-        : unknown
-      : unknown
-  : F extends keyof SchemaRollups
-    ? P extends keyof SchemaRollups[F]
-      ? SchemaRollups[F][P]
-      : unknown
+type ComputedOf<T> = [SchemaComputed] extends [never] ? {} : T extends keyof SchemaComputed ? SchemaComputed[T] : {};
+type RollupsOf<T> = [SchemaRollups] extends [never] ? {} : T extends keyof SchemaRollups ? SchemaRollups[T] : {};
+type DerivedCell<F, P> = P extends keyof ComputedOf<F>
+  ? ComputedOf<F>[P]
+  : P extends keyof RollupsOf<F>
+    ? RollupsOf<F>[P]
     : unknown;
 /** One row as a component receives it: keyed by the paths it declared, each typed from the generated rows, computed columns or rollups. */
 type Cell<Row, P, F = never> = Row extends object ? (P extends keyof Row ? Row[P] : DerivedCell<F, P>) : DerivedCell<F, P>;
