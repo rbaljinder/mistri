@@ -684,7 +684,7 @@ for (const { dialect, skip } of TENANT_DIALECTS)
             return false;
           },
         });
-        const described = () => seen.filter((sql) => /information_schema\.columns/.test(sql)).length;
+        const described = () => seen.filter((sql) => /information_schema\.columns|AS enum_labels/.test(sql)).length;
         try {
           assert.equal(await reads.count('item'), 3);
           await source.assertCurrent(member);
