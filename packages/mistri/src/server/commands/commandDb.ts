@@ -17,10 +17,12 @@
  */
 import {
   insertAll,
+  isAtomicAdd,
   isWriteConflict,
   updateAll,
   type AggregateMeasure,
   type AggregateRequest,
+  type AtomicAdd,
   type Condition,
   type Filter,
   type UpdateRequest,
@@ -1766,25 +1768,38 @@ function tableHandle(
   if (!writable) return Object.freeze(read);
   const writer = tx as WriteTransaction;
   /* The changes as written: constants worked out, undefined keys omitted, each column one of the table's. */
-  const changed = async (changes: unknown): Promise<Record<string, Value>> => {
+  const changed = async (changes: unknown): Promise<Record<string, Value | AtomicAdd>> => {
     const raw = changes as Record<string, unknown>;
-    for (const column of Object.keys(raw)) {
+    for (const [column, value] of Object.entries(raw)) {
       if (!Object.hasOwn(table.kinds, column)) throw new Error(`${name}: "${column}" is not one of its columns.`);
+      if (isAtomicAdd(value) && table.kinds[column] !== 'number') {
+        throw new Error(`${name}: atomic add on "${column}" requires a numeric column.`);
+      }
     }
-    return { ...(await withConstants(table, raw, options)) } as Record<string, Value>;
+    return { ...(await withConstants(table, raw, options)) } as Record<string, Value | AtomicAdd>;
   };
-  /* One row's guarded update: its revision bumped, and guarded by exactly the changed columns, each at the value
-     this row was read with — but a JSON column, which no engine compares and which is written whole (appAccess.ts). */
-  const guarded = (row: UntypedRow, changes: Record<string, Value>): UpdateRequest => {
+  const scalarWritten = (values: UpdateRequest['values']): Record<string, Value> =>
+    Object.fromEntries(Object.entries(values).filter(([, value]) => !isAtomicAdd(value))) as Record<string, Value>;
+  /* One row's guarded update: its revision bumped, and guarded by exactly the changed non-delta columns, each at the
+     value this row was read with — leaving out JSON columns (uncomparable) and atomic `{ add }` deltas (applied
+     atomically by the database without read-modify-write races). */
+  const guarded = (row: UntypedRow, changes: Record<string, Value | AtomicAdd>): UpdateRequest => {
     const key = keyOf(row);
-    const values = { ...changes };
+    const values: Record<string, Value | AtomicAdd> = { ...changes };
+    const allAtomic = Object.values(values).every(isAtomicAdd);
     const revision = options.versionField;
     if (revision && Object.hasOwn(table.kinds, revision) && !Object.hasOwn(values, revision)) {
-      const current = (row as Record<string, unknown>)[revision];
-      if (typeof current === 'number' && Number.isSafeInteger(current) && current < Number.MAX_SAFE_INTEGER) values[revision] = current + 1;
+      if (allAtomic) {
+        values[revision] = { add: 1 };
+      } else {
+        const current = (row as Record<string, unknown>)[revision];
+        if (typeof current === 'number' && Number.isSafeInteger(current) && current < Number.MAX_SAFE_INTEGER)
+          values[revision] = current + 1;
+      }
     }
     const expected: Record<string, Value> = {};
     for (const column of Object.keys(values)) {
+      if (isAtomicAdd(values[column])) continue;
       if (!Object.hasOwn(row, column))
         throw new BusinessCommandExecutionError(
           'invalid_input',
@@ -1796,7 +1811,7 @@ function tableHandle(
       if (table.meta.columns.some((meta) => meta.name === column && isJsonType(meta.type))) continue;
       expected[column] = ((row as Record<string, unknown>)[column] ?? null) as Value;
     }
-    return { table: name, key, expected, values };
+    return Object.keys(expected).length ? { table: name, key, expected, values } : { table: name, key, values };
   };
   const insert = async (given: Record<string, unknown>, written?: WriteOptions) => {
     const values = await withConstants(table, given, options);
@@ -1858,7 +1873,7 @@ function tableHandle(
         throw error;
       }
       if (result.affected !== 1) return stale(request.key);
-      return normalizeRow(table, { ...row, ...request.values, ...result.applied }) as UntypedRow;
+      return normalizeRow(table, { ...row, ...scalarWritten(request.values), ...result.applied }) as UntypedRow;
     },
     async claim(row, spec, written) {
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new TypeError(`${name}: claim takes { where, set }.`);
@@ -1901,12 +1916,16 @@ function tableHandle(
       if (result.affected !== 1) return null;
       const hasAllColumns = isRowObj && Object.keys(table.kinds).every((column) => Object.hasOwn(row as Record<string, unknown>, column));
       if (hasAllColumns) {
-        return normalizeRow(table, { ...(row as Record<string, unknown>), ...request.values, ...result.applied }) as UntypedRow;
+        return normalizeRow(table, {
+          ...(row as Record<string, unknown>),
+          ...scalarWritten(request.values),
+          ...result.applied,
+        }) as UntypedRow;
       }
       const reread = await tx.query({ table: name, filter: keyFilter(key), limit: 1, offset: 0 });
       return reread.rows[0]
         ? (normalizeRow(table, reread.rows[0]) as UntypedRow)
-        : (normalizeRow(table, { ...key, ...request.values, ...result.applied }) as UntypedRow);
+        : (normalizeRow(table, { ...key, ...scalarWritten(request.values), ...result.applied }) as UntypedRow);
     },
     async insertMany(given) {
       if (!Array.isArray(given)) throw new TypeError(`${name}: insertMany takes an array of rows.`);
@@ -1948,7 +1967,7 @@ function tableHandle(
       }
       return found.map((row, at) => {
         if (results[at]!.affected !== 1) return stale(requests[at]!.key);
-        return normalizeRow(table, { ...row, ...requests[at]!.values, ...results[at]!.applied }) as UntypedRow;
+        return normalizeRow(table, { ...row, ...scalarWritten(requests[at]!.values), ...results[at]!.applied }) as UntypedRow;
       });
     },
     async remove(row) {

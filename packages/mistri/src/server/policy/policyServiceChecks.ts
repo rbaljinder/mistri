@@ -48,7 +48,7 @@ export async function policyServiceFindings(
   if (!asked.length || !options.commands) return { problems, warnings };
   const acquired = await acquireAppPolicyResources(options.registry, app);
   try {
-    const context = Object.freeze({ db: createPolicyDb(acquired.resources, appZone(app.ui)) });
+    const context = Object.freeze({ db: createPolicyDb(acquired.resources, appZone(app.ui), app) });
     for (const name of asked) {
       const principal: PolicyPrincipal = Object.freeze({
         id: `service:${name}`,

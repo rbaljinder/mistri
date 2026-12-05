@@ -23,6 +23,7 @@ import { authPoolSize } from '../auth/authStore.js';
 import { servedHosts, type HostConnections, type ServedFacts } from './servedHosts.js';
 import { hasTicketKey } from '../forms/publicTicket.js';
 import { platformCredentialsNamed } from '../files/platformCredentials.js';
+import { parsePreviousKeys } from '../keyring.js';
 
 export type DeployTarget = 'cloudflare' | 'cloudrun' | 'ecs';
 
@@ -285,6 +286,20 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
       message: `MISTRI_SECRETS_KEY is ${(env.MISTRI_SECRETS_KEY ?? '').trim() ? 'shorter than 32 characters' : 'not set'}; stored integration credentials or forwarded OIDC tokens require a 32+ character encryption key.`,
       fix: 'Generate one once with `openssl rand -base64 32` and expose it as MISTRI_SECRETS_KEY to every instance.',
     });
+  }
+  for (const previousVar of ['MISTRI_SECRETS_KEY_PREVIOUS', 'MISTRI_FORM_KEY_PREVIOUS'] as const) {
+    if (env[previousVar]?.trim()) {
+      try {
+        parsePreviousKeys(env[previousVar], previousVar);
+      } catch (error) {
+        found.push({
+          code: 'deploy-invalid-previous-key',
+          severity: 'error',
+          message: (error as Error).message,
+          fix: `List retired keys comma-separated in ${previousVar} (each at least 32 bytes), and unset it once rotation completes.`,
+        });
+      }
+    }
   }
 
   /* Sealed L2 Valkey cache key check. */

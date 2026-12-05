@@ -2,6 +2,7 @@ import { isPromise, isProxy } from 'node:util/types';
 import type { DeleteRequest, Filter, WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { coerceForColumn, isBinaryType, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { ResourceAccess } from '../app/appAccess.js';
+import { assertNotFrozen, type AppTransitionRules } from '../app/appTransitions.js';
 import { journalFieldsMatch, journalImageMatches } from '@mistriwork/engine/server/journal.js';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantOptions, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector, type TenantMembershipEvidence } from './tenantMembership.js';
@@ -213,6 +214,9 @@ export function createTenantInverseImages(
     insert = method('insert'),
     remove = method('remove');
   const reader = { query };
+  const transitions = raw.transitions instanceof Map ? (raw.transitions as AppTransitionRules) : undefined;
+  const rawMe = typeof raw.me === 'function' ? (raw.me as ResourceAccess['me']) : undefined;
+  const me = rawMe ? () => rawMe(reader) : undefined;
   const eligible = (id: unknown) =>
     tenantDeleteEligible(owned, { readable, writable, fields, ...(appendOnly ? { appendOnly } : {}) }, id, policy !== undefined);
   const key = (table: TableMeta, input: unknown): Record<string, string | number> => {
@@ -321,6 +325,9 @@ export function createTenantInverseImages(
         const removed = await capture(input, true);
         if (!removed) return denyTenant();
         const { image } = removed;
+        if (transitions?.has(image.table)) {
+          await assertNotFrozen(reader, transitions, { table: image.table, key: image.key, values: {} }, image.row, owned.schema, me);
+        }
         if ((await remove({ table: image.table, key: image.key })).affected !== 1 || !(await permitted(image))) return denyTenant();
         return removed;
       }),
@@ -328,6 +335,9 @@ export function createTenantInverseImages(
       invoke(input, async (input) => {
         const image = imageInput(input);
         if (!image || !(await permitted(image)) || !(await journalImageMatches(reader, image.table, image.row))) return denyTenant();
+        if (transitions?.has(image.table)) {
+          await assertNotFrozen(reader, transitions, { table: image.table, key: image.key, values: {} }, image.row, owned.schema, me);
+        }
         if ((await remove({ table: image.table, key: image.key })).affected !== 1 || !(await permitted(image))) return denyTenant();
       }),
     restoreDeleted: (input) =>

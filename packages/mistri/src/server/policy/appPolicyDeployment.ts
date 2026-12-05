@@ -298,7 +298,7 @@ export async function createAppPolicyDeployment<Request>(
     release = () => Reflect.apply(cleanup, acquired, []);
     // Read before capture: the captured resources refuse a plain read, and
     // the policy's own reads are the one plain read this deployment makes.
-    const policyContext = Object.freeze({ db: createPolicyDb(acquired.resources, appZone(app.ui)) });
+    const policyContext = Object.freeze({ db: createPolicyDb(acquired.resources, appZone(app.ui), app) });
     const resources = captureResources(acquired.resources);
     const sourceConnections = new Map(Map.prototype.entries.call(acquired.sourceConnections));
     const receiptSources = new Map<string, Pick<Adapter, 'publicPlacementReceipt'>>();

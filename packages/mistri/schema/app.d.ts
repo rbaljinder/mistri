@@ -4605,7 +4605,7 @@ type FeatureRefs<C, F> = {
   flags?: FlagRefs<F>;
   audiences?: AudienceRefs<C, F>;
   experiments?: ExperimentRefs<C, F>;
-  api?: ApiRefs<C, F> & { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never };
+  api?: ApiRefs<C, F> & { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never; scopes?: never };
   views?: { [I in Keys<ViewsOf<F>>]: ViewRefs<C, ViewsOf<F>[I]> };
   pages?: { [I in Keys<PagesOf<F>>]: PageRefs<C, PagesOf<F>[I]> };
   auth?: { roles?: { [R in Keys<RolesOf<F>>]: RoleRefs<C, RolesOf<F>[R]> } };
@@ -4672,7 +4672,7 @@ export declare function defineApp<const C extends AppConfig>(app: C & AppRefs<C>
 /* What a feature can check alone: its fragment, and that it says nothing that is the App's. Its
    embeds, selectors, calls to action, pages and home are checked by defineApp, where every feature is known. */
 type FeatureLocalRefs<F> = {
-  api?: { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never };
+  api?: { version?: never; roles?: never; integers?: never; requestsPerMinute?: never; publicSpec?: never; network?: never; description?: never; service?: never; scopes?: never };
   /* Its resources' conditions are read against their tables here, where the feature is whole; the App's check does not read them again. */
   resources?: { [T in Keys<ResourcesOf<F>>]?: ResourceGuard<T, ResourcesOf<F>[T]> };
   nav?: FragmentRefs<F>;
@@ -4713,6 +4713,12 @@ export interface ApiAutoConfig {
   /** Resource names to omit from automatic exposure. */
   exclude?: readonly string[];
 }
+export interface ApiScopeConfig {
+  /** Primary key table whose row identifies one scope instance (`--scope <name>:<key>`). */
+  key: string;
+  /** Per-table column or one-hop reference path holding the scope key, or `true` for shared lookup tables. */
+  rows: Readonly<Record<string, string | true>>;
+}
 export interface DraftApiConfig {
   version: number;
   roles: readonly string[];
@@ -4741,6 +4747,8 @@ export interface DraftApiConfig {
   /** Tenant Apps only: the service roles (`service: true`) a tenant's administrator may hand to a program in a tenant
       service token, and the name the tenant's audit shows for its writes. */
   service?: { roles: readonly string[]; label: string };
+  /** Named token row scopes (`--scope <name>:<key>`, `$scope`): narrow API reads and commands to one key row. */
+  scopes?: Readonly<Record<string, ApiScopeConfig>>;
 }
 /** Active contract: ordinary single-source SQL read metadata, plus commands
  * served beside their `--commands` registry: one on a record at

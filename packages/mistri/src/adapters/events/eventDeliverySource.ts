@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import { assertSqliteCommandEventStore, COMMAND_EVENT_TABLES as events, type CommandEventStoreBinding } from './commandEventSchema.js';
 import { assertSqliteCommandEvents, tenantCommandEventOwner } from './commandEventStore.js';
 import { captureCommandJournalTenant, COMMAND_JOURNAL_TABLES as tables } from '../commands/commandJournal.js';
+import { COMMAND_RESULT_BYTES } from '../commands/commandJournalSchema.js';
 import type { CommandAudit, StoredCommandReceipt } from '../commands/commandJournalTypes.js';
 import { EFFECT_ENVELOPE_MAX, type CommandEventEnvelope, type CommandEventOwner } from './commandEventTypes.js';
 import { deliveryFail, deliveryInteger, deliveryText, type EventDeliveryPolicy, type EventDeliveryRoute } from './eventDeliveryTypes.js';
@@ -22,7 +23,7 @@ export const EVENT_DELIVERY_RECEIPT_BOUNDS = Object.freeze({
     command_id: 128,
     idempotency_key: 256,
     fingerprint: 256,
-    result_json: 16_384,
+    result_json: COMMAND_RESULT_BYTES,
     request_id: 128,
     completed_at: 32,
     membership_id: 1024,

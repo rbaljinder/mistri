@@ -1337,24 +1337,40 @@ export interface Adapter {
   close(): Promise<void>;
 }
 
+/** An atomic numeric delta (`col = COALESCE(col, 0) + delta`) applied by the database in one statement. */
+export interface AtomicAdd {
+  readonly add: number;
+}
+
+/** Whether `value` is a plain `{ add: number }` atomic increment/decrement with a finite number. */
+export function isAtomicAdd(value: unknown): value is AtomicAdd {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== 'add') return false;
+  const delta = (value as { add: unknown }).add;
+  return typeof delta === 'number' && Number.isFinite(delta);
+}
+
 export interface UpdateRequest {
   table: string;
   /** Primary key columns and their values. Must identify one row. */
   key: Record<string, string | number>;
   /**
-   * Column name to new value. Several at once on purpose.
+   * Column name to new value (or an atomic `{ add: number }` delta for a numeric column). Several at once on purpose.
    *
    * Editing three fields as three statements means three chances to fail
    * half way, leaving a row in a state the user never asked for. One
    * statement either applies or does not.
    */
-  values: Record<string, string | number | boolean | null>;
+  values: Record<string, string | number | boolean | null | AtomicAdd>;
   /**
    * Set only by history's revert: a record returning to its recorded
    * before-image is not a new transition (server/app/appTransitions.ts).
    */
   restore?: true;
-  /** Original values for exactly the touched fields; checked atomically by UPDATE. */
+  /** Original values for exactly the touched non-delta fields; checked atomically by UPDATE. */
   expected?: Record<string, string | number | boolean | null>;
   /** What the write gives its notices to say (`{words.code}` in a notify title): told, never stored on the row. */
   words?: Readonly<Record<string, string>>;

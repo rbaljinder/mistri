@@ -25,6 +25,7 @@ import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { tableNamed } from '@mistriwork/engine/shared/schema.js';
 import { resolveAppAccess } from '../../shared/app.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
@@ -501,7 +502,7 @@ async function openRouteDb(
       throw Object.assign(new Error(`Caller cannot read resource "${name}".`), { status: 403 });
     }
   }
-  const catalog = commandCatalog(schema, reads, (name) => idOf(name)!);
+  const catalog = commandCatalog(withMachineStates(host.app.app, schema), reads, (name) => idOf(name)!);
   if (!catalog) {
     throw Object.assign(new Error('Caller cannot read declared route resources.'), { status: 403 });
   }

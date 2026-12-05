@@ -83,10 +83,10 @@ interface AppStores {
   /** Whether the database holds the read audit store at this version. */
   readAuditReady(): Promise<boolean>;
   /** One read, resolved once durable (on the audited database for 'sync', or local WAL outbox for 'outbox'). */
-  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void>;
+  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void>;
   /** Rows written together on one writer, all or none: a group commit's flush, for a caller that gathers its own (a tenant's queue). */
-  appendReadAudits(rows: readonly ReadAuditRow[]): Promise<void>;
-  /** The stored reads, newest first. */
+  appendReadAudits(rows: readonly ReadAuditRow[]): Promise<number[]>;
+  /** The stored reads, newest first (or oldest first when `query.after` is given). */
   readReadAudit(query: ReadAuditQuery): Promise<StoredReadAudit[]>;
   /** Whether the database holds the branding store at this version. */
   brandingReady?(): Promise<boolean>;
@@ -98,11 +98,11 @@ interface AppStores {
 
 /* A malformed row is refused on its own, before it joins a batch whose other rows it would fail. */
 function readAuditAppends(
-  flush: (rows: readonly ReadAuditRow[]) => Promise<void>,
+  flush: (rows: readonly ReadAuditRow[]) => Promise<number[]>,
   outboxKeyFor: (row: ReadAuditRow) => string,
   admit: () => void = () => {},
 ): Pick<AppStores, 'appendReadAudit' | 'appendReadAudits'> & { flushOutboxes(): Promise<void> } {
-  const syncAppend = groupCommit(flush, (row) => {
+  const syncAppend = groupCommit<ReadAuditRow, number>(flush, (row) => {
     assertReadAuditRow(row);
     admit();
   });

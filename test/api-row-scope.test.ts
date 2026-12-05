@@ -72,13 +72,17 @@ test('api.scopes parses names, a key resource and a column or one-hop path per r
 
 test('mistri check refuses an unknown resource, column or path and a mismatched kind', () => {
   checks(patient)();
-  assert.throws(checks({ key: 'visit', rows: { visit: 'id' } }), /"visit" must be a resource/);
-  assert.throws(checks({ key: 'patient', rows: { patient: 'id', ghost: 'patient_id' } }), /"ghost" must be a resource/);
+  assert.throws(checks({ key: 'visit', rows: { visit: 'id' } }), /"visit" is not in the App's catalog/);
+  assert.throws(checks({ key: 'patient', rows: { patient: 'id', ghost: 'patient_id' } }), /"ghost" is not in the App's catalog/);
   assert.throws(checks({ key: 'patient', rows: { patient: 'id', appointment: 'owner_id' } }), /has no column "owner_id"/);
   assert.throws(checks({ key: 'patient', rows: { patient: 'name' } }), /single-column primary key/);
   assert.throws(checks({ key: 'patient', rows: { patient: 'id', note: 'body.patient_id' } }), /not a path|one reference/);
   assert.throws(checks({ key: 'patient', rows: { patient: 'id', label: 'patient_ref' } }), /must be the same kind/);
   assert.throws(checks({ key: 'patient', rows: { patient: 'id', note: 'appointment_id.patient_id' } }), /walks to "appointment"/);
+});
+
+test('api.scopes accepts catalog tables outside api.resources for command-only or backing tables (#682)', () => {
+  assert.doesNotThrow(() => checkApiScopes({ resources: {}, scopes: { patient } }, schema));
 });
 
 test('an api.resource the scope leaves out is advice, not a refusal', () => {

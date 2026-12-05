@@ -304,8 +304,14 @@ export interface ReadTable<Row, R extends Reads = Reads> {
  * reference to the people table (`auth.me`).
  */
 export type WriteConstant = { readonly auto: 'now' | 'today' | 'me' };
-/** What a write may give a column: its value, or a constant the server works out as the write runs. */
+/** An atomic numeric delta (`{ add: 5 }` or `{ add: -5 }`) applied in SQL without read-modify-write races. */
+type AtomicAdd = { readonly add: number };
+/** What an insert may give a column: its value, or a constant the server works out as the write runs. */
 type Written<Row> = { readonly [C in keyof Row]?: Row[C] | WriteConstant };
+/** What an update may give a column: its value, a server constant, or an atomic `{ add }` delta on a numeric column. */
+type UpdateWritten<Row> = {
+  readonly [C in keyof Row]?: Row[C] | WriteConstant | ([number] extends [Exclude<Row[C], null | undefined>] ? AtomicAdd : never);
+};
 
 /**
  * What a write tells besides its row: `words` its notices say (`{words.code}` in a notify title), never stored. A
@@ -321,8 +327,8 @@ export interface WriteTable<Row, Moves extends object = Readonly<Record<string, 
 > {
   /** The row as stored, its key and defaults included. */
   insert(values: Written<Row>, options?: WriteOptions): Promise<Row>;
-  /** Writes `changes` guarded by the row's values for those columns, bumping its revision: the new row, or `stale_record`. */
-  update(row: Row, changes: Written<Row>, options?: WriteOptions): Promise<Row>;
+  /** Writes `changes` guarded by the row's values for non-delta columns, bumping its revision: the new row, or `stale_record`. */
+  update(row: Row, changes: UpdateWritten<Row>, options?: WriteOptions): Promise<Row>;
   /**
    * Conditionally updates one row only while every column in `where` still holds its expected value: one atomic
    * guarded UPDATE (`WHERE pk = ? AND ...`). Returns the updated row when it committed, or `null` when the row is
@@ -330,7 +336,7 @@ export interface WriteTable<Row, Moves extends object = Readonly<Record<string, 
    */
   claim(
     row: Row | Record<string, string | number> | string | number,
-    spec: { readonly where: Partial<Row>; readonly set: Written<Row> },
+    spec: { readonly where: Partial<Row>; readonly set: UpdateWritten<Row> },
     options?: WriteOptions,
   ): Promise<Row | null>;
   /** Removes the row by its key, or `stale_record` when it is gone. */
@@ -345,7 +351,7 @@ export interface WriteTable<Row, Moves extends object = Readonly<Record<string, 
    * one read, then one statement where the source can say it. The rows as written; `stale_record` when any moved
    * since the read, and nothing is written. More than 1,000 matches is refused rather than cut.
    */
-  updateWhere(where: WhereInput<Row, R>, changes: Written<Row>): Promise<Row[]>;
+  updateWhere(where: WhereInput<Row, R>, changes: UpdateWritten<Row>): Promise<Row[]>;
   /**
    * A file resource's new row (`file: { content, name, type?, size? }`): the
    * bytes, name, type and size go in the columns the resource names, held to

@@ -217,7 +217,7 @@ const values = (row: ReadAuditRow) =>
  * altered since (a trigger dropped, a temp shadow) inserts nothing, is
  * described again, and refused if it is not this version's.
  */
-export function appendSqliteReadAudit(db: DatabaseSync, row: ReadAuditRow): void {
+export function appendSqliteReadAudit(db: DatabaseSync, row: ReadAuditRow): number {
   assertReadAuditRow(row);
   const known = attestedEpochs.get(db);
   if (known) {
@@ -225,13 +225,16 @@ export function appendSqliteReadAudit(db: DatabaseSync, row: ReadAuditRow): void
       .prepare(`INSERT INTO main."${log}" (${COLUMNS}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE ${MAIN_EPOCH} = ? AND ${TEMP_EPOCH} = ? AND ${META_ROW} = 1`)
       .run(...values(row), known.main, known.temp);
-    if (Number(done.changes) === 1) return;
+    if (Number(done.changes) === 1) return Number(done.lastInsertRowid);
     attestedEpochs.delete(db);
   }
   const epoch = db.prepare(`SELECT ${MAIN_EPOCH} AS main, ${TEMP_EPOCH} AS temp`).get() as { main: number; temp: string };
   assertSqliteReadAudit(db);
-  db.prepare(`INSERT INTO main."${log}" (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...values(row));
+  const done = db
+    .prepare(`INSERT INTO main."${log}" (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(...values(row));
   attestedEpochs.set(db, { main: Number(epoch.main), temp: String(epoch.temp) });
+  return Number(done.lastInsertRowid);
 }
 
 /**
@@ -239,16 +242,16 @@ export function appendSqliteReadAudit(db: DatabaseSync, row: ReadAuditRow): void
  * commit, so one sync to disk, and all of them kept or none. A batch of one is
  * the one statement it always was.
  */
-export function appendSqliteReadAudits(db: DatabaseSync, rows: readonly ReadAuditRow[]): void {
+export function appendSqliteReadAudits(db: DatabaseSync, rows: readonly ReadAuditRow[]): number[] {
   for (const row of rows) assertReadAuditRow(row);
   if (rows.length <= 1) {
-    if (rows.length) appendSqliteReadAudit(db, rows[0]!);
-    return;
+    return rows.length ? [appendSqliteReadAudit(db, rows[0]!)] : [];
   }
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const row of rows) appendSqliteReadAudit(db, row);
+    const ids = rows.map((row) => appendSqliteReadAudit(db, row));
     db.exec('COMMIT');
+    return ids;
   } catch (error) {
     try {
       if (db.isTransaction) db.exec('ROLLBACK');
@@ -283,10 +286,11 @@ export function readSqliteReadAudit(db: DatabaseSync, query: ReadAuditQuery, att
     }
     clauses.push(`(${targetClauses.join(' OR ')})`);
   }
+  const order = query.after !== undefined ? 'ASC' : 'DESC';
   const rows = db
     .prepare(`SELECT id, at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope
     FROM main."${log}" ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
-    ORDER BY id DESC LIMIT ?`)
+    ORDER BY id ${order} LIMIT ?`)
     .all(...params, query.limit) as Array<Record<string, unknown>>;
   return rows.map(storedReadAudit);
 }

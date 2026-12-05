@@ -31,6 +31,7 @@ import {
   type ProfileResult,
   Refusal,
   WriteConflict,
+  isAtomicAdd,
   isConditionalExpected,
   TransactionOperations,
   queueRecordLock,
@@ -64,7 +65,7 @@ import {
 } from './adapter.js';
 import { runPostgresAggregate, runPostgresCte } from './postgresCte.js';
 import { readsOf } from '../shared/query.js';
-import { coerceForColumn } from '../shared/schema.js';
+import { coerceForColumn, columnKind } from '../shared/schema.js';
 import { buildUpdateGuard } from './scoped/updateGuard.js';
 import {
   createScopedTransaction,
@@ -953,6 +954,7 @@ export class PostgresAdapter implements Adapter {
     if (!entries.length) throw new Refusal('Nothing to update.');
 
     const applied: Record<string, string | number | boolean | null> = {};
+    const deltas: Record<string, number> = {};
     for (const [column, raw] of entries) {
       const declared = meta.find((c) => c.name === column);
       if (!declared) throw new Refusal(`${id} has no column called "${column}".`);
@@ -960,6 +962,17 @@ export class PostgresAdapter implements Adapter {
         // Editing a key in place silently repoints every row that referenced
         // it, or fails on the constraint. Neither belongs behind an editor.
         throw new Refusal(`"${column}" is part of the primary key and cannot be edited here.`);
+      }
+      if (isAtomicAdd(raw)) {
+        const type = declared.written || declared.type || '';
+        if (columnKind(type) !== 'number') {
+          throw new Refusal(`Atomic add on "${column}" requires a numeric column (got ${type || 'untyped'}).`);
+        }
+        if (/int|serial/i.test(type) && !Number.isSafeInteger(raw.add)) {
+          throw new Refusal(`Atomic add on integer column "${column}" requires a safe integer.`);
+        }
+        deltas[column] = raw.add;
+        continue;
       }
       /* Coerced against the declared type, because everything typed into a
          text box arrives as a string — and Postgres, unlike SQLite, rejects
@@ -970,13 +983,13 @@ export class PostgresAdapter implements Adapter {
       }
     }
 
-    return { found, meta, pk, applied };
+    return { found, meta, pk, applied, deltas };
   }
 
   private async updateNow(request: UpdateRequest, write: PgQuery, read?: PgQuery): Promise<UpdateResult> {
     const transactional = read !== undefined;
     read ??= await this.conn();
-    const { found, meta, pk, applied } = await this.updatePlan(request, read);
+    const { found, meta, pk, applied, deltas } = await this.updatePlan(request, read);
     const id = `${found.schema}.${found.name}`;
 
     const filter: Filter = {
@@ -994,21 +1007,37 @@ export class PostgresAdapter implements Adapter {
        numbering — `$1, $2` for the assignments, `$3…` for the key. Postgres
        numbers parameters rather than taking them in order, which is the one
        place this differs from the other two adapters. */
-    const columns = Object.keys(applied);
-    const assignments = columns.map((c, i) => `${POSTGRES_STYLE.quote(c)} = ${POSTGRES_STYLE.placeholder(i + 1)}`).join(', ');
-    const where = buildWhere(filter, POSTGRES_STYLE, columns.length + 1);
+    const setParts: string[] = [];
+    const setParams: unknown[] = [];
+    for (const [c, v] of Object.entries(applied)) {
+      setParams.push(v);
+      setParts.push(`${POSTGRES_STYLE.quote(c)} = ${POSTGRES_STYLE.placeholder(setParams.length)}`);
+    }
+    const deltaCols = Object.keys(deltas);
+    for (const c of deltaCols) {
+      const q = POSTGRES_STYLE.quote(c);
+      setParams.push(deltas[c]);
+      setParts.push(`${q} = COALESCE(${q}, 0) + ${POSTGRES_STYLE.placeholder(setParams.length)}`);
+    }
+    const assignments = setParts.join(', ');
+    const where = buildWhere(filter, POSTGRES_STYLE, setParams.length + 1);
     const guard = buildUpdateGuard(
       request,
       Object.fromEntries(meta.map((column) => [column.name, column.type])),
       POSTGRES_STYLE,
       'postgres',
-      columns.length + where.params.length + 1,
+      setParams.length + where.params.length + 1,
     );
     /* Inside a transaction the row comes back with the write, as insert's does: an App that validates the stored
        row after its save (appValidation.ts validateStoredPostImage) read it again, a round trip of its own between
-       the UPDATE and the COMMIT. Outside one nothing validates after, so nothing comes back. */
-    const text = `UPDATE ${qualified(found)} SET ${assignments}${where.text}${guard.text}${transactional ? ` RETURNING ${batchWrites.returningColumns(meta)}` : ''}`;
-    const params = [...Object.values(applied), ...where.params, ...guard.params];
+       the UPDATE and the COMMIT. Outside one, return delta columns when atomic add is used so applied carries scalars. */
+    const returning = transactional
+      ? ` RETURNING ${batchWrites.returningColumns(meta)}`
+      : deltaCols.length
+        ? ` RETURNING ${deltaCols.map((c) => POSTGRES_STYLE.quote(c)).join(', ')}`
+        : '';
+    const text = `UPDATE ${qualified(found)} SET ${assignments}${where.text}${guard.text}${returning}`;
+    const params = [...setParams, ...where.params, ...guard.params];
 
     const result = await write.query(text, params);
     const count = Number(result.rowCount ?? 0);
@@ -1018,7 +1047,14 @@ export class PostgresAdapter implements Adapter {
     /* Postgres counts rows matched, not rows whose bytes changed, so saving a
        cell without changing its value still reports 1 — the editor would
        otherwise tell the user a successful write failed. */
-    const row = transactional && result.rows?.length === 1 ? (toJsonSafe(result.rows[0]) as Record<string, unknown>) : undefined;
+    const returned = result.rows?.length === 1 ? (toJsonSafe(result.rows[0]) as Record<string, unknown>) : undefined;
+    if (returned && deltaCols.length) {
+      for (const c of deltaCols) {
+        const val = returned[c];
+        applied[c] = (val === undefined ? null : val) as string | number | boolean | null;
+      }
+    }
+    const row = transactional ? returned : undefined;
     return { affected: count, applied, ...(row ? { row } : {}), sql: { text, params } };
   }
 
@@ -1070,6 +1106,11 @@ export class PostgresAdapter implements Adapter {
 
   /** Several rows of one table changed by one statement inside a transaction, each refused as `update` refuses one. */
   private async updateManyNow(requests: readonly UpdateRequest[], write: PgQuery): Promise<UpdateResult[]> {
+    if (requests.some((request) => Object.values(request.values ?? {}).some(isAtomicAdd))) {
+      const out: UpdateResult[] = [];
+      for (const request of requests) out.push(await this.updateNow(request, write, write));
+      return out;
+    }
     const plans: batchWrites.UpdatePlan[] = [];
     for (const request of requests) plans.push({ request, ...(await this.updatePlan(request, write)) });
     return batchWrites.updatePlanned(plans, write);

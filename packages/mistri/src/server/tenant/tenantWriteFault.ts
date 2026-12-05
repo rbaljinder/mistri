@@ -15,6 +15,7 @@ import { isFrozenRefusal, refusalCause } from '@mistriwork/engine/shared/refusal
 import { writeRefusalStatus } from '@mistriwork/engine/server/constraints.js';
 import { TenantContextError, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
 import { appError, namedRequired } from '../app/appErrors.js';
+import { AppFrozenDenied } from '../app/appTransitions.js';
 
 /* The walk lives beside `databaseFault` (evidence.ts), since the read path's
    `denyTenantFor` reads a fault the same way. */
@@ -83,8 +84,24 @@ export function refusedWrite(
         status: 409,
         code: failure.code,
         body: {
+          code: failure.code,
+          message: failure.message,
           error: failure.message,
           errors: [{ code: failure.code, message: failure.message }],
+          outcome: 'rejected',
+          ...(path === '/api/delete' ? { deleted: false } : path === '/api/revert' ? { reverted: false } : {}),
+        },
+      };
+    }
+    if (at instanceof AppFrozenDenied) {
+      return {
+        status: 409,
+        code: 'ineligible_state',
+        body: {
+          code: 'ineligible_state',
+          message: at.message,
+          error: at.message,
+          errors: [{ code: 'ineligible_state', message: at.message }],
           outcome: 'rejected',
           ...(path === '/api/delete' ? { deleted: false } : path === '/api/revert' ? { reverted: false } : {}),
         },

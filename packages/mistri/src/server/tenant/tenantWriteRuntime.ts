@@ -16,7 +16,8 @@ import { captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { appActionGrants } from '../../shared/appAccess.js';
 import { accessibleSchema, authorizeTransaction, markStableGrant, type ResourceAccess } from '../app/appAccess.js';
 import { actingPrincipal } from './tenantApiRequest.js';
-import { compileAppTransitions } from '../app/appTransitions.js';
+import { AppFrozenDenied, compileAppTransitions } from '../app/appTransitions.js';
+import { isFrozenRefusal } from '@mistriwork/engine/shared/refusal.js';
 import { compileAppStamps, stampInsert, stampUpdate, type StampMoment } from '../app/appStamps.js';
 import { lookupTenantPerson } from '../app/appMe.js';
 import { clockNow } from '@mistriwork/engine/server/http/clock.js';
@@ -251,6 +252,8 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
                   if (error instanceof TransactionOutcomeUnknown) throw error;
                   // The App's rules refusing the record: the person's to fix, said by field name (tenantWriteFailed).
                   if (error instanceof AppValidationDenied) throw error;
+                  // A frozen record's own refusal travels out so direct edits return 409 with the App's message.
+                  if (isFrozenRefusal(error) || error instanceof AppFrozenDenied) throw error;
                   /* Every other refusal is the same value-free denial to the caller, with what refused it kept for
                      the operator: dropped here, a member's refused fixed action logged nothing but "the tenant
                      context could not be verified" (a field report). */
@@ -353,6 +356,8 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
             if (
               failed &&
               !(failed.error instanceof AppValidationDenied && callbackFailure?.error instanceof AppValidationDenied) &&
+              !(isFrozenRefusal(failed.error) && isFrozenRefusal(callbackFailure?.error)) &&
+              !(failed.error instanceof AppFrozenDenied && callbackFailure?.error instanceof AppFrozenDenied) &&
               !restatesConstraint(failed.error, callbackFailure?.error)
             )
               throw failed.error;

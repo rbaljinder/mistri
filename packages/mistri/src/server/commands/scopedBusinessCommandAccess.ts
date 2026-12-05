@@ -344,8 +344,8 @@ export function bindScopedBusinessCommands(options: ScopedCommandOptions & { app
                       : {}),
                     ...(journal.appendReadAudit
                       ? {
-                          appendReadAudit: (rows: Parameters<NonNullable<CommandJournal['appendReadAudit']>>[0]) =>
-                            accept({ rows }, (input) => journal.appendReadAudit!(input.rows)),
+                          appendReadAudit: (rows: Parameters<NonNullable<CommandJournal['appendReadAudit']>>[0], returnIds?: boolean) =>
+                            accept({ rows, returnIds }, (input) => journal.appendReadAudit!(input.rows, input.returnIds)),
                         }
                       : {}),
                     /* A link is minted, re-read and revoked beside the rows, in this transaction, as without a policy: the

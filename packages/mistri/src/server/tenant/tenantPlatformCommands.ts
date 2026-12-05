@@ -112,7 +112,7 @@ interface PlatformRequestScope {
   /** The platform realm's scoped reads, outside any transaction: what a command's lookup reads through. */
   reads(): ReturnType<TenantReadSource['scopePlatformReads']>;
   /** A command's read of an audited resource, written through the writer outside any transaction (tenantReadAudit.ts). */
-  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<void>;
+  appendReadAudit(row: ReadAuditRow, delivery?: 'sync' | 'outbox'): Promise<number | void>;
 }
 interface PlatformRequestRuntimeOptions<Request> {
   readonly app: AppDef;

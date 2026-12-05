@@ -33,6 +33,9 @@ export const isCommandJournalTable = (name: string): boolean => name.toLowerCase
 /** The bounds of a receipt's per-target columns, over all its targets: a command's
  * changes are kept whole or not at all, so a bulk command past them is refused. */
 export const COMMAND_TARGET_BOUNDS = Object.freeze({ owners: 65_536, keys: 2_097_152, changes: 4_194_304 });
+/** Maximum serialized JSON byte size for a command's return value (256 KiB; previously 16 KiB). */
+export const COMMAND_RESULT_BYTES = 262_144;
+const PREVIOUS_COMMAND_RESULT_BYTES = 16_384;
 
 /** How many changes one target's audit keeps in all, and how many of them sit in one stored piece: the receipt row
  * holds a target's first AUDIT_PART_ENTRIES in `changes_json`, and any continuation pieces in `audit_parts_json`.
@@ -73,7 +76,7 @@ const listed = (values: readonly string[]) => values.map((value) => `'${value}'`
 /** A proposal's and a mark's evidence and a proposal's input: what a person reads before deciding, bounded as a receipt's result is. */
 export const PROPOSAL_BOUNDS = Object.freeze({ input: 65_536, evidence: 65_536, reason: 2048 });
 
-const RECEIPT_DDL = `CREATE TABLE "${COMMAND_JOURNAL_TABLES.receipt}" (
+const receiptDdl = (maxResultBytes: number) => `CREATE TABLE "${COMMAND_JOURNAL_TABLES.receipt}" (
   id TEXT COLLATE BINARY PRIMARY KEY NOT NULL,
   app_id TEXT COLLATE BINARY NOT NULL,
   store_id TEXT COLLATE BINARY NOT NULL,
@@ -85,7 +88,7 @@ const RECEIPT_DDL = `CREATE TABLE "${COMMAND_JOURNAL_TABLES.receipt}" (
   command_version INTEGER NOT NULL CHECK (command_version > 0),
   idempotency_key TEXT COLLATE BINARY NOT NULL,
   fingerprint TEXT NOT NULL,
-  result_json TEXT NOT NULL CHECK (json_valid(result_json) AND length(CAST(result_json AS BLOB)) <= 16384),
+  result_json TEXT NOT NULL CHECK (json_valid(result_json) AND length(CAST(result_json AS BLOB)) <= ${maxResultBytes}),
   request_id TEXT NOT NULL,
   completed_at TEXT NOT NULL,
   membership_id TEXT COLLATE BINARY NOT NULL,
@@ -107,6 +110,8 @@ const RECEIPT_DDL = `CREATE TABLE "${COMMAND_JOURNAL_TABLES.receipt}" (
   CHECK ((manifest_json IS NULL) = (event_count IS NULL) AND (manifest_json IS NULL) = (digest IS NULL)),
   UNIQUE (app_id, store_id, source_id, realm, tenant_id, actor_id, command_id, command_version, idempotency_key)
 )`;
+const RECEIPT_DDL = receiptDdl(COMMAND_RESULT_BYTES);
+const PREVIOUS_RECEIPT_DDL = receiptDdl(PREVIOUS_COMMAND_RESULT_BYTES);
 const COMPLETED_INDEX_DDL = `CREATE INDEX "${COMPLETED_INDEX}" ON "${COMMAND_JOURNAL_TABLES.receipt}" (completed_at)`;
 
 const LINK_DDL = `CREATE TABLE "${COMMAND_JOURNAL_TABLES.link}" (
@@ -211,6 +216,9 @@ export const definitions = new Map<string, string>([
   [PROVENANCE_INDEX, PROVENANCE_INDEX_DDL],
 ]);
 
+/** Pre-1.3.0 v1 command journal layout (16 KiB result_json ceiling); accepted on startup and upgraded in place by migrate. */
+const previousDefinitions = new Map<string, string>([...definitions.entries(), [COMMAND_JOURNAL_TABLES.receipt, PREVIOUS_RECEIPT_DDL]]);
+
 interface CatalogEntry {
   type: string;
   name: string;
@@ -250,11 +258,43 @@ function isLayout(db: DatabaseSync, layout: ReadonlyMap<string, string>, version
   return sqliteStoreMetaReady(db, COMMAND_JOURNAL_STORE_ID, version) !== null;
 }
 
+/** Upgrade a pre-1.3.0 16 KiB SQLite command journal in place to the 256 KiB result_json ceiling. Must be called outside an active transaction. */
+export function upgradePreviousSqliteCommandJournal(db: DatabaseSync): boolean {
+  if (!isLayout(db, previousDefinitions, JOURNAL_VERSION)) return false;
+  const receipt = COMMAND_JOURNAL_TABLES.receipt;
+  const temp = `${receipt}__upgrade`;
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(RECEIPT_DDL.replace(`CREATE TABLE "${receipt}"`, `CREATE TABLE main."${temp}"`));
+      db.exec(`INSERT INTO main."${temp}" SELECT * FROM main."${receipt}"`);
+      db.exec(`DROP TABLE main."${receipt}"`);
+      db.exec(`ALTER TABLE main."${temp}" RENAME TO "${receipt}"`);
+      db.exec(COMPLETED_INDEX_DDL.replace(/^CREATE INDEX /, 'CREATE INDEX main.'));
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        /* Preserve the upgrade failure. */
+      }
+      throw error;
+    }
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  return true;
+}
+
 /** Exact schema attestation rejects unrelated tables, altered constraints, triggers and an older version. */
 export function assertSqliteCommandJournal(db: DatabaseSync): void {
   /* Asked on every command a tenant writer runs (tenantWriteSource.ts): its statements are kept per handle, as a
      catalog scan's are (sqliteHandles.ts `cachedStatement`), and answer afresh each time. */
-  if (!isLayout(db, definitions, JOURNAL_VERSION) || cachedStatement(db, 'PRAGMA foreign_keys').get()?.foreign_keys !== 1)
+  if (
+    (!isLayout(db, definitions, JOURNAL_VERSION) && !isLayout(db, previousDefinitions, JOURNAL_VERSION)) ||
+    cachedStatement(db, 'PRAGMA foreign_keys').get()?.foreign_keys !== 1
+  )
     throw new CommandJournalUnavailable(
       layoutRefusal('The command journal', sqliteStoreMetaVersion(db, COMMAND_JOURNAL_STORE_ID), JOURNAL_VERSION),
     );

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Chosen } from '../app/appChoices.js';
 import type { AppDef } from '../../shared/app.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import type { BusinessCommandActor, BusinessCommandRegistry } from './businessCommands.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { loadAppRuntimeResources, type RuntimeResources } from '../app/appRuntimeResources.js';
@@ -546,7 +547,7 @@ async function prepareBusinessCommand(options: {
     const prepared = await authorized.transaction((records) =>
       prepareCommandTargets({
         query: (query) => records.query({ ...query, table: command.target }),
-        schema: resources.schema,
+        schema: withMachineStates(app, resources.schema),
         table: authorized.resource,
         keyColumns: authorized.keyColumns,
         ...(authorized.versionField ? { versionField: authorized.versionField } : {}),

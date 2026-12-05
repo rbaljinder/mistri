@@ -566,7 +566,7 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
                   table: step.table,
                   key,
                   values: step.before as UpdateRequest['values'],
-                  expected: step.after as UpdateRequest['values'],
+                  expected: step.after as UpdateRequest['expected'],
                 });
                 if (updated.affected !== 1 || !(await journalFieldsMatch(context.data, step.table, key, step.before))) return denyTenant();
               } else {

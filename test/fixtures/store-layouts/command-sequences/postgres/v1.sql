@@ -152,7 +152,7 @@ CREATE TABLE mistri.command_receipt (
     CONSTRAINT command_receipt_owners_json_check CHECK (((octet_length(owners_json) <= 65536) AND (json_typeof((owners_json)::json) = 'array'::text))),
     CONSTRAINT command_receipt_proposal_id_check CHECK (((octet_length(proposal_id) >= 1) AND (octet_length(proposal_id) <= 128))),
     CONSTRAINT command_receipt_realm_check CHECK ((realm = ANY (ARRAY['tenant'::text, 'platform'::text]))),
-    CONSTRAINT command_receipt_result_json_check CHECK (((octet_length(result_json) <= 16384) AND ((result_json)::json IS NOT NULL))),
+    CONSTRAINT command_receipt_result_json_check CHECK (((octet_length(result_json) <= 262144) AND ((result_json)::json IS NOT NULL))),
     CONSTRAINT command_receipt_roles_json_check CHECK (((octet_length(roles_json) <= 65536) AND (json_typeof((roles_json)::json) = 'array'::text)))
 );
 CREATE TABLE mistri.store_meta (

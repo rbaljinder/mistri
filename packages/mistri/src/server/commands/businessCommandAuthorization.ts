@@ -16,6 +16,7 @@ import {
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import type { AppLinkDef } from '../../shared/appLinks.js';
 import { FILE_MAX_BYTES_DEFAULT, frozenCondition, isTenantApp, readAuditPolicyOf, type AppFileDef } from '../../shared/appModel.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { TENANT_FILE_MOST } from '@mistriwork/engine/server/http/reply.js';
@@ -664,8 +665,9 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
       let reads: Array<{ local: string; reads: readonly string[] }> | undefined;
       try {
         if (derived === undefined) {
-          const footprint = commandCatalog(schema, command.read, logicalOf);
-          derived = footprint ? withDerived(footprint, app, schema, logicalOf) : null;
+          const stated = withMachineStates(app, schema);
+          const footprint = commandCatalog(stated, command.read, logicalOf);
+          derived = footprint ? withDerived(footprint, app, stated, logicalOf) : null;
         }
         if (derived) {
           const end = recordPartEnd(derived, command.target, text);
@@ -857,16 +859,17 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
       // What its handler's `db` and the target's read are built on, and what
       // the command says of its target, judged against it now rather than on
       // the first request.
+      const stated = withMachineStates(app, schema);
       const catalog = zonedCatalog(
         withSaying(
           withDerived(
-            commandCatalog(schema, command.read, logical) ?? invalid(`Command "${id}" reads outside the application resource ceiling.`),
+            commandCatalog(stated, command.read, logical) ?? invalid(`Command "${id}" reads outside the application resource ceiling.`),
             app,
-            schema,
+            stated,
             logical,
           ),
           app,
-          schema,
+          stated,
           logical,
         ),
         appZone(app.ui),
@@ -990,7 +993,7 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
               tenantOwned.push({ source, local, logical: looked });
           }
           catalogs[source] = zonedCatalog(
-            commandCatalog(schema, locals, named) ?? invalid(`Command "${id}" looks up outside the application resource ceiling.`),
+            commandCatalog(stated, locals, named) ?? invalid(`Command "${id}" looks up outside the application resource ceiling.`),
             appZone(app.ui),
           );
         }

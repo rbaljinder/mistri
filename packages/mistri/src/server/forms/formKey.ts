@@ -13,9 +13,11 @@
  */
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import type { AppCommandField } from '../../shared/command.js';
+import { keyringSecrets, optionalKeyringSecrets } from '../keyring.js';
 import { processKey } from '../processKey.js';
 
 const FORM_KEY_VARIABLE = 'MISTRI_FORM_KEY';
+const FORM_KEY_PREVIOUS_VARIABLE = 'MISTRI_FORM_KEY_PREVIOUS';
 const AUTH_SECRET_VARIABLE = 'BETTER_AUTH_SECRET';
 
 export class FormKeyMissing extends Error {
@@ -35,19 +37,34 @@ export class FormKeyMissing extends Error {
    process environment. The derivation is the same either way, so an App
    moved between serve and a suite keeps matching its stored hashes. */
 const configured = new Map<string, string | undefined>();
+const configuredPrevious = new Map<string, string | undefined>();
 const configuredAuth = new Map<string, string | undefined>();
 const derived = new Map<string, Buffer>();
 
-/** Bind an App's form key to the environment its deployment captured; `undefined` means it has none. */
+/** Bind an App's form key (and optional retired rotation keys) to the environment its deployment captured; `undefined` means it has none. */
 export function configureFormKey(appId: string, environment: NodeJS.ProcessEnv): () => void {
   const secret = environment[FORM_KEY_VARIABLE];
+  const previous = environment[FORM_KEY_PREVIOUS_VARIABLE];
   const auth = environment[AUTH_SECRET_VARIABLE];
   configured.set(appId, secret);
+  configuredPrevious.set(appId, previous);
   configuredAuth.set(appId, auth);
   return () => {
     if (configured.get(appId) === secret) configured.delete(appId);
+    if (configuredPrevious.get(appId) === previous) configuredPrevious.delete(appId);
     if (configuredAuth.get(appId) === auth) configuredAuth.delete(appId);
   };
+}
+
+function deriveFormKey(secret: string, purpose: string): Buffer {
+  const cacheKey = `${purpose}\u0000${secret}`;
+  let key = derived.get(cacheKey);
+  if (!key) {
+    key = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.form-key', purpose, 32));
+    if (derived.size > 128) derived.clear();
+    derived.set(cacheKey, key);
+  }
+  return key;
 }
 
 function formKey(appId?: string): Buffer {
@@ -55,21 +72,24 @@ function formKey(appId?: string): Buffer {
 }
 
 /**
- * A key for one purpose derived from the App's form key: `keyed-input.v1` for a keyed input, `mistri link v1` for a
+ * A key for one purpose derived from the App's primary form key: `keyed-input.v1` for a keyed input, `mistri link v1` for a
  * capability link's MAC. Each purpose has its own key, so a value made for one can never stand for another; all of
  * them change when the form key does. Throws FormKeyMissing without a key: a caller fails closed.
  */
 export function purposeKey(purpose: string, appId?: string): Buffer {
   const secret = appId !== undefined && configured.has(appId) ? configured.get(appId) : process.env[FORM_KEY_VARIABLE];
   if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) throw new FormKeyMissing();
-  const cacheKey = `${purpose}\u0000${secret}`;
-  let key = derived.get(cacheKey);
-  if (!key) {
-    key = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.form-key', purpose, 32));
-    if (derived.size > 64) derived.clear();
-    derived.set(cacheKey, key);
-  }
-  return key;
+  return deriveFormKey(secret, purpose);
+}
+
+/** Primary form purpose key followed by any retired rotation keys from `MISTRI_FORM_KEY_PREVIOUS`. */
+export function purposeKeys(purpose: string, appId?: string): readonly Buffer[] {
+  const primary = appId !== undefined && configured.has(appId) ? configured.get(appId) : process.env[FORM_KEY_VARIABLE];
+  const previous =
+    appId !== undefined && configuredPrevious.has(appId) ? configuredPrevious.get(appId) : process.env[FORM_KEY_PREVIOUS_VARIABLE];
+  return keyringSecrets(primary, previous, FORM_KEY_PREVIOUS_VARIABLE, () => new FormKeyMissing()).map((secret) =>
+    deriveFormKey(secret, purpose),
+  );
 }
 
 /**
@@ -90,29 +110,49 @@ export function sealKey(purpose: string, appId?: string): Buffer {
   let key = derived.get(cacheKey);
   if (!key) {
     key = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.seal-key', purpose, 32));
-    if (derived.size > 64) derived.clear();
+    if (derived.size > 128) derived.clear();
     derived.set(cacheKey, key);
   }
   return key;
 }
 
+/** Primary sealing key followed by any retired form rotation keys (for verifying seals across `MISTRI_FORM_KEY` rotation). */
+export function sealKeys(purpose: string, appId?: string): readonly Buffer[] {
+  const primary = sealKey(purpose, appId);
+  const rawPrimary = appId !== undefined && configured.has(appId) ? configured.get(appId) : process.env[FORM_KEY_VARIABLE];
+  const rawPrevious =
+    appId !== undefined && configuredPrevious.has(appId) ? configuredPrevious.get(appId) : process.env[FORM_KEY_PREVIOUS_VARIABLE];
+  const extras = optionalKeyringSecrets(undefined, rawPrevious, FORM_KEY_PREVIOUS_VARIABLE)
+    .filter((secret) => secret !== rawPrimary)
+    .map((secret) => deriveFormKey(secret, purpose));
+  return extras.length ? [primary, ...extras] : [primary];
+}
+
 /** Whether the deployment has a key; startup asks before serving a form that needs one. */
 export function assertFormKey(appId?: string): void {
-  formKey(appId);
+  purposeKeys('keyed-input.v1', appId);
 }
+
+const keyedDigest = (key: Buffer, name: string, value: string): Buffer =>
+  createHmac('sha256', key)
+    .update(JSON.stringify(['mistri.keyed-input.v1', name, value.trim()]))
+    .digest();
 
 /** The stored form of a keyed value: the input's own name salts it, so one value in two inputs does not visibly match. */
 export function keyedHash(name: string, value: string, appId?: string): string {
-  return `keyed:${createHmac('sha256', formKey(appId))
-    .update(JSON.stringify(['mistri.keyed-input.v1', name, value.trim()]))
-    .digest('hex')}`;
+  return `keyed:${keyedDigest(formKey(appId), name, value).toString('hex')}`;
 }
 
-/** Compare a typed value with a stored hash in constant time; anything not a hash never matches. */
+/** Compare a typed value with a stored hash in constant time (across primary and retired rotation keys); anything not a hash never matches. */
 export function keyedMatches(name: string, value: string, stored: unknown, appId?: string): boolean {
   if (typeof stored !== 'string' || !/^keyed:[0-9a-f]{64}$/.test(stored)) return false;
-  const expected = Buffer.from(keyedHash(name, value, appId).slice(6), 'hex');
-  return timingSafeEqual(expected, Buffer.from(stored.slice(6), 'hex'));
+  const given = Buffer.from(stored.slice(6), 'hex');
+  let matched = 0;
+  for (const key of purposeKeys('keyed-input.v1', appId)) {
+    const expected = keyedDigest(key, name, value);
+    if (expected.length === given.length && timingSafeEqual(expected, given)) matched = 1;
+  }
+  return matched === 1;
 }
 
 /** Whether any field, however deep in a group, keeps a sensitive value as a keyed hash (`keep: 'hash'` or `'handler'`,

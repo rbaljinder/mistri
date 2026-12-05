@@ -269,7 +269,7 @@ test('all write methods and transaction callbacks map only table identities', as
     },
     update: async (request) => {
       calls.push(request);
-      return { affected: 1, applied: request.values, sql: result.sql };
+      return { affected: 1, applied: request.values as Record<string, string | number | boolean | null>, sql: result.sql };
     },
     insert: async (request) => {
       calls.push(request);

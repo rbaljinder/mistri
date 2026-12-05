@@ -48,11 +48,15 @@ const fixture = (grant: ColumnGrant) => {
     },
     update: async (request) => {
       calls.push('update');
-      return { affected: 1, applied: request.values, sql };
+      return { affected: 1, applied: request.values as Record<string, string | number | boolean | null>, sql };
     },
     updateMany: async (requests) => {
       calls.push('updateMany');
-      return requests.map((request) => ({ affected: 1, applied: request.values, sql }));
+      return requests.map((request) => ({
+        affected: 1,
+        applied: request.values as Record<string, string | number | boolean | null>,
+        sql,
+      }));
     },
     remove: async () => {
       calls.push('remove');

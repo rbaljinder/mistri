@@ -41,7 +41,7 @@ function fake(t: TestContext, overrides: Partial<WriteTransaction> = {}) {
     update: async (r) => {
       calls.push('update');
       stored = { ...stored, ...r.values };
-      return { affected: 1, applied: r.values, sql };
+      return { affected: 1, applied: r.values as Record<string, string | number | boolean | null>, sql };
     },
     insert: async (r) => {
       calls.push('insert');

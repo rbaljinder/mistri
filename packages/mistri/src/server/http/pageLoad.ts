@@ -21,6 +21,7 @@
  */
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { logicalResource, type AppDef, type AppDashboardView } from '../../shared/app.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import type { AppSurface } from '../../shared/appModel.js';
 import { appForRoles } from '../../shared/appViewRoles.js';
 import { appZone } from '../../shared/appUi.js';
@@ -185,7 +186,7 @@ export async function pageLoad(options: {
       name,
       loader,
       reader: options.reader,
-      schema,
+      schema: withMachineStates(app, schema),
       ...(loader.source ? { logical: (local: string) => logicalResource(app, loader.source!, local) } : {}),
       logicalFor,
       params,
@@ -193,7 +194,7 @@ export async function pageLoad(options: {
       now: clockNow(),
       timezone: appZone(app.ui, options.zone),
       chosen: await readChosen(app, schema, options.reader, options.chosenHeader, options.chosenStored),
-      ...(elevated ? { elevated } : {}),
+      ...(elevated ? { elevated: { ...elevated, schema: withMachineStates(app, elevated.schema) } } : {}),
     });
     const logical = loader.source ? (local: string) => logicalResource(app, loader.source!, local) : (local: string) => local;
     let reads: readonly string[] | undefined;

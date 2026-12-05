@@ -9,6 +9,8 @@
 import type { ReadAuditRow } from '../adapters/readAudit/readAudit.js';
 
 export interface ReadAuditStreamEvent {
+  /** Monotonic store row id when persisted directly to the read-audit store (absent for local outbox delivery). */
+  readonly id?: number;
   readonly row: ReadAuditRow;
   readonly connection: string;
 }
@@ -16,6 +18,11 @@ export interface ReadAuditStreamEvent {
 export type ReadAuditStreamListener = (event: ReadAuditStreamEvent) => void;
 
 const listeners = new Set<ReadAuditStreamListener>();
+
+/** Whether any post-commit read-audit stream listener is currently registered. */
+export function hasReadAuditStreamListeners(): boolean {
+  return listeners.size > 0;
+}
 
 /** Register a post-commit read-audit stream listener; returns an idempotent unsubscribe handle. */
 export function registerReadAuditStreamSink(listener: ReadAuditStreamListener): () => void {
@@ -26,9 +33,9 @@ export function registerReadAuditStreamSink(listener: ReadAuditStreamListener): 
 }
 
 /** Notify registered SIEM stream listeners after a read-audit row is durably committed. Never throws. */
-export function emitReadAuditRow(row: ReadAuditRow, connection: string): void {
+export function emitReadAuditRow(row: ReadAuditRow, connection: string, id?: number): void {
   if (listeners.size === 0) return;
-  const event: ReadAuditStreamEvent = Object.freeze({ row, connection });
+  const event: ReadAuditStreamEvent = Object.freeze({ ...(id !== undefined ? { id } : {}), row, connection });
   for (const listener of listeners) {
     try {
       listener(event);
@@ -113,14 +120,14 @@ export function createBatchedNdjsonAuditSink(options: BatchedNdjsonAuditSinkOpti
       : undefined;
   timer?.unref();
 
-  const listener: ReadAuditStreamListener = ({ row, connection }) => {
+  const listener: ReadAuditStreamListener = ({ id, row, connection }) => {
     if (closed) return;
     if (queue.length >= maxQueueSize) {
       dropped += 1;
       reportError(new Error(`Read-audit stream queue reached its cap (${maxQueueSize}); dropping row.`), 1);
       return;
     }
-    queue.push(JSON.stringify({ ...row, connection }));
+    queue.push(JSON.stringify({ ...(id !== undefined ? { id } : {}), ...row, connection }));
     if (queue.length >= maxBatchSize) void flush();
   };
 

@@ -232,7 +232,7 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
               );
           })
         : import('./appTransitions.js').then(async ({ assertGrantedAction, assertTransitions }) => {
-            await assertGrantedAction(writer, full, granted, request, undefined, me, operationAccess.zone);
+            await assertGrantedAction(writer, full, granted, request, undefined, me, operationAccess.zone, operationAccess.transitions);
             return operationAccess.transitions?.has(request.table)
               ? assertTransitions(writer, full, operationAccess.transitions, request, undefined, undefined, me)
               : undefined;

@@ -102,7 +102,7 @@ const unsubscribe = registerReadAuditStreamSink(sink.listener);
 // On shutdown: unsubscribe(); await sink.close();
 ```
 
-Listeners run only after the durable read-audit append commits and are error-isolated and non-blocking, so a slow or unreachable SIEM never delays requests or weakens the fail-closed audit record. `sink.stats()` reports `{ queued, delivered, dropped, errors }` and `sink.flush()` drains pending batches on demand.
+Listeners run only after the durable read-audit append commits and are error-isolated and non-blocking, so a slow or unreachable SIEM never delays requests or weakens the fail-closed audit record. Each `ReadAuditStreamEvent` (and each NDJSON line emitted by `createBatchedNdjsonAuditSink`) carries the monotonic store row `id` for synchronous writes. Persist the highest `id` your sink has delivered; after a restart, catch up missed rows in ascending order with `readReadAudit(where, { after: lastSeenId })` from `@mistriwork/mistri/maintenance` (or `mistri audit reads --after <id> --all`), then resume live streaming. `sink.stats()` reports `{ queued, delivered, dropped, errors }` and `sink.flush()` drains pending batches on demand.
 
 ## Common mistakes
 

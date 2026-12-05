@@ -57,7 +57,6 @@ function reachOf(schema: DatabaseSchema, resource: string, mapping: string, at: 
 export function checkApiScopes(api: Pick<AppApiDef, 'resources' | 'scopes'>, schema: DatabaseSchema): void {
   for (const [name, scope] of Object.entries(api.scopes ?? {})) {
     const at = `api.scopes.${name}`;
-    if (!api.resources[scope.key]) fail(`${at}.key`, `"${scope.key}" must be a resource in api.resources`);
     const keyTable = tableOf(schema, scope.key) ?? fail(`${at}.key`, `"${scope.key}" is not in the App's catalog`);
     const keyMapping = scope.rows[scope.key];
     if (typeof keyMapping !== 'string' || keyMapping.includes('.'))
@@ -73,7 +72,6 @@ export function checkApiScopes(api: Pick<AppApiDef, 'resources' | 'scopes'>, sch
     const kind = columnKind(keyColumn.type);
     for (const [resource, mapping] of Object.entries(scope.rows)) {
       const spot = `${at}.rows.${resource}`;
-      if (!api.resources[resource]) fail(spot, `"${resource}" must be a resource in api.resources`);
       if (mapping === true) {
         if (!tableOf(schema, resource)) fail(spot, `"${resource}" is not in the App's catalog`);
         continue;

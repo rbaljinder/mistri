@@ -150,9 +150,10 @@ export interface ReadAuditQuery {
   readonly since?: string;
   /** ISO instant: rows before it, so a time range has two ends. */
   readonly until?: string;
-  /** A row's id: rows older than it. The keyset a page of the log continues from, so paging never re-reads a row
-      nor stops at the limit (the Reads room and `mistri audit reads --before`). */
+  /** A row's id: rows older than it (descending order). */
   readonly before?: number;
+  /** A row's id: rows newer than it in ascending id order (`0` starts from the first row), for lossless SIEM resume. */
+  readonly after?: number;
   readonly limit: number;
 }
 
@@ -223,6 +224,9 @@ export function assertReadAuditQuery(query: ReadAuditQuery): ReadAuditQuery {
       throw new Refusal(`A read audit query's ${key} must be an ISO instant.`);
   if (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1))
     throw new Refusal("A read audit query's before must be a row's id.");
+  if (query.after !== undefined && (!Number.isSafeInteger(query.after) || query.after < 0))
+    throw new Refusal("A read audit query's after must be a non-negative row id.");
+  if (query.before !== undefined && query.after !== undefined) throw new Refusal('A read audit query cannot combine before and after.');
   return query;
 }
 
@@ -251,8 +255,10 @@ export function storedReadAudit(row: Record<string, unknown>): StoredReadAudit {
  * its key, or a list read whose returned ids include it. A list page is how most records are seen, so a record's
  * readers asked by key alone missed every one who saw it in a list (a field report). Each engine says it its own way.
  */
-export function readAuditFilters(query: ReadAuditQuery): Array<readonly [column: string, op: '=' | '>=' | '<' | 'shown', value: string]> {
-  const filters: Array<readonly [string, '=' | '>=' | '<' | 'shown', string]> = [];
+export function readAuditFilters(
+  query: ReadAuditQuery,
+): Array<readonly [column: string, op: '=' | '>=' | '<' | '>' | 'shown', value: string]> {
+  const filters: Array<readonly [string, '=' | '>=' | '<' | '>' | 'shown', string]> = [];
   if (query.app !== undefined) filters.push(['app', '=', query.app]);
   if (query.tenant !== undefined) filters.push(['tenant', '=', query.tenant]);
   if (query.resource !== undefined) filters.push(['resource', '=', query.resource]);
@@ -261,5 +267,6 @@ export function readAuditFilters(query: ReadAuditQuery): Array<readonly [column:
   if (query.since !== undefined) filters.push(['at', '>=', new Date(query.since).toISOString()]);
   if (query.until !== undefined) filters.push(['at', '<', new Date(query.until).toISOString()]);
   if (query.before !== undefined) filters.push(['id', '<', String(query.before)]);
+  if (query.after !== undefined) filters.push(['id', '>', String(query.after)]);
   return filters;
 }

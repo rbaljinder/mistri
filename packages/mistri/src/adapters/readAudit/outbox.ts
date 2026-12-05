@@ -68,7 +68,7 @@ export class ReadAuditOutbox {
 
   constructor(
     private readonly key: string,
-    private readonly flushBatch: (rows: readonly ReadAuditRow[]) => Promise<void>,
+    private readonly flushBatch: (rows: readonly ReadAuditRow[]) => Promise<unknown>,
     options: ReadAuditOutboxOptions = {},
   ) {
     this.maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
@@ -290,7 +290,7 @@ const outboxes = new Map<string, ReadAuditOutbox>();
 /** Shared process-local outbox for `key`, created lazily on first outbox-delivered read. */
 export function readAuditOutboxFor(
   key: string,
-  flushBatch: (rows: readonly ReadAuditRow[]) => Promise<void>,
+  flushBatch: (rows: readonly ReadAuditRow[]) => Promise<unknown>,
   options?: ReadAuditOutboxOptions,
 ): ReadAuditOutbox {
   let held = outboxes.get(key);

@@ -19,9 +19,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { openUnder, SecretsKeyMissing, sealUnder } from '../integrations/integrationSecrets.js';
+import { parsePreviousKeys } from '../keyring.js';
 import type { HostAdapter } from './hostHandoff.js';
 
 const SECRETS_KEY_VARIABLE = 'MISTRI_SECRETS_KEY';
+const SECRETS_KEY_PREVIOUS_VARIABLE = 'MISTRI_SECRETS_KEY_PREVIOUS';
 const TOKEN_IDENTIFIER_PREFIX = 'mistri-delegated-token:';
 const REFRESH_SKEW_MS = 60_000;
 const REFRESH_TOKEN_RETENTION_MS = 90 * 86_400_000;
@@ -70,6 +72,17 @@ function missingDelegatedKey(): SecretsKeyMissing {
   );
 }
 
+function deriveDelegatedKey(appId: string, raw: string): Buffer {
+  const cacheId = `${appId}\0${raw}`;
+  let key = derivedSecretKeys.get(cacheId);
+  if (!key) {
+    key = Buffer.from(hkdfSync('sha256', Buffer.from(raw, 'utf8'), 'mistri.delegated-tokens', `oidc-user-token.v1:${appId}`, 32));
+    if (derivedSecretKeys.size > 128) derivedSecretKeys.clear();
+    derivedSecretKeys.set(cacheId, key);
+  }
+  return key;
+}
+
 /**
  * Derive the AES-256-GCM key used to seal delegated OIDC tokens for `appId`.
  * Requires `MISTRI_SECRETS_KEY` (>= 32 bytes) in production; in dev/test
@@ -78,16 +91,7 @@ function missingDelegatedKey(): SecretsKeyMissing {
  */
 function resolveDelegatedTokenKey(appId: string, environment: NodeJS.ProcessEnv = process.env, development = false): Buffer {
   const raw = environment[SECRETS_KEY_VARIABLE] ?? process.env[SECRETS_KEY_VARIABLE];
-  if (typeof raw === 'string' && Buffer.byteLength(raw, 'utf8') >= 32) {
-    const cacheId = `${appId}\0${raw}`;
-    let key = derivedSecretKeys.get(cacheId);
-    if (!key) {
-      key = Buffer.from(hkdfSync('sha256', Buffer.from(raw, 'utf8'), 'mistri.delegated-tokens', `oidc-user-token.v1:${appId}`, 32));
-      if (derivedSecretKeys.size > 64) derivedSecretKeys.clear();
-      derivedSecretKeys.set(cacheId, key);
-    }
-    return key;
-  }
+  if (typeof raw === 'string' && Buffer.byteLength(raw, 'utf8') >= 32) return deriveDelegatedKey(appId, raw);
   const isDev = development && (environment.NODE_ENV ?? process.env.NODE_ENV) !== 'production';
   if (!isDev) throw missingDelegatedKey();
   let devKey = ephemeralDevKeys.get(appId);
@@ -99,9 +103,20 @@ function resolveDelegatedTokenKey(appId: string, environment: NodeJS.ProcessEnv 
   return devKey;
 }
 
+/** Derive primary + retired rotation keys for opening previously sealed delegated OIDC tokens. */
+function resolveDelegatedTokenKeys(appId: string, environment: NodeJS.ProcessEnv = process.env, development = false): readonly Buffer[] {
+  const primary = resolveDelegatedTokenKey(appId, environment, development);
+  const rawPrimary = environment[SECRETS_KEY_VARIABLE] ?? process.env[SECRETS_KEY_VARIABLE];
+  const rawPrevious = environment[SECRETS_KEY_PREVIOUS_VARIABLE] ?? process.env[SECRETS_KEY_PREVIOUS_VARIABLE];
+  const previous = parsePreviousKeys(rawPrevious, SECRETS_KEY_PREVIOUS_VARIABLE)
+    .filter((secret) => secret !== rawPrimary)
+    .map((secret) => deriveDelegatedKey(appId, secret));
+  return previous.length ? [primary, ...previous] : [primary];
+}
+
 /** Validate at startup that the deployment can seal delegated OIDC tokens. */
 export function assertDelegatedTokenKey(appId: string, environment: NodeJS.ProcessEnv = process.env, development = false): void {
-  resolveDelegatedTokenKey(appId, environment, development);
+  resolveDelegatedTokenKeys(appId, environment, development);
 }
 
 const tokenIdentifier = (accountId: string) => `${TOKEN_IDENTIFIER_PREFIX}${accountId}`;
@@ -160,6 +175,7 @@ export function createDelegatedTokenStore(options: {
   const { appId, providers } = options;
   const now = options.now ?? Date.now;
   const key = () => resolveDelegatedTokenKey(appId, options.environment, options.development === true);
+  const keys = () => resolveDelegatedTokenKeys(appId, options.environment, options.development === true);
   const inflightRefreshes = new Map<string, Promise<string | undefined>>();
 
   const save = async (accountId: string, bundle: DelegatedTokenBundle): Promise<void> => {
@@ -199,7 +215,7 @@ export function createDelegatedTokenStore(options: {
     if (typeof row.value !== 'string') return undefined;
     for (const providerId of providers.keys()) {
       if (row.id !== tokenRowId(appId, accountId, providerId)) continue;
-      const opened = openUnder(key, tokenAad(appId, accountId, providerId), row.value);
+      const opened = openUnder(keys, tokenAad(appId, accountId, providerId), row.value);
       if (!opened) return undefined;
       const parsed = parsePayload(opened);
       if (parsed && parsed.providerId === providerId) return parsed;
@@ -218,7 +234,7 @@ export function createDelegatedTokenStore(options: {
         where: [{ field: 'id', value: id }],
       });
       if (!row || typeof row.value !== 'string') return undefined;
-      const opened = openUnder(key, tokenAad(appId, accountId, provider), row.value);
+      const opened = openUnder(keys, tokenAad(appId, accountId, provider), row.value);
       if (!opened) return undefined;
       const parsed = parsePayload(opened);
       return parsed && parsed.providerId === provider ? parsed : undefined;

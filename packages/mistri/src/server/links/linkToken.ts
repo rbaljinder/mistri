@@ -20,7 +20,7 @@
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SURFACE_TOKEN_MAX_TTL_SECONDS } from '../auth/surfaceToken.js';
-import { purposeKey } from '../forms/formKey.js';
+import { purposeKey, purposeKeys } from '../forms/formKey.js';
 import type { CommandLinkRow } from '../../adapters/commands/commandJournalTypes.js';
 import { LINK_ID } from '../../adapters/commands/commandLinks.js';
 import { refSeal, refSealed, SEAL } from './refSeal.js';
@@ -44,10 +44,10 @@ export const GATE_STEPPED_UP = 2;
 export const newLinkId = (): string => randomBytes(16).toString('base64url');
 
 type Granted = Pick<CommandLinkRow, 'id' | 'tenant' | 'resource' | 'rowKey' | 'name'>;
-const mac = (purpose: string, appId: string, text: string): Buffer =>
-  createHmac('sha256', purposeKey(purpose, appId)).update(text, 'utf8').digest().subarray(0, 32);
-const linkMac = (appId: string, row: Granted) =>
-  mac('mistri link v1', appId, `${appId}|${row.tenant}|${row.resource}|${row.rowKey}|${row.name}|${row.id}`);
+const macWith = (key: Buffer, text: string): Buffer => createHmac('sha256', key).update(text, 'utf8').digest().subarray(0, 32);
+const mac = (purpose: string, appId: string, text: string): Buffer => macWith(purposeKey(purpose, appId), text);
+const linkPayload = (appId: string, row: Granted) => `${appId}|${row.tenant}|${row.resource}|${row.rowKey}|${row.name}|${row.id}`;
+const linkMac = (appId: string, row: Granted) => mac('mistri link v1', appId, linkPayload(appId, row));
 
 /** The secret a link's URL carries. Throws FormKeyMissing without a key. */
 export function linkToken(appId: string, row: Granted): string {
@@ -66,15 +66,21 @@ export function linkTokenId(token: unknown): string | undefined {
  */
 export function linkTokenMatches(appId: string, token: string, row: Granted | undefined): boolean {
   const parts = TOKEN.exec(token);
-  let expected: Buffer;
+  let keys: readonly Buffer[];
   try {
-    expected = linkMac(appId, row ?? { id: parts?.[1] ?? '', tenant: '', resource: '\u0000', rowKey: '', name: '' });
+    keys = purposeKeys('mistri link v1', appId);
   } catch {
     return false;
   }
+  const payload = linkPayload(appId, row ?? { id: parts?.[1] ?? '', tenant: '', resource: '\u0000', rowKey: '', name: '' });
   const given = Buffer.from(parts?.[2] ?? '', 'base64url');
-  const same = timingSafeEqual(given.length === expected.length ? given : Buffer.alloc(expected.length), expected);
-  return same && given.length === expected.length && row !== undefined && parts?.[1] === row.id;
+  let same = 0;
+  for (const key of keys) {
+    const expected = macWith(key, payload);
+    const candidate = given.length === expected.length ? given : Buffer.alloc(expected.length);
+    if (timingSafeEqual(candidate, expected) && given.length === expected.length) same = 1;
+  }
+  return same === 1 && row !== undefined && parts?.[1] === row.id;
 }
 
 const sessionText = (appId: string, tenant: string, id: string, exp: number, gates: number, opened: number) =>
@@ -103,14 +109,20 @@ export function readLinkSession(
   const exp = Number(parts[2]);
   const gates = Number(parts[3]);
   const opened = Number(parts[4]);
-  let expected: Buffer;
+  let keys: readonly Buffer[];
   try {
-    expected = mac('mistri link session v2', appId, sessionText(appId, tenant, id, exp, gates, opened));
+    keys = purposeKeys('mistri link session v2', appId);
   } catch {
     return undefined;
   }
+  const text = sessionText(appId, tenant, id, exp, gates, opened);
   const given = Buffer.from(parts[5], 'base64url');
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
+  let matched = 0;
+  for (const key of keys) {
+    const expected = macWith(key, text);
+    if (given.length === expected.length && timingSafeEqual(given, expected)) matched = 1;
+  }
+  if (!matched) return undefined;
   if (exp * 1000 <= now || (opened + LINK_OPEN_SECONDS) * 1000 <= now) return undefined;
   return { gates, opened };
 }

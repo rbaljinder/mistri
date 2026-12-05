@@ -117,7 +117,7 @@ function fixture(schema = graph()) {
     },
     update: async (request) => {
       calls.push(`update:${request.table}`);
-      return { affected: 1, applied: request.values, sql };
+      return { affected: 1, applied: request.values as Record<string, string | number | boolean | null>, sql };
     },
     remove: async (request) => {
       calls.push(`remove:${request.table}`);

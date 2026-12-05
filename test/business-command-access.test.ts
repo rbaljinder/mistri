@@ -61,7 +61,7 @@ function fixture() {
       },
       update: async (request) => {
         record('update', request.table, request);
-        return { affected: 1, applied: request.values, sql };
+        return { affected: 1, applied: request.values as Record<string, string | number | boolean | null>, sql };
       },
       remove: async (request) => {
         record('remove', request.table, request);

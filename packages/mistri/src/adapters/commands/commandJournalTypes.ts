@@ -183,7 +183,7 @@ export interface CommandJournal {
   /** A command's own reads of an audited resource (route `command`), written in the owner's transaction to the read
    * audit of this database: kept with the command or rolled back with it. Absent where the store keeps no read audit;
    * a handler's audited read then fails its command (server/readAudit.ts auditCommandRead). */
-  appendReadAudit?(rows: readonly ReadAuditRow[]): Promise<void>;
+  appendReadAudit?(rows: readonly ReadAuditRow[], returnIds?: boolean): Promise<readonly number[] | void>;
   /**
    * Whether a receipt under this scope is there, in one statement and taking
    * no lock: the check before a handler runs on the path that keeps receipts

@@ -142,7 +142,7 @@ function fake() {
     },
     async update(input) {
       calls.push({ method: 'update', input });
-      return { affected: 1, applied: input.values, sql };
+      return { affected: 1, applied: input.values as Record<string, string | number | boolean | null>, sql };
     },
     async remove(input) {
       calls.push({ method: 'remove', input });
@@ -305,7 +305,10 @@ for (const value of ['north', 'North', 'south', '', null, undefined]) {
         f.run(async (tx) => {
           const request = method === 'insert' ? insert() : update();
           Reflect.set(request.values, 'tenant_id', value);
-          await assert.rejects(method === 'insert' ? tx.insert(request) : tx.update(request as UpdateRequest), TenantContextError);
+          await assert.rejects(
+            method === 'insert' ? tx.insert(request as InsertRequest) : tx.update(request as UpdateRequest),
+            TenantContextError,
+          );
           await assert.rejects(tx.count('item'), TenantContextError);
           return 'cannot succeed';
         }),
@@ -455,7 +458,7 @@ for (const value of [undefined, {}, [], new Date(0), 1n, NaN, Infinity, () => {}
         f.run(async (tx) => {
           const request = method === 'insert' ? insert() : update();
           Reflect.set(request.values, 'title', value);
-          await (method === 'insert' ? tx.insert(request) : tx.update(request as UpdateRequest));
+          await (method === 'insert' ? tx.insert(request as InsertRequest) : tx.update(request as UpdateRequest));
         }),
         TenantContextError,
       );

@@ -751,20 +751,22 @@ Starting flows on records already there — a backfill, run once beside the serv
 Reading the read audit — who read an audited resource's rows, and by which route:
   mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
                   [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
-                  [--before <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
+                  [--before <row id> | --after <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
   Prints the reads recorded for the App's resources with audit: { reads: true },
-  newest first, one JSON object a line: when, the actor, the roles it read
-  under and, on a tenant App, its membership, a row-scoped token's scope
-  (name:key), the tenant, the resource, the route (page, api, mcp, assistant, export, picker, custom-page,
-  related, link, or command with the command's id) and the one record read or the
-  query with the count and ids it returned; never a field's value. Each flag
-  narrows: --record by the record's key, read alone or among the ids a list read
-  returned (a row keeps at most 500 of them), --actor an account id,
-  service:<principal>, support:<operator>, api-token:<id>, link:<id> or
-  assistant:<account>, --since and --until an ISO instant or an age, --before a
-  row id to page older rows, --limit at most n rows (default 1000) or --all for
-  every matching row. Read from the database, no server started; the store is made
-  by mistri migrate stores up, never here.
+  newest first (or oldest first with --after), one JSON object a line: when, the
+  actor, the roles it read under and, on a tenant App, its membership, a
+  row-scoped token's scope (name:key), the tenant, the resource, the route (page,
+  api, mcp, assistant, export, picker, custom-page, related, link, or command
+  with the command's id) and the one record read or the query with the count and
+  ids it returned; never a field's value. Each flag narrows: --record by the
+  record's key, read alone or among the ids a list read returned (a row keeps at
+  most 500 of them), --actor an account id, service:<principal>,
+  support:<operator>, api-token:<id>, link:<id> or assistant:<account>, --since
+  and --until an ISO instant or an age, --before a row id to page older rows,
+  --after a row id to catch up newer rows in ascending order (0 reads from the
+  beginning), --limit at most n rows (default 1000) or --all for every matching
+  row. Read from the database, no server started; the store is made by mistri
+  migrate stores up, never here.
   Exit codes: 1 could not run.
 
 Running a job now — one of an App's jobs at times, once, by hand:

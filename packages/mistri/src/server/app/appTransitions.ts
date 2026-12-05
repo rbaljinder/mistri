@@ -23,6 +23,7 @@ import {
 } from '@mistriwork/engine/adapters/adapter.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import { appTransitionRules, zonedNow, type AppDef, type AppTransitionRules, type AppUpdateAction } from '../../shared/app.js';
+import { withMachineStates } from '../../shared/appRollups.js';
 import { parseQuery, type QueryPerson } from '@mistriwork/engine/shared/query.js';
 import { typedValue } from '../../shared/formLines.js';
 import { compares } from '@mistriwork/engine/shared/computedValue.js';
@@ -66,9 +67,17 @@ class AppFrozenWhenDenied extends FrozenRefusal {
 }
 
 /** Resolve once at binding. A rule the server could not enforce fails the App, never a write. */
+const rulesApp = new WeakMap<AppTransitionRules, AppDef>();
+const statedSchema = (rules: AppTransitionRules | undefined, schema: DatabaseSchema): DatabaseSchema => {
+  const app = rules ? rulesApp.get(rules) : undefined;
+  return app ? withMachineStates(app, schema) : schema;
+};
+
 export function compileAppTransitions(schema: DatabaseSchema, app: AppDef): AppTransitionRules | undefined {
-  const { rules, problems } = appTransitionRules(app, schema);
+  const stated = withMachineStates(app, schema);
+  const { rules, problems } = appTransitionRules(app, stated);
   if (problems.length) throw new Error(problems[0]);
+  if (rules.size) rulesApp.set(rules, app);
   return rules.size ? rules : undefined;
 }
 
@@ -190,7 +199,7 @@ export async function assertRowNotFrozen(
 ): Promise<void> {
   const rule = rules?.get(table);
   if (!rule?.frozenWhen) return;
-  if (await holds(reader, schema, table, key, rule.frozenWhen.text, zonedNow(rule.timezone, now), me))
+  if (await holds(reader, statedSchema(rules, schema), table, key, rule.frozenWhen.text, zonedNow(rule.timezone, now), me))
     throw new AppFrozenWhenDenied(rule.frozenWhen.said);
 }
 
@@ -211,10 +220,11 @@ export async function assertTransitions(
 ): Promise<Record<string, string> | undefined> {
   const rule = rules?.get(request.table);
   if (!rule) return undefined;
+  const stated = statedSchema(rules, schema);
   /* A frozen record takes no write: judged before anything else, on the stored state, for every door and every role. */
-  await assertNotFrozen(reader, rules, request, stored, schema, me);
+  await assertNotFrozen(reader, rules, request, stored, stated, me);
   if (request.restore === true) return undefined;
-  const columns = schema.tables.find((table) => table.id === request.table)?.columns ?? [];
+  const columns = stated.tables.find((table) => table.id === request.table)?.columns ?? [];
   const touched = [...rule.fields.keys()].filter((column) => Object.hasOwn(request.values, column));
   const clocked = machineClocks(rule, columns).filter((column) => Object.hasOwn(request.values, column));
   if (!touched.length && !clocked.length) return undefined;
@@ -243,7 +253,7 @@ export async function assertTransitions(
       // A fixed verb carries its stamps with the move; callers cannot replace
       // the person or moment it records. The machine supplies its own since.
       if (Object.entries(action.set).some(([field, value]) => field !== rule.since && !same(request.values[field], value))) continue;
-      if (!(await holds(reader, schema, request.table, request.key, action.when, zonedNow(rule.timezone, now), me))) continue;
+      if (!(await holds(reader, stated, request.table, request.key, action.when, zonedNow(rule.timezone, now), me))) continue;
       const reason = action.reason === undefined ? undefined : request.values[action.reason];
       if (action.reason !== undefined && (typeof reason !== 'string' || !reason.trim())) {
         wanting ??= action.label;
@@ -364,6 +374,8 @@ export async function assertGrantedAction(
   me?: () => Promise<QueryPerson>,
   /** The App's zone: `now` is an instant, and a `when`'s date phrase reads the App's wall clock, as its list does. */
   zone?: string,
+  /** The resource's transition and frozen rules: checked once the body matches a granted action's shape, before `when`. */
+  rules?: AppTransitionRules,
 ): Promise<void> {
   const written = Object.keys(request.values ?? {});
   /* Why each granted action passed this body by, for the operator: the caller hears one fixed sentence, and a tenant
@@ -390,7 +402,9 @@ export async function assertGrantedAction(
       missed.push(`"${action.id}" asks for a reason in ${action.reason}`);
       continue;
     }
-    if (!(await holds(reader, schema, request.table, request.key, action.when, zonedNow(zone, now), me))) {
+    const stated = statedSchema(rules, schema);
+    if (rules?.has(request.table)) await assertNotFrozen(reader, rules, request, undefined, stated, me);
+    if (!(await holds(reader, stated, request.table, request.key, action.when, zonedNow(zone, now), me))) {
       missed.push(`"${action.id}" runs when ${action.when}, which does not hold for this record`);
       continue;
     }

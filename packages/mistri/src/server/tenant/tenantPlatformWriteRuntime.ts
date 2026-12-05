@@ -36,7 +36,8 @@ import {
 } from '@mistriwork/engine/adapters/adapter.js';
 import { appDeletable, resolveAppAccess } from '../../shared/app.js';
 import { authorizeTransaction, type ResourceAccess } from '../app/appAccess.js';
-import { compileAppTransitions } from '../app/appTransitions.js';
+import { AppFrozenDenied, compileAppTransitions } from '../app/appTransitions.js';
+import { isFrozenRefusal } from '@mistriwork/engine/shared/refusal.js';
 import { AppValidationDenied } from '../app/appValidationDenied.js';
 import { compileAppDefinitionValidation } from '../app/appValidation.js';
 import { captureTenantData, denyTenant, TenantContextError, tenantRecord } from '@mistriwork/engine/server/evidence.js';
@@ -138,7 +139,9 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
                 if (error instanceof TransactionOutcomeUnknown) throw error;
                 // The App's rules refusing the record: the person's to fix, said by field name.
                 if (error instanceof AppValidationDenied) throw error;
-                return denyTenant();
+                // A frozen record's own refusal travels out so direct edits return 409 with the App's message.
+                if (isFrozenRefusal(error) || error instanceof AppFrozenDenied) throw error;
+                return denyTenant(error);
               }
             });
           };
@@ -218,6 +221,8 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           if (
             failed &&
             !(failed.error instanceof AppValidationDenied && callbackFailure?.error instanceof AppValidationDenied) &&
+            !(isFrozenRefusal(failed.error) && isFrozenRefusal(callbackFailure?.error)) &&
+            !(failed.error instanceof AppFrozenDenied && callbackFailure?.error instanceof AppFrozenDenied) &&
             !restatesConstraint(failed.error, callbackFailure?.error)
           )
             throw failed.error;

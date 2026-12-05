@@ -19,7 +19,7 @@
  */
 import { TAGS_COLUMN } from '@mistriwork/engine/shared/tagLists.js';
 import { COVER_COLUMN } from '@mistriwork/engine/shared/coverPhotos.js';
-import { rollupColumnMeta } from '@mistriwork/engine/shared/rollups.js';
+import { rollupColumnMeta, type Rollup } from '@mistriwork/engine/shared/rollups.js';
 import {
   columnKind,
   CONNECTION_HIDDEN,
@@ -65,6 +65,19 @@ function valueType(column: ColumnMeta, dialect: Dialect): string {
             ? 'string'
             : 'unknown';
   return column.nullable && value !== 'unknown' ? `${value} | null` : value;
+}
+
+/* A rollup's JS value type as views and pages serve it (view.ts numericColumns + viewLabels.ts COALESCE):
+   counts and sums are always finite JS numbers; averages, extremes and latest values follow their target column. */
+function rollupValueType(rollup: Rollup): string {
+  if (rollup.fn === 'count' || rollup.fn === 'sum') return 'number';
+  if (rollup.fn === 'avg') return 'number | null';
+  if (rollup.allowed?.length) return `${rollup.allowed.map((item) => JSON.stringify(item)).join(' | ')} | null`;
+  const kind = columnKind(rollup.type);
+  if (kind === 'number') return 'number | null';
+  if (kind === 'boolean') return 'boolean | null';
+  if (kind === 'date' || kind === 'text') return 'string | null';
+  return 'unknown';
 }
 
 /* A column's kind as a query string's checker reads it (packages/mistri/schema/query.d.ts):
@@ -143,6 +156,7 @@ export function typesForSchema(
     )
     .filter(([, columns]) => columns.length);
   const computedTables = tables.filter((t) => t.computed && Object.keys(t.computed).length);
+  const rollupTables = tables.filter((t) => t.rollups && Object.keys(t.rollups).length);
   const groupTables = tables
     .map(
       (t) =>
@@ -203,6 +217,21 @@ export function typesForSchema(
                   ([name, computed]) =>
                     `${key(name)}: ${computed.type === 'boolean' ? 'boolean' : computed.type === 'number' ? 'number | null' : 'string | null'}`,
                 )
+                .join('; ')} };`,
+          ),
+          '};',
+          '',
+        ]
+      : []),
+    ...(rollupTables.length
+      ? [
+          "/** Each rollup column's value, by table: counts and sums are always numbers;",
+          '    averages, extremes and latest values are typed from their target column. */',
+          'export type Rollups = {',
+          ...rollupTables.map(
+            (t) =>
+              `  ${key(t.id)}: { ${Object.entries(t.rollups!)
+                .map(([name, rollup]) => `${key(name)}: ${rollupValueType(rollup)}`)
                 .join('; ')} };`,
           ),
           '};',
@@ -343,7 +372,9 @@ export function typesForSchema(
        two overloads where two properties would clash, and the checker then
        stands down rather than read one App by the other's columns. */
     "declare module '@mistriwork/mistri/app' {",
-    `  interface Register { schema(): { columns: Columns; references: References; rows: Rows${keyed.length ? '; keys: Keys' : ''}${
+    `  interface Register { schema(): { columns: Columns; references: References; rows: Rows${
+      computedTables.length ? '; computed: Computed' : ''
+    }${rollupTables.length ? '; rollups: Rollups' : ''}${keyed.length ? '; keys: Keys' : ''}${
       tables.some((t) => t.segments && Object.keys(t.segments).length) ? '; segments: Segments' : ''
     }${groupTables.length ? '; groups: Groups' : ''} }${tabs && Object.keys(tabs).length ? '; tabs: RecordTabs' : ''} }`,
     '}',
