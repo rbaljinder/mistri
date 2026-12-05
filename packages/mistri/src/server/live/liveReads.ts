@@ -178,9 +178,9 @@ export function trackingReads(
   }
   const origCount = adapter.count;
   if (typeof origCount === 'function') {
-    define('count', (table: string, filter?: Parameters<Adapter['count']>[1]) => {
+    define('count', (table: string, filter?: Parameters<Adapter['count']>[1], limit?: number) => {
       note(table, filter ?? null);
-      return origCount.call(adapter, table, filter);
+      return origCount.call(adapter, table, filter, limit);
     });
   }
   const origCountEach = adapter.countEach;

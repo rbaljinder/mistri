@@ -94,12 +94,12 @@ function wrapDelegatedHttpAdapter(
     operation?: (table: string, kind: 'list' | 'item', params: Record<string, string>) => Promise<unknown>;
   };
   wrapped.query = (request) => runScoped(() => adapter.query(request));
-  wrapped.count = (table, filter) => runScoped(() => adapter.count(table, filter));
+  wrapped.count = (table, filter, limit) => runScoped(() => adapter.count(table, filter, limit));
   if (adapter.aggregate) wrapped.aggregate = (request) => runScoped(() => adapter.aggregate!(request));
   if (adapter.runView) wrapped.runView = (view, offset) => runScoped(() => adapter.runView!(view, offset));
-  if (adapter.countView) wrapped.countView = (view) => runScoped(() => adapter.countView!(view));
-  if (adapter.runBreakdown) wrapped.runBreakdown = (breakdown) => runScoped(() => adapter.runBreakdown!(breakdown));
-  if (adapter.countBreakdown) wrapped.countBreakdown = (breakdown) => runScoped(() => adapter.countBreakdown!(breakdown));
+  if (adapter.countView) wrapped.countView = (view, limit) => runScoped(() => adapter.countView!(view, limit));
+  if (adapter.runBreakdown) wrapped.runBreakdown = (breakdown, offset) => runScoped(() => adapter.runBreakdown!(breakdown, offset));
+  if (adapter.countBreakdown) wrapped.countBreakdown = (breakdown, limit) => runScoped(() => adapter.countBreakdown!(breakdown, limit));
   if (adapter.scopeReads) {
     wrapped.scopeReads = async (input) => {
       const scoped = await runScoped(() => adapter.scopeReads!(input));
@@ -350,7 +350,7 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     const visitor = typeof identity.id !== 'string' || !identity.id.trim();
     if (grantsByRole(host.app.app) && visitor && !host.app.app.auth?.public) throw new AppAccessDenied();
     const pureDataReadPost =
-      ctx.req.method === 'POST' &&
+      ctx.req?.method === 'POST' &&
       (ctx.path === '/api/view/run' ||
         ctx.path === '/api/query' ||
         ctx.path === '/api/count' ||

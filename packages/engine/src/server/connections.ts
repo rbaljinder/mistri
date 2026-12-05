@@ -696,7 +696,7 @@ export class Registry {
          browser a database that could hold the store and does not is told once
          per run: a dial again (a refresh, a reconnect) would say the same
          paragraph. */
-      if (entry.config.writable && product() !== 'mistri')
+      if (entry.config.writable)
         await keepWriteJournal(entry.config.id, adapter, (message) => {
           if (this.journalSaid.has(message)) return;
           this.journalSaid.add(message);

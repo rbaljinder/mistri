@@ -1,3 +1,7 @@
+/**
+ * App page-merge and multi-app connection scope checks, split out of apps.ts
+ * so CLI startup validation does not eagerly load the full App loader graph.
+ */
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import type { LoadedApp } from './apps.js';
 
