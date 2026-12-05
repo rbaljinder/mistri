@@ -6443,7 +6443,8 @@
     },
     "package @mistriwork/agent-ui": {
       "preview": [
-        "entry @mistriwork/agent-ui"
+        "entry @mistriwork/agent-ui",
+        "entry @mistriwork/agent-ui/pierre"
       ]
     },
     "package @mistriwork/kit": {

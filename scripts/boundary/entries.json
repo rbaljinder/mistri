@@ -196,6 +196,11 @@
       "source": "packages/agent-ui/src/index.ts",
       "types": "packages/agent-ui/src/index.ts"
     },
+    "@mistriwork/agent-ui/pierre": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/pierre.ts",
+      "types": "packages/agent-ui/src/pierre.ts"
+    },
     "@mistriwork/kit": {
       "layer": "kit",
       "source": "packages/kit/src/client/kit.ts",

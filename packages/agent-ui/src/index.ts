@@ -1,16 +1,99 @@
 /**
- * `@mistriwork/agent-ui`: Opt-in React workbench primitives for coding-agent
- * and AI IDE Apps built on Mistri.
+ * `@mistriwork/agent-ui`: Opt-in React primitives for building coding agents,
+ * multi-agent orchestrators, and AI IDEs on Mistri.
  */
 export { AgentComposer, AgentThread, DiffView, parseUnifiedDiff } from './agentIde.js';
 export type {
   AgentComposerProps,
   AgentThreadApproval,
+  AgentThreadCodeBlock,
   AgentThreadLabels,
   AgentThreadMessage,
   AgentThreadProps,
   AgentThreadToolCall,
+  ComposerAttachment,
+  ComposerSlashCommand,
   DiffFile,
   DiffLine,
   DiffViewProps,
 } from './agentIde.js';
+
+export { CommandPalette, StatusBar, TabStrip, WorkbenchLayout } from './shell.js';
+export type {
+  CommandPaletteItem,
+  CommandPaletteProps,
+  StatusBarItem,
+  StatusBarProps,
+  TabStripItem,
+  TabStripProps,
+  WorkbenchLayoutProps,
+  WorkbenchLayoutSizes,
+} from './shell.js';
+
+export { ApprovalQueue, PlanView, RaceCompare, SessionTree } from './orchestrator.js';
+export type {
+  AgentSessionNode,
+  AgentSessionStatus,
+  ApprovalQueueProps,
+  PlanStep,
+  PlanStepStatus,
+  PlanViewProps,
+  RaceCandidate,
+  RaceCheck,
+  RaceCompareProps,
+  SessionTreeProps,
+} from './orchestrator.js';
+
+export { ModeSwitcher, ModelPicker, TerminalOutput, ToolCallInspector, parseAnsiLine } from './tools.js';
+export type {
+  AgentModeOption,
+  AnsiSegment,
+  ModeSwitcherProps,
+  ModelOption,
+  ModelPickerProps,
+  TerminalOutputProps,
+  ToolCallFilter,
+  ToolCallInspectorProps,
+} from './tools.js';
+
+export {
+  mergeStreamingTurn,
+  streamStateToApprovals,
+  streamStateToDiffFiles,
+  streamStateToThreadMessage,
+  streamStateToToolCalls,
+} from './streamBridge.js';
+export type {
+  AgentStreamApprovalLike,
+  AgentStreamDiffLike,
+  AgentStreamSnapshot,
+  AgentStreamStatusLike,
+  AgentStreamToolCallLike,
+  ApprovalQueueItem,
+  StreamToMessageOptions,
+  ToolCallRecord,
+} from './streamBridge.js';
+
+export { DefaultFileTree, buildFileTreeNodes } from './fileTree.js';
+export type { FileGitStatus, FileTreeEntry, FileTreeNode, FileTreeProps } from './fileTree.js';
+
+export {
+  AgentUiProvider,
+  CodeSurface,
+  DefaultCodeSurface,
+  DefaultDiffSurface,
+  DiffSurface,
+  FileTree,
+  useAgentUiSurfaces,
+} from './surfaces.js';
+export type {
+  AgentUiProviderProps,
+  AgentUiSurfaces,
+  CodeAnnotation,
+  CodeMarker,
+  CodeSelectionSnippet,
+  CodeSurfaceProps,
+  DiffAnnotation,
+  DiffSurfaceFileInput,
+  DiffSurfaceProps,
+} from './surfaces.js';

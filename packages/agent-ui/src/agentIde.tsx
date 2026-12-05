@@ -8,9 +8,10 @@
  * - `<DiffView>`: unified diff parser + line-numbered renderer with file
  *   summary pills (`M`/`A`/`D`/`R` + `+add`/`-del`) and `onLineComment`.
  */
-import { useMemo, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Button, TextArea } from '@mistriwork/mistri/ui';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
 import './agentIde.css';
+import './workbench.css';
 
 /* ============================================================================
  * 1. <AgentThread>
@@ -21,6 +22,7 @@ export interface AgentThreadToolCall {
   readonly name: string;
   readonly label?: string;
   readonly status: 'running' | 'completed' | 'failed';
+  readonly input?: Readonly<Record<string, unknown>>;
   readonly output?: string;
 }
 
@@ -57,10 +59,19 @@ export interface AgentThreadLabels {
   readonly streaming?: string;
 }
 
+export interface AgentThreadCodeBlock {
+  readonly messageId: string;
+  readonly index: number;
+  readonly lang: string;
+  readonly code: string;
+}
+
 export interface AgentThreadProps {
   readonly messages: readonly AgentThreadMessage[];
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
+  /** Optional custom renderer for fenced code blocks (e.g. `<CodeSurface>` / Pierre). */
+  readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
   readonly labels?: AgentThreadLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
@@ -107,7 +118,7 @@ function riskTone(risk: AgentThreadApproval['risk']): 'critical' | 'warning' | '
   return 'neutral';
 }
 
-export function AgentThread({ messages, onApprove, onDeny, labels, empty, className }: AgentThreadProps) {
+export function AgentThread({ messages, onApprove, onDeny, renderCodeBlock, labels, empty, className }: AgentThreadProps) {
   if (messages.length === 0) {
     return empty ? <div className={className}>{empty}</div> : null;
   }
@@ -133,9 +144,13 @@ export function AgentThread({ messages, onApprove, onDeny, labels, empty, classN
               <div className="kit-agent-msg-body">
                 {segments.map((seg, i) =>
                   seg.kind === 'code' ? (
-                    <pre key={i} className="kit-agent-code" data-lang={seg.lang || undefined}>
-                      <code>{seg.code}</code>
-                    </pre>
+                    renderCodeBlock ? (
+                      <div key={i}>{renderCodeBlock({ messageId: msg.id, index: i, lang: seg.lang, code: seg.code })}</div>
+                    ) : (
+                      <pre key={i} className="kit-agent-code" data-lang={seg.lang || undefined}>
+                        <code>{seg.code}</code>
+                      </pre>
+                    )
                   ) : (
                     <p key={i} className="kit-agent-msg-para">
                       {seg.text}
@@ -152,6 +167,12 @@ export function AgentThread({ messages, onApprove, onDeny, labels, empty, classN
                       <span>{tool.label ?? tool.name}</span>
                       <Badge tone={toolTone(tool.status)}>{tool.status}</Badge>
                     </div>
+                    {tool.input ? (
+                      <details className="kit-agent-reasoning">
+                        <summary>Input</summary>
+                        <pre className="kit-agent-reasoning-body">{JSON.stringify(tool.input, null, 2)}</pre>
+                      </details>
+                    ) : null}
                     {tool.output ? <pre className="kit-agent-tool-out">{tool.output}</pre> : null}
                   </div>
                 ))}
@@ -203,6 +224,21 @@ export function AgentThread({ messages, onApprove, onDeny, labels, empty, classN
  * 2. <AgentComposer>
  * ========================================================================== */
 
+export interface ComposerAttachment {
+  readonly id: string;
+  readonly label: string;
+  readonly path?: string;
+  readonly range?: string;
+  readonly text?: string;
+}
+
+export interface ComposerSlashCommand {
+  readonly name: string;
+  readonly description?: string;
+  /** Text inserted when selected (defaults to `/${name} `). */
+  readonly insertText?: string;
+}
+
 export interface AgentComposerProps {
   readonly value: string;
   readonly onValueChange: (value: string) => void;
@@ -216,6 +252,12 @@ export interface AgentComposerProps {
   readonly rows?: number;
   readonly onStop?: () => void;
   readonly slots?: ReactNode;
+  /** Optional context chips attached to the prompt (e.g. code snippets from Pierre "Add to chat"). */
+  readonly attachments?: readonly ComposerAttachment[];
+  readonly onRemoveAttachment?: (id: string) => void;
+  /** Optional slash-command suggestions shown when the prompt starts with `/`. */
+  readonly slashCommands?: readonly ComposerSlashCommand[];
+  readonly onSelectSlashCommand?: (command: ComposerSlashCommand) => void;
   readonly className?: string;
 }
 
@@ -232,19 +274,60 @@ export function AgentComposer({
   rows = 2,
   onStop,
   slots,
+  attachments,
+  onRemoveAttachment,
+  slashCommands,
+  onSelectSlashCommand,
   className,
 }: AgentComposerProps) {
-  const canSend = !busy && !disabled && value.trim().length > 0;
+  const [slashIndex, setSlashIndex] = useState(0);
+  const canSend = !busy && !disabled && (value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
+
+  const matchingSlashCommands = useMemo(() => {
+    if (!slashCommands || slashCommands.length === 0) return [];
+    const trimmed = value.trimStart();
+    if (!trimmed.startsWith('/') || trimmed.includes(' ') || trimmed.includes('\n')) return [];
+    const prefix = trimmed.slice(1).toLowerCase();
+    return slashCommands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
+  }, [slashCommands, value]);
+
+  const activeSlashIdx = matchingSlashCommands.length === 0 ? 0 : Math.min(slashIndex, matchingSlashCommands.length - 1);
+
+  const applySlashCommand = (command: ComposerSlashCommand) => {
+    onSelectSlashCommand?.(command);
+    onValueChange(command.insertText ?? `/${command.name} `);
+    setSlashIndex(0);
+  };
+
   const triggerSubmit = () => {
     if (!canSend) return;
     void onSubmit(value);
   };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (matchingSlashCommands.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setSlashIndex((activeSlashIdx + 1) % matchingSlashCommands.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSlashIndex((activeSlashIdx - 1 + matchingSlashCommands.length) % matchingSlashCommands.length);
+        return;
+      }
+      if (event.key === 'Tab' && matchingSlashCommands[activeSlashIdx]) {
+        event.preventDefault();
+        applySlashCommand(matchingSlashCommands[activeSlashIdx]);
+        return;
+      }
+    }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
       triggerSubmit();
     }
   };
+
   return (
     <form
       className={className ? `kit-agent-composer ${className}` : 'kit-agent-composer'}
@@ -253,6 +336,39 @@ export function AgentComposer({
         triggerSubmit();
       }}
     >
+      {attachments && attachments.length > 0 ? (
+        <div className="kit-agent-composer-attachments" aria-label="Attached context">
+          {attachments.map((att) => (
+            <Chip
+              key={att.id}
+              size="sm"
+              tone="neutral"
+              onRemove={onRemoveAttachment ? () => onRemoveAttachment(att.id) : undefined}
+              removeLabel={`Remove ${att.label}`}
+            >
+              {att.range ? `${att.label}:${att.range}` : att.label}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      {matchingSlashCommands.length > 0 ? (
+        <div className="kit-agent-composer-slash" role="listbox" aria-label="Slash commands">
+          {matchingSlashCommands.map((cmd, idx) => (
+            <button
+              key={cmd.name}
+              type="button"
+              role="option"
+              aria-selected={idx === activeSlashIdx}
+              data-active={idx === activeSlashIdx ? 'true' : undefined}
+              className="kit-agent-composer-slash-item"
+              onClick={() => applySlashCommand(cmd)}
+            >
+              <code>{`/${cmd.name}`}</code>
+              {cmd.description ? <span className="aui-palette-item-desc">{cmd.description}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div onKeyDown={handleKeyDown}>
         <TextArea
           label={label}
@@ -260,7 +376,10 @@ export function AgentComposer({
           reserve={false}
           rows={rows}
           value={value}
-          onValueChange={(next) => onValueChange(next)}
+          onValueChange={(next) => {
+            onValueChange(next);
+            setSlashIndex(0);
+          }}
           placeholder={placeholder}
           disabled={disabled}
         />

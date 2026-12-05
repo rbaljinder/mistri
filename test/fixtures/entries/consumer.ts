@@ -41,6 +41,7 @@ import * as searchTypesense from '@mistriwork/search-typesense';
 import * as challengeTurnstile from '@mistriwork/challenge-turnstile';
 import * as acp from '@mistriwork/acp';
 import * as agentUi from '@mistriwork/agent-ui';
+import * as agentUiPierre from '@mistriwork/agent-ui/pierre';
 
 /** Compiles only when the module exports at least one value. */
 const some = <A>(any: [A] extends [never] ? false : true) => any;
@@ -84,4 +85,5 @@ export const entries = {
   '@mistriwork/challenge-turnstile': some<keyof typeof challengeTurnstile>(true),
   '@mistriwork/acp': some<keyof typeof acp>(true),
   '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
+  '@mistriwork/agent-ui/pierre': some<keyof typeof agentUiPierre>(true),
 };
