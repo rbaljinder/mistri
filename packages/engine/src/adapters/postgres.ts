@@ -99,7 +99,7 @@ import {
   type PostgresReadDependency,
 } from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
-import { coercePgNumericRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
+import { buildPgViewRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
   lendStoreHost,
@@ -109,7 +109,7 @@ import {
   type StoreMeta,
 } from './storeHost.js';
 import type { DatabaseSchema, TableMeta } from '../shared/schema.js';
-import { compileView, compileViewCount, type ViewDef } from '../shared/view.js';
+import { compileView, compileViewCount, markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import { compileBreakdown, compileBreakdownCount, type BreakdownDef } from '../shared/breakdown.js';
 import {
   markCleanRollback,
@@ -169,6 +169,7 @@ import { postgresRowEstimate } from './postgresCatalogRows.js';
 import {
   describePostgresCatalog,
   postgresScopeStyle,
+  supportsConcurrentQueries,
   SYSTEM_SCHEMAS,
   postgresColumnsOf,
   assertPostgresTable,
@@ -375,17 +376,17 @@ export class PostgresAdapter implements Adapter {
   }
 
   private async introspectNow(): Promise<DatabaseSchema> {
-    const db = await this.conn();
-    const schema = await this.describe(db);
-    /* The server's version, read with the catalog it goes with, so a row
-       scope compiles for it (scopeReads) without a statement of its own. */
-    this.scopeStyleRead = postgresScopeStyle(db).catch(() => POSTGRES_STYLE);
-    await this.scopeStyleRead;
-    /* Seeded, not only returned: the registry introspects on connect, and the
-       view, breakdown and read paths resolve against this copy. Without it the
-       first of them described the whole catalog again. */
-    this.cachedSchema = schema;
-    return schema;
+    /* Lease one reader so pipelining sends all 6 catalog queries + version check in one flight, and seed cachedSchema. */
+    const schema = await this.connections.withReadClient(async (db) => {
+      if (supportsConcurrentQueries(db)) {
+        const style = (this.scopeStyleRead = postgresScopeStyle(db).catch(() => POSTGRES_STYLE));
+        return (await Promise.all([this.describe(db), style]))[0];
+      }
+      const described = await this.describe(db);
+      await (this.scopeStyleRead = postgresScopeStyle(db).catch(() => POSTGRES_STYLE));
+      return described;
+    });
+    return (this.cachedSchema = schema);
   }
 
   private scopeStyleRead?: Promise<SqlStyle>;
@@ -793,17 +794,20 @@ export class PostgresAdapter implements Adapter {
     const params = [...compiled.params];
 
     const started = performance.now();
-    const result = await db.query(compiled.text, params);
+    const result = await db.query({ text: compiled.text, values: params, rowMode: 'array' });
     const ms = Math.round(performance.now() - started);
 
     return {
       columns: columnNames,
-      rows: coercePgNumericRows(result.rows.map(toJsonSafe), compiled.numericColumns),
+      rows: buildPgViewRows(result.rows, columnNames, compiled.numericColumns),
       ms,
       sql: { text: compiled.text, params },
       resolved: compiled.columns,
       joins: compiled.joins,
     };
+  }
+  readPoolSaturated(): boolean {
+    return this.connections.readPoolSaturated();
   }
 
   async runBreakdown(breakdown: BreakdownDef, offset = 0): Promise<BreakdownResult> {
@@ -842,8 +846,9 @@ export class PostgresAdapter implements Adapter {
         this.compiledViewCounts.set(key, compiled);
       }
     }
-    const result = await db.query(compiled.text, [...compiled.params]);
-    return Number((result.rows[0] as { n?: string })?.n ?? 0);
+    const result = await db.query({ text: compiled.text, values: [...compiled.params], rowMode: 'array' });
+    const first = result.rows[0];
+    return Number((Array.isArray(first) ? first[0] : (first as { n?: string })?.n) ?? 0);
   }
 
   /* Introspection here is three catalog queries; a view preview runs on every
@@ -853,7 +858,7 @@ export class PostgresAdapter implements Adapter {
   private cachedSchema: DatabaseSchema | null = null;
 
   private async schema(): Promise<DatabaseSchema> {
-    if (!this.cachedSchema) this.cachedSchema = await this.introspect();
+    if (!this.cachedSchema) this.cachedSchema = markFixedViewCatalog(await this.introspect());
     return this.cachedSchema;
   }
 

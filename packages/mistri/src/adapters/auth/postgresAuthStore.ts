@@ -28,14 +28,20 @@
  * (`postgresRuntimeSchemaProblems`). Tables someone else prepared under these
  * names are refused by the migration, not adopted.
  */
+import { createHash } from 'node:crypto';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import type { PgPool, PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { ensurePostgresStoreMeta, postgresStoreMetaReady, postgresStoreMetaVersion } from '@mistriwork/engine/adapters/storeMeta.js';
+import {
+  ensurePostgresStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaTableReady,
+  postgresStoreMetaVersion,
+} from '@mistriwork/engine/adapters/storeMeta.js';
 import { withPostgresMaintenanceTransaction, type PostgresRelationDescription } from '../commands/postgresCommandJournal.js';
-import { describePostgresRelations, foldRelations } from '../commands/postgresRelations.js';
+import { describePostgresRelations, foldRelations, layoutTrust, type LayoutTrust } from '../commands/postgresRelations.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
   API_TOKEN_STORE_ID,
@@ -694,27 +700,85 @@ const scimRelations: readonly PostgresRelationDescription[] = [
   ),
 ];
 
-const canonical = (value: readonly PostgresRelationDescription[]) => canonicalCommandJson(foldRelations(value), 1_048_576);
-const withTokens = (layout: readonly PostgresRelationDescription[]) => [...layout, ...postgresApiTokenCatalog()].sort(byName);
+declare const __MISTRI_AUTH_LAYOUT_SHA256__: readonly string[] | undefined;
+
+const canonicalFolded = (value: readonly PostgresRelationDescription[]) => canonicalCommandJson(value, 1_048_576);
+const digestFolded = (value: readonly PostgresRelationDescription[]) => createHash('sha256').update(canonicalFolded(value)).digest('hex');
 
 type LayoutVariant = Readonly<{ idp: boolean; scim: boolean; tokens: boolean; digest: string }>;
-let cachedVariants: readonly LayoutVariant[] | undefined;
-function variants(): readonly LayoutVariant[] {
-  if (cachedVariants) return cachedVariants;
-  const list: LayoutVariant[] = [];
-  for (const idp of [false, true]) {
-    for (const scim of [false, true]) {
-      const base = [...coreRelations, ...(idp ? idpRelations : []), ...(scim ? scimRelations : [])].sort(byName);
-      list.push({ idp, scim, tokens: false, digest: canonical(base) });
-      list.push({ idp, scim, tokens: true, digest: canonical(withTokens(base)) });
-    }
+let foldedCore: readonly PostgresRelationDescription[] | undefined;
+let foldedIdp: readonly PostgresRelationDescription[] | undefined;
+let foldedScim: readonly PostgresRelationDescription[] | undefined;
+let foldedTokens: readonly PostgresRelationDescription[] | undefined;
+const variantCache = new Map<number, LayoutVariant>();
+
+function variantFor(idp: boolean, scim: boolean, tokens: boolean): LayoutVariant {
+  const key = (idp ? 4 : 0) | (scim ? 2 : 0) | (tokens ? 1 : 0);
+  let cached = variantCache.get(key);
+  if (cached) return cached;
+  const precomputed = typeof __MISTRI_AUTH_LAYOUT_SHA256__ !== 'undefined' ? __MISTRI_AUTH_LAYOUT_SHA256__[key] : undefined;
+  if (precomputed) {
+    cached = { idp, scim, tokens, digest: precomputed };
+    variantCache.set(key, cached);
+    return cached;
   }
-  cachedVariants = list;
-  return list;
+  foldedCore ??= foldRelations(coreRelations);
+  if (idp) foldedIdp ??= foldRelations(idpRelations);
+  if (scim) foldedScim ??= foldRelations(scimRelations);
+  if (tokens) foldedTokens ??= foldRelations(postgresApiTokenCatalog());
+  const combined = [...foldedCore, ...(idp ? foldedIdp! : []), ...(scim ? foldedScim! : []), ...(tokens ? foldedTokens! : [])].sort(byName);
+  cached = { idp, scim, tokens, digest: digestFolded(combined) };
+  variantCache.set(key, cached);
+  return cached;
 }
 
-function matchVariant(actual: string): LayoutVariant | undefined {
-  return variants().find((variant) => variant.digest === actual);
+/** Precomputes all 8 static auth-store variant SHA-256 digests (called at build time by scripts/bundle-server.mjs). */
+export function computePostgresAuthStoreLayoutDigests(): readonly string[] {
+  const digests: string[] = [];
+  for (let key = 0; key < 8; key++) {
+    digests.push(variantFor(Boolean(key & 4), Boolean(key & 2), Boolean(key & 1)).digest);
+  }
+  return digests;
+}
+
+const IDP_MARKER = idpRelations[0]?.name;
+const SCIM_MARKER = scimRelations[0]?.name;
+let tokenMarker: string | undefined;
+let tokenCount: number | undefined;
+
+function matchVariant(described: readonly PostgresRelationDescription[]): LayoutVariant | undefined {
+  if (tokenMarker === undefined) {
+    const tokenCatalog = postgresApiTokenCatalog();
+    tokenMarker = tokenCatalog[0]?.name ?? '';
+    tokenCount = tokenCatalog.length;
+  }
+  let hasIdp = false;
+  let hasScim = false;
+  let hasTokens = false;
+  for (let i = 0; i < described.length; i++) {
+    const name = described[i]!.name;
+    if (name === IDP_MARKER) hasIdp = true;
+    else if (name === SCIM_MARKER) hasScim = true;
+    else if (name === tokenMarker) hasTokens = true;
+  }
+  const expectedCount =
+    coreRelations.length + (hasIdp ? idpRelations.length : 0) + (hasScim ? scimRelations.length : 0) + (hasTokens ? tokenCount! : 0);
+  if (described.length !== expectedCount) return undefined;
+  const candidate = variantFor(hasIdp, hasScim, hasTokens);
+  return digestFolded(foldRelations(described)) === candidate.digest ? candidate : undefined;
+}
+
+const poolLayoutTrusts = new WeakMap<PgPool, LayoutTrust>();
+
+/** Shared layout-attestation trust window for a PostgreSQL auth pool so startup
+ * checks and token observation reuse a single attestation within the trust window. */
+export function authStoreLayoutTrust(pool: PgPool): LayoutTrust {
+  let trust = poolLayoutTrusts.get(pool);
+  if (!trust) {
+    trust = layoutTrust();
+    poolLayoutTrusts.set(pool, trust);
+  }
+  return trust;
 }
 
 /**
@@ -738,24 +802,46 @@ function matchVariant(actual: string): LayoutVariant | undefined {
 export async function assertPostgresAuthStore(client: PgQuery, required?: PostgresAuthFeatures): Promise<void> {
   let same: boolean;
   let problems: string[] = [];
+  const pipelines = (client as { pipeline?: unknown }).pipeline === true;
   try {
-    await client.query('SAVEPOINT auth_store_attest');
-    await client.query('RELEASE SAVEPOINT auth_store_attest');
-    await client.query(`SET LOCAL search_path TO ${POSTGRES_AUTH_SEARCH_PATH}`);
-    const actual = canonical(await describePostgresRelations(client, POSTGRES_AUTH_PREFIX));
-    const matched = matchVariant(actual);
+    await client.query(
+      `SAVEPOINT auth_store_attest; RELEASE SAVEPOINT auth_store_attest; SET LOCAL search_path TO ${POSTGRES_AUTH_SEARCH_PATH}`,
+    );
+    const described = await describePostgresRelations(client, POSTGRES_AUTH_PREFIX);
+    const matched = matchVariant(described);
     same = Boolean(matched && (!required?.federation || matched.idp) && (!required?.scim || matched.scim));
     if (same) {
-      problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
-      if (!problems.length) problems = await postgresRuntimeSchemaProblems(client, 'store_meta');
-    }
-    if (same && !problems.length) {
-      const authMeta = await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
-      same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
-    }
-    if (same && !problems.length && matched?.tokens) {
-      const tokenMeta = await postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
-      same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+      if (pipelines) {
+        const [authProblems, metaTableReady] = await Promise.all([
+          postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX),
+          postgresStoreMetaTableReady(client),
+        ]);
+        problems = authProblems;
+        if (!problems.length) {
+          if (!metaTableReady) {
+            same = false;
+          } else {
+            const [authMeta, tokenMeta] = await Promise.all([
+              postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION),
+              matched?.tokens ? postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION) : Promise.resolve(null),
+            ]);
+            same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
+            if (same && matched?.tokens) {
+              same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+            }
+          }
+        }
+      } else {
+        problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
+        if (!problems.length) {
+          const authMeta = await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
+          same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
+        }
+        if (same && !problems.length && matched?.tokens) {
+          const tokenMeta = await postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
+          same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+        }
+      }
     }
   } catch {
     same = false;
@@ -767,21 +853,28 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
 /** The attestation on a leased client of the runtime's pool, in a transaction
  * of its own; the client goes back to the pool with the path it came with. */
 export async function attestPostgresAuthStore(pool: PgPool, required?: PostgresAuthFeatures): Promise<void> {
-  const client = await pool.connect();
-  let destroy = false;
-  try {
-    await client.query('BEGIN');
+  const trust = authStoreLayoutTrust(pool);
+  const key = required?.federation || required?.scim ? `auth:${required?.federation ? '1' : '0'}:${required?.scim ? '1' : '0'}` : 'auth';
+  await trust.through(key, async () => {
+    const client = await pool.connect();
+    let destroy = false;
     try {
-      await assertPostgresAuthStore(client, required);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {
-        destroy = true;
-      });
-      throw error;
+      await client.query('BEGIN');
+      try {
+        await assertPostgresAuthStore(client, required);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {
+          destroy = true;
+        });
+        throw error;
+      }
+    } finally {
+      client.release(destroy);
     }
-  } finally {
-    client.release(destroy);
+  });
+  if (key !== 'auth') {
+    await trust.through('auth', () => Promise.resolve());
   }
 }
 
@@ -815,7 +908,7 @@ export async function migratePostgresAuthStore(
       await ensurePostgresStoreMeta(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
       migrated = true;
     } else if (features?.federation || features?.scim) {
-      const matched = matchVariant(canonical(existing));
+      const matched = matchVariant(existing);
       const authMeta = matched ? await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION) : null;
       if (matched && authMeta && authMeta.bindingJson === null && !authMeta.immutable) {
         if (features.federation && !matched.idp) {

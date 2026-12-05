@@ -8,9 +8,10 @@
  * stay external. Every inlined module's `import.meta.url` is rewritten to preserve its exact
  * original path relative to the emitted bundle directory.
  */
+import { execFileSync } from 'node:child_process';
 import { dirname, posix, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { build } from 'vite';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -70,10 +71,64 @@ for (const name of SERVER_ENTRIES) {
 
 rmSync(OUT_DIR, { recursive: true, force: true });
 
+function resolveWorkspaceSpec(fromFile, spec) {
+  if (spec.startsWith('.')) return resolve(dirname(fromFile), spec);
+  for (const [prefix, dir] of PACKAGE_DIST) {
+    if (spec.startsWith(prefix)) return resolve(dir, spec.slice(prefix.length));
+  }
+  return null;
+}
+
+function collectStaticGraph(entryFile) {
+  const seen = new Set();
+  const stack = [entryFile];
+  const importRe = /(?:^|[\n;{}])\s*(?:import|export)\s+(?:[^'"\n]*?from\s+)?['"]([^'"]+)['"]/g;
+  while (stack.length) {
+    const file = stack.pop();
+    if (seen.has(file) || !existsSync(file)) continue;
+    try {
+      if (!statSync(file).isFile()) continue;
+    } catch {
+      continue;
+    }
+    seen.add(file);
+    const code = readFileSync(file, 'utf8');
+    importRe.lastIndex = 0;
+    let m;
+    while ((m = importRe.exec(code)) !== null) {
+      const target = resolveWorkspaceSpec(file, m[1]);
+      if (target && !seen.has(target)) stack.push(target);
+    }
+  }
+  return seen;
+}
+
+const cliEntryReachable = collectStaticGraph(ENTRY);
+const serveReachable = collectStaticGraph(resolve(SERVER_DIST, 'cli/serve.js'));
+
+// Precompute the 8 static PostgreSQL auth-store layout SHA-256 digests at build time so
+// production cold starts skip folding all expected auth DDL tables in JS (~40 ms saved).
+const authStoreUrl = pathToFileURL(resolve(ROOT, 'packages/mistri/dist/adapters/auth/postgresAuthStore.js')).href;
+const authLayoutDigests = JSON.parse(
+  execFileSync(
+    process.execPath,
+    [
+      '--conditions=mistri-built',
+      '--input-type=module',
+      '-e',
+      `import { computePostgresAuthStoreLayoutDigests } from ${JSON.stringify(authStoreUrl)}; process.stdout.write(JSON.stringify(computePostgresAuthStoreLayoutDigests()));`,
+    ],
+    { encoding: 'utf8', cwd: ROOT },
+  ),
+);
+
 await build({
   root: ROOT,
   configFile: false,
   logLevel: 'warn',
+  define: {
+    __MISTRI_AUTH_LAYOUT_SHA256__: JSON.stringify(authLayoutDigests),
+  },
   plugins: [
     {
       name: 'mistri-workspace-dist-resolve',
@@ -131,27 +186,97 @@ await build({
         chunkFileNames: '[name]-[hash].mjs',
         codeSplitting: {
           groups: [
+            { name: 'cli-entry', priority: 30, test: (id) => cliEntryReachable.has(id) },
+            { name: 'serve-core', priority: 20, test: (id) => serveReachable.has(id) && !cliEntryReachable.has(id) },
             {
-              name: 'tenant',
-              priority: 20,
-              test: (id) => id.includes('/packages/mistri/dist/server/tenant/') && !id.endsWith('/tenantWriterHealth.js'),
+              name: 'tenant-runtime',
+              priority: 10,
+              test: (id) => !serveReachable.has(id) && id.includes('/packages/mistri/dist/server/tenant/'),
             },
-            { name: 'assistant', priority: 18, test: /\/packages\/mistri\/dist\/server\/assistant\// },
-            { name: 'auth', priority: 16, test: /\/packages\/mistri\/dist\/(?:server|adapters)\/auth\// },
-            { name: 'commands', priority: 15, test: /\/packages\/mistri\/dist\/(?:server|adapters)\/commands\// },
-            { name: 'api', priority: 14, test: /\/packages\/mistri\/dist\/server\/api\// },
-            { name: 'mistri-http', priority: 12, test: /\/packages\/mistri\/dist\/server\/http\// },
-            { name: 'mistri-app', priority: 11, test: /\/packages\/mistri\/dist\/server\/app\// },
-            { name: 'adapters', priority: 10, test: /\/packages\/engine\/dist\/adapters\// },
-            { name: 'engine-server', priority: 9, test: /\/packages\/engine\/dist\/server\// },
-            { name: 'engine-shared', priority: 8, test: /\/packages\/engine\/dist\/(?:shared|schema)\// },
-            { name: 'mistri-shared', priority: 7, test: /\/packages\/mistri\/dist\/(?:shared|schema)\// },
           ],
         },
       },
     },
   },
 });
+
+// Build-time pre-bundle of better-auth's core ESM graph into one minified chunk so
+// authenticated App cold starts avoid statting/parsing ~400 individual files in node_modules.
+const BETTER_AUTH_PKG = resolve(ROOT, 'node_modules/better-auth/package.json');
+if (existsSync(BETTER_AUTH_PKG)) {
+  const betterAuthVersion = JSON.parse(readFileSync(BETTER_AUTH_PKG, 'utf8')).version;
+  const virtualId = '\0mistri-better-auth-core';
+  const virtualSource = `
+import { betterAuth } from 'better-auth';
+import { toNodeHandler, fromNodeHeaders } from 'better-auth/node';
+import { admin } from 'better-auth/plugins/admin';
+import { createAuthMiddleware, createAuthEndpoint } from 'better-auth/api';
+import { setSessionCookie } from 'better-auth/cookies';
+import * as transactions from '@better-auth/core/context';
+import * as jose from 'jose';
+import { APIError } from '@better-auth/core/error';
+
+export const VERSION = ${JSON.stringify(betterAuthVersion)};
+export const modules = Object.freeze({
+  'better-auth': { betterAuth },
+  'better-auth/node': { toNodeHandler, fromNodeHeaders },
+  'better-auth/plugins/admin': { admin },
+  'better-auth/api': { createAuthMiddleware, createAuthEndpoint },
+  'better-auth/cookies': { setSessionCookie },
+});
+export { transactions, jose, APIError };
+`;
+  await build({
+    root: ROOT,
+    configFile: false,
+    logLevel: 'warn',
+    plugins: [
+      {
+        name: 'mistri-better-auth-virtual',
+        resolveId(id) {
+          if (id === virtualId) return virtualId;
+          return null;
+        },
+        load(id) {
+          if (id === virtualId) return virtualSource;
+          return null;
+        },
+      },
+    ],
+    ssr: {
+      target: 'node',
+      noExternal: true,
+    },
+    build: {
+      ssr: true,
+      outDir: OUT_DIR,
+      emptyOutDir: false,
+      target: 'node24',
+      minify: true,
+      sourcemap: false,
+      rolldownOptions: {
+        input: { betterAuthCore: virtualId },
+        external(id) {
+          if (id.startsWith('node:')) return true;
+          // Keep native/optional DB drivers external; pure JS better-auth graph is inlined.
+          if (
+            /^(?:pg|pg-native|mysql2|tedious|oracledb|better-sqlite3|sqlite3|@libsql\/client|mongodb|prisma|@prisma\/client|drizzle-orm)(?:\/|$)/.test(
+              id,
+            )
+          ) {
+            return true;
+          }
+          return false;
+        },
+        output: {
+          format: 'esm',
+          entryFileNames: '[name].mjs',
+          inlineDynamicImports: true,
+        },
+      },
+    },
+  });
+}
 
 const outFile = resolve(OUT_DIR, 'mistriMain.mjs');
 if (!existsSync(outFile)) {

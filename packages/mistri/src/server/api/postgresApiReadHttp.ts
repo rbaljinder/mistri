@@ -50,13 +50,6 @@ type HandoffReadOwner = {
   mintScope?(credential: string, body: unknown, send: Send): Promise<unknown>;
   retire(): Promise<unknown>;
 };
-function isScopeRoute(url: unknown): boolean {
-  try {
-    return parseApiReadRoute(url).operationId === '$scope';
-  } catch {
-    return false;
-  }
-}
 
 /** Upper bound for receiving a small `POST /$scope` request body before aborting a stalled socket. */
 const API_SCOPE_BODY_TIMEOUT_MS = 10_000;
@@ -206,9 +199,29 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
       throw new ApiReadFailure('temporarily_unavailable');
     }
   };
+  const DEFAULT_ERROR_BODIES: Readonly<Record<string, Buffer>> = {
+    temporarily_unavailable: Buffer.from(
+      JSON.stringify({ error: { code: 'temporarily_unavailable', message: 'The API request could not be completed.' } }),
+    ),
+    rate_limited: Buffer.from(JSON.stringify({ error: { code: 'rate_limited', message: 'The API request could not be completed.' } })),
+    invalid_request: Buffer.from(
+      JSON.stringify({ error: { code: 'invalid_request', message: 'The API request could not be completed.' } }),
+    ),
+    forbidden: Buffer.from(JSON.stringify({ error: { code: 'forbidden', message: 'The API request could not be completed.' } })),
+    unauthenticated: Buffer.from(
+      JSON.stringify({ error: { code: 'unauthenticated', message: 'The API request could not be completed.' } }),
+    ),
+    not_found: Buffer.from(JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } })),
+  };
   /** `detail` is a caller's own mistake about a choice, named by the sentence it is told (apiReadFailure.ts); never a row. */
   const respond = (res: ServerResponse, status: number, code: string, detail?: string) => {
     if (res.destroyed || res.writableEnded) return;
+    const prebuilt = detail === undefined ? DEFAULT_ERROR_BODIES[code] : undefined;
+    if (prebuilt) {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': prebuilt.length });
+      res.end(prebuilt);
+      return;
+    }
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: { code, message: detail ?? 'The API request could not be completed.' } }));
   };
@@ -227,9 +240,16 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
       if (!claimsApiNamespace(req.url ?? '')) return Promise.resolve(false);
       // A rate budget limits arrivals, not outstanding work.
       if (pending.size >= API_PENDING_LIMIT) {
-        res.setHeader('cache-control', 'no-store');
-        res.setHeader('x-content-type-options', 'nosniff');
-        respond(res, 503, 'temporarily_unavailable');
+        if (!res.destroyed && !res.writableEnded) {
+          const body = DEFAULT_ERROR_BODIES.temporarily_unavailable!;
+          res.writeHead(503, {
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+            'content-type': 'application/json; charset=utf-8',
+            'content-length': body.length,
+          });
+          res.end(body);
+        }
         return Promise.resolve(true);
       }
       const cancellation = new AbortController();
@@ -259,46 +279,51 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           const hasRequestBody =
             req.headers['transfer-encoding'] !== undefined ||
             (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0');
+          // Parse route once and reuse across `$docs`, `$scope`, `$openapi`, and normal dispatch.
+          let parsedRoute: ReturnType<typeof parseApiReadRoute> | undefined;
+          let routeInvalid = false;
+          try {
+            parsedRoute = parseApiReadRoute(req.url);
+          } catch {
+            routeInvalid = true;
+          }
           // Self-hosted OpenAPI Explorer at `/$docs` when `api.explorer` is enabled:
           // serves only the static shell (no private spec or secrets), charged to the address budget.
-          if (app.api!.explorer) {
-            let docsRoute: ReturnType<typeof parseApiReadRoute> | undefined;
-            try {
-              docsRoute = parseApiReadRoute(req.url);
-            } catch {
-              /* Not `$docs`; fall through to normal checks. */
-            }
-            if (docsRoute?.operationId === '$docs' && docsRoute.appId === app.id && docsRoute.version === app.api!.version) {
-              if (req.method !== 'GET' && req.method !== 'HEAD') {
-                res.setHeader('allow', 'GET, HEAD');
-                respond(res, 405, 'method_not_allowed');
-                return true;
-              }
-              if (hasRequestBody) {
-                res.setHeader('connection', 'close');
-                respond(res, 400, 'invalid_request');
-                return true;
-              }
-              const charged = admission.charge(admitted.client);
-              if (!charged.ok) {
-                res.setHeader('retry-after', charged.retryAfterSeconds);
-                respond(res, 429, 'rate_limited');
-                return true;
-              }
-              currentHost();
-              written = true;
-              sendApiExplorer(req, res, {
-                appId: app.id,
-                appName: app.name,
-                version: app.api!.version,
-                publicSpec: app.api!.publicSpec,
-                ...(basePath ? { basePath } : {}),
-              });
+          if (
+            app.api!.explorer &&
+            parsedRoute?.operationId === '$docs' &&
+            parsedRoute.appId === app.id &&
+            parsedRoute.version === app.api!.version
+          ) {
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+              res.setHeader('allow', 'GET, HEAD');
+              respond(res, 405, 'method_not_allowed');
               return true;
             }
+            if (hasRequestBody) {
+              res.setHeader('connection', 'close');
+              respond(res, 400, 'invalid_request');
+              return true;
+            }
+            const charged = admission.charge(admitted.client);
+            if (!charged.ok) {
+              res.setHeader('retry-after', charged.retryAfterSeconds);
+              respond(res, 429, 'rate_limited');
+              return true;
+            }
+            currentHost();
+            written = true;
+            sendApiExplorer(req, res, {
+              appId: app.id,
+              appName: app.name,
+              version: app.api!.version,
+              publicSpec: app.api!.publicSpec,
+              ...(basePath ? { basePath } : {}),
+            });
+            return true;
           }
           // `$scope` is the one address with a body: POST, JSON, small; every other address is a GET without one.
-          const scoping = isScopeRoute(req.url);
+          const scoping = parsedRoute?.operationId === '$scope';
           const method = scoping ? 'POST' : 'GET';
           if (req.method !== method) {
             res.setHeader('allow', method);
@@ -319,37 +344,31 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           }
           // The published document answers only a request that presents no
           // credential at all: a bad one is refused below, never ignored.
-          if (publicSpec && !presentsCredential(req)) {
-            let published: ReturnType<typeof parseApiReadRoute> | undefined;
-            try {
-              published = parseApiReadRoute(req.url);
-            } catch {
-              /* Not the document; the credential check below answers. */
-            }
-            if (
-              (published?.operationId === '$openapi' || published?.operationId === '$openapi.yaml') &&
-              published.appId === app.id &&
-              published.version === app.api!.version
-            ) {
-              const charged = admission.charge(admitted.client);
-              if (!charged.ok) {
-                res.setHeader('retry-after', charged.retryAfterSeconds);
-                respond(res, 429, 'rate_limited');
-                return true;
-              }
-              currentHost();
-              const body = await publicSpec.read();
-              if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
-              currentHost();
-              written = true;
-              const yaml = published.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
-              res.writeHead(200, {
-                'content-type': yaml ? 'application/yaml; charset=utf-8' : 'application/json; charset=utf-8',
-                vary: 'accept, authorization',
-              });
-              res.end(yaml ? renderOpenApiYaml(JSON.parse(body)) : body);
+          if (
+            publicSpec &&
+            (parsedRoute?.operationId === '$openapi' || parsedRoute?.operationId === '$openapi.yaml') &&
+            parsedRoute.appId === app.id &&
+            parsedRoute.version === app.api!.version &&
+            !presentsCredential(req)
+          ) {
+            const charged = admission.charge(admitted.client);
+            if (!charged.ok) {
+              res.setHeader('retry-after', charged.retryAfterSeconds);
+              respond(res, 429, 'rate_limited');
               return true;
             }
+            currentHost();
+            const body = await publicSpec.read();
+            if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
+            currentHost();
+            written = true;
+            const yaml = parsedRoute.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
+            res.writeHead(200, {
+              'content-type': yaml ? 'application/yaml; charset=utf-8' : 'application/json; charset=utf-8',
+              vary: 'accept, authorization',
+            });
+            res.end(yaml ? renderOpenApiYaml(JSON.parse(body)) : body);
+            return true;
           }
           let credential: string;
           try {
@@ -367,13 +386,11 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, 401, 'unauthenticated');
             return true;
           }
-          let route: ReturnType<typeof parseApiReadRoute>;
-          try {
-            route = parseApiReadRoute(req.url);
-          } catch {
+          if (routeInvalid || !parsedRoute) {
             respond(res, 400, 'invalid_request');
             return true;
           }
+          const route = parsedRoute;
           if (route.appId !== app.id || route.version !== app.api!.version || route.operationId === '$docs') {
             respond(res, 404, 'not_found');
             return true;
@@ -416,12 +433,17 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return;
             written = true;
             if (response.status === 401) res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', true));
-            const vary = isSpec ? { vary: 'accept, authorization' } : {};
             if (response.status === 200 && wantYaml) {
-              res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', ...vary });
+              res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', vary: 'accept, authorization' });
               res.end(renderOpenApiYaml(JSON.parse(response.body)));
             } else {
-              res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8', ...vary });
+              const byteLen = Buffer.byteLength(response.body, 'utf8');
+              res.writeHead(
+                response.status,
+                isSpec
+                  ? { 'content-type': 'application/json; charset=utf-8', 'content-length': byteLen, vary: 'accept, authorization' }
+                  : { 'content-type': 'application/json; charset=utf-8', 'content-length': byteLen },
+              );
               res.end(response.body);
             }
           };

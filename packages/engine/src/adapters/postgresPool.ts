@@ -33,6 +33,7 @@
  * leases a whole client — a snapshot, a raw SQL read, a store's read, every
  * write — stays here, on the primary.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { cancellation, onCancel, STATEMENT_TIMEOUT_MS, StatementStopped, throwIfCancelled } from './statementControl.js';
 import {
   PoolBusy,
@@ -513,6 +514,65 @@ export class PgConnectionManager {
     const run = (client: PgQuery, text: unknown, params?: unknown) =>
       (client.query as (text: unknown, params?: unknown) => Promise<unknown>)(text, params);
     const statement = (text: unknown, params?: unknown) => {
+      const batch = this.pipelineReads && !this.replicas && this.pooler === 'session' ? readBatches.getStore() : undefined;
+      if (batch) {
+        let slot = batch.get(this);
+        if (!slot) {
+          let resolveHold!: () => void;
+          let rejectHold!: (err: unknown) => void;
+          const hold = new Promise<void>((resolve, reject) => {
+            resolveHold = resolve;
+            rejectHold = reject;
+          });
+          void hold.catch(() => {});
+          let resolveClient!: (c: PgQuery) => void;
+          let rejectClient!: (err: unknown) => void;
+          const clientPromise = new Promise<PgQuery>((resolve, reject) => {
+            resolveClient = resolve;
+            rejectClient = reject;
+          });
+          void clientPromise.catch(() => {});
+          const done = this.withClient(
+            false,
+            async (client) => {
+              resolveClient(client);
+              await hold;
+            },
+            false,
+          ).catch((err) => {
+            rejectClient(err);
+          });
+          const created: PipelinedReadSlot = {
+            client: clientPromise,
+            pending: new Set(),
+            hasError: false,
+            firstError: undefined,
+            finish: () => {
+              if (created.hasError) rejectHold(created.firstError);
+              else resolveHold();
+            },
+            done,
+          };
+          slot = created;
+          batch.set(this, slot);
+        }
+        const active = slot;
+        const p = active.client.then((client) => run(client, text, params));
+        active.pending.add(p);
+        void p.then(
+          () => {
+            active.pending.delete(p);
+          },
+          (err) => {
+            if (!active.hasError) {
+              active.hasError = true;
+              active.firstError = err;
+            }
+            active.pending.delete(p);
+          },
+        );
+        return p;
+      }
       const primary = () => this.withClient(false, (client) => run(client, text, params), false);
       return this.replicas
         ? this.replicas.read((replica) => replica.withReadClient((client) => run(client, text, params)), primary, this.shardId)
@@ -581,6 +641,11 @@ export class PgConnectionManager {
   /** Whether this database names any replica. */
   hasReplicas(): boolean {
     return this.replicas !== undefined;
+  }
+
+  /** True when the read admission queue would immediately refuse the current caller with PoolBusy. */
+  readPoolSaturated(): boolean {
+    return this.admissions.read.wouldRefuse();
   }
 
   /**
@@ -1251,3 +1316,37 @@ export function sharedPgConnections(url: string, shape: SharedPoolShape = {}, on
 /** What a runtime store leases for each of its transactions: one writer
  * client, returned (or destroyed, on failure) before the call resolves. */
 export type PgWriteClientSource = Pick<PgConnectionManager, 'withWriteClient'>;
+
+interface PipelinedReadSlot {
+  client: Promise<PgQuery>;
+  pending: Set<Promise<unknown>>;
+  hasError: boolean;
+  firstError: unknown;
+  finish: () => void;
+  done: Promise<void>;
+}
+
+const readBatches = new AsyncLocalStorage<Map<PgConnectionManager, PipelinedReadSlot>>();
+
+/**
+ * Run a short group of concurrent read statements (such as a view's rows and its
+ * count) on one leased pipelined reader connection instead of two separate pool
+ * checkouts. Every pending statement drains before the connection is returned
+ * (or destroyed, if any statement failed).
+ */
+export async function withPipelinedReadBatch<T>(work: () => Promise<T>): Promise<T> {
+  if (readBatches.getStore()) return work();
+  const batch = new Map<PgConnectionManager, PipelinedReadSlot>();
+  return readBatches.run(batch, async () => {
+    try {
+      return await work();
+    } finally {
+      for (const slot of batch.values()) {
+        if (slot.pending.size > 0) await Promise.allSettled([...slot.pending]);
+        slot.finish();
+        await slot.done;
+      }
+      batch.clear();
+    }
+  });
+}

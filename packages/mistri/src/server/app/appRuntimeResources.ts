@@ -1,4 +1,5 @@
 import { Refusal, type Adapter } from '@mistriwork/engine/adapters/adapter.js';
+import { markFixedViewCatalog } from '@mistriwork/engine/shared/view.js';
 import { declaredDates, declaredReferences, homeSourceOf, narrowedBindings, physicalBindings, type AppDef } from '../../shared/app.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { AppResources } from './appResources.js';
@@ -177,6 +178,7 @@ function keptResources(app: AppDef, connection: string, inputs: readonly unknown
   const kept = byConnection.get(connection);
   if (kept && kept.inputs.length === inputs.length && kept.inputs.every((value, index) => value === inputs[index])) return kept.resources;
   const resources = map();
+  markFixedViewCatalog(resources.schema);
   byConnection.set(connection, { inputs, resources });
   return resources;
 }

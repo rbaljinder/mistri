@@ -28,6 +28,7 @@ import {
   BUILD_ENTRY_KINDS,
   BUILD_MANIFEST,
   COMPONENTS_INDEX,
+  compiledAppBinary,
   compiledAppJson,
   componentsIndex,
   decodeLossless,
@@ -449,6 +450,8 @@ async function stagedBuild({
         `the compiled App does not read back as written at ${place}. This is a bug in mistri, not in your App.`,
       );
     await writeFile(join(staging, 'app.json'), compiledAppJson(loaded, appDir));
+    await writeFile(join(staging, 'app.bin'), compiledAppBinary(loaded, appDir));
+    outputs.binary = 'app.bin';
     if (loaded.authority?.lock !== undefined) await writeFile(join(staging, AUTHORITY_LOCK), loaded.authority.lock);
 
     // 5. The database, when a config reaches it.

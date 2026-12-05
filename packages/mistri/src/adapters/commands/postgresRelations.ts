@@ -33,23 +33,42 @@ export interface LayoutTrust {
   forget(): void;
 }
 
-export function layoutTrust(window: number = layoutWindow, clock: () => number = Date.now): LayoutTrust {
+export function layoutTrust(window?: number, clock: () => number = Date.now): LayoutTrust {
   const passed = new Map<string, number>();
+  const inflight = new Map<string, Promise<void>>();
+  let generation = 0;
   const isWarm = (prefix: string) => {
+    const win = window ?? layoutWindow;
+    if (win <= 0) return false;
     const at = passed.get(prefix),
       now = clock();
-    return at !== undefined && now >= at && now - at < window;
+    return at !== undefined && now >= at && now - at < win;
   };
   return {
     async through(prefix, attest) {
       if (isWarm(prefix)) return;
+      const pending = inflight.get(prefix);
+      if (pending) return pending;
+      const gen = generation;
       const now = clock();
       passed.delete(prefix);
-      await attest();
-      passed.set(prefix, now);
+      const run = Promise.resolve()
+        .then(() => attest())
+        .then(() => {
+          if (generation === gen) passed.set(prefix, now);
+        })
+        .finally(() => {
+          if (inflight.get(prefix) === run) inflight.delete(prefix);
+        });
+      inflight.set(prefix, run);
+      return run;
     },
     warm: isWarm,
-    forget: () => passed.clear(),
+    forget: () => {
+      generation++;
+      passed.clear();
+      inflight.clear();
+    },
   };
 }
 
@@ -139,52 +158,63 @@ const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * in a transaction that attestation, a read, does not otherwise open.)
  */
 export function foldConstraint(text: string): string {
+  if (!text.includes('(') || (!text.includes(' AND ') && !text.includes(' OR '))) return text;
   const fold = (source: string): string => {
+    if (!source.includes('(')) return source;
     let out = '';
-    for (let i = 0; i < source.length;) {
-      const ch = source[i];
-      if (ch === "'" || ch === '"') {
+    let start = 0;
+    const len = source.length;
+    for (let i = 0; i < len;) {
+      const ch = source.charCodeAt(i);
+      if (ch === 39 || ch === 34) {
         let j = i + 1;
-        while (j < source.length) {
-          if (source[j] === ch) {
-            if (source[j + 1] === ch) j += 2;
+        while (j < len) {
+          if (source.charCodeAt(j) === ch) {
+            if (source.charCodeAt(j + 1) === ch) j += 2;
             else break;
           } else j++;
         }
-        out += source.slice(i, j + 1);
         i = j + 1;
-      } else if (ch === '(') {
+      } else if (ch === 40) {
         let depth = 0;
         let j = i;
-        for (; j < source.length; j++) {
-          const c = source[j];
-          if (c === "'" || c === '"') {
+        for (; j < len; j++) {
+          const c = source.charCodeAt(j);
+          if (c === 39 || c === 34) {
             j++;
-            while (j < source.length && !(source[j] === c && source[j + 1] !== c)) j += source[j] === c ? 2 : 1;
-          } else if (c === '(') depth++;
-          else if (c === ')' && --depth === 0) break;
+            while (j < len && !(source.charCodeAt(j) === c && source.charCodeAt(j + 1) !== c)) j += source.charCodeAt(j) === c ? 2 : 1;
+          } else if (c === 40) depth++;
+          else if (c === 41 && --depth === 0) break;
         }
-        out += `(${fold(source.slice(i + 1, j))})`;
+        const inner = source.slice(i + 1, j);
+        const folded = fold(inner);
+        if (folded !== inner) {
+          out += source.slice(start, i + 1) + folded + ')';
+          start = j + 1;
+        }
         i = j + 1;
       } else {
-        out += ch;
         i++;
       }
     }
-    return unwrapLeft(out);
+    const rebuilt = start === 0 ? source : out + source.slice(start);
+    return unwrapLeft(rebuilt);
   };
   return fold(text);
 }
 
 /** At one level, `(a AND b) AND c` becomes `a AND b AND c`; likewise OR. */
 function unwrapLeft(level: string): string {
+  if (level.charCodeAt(0) !== 40) return level;
   for (const op of [' AND ', ' OR ']) {
+    const other = op === ' AND ' ? ' OR ' : ' AND ';
     for (;;) {
-      if (!level.startsWith('(') || !level.includes(op)) break;
+      if (level.charCodeAt(0) !== 40 || !level.includes(op)) break;
       const close = matching(level);
       if (close < 0 || !level.startsWith(op, close + 1)) break;
       const inner = level.slice(1, close);
-      if (!topLevel(inner).includes(op) || topLevel(inner).includes(op === ' AND ' ? ' OR ' : ' AND ')) break;
+      const top = topLevel(inner);
+      if (!top.includes(op) || top.includes(other)) break;
       level = inner + level.slice(close + 1);
     }
   }
@@ -194,13 +224,14 @@ function unwrapLeft(level: string): string {
 /** The index of the ")" closing the "(" that opens the text, or -1. */
 function matching(text: string): number {
   let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "'" || c === '"') {
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 39 || c === 34) {
       i++;
-      while (i < text.length && !(text[i] === c && text[i + 1] !== c)) i += text[i] === c ? 2 : 1;
-    } else if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return i;
+      while (i < len && !(text.charCodeAt(i) === c && text.charCodeAt(i + 1) !== c)) i += text.charCodeAt(i) === c ? 2 : 1;
+    } else if (c === 40) depth++;
+    else if (c === 41 && --depth === 0) return i;
   }
   return -1;
 }
@@ -209,17 +240,26 @@ function matching(text: string): number {
 function topLevel(text: string): string {
   let depth = 0;
   let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "'" || c === '"') {
+  let start = 0;
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 39 || c === 34) {
+      if (depth === 0) {
+        out += text.slice(start, i) + '_';
+      }
       i++;
-      while (i < text.length && !(text[i] === c && text[i + 1] !== c)) i += text[i] === c ? 2 : 1;
-      out += '_';
-    } else if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (depth === 0) out += c;
+      while (i < len && !(text.charCodeAt(i) === c && text.charCodeAt(i + 1) !== c)) i += text.charCodeAt(i) === c ? 2 : 1;
+      if (depth === 0) start = i + 1;
+    } else if (c === 40) {
+      if (depth === 0) out += text.slice(start, i);
+      depth++;
+    } else if (c === 41) {
+      depth--;
+      if (depth === 0) start = i + 1;
+    }
   }
-  return out;
+  return depth === 0 ? (start === 0 ? text : out + text.slice(start)) : out;
 }
 
 /** Descriptions with each constraint folded and the list re-sorted: what attestation compares. */

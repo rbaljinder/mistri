@@ -92,6 +92,7 @@ describe('a build', () => {
       { bundler: loadRolldown, typecheck: false },
     );
     assert.deepEqual(files(out), [
+      'app.bin',
       'app.json',
       'authority.lock',
       'definition/app.mjs',
@@ -106,7 +107,7 @@ describe('a build', () => {
     assert.deepEqual(manifest.app, { id: 'forecourt', name: 'Forecourt', manifest: 'app.ts' });
     assert.equal(manifest.bundler.name, 'rolldown');
     assert.deepEqual(manifest.entries, { commands: 'server/commands.mjs' });
-    assert.deepEqual(manifest.outputs, { manifest: 'app.json', definition: 'definition/app.mjs' });
+    assert.deepEqual(manifest.outputs, { manifest: 'app.json', binary: 'app.bin', definition: 'definition/app.mjs' });
     assert.deepEqual(manifest.checks.database, { status: 'skipped', detail: 'no --config; the catalog checks run when the build starts' });
     assert.deepEqual(
       Object.keys(manifest.sha256),
@@ -176,7 +177,7 @@ describe('a build', () => {
     writeFileSync(join(out, 'stale.txt'), 'from before');
     await buildApp({ app: dir, out }, { typecheck: false });
     assert.equal(existsSync(join(out, 'stale.txt')), false);
-    assert.deepEqual(files(out), ['app.json', BUILD_MANIFEST], 'an app.json App has nothing to bundle');
+    assert.deepEqual(files(out), ['app.bin', 'app.json', BUILD_MANIFEST], 'an app.json App has nothing to bundle');
 
     const occupied = join(work, 'occupied');
     mkdirSync(occupied);
@@ -270,6 +271,12 @@ describe('a build, served', () => {
     await assert.rejects(loadApp(changed), /app\.json has changed since it was built \(its content hash differs\)\. Rebuild it/);
     const missing = await edited((dir) => rmSync(join(dir, 'app.json')));
     await assert.rejects(loadApp(missing), /app\.json is missing\. Rebuild it/);
+    const tamperedBin = await edited((dir) => {
+      const bytes = readFileSync(join(dir, 'app.bin'));
+      bytes[bytes.length - 1] ^= 0xff;
+      writeFileSync(join(dir, 'app.bin'), bytes);
+    });
+    await assert.rejects(loadApp(tamperedBin), /app\.bin has changed since it was built \(its content hash differs\)\. Rebuild it/);
     const unknown = await edited((dir, manifest) => writeFileSync(join(dir, BUILD_MANIFEST), JSON.stringify({ ...manifest, format: 2 })));
     await assert.rejects(loadApp(unknown), /is not a build this mistri reads \(format 2\)/);
   });

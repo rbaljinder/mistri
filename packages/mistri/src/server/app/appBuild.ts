@@ -16,6 +16,7 @@
  * which is why it lives with the loader.
  */
 import { createHash } from 'node:crypto';
+import { deserialize, serialize } from 'node:v8';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
@@ -40,6 +41,7 @@ import { loadAppMiddleware } from './appMiddleware.js';
 /** The build manifest's file name: its presence is what makes a directory a build. */
 export const BUILD_MANIFEST = 'mistri-build.json';
 const FORMAT = 1;
+const BINARY_MAGIC = Buffer.from('MSTRBIN1', 'ascii');
 
 /** The server entries a build may bundle, by the flag that names each. */
 export const BUILD_ENTRY_KINDS = ['commands', 'jobs', 'policy'] as const;
@@ -73,6 +75,7 @@ export interface BuildManifest {
    */
   outputs: {
     manifest: string;
+    binary?: string;
     definition?: string;
     types?: string;
     components?: string;
@@ -253,6 +256,50 @@ export function compiledAppJson(loaded: LoadedApp, sourceDir: string): string {
   return `${JSON.stringify(compiled, null, 2)}\n`;
 }
 
+/**
+ * Native V8 binary representation of a compiled App (`app.bin`).
+ *
+ * `v8.serialize` natively preserves `undefined` own properties, exact property
+ * order, and deduplicated strings, so `loadBuiltApp` restores arbitrarily large
+ * Apps directly in C++ without `JSON.parse` or `decodeLossless` tree walks.
+ */
+export function compiledAppBinary(loaded: LoadedApp, sourceDir: string): Buffer {
+  const words = compiledWords(loaded);
+  const sources = Object.fromEntries(
+    Object.entries(loaded.sources).map(([page, file]) => [page, relative(sourceDir, file).split(sep).join('/')]),
+  );
+  const payload = {
+    format: FORMAT,
+    authority: loaded.authority!.report,
+    sources,
+    app: loaded.app,
+    pages: loaded.pages,
+    origins: loaded.origins,
+    ...(words ? { messages: words } : {}),
+  };
+  return Buffer.concat([BINARY_MAGIC, serialize(payload)]);
+}
+
+function decodeCompiledAppBinary(
+  bytes: Buffer,
+  where: string,
+): Pick<LoadedApp, 'app' | 'pages' | 'origins'> & { authority: string; messages?: CompiledWords } {
+  if (bytes.length < BINARY_MAGIC.length || !bytes.subarray(0, BINARY_MAGIC.length).equals(BINARY_MAGIC)) {
+    throw new Error(`${where} is not a compiled App this mistri reads.`);
+  }
+  const compiled = deserialize(bytes.subarray(BINARY_MAGIC.length)) as Partial<CompiledApp> | null | undefined;
+  if (compiled?.format !== FORMAT || typeof compiled.authority !== 'string' || !compiled.app || !Array.isArray(compiled.pages)) {
+    throw new Error(`${where} is not a compiled App this mistri reads.`);
+  }
+  return {
+    app: compiled.app as LoadedApp['app'],
+    pages: compiled.pages as LoadedApp['pages'],
+    origins: compiled.origins as LoadedApp['origins'],
+    authority: compiled.authority,
+    ...(compiled.messages ? { messages: compiled.messages as CompiledWords } : {}),
+  };
+}
+
 function decodeCompiledApp(
   text: string,
   where: string,
@@ -295,8 +342,9 @@ export function componentsIndex(
   ]);
 }
 
-async function readBuiltComponents(dir: string, index: string): Promise<CompiledComponents> {
-  const listed = JSON.parse(await readFile(join(dir, index), 'utf8')) as Record<
+async function readBuiltComponents(dir: string, index: string, verified?: ReadonlyMap<string, Buffer>): Promise<CompiledComponents> {
+  const indexBytes = verified?.get(index);
+  const listed = JSON.parse(indexBytes ? indexBytes.toString('utf8') : await readFile(join(dir, index), 'utf8')) as Record<
     string,
     { kind: 'section' | 'value' | 'kit'; js: string; css?: string; sharedCss?: string[] }
   >;
@@ -307,7 +355,8 @@ async function readBuiltComponents(dir: string, index: string): Promise<Compiled
   for (const [id, entry] of Object.entries(listed)) {
     for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]) {
       if (Object.hasOwn(files, file)) continue;
-      const text = await readFile(join(folder, file), 'utf8').catch(() => undefined);
+      const cached = verified?.get(`components/${file}`);
+      const text = cached !== undefined ? cached.toString('utf8') : await readFile(join(folder, file), 'utf8').catch(() => undefined);
       if (text === undefined && !file.endsWith('.map')) throw new Error(`${dir}: components/${file} is missing. ${rebuild}`);
       if (text !== undefined) files[file] = text;
     }
@@ -372,23 +421,32 @@ async function readBuildManifest(dir: string): Promise<BuildManifest> {
   return manifest;
 }
 
-/** Every file the manifest names, re-hashed; the first one missing or changed refuses the build. */
-async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<void> {
+/** Every file the manifest names, re-hashed in parallel; returns the verified buffers so callers avoid second disk reads. */
+async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<Map<string, Buffer>> {
   const root = resolve(dir);
-  for (const [name, expected] of Object.entries(manifest.sha256)) {
+  const entries = Object.entries(manifest.sha256);
+  for (const [name] of entries) {
     const file = resolve(root, name);
     if (isAbsolute(name) || normalize(name).startsWith('..') || !file.startsWith(root + sep)) {
       throw new Error(`${join(dir, BUILD_MANIFEST)} names "${name}", which is not inside the build. ${rebuild}`);
     }
-    let bytes: Buffer;
-    try {
-      bytes = await readFile(file);
-    } catch {
-      throw new Error(`${dir}: ${name} is missing. ${rebuild}`);
-    }
-    if (sha256(bytes) !== expected)
-      throw new Error(`${dir}: ${name} has changed since it was built (its content hash differs). ${rebuild}`);
   }
+  const results = await Promise.all(
+    entries.map(async ([name, expected]) => {
+      const file = resolve(root, name);
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(file);
+      } catch {
+        throw new Error(`${dir}: ${name} is missing. ${rebuild}`);
+      }
+      if (sha256(bytes) !== expected) {
+        throw new Error(`${dir}: ${name} has changed since it was built (its content hash differs). ${rebuild}`);
+      }
+      return [name, bytes] as const;
+    }),
+  );
+  return new Map(results);
 }
 
 /**
@@ -401,9 +459,13 @@ export async function loadBuiltApp(
   options: { lock?: 'enforce' | 'report'; presentation?: LoadedApp['presentation']; deploymentAuth?: LoadedApp['deploymentAuth'] } = {},
 ): Promise<LoadedApp> {
   const manifest = await readBuildManifest(dir);
-  await verifyBuildFiles(dir, manifest);
+  const verified = await verifyBuildFiles(dir, manifest);
   const path = join(dir, manifest.outputs.manifest);
-  const decoded = decodeCompiledApp(await readFile(path, 'utf8'), path);
+  const binaryName = manifest.outputs.binary;
+  const binaryBytes = binaryName ? verified.get(binaryName) : undefined;
+  const decoded = binaryBytes
+    ? decodeCompiledAppBinary(binaryBytes, join(dir, binaryName!))
+    : decodeCompiledApp(verified.get(manifest.outputs.manifest)?.toString('utf8') ?? (await readFile(path, 'utf8')), path);
   const { pages, origins, authority: report, messages } = decoded;
   /* The deployment's presentation of the App (appPresentation.ts), over what the build compiled: its name, theme and
      locale (a build's logo is its own). A reader's language is parsed again from the build's definition, so that gets
@@ -427,7 +489,9 @@ export async function loadBuiltApp(
   const drift = themeDriftWarning(manifest.theme?.preset, typeof app.ui?.theme?.preset === 'string' ? app.ui.theme.preset : undefined);
   if (drift) console.error(`mistri: warning: ${dir}: ${drift}`);
   const lockPath = join(dir, AUTHORITY_LOCK);
-  const lock = Object.hasOwn(manifest.sha256, AUTHORITY_LOCK) ? await readFile(lockPath, 'utf8') : undefined;
+  const lock = Object.hasOwn(manifest.sha256, AUTHORITY_LOCK)
+    ? (verified.get(AUTHORITY_LOCK)?.toString('utf8') ?? (await readFile(lockPath, 'utf8')))
+    : undefined;
   const authority: AppAuthority = { report, lockPath, ...(lock === undefined ? {} : { lock }) };
   if (options.lock !== 'report') assertAuthorityLock(authority);
   /* The triggers it approved, pinned into each scoped command's transaction (triggerLock.ts). */
@@ -452,7 +516,7 @@ export async function loadBuiltApp(
         basename(entries.commands),
       )
     : undefined;
-  (await import('../commands/challenges.js')).namedChallenge(app.auth?.challenge, challenges, path);
+  if (app.auth?.challenge) (await import('../commands/challenges.js')).namedChallenge(app.auth.challenge, challenges, path);
   if (messages) {
     /* The formatter is imported only for a build with catalogs, as a source load imports it (appMessages.ts). */
     const { default: Format } = await import('intl-messageformat');
@@ -486,7 +550,11 @@ export async function loadBuiltApp(
   }
   const importBuilt = async (file: string) => (await import(pathToFileURL(resolve(file)).href)) as Record<string, unknown>;
   const routes = manifest.outputs.routes
-    ? await loadBuiltAppRoutes(dir, await readFile(join(dir, manifest.outputs.routes), 'utf8'), importBuilt)
+    ? await loadBuiltAppRoutes(
+        dir,
+        verified.get(manifest.outputs.routes)?.toString('utf8') ?? (await readFile(join(dir, manifest.outputs.routes), 'utf8')),
+        importBuilt,
+      )
     : undefined;
   if (routes?.length && isTenantApp(app)) {
     throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
@@ -519,7 +587,7 @@ export async function loadBuiltApp(
     build: { dir: resolve(dir), mistri: manifest.mistri, node: manifest.node, entries, id: manifest.id },
     ...(options.presentation ? { presentation: options.presentation } : {}),
     ...(options.deploymentAuth ? { deploymentAuth: options.deploymentAuth } : {}),
-    ...(manifest.outputs.components ? { components: await readBuiltComponents(dir, manifest.outputs.components) } : {}),
+    ...(manifest.outputs.components ? { components: await readBuiltComponents(dir, manifest.outputs.components, verified) } : {}),
     ...(await builtFonts(app, dir)),
     ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),

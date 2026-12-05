@@ -278,15 +278,20 @@ interface ServerIdentity {
    prove two servers different, which is the only thing a fallback would be
    asked to do. */
 async function serverIdentity(client: PgQuery): Promise<ServerIdentity> {
-  const database = String((await client.query('SELECT pg_catalog.current_database()::text AS database')).rows[0]?.database);
-  let system: string | null = null;
   try {
-    const row = (await client.query('SELECT system_identifier::text AS system FROM pg_catalog.pg_control_system()')).rows[0];
-    if (typeof row?.system === 'string' && /^[1-9][0-9]*$/.test(row.system)) system = row.system;
+    const row = (
+      await client.query(
+        'SELECT pg_catalog.current_database()::text AS database, (SELECT system_identifier::text FROM pg_catalog.pg_control_system()) AS system',
+      )
+    ).rows[0];
+    const database = String(row?.database);
+    const rawSystem = row?.system;
+    const system = typeof rawSystem === 'string' && /^[1-9][0-9]*$/.test(rawSystem) ? rawSystem : null;
+    return { system, database };
   } catch {
-    /* unknown */
+    const database = String((await client.query('SELECT pg_catalog.current_database()::text AS database')).rows[0]?.database);
+    return { system: null, database };
   }
-  return { system, database };
 }
 
 interface ProbeClient extends PgQuery {
@@ -320,24 +325,24 @@ async function probe(
      startup parameter"), so behind one the check could never connect and
      every App with a PostgreSQL store refused to start. Its statements are
      single catalog reads, which a pooler of either mode may run anywhere. */
-  const client = new Client({ ...pgConnectionOptions(url), connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  const client = new Client({ ...pgConnectionOptions(url), connectionTimeoutMillis: 10_000, query_timeout: 10_000, pipeline: true });
   client.on('error', () => {});
   try {
     await client.connect();
-    const identity = await serverIdentity(client);
     /* The runtime schema of the connection's own database holds that App's
        own runtime tables, which its role may well own: only a store's tables
        there (the auth store of another App, say) are a reach to refuse. */
-    const visible =
-      (
-        await client.query(
-          `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
+    const [identity, visibleRes] = await Promise.all([
+      serverIdentity(client),
+      client.query(
+        `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
                        WHERE n.nspname = $1 AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')
                          AND EXISTS (SELECT 1 FROM pg_catalog.pg_class c
                                       WHERE c.relnamespace = n.oid AND pg_catalog.lower(c.relname) LIKE ANY ($2::text[]))) AS visible`,
-          [RUNTIME_SCHEMA, prefixes.map((prefix) => `${prefix.toLowerCase().replaceAll('_', '\\_')}%`)],
-        )
-      ).rows[0]?.visible === true;
+        [RUNTIME_SCHEMA, prefixes.map((prefix) => `${prefix.toLowerCase().replaceAll('_', '\\_')}%`)],
+      ),
+    ]);
+    const visible = visibleRes.rows[0]?.visible === true;
     return { identity, visible };
   } catch (error) {
     throw unconfirmed(name, scrubSecrets(String((error as Error)?.message ?? error), url, written));
@@ -372,7 +377,7 @@ export async function assertPostgresAuthStoreServerSeparation(
   environment: NodeJS.ProcessEnv = process.env,
   prefixes: readonly string[] = [POSTGRES_AUTH_PREFIX],
 ): Promise<void> {
-  let storeIdentity: ServerIdentity | undefined;
+  const targets: Array<{ url: string; name: string; written: string }> = [];
   for (const connection of connections) {
     if (typeof connection?.url !== 'string') return refuse();
     const name = typeof connection.name === 'string' && connection.name ? connection.name : 'a configured connection';
@@ -387,8 +392,16 @@ export async function assertPostgresAuthStoreServerSeparation(
       throw unconfirmed(name, scrubSecrets(String((error as Error)?.message ?? error), connection.url));
     }
     if (!/^postgres(ql)?:\/\//i.test(url)) continue;
-    storeIdentity ??= await serverIdentity(store);
-    const { identity, visible } = await probe(url, name, connection.url, prefixes);
+    targets.push({ url, name, written: connection.url });
+  }
+  if (!targets.length) return;
+  const [storeIdentity, probed] = await Promise.all([
+    serverIdentity(store),
+    Promise.all(targets.map((target) => probe(target.url, target.name, target.written, prefixes))),
+  ]);
+  for (let i = 0; i < targets.length; i++) {
+    const { identity, visible } = probed[i]!;
+    const name = targets[i]!.name;
     const sameServer = storeIdentity.system === null || identity.system === null || storeIdentity.system === identity.system;
     if (!sameServer) continue;
     if (identity.database === storeIdentity.database) return refuse();

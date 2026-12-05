@@ -130,26 +130,37 @@ export function createApiReadCursorCodec(
     }
     return boundary.encode(copy);
   };
+  const sortedBoundaryKeyJson = sortedBoundaryKeys.map((k) => JSON.stringify(k));
   const encodeCanonicalBoundary = (encoded: Readonly<Record<string, unknown>>): string => {
     let out = '{';
     for (let i = 0; i < sortedBoundaryKeys.length; i++) {
       const k = sortedBoundaryKeys[i]!;
       if (i > 0) out += ',';
-      out += JSON.stringify(k) + ':' + canonicalScalar(encoded[k]);
+      out += sortedBoundaryKeyJson[i]! + ':' + canonicalScalar(encoded[k]);
     }
     return out + '}';
   };
   const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const bindingPrefixCache = new Map<string, string>();
+  const bindingPrefixOf = (b: ReturnType<typeof binding>): string => {
+    const cacheKey = `${b.apiVersion}\0${b.appId}\0${b.integers}\0${b.operationId}\0${b.orderFingerprint}\0${b.queryFingerprint}\0${b.scopeFingerprint}`;
+    let prefix = bindingPrefixCache.get(cacheKey);
+    if (prefix === undefined) {
+      prefix =
+        `{"binding":{"apiVersion":${b.apiVersion},"appId":${JSON.stringify(b.appId)},"integers":${JSON.stringify(b.integers)},` +
+        `"operationId":${JSON.stringify(b.operationId)},"orderFingerprint":${JSON.stringify(b.orderFingerprint)},` +
+        `"queryFingerprint":${JSON.stringify(b.queryFingerprint)},"scopeFingerprint":${JSON.stringify(b.scopeFingerprint)}},"boundary":`;
+      if (bindingPrefixCache.size >= 256) bindingPrefixCache.delete(bindingPrefixCache.keys().next().value!);
+      bindingPrefixCache.set(cacheKey, prefix);
+    }
+    return prefix;
+  };
   const encodeCanonicalPayload = (
     b: ReturnType<typeof binding>,
     bound: Readonly<Record<string, unknown>>,
     issued: number,
     expires: number,
-  ): string =>
-    `{"binding":{"apiVersion":${b.apiVersion},"appId":${JSON.stringify(b.appId)},"integers":${JSON.stringify(b.integers)},` +
-    `"operationId":${JSON.stringify(b.operationId)},"orderFingerprint":${JSON.stringify(b.orderFingerprint)},` +
-    `"queryFingerprint":${JSON.stringify(b.queryFingerprint)},"scopeFingerprint":${JSON.stringify(b.scopeFingerprint)}},` +
-    `"boundary":${encodeCanonicalBoundary(bound)},"expiresAt":${expires},"issuedAt":${issued}}`;
+  ): string => `${bindingPrefixOf(b)}${encodeCanonicalBoundary(bound)},"expiresAt":${expires},"issuedAt":${issued}}`;
   return Object.freeze({
     stage: 'encrypted-read-cursor' as const,
     authorization: 'pending' as const,
@@ -166,8 +177,15 @@ export function createApiReadCursorCodec(
         const nonce = randomBytes(12),
           cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
         cipher.setAAD(DOMAIN);
-        const encrypted = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
-        const token = PREFIX + Buffer.concat([nonce, encrypted, cipher.getAuthTag()]).toString('base64url');
+        const updated = cipher.update(payload, 'utf8');
+        const final = cipher.final();
+        const tag = cipher.getAuthTag();
+        const packed = Buffer.allocUnsafe(12 + updated.length + final.length + tag.length);
+        nonce.copy(packed, 0);
+        updated.copy(packed, 12);
+        if (final.length) final.copy(packed, 12 + updated.length);
+        tag.copy(packed, 12 + updated.length + final.length);
+        const token = PREFIX + packed.toString('base64url');
         if (Buffer.byteLength(token) > MAX_TOKEN) return fail();
         return token;
       } catch {

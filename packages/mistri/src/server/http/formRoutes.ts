@@ -49,7 +49,7 @@ const CHALLENGE_HEADER = 'x-mistri-challenge';
 export const CHALLENGE_REFUSAL = 'We could not confirm this was sent by a person. Complete the check and send it again.';
 
 /** The human check `auth.challenge` names, as the App's commands module defined it; the App's load refused a name it lacks. */
-export function challengeOf(host: Pick<AppHost, 'app'> | undefined): HumanCheck | undefined {
+function challengeOf(host: Pick<AppHost, 'app'> | undefined): HumanCheck | undefined {
   const name = host?.app.app.auth?.challenge;
   return name && host?.app.challenges && Object.hasOwn(host.app.challenges, name) ? host.app.challenges[name] : undefined;
 }

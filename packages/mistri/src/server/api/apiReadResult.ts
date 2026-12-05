@@ -432,10 +432,13 @@ export function serializeApiReadResult(
     let boundaryRow: Record<string, unknown> | undefined;
 
     if (trustedSnapshot) {
+      let budgetBytes = budget.bytes;
       for (let i = 0; i < rowCount; i++) {
         const row = rawRows[i] as Record<string, unknown>;
         if (i >= pageLen) {
+          budget.bytes = budgetBytes;
           for (let j = 0; j < fields.length; j++) captureSafeValue(row[fields[j]!], budget, 1);
+          budgetBytes = budget.bytes;
           continue;
         }
         if (i > 0) body += ',';
@@ -443,15 +446,62 @@ export function serializeApiReadResult(
         const rawBoundary: Record<string, unknown> | undefined = needBoundary ? Object.create(null) : undefined;
         for (let j = 0; j < fields.length; j++) {
           const field = fields[j]!;
-          const val = captureSafeValue(row[field], budget, 1);
-          if (rawBoundary) rawBoundary[field] = val;
+          const rawVal = row[field];
           const enc = encoders[j]!;
-          const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
-          body += prefixes[j]! + encodeJsonWireValue(wireVal);
+          if (typeof rawVal === 'string') {
+            const len = rawVal.length;
+            let ascii = true;
+            let needsEscape = false;
+            for (let k = 0; k < len; k++) {
+              const c = rawVal.charCodeAt(k);
+              if (c >= 0x80) {
+                ascii = false;
+                if (c >= 0xd800) needsEscape = true;
+                break;
+              }
+              if (c < 32 || c === 34 || c === 92) needsEscape = true;
+            }
+            if (ascii) {
+              budgetBytes -= len + 2;
+            } else {
+              if (LONE_SURROGATE.test(rawVal)) return refuse();
+              budgetBytes -= Buffer.byteLength(rawVal, 'utf8') + 2;
+            }
+            if (budgetBytes < 0) return refuse();
+            if (rawBoundary) rawBoundary[field] = rawVal;
+            const wireVal = enc.encode(rawVal);
+            if (wireVal === rawVal) {
+              body += prefixes[j]! + (ascii && !needsEscape ? '"' + rawVal + '"' : encodeJsonString(rawVal));
+            } else {
+              body += prefixes[j]! + encodeJsonWireValue(wireVal);
+            }
+          } else if (typeof rawVal === 'number') {
+            if (!Number.isFinite(rawVal)) return refuse();
+            budgetBytes -= 24;
+            if (budgetBytes < 0) return refuse();
+            const val = Object.is(rawVal, -0) ? 0 : rawVal;
+            if (rawBoundary) rawBoundary[field] = val;
+            const wireVal = enc.encode(val);
+            body += prefixes[j]! + (typeof wireVal === 'number' ? String(wireVal) : encodeJsonWireValue(wireVal));
+          } else if (rawVal === null || typeof rawVal === 'boolean') {
+            budgetBytes -= 5;
+            if (budgetBytes < 0) return refuse();
+            if (rawBoundary) rawBoundary[field] = rawVal;
+            const wireVal = rawVal === null ? (enc.nullable ? null : refuse()) : enc.encode(rawVal);
+            body += prefixes[j]! + encodeJsonWireValue(wireVal);
+          } else {
+            budget.bytes = budgetBytes;
+            const val = captureSafeValue(rawVal, budget, 1);
+            budgetBytes = budget.bytes;
+            if (rawBoundary) rawBoundary[field] = val;
+            const wireVal = val === null ? (enc.nullable ? null : refuse()) : enc.encode(val);
+            body += prefixes[j]! + encodeJsonWireValue(wireVal);
+          }
         }
         body += '}';
         if (rawBoundary) boundaryRow = rawBoundary;
       }
+      budget.bytes = budgetBytes;
     } else {
       for (let i = 0; i < rowCount; i++) {
         const rowDesc = Object.getOwnPropertyDescriptor(rawRows, i);

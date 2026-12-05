@@ -219,7 +219,18 @@ export function sealArraySnapshotResult(
   const { columns, colChars } = header;
   const colCount = columns.length;
   // Duplicate output column names overwrite earlier keys; fall back to object mode accounting if any exist.
-  if (colCount > 1 && new Set(columns).size !== colCount) return undefined;
+  if (colCount > 1) {
+    if (colCount <= 16) {
+      for (let i = 0; i < colCount; i++) {
+        const name = columns[i];
+        for (let j = i + 1; j < colCount; j++) {
+          if (columns[j] === name) return undefined;
+        }
+      }
+    } else if (new Set(columns).size !== colCount) {
+      return undefined;
+    }
+  }
   const numericFlags = numericColumns?.size ? columns.map((name) => numericColumns.has(name)) : undefined;
 
   let totalNodes = 1;
@@ -227,8 +238,9 @@ export function sealArraySnapshotResult(
   let maxDepth = rawRows.length ? 1 : 0;
   let maxKeys = rawRows.length;
 
+  const rowCount = rawRows.length;
   const rows: Record<string, unknown>[] = [];
-  for (let r = 0; r < rawRows.length; r++) {
+  for (let r = 0; r < rowCount; r++) {
     const raw = rawRows[r]!;
     const out: Record<string, unknown> = {};
     let rowNodes = 1;
@@ -251,6 +263,11 @@ export function sealArraySnapshotResult(
         if (!Number.isFinite(v)) return undefined;
         mapped = v;
         rowNodes++;
+      } else if (v instanceof Date) {
+        const text = v.toISOString();
+        mapped = text;
+        rowNodes++;
+        rowChars += text.length;
       } else if (typeof v === 'bigint') {
         const text = v.toString();
         mapped = text;
@@ -258,11 +275,6 @@ export function sealArraySnapshotResult(
         rowChars += text.length;
       } else if (v instanceof Uint8Array) {
         const text = `<${v.byteLength} bytes>`;
-        mapped = text;
-        rowNodes++;
-        rowChars += text.length;
-      } else if (v instanceof Date) {
-        const text = v.toISOString();
         mapped = text;
         rowNodes++;
         rowChars += text.length;

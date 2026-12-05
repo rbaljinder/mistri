@@ -312,12 +312,18 @@ function alias(name: string, n: number): string {
  * columns, then the filter, then the sort. Aliases are handed out on first
  * use, so the same view always produces the same statement.
  */
+const markedFixedViews = new WeakSet<DatabaseSchema>();
+/** Mark a cached adapter schema as immutable for its adapter lifetime so compileView/compileViewCount reuse parameterized SQL across filter values. */
+export function markFixedViewCatalog(schema: DatabaseSchema): DatabaseSchema {
+  markedFixedViews.add(schema);
+  return schema;
+}
 let alsoFixedView: (schema: DatabaseSchema) => boolean = () => false;
 /** Who says a catalog cannot change, beside the scope catalog's own captures. */
 export function keepViewsAgainst(fixed: (schema: DatabaseSchema) => boolean): void {
   alsoFixedView = fixed;
 }
-const fixedViewCatalog = (schema: DatabaseSchema) => isFixedScopeCatalog(schema) || alsoFixedView(schema);
+const fixedViewCatalog = (schema: DatabaseSchema) => markedFixedViews.has(schema) || isFixedScopeCatalog(schema) || alsoFixedView(schema);
 
 const VIEW_UNDEFINED = Object.freeze({ '\u0000': 'undefined' });
 const SIMPLE_FILTER_OPS = new Set(['=', '!=', '<', '<=', '>', '>=']);
