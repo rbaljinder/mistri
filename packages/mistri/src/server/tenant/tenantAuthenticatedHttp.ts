@@ -319,7 +319,22 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'domains',
       'testControl',
       'trustedProxies',
+      'shutdown',
     ]);
+    let shutdown = DEFAULT_SHUTDOWN_TIMINGS as { readonly drainMs: number; readonly graceMs: number };
+    if (raw.shutdown !== undefined) {
+      const timings = tenantOptions(raw.shutdown, ['drainMs', 'graceMs']);
+      if (
+        typeof timings.drainMs !== 'number' ||
+        !Number.isFinite(timings.drainMs) ||
+        timings.drainMs < 0 ||
+        typeof timings.graceMs !== 'number' ||
+        !Number.isFinite(timings.graceMs) ||
+        timings.graceMs <= 0
+      )
+        return denyTenant();
+      shutdown = Object.freeze({ drainMs: timings.drainMs, graceMs: timings.graceMs });
+    }
     if (raw.trustedProxies !== undefined && !Array.isArray(raw.trustedProxies)) return denyTenant();
     /* The public doors' boundary: the host's, with the proxies whose forwarded address names a visitor, as the App API's
        is given its own (`api.trustedProxies`); the tenant binding itself takes none. */
@@ -1931,7 +1946,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     timeRequests(server);
     applyServerTimeouts(server);
     const close = server.close.bind(server);
-    const { drainMs, graceMs } = options.shutdown ?? DEFAULT_SHUTDOWN_TIMINGS;
+    const { drainMs, graceMs } = shutdown;
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
     const jobs = jobHost;
