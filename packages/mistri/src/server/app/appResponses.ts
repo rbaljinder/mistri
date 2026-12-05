@@ -44,7 +44,12 @@ const columnFields = [
 ] as const;
 
 function pick(value: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
-  return Object.fromEntries(fields.filter((field) => Object.hasOwn(value, field)).map((field) => [field, value[field]]));
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!;
+    if (Object.hasOwn(value, field)) out[field] = value[field];
+  }
+  return out;
 }
 
 export function appDataResponse(
@@ -55,7 +60,10 @@ export function appDataResponse(
   if (!appConfigured) return body;
   const response = pick(body, kind === 'read' ? readFields : writeFields);
   if (kind === 'read' && Array.isArray(body.resolved)) {
-    response.resolved = body.resolved.map((column) => pick(column, columnFields));
+    const resolved = body.resolved;
+    const out: Record<string, unknown>[] = [];
+    for (let i = 0; i < resolved.length; i++) out.push(pick(resolved[i], columnFields));
+    response.resolved = out;
   }
   if (kind === 'read' && Array.isArray(body.joins)) response.joinCount = body.joins.length;
   return response;

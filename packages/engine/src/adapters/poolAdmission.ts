@@ -49,11 +49,20 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PoolBusy, recordPoolRefusal, recordPoolWait } from './poolMetrics.js';
 
+/** Lazy client-disconnect observer so the hot unqueued path allocates neither an AbortController nor a socket listener. */
+interface DisconnectSource {
+  readonly destroyed: boolean;
+  readonly writableEnded: boolean;
+  once(event: 'close', listener: () => void): unknown;
+  off(event: 'close', listener: () => void): unknown;
+}
+
 /** Who a request's checkouts wait for: settled at arrival, refined in place once its session names the account or tenant. */
 interface Admission {
   key: string;
   tenant?: string;
   readonly signal?: AbortSignal;
+  readonly disconnect?: DisconnectSource;
   readonly retryAttempt: number;
 }
 
@@ -63,16 +72,28 @@ const admissions = new AsyncLocalStorage<Admission>();
  * Run a request's `work` with its checkouts filed under the client that sent
  * it: `address` as the server reads it, a forwarded one only from a trusted
  * proxy (trust.ts forwardedClient), so a signed-out storm cannot spread itself
- * over invented addresses. Carrying `signal` withdraws a waiter the moment its
- * client disconnects; `retryAttempt > 0` lets a nearly full line shed retries
- * ahead of first attempts.
+ * over invented addresses. Carrying `signal` or `disconnect` withdraws a waiter
+ * the moment its client disconnects; `retryAttempt > 0` lets a nearly full line
+ * shed retries ahead of first attempts.
  */
-export function withAdmission<T>(address: string, work: () => T, options?: Readonly<{ signal?: AbortSignal; retryAttempt?: number }>): T {
+export function withAdmission<T>(
+  address: string,
+  work: () => T,
+  options?: Readonly<{ signal?: AbortSignal; disconnect?: DisconnectSource; retryAttempt?: number }>,
+): T {
   const retryAttempt =
     typeof options?.retryAttempt === 'number' && Number.isSafeInteger(options.retryAttempt) && options.retryAttempt > 0
       ? options.retryAttempt
       : 0;
-  return admissions.run({ key: `client:${address}`, ...(options?.signal ? { signal: options.signal } : {}), retryAttempt }, work);
+  return admissions.run(
+    {
+      key: `client:${address}`,
+      ...(options?.signal ? { signal: options.signal } : {}),
+      ...(options?.disconnect ? { disconnect: options.disconnect } : {}),
+      retryAttempt,
+    },
+    work,
+  );
 }
 
 /**
@@ -140,6 +161,36 @@ export class PoolAdmission {
   }
 
   /**
+   * Non-mutating check of whether a new checkout from the current caller would
+   * be immediately refused with `PoolBusy('queue_full')`. Used by HTTP data
+   * routes to shed overload before spending CPU on JSON body parsing and query
+   * planning for a request that the pool line would refuse anyway.
+   */
+  wouldRefuse(): boolean {
+    if (this.inUse < this.size && this.waiting === 0) return false;
+    const store = admissions.getStore();
+    const key = store?.key ?? UNFILED;
+    if (key === UNFILED) return this.waiting >= this.most;
+    const tenant = store?.tenant;
+    const retryAttempt = store?.retryAttempt ?? 0;
+    const held = this.lines.get(key)?.length ?? 0;
+    const tenantHeld = tenant ? (this.tenantWaiting.get(tenant) ?? 0) : 0;
+    if (retryAttempt > 0 && this.waiting >= Math.max(1, Math.floor(this.most * 0.75))) return true;
+    if (held >= Math.max(1, Math.floor(this.most / 2))) return true;
+    if (tenant && tenantHeld >= Math.max(1, Math.floor(this.most * 0.75))) return true;
+    if (this.waiting >= this.most) {
+      for (const [entryKey, queue] of this.lines) {
+        if (entryKey !== UNFILED && entryKey !== key && queue.length > held + 1) return false;
+      }
+      for (const [otherTenant, count] of this.tenantWaiting) {
+        if (otherTenant !== tenant && count > tenantHeld + 1) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * A place among the pool's connections, now or at this checkout's turn:
    * call the returned function to give it back. Refused with PoolBusy past
    * the line's bounds, once `waitMs` is spent, or when the caller disconnects.
@@ -147,7 +198,8 @@ export class PoolAdmission {
   enter(waitMs: number): Promise<() => void> {
     const store = admissions.getStore();
     const signal = store?.signal;
-    if (signal?.aborted) {
+    const disconnect = store?.disconnect;
+    if (signal?.aborted || (disconnect && disconnect.destroyed && !disconnect.writableEnded)) {
       recordPoolRefusal(this.role, 'queue_timeout');
       return Promise.reject(new PoolBusy(this.role, 'queue_timeout'));
     }
@@ -179,9 +231,22 @@ export class PoolAdmission {
         recordPoolRefusal(this.role, 'queue_timeout');
         reject(new PoolBusy(this.role, 'queue_timeout'));
       };
-      if (signal) {
+      const onClose = () => {
+        if (!disconnect!.writableEnded) onAbort();
+      };
+      if (signal && disconnect) {
+        signal.addEventListener('abort', onAbort, { once: true });
+        disconnect.once('close', onClose);
+        waiter.cleanup = () => {
+          signal.removeEventListener('abort', onAbort);
+          disconnect.off('close', onClose);
+        };
+      } else if (signal) {
         signal.addEventListener('abort', onAbort, { once: true });
         waiter.cleanup = () => signal.removeEventListener('abort', onAbort);
+      } else if (disconnect) {
+        disconnect.once('close', onClose);
+        waiter.cleanup = () => disconnect.off('close', onClose);
       }
       waiter.timer = setTimeout(() => {
         waiter.cleanup?.();

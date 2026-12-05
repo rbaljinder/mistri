@@ -175,3 +175,47 @@ export function coercePgNumericRows(
   }
   return changed ?? rows;
 }
+
+/**
+ * Convert PostgreSQL `rowMode: 'array'` rows directly into JSON-safe, numeric-coerced
+ * record objects in a single pass (skipping `pg`'s per-row object builder, `toJsonSafe`'s
+ * second object copy, and `coercePgNumericRows`'s third pass). Falls back seamlessly when
+ * a mock driver returns pre-built row objects instead of value arrays.
+ */
+export function buildPgViewRows(
+  rawRows: readonly unknown[],
+  columnNames: readonly string[],
+  numericColumns: readonly string[] | undefined,
+): Record<string, unknown>[] {
+  const rowCount = rawRows.length;
+  if (rowCount === 0) return [];
+  if (!Array.isArray(rawRows[0])) {
+    return coercePgNumericRows((rawRows as Record<string, unknown>[]).map(toJsonSafe), numericColumns);
+  }
+  const colCount = columnNames.length;
+  let numMask: boolean[] | undefined;
+  if (numericColumns?.length) {
+    const numSet = new Set(numericColumns);
+    numMask = columnNames.map((name) => numSet.has(name));
+  }
+  const out: Record<string, unknown>[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    const vals = rawRows[r] as readonly unknown[];
+    const row: Record<string, unknown> = {};
+    for (let c = 0; c < colCount; c++) {
+      let v = vals[c];
+      if (numMask?.[c] && (typeof v === 'string' || typeof v === 'bigint')) {
+        v = coercePgNumericValue(v);
+      } else if (typeof v === 'bigint') {
+        v = v.toString();
+      } else if (v instanceof Date) {
+        v = v.toISOString();
+      } else if (v instanceof Uint8Array) {
+        v = `<${v.byteLength} bytes>`;
+      }
+      row[columnNames[c]!] = v;
+    }
+    out.push(row);
+  }
+  return out;
+}

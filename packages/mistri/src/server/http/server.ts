@@ -14,37 +14,32 @@ import type { AppHost } from '../app/apps.js';
 import type { ConfigLayout } from '@mistriwork/engine/shared/recordview.js';
 import { AppSourceUnavailable } from '../app/appRuntimeResources.js';
 import { connectionFailure } from '../storeConnection.js';
-import { assertHttpRowPolicyApp, type HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import { assertHttpRowPolicyApp } from '../policy/appPolicyHttpHelpers.js';
 import type { ViewDef } from '@mistriwork/engine/shared/view.js';
 import type { SavedQuery } from '@mistriwork/engine/shared/sqlsaved.js';
 import type { RequestDiagnostics } from '@mistriwork/engine/server/operations/diagnostics.js';
 import { appError } from '../app/appErrors.js';
 import { reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
-import { businessCommandHttpError, isBusinessCommandPath } from '../commands/businessCommandHttp.js';
-import { handle, type CommandHosting } from './handler.js';
+import { businessCommandHttpError, isBusinessCommandPath } from '../commands/businessCommandHttpErrors.js';
+import type { CommandHosting } from './handler.js';
+let handlerMod: Promise<typeof import('./handler.js')> | undefined;
+const loadHandler = () => (handlerMod ??= import('./handler.js'));
+// Under unbuilt tsx test runs, start transpiling handler.ts before individual HTTP request timeouts tick;
+// built dist/server bundles keep handler lazy so API-only cold starts skip browser/HTML route code.
+if (import.meta.url.endsWith('.ts')) void loadHandler().catch(() => {});
 import type { JobsReadiness } from './appContext.js';
 import { HttpError, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
-import { createSqliteApiReadHttp } from '../api/sqliteApiReadHttp.js';
-import { createSqliteApiCommandHttp } from '../api/sqliteApiCommandHttp.js';
-import { createPostgresApiReadHttp } from '../api/postgresApiReadHttp.js';
-import { createPostgresApiCommandHttp } from '../api/postgresApiCommandHttp.js';
-import { apiAdmission } from '../api/apiHttpAdmission.js';
-import { createApiPublicSpec, renderAppApiOpenApi } from '../api/apiPublicSpec.js';
-import { createAppMcpHttp } from '../api/appMcpHttp.js';
+import { apiAdmission, apiTransportBound } from '../api/apiHttpAdmission.js';
+import type { ApiPublicSpec } from '../api/apiPublicSpec.js';
 import { ReadAuditFailed, readAuditRefusal } from '../readAudit.js';
-import {
-  postgresAppMcpCommands,
-  postgresAppMcpReads,
-  sqliteAppMcpCommands,
-  sqliteAppMcpReads,
-  tenantAppMcpCommands,
-  tenantAppMcpReads,
-  type createAppMcpSession,
-} from '../api/appMcpSession.js';
-import { createPolicyApiOwner } from '../api/policyApiOwner.js';
-import { createApiReadHandoffHttp } from '../api/postgresApiReadHttp.js';
-import { createApiCommandHttp } from '../api/apiCommandHttp.js';
+import type { createAppMcpSession } from '../api/appMcpSession.js';
+import type { createPolicyApiOwner } from '../api/policyApiOwner.js';
+import type { createPostgresApiReadHttp } from '../api/postgresApiReadHttp.js';
+import type { createSqliteApiReadHttp } from '../api/sqliteApiReadHttp.js';
+import type { createPostgresApiCommandHttp } from '../api/postgresApiCommandHttp.js';
+import type { createSqliteApiCommandHttp } from '../api/sqliteApiCommandHttp.js';
 import type { AppAuthRuntime } from '../auth/auth.js';
 import { readApiApp } from '../api/appApiValidation.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
@@ -61,6 +56,40 @@ import type { TestControl } from './testControl.js';
 import { observerRoute } from '../observe/mount.js';
 import { themeBenchRoute } from '../themeBench/mount.js';
 import { answerOAuthWellKnown, bearerChallenge } from '../auth/oauthResource.js';
+
+interface ApiTransportHandle {
+  prepare(): Promise<void>;
+  retire(): Promise<void>;
+  handle(req: import('node:http').IncomingMessage, res: ServerResponse, basePath?: string): Promise<boolean>;
+  owner?: () => Promise<unknown>;
+}
+
+function lazyApiTransport(build: () => Promise<ApiTransportHandle>): ApiTransportHandle {
+  let active: Promise<ApiTransportHandle> | undefined;
+  let retired = false;
+  const get = () => {
+    if (!active) {
+      active = build();
+      void active.catch(() => {});
+    }
+    return active;
+  };
+  return {
+    prepare: async () => {
+      if (!retired) await (await get()).prepare();
+    },
+    retire: async () => {
+      retired = true;
+      if (active) await (await active).retire();
+    },
+    handle: async (req, res, basePath) => (await get()).handle(req, res, basePath),
+    owner: async () => {
+      const transport = await get();
+      if (!transport.owner) throw new Error('API transport owner is unavailable.');
+      return transport.owner();
+    },
+  };
+}
 
 /** Which App a request is for, as far as its address says: the only one
     served, the App its inside path names, or the one its `?app=` names. */
@@ -213,6 +242,18 @@ export function createApp(options: {
     writableConnection: (id: string) => options.registry.configOf(id)?.writable === true,
     transactionalConnection: (id: string) => !!resources.forConnection(id).commandTransaction,
   });
+  if (options.apiReads) {
+    if (
+      !apiApp?.api ||
+      !['decimal-string', 'number'].includes(options.apiReads.integers) ||
+      !Number.isSafeInteger(options.apiReads.requestsPerMinute) ||
+      options.apiReads.requestsPerMinute < 1 ||
+      options.apiReads.requestsPerMinute > 1_000_000 ||
+      !apiTransportBound(options.bound, admission!, apiApp)
+    ) {
+      throw new Error('API transport configuration is unavailable.');
+    }
+  }
   /* A row-policy App: one owner over its deployment for reads, commands and
      MCP alike, built once on first use from the deployment serving now.
      Retired with the transports; an App reload retires them as it does an
@@ -220,40 +261,50 @@ export function createApp(options: {
   let policyOwner: ReturnType<typeof createPolicyApiOwner> | undefined;
   const acquirePolicyOwner = () => {
     if (!policyOwner) {
-      policyOwner = createPolicyApiOwner({
-        policy: options.policy!,
-        app: apiApp!,
-        auth: apiHost!.auth as AppAuthRuntime,
-        registry: options.registry,
-        integers: options.apiReads!.integers,
-      });
+      policyOwner = import('../api/policyApiOwner.js').then(({ createPolicyApiOwner }) =>
+        createPolicyApiOwner({
+          policy: options.policy!,
+          app: apiApp!,
+          auth: apiHost!.auth as AppAuthRuntime,
+          registry: options.registry,
+          integers: options.apiReads!.integers,
+        }),
+      );
       void policyOwner.catch(() => {});
     }
     return policyOwner;
   };
-  const publicSpec =
+  let publicSpecImpl: Promise<ApiPublicSpec> | undefined;
+  const publicSpec: ApiPublicSpec | undefined =
     options.apiReads && apiApp?.api?.publicSpec
-      ? createApiPublicSpec(async () => {
-          if (policyApi) {
-            const routing = (await acquirePolicyOwner()).routing;
-            return {
-              from: routing,
-              document: () =>
-                renderAppApiOpenApi(routing.app, routing.schema, {
-                  integers: options.apiReads!.integers,
-                  ...(routing.registry ? { commands: routing.registry, evidence: routing.evidence } : {}),
-                }),
-            };
-          }
-          const resources = await apiResources();
-          return {
-            from: resources,
-            document: () =>
-              renderAppApiOpenApi(apiApp, resources.schema, {
-                integers: options.apiReads!.integers,
-                ...(exposesCommands ? { commands: options.commands!.registry, evidence: apiEvidence(resources) } : {}),
+      ? Object.freeze({
+          async read(): Promise<string> {
+            publicSpecImpl ??= import('../api/apiPublicSpec.js').then(({ createApiPublicSpec, renderAppApiOpenApi }) =>
+              createApiPublicSpec(async () => {
+                if (policyApi) {
+                  const routing = (await acquirePolicyOwner()).routing;
+                  return {
+                    from: routing,
+                    document: () =>
+                      renderAppApiOpenApi(routing.app, routing.schema, {
+                        integers: options.apiReads!.integers,
+                        ...(routing.registry ? { commands: routing.registry, evidence: routing.evidence } : {}),
+                      }),
+                  };
+                }
+                const resources = await apiResources();
+                return {
+                  from: resources,
+                  document: () =>
+                    renderAppApiOpenApi(apiApp, resources.schema, {
+                      integers: options.apiReads!.integers,
+                      ...(exposesCommands ? { commands: options.commands!.registry, evidence: apiEvidence(resources) } : {}),
+                    }),
+                };
               }),
-          };
+            );
+            return (await publicSpecImpl).read();
+          },
         })
       : undefined;
   const api = options.apiReads && {
@@ -266,87 +317,122 @@ export function createApp(options: {
   const apiCommands =
     !api || !exposesCommands
       ? undefined
-      : policyApi
-        ? createApiCommandHttp(apiHost!, api, {
-            acquire: acquirePolicyOwner,
-            async deliver(owner, kind, credential, envelope, signal, write) {
-              const send = (answer: Readonly<{ status: number; headers?: Readonly<Record<string, string>>; body: string }>) =>
-                write({ status: answer.status, headers: answer.headers ?? {}, body: answer.body });
-              await (kind === 'spec'
-                ? owner.readSpec(credential, send)
-                : kind === 'prepare'
-                  ? owner.prepare(credential, envelope, send, signal)
-                  : kind === 'recover'
-                    ? owner.recover(credential, envelope, send, signal)
-                    : owner.execute(credential, envelope, send, signal));
-            },
-          })
-        : postgres
-          ? createPostgresApiCommandHttp(options.registry, apiHost!, options.commands!, api)
-          : createSqliteApiCommandHttp(options.registry, apiHost!, options.commands!, api);
+      : lazyApiTransport(async () => {
+          if (policyApi) {
+            const { createApiCommandHttp } = await import('../api/apiCommandHttp.js');
+            return createApiCommandHttp(apiHost!, api, {
+              acquire: acquirePolicyOwner,
+              async deliver(owner, kind, credential, envelope, signal, write) {
+                const send = (answer: Readonly<{ status: number; headers?: Readonly<Record<string, string>>; body: string }>) =>
+                  write({ status: answer.status, headers: answer.headers ?? {}, body: answer.body });
+                await (kind === 'spec'
+                  ? owner.readSpec(credential, send)
+                  : kind === 'prepare'
+                    ? owner.prepare(credential, envelope, send, signal)
+                    : kind === 'recover'
+                      ? owner.recover(credential, envelope, send, signal)
+                      : owner.execute(credential, envelope, send, signal));
+              },
+            });
+          }
+          if (postgres) {
+            const { createPostgresApiCommandHttp } = await import('../api/postgresApiCommandHttp.js');
+            return createPostgresApiCommandHttp(options.registry, apiHost!, options.commands!, api);
+          }
+          const { createSqliteApiCommandHttp } = await import('../api/sqliteApiCommandHttp.js');
+          return createSqliteApiCommandHttp(options.registry, apiHost!, options.commands!, api);
+        });
   // The App's commands describe its feed's events in the AsyncAPI document the reads serve.
   const reads = api && { ...api, ...(options.commands?.appId === apiHost!.app.app.id ? { commands: options.commands.registry } : {}) };
   const apiReads = !reads
     ? undefined
-    : policyApi
-      ? createApiReadHandoffHttp(apiHost!, reads, acquirePolicyOwner)
-      : postgres
-        ? createPostgresApiReadHttp(options.registry, apiHost!, reads)
-        : createSqliteApiReadHttp(options.registry, apiHost!, reads);
+    : lazyApiTransport(async () => {
+        if (policyApi) {
+          const { createApiReadHandoffHttp } = await import('../api/postgresApiReadHttp.js');
+          return createApiReadHandoffHttp(apiHost!, reads, acquirePolicyOwner);
+        }
+        if (postgres) {
+          const { createPostgresApiReadHttp } = await import('../api/postgresApiReadHttp.js');
+          return createPostgresApiReadHttp(options.registry, apiHost!, reads);
+        }
+        const { createSqliteApiReadHttp } = await import('../api/sqliteApiReadHttp.js');
+        return createSqliteApiReadHttp(options.registry, apiHost!, reads);
+      });
   /* The same API as MCP tools over HTTP (`…/$mcp`): the transports' own
      owners, never a second connection, each fetched per call so a retired
      one refuses rather than answers. Mounted first: the reads claim the
      namespace. */
+  let apiMcpHandle: Promise<{ handle(req: import('node:http').IncomingMessage, res: ServerResponse): Promise<boolean> }> | undefined;
   const apiMcp =
     api && apiApp?.api
-      ? createAppMcpHttp({
-          appId: apiApp.id,
-          version: apiApp.api.version,
-          bound: options.bound,
-          admission: admission!,
-          app: apiApp,
-          challenge: (presented: boolean) => bearerChallenge(apiHost!.auth, 'mcp', presented),
-          session: async (): Promise<Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>> => {
-            if (policyApi) {
-              // Routing from the owner's own catalogs; every call is still the owner's to authorize.
-              const owner = await acquirePolicyOwner(),
-                routing = owner.routing;
-              return {
-                version: runtimeVersion(),
-                app: routing.app,
-                schema: routing.schema,
-                integers: options.apiReads!.integers,
-                deliver: tenantAppMcpReads(owner),
-                tenant: { reads: routing.reads, ...(routing.commands ? { commands: routing.commands } : {}) },
-                ...(routing.commands
-                  ? { commands: { registry: routing.registry!, evidence: routing.evidence, deliver: tenantAppMcpCommands(owner) } }
-                  : {}),
-              };
-            }
-            const resources = await apiResources();
-            const reads = apiReads!;
-            type Deliver = Parameters<typeof createAppMcpSession>[0]['deliver'];
-            type CommandDeliver = NonNullable<Parameters<typeof createAppMcpSession>[0]['commands']>['deliver'];
-            const deliver: Deliver = postgres
-              ? async (...call) => postgresAppMcpReads(await (reads as ReturnType<typeof createPostgresApiReadHttp>).owner())(...call)
-              : async (...call) => sqliteAppMcpReads(await (reads as ReturnType<typeof createSqliteApiReadHttp>).owner())(...call);
-            const runs: CommandDeliver | undefined = !apiCommands
-              ? undefined
-              : postgres
-                ? async (...call) =>
-                    postgresAppMcpCommands(await (apiCommands as ReturnType<typeof createPostgresApiCommandHttp>).owner())(...call)
-                : async (...call) =>
-                    sqliteAppMcpCommands(await (apiCommands as ReturnType<typeof createSqliteApiCommandHttp>).owner())(...call);
-            return {
-              version: runtimeVersion(),
-              app: apiApp,
-              schema: resources.schema,
-              integers: options.apiReads!.integers,
-              deliver,
-              ...(runs ? { commands: { registry: options.commands!.registry, evidence: apiEvidence(resources), deliver: runs } } : {}),
-            };
+      ? {
+          handle: (req: import('node:http').IncomingMessage, res: ServerResponse): Promise<boolean> => {
+            const rawUrl = req.url ?? '';
+            if (!rawUrl.includes('$mcp')) return Promise.resolve(false);
+            apiMcpHandle ??= Promise.all([import('../api/appMcpHttp.js'), import('../api/appMcpSession.js')]).then(
+              ([{ createAppMcpHttp }, mcpSession]) =>
+                createAppMcpHttp({
+                  appId: apiApp.id,
+                  version: apiApp.api!.version,
+                  bound: options.bound,
+                  admission: admission!,
+                  app: apiApp,
+                  challenge: (presented: boolean) => bearerChallenge(apiHost!.auth, 'mcp', presented),
+                  session: async (): Promise<Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>> => {
+                    if (policyApi) {
+                      // Routing from the owner's own catalogs; every call is still the owner's to authorize.
+                      const owner = await acquirePolicyOwner(),
+                        routing = owner.routing;
+                      return {
+                        version: runtimeVersion(),
+                        app: routing.app,
+                        schema: routing.schema,
+                        integers: options.apiReads!.integers,
+                        deliver: mcpSession.tenantAppMcpReads(owner),
+                        tenant: { reads: routing.reads, ...(routing.commands ? { commands: routing.commands } : {}) },
+                        ...(routing.commands
+                          ? {
+                              commands: {
+                                registry: routing.registry!,
+                                evidence: routing.evidence,
+                                deliver: mcpSession.tenantAppMcpCommands(owner),
+                              },
+                            }
+                          : {}),
+                      };
+                    }
+                    const resources = await apiResources();
+                    const readsTransport = apiReads!;
+                    type Deliver = Parameters<typeof createAppMcpSession>[0]['deliver'];
+                    type CommandDeliver = NonNullable<Parameters<typeof createAppMcpSession>[0]['commands']>['deliver'];
+                    type PgReadOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiReadHttp>['owner']>>;
+                    type SqliteReadOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiReadHttp>['owner']>>;
+                    type PgCmdOwner = Awaited<ReturnType<ReturnType<typeof createPostgresApiCommandHttp>['owner']>>;
+                    type SqliteCmdOwner = Awaited<ReturnType<ReturnType<typeof createSqliteApiCommandHttp>['owner']>>;
+                    const deliver: Deliver = postgres
+                      ? async (...call) => mcpSession.postgresAppMcpReads((await readsTransport.owner!()) as PgReadOwner)(...call)
+                      : async (...call) => mcpSession.sqliteAppMcpReads((await readsTransport.owner!()) as SqliteReadOwner)(...call);
+                    const runs: CommandDeliver | undefined = !apiCommands
+                      ? undefined
+                      : postgres
+                        ? async (...call) => mcpSession.postgresAppMcpCommands((await apiCommands.owner!()) as PgCmdOwner)(...call)
+                        : async (...call) => mcpSession.sqliteAppMcpCommands((await apiCommands.owner!()) as SqliteCmdOwner)(...call);
+                    return {
+                      version: runtimeVersion(),
+                      app: apiApp,
+                      schema: resources.schema,
+                      integers: options.apiReads!.integers,
+                      deliver,
+                      ...(runs
+                        ? { commands: { registry: options.commands!.registry, evidence: apiEvidence(resources), deliver: runs } }
+                        : {}),
+                    };
+                  },
+                }),
+            );
+            return apiMcpHandle.then((mcp) => mcp.handle(req, res));
           },
-        })
+        }
       : undefined;
   const apiLifetime =
     apiReads &&
@@ -361,16 +447,37 @@ export function createApp(options: {
         await Promise.all([apiCommands?.retire(), apiReads.retire()]);
       },
     });
+  let cachedMountApps: readonly AppHost[] | undefined;
+  let cachedMountIds: string | undefined;
+  let cachedMountAddresses: typeof options.addresses;
+  let cachedMount: AddressMount | undefined;
   const mountOf = (): AddressMount => {
-    const ids = (options.apps ?? []).map((host) => host.app.app.id);
-    if (!ids.length && !options.addresses?.base) return NO_MOUNT;
-    /* Startup checked the mounts against the Apps it loaded (cli/serve.ts);
-       an App that since stopped answering to a mounted id keeps the default. */
-    try {
-      return appMounts(ids, options.addresses);
-    } catch {
-      return appMounts(ids, { base: options.addresses?.base });
+    const apps = options.apps;
+    if (apps === cachedMountApps && options.addresses === cachedMountAddresses && cachedMount !== undefined) {
+      if (!apps?.length) return cachedMount;
+      if (apps.length === 1 && apps[0]!.app.app.id === cachedMountIds) return cachedMount;
     }
+    const ids = (apps ?? []).map((host) => host.app.app.id);
+    const key = ids.length === 1 ? ids[0] : ids.join('\0');
+    if (apps === cachedMountApps && options.addresses === cachedMountAddresses && key === cachedMountIds && cachedMount !== undefined) {
+      return cachedMount;
+    }
+    let resolved: AddressMount;
+    if (!ids.length && !options.addresses?.base) resolved = NO_MOUNT;
+    else {
+      /* Startup checked the mounts against the Apps it loaded (cli/serve.ts);
+         an App that since stopped answering to a mounted id keeps the default. */
+      try {
+        resolved = appMounts(ids, options.addresses);
+      } catch {
+        resolved = appMounts(ids, { base: options.addresses?.base });
+      }
+    }
+    cachedMountApps = apps;
+    cachedMountAddresses = options.addresses;
+    cachedMountIds = key;
+    cachedMount = resolved;
+    return resolved;
   };
   const inbounds = (url: URL) =>
     options.inbound !== undefined && (url.pathname.startsWith('/api/inbound/') || url.pathname === '/api/mail/unsubscribe');
@@ -379,14 +486,16 @@ export function createApp(options: {
     /* The OAuth documents a client discovers the API's authorization server by
        (auth/oauthResource.ts): their suffix follows the origin, so they are
        read before the base path is. Only where the API is served. */
-    outside: (req, res, url) => Boolean(apiHost && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)),
+    outside: (req, res, url) =>
+      Boolean(apiHost && url.pathname.startsWith('/.well-known/') && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)),
     served: (url) => requestApp(options.apps ?? [], url),
     // An embed's protocol check, the dev observer and theme bench, before any gate: none is an App's.
     ahead: (req, res, url, mount) =>
-      embedBoot(req, res, url, {
-        origins: embedDoorFor(options.apps?.find((host) => host.auth)?.auth?.embed, options.bound.embedOrigins)?.origins,
-        deferred: Boolean(options.apps?.length),
-      }) ||
+      (url.pathname === '/api/embed/boot' &&
+        embedBoot(req, res, url, {
+          origins: embedDoorFor(options.apps?.find((host) => host.auth)?.auth?.embed, options.bound.embedOrigins)?.origins,
+          deferred: Boolean(options.apps?.length),
+        })) ||
       (!consoleDispatchOwners.has(server) && (observerRoute(req, res, url, mount) || themeBenchRoute(req, res, url, mount))),
     answer: async (req, res, url, mount) => {
       if (options.testControl && (await options.testControl.handle(req, res, url))) return;
@@ -403,6 +512,7 @@ export function createApp(options: {
       if (apiMcp && (await apiMcp.handle(req, res))) return;
       if (apiCommands && (await apiCommands.handle(req, res, mount.base))) return;
       if (apiReads && (await apiReads.handle(req, res, mount.base))) return;
+      const { handle } = await loadHandler();
       const dispatch = (reply: ServerResponse) =>
         handle(req, reply, url, {
           registry: options.registry,

@@ -632,8 +632,8 @@ describe('M8: PostgresAdapter runView/countView clock-dependent cache skip and p
     };
     const seenSql: string[] = [];
     const fakeDb = {
-      query: async (text: string, _params: unknown[] = []) => {
-        seenSql.push(text);
+      query: async (text: string | { text: string; values?: unknown[]; rowMode?: string }, _params: unknown[] = []) => {
+        seenSql.push(typeof text === 'string' ? text : text.text);
         return { rows: [{ id: 1, n: '1' }], fields: [{ name: 'id' }], rowCount: 1 };
       },
     };

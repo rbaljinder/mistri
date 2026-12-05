@@ -33,7 +33,7 @@ import { chosenFor, withChosen } from '../app/appChoices.js';
 import { storedForPerson } from '../app/appPreferences.js';
 import { ensurePersonRow, personMatch, personRowSeen } from '../app/appPersonRows.js';
 import { clockNow } from '@mistriwork/engine/server/http/clock.js';
-import { httpPolicyReads } from '../policy/appPolicyHttp.js';
+import { httpPolicyReads } from '../policy/appPolicyHttpHelpers.js';
 import { readablePage } from '../app/appFieldProjection.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';

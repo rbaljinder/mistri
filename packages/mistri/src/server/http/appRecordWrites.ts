@@ -27,8 +27,10 @@ import { readLines } from './formLinesWrite.js';
 import type { RecordHooks, RecordRules } from '@mistriwork/engine/server/http/recordWrites.js';
 import { send, sendResource } from '@mistriwork/engine/server/http/reply.js';
 import { writeRefusal } from '@mistriwork/engine/server/http/writeRefusal.js';
-import { onAppRecordWritten } from '../assistant/assistantAutomations.js';
 import { invalidatePublicTables } from './publicPageCache.js';
+
+let assistantAutomationsMod: Promise<typeof import('../assistant/assistantAutomations.js')> | undefined;
+const loadAssistantAutomations = () => (assistantAutomationsMod ??= import('../assistant/assistantAutomations.js'));
 
 /** The most tags a New form sends with its record. */
 const TAGS_MOST = 50;
@@ -169,7 +171,9 @@ export const APP_WRITES: RecordHooks = {
   after: {
     write: (post, table, key) => {
       appIndexed(post)(table, key);
-      onAppRecordWritten(post, table, key);
+      if (post.appHosts?.some((h) => h.app.app.assistant)) {
+        void loadAssistantAutomations().then(({ onAppRecordWritten }) => onAppRecordWritten(post, table, key));
+      }
     },
   },
   rules: RULES,

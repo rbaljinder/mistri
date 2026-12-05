@@ -337,6 +337,33 @@ function pruneCatalog(schema: DatabaseSchema, access: ColumnGrant): DatabaseSche
 
 const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
 
+const detachedReadData = new WeakSet<object>();
+
+/**
+ * Mark a freshly snapshotted plain-data tree (from `snapshotScopedData`) as
+ * deeply frozen and detached so downstream `requestData` authorization checks
+ * can accept it in O(1) instead of re-walking every property per call.
+ */
+export function markDetachedReadData<T>(value: T): T {
+  const freeze = (v: unknown): void => {
+    if (v === null || typeof v !== 'object') return;
+    if (v instanceof Uint8Array) return;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) freeze(v[i]);
+      Object.freeze(v);
+      return;
+    }
+    const obj = v as Record<string, unknown>;
+    for (const k in obj) if (Object.hasOwn(obj, k)) freeze(obj[k]);
+    Object.freeze(obj);
+  };
+  if (value !== null && typeof value === 'object' && !(value instanceof Uint8Array)) {
+    freeze(value);
+    detachedReadData.add(value);
+  }
+  return value;
+}
+
 /** Capture data before checking it: queued adapters must execute what we authorized.
  * Getters, inherited properties and coercible objects are not structured requests. */
 export function requestData<T>(value: T, ancestors?: Set<object>): T {
@@ -349,8 +376,8 @@ export function requestData<T>(value: T, ancestors?: Set<object>): T {
   )
     return value;
   if (typeof value !== 'object') throw new AppAccessDenied();
-  // Captured tenant data is already detached, validated plain data (no bytes, getters, proxies or cycles) and deeply frozen.
-  if (isCapturedTenantData(value)) return value;
+  // Captured tenant data and detached frozen snapshots are already validated plain data (no bytes, getters, proxies or cycles).
+  if (isCapturedTenantData(value) || detachedReadData.has(value)) return value;
   // Bytes are data too (a file upload's content), copied so no caller keeps a handle on what is written.
   if (value instanceof Uint8Array && (Object.getPrototypeOf(value) === Uint8Array.prototype || Buffer.isBuffer(value)))
     return Buffer.from(value) as T;

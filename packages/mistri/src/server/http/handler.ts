@@ -44,8 +44,11 @@ import { hasLocaleCookie, hasSessionCookie, publicPageCacheFor, resolvePublicCac
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
 import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
-import { customRouteDispatch, runAppMiddleware } from './customRouteDispatch.js';
-import { cardRequest, SHARE_CARD_PATH, sendShareCard, shareCard, shareCardImage } from './shareCard.js';
+let customRouteDispatchMod: Promise<typeof import('./customRouteDispatch.js')> | undefined;
+const loadCustomRouteDispatch = () => (customRouteDispatchMod ??= import('./customRouteDispatch.js'));
+const SHARE_CARD_PATH = '/api/og';
+let shareCardMod: Promise<typeof import('./shareCard.js')> | undefined;
+const loadShareCard = () => (shareCardMod ??= import('./shareCard.js'));
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { firstPaint, firstPaintBlock, loopbackRequest, type Loop } from '@mistriwork/engine/server/http/firstPaint.js';
@@ -70,15 +73,16 @@ import { accountOf } from '../app/appStamps.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
 import { referencedBeneath } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
 import { AppAccessDenied } from '@mistriwork/engine/server/columnGrants.js';
-import { httpRowPolicyAllows, type HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
+import { httpRowPolicyAllows } from '../policy/appPolicyHttpHelpers.js';
 import type { AppPolicyContext } from '../policy/appPolicyContext.js';
 import { withPersonPolicy } from './personPolicy.js';
 import { writeFailureOutcome, writeRefusalStatus } from '@mistriwork/engine/server/constraints.js';
 import { PathError, type ViewDef } from '@mistriwork/engine/shared/view.js';
 import type { SavedQuery } from '@mistriwork/engine/shared/sqlsaved.js';
 import type { RequestDiagnostics } from '@mistriwork/engine/server/operations/diagnostics.js';
-import { businessCommandHttpError, commandBody, isBusinessCommandPath } from '../commands/businessCommandHttp.js';
-import { BusinessCommandExecutionError } from '../commands/businessCommandExecution.js';
+import { businessCommandHttpError, isBusinessCommandPath } from '../commands/businessCommandHttpErrors.js';
+import { BusinessCommandExecutionError } from '../commands/commandErrors.js';
 import { clientTrusted, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { HttpError, policyResponses, send, sendBusy, sendRowLocked, FILE_UPLOAD_PATH } from '@mistriwork/engine/server/http/reply.js';
 import { lockTimedOut } from '@mistriwork/engine/adapters/writeLanes.js';
@@ -86,10 +90,14 @@ import { isPoolBusy } from '@mistriwork/engine/adapters/poolMetrics.js';
 import { gate } from './gate.js';
 import { scopedWriteRoutes, writtenCaption } from './scopedWrites.js';
 import { operationsRoutes } from './operationsRoutes.js';
-import { commandRoutes } from './commandRoutes.js';
-import { challengeOf, publicFormRoutes } from './formRoutes.js';
-import { pageCommandRoutes } from './pageCommandRoutes.js';
-import { linkRoutes } from '../links/linkRoutes.js';
+let commandRoutesMod: Promise<typeof import('./commandRoutes.js')> | undefined;
+const loadCommandRoutes = () => (commandRoutesMod ??= import('./commandRoutes.js'));
+let formRoutesMod: Promise<typeof import('./formRoutes.js')> | undefined;
+const loadFormRoutes = () => (formRoutesMod ??= import('./formRoutes.js'));
+let pageCommandRoutesMod: Promise<typeof import('./pageCommandRoutes.js')> | undefined;
+const loadPageCommandRoutes = () => (pageCommandRoutesMod ??= import('./pageCommandRoutes.js'));
+let linkRoutesMod: Promise<typeof import('../links/linkRoutes.js')> | undefined;
+const loadLinkRoutes = () => (linkRoutesMod ??= import('../links/linkRoutes.js'));
 import {
   addressedApp,
   HEADLESS_SCREEN,
@@ -108,20 +116,28 @@ import { seoRoutes } from './sitemap.js';
 import { recordBrandingSpec, requestRecordBranding, publicBrandingSurface, type BrandingPresentation } from './recordBranding.js';
 import { appConnectionRoutes } from './appConnections.js';
 import { accountRoutes } from './accountRoutes.js';
-import { importRoutes } from './importRoutes.js';
 import { componentRoutes } from './componentRoutes.js';
 import { PAGE_HEADER, pageManifestRefusal } from './pageLoad.js';
 import { APP_DATA } from './appData.js';
 import { getData, postData } from '@mistriwork/engine/server/http/dataRoutes.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
-import { assistantRoutes, assistantWebhookRoute } from './assistantRoutes.js';
-import { bindAssistantWriteContext, registerAssistantRecordLoopFactory } from '../assistant/assistantAutomations.js';
 import { ensureAppRecordHistory } from '../recordHistory.js';
+
+let importRoutesMod: Promise<typeof import('./importRoutes.js')> | undefined;
+const loadImportRoutes = () => (importRoutesMod ??= import('./importRoutes.js'));
+let assistantRoutesMod: Promise<typeof import('./assistantRoutes.js')> | undefined;
+const loadAssistantRoutes = () => (assistantRoutesMod ??= import('./assistantRoutes.js'));
+let assistantAutomationsMod: Promise<typeof import('../assistant/assistantAutomations.js')> | undefined;
+const loadAssistantAutomations = () =>
+  (assistantAutomationsMod ??= import('../assistant/assistantAutomations.js').then((mod) => {
+    mod.registerAssistantRecordLoopFactory((ctx) => loopback(ctx, ctx.configPages, undefined, true));
+    return mod;
+  }));
 import { currentReadRoute, readRouteOf, withReadRoute } from '../readAudit.js';
 import { ensureAppReadAudit } from '../readAuditStore.js';
 import { ensureAppInbox } from '../inbox.js';
 import { ensureAppLive } from '../live/liveBinding.js';
-import { liveRoute } from '../live/liveRoute.js';
+import { LIVE_PATH, liveRoute } from '../live/liveRoute.js';
 import { readFreshness } from '@mistriwork/engine/server/http/readRouting.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
 import { noteAuthorRequest, reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
@@ -242,6 +258,7 @@ async function door(req: IncomingMessage, res: ServerResponse, url: URL, serving
   const configPages = (serving.pages ?? []).slice();
 
   if (path.startsWith('/api/assistant/webhooks/')) {
+    const { assistantWebhookRoute } = await loadAssistantRoutes();
     if (
       await assistantWebhookRoute({
         req,
@@ -316,10 +333,23 @@ async function door(req: IncomingMessage, res: ServerResponse, url: URL, serving
   };
 }
 
+const ensuredRuntimeStores = new WeakMap<Registry, WeakSet<object>>();
+function alreadyEnsuredStores(registry: Registry, app: object): boolean {
+  return ensuredRuntimeStores.get(registry)?.has(app) === true;
+}
+function markEnsuredStores(registry: Registry, app: object): void {
+  let set = ensuredRuntimeStores.get(registry);
+  if (!set) {
+    set = new WeakSet();
+    ensuredRuntimeStores.set(registry, set);
+  }
+  set.add(app);
+}
+
 /** The routes before the row policy: none of them reads an App's rows as the person asking. */
 const OPEN_ROUTES: readonly Route<Admitted>[] = [
   /* What a crawler asks first: read as the public principal, whoever asks (sitemap.ts). */
-  (ctx) => seoRoutes(ctx),
+  (ctx) => !ctx.path.startsWith('/api/') && seoRoutes(ctx),
   /* A link preview's picture, the same way (shareCard.ts). */
   async (ctx) => {
     if (ctx.path !== SHARE_CARD_PATH) return false;
@@ -335,28 +365,45 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
   },
   /* An administrator's accounts screen reads and writes the auth store alone,
      never the App's rows, so it answers before any source or row policy. */
-  (ctx) => accountRoutes(ctx),
+  (ctx) => ctx.path === '/api/accounts' && accountRoutes(ctx),
   /* Before any route can write: the tables this App's history pages keep
      are bound to their adapters (recordHistory.ts). Once per load. */
   /* And the tables whose writes tell people (inbox.ts), for the same reason. */
-  async (ctx) => {
-    for (const host of ctx.appHosts ?? []) {
-      await ensureAppRecordHistory(ctx.registry, host);
-      await ensureAppInbox(ctx.registry, host);
-      await ensureAppReadAudit(ctx.registry, host);
-      /* And the databases live sync announces their writes from (live/liveBinding.ts): marked only, nothing opened. */
-      ensureAppLive(ctx.registry, host);
+  (ctx) => {
+    const hosts = ctx.appHosts;
+    if (!hosts?.length) return false;
+    let allEnsured = true;
+    for (let i = 0; i < hosts.length; i++) {
+      if (!alreadyEnsuredStores(ctx.registry, hosts[i]!.app.app)) {
+        allEnsured = false;
+        break;
+      }
     }
-    return false;
+    if (allEnsured) return false;
+    return (async () => {
+      for (const host of hosts) {
+        if (alreadyEnsuredStores(ctx.registry, host.app.app)) continue;
+        await ensureAppRecordHistory(ctx.registry, host);
+        await ensureAppInbox(ctx.registry, host);
+        await ensureAppReadAudit(ctx.registry, host);
+        /* And the databases live sync announces their writes from (live/liveBinding.ts): marked only, nothing opened. */
+        ensureAppLive(ctx.registry, host);
+        markEnsuredStores(ctx.registry, host.app.app);
+      }
+      return false;
+    })();
   },
   /* The assistant's own routes read no rows: what it reads goes back through
      this dispatcher as this request (the loop), row policy and all. Background
      runs use a detached loopback cancelled only by their own AbortSignal. */
   (ctx) =>
-    assistantRoutes(
-      ctx,
-      () => loopback(ctx, ctx.configPages),
-      () => loopback(ctx, ctx.configPages, undefined, true),
+    (ctx.path === '/api/assistant' || ctx.path.startsWith('/api/assistant/')) &&
+    loadAssistantRoutes().then(({ assistantRoutes }) =>
+      assistantRoutes(
+        ctx,
+        () => loopback(ctx, ctx.configPages),
+        () => loopback(ctx, ctx.configPages, undefined, true),
+      ),
     ),
   /* The embed's boot, with its first answers (embed/boot.ts): asked through
      the same loop, as this request, so it carries nothing a fetch would not
@@ -391,13 +438,19 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
   // principal, even for signed-in callers. They must not borrow account rows.
   (ctx) =>
     (ctx.path === '/api/forms' || ctx.path.startsWith('/api/forms/')) &&
-    withFreshness(ctx.freshness, () => attributeWrites({ via: 'form' }, () => publicFormRoutes(ctx))),
+    withFreshness(ctx.freshness, () =>
+      attributeWrites({ via: 'form' }, () => loadFormRoutes().then(({ publicFormRoutes }) => publicFormRoutes(ctx))),
+    ),
   /* A public page's door (pageCommandRoutes.ts): the public principal again, whoever asks. */
   (ctx) =>
     ctx.path.startsWith('/api/pages/') &&
-    withFreshness(ctx.freshness, () => attributeWrites({ via: 'form' }, () => pageCommandRoutes(ctx))),
+    withFreshness(ctx.freshness, () =>
+      attributeWrites({ via: 'form' }, () => loadPageCommandRoutes().then(({ pageCommandRoutes }) => pageCommandRoutes(ctx))),
+    ),
   /* A capability link (links/linkRoutes.ts): the link's own principal, whoever asks. */
-  (ctx) => ctx.path.includes('/l/') && withFreshness(ctx.freshness, () => attributeWrites({ via: 'form' }, () => linkRoutes(ctx))),
+  (ctx) =>
+    ctx.path.includes('/l/') &&
+    withFreshness(ctx.freshness, () => attributeWrites({ via: 'form' }, () => loadLinkRoutes().then(({ linkRoutes }) => linkRoutes(ctx)))),
 ];
 
 /** The routes under the row policy, when the deployment has one. The last answers whatever is left. */
@@ -407,40 +460,48 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => scopedWriteRoutes(ctx),
   (ctx) => operationsRoutes(ctx),
   /* Live sync's stream: the reader's authority, resolved here under the row policy where there is one. */
-  (ctx) => liveRoute(ctx),
+  (ctx) => ctx.path === LIVE_PATH && liveRoute(ctx),
   /* A command a free-form page runs says so (x-mistri-page): one its page does not declare is refused (pageLoad.ts).
      So is one a surface does not run (x-mistri-surface, surfaceGate.ts). */
-  async (ctx) => {
-    let pageCommand: unknown;
-    const pageHeader = ctx.req.headers[PAGE_HEADER];
-    const surfaceHeader = ctx.req.headers[SURFACE_HEADER];
-    /* A command runs in the App its catalog belongs to (commandRoutes.ts), whatever `?app=` names: that is the
-       App a headless front end is held to and its surface is judged against. */
-    const app = ctx.appHosts?.find((host) => host.app.app.id === ctx.commands?.appId)?.app.app ?? addressedApp(ctx);
-    if (ctx.commandRequest) headlessHeld(ctx, app);
-    if (ctx.commandRequest && (pageHeader !== undefined || surfaceHeader !== undefined) && app) {
-      pageCommand = await commandBody(ctx.req);
-      const body = pageCommand && typeof pageCommand === 'object' ? (pageCommand as Record<string, unknown>) : {};
-      const roles = sessionRoles(ctx.identity.role);
-      const surface = namedSurface(app, roles, surfaceHeader);
-      const refused = isSurfaceRefusal(surface)
-        ? surface
-        : surface
-          ? surfaceRefusal({ surface, path: ctx.path, body })
-          : ctx.signedIn?.app && pageManifestRefusal({ app, roles, header: pageHeader, path: ctx.path, body });
-      if (refused) {
-        send(ctx.res, refused.status, refused.body);
-        return true;
+  (ctx) => {
+    if (!ctx.commandRequest) return false;
+    return (async () => {
+      let pageCommand: unknown;
+      const pageHeader = ctx.req.headers[PAGE_HEADER];
+      const surfaceHeader = ctx.req.headers[SURFACE_HEADER];
+      /* A command runs in the App its catalog belongs to (commandRoutes.ts), whatever `?app=` names: that is the
+         App a headless front end is held to and its surface is judged against. */
+      const app = ctx.appHosts?.find((host) => host.app.app.id === ctx.commands?.appId)?.app.app ?? addressedApp(ctx);
+      if (ctx.commandRequest) headlessHeld(ctx, app);
+      if (ctx.commandRequest && (pageHeader !== undefined || surfaceHeader !== undefined) && app) {
+        const { commandBody } = await import('../commands/businessCommandHttp.js');
+        pageCommand = await commandBody(ctx.req);
+        const body = pageCommand && typeof pageCommand === 'object' ? (pageCommand as Record<string, unknown>) : {};
+        const roles = sessionRoles(ctx.identity.role);
+        const surface = namedSurface(app, roles, surfaceHeader);
+        const refused = isSurfaceRefusal(surface)
+          ? surface
+          : surface
+            ? surfaceRefusal({ surface, path: ctx.path, body })
+            : ctx.signedIn?.app && pageManifestRefusal({ app, roles, header: pageHeader, path: ctx.path, body });
+        if (refused) {
+          send(ctx.res, refused.status, refused.body);
+          return true;
+        }
       }
-    }
-    return commandRoutes(ctx, pageCommand);
+      const { commandRoutes } = await loadCommandRoutes();
+      return commandRoutes(ctx, pageCommand);
+    })();
   },
   (ctx) => appConnectionRoutes(ctx),
-  (ctx) => importRoutes(ctx),
+  (ctx) => ctx.path === '/api/import' && loadImportRoutes().then(({ importRoutes }) => importRoutes(ctx)),
   /* Everything else that takes a body, on the source the body names (dataRoutes.ts), with the App's hooks. */
   async (ctx) => {
     if (ctx.req.method !== 'POST' || !ctx.path.startsWith('/api/')) return false;
-    bindAssistantWriteContext(ctx);
+    if (ctx.appHosts?.some((host) => host.app.app.assistant)) {
+      const { bindAssistantWriteContext } = await loadAssistantAutomations();
+      bindAssistantWriteContext(ctx);
+    }
     await postData(ctx, APP_DATA);
     return true;
   },
@@ -465,6 +526,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
     const [, rawId] = activeCtx.path.split('/');
     const host = rawId ? (activeCtx.appHosts ?? []).find((h) => h.app.app.id === decodeSegment(rawId)) : undefined;
     if (host?.app.middleware) {
+      const { runAppMiddleware } = await loadCustomRouteDispatch();
       const outcome = await runAppMiddleware(activeCtx, host);
       if (outcome.kind === 'handled') return true;
       if (outcome.kind === 'rewrite') activeCtx = { ...activeCtx, path: outcome.path };
@@ -476,7 +538,10 @@ const ROUTES: readonly Route<RequestContext>[] = [
     }
     const rewritten = rewrittenAddress(activeCtx);
     if (rewritten) activeCtx = { ...activeCtx, path: rewritten };
-    if (await customRouteDispatch(activeCtx)) return true;
+    if (activeCtx.appHosts?.some((h) => h.app.routes?.length)) {
+      const { customRouteDispatch } = await loadCustomRouteDispatch();
+      if (await customRouteDispatch(activeCtx)) return true;
+    }
     if (headlessScreen(activeCtx)) {
       send(activeCtx.res, 404, { error: HEADLESS_SCREEN });
       return true;
@@ -781,7 +846,11 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   /* The served Apps' declared egress, in the page's policy (clientHttp.ts shellEgress). */
   const egress = shellEgress(
     (ctx.appHosts ?? []).map((host) => {
-      const widget = challengeOf(host)?.widget?.script;
+      const challengeName = host.app.app.auth?.challenge;
+      const widget =
+        challengeName && host.app.challenges && Object.hasOwn(host.app.challenges, challengeName)
+          ? host.app.challenges[challengeName]?.widget?.script
+          : undefined;
       return { ui: host.app.app.ui, components: Boolean(host.app.components), ...(widget ? { widget } : {}) };
     }),
   );
@@ -1148,19 +1217,23 @@ async function socialHead(
   const app = ctx.signedIn?.app.app;
   const card =
     app && !explicitImage && !(photo && head.page?.room?.kind === 'record')
-      ? await shareCardImage(
-          origin,
-          ctx.mount,
-          head.canonical,
-          shareCard({
-            site: head.site,
-            title,
-            ...(description ? { summary: description } : {}),
-            ui: app.ui,
-            ...(branding ? { branding } : {}),
-          }),
-          catalogLocales(app).length > 1 ? requestLocale(app, { visitor: true, req: ctx.req }) : undefined,
-        ).catch(() => undefined)
+      ? await loadShareCard()
+          .then(({ shareCard, shareCardImage }) =>
+            shareCardImage(
+              origin,
+              ctx.mount,
+              head.canonical!,
+              shareCard({
+                site: head.site!,
+                title,
+                ...(description ? { summary: description } : {}),
+                ui: app.ui,
+                ...(branding ? { branding } : {}),
+              }),
+              catalogLocales(app).length > 1 ? requestLocale(app, { visitor: true, req: ctx.req }) : undefined,
+            ),
+          )
+          .catch(() => undefined)
       : undefined;
   return {
     social: {
@@ -1185,6 +1258,7 @@ const socialTitle = (head: ShellHead) =>
  * never reach a picture anyone may fetch.
  */
 async function shareCardRoute(ctx: GatedContext): Promise<void> {
+  const { cardRequest, sendShareCard, shareCard } = await loadShareCard();
   const asked = ctx.req.method === 'GET' || ctx.req.method === 'HEAD' ? cardRequest(ctx.url) : undefined;
   const app = ctx.signedIn?.app.app;
   let card;
@@ -1287,8 +1361,6 @@ function loopback(ctx: GatedContext, pages: PageDef[], mark?: WeakSet<IncomingMe
     };
   };
 }
-
-registerAssistantRecordLoopFactory((ctx) => loopback(ctx, ctx.configPages, undefined, true));
 
 /** Detached unauthenticated loopback for signed inbound webhooks (carries host only, never session cookies). */
 function webhookLoopback(req: IncomingMessage, serving: Serving, appHosts: AppHost[] | undefined, pages: PageDef[]): Loop {

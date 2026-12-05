@@ -9,7 +9,7 @@ import { PostgresAdapter, isPostgresVerifiedCommandSource } from '@mistriwork/en
 import type { PinnedPostgresRead, PinnedPostgresReadOwner } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
-import { markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
+import { markDetachedReadData, markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
 import { throwIfCancelled, withCancellation } from '@mistriwork/engine/adapters/statementControl.js';
 import type { AppHost, LoadedApp } from '../app/apps.js';
 import { appProblems } from '../app/apps.js';
@@ -361,11 +361,11 @@ export async function createPostgresApiReadOwner(
               throw new ApiReadFailure('invalid_request');
             }
           }
-          const needsMultiStatement =
-            'query' in input &&
-            input.query.length > 0 &&
-            (/(?:^|&)count=true(?:&|$)/i.test(input.query) ||
-              Object.keys(chosenAskOf(frozenApp, laneMeta(lane, pinned.schema).schema, input.query)).length > 0);
+          const queryText = 'query' in input ? input.query : '';
+          const lanePinnedMeta = queryText.length > 0 ? laneMeta(lane, pinned.schema) : undefined;
+          const asked = lanePinnedMeta ? chosenAskOf(frozenApp, lanePinnedMeta.schema, queryText) : undefined;
+          const hasChosen = asked !== undefined && Object.keys(asked).length > 0;
+          const needsMultiStatement = queryText.length > 0 && (/(?:^|&)count=true(?:&|$)/i.test(queryText) || hasChosen);
           const execute = () =>
             pinned.withSnapshot(
               async (read) => {
@@ -437,21 +437,31 @@ export async function createPostgresApiReadOwner(
                     return Object.freeze({ status: 200 as const, body: JSON.stringify({ tools: listed.tools }) });
                   }
                   const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
+                  const baseAccess = resolvedAccessOf(lane, laneSchema, observed.roles);
+                  const hasReadAudit = Boolean(baseAccess.audited?.size);
                   const scopedReads = () =>
                     authorizeResources(
                       { ...resources, schema: laneSchema },
-                      withReadAuditSink(
-                        resolvedAccessOf(lane, laneSchema, observed.roles),
-                        { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
-                        physicals.get(lane)!.physical,
-                        lane,
-                      ),
+                      hasReadAudit
+                        ? withReadAuditSink(
+                            baseAccess,
+                            { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
+                            physicals.get(lane)!.physical,
+                            lane,
+                          )
+                        : baseAccess,
                     );
                   // What the call picked (`chosen.<name>`), read again under this token's own reach: never a stored pick.
-                  const asked = 'query' in input ? chosenAskOf(frozenApp, laneSchema, input.query) : {};
-                  const chosen = Object.keys(asked).length
-                    ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
-                    : undefined;
+                  const resolvedAsked =
+                    'query' in input
+                      ? laneSchema === lanePinnedMeta?.schema && asked
+                        ? asked
+                        : chosenAskOf(frozenApp, laneSchema, input.query)
+                      : undefined;
+                  const chosen =
+                    resolvedAsked && (resolvedAsked === asked ? hasChosen : Object.keys(resolvedAsked).length > 0)
+                      ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, resolvedAsked)
+                      : undefined;
                   const cursor =
                     'query' in input
                       ? createApiCursorReadView(
@@ -491,11 +501,13 @@ export async function createPostgresApiReadOwner(
                   // Ordinary grants use the existing resource authorizer. Native
                   // lifetime is enforced by the held bridge and handoff, not the
                   // policy-row-scope-only assertActive argument.
+                  markDetachedReadData(checked.view);
+                  if (cursor?.plan.count) markDetachedReadData(cursor.count);
                   const scoped = scopedReads();
                   if (!scoped.adapter.runView) return refuse();
-                  const rows = await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () =>
-                    scoped.adapter.runView!(checked.view),
-                  );
+                  const rows = hasReadAudit
+                    ? await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
+                    : await scoped.adapter.runView(checked.view);
                   requestCurrent();
                   read.assertCurrent();
                   let count: number | undefined;

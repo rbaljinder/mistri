@@ -42,21 +42,17 @@ interface FrontDoorOptions {
 /** The server, made but not listening. */
 export function frontDoor(options: FrontDoorOptions, handle: (req: IncomingMessage, res: ServerResponse) => void): Server {
   const proxies = () => (typeof options.trustedProxies === 'function' ? options.trustedProxies() : options.trustedProxies) ?? [];
-  const through = (req: IncomingMessage, res: ServerResponse) => {
+  const through = (req: IncomingMessage, res: ServerResponse, trusted: readonly ProxyRange[]) => {
     options.diagnostics?.observe(req, res);
-    setBaselineHeaders(req, res, proxies());
+    setBaselineHeaders(req, res, trusted);
     if (options.guard?.(req, res)) return;
     handle(req, res);
   };
   const admitted = (req: IncomingMessage, res: ServerResponse) => {
-    if (options.admit === false) return through(req, res);
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) controller.abort();
-    };
-    res.once('close', onClose);
+    const trusted = proxies();
+    if (options.admit === false) return through(req, res, trusted);
     const retryAttempt = parseRetryAttempt(req.headers[RETRY_ATTEMPT_HEADER]);
-    return withAdmission(forwardedClient(req, proxies()), () => through(req, res), { signal: controller.signal, retryAttempt });
+    return withAdmission(forwardedClient(req, trusted), () => through(req, res, trusted), { disconnect: res, retryAttempt });
   };
   return createServer((req, res) => (options.around ? options.around(req, res, () => admitted(req, res)) : admitted(req, res)));
 }
