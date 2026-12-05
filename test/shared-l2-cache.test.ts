@@ -223,6 +223,93 @@ test('authStoreReads: shares sealed sessions across pods, evicts via Pub/Sub, bl
   assert.equal(dbReadsB, bobReadsBeforeOutage + 1);
 });
 
+test('authStoreReads: never resurrects pre-partition or post-tag-eviction Valkey L2 entries', async (t) => {
+  const podA = openPodValkey('auth-resurrect', 'pod-a');
+  const podB = openPodValkey('auth-resurrect', 'pod-b');
+  t.after(async () => {
+    await Promise.all([podA.store.close(), podB.store.close()]);
+  });
+
+  let now = 2_000_000_000_000;
+  const clock = () => now;
+  const url = 'postgres://user:pass@db.example/auth_resurrect';
+  const readsB = createAuthStoreReads(url, 60_000, clock, podB.handle);
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SUBSCRIBE' && cmd[1].includes('auth.evict')));
+
+  const expiresAt = new Date(now + 3_600_000);
+  let dbReadsB = 0;
+
+  // 1. Pod B warms carol into both L1 and Valkey L2 at `at = now`.
+  const first = await readsB.read(
+    'get-session:fixed:cred-carol',
+    async () => {
+      dbReadsB += 1;
+      return { user: { id: 'carol' }, session: { id: 'sess-carol', expiresAt } };
+    },
+    { tags: { sessionId: 'sess-carol', userId: 'carol' } },
+  );
+  assert.equal(dbReadsB, 1);
+  assert.equal(first.user.id, 'carol');
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SET' && cmd[1].includes('auth:e:')));
+
+  // 2. Simulate a Valkey network partition: Valkey preserves the pre-partition sealed L2 entry
+  //    (unlike a cold Valkey restart), while Pod B drops and reconnects its subscriber at now + 200.
+  now += 200;
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  // Wait for RespSubscriber reconnect + onReconnect globalAt floor bump on Pod B.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // Even if the pre-partition L2 entry is still present in Valkey with `at < globalAt`,
+  // Pod B MUST NOT resurrect it from L2 and MUST fall back to PG.
+  now += 50;
+  const afterPartition = await readsB.read(
+    'get-session:fixed:cred-carol',
+    async () => {
+      dbReadsB += 1;
+      return { user: { id: 'carol-reloaded-post-partition' }, session: { id: 'sess-carol', expiresAt } };
+    },
+    { keep: () => false, tags: { sessionId: 'sess-carol', userId: 'carol' } },
+  );
+  assert.equal(dbReadsB, 2);
+  assert.equal(afterPartition.user.id, 'carol-reloaded-post-partition');
+
+  // 3. Targeted Pub/Sub eviction vs missing/delayed L2 revocation marker:
+  //    warm dave in L1 + L2, then publish a targeted `auth.evict` WITHOUT writing the L2 marker.
+  now += 100;
+  let daveReads = 0;
+  await readsB.read(
+    'get-session:fixed:cred-dave',
+    async () => {
+      daveReads += 1;
+      return { user: { id: 'dave' }, session: { id: 'sess-dave', expiresAt } };
+    },
+    { tags: { sessionId: 'sess-dave', userId: 'dave' } },
+  );
+  assert.equal(daveReads, 1);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  now += 50;
+  // Publish targeted eviction directly from podA (simulating setMarker race / transient drop).
+  const storeDigest = (await import('node:crypto')).createHash('sha256').update(url).digest('base64url').slice(0, 22);
+  await podA.handle.publish('auth.evict', { store: storeDigest, tag: 'u:dave' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Pod B MUST reject the stale L2 entry via its local `tagAt` floor even without an L2 marker.
+  now += 10;
+  const afterTagPub = await readsB.read(
+    'get-session:fixed:cred-dave',
+    async () => {
+      daveReads += 1;
+      return { user: { id: 'dave-fresh-from-pg' }, session: { id: 'sess-dave', expiresAt } };
+    },
+    { keep: () => false, tags: { sessionId: 'sess-dave', userId: 'dave' } },
+  );
+  assert.equal(daveReads, 2);
+  assert.equal(afterTagPub.user.id, 'dave-fresh-from-pg');
+});
+
 test('admissionCache: shares sealed evidence across pods and evicts via drop and sign-out Pub/Sub', async (t) => {
   const podA = openPodValkey('adm-mp', 'pod-a');
   const podB = openPodValkey('adm-mp', 'pod-b');

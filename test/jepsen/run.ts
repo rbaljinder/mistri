@@ -16,6 +16,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { refusalCause } from '../../packages/engine/src/shared/refusal.js';
+import { runApiCursorRevocationWorkload, type ApiCursorRevocationWorkloadReport } from './workloads/apiCursorRevocation.js';
+import { runApiTupleDdlWorkload, type ApiTupleDdlWorkloadReport } from './workloads/apiTupleDdl.js';
+import { runAuthTagChurnWorkload, type AuthTagChurnWorkloadReport } from './workloads/authTagChurn.js';
 import { runBankWorkload, type BankWorkloadReport } from './workloads/bank.js';
 import { runBatchWritesWorkload, type BatchWritesWorkloadReport } from './workloads/batchWrites.js';
 import { runDdlEpochWorkload, type DdlEpochWorkloadReport } from './workloads/ddlEpoch.js';
@@ -24,7 +27,9 @@ import { runEventDeliveryWorkload, type EventDeliveryWorkloadReport } from './wo
 import { runFailoverWorkload, type FailoverWorkloadReport } from './workloads/failover.js';
 import { runHttpClusterWorkload, type HttpClusterWorkloadReport } from './workloads/httpCluster.js';
 import { runListAppendWorkload, type ListAppendWorkloadReport } from './workloads/listAppend.js';
+import { runNoisyTenantFairnessWorkload, type NoisyTenantFairnessReport } from './workloads/noisyTenantFairness.js';
 import { runPgBouncerWorkload, type PgBouncerWorkloadReport } from './workloads/pgbouncer.js';
+import { runPgBouncerPreparedChaosWorkload, type PgBouncerPreparedChaosReport } from './workloads/pgbouncerPreparedChaos.js';
 import { runProposalsLiveWorkload, type ProposalsLiveWorkloadReport } from './workloads/proposalsLive.js';
 import { runReplicaRywWorkload, type ReplicaWorkloadReport } from './workloads/replicaRyw.js';
 import { runRetryStormWorkload, type RetryStormWorkloadReport } from './workloads/retryStorm.js';
@@ -51,7 +56,12 @@ export type SingleWorkload =
   | 'sqlite-crash'
   | 'retry-storm'
   | 'enter-revocation'
-  | 'batch-writes';
+  | 'batch-writes'
+  | 'api-tuple-ddl'
+  | 'pgbouncer-prepared-chaos'
+  | 'noisy-tenant-fairness'
+  | 'auth-tag-churn'
+  | 'api-cursor-revocation';
 
 export type WorkloadChoice = SingleWorkload | 'all';
 
@@ -72,7 +82,12 @@ export type AnyWorkloadReport =
   | SqliteCrashWorkloadReport
   | RetryStormWorkloadReport
   | EnterRevocationWorkloadReport
-  | BatchWritesWorkloadReport;
+  | BatchWritesWorkloadReport
+  | ApiTupleDdlWorkloadReport
+  | PgBouncerPreparedChaosReport
+  | NoisyTenantFairnessReport
+  | AuthTagChurnWorkloadReport
+  | ApiCursorRevocationWorkloadReport;
 
 const ALL_WORKLOADS: readonly SingleWorkload[] = [
   'bank',
@@ -92,6 +107,11 @@ const ALL_WORKLOADS: readonly SingleWorkload[] = [
   'retry-storm',
   'enter-revocation',
   'batch-writes',
+  'api-tuple-ddl',
+  'pgbouncer-prepared-chaos',
+  'noisy-tenant-fairness',
+  'auth-tag-churn',
+  'api-cursor-revocation',
 ];
 
 export interface CliOptions {
@@ -384,6 +404,46 @@ function formatMarkdownReport(
         appendViolations(lines, report.check.violations);
         break;
       }
+      case 'api-tuple-ddl': {
+        const s = report.check.summary;
+        lines.push(
+          `- API tuple reads + DDL: fullListOk=${s.fullListOk}, sparseListOk=${s.sparseListOk}, itemOk=${s.itemOk}, cursorPagesOk=${s.cursorPagesOk}, ddlSteps=${s.ddlStepsExecuted}, columnShifts=${s.columnShiftErrors}, secretLeaks=${s.secretLeaks}, unexpected5xx=${s.unexpected5xx}`,
+        );
+        appendViolations(lines, report.check.violations);
+        break;
+      }
+      case 'pgbouncer-prepared-chaos': {
+        const s = report.check.summary;
+        lines.push(
+          `- Prepared-statement chaos (${report.usedPgBouncer ? 'direct + live PgBouncer' : 'direct + pooler=transaction'}): directReadsOk=${s.directReadsOk}, bouncerReadsOk=${s.bouncerReadsOk}, writesOk=${s.writesOk}, ddlAndEpochBumps=${s.ddlAndEpochBumps}, protocolErrors=${s.preparedProtocolErrors}, stalePlanErrors=${s.stalePlanErrors}`,
+        );
+        appendViolations(lines, report.check.violations);
+        break;
+      }
+      case 'noisy-tenant-fairness': {
+        const s = report.check.summary;
+        lines.push(
+          `- Noisy-tenant fairness: uncontendedBurst=${s.uncontendedBurstMax}, noisy=(ok:${s.noisyOk}, busy:${s.noisyBusy}), quiet=(ok:${s.quietOk}, busy:${s.quietBusy}, rate:${(s.quietSuccessRate * 100).toFixed(1)}%, p95:${s.quietP95Ms}ms), abortedWaiters=${s.abortedWaiters}, leakedSlots=${s.leakedSlots}`,
+        );
+        appendViolations(lines, report.check.violations);
+        break;
+      }
+      case 'auth-tag-churn': {
+        const s = report.check.summary;
+        lines.push(
+          `- Auth tag churn & Valkey invalidation: phase1Churned=${s.phase1PrunedTagsChurned}, stampedePrevented=${s.phase1StampedePrevented}, hardCapEnforced=${s.phase1HardCapEnforced}, crossPodReadsOk=${s.crossPodReadsOk}, targetedRevocations=${s.targetedRevocations}, bystanderHits=${s.bystanderCacheHits}, partitionReconnectChecks=${s.partitionReconnectChecks}, staleLocal=${s.staleLocalReads}, staleCrossPod=${s.staleCrossPodReads}`,
+        );
+        appendViolations(lines, report.check.violations);
+        break;
+      }
+      case 'api-cursor-revocation': {
+        const s = report.check.summary;
+        lines.push(
+          `- API cursor pagination & token revocation: alicePagesOk=${s.alicePagesOk}, bobPagesOk=${s.bobPagesOk}, revokeCycles=${s.revocationCycles}, revokedRejected=${s.revokedProbesRejected}, postRevokeAdmissions=${s.postRevocationAdmissions}, tamperedRefused=${s.tamperedCursorsRefused}, crossQueryRefused=${s.crossQueryCursorsRefused}, orderViolations=${s.cursorOrderViolations}`,
+        );
+        appendViolations(lines, report.check.violations);
+        break;
+      }
     }
 
     if (report.historyFiles) {
@@ -410,14 +470,14 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 
   const selected: readonly SingleWorkload[] = options.workload === 'all' ? ALL_WORKLOADS : [options.workload];
-  const needsPg = selected.some((w) => w !== 'sqlite-crash' && w !== 'retry-storm');
+  const needsPg = selected.some((w) => w !== 'sqlite-crash' && w !== 'retry-storm' && w !== 'auth-tag-churn');
   if (needsPg && !options.pgUrl) {
     console.error('Error: PostgreSQL URL required via --pg <url>, MISTRI_JEPSEN_PG, or TABLEWALK_TEST_PG.');
     console.error('Start the local Docker stack first:\n  docker compose -f test/jepsen/docker-compose.yml up -d');
     return 2;
   }
-  if (options.workload === 'cache' && !options.valkeyUrl) {
-    console.error('Error: Valkey URL required for --workload cache via --valkey <url> or MISTRI_JEPSEN_VALKEY.');
+  if ((options.workload === 'cache' || options.workload === 'auth-tag-churn') && !options.valkeyUrl) {
+    console.error(`Error: Valkey URL required for --workload ${options.workload} via --valkey <url> or MISTRI_JEPSEN_VALKEY.`);
     return 2;
   }
 
@@ -429,9 +489,9 @@ async function main(argv: readonly string[]): Promise<number> {
 
   for (let i = 0; i < selected.length; i++) {
     const name = selected[i];
-    if (name === 'cache' && !options.valkeyUrl) {
-      console.log('[jepsen] skipping workload=cache (pass --valkey or MISTRI_JEPSEN_VALKEY to enable)');
-      skipped.push('cache');
+    if ((name === 'cache' || name === 'auth-tag-churn') && !options.valkeyUrl) {
+      console.log(`[jepsen] skipping workload=${name} (pass --valkey or MISTRI_JEPSEN_VALKEY to enable)`);
+      skipped.push(name);
       continue;
     }
     const seed = options.seed + i;
@@ -521,6 +581,27 @@ async function main(argv: readonly string[]): Promise<number> {
         break;
       case 'batch-writes':
         reports.push(await runBatchWritesWorkload({ ...base, pgUrl: options.pgUrl }));
+        break;
+      case 'api-tuple-ddl':
+        reports.push(await runApiTupleDdlWorkload({ ...base, pgUrl: options.pgUrl }));
+        break;
+      case 'pgbouncer-prepared-chaos':
+        reports.push(
+          await runPgBouncerPreparedChaosWorkload({
+            ...base,
+            pgUrl: options.pgUrl,
+            ...(options.pgbouncerPgUrl ? { pgbouncerUrl: options.pgbouncerPgUrl } : {}),
+          }),
+        );
+        break;
+      case 'noisy-tenant-fairness':
+        reports.push(await runNoisyTenantFairnessWorkload({ ...base, pgUrl: options.pgUrl }));
+        break;
+      case 'auth-tag-churn':
+        reports.push(await runAuthTagChurnWorkload({ ...base, valkeyUrl: options.valkeyUrl! }));
+        break;
+      case 'api-cursor-revocation':
+        reports.push(await runApiCursorRevocationWorkload({ ...base, pgUrl: options.pgUrl }));
         break;
     }
     const last = reports[reports.length - 1];
