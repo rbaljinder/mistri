@@ -4,7 +4,17 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/mistri`, alongside `@mistriwork/engine`, `@mistriwork/kit`,
 `@mistriwork/ui`, `create-mistri`, `@mistriwork/cloudflare`,
 `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
-`@mistriwork/search-typesense`, and `@mistriwork/challenge-turnstile`.
+`@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
+`@mistriwork/acp`, and `@mistriwork/agent-ui`.
+
+## 1.4.0 — 2026-12-05
+
+Ships first-class MCP (`2026-07-28`) & ACP support, two new opt-in packages (`@mistriwork/acp` and `@mistriwork/agent-ui` with an optional `@mistriwork/agent-ui/pierre` adapter), loopback-only local auth mode, two-phase command `prepare()`, serializable tool-approval pause/resume checkpoints, and live SSE agent streaming.
+
+- **First-class MCP & ACP platform (`#185`).** Added shared JSON-RPC (`@mistriwork/engine/server/jsonrpc.js`), `@mistriwork/mistri/mcp` (`createMcpClient`, `mcpToolsForAgent`, `mcpResourcesForAgent`), MCP `2026-07-28` upgrades across App MCP (including resources & tool annotations), Observer MCP, and the built-in assistant, native `PermissionBroker` and ACP agent server, `mistri acp` & `mistri mcp` CLI commands, and the runnable 5-phase `examples/mcp-acp-workbench/` sample.
+- **`@mistriwork/acp` (`#185`).** New opt-in zero-extra-dependency package providing an ACP v1 host (`createAcpClient`, `createAcpAgentRuntime`), coding-agent presets (`claudeCodeAcp`, `codexAcp`, `geminiAcp`, `customAcp`), sanitized-env `createCliAgentAdapter`, `createWorkspaceSandbox` & `createWorktreeSandbox`, and `createStdioMcpClient`.
+- **`@mistriwork/agent-ui` & `@mistriwork/agent-ui/pierre` (`#185`).** New opt-in React workbench, orchestrator, and AI IDE primitive kit (`WorkbenchLayout`, `TabStrip`, `StatusBar`, `CommandPalette`, `SessionTree`, `RaceCompare`, `ApprovalQueue`, `PlanView`, `AgentThread`, `AgentComposer`, `ToolCallInspector`, `TerminalOutput`, `ModeSwitcher`, `ModelPicker`, `streamBridge`, `AgentUiProvider`, `CodeSurface`, `DiffSurface`, `DiffView`, `FileTree`) with zero impact on core `@mistriwork/mistri` bundles, plus the optional `@mistriwork/agent-ui/pierre` adapter for `@pierre/diffs` (including lazy `EditProvider` editing and "Add to chat" selection actions) and `@pierre/trees`.
+- **Core agentic & local-app primitives (`#185`).** Added fail-closed loopback-only `auth: { mode: 'local', defaultRole, roles }` (browser, commands, and `/$mcp` with zero `auth.db`), native `beforeTool` `{ pause: true }` + `AgentTurnCheckpoint` + `resumeAgentTurn`, two-phase `defineCommand` `prepare()` → `handle({ ..., prepared })` outside DB write locks, live SSE agent streaming (`publishAgentEvent`, `subscribeAgentStream`, `createAgentStreamBridge`, `GET /api/agent-stream`, `page.useAgentStream`), `<CommandForm mode="inline" />`, re-exported model helpers (`anthropicModel`, `openaiModel`, `resolveAssistantModel`, `scriptedModel`, `onFallback`), AST-exact `preserve-import-meta-url` bundling, `<PageGrid columns>`, `<Panel actions>`, `display.unitPosition`, and complete transitive `.d.ts` emission under TypeScript 7.
 
 ## 1.3.2 — 2026-12-05
 
