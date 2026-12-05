@@ -52,6 +52,8 @@ function pick(value: Record<string, unknown>, fields: readonly string[]): Record
   return out;
 }
 
+const resolvedProjectionCache = new WeakMap<readonly Record<string, unknown>[], readonly Record<string, unknown>[]>();
+
 export function appDataResponse(
   body: Record<string, unknown>,
   appConfigured: boolean,
@@ -60,10 +62,15 @@ export function appDataResponse(
   if (!appConfigured) return body;
   const response = pick(body, kind === 'read' ? readFields : writeFields);
   if (kind === 'read' && Array.isArray(body.resolved)) {
-    const resolved = body.resolved;
-    const out: Record<string, unknown>[] = [];
-    for (let i = 0; i < resolved.length; i++) out.push(pick(resolved[i], columnFields));
-    response.resolved = out;
+    const resolved = body.resolved as readonly Record<string, unknown>[];
+    let projected = resolvedProjectionCache.get(resolved);
+    if (!projected) {
+      const out: Record<string, unknown>[] = [];
+      for (let i = 0; i < resolved.length; i++) out.push(pick(resolved[i]!, columnFields));
+      projected = out;
+      resolvedProjectionCache.set(resolved, projected);
+    }
+    response.resolved = projected;
   }
   if (kind === 'read' && Array.isArray(body.joins)) response.joinCount = body.joins.length;
   return response;

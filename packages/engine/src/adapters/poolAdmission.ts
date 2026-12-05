@@ -138,6 +138,8 @@ export class PoolAdmission {
   private readonly lines = new Map<string, Waiter[]>();
   /** Total waiting checkouts per tenant across all accounts in that tenant. */
   private readonly tenantWaiting = new Map<string, number>();
+  /** Total active (in-use) connections currently held per tenant. */
+  private readonly tenantInUse = new Map<string, number>();
 
   /**
    * @param size the pool's connections: how many checkouts hold one at once.
@@ -203,12 +205,13 @@ export class PoolAdmission {
       recordPoolRefusal(this.role, 'queue_timeout');
       return Promise.reject(new PoolBusy(this.role, 'queue_timeout'));
     }
-    if (this.inUse < this.size && this.waiting === 0) {
-      this.inUse += 1;
-      return Promise.resolve(this.place());
-    }
     const key = store?.key ?? UNFILED;
     const tenant = key !== UNFILED ? store?.tenant : undefined;
+    if (this.inUse < this.size && this.waiting === 0) {
+      this.inUse += 1;
+      this.bumpTenantInUse(tenant, 1);
+      return Promise.resolve(this.place(tenant));
+    }
     const retryAttempt = store?.retryAttempt ?? 0;
     const held = this.lines.get(key)?.length ?? 0;
     const tenantHeld = tenant ? (this.tenantWaiting.get(tenant) ?? 0) : 0;
@@ -267,10 +270,27 @@ export class PoolAdmission {
 
   /** Give the place to whoever's turn it is, while places are free. */
   private serve(): void {
+    const activeTenantCap = this.size >= 2 ? Math.max(1, Math.floor(this.size * 0.75)) : this.size;
     while (this.inUse < this.size) {
-      const next = this.lines.entries().next();
-      if (next.done) return;
-      const [key, line] = next.value;
+      if (!this.lines.size) return;
+      let chosenKey: string | undefined;
+      let chosenLine: Waiter[] | undefined;
+      let fallbackKey: string | undefined;
+      let fallbackLine: Waiter[] | undefined;
+      for (const [entryKey, entryLine] of this.lines) {
+        if (fallbackKey === undefined) {
+          fallbackKey = entryKey;
+          fallbackLine = entryLine;
+        }
+        const headTenant = entryLine[0]?.tenant;
+        if (!headTenant || (this.tenantInUse.get(headTenant) ?? 0) < activeTenantCap) {
+          chosenKey = entryKey;
+          chosenLine = entryLine;
+          break;
+        }
+      }
+      const key = chosenKey ?? fallbackKey!;
+      const line = chosenLine ?? fallbackLine!;
       const waiter = line.shift()!;
       // To the back of the turn, behind every other account waiting.
       this.lines.delete(key);
@@ -278,22 +298,24 @@ export class PoolAdmission {
       this.waiting -= 1;
       this.bumpTenant(waiter.tenant, -1);
       this.inUse += 1;
+      this.bumpTenantInUse(waiter.tenant, 1);
       clearTimeout(waiter.timer);
       waiter.cleanup?.();
       waiter.cleanup = undefined;
       const waitedMs = Date.now() - waiter.enteredAt;
       recordPoolWait(this.role, waitedMs > 0 ? waitedMs / 1000 : 0);
-      waiter.resolve(this.place());
+      waiter.resolve(this.place(waiter.tenant));
     }
   }
 
   /** A held place, given back once. */
-  private place(): () => void {
+  private place(tenant?: string): () => void {
     let given = false;
     return () => {
       if (given) return;
       given = true;
       this.inUse -= 1;
+      this.bumpTenantInUse(tenant, -1);
       this.serve();
     };
   }
@@ -303,6 +325,13 @@ export class PoolAdmission {
     const next = (this.tenantWaiting.get(tenant) ?? 0) + delta;
     if (next > 0) this.tenantWaiting.set(tenant, next);
     else this.tenantWaiting.delete(tenant);
+  }
+
+  private bumpTenantInUse(tenant: string | undefined, delta: 1 | -1): void {
+    if (!tenant) return;
+    const next = (this.tenantInUse.get(tenant) ?? 0) + delta;
+    if (next > 0) this.tenantInUse.set(tenant, next);
+    else this.tenantInUse.delete(tenant);
   }
 
   private leave(key: string, waiter: Waiter): void {

@@ -17,8 +17,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { DEFAULT_POLICY, request, type EgressPolicy } from '@mistriwork/engine/adapters/http/egress.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
-import { WEBHOOK_NAME, type EffectPayload, type EffectRequest, type Webhook } from './commands/commandEffects.js';
+import type { EffectPayload, EffectRequest, Webhook } from './commands/commandEffects.js';
 
+export const WEBHOOK_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 export const DEFAULT_WEBHOOK_SIGNATURE_HEADER = 'x-mistri-signature-256';
 export const DEFAULT_WEBHOOK_TIMESTAMP_HEADER = 'x-mistri-timestamp';
 const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300;

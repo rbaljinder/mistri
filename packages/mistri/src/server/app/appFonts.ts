@@ -216,14 +216,19 @@ export async function readAppFonts(
 }
 
 /** A build's fonts, read back from its `fonts/` folder by the names its definition carries. */
-export async function readBuiltFonts(app: Pick<AppDef, 'ui' | 'branding'>, dir: string, rebuild: string): Promise<AppFonts | undefined> {
+export async function readBuiltFonts(
+  app: Pick<AppDef, 'ui' | 'branding'>,
+  dir: string,
+  rebuild: string,
+  verified?: ReadonlyMap<string, Buffer>,
+): Promise<AppFonts | undefined> {
   const faces = appFaces(app);
   if (!faces.length) return undefined;
   const fonts: AppFonts = { files: {}, sources: {} };
   for (const { face } of faces) {
     if (!face.file) throw new Error(`${dir}: a theme's face ${face.src} has no built file. ${rebuild}`);
     if (fonts.files[face.file]) continue;
-    const bytes = await readFile(join(dir, 'fonts', face.file)).catch(() => undefined);
+    const bytes = verified?.get(`fonts/${face.file}`) ?? (await readFile(join(dir, 'fonts', face.file)).catch(() => undefined));
     if (!bytes) throw new Error(`${dir}: fonts/${face.file} is missing. ${rebuild}`);
     fonts.files[face.file] = bytes;
     fonts.sources[face.file] = face.src.replace(/^\.\//, '');

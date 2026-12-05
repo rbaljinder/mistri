@@ -415,11 +415,13 @@ export function tenantProfileStatement(owned: TenantOwnershipSnapshot, lookup: T
 export interface ActiveTenantsQuery {
   readonly zone?: string;
   readonly schedule?: string;
+  readonly limit?: number;
 }
 export type ActiveTenant = Readonly<{ id: string; zone?: TenantValue; schedule?: TenantValue }>;
 /** The column asked, if any: a shared column of the profile, as readTenantProfile's are. */
 function activeTenantsZone(owned: TenantOwnershipSnapshot, query: unknown): string | undefined {
-  tenantRecord(query, ['zone', 'schedule']);
+  tenantRecord(query, ['zone', 'schedule', 'limit']);
+  if (query.limit !== undefined && (!Number.isSafeInteger(query.limit) || (query.limit as number) < 1)) return denyTenant();
   if (query.zone === undefined) return undefined;
   assertProfileColumn(owned, query.zone as string);
   return query.zone as string;

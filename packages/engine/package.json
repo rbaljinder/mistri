@@ -58,6 +58,10 @@
       "mistri-built": "./dist/adapters/connect.js",
       "default": "./src/adapters/connect.ts"
     },
+    "./adapters/connectAsync.js": {
+      "mistri-built": "./dist/adapters/connectAsync.js",
+      "default": "./src/adapters/connectAsync.ts"
+    },
     "./adapters/connectionBudget.js": {
       "mistri-built": "./dist/adapters/connectionBudget.js",
       "default": "./src/adapters/connectionBudget.ts"
@@ -153,6 +157,10 @@
     "./adapters/scoped/scopedReads.js": {
       "mistri-built": "./dist/adapters/scoped/scopedReads.js",
       "default": "./src/adapters/scoped/scopedReads.ts"
+    },
+    "./adapters/scoped/scopeRefusal.js": {
+      "mistri-built": "./dist/adapters/scoped/scopeRefusal.js",
+      "default": "./src/adapters/scoped/scopeRefusal.ts"
     },
     "./adapters/scoped/scopedTransaction.js": {
       "mistri-built": "./dist/adapters/scoped/scopedTransaction.js",

@@ -50,7 +50,7 @@ function cachedCompiledViewByKey(schema: DatabaseSchema, view: Parameters<typeof
   entry = {
     compiled,
     columnNames: compiled.columns.map((column) => column.name),
-    fragment: Object.freeze({ text: compiled.text, params: compiled.params }),
+    fragment: Object.freeze({ text: compiled.text, params: Object.freeze(compiled.params) as unknown[] }),
   };
   if (cache.size >= MAX_COMPILED_CACHE) cache.delete(cache.keys().next().value!);
   cache.set(key, entry);
@@ -80,8 +80,11 @@ function cachedCompiledCount(
   return compiled;
 }
 
-export function postgresSnapshotReads(read: PinnedPostgresRead): Adapter {
+const TUPLE_HINT = Object.freeze({ tupleRows: true as const });
+
+export function postgresSnapshotReads(read: PinnedPostgresRead, options?: { readonly tupleRows?: boolean }): Adapter {
   read.assertCurrent();
+  const tupleHint = options?.tupleRows ? TUPLE_HINT : undefined;
   const unavailable = async (): Promise<never> => {
     throw new Refusal('This snapshot supports only checked views.');
   };
@@ -97,7 +100,7 @@ export function postgresSnapshotReads(read: PinnedPostgresRead): Adapter {
     runView: async (view, offset = 0) => {
       read.assertCurrent();
       const entry = cachedCompiledView(read.schema, view, offset);
-      const result = await read.execute(entry.fragment);
+      const result = tupleHint ? await read.execute(entry.fragment, tupleHint) : await read.execute(entry.fragment);
       read.assertCurrent();
       return { ...result, columns: entry.columnNames, resolved: entry.compiled.columns, joins: entry.compiled.joins };
     },

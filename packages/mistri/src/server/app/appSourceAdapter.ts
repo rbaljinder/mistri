@@ -27,11 +27,6 @@ import { runScopedTransactionFacade } from '../policy/scopedTransactionFacade.js
 import { createAppSourceCatalog, type AppResourceTarget, type AppSourceCatalog, type AppSourceDefinition } from './appSourceCatalog.js';
 import { checkStitchedBreakdown, runStitchedView, stitchedCountView, type StitchedCatalog } from './appStitchedReads.js';
 import type { DeclaredReference } from '@mistriwork/engine/shared/declaredReferences.js';
-import {
-  capturePublicPlacementAdmission,
-  capturePublicPlacementOwner,
-  capturePublicPlacementScope,
-} from '../../adapters/commands/publicPlacementTransaction.js';
 import { commandsOf } from '../stores/commandStores.js';
 
 export interface AppAdapterSource extends AppSourceDefinition {
@@ -412,6 +407,8 @@ function buildAppSourceRuntime(
     const recoverPlacement = commandsOf(facade).publicPlacementReceipt?.bind(facade);
     if (group.writable && place)
       adapter.publicPlacementCommandTransaction = async (input, inputAdmission, run) => {
+        const { capturePublicPlacementAdmission, capturePublicPlacementScope } =
+          await import('../../adapters/commands/publicPlacementTransaction.js');
         const scope = snapshotRowScope(scopeSchema, capturePublicPlacementScope(input));
         const admission = capturePublicPlacementAdmission(inputAdmission);
         const source = placementSource ?? targetFor(admission.anchors[0].table, anchor).source;
@@ -444,7 +441,10 @@ function buildAppSourceRuntime(
         );
       };
     if (recoverPlacement)
-      adapter.publicPlacementReceipt = (owner, submission) => recoverPlacement(capturePublicPlacementOwner(owner), submission);
+      adapter.publicPlacementReceipt = async (owner, submission) => {
+        const { capturePublicPlacementOwner } = await import('../../adapters/commands/publicPlacementTransaction.js');
+        return recoverPlacement(capturePublicPlacementOwner(owner), submission);
+      };
     if (facade.transaction)
       adapter.transaction = async (run) => {
         if (!group.writable) return readOnly(anchor);

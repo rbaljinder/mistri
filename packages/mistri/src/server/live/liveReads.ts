@@ -17,7 +17,7 @@
  * It names only tables the reader is served: a rollup over a table they cannot
  * read refreshes when its own table changes, or on focus.
  */
-import type { Adapter, CountItem } from '@mistriwork/engine/adapters/adapter.js';
+import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import type { DatabaseSchema, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { rollupReads } from '@mistriwork/engine/shared/rollups.js';
 import { tryResolvePath } from '@mistriwork/engine/shared/viewPaths.js';
@@ -165,36 +165,58 @@ export function trackingReads(
     for (const id of found) seen.add(id);
     reply.setHeader(READS_HEADER, [...seen].sort().map(encodeURIComponent).join(','));
   };
-  const reads: Record<string, (...args: never[]) => unknown> = {
-    query: (request: { table: string }) => note(request.table, request),
-    count: (table: string, filter: unknown) => note(table, filter ?? null),
-    countEach: (items: readonly CountItem[]) => {
-      for (const item of items) note(item.table, item.filter ?? null);
-    },
-    runView: (view: { base: string }) => note(view.base, view),
-    countView: (view: { base: string }) => note(view.base, view),
-    runBreakdown: (definition: { base: string }) => note(definition.base, definition),
-    countBreakdown: (definition: { base: string }) => note(definition.base, definition),
+  const wrapped = Object.create(adapter) as Adapter;
+  const define = (name: string, fn: unknown) => {
+    Object.defineProperty(wrapped, name, { value: fn, enumerable: true, configurable: true, writable: true });
   };
-  const wrap = (property: string | symbol, value: unknown): unknown => {
-    if (typeof property !== 'string' || typeof value !== 'function') return value;
-    const noting = Object.hasOwn(reads, property) ? reads[property] : undefined;
-    if (!noting) return value.bind(adapter);
-    return (...args: unknown[]) => {
-      (noting as (...values: unknown[]) => void)(...args);
-      return (value as (...values: unknown[]) => unknown).apply(adapter, args);
-    };
-  };
-  /* The proxy stands on an empty object whose prototype is the reader, never on the reader itself: a row policy's
-     reader is frozen (appPolicyContext.ts), and a proxy over a frozen object must answer each of its methods with
-     that very method, not a wrapper — the engine throws, and every public read under a policy was a 500. */
-  return new Proxy(Object.create(adapter) as Adapter, {
-    get: (_shadow, property) => wrap(property, Reflect.get(adapter, property)),
-    ownKeys: () => Reflect.ownKeys(adapter),
-    getOwnPropertyDescriptor: (_shadow, property) => {
-      const own = Reflect.getOwnPropertyDescriptor(adapter, property);
-      if (!own) return undefined;
-      return 'value' in own ? { ...own, value: wrap(property, own.value), configurable: true } : { ...own, configurable: true };
-    },
-  });
+  const origQuery = adapter.query;
+  if (typeof origQuery === 'function') {
+    define('query', (request: Parameters<Adapter['query']>[0]) => {
+      note(request.table, request);
+      return origQuery.call(adapter, request);
+    });
+  }
+  const origCount = adapter.count;
+  if (typeof origCount === 'function') {
+    define('count', (table: string, filter?: Parameters<Adapter['count']>[1]) => {
+      note(table, filter ?? null);
+      return origCount.call(adapter, table, filter);
+    });
+  }
+  const origCountEach = adapter.countEach;
+  if (typeof origCountEach === 'function') {
+    define('countEach', (items: Parameters<NonNullable<Adapter['countEach']>>[0], limit?: number) => {
+      for (let i = 0; i < items.length; i++) note(items[i]!.table, items[i]!.filter ?? null);
+      return origCountEach.call(adapter, items, limit);
+    });
+  }
+  const origRunView = adapter.runView;
+  if (typeof origRunView === 'function') {
+    define('runView', (view: Parameters<NonNullable<Adapter['runView']>>[0], offset?: number) => {
+      note(view.base, view);
+      return origRunView.call(adapter, view, offset);
+    });
+  }
+  const origCountView = adapter.countView;
+  if (typeof origCountView === 'function') {
+    define('countView', (view: Parameters<NonNullable<Adapter['countView']>>[0], limit?: number) => {
+      note(view.base, view);
+      return origCountView.call(adapter, view, limit);
+    });
+  }
+  const origRunBreakdown = adapter.runBreakdown;
+  if (typeof origRunBreakdown === 'function') {
+    define('runBreakdown', (definition: Parameters<NonNullable<Adapter['runBreakdown']>>[0], offset?: number) => {
+      note(definition.base, definition);
+      return origRunBreakdown.call(adapter, definition, offset);
+    });
+  }
+  const origCountBreakdown = adapter.countBreakdown;
+  if (typeof origCountBreakdown === 'function') {
+    define('countBreakdown', (definition: Parameters<NonNullable<Adapter['countBreakdown']>>[0], limit?: number) => {
+      note(definition.base, definition);
+      return origCountBreakdown.call(adapter, definition, limit);
+    });
+  }
+  return wrapped;
 }

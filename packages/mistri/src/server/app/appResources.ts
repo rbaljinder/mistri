@@ -29,11 +29,6 @@ import { renamedComputed } from '@mistriwork/engine/shared/rollups.js';
 import { renameViaTargets, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { captureScopeCatalog, isCapturedScopeCatalog, mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { runScopedTransactionFacade } from '../policy/scopedTransactionFacade.js';
-import {
-  capturePublicPlacementAdmission,
-  capturePublicPlacementOwner,
-  capturePublicPlacementScope,
-} from '../../adapters/commands/publicPlacementTransaction.js';
 import { commandsOf } from '../stores/commandStores.js';
 import { narrowedWrites } from './appNarrowedWrites.js';
 
@@ -440,20 +435,39 @@ function physicalRead<T extends { table: string; filter?: Filter }>(request: T, 
   return { ...request, table: catalog.toPhysical(request.table), ...(filter ? { filter } : {}) };
 }
 
+const logicalResolvedCache = new WeakMap<
+  AppResourceCatalog,
+  WeakMap<object, Map<string, Array<{ table: string; hops: number; aggregate?: unknown }>>>
+>();
+const logicalJoinsCache = new WeakMap<AppResourceCatalog, WeakMap<object, Array<{ table: string }>>>();
+
 /** A view's answer in the App's names. Its base's own columns are the view's base, which a narrowed resource shares
     its table with: named by the table they would be the table's resource's, whose display and labels are not its. */
 function logicalResult<
   R extends { resolved: Array<{ table: string; hops: number; aggregate?: unknown }>; joins: Array<{ table: string }> },
 >(view: ViewDef, result: R, catalog: AppResourceCatalog): R {
   const narrowed = catalog.narrowed?.has(view.base) === true;
-  return {
-    ...result,
-    resolved: result.resolved.map((column) => ({
+  const baseKey = narrowed ? view.base : '';
+  let byResolved = logicalResolvedCache.get(catalog);
+  if (!byResolved) logicalResolvedCache.set(catalog, (byResolved = new WeakMap()));
+  let byBase = byResolved.get(result.resolved);
+  if (!byBase) byResolved.set(result.resolved, (byBase = new Map()));
+  let resolved = byBase.get(baseKey);
+  if (!resolved) {
+    resolved = result.resolved.map((column) => ({
       ...column,
       table: narrowed && column.hops === 0 && !column.aggregate ? view.base : catalog.toLogical(column.table),
-    })),
-    joins: result.joins.map((join) => ({ ...join, table: catalog.toLogical(join.table) })),
-  };
+    }));
+    byBase.set(baseKey, resolved);
+  }
+  let byJoins = logicalJoinsCache.get(catalog);
+  if (!byJoins) logicalJoinsCache.set(catalog, (byJoins = new WeakMap()));
+  let joins = byJoins.get(result.joins);
+  if (!joins) {
+    joins = result.joins.map((join) => ({ ...join, table: catalog.toLogical(join.table) }));
+    byJoins.set(result.joins, joins);
+  }
+  return { ...result, resolved, joins };
 }
 
 /** The logical name of a table whose name another schema shares: `billing.partner` → `billing_partner`. */
@@ -793,6 +807,8 @@ export function createAppResourcesOver(physicalAdapter: Adapter, catalog: AppRes
   };
   if (place)
     adapter.publicPlacementCommandTransaction = async (input, inputAdmission, run) => {
+      const { capturePublicPlacementAdmission, capturePublicPlacementScope } =
+        await import('../../adapters/commands/publicPlacementTransaction.js');
       const scope = snapshotRowScope(scopedCatalog.schema, capturePublicPlacementScope(input));
       const admission = capturePublicPlacementAdmission(inputAdmission);
       const mapped: Record<string, RowScope[string]> = Object.create(null);
@@ -841,7 +857,10 @@ export function createAppResourcesOver(physicalAdapter: Adapter, catalog: AppRes
   // Recovery does not consult today's aliases, scope, anchors or epoch. The
   // issuer authenticates the original owner and retains this exact source.
   if (recoverPlacement)
-    adapter.publicPlacementReceipt = (owner, submission) => recoverPlacement(capturePublicPlacementOwner(owner), submission);
+    adapter.publicPlacementReceipt = async (owner, submission) => {
+      const { capturePublicPlacementOwner } = await import('../../adapters/commands/publicPlacementTransaction.js');
+      return recoverPlacement(capturePublicPlacementOwner(owner), submission);
+    };
   // Preserve capability detection: absent optional methods must stay absent.
   // The table's estimate is not a narrowed resource's: its rows are counted, as a table without an estimate's are.
   if (physicalAdapter.estimateCount)

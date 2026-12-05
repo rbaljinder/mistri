@@ -196,22 +196,25 @@ export async function createPostgresApiReadOwner(
     const logical = new Set(Object.keys(app.resources ?? {}));
     if (!logical.size) for (const table of discovery.schema.tables) logical.add(table.id);
     for (const operation of catalog.operations) for (const dependency of operation.dependencies) logical.add(dependency.resource);
-    for (const lane of lanes) {
-      const { opened, physical } = physicals.get(lane)!;
-      const selected = new Set(
-        [...logical].filter((resource) => discovery.connectionFor(resource) === lane).map((resource) => discovery.toPhysical(resource)),
-      );
-      // Capture the whole declared table shape and outgoing FK closure. Complex
-      // unsupported columns refuse even when not projected by this request.
-      for (const id of selected) for (const fk of opened.schema.foreignKeys) if (fk.from.table === id) selected.add(fk.to.table);
-      const dependencies = [...selected].map((id) => {
-        const table = opened.schema.tables.find((table) => table.id === id);
-        if (!table) return refuse();
-        return { schema: table.schema, name: table.name };
-      });
-      snapshots.set(lane, await captureNativeSnapshot.call(physical, dependencies, current));
-      current();
-    }
+    const laneSnapshots = await Promise.all(
+      lanes.map(async (lane) => {
+        const { opened, physical } = physicals.get(lane)!;
+        const selected = new Set(
+          [...logical].filter((resource) => discovery.connectionFor(resource) === lane).map((resource) => discovery.toPhysical(resource)),
+        );
+        // Capture the whole declared table shape and outgoing FK closure. Complex
+        // unsupported columns refuse even when not projected by this request.
+        for (const id of selected) for (const fk of opened.schema.foreignKeys) if (fk.from.table === id) selected.add(fk.to.table);
+        const dependencies = [...selected].map((id) => {
+          const table = opened.schema.tables.find((table) => table.id === id);
+          if (!table) return refuse();
+          return { schema: table.schema, name: table.name };
+        });
+        return [lane, await captureNativeSnapshot.call(physical, dependencies, current)] as const;
+      }),
+    );
+    for (const [lane, snap] of laneSnapshots) snapshots.set(lane, snap);
+    current();
     /* Each lane's tables as its snapshot pinned them; a connection no exposed
        operation reads is named by its opened catalog and never read. */
     const catalogs = new Map<string, DatabaseSchema>();
@@ -223,13 +226,13 @@ export async function createPostgresApiReadOwner(
        dates, narrowed resources and the engine schema its source names
        (`sources.<name>.schema`), which the one-source mapping once dropped. */
     const laneBinders = new Map<string, ReturnType<typeof prepareLaneResources>>();
-    const map = (lane: string, read: PinnedPostgresRead) => {
+    const map = (lane: string, read: PinnedPostgresRead, tupleRows = false) => {
       let binder = laneBinders.get(lane);
       if (!binder) {
         binder = prepareLaneResources(app, connection, bindings, catalogs, lane);
         laneBinders.set(lane, binder);
       }
-      return binder(postgresSnapshotReads(read));
+      return binder(tupleRows ? postgresSnapshotReads(read, { tupleRows: true }) : postgresSnapshotReads(read));
     };
     const frozenApp = captureTenantData(app) as typeof app;
     const laneSchemas = new Map<string, DatabaseSchema>();
@@ -253,19 +256,27 @@ export async function createPostgresApiReadOwner(
       }
       return access;
     };
-    await snapshots.get(docs)!.withSnapshot(async (read) => {
-      const resources = map(docs, read);
-      if (appProblems(initial.loaded, resources.schema).length) return refuse();
-      const frozenSchema = captureScopeCatalog(resources.schema);
-      const checkedCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenSchema)) as ReturnType<
-        typeof checkApiReadCatalog
-      >;
-      laneSchemas.set(docs, frozenSchema);
-      laneCatalogs.set(docs, checkedCatalog);
-      capability = await acquirePostgresApiTokenObservation(initial.auth, frozenApp, frozenSchema);
-      current();
-      read.assertCurrent();
-    });
+    const docsBinder = prepareLaneResources(app, connection, bindings, catalogs, docs);
+    laneBinders.set(docs, docsBinder);
+    const docsSchema = docsBinder(
+      postgresSnapshotReads({ assertCurrent: current, schema: catalogs.get(docs)! } as unknown as PinnedPostgresRead),
+    ).schema;
+    if (appProblems(initial.loaded, docsSchema).length) return refuse();
+    const frozenDocsSchema = captureScopeCatalog(docsSchema);
+    const checkedDocsCatalog = captureTenantData(checkApiReadCatalog(frozenApp.api!, frozenApp, frozenDocsSchema)) as ReturnType<
+      typeof checkApiReadCatalog
+    >;
+    laneSchemas.set(docs, frozenDocsSchema);
+    laneCatalogs.set(docs, checkedDocsCatalog);
+    const [tokenCap] = await Promise.all([
+      acquirePostgresApiTokenObservation(initial.auth, frozenApp, frozenDocsSchema),
+      snapshots.get(docs)!.withSnapshot(async (read) => {
+        current();
+        read.assertCurrent();
+      }),
+    ]);
+    capability = tokenCap;
+    current();
     const laneMeta = (lane: string, schema: DatabaseSchema) => {
       let frozenSchema = laneSchemas.get(lane);
       let checkedCatalog = laneCatalogs.get(lane);
@@ -371,7 +382,13 @@ export async function createPostgresApiReadOwner(
               async (read) => {
                 requestCurrent();
                 read.assertCurrent();
-                const resources = map(lane, read);
+                const useTupleRows =
+                  !spec &&
+                  !feed &&
+                  !asyncapi &&
+                  !tools &&
+                  Boolean(lanePinnedMeta && !resolvedAccessOf(lane, lanePinnedMeta.schema, observed.roles).audited?.size);
+                const resources = map(lane, read, useTupleRows);
                 const response = await (async () => {
                   if (spec) {
                     // Same private projection contract as the SQLite owner: fresh
@@ -521,7 +538,7 @@ export async function createPostgresApiReadOwner(
                 })();
                 // Both row results and spec use one bounded native handoff. No
                 // unguarded document/result promise escapes for a later send.
-                if (Buffer.byteLength(response.body) > 8 * 1024 * 1024) return refuse();
+                if (response.body.length * 3 > 8 * 1024 * 1024 && Buffer.byteLength(response.body) > 8 * 1024 * 1024) return refuse();
                 requestCurrent();
                 read.assertCurrent();
                 const handoff = await auth.handoff(credential, token, () => {

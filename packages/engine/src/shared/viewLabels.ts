@@ -45,7 +45,18 @@ const RANGES: ReadonlySet<string> = new Set(['<', '<=', '>', '>=']);
  * The template comes from the view's `labels`, which the server fills; the
  * literal text is held to characters every engine reads alike inside quotes.
  */
+const schemaHasRollupsCache = new WeakMap<DatabaseSchema, boolean>();
+function schemaHasRollups(schema: DatabaseSchema): boolean {
+  let cached = schemaHasRollupsCache.get(schema);
+  if (cached === undefined) {
+    cached = schema.tables.some((t) => t.rollups !== undefined && Object.keys(t.rollups).length > 0);
+    schemaHasRollupsCache.set(schema, cached);
+  }
+  return cached;
+}
+
 export function viewPaths(schema: DatabaseSchema, view: ViewDef, plan: JoinPlan, style: SqlStyle, relations?: ScopedRelations) {
+  const hasSchemaRollups = schemaHasRollups(schema);
   const plain = (path: string): string => {
     const resolved = resolvePath(schema, view.base, path);
     let prefix = '';
@@ -77,6 +88,7 @@ export function viewPaths(schema: DatabaseSchema, view: ViewDef, plan: JoinPlan,
      catalog reads the same subquery the read will. */
   const computedAt = (path: string): ComputedPath | undefined => {
     if (view.computed && Object.hasOwn(view.computed, path)) return view.computed[path];
+    if (!hasSchemaRollups) return undefined;
     const found = tryResolvePath(schema, view.base, path).resolved;
     return found?.rollup ? { ...found.rollup, on: found.rollupAt ?? path.split('.').slice(0, -1).join('.') } : undefined;
   };

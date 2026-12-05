@@ -109,12 +109,14 @@ export interface AuthStoreReads {
 }
 
 const MAX_TAG_SEQ = MAX_ENTRIES * 4;
+const MAX_TAG_AGE_MS = MAX_TTL_S * 1000;
 
 interface StoreEpoch {
   value: number;
   untagged: number;
   seq: number;
   tagSeq: Map<string, number>;
+  tagAt: Map<string, number>;
 }
 
 /* The store's epoch, shared by every handle on the same URL in this process:
@@ -131,16 +133,30 @@ function bumpGlobal(state: StoreEpoch): void {
   state.untagged += 1;
   state.seq += 1;
   state.tagSeq.clear();
+  state.tagAt.clear();
 }
 
-function bumpTag(state: StoreEpoch, tag: string): void {
+function bumpTag(state: StoreEpoch, tag: string, now = Date.now()): void {
   if (state.tagSeq.size >= MAX_TAG_SEQ && !state.tagSeq.has(tag)) {
-    bumpGlobal(state);
-    return;
+    // Any tag last bumped more than MAX_TAG_AGE_MS ago can never invalidate a live cached entry
+    // (the hard ceiling on MISTRI_AUTH_SESSION_CACHE is MAX_TTL_S = 60s), so pruning expired tags
+    // avoids cluster-wide auth cache stampedes on large multi-tenant deployments.
+    const cutoff = now - MAX_TAG_AGE_MS;
+    for (const [oldTag, at] of state.tagAt) {
+      if (at > cutoff) break;
+      state.tagAt.delete(oldTag);
+      state.tagSeq.delete(oldTag);
+    }
+    if (state.tagSeq.size >= MAX_TAG_SEQ) {
+      bumpGlobal(state);
+      return;
+    }
   }
   state.untagged += 1;
   state.seq += 1;
   state.tagSeq.set(tag, state.seq);
+  state.tagAt.delete(tag);
+  state.tagAt.set(tag, now);
 }
 
 let listening = false;
@@ -238,13 +254,13 @@ export function createAuthStoreReads(
   const digest = storeKey(store);
   let shared: StoreEpoch;
   if (l2Override) {
-    shared = { value: 0, untagged: 0, seq: 0, tagSeq: new Map() };
+    shared = { value: 0, untagged: 0, seq: 0, tagSeq: new Map(), tagAt: new Map() };
     l2Override.subscribe(
       'auth.evict',
       (payload) => {
         const said = payload as { store?: unknown; tag?: unknown } | undefined;
         if (said?.store !== digest) return;
-        if (typeof said?.tag === 'string' && said.tag.length > 0) bumpTag(shared, said.tag);
+        if (typeof said?.tag === 'string' && said.tag.length > 0) bumpTag(shared, said.tag, clock());
         else bumpGlobal(shared);
       },
       () => bumpGlobal(shared),
@@ -252,7 +268,7 @@ export function createAuthStoreReads(
   } else {
     let epoch = epochs.get(store);
     if (!epoch) {
-      epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, tagSeq: new Map() }));
+      epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, tagSeq: new Map(), tagAt: new Map() }));
       byDigest.set(digest, epoch);
     }
     listen();
@@ -314,7 +330,7 @@ export function createAuthStoreReads(
 
   const evictTag = (tag: string) => {
     const before = shared.value;
-    bumpTag(shared, tag);
+    bumpTag(shared, tag, clock());
     const cache = l2();
     if (shared.value !== before) {
       if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });

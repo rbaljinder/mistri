@@ -55,19 +55,24 @@ import { withoutReadAudit, type ReadAuditSink } from '../readAudit.js';
 import { readAuditStoreOf } from '../readAuditStore.js';
 import { markStableCatalog } from '../live/liveReads.js';
 
-function forwardConfigByLabel(registry: RequestContext['registry'], owners: readonly string[]): Map<string, string | true> {
-  const byLabel = new Map<string, string | true>();
-  for (const owner of owners) {
-    const cfg = registry.configOf(owner) as
+const EMPTY_FORWARD_MAP: ReadonlyMap<string, string | true> = new Map();
+
+function forwardConfigByLabel(registry: RequestContext['registry'], owners: readonly string[]): ReadonlyMap<string, string | true> {
+  let byLabel: Map<string, string | true> | undefined;
+  for (let i = 0; i < owners.length; i++) {
+    const cfg = registry.configOf(owners[i]!) as
       | { name?: string; forwardUserBearer?: unknown; http?: { forwardUserBearer?: unknown } }
       | undefined;
     if (!cfg?.name) continue;
     const raw = cfg.http?.forwardUserBearer ?? cfg.forwardUserBearer;
     if (raw === undefined || raw === false) continue;
     const parsed = parseForwardUserBearer(raw, `connection "${cfg.name}"`);
-    if (parsed !== undefined) byLabel.set(cfg.name, parsed);
+    if (parsed !== undefined) {
+      byLabel ??= new Map();
+      byLabel.set(cfg.name, parsed);
+    }
   }
-  return byLabel;
+  return byLabel ?? EMPTY_FORWARD_MAP;
 }
 
 function wrapDelegatedHttpAdapter(
@@ -344,8 +349,18 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     /* Signed out: nobody, unless the App opens resources to the public (`auth.public`), and then only its public grant. */
     const visitor = typeof identity.id !== 'string' || !identity.id.trim();
     if (grantsByRole(host.app.app) && visitor && !host.app.app.auth?.public) throw new AppAccessDenied();
+    const pureDataReadPost =
+      ctx.req.method === 'POST' &&
+      (ctx.path === '/api/view/run' ||
+        ctx.path === '/api/query' ||
+        ctx.path === '/api/count' ||
+        ctx.path === '/api/count/each' ||
+        ctx.path === '/api/breakdown' ||
+        ctx.path === '/api/aggregate');
     /* A page that names its roles is not this principal's unless it holds one (appViewRoles.ts). */
-    ctx.configPages = pagesForRoles(ctx.configPages, visitor ? [] : sessionRoles(identity.role), host.app.app.auth);
+    if (!pureDataReadPost) {
+      ctx.configPages = pagesForRoles(ctx.configPages, visitor ? [] : sessionRoles(identity.role), host.app.app.auth);
+    }
     /* A new account's person row (`auth.me.create`), made on its first signed-in
        request through the App's own catalog and writer, before anything reads `me`. */
     const account = signedInAs(identity);
@@ -394,10 +409,12 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
         zone,
       );
       // A section this reader cannot read is left out, never the page (readablePage).
-      ctx.configPages = ctx.configPages
-        .flatMap((page) => readablePage(schema, page) ?? [])
-        .map((page) => validatePage(schema, page))
-        .filter((page) => !page.error);
+      if (!pureDataReadPost) {
+        ctx.configPages = ctx.configPages
+          .flatMap((page) => readablePage(schema, page) ?? [])
+          .map((page) => validatePage(schema, page))
+          .filter((page) => !page.error);
+      }
     } else {
       if (isRowPolicyApp(host.app.app)) {
         throw new HttpError(503, 'Application policy is unavailable.');
@@ -479,7 +496,7 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
         await withoutReadAudit(() => sayFor(host, resources!.schema, (request) => reads.query(request)));
       } else {
         locale = requestLocale(app, { person: undefined, visitor, req: ctx.req, res });
-        if (ctx.configPages.length) {
+        if (!pureDataReadPost && ctx.configPages.length) {
           const said = localizedApp(host.app, locale, undefined);
           if (said !== host.app) {
             const own = new Set(host.app.pages);
@@ -489,7 +506,7 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
         }
       }
       // A page's fields may name a rollup this reader's catalog serves; compute lazily on servedPage cache miss.
-      if (ctx.configPages.length) {
+      if (!pureDataReadPost && ctx.configPages.length) {
         let served: DatabaseSchema | undefined;
         const roleKey = visitor ? 'public' : verifiedRoles.join(',');
         ctx.configPages = ctx.configPages.flatMap((page) =>

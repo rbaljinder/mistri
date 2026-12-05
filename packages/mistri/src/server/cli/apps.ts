@@ -5,19 +5,22 @@
  * onto the config file's own.
  */
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
-import { relative, resolve } from 'node:path';
-import { isPublicCommandPage, isTenantApp, problemsOf } from '../../shared/app.js';
+import { existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { isPublicCommandPage, isTenantApp } from '../../shared/appModel.js';
+import { problemsOf } from '../../shared/appProblems.js';
 import { ticketKeyStart } from '../forms/publicTicket.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import { faultFrames, refusalHeadline, refusalReasonsBelow } from '@mistriwork/engine/shared/refusal.js';
-import { assertAppScopes, loadApp, mergeAppPages, type LoadedApp } from '../app/apps.js';
-import { BUILD_ENTRY_KINDS, type BuildEntryKind } from '../app/appBuild.js';
+import type { LoadedApp } from '../app/apps.js';
+import { assertAppScopes, mergeAppPages } from '../app/appScopes.js';
+import { BUILD_ENTRY_KINDS, BUILD_MANIFEST, loadBuiltApp, type BuildEntryKind } from '../app/appBuild.js';
 import { assertAppSearch } from '../app/appSearchRuntime.js';
 import { configurePublicFormLimits } from '@mistriwork/engine/server/http/rateLimit.js';
 import { configureSignInState } from '../auth/signInState.js';
 import { configureSharedCache } from '../cache/sharedCache.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
-import { assertNoBackstop } from '../tenant/tenantBackstopOwner.js';
+import { assertNoBackstop } from '../tenant/backstopCheck.js';
 import type { Options } from '@mistriwork/engine/server/cli/args.js';
 import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 
@@ -182,13 +185,17 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
       for (const { target, ...more } of appTargets) {
         /* --commands names the one --app's module; an App without it may keep commands.ts beside its manifest. */
         const own = opts.commands !== undefined && opts.apps?.length === 1 && resolve(opts.apps[0]) === resolve(target);
-        const loaded = await loadApp(target, {
+        const appOpts = {
           ...loadOptions,
           ...more,
           ...(presentation ? { presentation } : {}),
           ...(deploymentAuth ? { deploymentAuth } : {}),
           ...(own ? { commands: opts.commands } : {}),
-        });
+        };
+        const loaded =
+          more.entry === undefined && existsSync(join(target, BUILD_MANIFEST))
+            ? await loadBuiltApp(target, appOpts)
+            : await (await import('../app/apps.js')).loadApp(target, appOpts);
         /* A build is served with the entries it was built with (decision D9 of docs/bootstrap-plan.md): the build is
            the hashed record of the authority someone chose, and `migrate stores up` already reads it. A flag still
            names the build's own bundle or is refused (assertBuildEntries); a tenant App's policy is the build's. */
@@ -222,11 +229,16 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
         registry,
       );
       /* A bucket without credentials refuses the start, as a missing secrets key does; mistri check says it. */
-      const { bucketCredentialsProblem, probeBuckets } = await import('../files/fileStorage.js');
-      const noBucket = bucketCredentialsProblem(loadedApps.map((loaded) => loaded.app));
-      if (noBucket && !opts.checkApp) throw new Error(noBucket);
-      if (noBucket) console.warn(`warning: ${noBucket}`);
-      else if (!opts.checkApp) void probeBuckets(loadedApps.map((loaded) => loaded.app));
+      const hasFileResources = loadedApps.some((loaded) =>
+        Object.values(loaded.app.resources ?? {}).some((resource) => Boolean(resource.file)),
+      );
+      if (hasFileResources) {
+        const { bucketCredentialsProblem, probeBuckets } = await import('../files/fileStorage.js');
+        const noBucket = bucketCredentialsProblem(loadedApps.map((loaded) => loaded.app));
+        if (noBucket && !opts.checkApp) throw new Error(noBucket);
+        if (noBucket) console.warn(`warning: ${noBucket}`);
+        else if (!opts.checkApp) void probeBuckets(loadedApps.map((loaded) => loaded.app));
+      }
       /* With a cache named, public forms count their windows there, so every
          instance of the deployment spends one budget; without one, in this
          process, as before. Sign-in state (a status check's lockouts, its

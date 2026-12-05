@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
+import { captureAppAuthRuntime, createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
 import {
   acquireSqliteApiTokenObservation,
   acquireSqliteApiCommandTokenObservation,
-  captureAppAuthRuntime,
-  createAppAuth,
-} from '../packages/mistri/src/server/auth/auth.js';
+} from '../packages/mistri/src/server/auth/nativeSqliteTokenObservation.js';
 import { provisionSqliteApiTokenStore } from '../packages/mistri/src/server/auth/provisionSqliteApiTokenStore.js';
 import {
   issueSqliteApiToken,

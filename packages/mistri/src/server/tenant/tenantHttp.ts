@@ -2063,8 +2063,15 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
     /* The door this request came in by, for an audited resource's read (readAudit.ts). The authenticated host
        names it before dispatching here, and the assistant's own requests keep its `assistant`; a data server
        reached directly names it from the address. */
-    const instant = () => withRequestInstant(appNow(), work);
-    void (currentReadRoute() === undefined ? withReadRoute(readRouteOf((req.url ?? '/').split('?')[0], req.headers), instant) : instant())
+    /* Run inside an async boundary so a synchronous refusal in appNow() (e.g. clock step backward)
+       rejects into handleTenantHttpError and the finally cleanup instead of leaking pending/accepted. */
+    const run = async () => {
+      const instant = () => withRequestInstant(appNow(), work);
+      return currentReadRoute() === undefined
+        ? await withReadRoute(readRouteOf((req.url ?? '/').split('?')[0], req.headers), instant)
+        : await instant();
+    };
+    void run()
       .catch((error) => handleTenantHttpError({ req, res, path, app, ownership, completedWrite, writtenTable }, error))
       .catch(() => {
         if (!res.destroyed) res.destroy();

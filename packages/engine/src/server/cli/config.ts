@@ -85,6 +85,8 @@ export interface StartupConfig {
   /** `"auth": { "<app>": { "store": "…" } }`, as written: where one deployment keeps an App's accounts and sessions,
       which wins over the App's own `auth.store` (mistri app/deploymentAuth.ts). Never read by the browser. */
   auth?: unknown;
+  /** Parsed top-level `"analytics"` section from `loadConfig`, when present. */
+  analytics?: unknown;
 }
 
 /**
@@ -128,6 +130,9 @@ export async function readStartupConfig(
       read.configPath = config.path;
       read.loadedConfigSignature = JSON.stringify(config);
       read.loadedConfigText = await readFile(config.path, 'utf8');
+      if ('analytics' in config && (config as { analytics?: unknown }).analytics !== undefined) {
+        read.analytics = (config as { analytics?: unknown }).analytics;
+      }
       for (const c of config.connections) {
         registry.add({
           name: c.name,
@@ -181,23 +186,27 @@ export async function readStartupConfig(
           console.log(`${product()}: ${read.environmentTargetNote}`);
         }
       }
-      /* Re-read rather than widening `loadConfig`'s return: connections are
-         the file's reason to exist and views are a second, independent
-         section of it. One extra read of a small file at startup buys the
-         connection loader staying exactly as it was. */
-      read.views = parseViewsConfig(JSON.parse(await readFile(config.path, 'utf8')) as unknown, config.path);
+      /* Parse once from loadedConfigText instead of re-reading the file for each section. */
+      const rawConfig = JSON.parse(read.loadedConfigText) as {
+        apps?: unknown;
+        mount?: unknown;
+        basePath?: unknown;
+        presentation?: unknown;
+        auth?: unknown;
+      };
+      read.views = parseViewsConfig(rawConfig, config.path);
       if (read.views.length) {
         console.log(`${product()}: ${read.views.length} view(s) from ${config.path}`);
       }
-      read.queries = parseQueriesConfig(JSON.parse(await readFile(config.path, 'utf8')) as unknown, config.path);
+      read.queries = parseQueriesConfig(rawConfig, config.path);
       if (read.queries.length) {
         console.log(`${product()}: ${read.queries.length} saved SQL statement(s) from ${config.path}`);
       }
-      read.pages = parsePagesConfig(JSON.parse(await readFile(config.path, 'utf8')) as unknown, config.path);
+      read.pages = parsePagesConfig(rawConfig, config.path);
       if (read.pages.length) {
         console.log(`${product()}: ${read.pages.length} page(s) from ${config.path}`);
       }
-      read.layouts = parseLayoutsConfig(JSON.parse(await readFile(config.path, 'utf8')) as unknown, config.path);
+      read.layouts = parseLayoutsConfig(rawConfig, config.path);
       if (read.layouts.length) {
         console.log(`${product()}: ${read.layouts.length} record layout(s) from ${config.path}`);
       }
@@ -206,7 +215,7 @@ export async function readStartupConfig(
          and a path written next to it should keep pointing at the thing
          next to it. `env` is what that App's definition may read of the
          environment; nothing else reaches it (apps.ts, importFresh). */
-      const rawApps = (JSON.parse(await readFile(config.path, 'utf8')) as { apps?: unknown }).apps;
+      const rawApps = rawConfig.apps;
       if (rawApps !== undefined) {
         const entries = Array.isArray(rawApps) ? rawApps : [undefined];
         read.apps = entries.map((entry, i) => {
@@ -228,12 +237,7 @@ export async function readStartupConfig(
       }
       /* Where the Apps are served, beside which Apps: a deployment's fact,
          checked with the flags' own rule once the Apps are loaded (main). */
-      const { mount, basePath, presentation, auth } = JSON.parse(await readFile(config.path, 'utf8')) as {
-        mount?: unknown;
-        basePath?: unknown;
-        presentation?: unknown;
-        auth?: unknown;
-      };
+      const { mount, basePath, presentation, auth } = rawConfig;
       if (presentation !== undefined) read.presentation = presentation;
       if (auth !== undefined) read.auth = auth;
       if (mount !== undefined) {

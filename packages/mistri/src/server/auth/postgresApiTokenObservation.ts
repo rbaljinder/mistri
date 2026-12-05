@@ -106,6 +106,16 @@ SELECT
   (SELECT row_to_json(tok_lock) FROM tok_lock) AS token,
   (SELECT row_to_json(parent_row) FROM parent_row) AS parent,
   (SELECT row_to_json(meta) FROM meta) AS meta`;
+const catalogScopeOperationsCache = new WeakMap<object, readonly ReturnType<typeof scopeOperation>[]>();
+function cachedCatalogScopeOperations(catalog: { readonly operations: readonly Parameters<typeof scopeOperation>[0][] }) {
+  let ops = catalogScopeOperationsCache.get(catalog);
+  if (!ops) {
+    ops = Object.freeze(catalog.operations.map((operation) => Object.freeze(scopeOperation(operation))));
+    catalogScopeOperationsCache.set(catalog, ops);
+  }
+  return ops;
+}
+
 /** `commands` is the combined read + command catalog from
  * `captureApiTokenCommandContext`, exactly as the SQLite observer takes it;
  * without it the App must be a read-only API context, as before. */
@@ -151,9 +161,7 @@ export async function observePostgresAccountToken(
     const id = apiTokenSecretId(rawCredential);
     const expectedBinding = encodeApiTokenStoreBinding(app.id, storeId);
     const scopeOperations =
-      tenant || commands
-        ? Object.freeze((tenant ?? commands)!.operations.map((operation) => Object.freeze(scopeOperation(operation))))
-        : cachedReadScopeOperations(app, schema!);
+      tenant || commands ? cachedCatalogScopeOperations((tenant ?? commands)!) : cachedReadScopeOperations(app, schema!);
     // Only the facts narrowApiTokenScope reads are retained across awaits.
     // The complete parsed App remains the trusted catalog construction input.
     const scopedApp = {

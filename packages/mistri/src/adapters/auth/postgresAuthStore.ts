@@ -32,16 +32,22 @@ import { createHash } from 'node:crypto';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { RUNTIME_SCHEMA, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
-import { postgresRuntimeSchemaProblems } from '@mistriwork/engine/adapters/postgresMaintenance.js';
+import { postgresRuntimeSchemaProblems, withPostgresMaintenanceTransaction } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import type { PgPool, PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import {
   ensurePostgresStoreMeta,
   postgresStoreMetaReady,
+  postgresStoreMetaRowsReady,
   postgresStoreMetaTableReady,
   postgresStoreMetaVersion,
 } from '@mistriwork/engine/adapters/storeMeta.js';
-import { withPostgresMaintenanceTransaction, type PostgresRelationDescription } from '../commands/postgresCommandJournal.js';
-import { describePostgresRelations, foldRelations, layoutTrust, type LayoutTrust } from '../commands/postgresRelations.js';
+import {
+  describePostgresRelations,
+  foldRelations,
+  layoutTrust,
+  type LayoutTrust,
+  type PostgresRelationDescription,
+} from '../commands/postgresRelations.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
   API_TOKEN_STORE_ID,
@@ -746,7 +752,7 @@ const SCIM_MARKER = scimRelations[0]?.name;
 let tokenMarker: string | undefined;
 let tokenCount: number | undefined;
 
-function matchVariant(described: readonly PostgresRelationDescription[]): LayoutVariant | undefined {
+function matchVariant(described: readonly PostgresRelationDescription[], alreadyFolded = false): LayoutVariant | undefined {
   if (tokenMarker === undefined) {
     const tokenCatalog = postgresApiTokenCatalog();
     tokenMarker = tokenCatalog[0]?.name ?? '';
@@ -765,7 +771,7 @@ function matchVariant(described: readonly PostgresRelationDescription[]): Layout
     coreRelations.length + (hasIdp ? idpRelations.length : 0) + (hasScim ? scimRelations.length : 0) + (hasTokens ? tokenCount! : 0);
   if (described.length !== expectedCount) return undefined;
   const candidate = variantFor(hasIdp, hasScim, hasTokens);
-  return digestFolded(foldRelations(described)) === candidate.digest ? candidate : undefined;
+  return digestFolded(alreadyFolded ? described : foldRelations(described)) === candidate.digest ? candidate : undefined;
 }
 
 const poolLayoutTrusts = new WeakMap<PgPool, LayoutTrust>();
@@ -808,9 +814,13 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
       `SAVEPOINT auth_store_attest; RELEASE SAVEPOINT auth_store_attest; SET LOCAL search_path TO ${POSTGRES_AUTH_SEARCH_PATH}`,
     );
     const described = await describePostgresRelations(client, POSTGRES_AUTH_PREFIX);
-    const matched = matchVariant(described);
+    const matched = matchVariant(described, true);
     same = Boolean(matched && (!required?.federation || matched.idp) && (!required?.scim || matched.scim));
     if (same) {
+      const expectedMeta = [
+        { storeId: POSTGRES_AUTH_STORE_ID, expectedVersion: POSTGRES_AUTH_STORE_VERSION },
+        ...(matched?.tokens ? [{ storeId: API_TOKEN_STORE_ID, expectedVersion: API_TOKEN_STORE_VERSION }] : []),
+      ];
       if (pipelines) {
         const [authProblems, metaTableReady] = await Promise.all([
           postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX),
@@ -821,10 +831,9 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
           if (!metaTableReady) {
             same = false;
           } else {
-            const [authMeta, tokenMeta] = await Promise.all([
-              postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION),
-              matched?.tokens ? postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION) : Promise.resolve(null),
-            ]);
+            const rows = await postgresStoreMetaRowsReady(client, expectedMeta, true);
+            const authMeta = rows?.get(POSTGRES_AUTH_STORE_ID) ?? null;
+            const tokenMeta = matched?.tokens ? (rows?.get(API_TOKEN_STORE_ID) ?? null) : null;
             same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
             if (same && matched?.tokens) {
               same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
@@ -834,12 +843,13 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
       } else {
         problems = await postgresRuntimeSchemaProblems(client, POSTGRES_AUTH_PREFIX);
         if (!problems.length) {
-          const authMeta = await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
+          const rows = await postgresStoreMetaRowsReady(client, expectedMeta);
+          const authMeta = rows?.get(POSTGRES_AUTH_STORE_ID) ?? null;
+          const tokenMeta = matched?.tokens ? (rows?.get(API_TOKEN_STORE_ID) ?? null) : null;
           same = Boolean(authMeta && authMeta.bindingJson === null && !authMeta.immutable);
-        }
-        if (same && !problems.length && matched?.tokens) {
-          const tokenMeta = await postgresStoreMetaReady(client, API_TOKEN_STORE_ID, API_TOKEN_STORE_VERSION);
-          same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+          if (same && matched?.tokens) {
+            same = Boolean(tokenMeta && !tokenMeta.immutable && parseApiTokenStoreBinding(tokenMeta.bindingJson) !== null);
+          }
         }
       }
     }

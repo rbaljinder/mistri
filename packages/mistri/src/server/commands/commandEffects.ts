@@ -21,6 +21,7 @@
  * is never read, and nothing it says reaches a transaction. A system that
  * has something to report calls a command.
  */
+import { WEBHOOK_NAME } from '../webhooks.js';
 import { chainZone } from './currentZone.js';
 import { createHash } from 'node:crypto';
 import { isPromise, isProxy } from 'node:util/types';
@@ -163,7 +164,7 @@ function projected<Payload>(
   return isPromise(body) ? body.then(finish) : finish(body);
 }
 /* A webhook connection's name: what `post` names and the config file declares. */
-export const WEBHOOK_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+export { WEBHOOK_NAME };
 const EFFECT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 interface DeclaredEffect {

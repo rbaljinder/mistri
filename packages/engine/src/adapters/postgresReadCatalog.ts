@@ -7,7 +7,7 @@ import { snapshot } from './commands/canonicalJson.js';
 import { assertScopeCatalog, captureScopeCatalog } from '../shared/scopeCatalog.js';
 import type { DatabaseSchema } from '../shared/schema.js';
 import { isProxy } from 'node:util/types';
-export { isTrustedSnapshotRows } from './postgresReadSnapshot.js';
+export { isTrustedSnapshotRows, isTrustedSnapshotTuples } from './postgresReadSnapshot.js';
 
 export interface PostgresReadDependency {
   readonly schema: string;
@@ -16,7 +16,7 @@ export interface PostgresReadDependency {
 export interface PinnedPostgresRead {
   readonly schema: DatabaseSchema;
   assertCurrent(): void;
-  execute(statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }): Promise<QueryResult>;
+  execute(statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[]; tupleRows?: true }): Promise<QueryResult>;
 }
 export interface PinnedPostgresReadOwner {
   readonly schema: DatabaseSchema;
@@ -50,8 +50,13 @@ const id = (value: PostgresReadDependency) => JSON.stringify([value.schema, valu
 
 const LONE_SURROGATE = /\p{Cs}/u;
 
+const capturedFragments = new WeakSet<object>();
+
 /** Fast capture for plain `{ text, params }` SQL fragments with scalar params, avoiding canonical JSON stringification on every query. */
 function captureSqlFragment(statement: unknown): SqlFragment {
+  if (statement && typeof statement === 'object' && capturedFragments.has(statement)) {
+    return statement as SqlFragment;
+  }
   if (statement && typeof statement === 'object' && !Array.isArray(statement) && !isProxy(statement)) {
     const proto = Object.getPrototypeOf(statement);
     if (proto === Object.prototype || proto === null) {
@@ -108,7 +113,12 @@ function captureSqlFragment(statement: unknown): SqlFragment {
                 break;
               }
             }
-            if (fastOk) return Object.freeze({ text, params: Object.freeze(params) }) as unknown as SqlFragment;
+            if (fastOk) {
+              const frozen = Object.freeze({ text, params: Object.freeze(params) }) as unknown as SqlFragment;
+              capturedFragments.add(frozen as object);
+              if (Object.isFrozen(statement) && Object.isFrozen(rawParams)) capturedFragments.add(statement);
+              return frozen;
+            }
           }
         }
       }
@@ -120,15 +130,21 @@ function captureSqlFragment(statement: unknown): SqlFragment {
 function captureExecuteHint(hint?: {
   binary?: true;
   numericColumns?: readonly string[];
-}): { binary?: true; numericColumns?: readonly string[] } | undefined {
+  tupleRows?: true;
+}): { binary?: true; numericColumns?: readonly string[]; tupleRows?: true } | undefined {
   if (!hint) return undefined;
   const binary = hint.binary === true ? (true as const) : undefined;
+  const tupleRows = hint.tupleRows === true ? (true as const) : undefined;
   const numericColumns =
     Array.isArray(hint.numericColumns) && hint.numericColumns.length
       ? Object.freeze(hint.numericColumns.filter((col): col is string => typeof col === 'string'))
       : undefined;
-  if (!binary && !numericColumns?.length) return undefined;
-  return { ...(binary ? { binary } : {}), ...(numericColumns?.length ? { numericColumns } : {}) };
+  if (!binary && !tupleRows && !numericColumns?.length) return undefined;
+  return {
+    ...(binary ? { binary } : {}),
+    ...(tupleRows ? { tupleRows } : {}),
+    ...(numericColumns?.length ? { numericColumns } : {}),
+  };
 }
 
 function dependencies(raw: readonly PostgresReadDependency[]): readonly PostgresReadDependency[] {

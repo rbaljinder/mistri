@@ -19,7 +19,7 @@ import type { ReadyAnswer } from '@mistriwork/engine/server/http/probes.js';
 const CONCURRENCY = 4;
 
 interface WarmupReader {
-  readActiveTenants(): Promise<readonly { readonly id: string }[]>;
+  readActiveTenants(options?: { readonly limit?: number }): Promise<readonly { readonly id: string }[]>;
   readServiceAnchors(tenantId: string | null): Promise<unknown>;
 }
 
@@ -45,7 +45,8 @@ export function startTenantWarmup(
   const settled = (async () => {
     let ids: string[];
     try {
-      ids = (await reader.readActiveTenants()).map((tenant) => tenant.id);
+      const limit = options.maxTenants !== undefined && options.maxTenants > 0 ? options.maxTenants : undefined;
+      ids = (await reader.readActiveTenants(limit !== undefined ? { limit } : undefined)).map((tenant) => tenant.id);
     } catch {
       // Not knowing the tenants is not a reason to refuse traffic for ever: each opens on its first request, as before.
       log('mistri: the tenants could not be listed to open at start; each opens on its first request.');

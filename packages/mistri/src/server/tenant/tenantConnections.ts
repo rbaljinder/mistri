@@ -46,10 +46,16 @@ export function forgetTenantPools(): void {
   forgetBackstopRoles();
 }
 
-/* The owner's pool under the row-security backstop: what crosses tenants by design (a public address resolved, the
-   jobs' sweep of every tenant, administration, enrollment's catalog) is a small share of the traffic, and it must
-   not take a connection the role's request pool is counting on. */
-const OWNER_POOL = Object.freeze({ read: 8, write: 4 });
+/* The owner's pool under the row-security backstop: scales proportionally with the configured request pool
+   (keeping the { read: 8, write: 4 } floor on small deployments while lifting the ceiling up to { read: 32, write: 16 }
+   when operators tune wider pools for large multi-tenant clusters). */
+function ownerPoolFor(url: string): Readonly<{ read: number; write: number }> {
+  const { readers, writers } = tenantPoolSizes(url);
+  return Object.freeze({
+    read: Math.max(8, Math.min(32, Math.ceil(readers / 2))),
+    write: Math.max(4, Math.min(16, Math.ceil(writers / 2))),
+  });
+}
 
 /* Each tenant database's backstop, by its runtime URL and each replica's (declareTenantBackstop). */
 const backstops = new Map<string, Readonly<{ owner: string; role: string }>>();
@@ -58,7 +64,7 @@ const backstops = new Map<string, Readonly<{ owner: string; role: string }>>();
  * Say that the tenant database on `url` runs under the row-security backstop (docs/postgresql.md): `url` and
  * `replicas` connect as the runtime `role`, `owner` as `ownerRole`, which owns the tables. Declared once enrollment
  * has attested the pair (tenantEnrollment.ts); from then on `tenantAdapter` hands the runtime's adapters the role,
- * and an `'owner'` adapter the owner's own small pool.
+ * and an `'owner'` adapter the owner's own pool.
  */
 export function declareTenantBackstop(
   url: string,
@@ -67,7 +73,7 @@ export function declareTenantBackstop(
   declareBackstopRoles(backstop.role, backstop.ownerRole);
   const entry = Object.freeze({ owner: backstop.owner, role: backstop.role });
   for (const each of [url, ...(backstop.replicas ?? [])]) backstops.set(each, entry);
-  if (!declared.has(backstop.owner)) declareTenantPool(backstop.owner, OWNER_POOL);
+  if (!declared.has(backstop.owner)) declareTenantPool(backstop.owner, ownerPoolFor(url));
 }
 
 /** The backstop declared on `url` — the owner's URL and the runtime role the pinned policy binds — or undefined. */

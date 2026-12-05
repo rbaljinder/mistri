@@ -48,7 +48,9 @@ export function mistriWorker(options: MistriWorkerOptions) {
 
 function isEventStreamRequest(request: Request): boolean {
   if (request.method !== 'GET') return false;
-  if ((request.headers.get('accept') ?? '').toLowerCase().includes('text/event-stream')) return true;
+  const accept = request.headers.get('accept');
+  if (accept && accept.toLowerCase().includes('text/event-stream')) return true;
+  if (!request.url.includes('/api/live')) return false;
   try {
     return new URL(request.url).pathname.endsWith('/api/live');
   } catch {

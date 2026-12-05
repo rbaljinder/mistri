@@ -317,6 +317,42 @@ export async function postgresStoreMetaReady(client: PgQuery, storeId: string, e
   }
 }
 
+/** Attest `mistri.store_meta` once and read multiple store rows in a single query. */
+export async function postgresStoreMetaRowsReady(
+  client: PgQuery,
+  expected: ReadonlyArray<{ readonly storeId: string; readonly expectedVersion: number }>,
+  tableAlreadyVerified = false,
+): Promise<Map<string, StoreMetaRow> | null> {
+  if (!tableAlreadyVerified && !(await postgresStoreMetaTableReady(client))) return null;
+  if (expected.length === 0) return new Map();
+  try {
+    const ids = expected.map((entry) => entry.storeId);
+    const rows = (
+      await client.query(`SELECT store_id, version, binding_json, immutable FROM ${PG_TABLE} WHERE store_id = ANY($1::text[])`, [ids])
+    ).rows as Array<{ store_id?: unknown; version?: unknown; binding_json?: unknown; immutable?: unknown }>;
+    const byId = new Map<string, StoreMetaRow>();
+    for (const row of rows) {
+      const version = Number(row.version);
+      if (typeof row.store_id !== 'string' || !Number.isInteger(version)) return null;
+      if (row.binding_json !== null && typeof row.binding_json !== 'string') return null;
+      if (typeof row.immutable !== 'boolean') return null;
+      byId.set(row.store_id, {
+        storeId: row.store_id,
+        version,
+        bindingJson: row.binding_json,
+        immutable: row.immutable,
+      });
+    }
+    for (const entry of expected) {
+      const row = byId.get(entry.storeId);
+      if (!row || row.version !== entry.expectedVersion) return null;
+    }
+    return byId;
+  } catch {
+    return null;
+  }
+}
+
 /** Best-effort version read for `layoutRefusal(...)` diagnostics. */
 export async function postgresStoreMetaVersion(client: PgQuery, storeId: string): Promise<number | null> {
   return (await postgresStoreMetaRow(client, storeId))?.version ?? null;

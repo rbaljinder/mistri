@@ -21,36 +21,28 @@
  *     journal and the write scope already read.
  */
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
-import { pathToFileURL } from 'node:url';
-import { loadBundledBetterAuth } from './betterAuthBundle.js';
+import { installedBetterAuthVersion } from './betterAuthBundle.js';
+import { loadBetterAuthModules, sessionCookieName, type AuthLike, type LoadedBetterAuthModules } from './betterAuthLoader.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
-import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/app.js';
+import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/appModel.js';
 import { isAuthProvider } from '../../shared/appAuthGrants.js';
 import type { FederatedProviderConfig } from './identityConfig.js';
-import type { Jose } from './identityProviders.js';
 import type { FederatedSignIn } from './identityRoles.js';
-import { buildAuthFederation } from './authFederation.js';
 import type { UserAccessTokenOptions } from './delegatedTokens.js';
 import type { LogoutContext } from './backchannelLogout.js';
-import { surfaceFor } from '../../shared/appSurfaces.js';
+import { surfaceFor } from '../../shared/surfaceLookup.js';
 import { sessionRoles as readerRoles } from '../../shared/appViewRoles.js';
 import { isSurfaceToken, issueSurfaceToken, readSurfaceToken, surfaceTokenTtl, SurfaceTokenRefused } from './surfaceToken.js';
-import { LOADED_APP_KEYS, type LoadedApp } from '../app/apps.js';
+import { LOADED_APP_KEYS } from '../app/appKeys.js';
+import type { LoadedApp } from '../app/apps.js';
 import { configLocations } from '@mistriwork/engine/server/config/locations.js';
-import { createAccountProfileHandler, type AccountProfileApi } from './accountProfile.js';
+import { createAccountProfileHandler } from './accountProfile.js';
 import { createAccountAdministration, type AccountAdminApi, type AccountAdministrationRuntime } from './accountAdministration.js';
 import { ADMIN_ROLE, rolesOf } from '../../shared/accountAdministration.js';
-import {
-  accountAuditPlugin,
-  createAccountAuditStore,
-  provisionSqliteAccountAudit,
-  type AuditAdapter,
-  type AuditTransactions,
-} from './accountAudit.js';
+import { accountAuditPlugin, createAccountAuditStore, provisionSqliteAccountAudit, type AuditAdapter } from './accountAudit.js';
 import { TEST_AUTH_LIMITS, authLimitsOffForTests, closedNativeAdminPath, homeRealm, nativeAdminPath } from './requestRules.js';
 export { TEST_AUTH_LIMITS };
 import { identityStorePlugin } from './identityStore.js';
@@ -67,6 +59,7 @@ import {
   assertAuthStoreSeparation,
   assertPostgresAuthStoreSeparation,
   assertPostgresAuthStoreServerSeparation,
+  preparePostgresAuthStoreServerSeparation,
   type AuthStoreExclusion,
   type PostgresSeparationConnection,
 } from './authStoreSeparation.js';
@@ -100,7 +93,6 @@ import {
 } from '@mistriwork/engine/server/startupWarnings.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-import type { createSqliteAccountCommandTokenObserver } from './sqliteApiTokenObservation.js';
 
 import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
 
@@ -109,7 +101,6 @@ import { timedSum } from '@mistriwork/engine/adapters/telemetry/serverTiming.js'
 import type { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
 
 import { createNativeSignInAge, RECENT_SIGN_IN_MAX_MS } from './nativeSignInAge.js';
-import { acquirePostgresTokenObservation, acquireSqliteTokenObservation } from './nativeTokenObservation.js';
 import type { EmailTransport } from '../email/email.js';
 import { appAuthProviders, passwordResetDelivery } from './authProviders.js';
 import { embedProblems, issuersFor, type EmbedIssuerConfig } from '../embed/issuerConfig.js';
@@ -309,9 +300,9 @@ const oauthOf = (runtime: AppAuthRuntime) => {
   return oauth ? { oauth } : {};
 };
 const writeEpochOf = (runtime: AppAuthRuntime) => nativeTokenReads.get(runtime)?.writeEpoch?.();
-// What the token observers (nativeTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
+// What the token observers (nativeTokenObservation.ts / nativeSqliteTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
 const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf, writeEpochOf };
-const nativeFileOwner = { capture: captureAppAuthRuntime, stores: nativeTokenFiles, oauthOf };
+export const nativeSqliteTokenOwner = { capture: captureAppAuthRuntime, stores: nativeTokenFiles, oauthOf };
 
 /** Native issued-proof age only; not a support grant or a structural provider port. */
 export function captureNativeSignInAge(runtime: AppAuthRuntime) {
@@ -342,6 +333,7 @@ export function captureHostSignIn(runtime: AppAuthRuntime): HostSignIn | undefin
 /** Genuine native-pool observation only. The composition owner must retire
  * and drain this capability before closing auth; this is not HTTP admission. */
 export async function acquirePostgresApiTokenObservation(runtime: AppAuthRuntime, app: AppDef, schema: DatabaseSchema) {
+  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
   return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, schema);
 }
 
@@ -355,6 +347,7 @@ export async function acquirePostgresApiCommandTokenObservation(
   registry: Parameters<typeof captureApiTokenCommandContext>[2],
   evidence: Parameters<typeof captureApiTokenCommandContext>[3],
 ) {
+  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
   return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, schema, { registry, evidence });
 }
 
@@ -363,6 +356,7 @@ export async function acquirePostgresApiCommandTokenObservation(
  * deployment's attested ownership — its reads and, when it exposes them, its
  * commands. Bound tokens only; never the ordinary command evidence. */
 export async function acquirePostgresApiTenantTokenObservation(runtime: AppAuthRuntime, app: AppDef, catalog: ApiTenantCatalog) {
+  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
   return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, undefined, undefined, catalog);
 }
 
@@ -375,34 +369,6 @@ export async function acquireApiTokenStoreOperation(runtime: AppAuthRuntime, app
   if (file) return sqliteOAuthStore(file, appId);
   const pool = nativeTokenPools.get(runtime);
   return pool ? postgresOAuthStore(pool, appId) : denyTenant();
-}
-
-/** Explicit private capability acquisition, not bearer admission. Only a
- * genuinely registered runtime supplies the native file; App/schema are the
- * trusted host's captured catalog, not proof of a serving deployment epoch. */
-export function acquireSqliteApiTokenObservation(runtime: AppAuthRuntime, app: AppDef, schema: DatabaseSchema) {
-  return acquireSqliteTokenObservation(nativeFileOwner, runtime, app, schema);
-}
-
-/** Explicit private command-capable counterpart. Same genuine runtime/native
- * file proof and opaque observation lifetime; not command execution admission. */
-export function acquireSqliteApiCommandTokenObservation(
-  runtime: AppAuthRuntime,
-  app: AppDef,
-  schema: DatabaseSchema,
-  registry: Parameters<typeof createSqliteAccountCommandTokenObserver>[2],
-  evidence: Parameters<typeof createSqliteAccountCommandTokenObserver>[3],
-) {
-  return acquireSqliteTokenObservation(nativeFileOwner, runtime, app, schema, { registry, evidence });
-}
-
-/** A tenant App's token observation on the native file, scoped by the tenant
- * catalog trusted composition built from the deployment's attested ownership —
- * its reads and, when it exposes them, its commands. Bound tokens only; never
- * the ordinary command evidence. Not membership observation: that is the
- * tenant runtime's, in the business store. */
-export function acquireSqliteApiTenantTokenObservation(runtime: AppAuthRuntime, app: AppDef, catalog: ApiTenantCatalog) {
-  return acquireSqliteTokenObservation(nativeFileOwner, runtime, app, undefined, undefined, catalog);
 }
 
 export function captureAppAuthRuntime(runtime: AppAuthRuntime): AppAuthRuntimeBinding {
@@ -1184,93 +1150,6 @@ export async function createAppAuth(
     ((opts.scim?.length ?? 0) > 0 ||
       spec.providers.some((p) => typeof p === 'string' && p.startsWith('saml')) ||
       (opts.identity ?? []).some((provider) => (provider as { protocol?: unknown }).protocol === 'saml'));
-  const canPreopenPgStore =
-    postgres &&
-    !hasExternalAuthPlugins &&
-    (!sessions || (environment.BETTER_AUTH_SECRET ?? '').trim().length >= 32) &&
-    !opts.scim?.length &&
-    !opts.identity?.length &&
-    spec.providers.every((p) => typeof p === 'string' && !p.startsWith('oidc') && !p.startsWith('saml'));
-  const earlyPgStore = canPreopenPgStore ? openPostgresAuthStore(store, { federation: false, scim: false }) : undefined;
-  void earlyPgStore?.catch(() => {});
-  let bundledAuth: Awaited<ReturnType<typeof loadBundledBetterAuth>>;
-  try {
-    bundledAuth = hasExternalAuthPlugins ? undefined : await loadBundledBetterAuth();
-  } catch (err) {
-    void earlyPgStore?.then(
-      (h) => h.close(),
-      () => {},
-    );
-    throw err;
-  }
-  const load = async (name: string): Promise<Record<string, unknown>> => {
-    if (bundledAuth && Object.hasOwn(bundledAuth.modules, name)) return bundledAuth.modules[name]!;
-    try {
-      return (await import(name)) as Record<string, unknown>;
-    } catch {
-      throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
-    }
-  };
-  const [{ betterAuth }, { toNodeHandler, fromNodeHeaders }, { admin }, { createAuthMiddleware }, { transactions, jose, APIError }] =
-    bundledAuth
-      ? [
-          bundledAuth.modules['better-auth'] as { betterAuth: (o: Record<string, unknown>) => AuthLike },
-          bundledAuth.modules['better-auth/node'] as {
-            toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-            fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
-          },
-          bundledAuth.modules['better-auth/plugins/admin'] as { admin: (o: Record<string, unknown>) => unknown },
-          bundledAuth.modules['better-auth/api'] as {
-            createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
-          },
-          {
-            transactions: bundledAuth.transactions as AuditTransactions & { tryGetCurrentAuthEndpointContext(): object | undefined },
-            jose: bundledAuth.jose as Jose,
-            APIError: bundledAuth.APIError,
-          },
-        ]
-      : await Promise.all([
-          load('better-auth') as Promise<{ betterAuth: (o: Record<string, unknown>) => AuthLike }>,
-          load('better-auth/node') as Promise<{
-            toNodeHandler: (a: AuthLike) => (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-            fromNodeHeaders: (h: IncomingMessage['headers']) => Headers;
-          }>,
-          load('better-auth/plugins/admin') as Promise<{ admin: (o: Record<string, unknown>) => unknown }>,
-          load('better-auth/api') as Promise<{
-            createAuthMiddleware: Parameters<typeof signInLockoutPlugin>[0]['createAuthMiddleware'];
-          }>,
-          /* Better Auth's own transaction context, which its adapter calls read: the
-           account-administration trail joins a change's transaction through it. The
-           context lives in module state, so it must be the very copy better-auth
-           loaded: resolved from better-auth's own place, never ours, a second copy
-           (another version hoisted beside it) would put the trail outside the
-           change's transaction without a word. */
-          (async () => {
-            try {
-              const fromBetterAuth = createRequire(import.meta.resolve('better-auth'));
-              const beside = async (name: string) =>
-                (await import(pathToFileURL(fromBetterAuth.resolve(name)).href)) as Record<string, unknown>;
-              const [txMod, joseMod, errorMod] = await Promise.all([
-                beside('@better-auth/core/context'),
-                /* The ID token verifier (identityProviders.ts): jose, the copy
-                 Better Auth itself verifies with, and its error class, so a hook's
-                 refusal is one Better Auth recognises and sends back with a code. */
-                beside('jose'),
-                beside('@better-auth/core/error'),
-              ]);
-              return {
-                transactions: txMod as unknown as AuditTransactions & {
-                  tryGetCurrentAuthEndpointContext(): object | undefined;
-                },
-                jose: joseMod as unknown as Jose,
-                APIError: errorMod.APIError as new (status: string, body: { code: string; message: string }) => Error,
-              };
-            } catch {
-              throw new Error(`${at}: "auth" needs the better-auth package. Install it with: npm install better-auth`);
-            }
-          })(),
-        ]);
-
   const secret = sessions
     ? (environment.BETTER_AUTH_SECRET ?? '').trim()
     : Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
@@ -1280,45 +1159,11 @@ export async function createAppAuth(
         'generated once and kept: `openssl rand -base64 32`. Sessions are signed with it.',
     );
   }
-
   const isDevAuth = opts.development === true && environment.NODE_ENV !== 'production';
   const mail = transport ? { send: transport.send.bind(transport), app: loaded.app.name } : undefined;
   const providers = sessions ? appAuthProviders(spec, environment, at, mail, isDevAuth) : {};
-  /* Identity providers: each `oidc('<name>')` or `saml('<name>')` the App
-     names is the config file's entry of that name, and `oidc.tenants()` and
-     `saml.tenants()` are every entry of that kind a tenant owns. A process
-     that signs no one in needs none of them. */
-  const federation = sessions
-    ? await buildAuthFederation({
-        app: loaded.app,
-        spec,
-        ...(opts.identity ? { identity: opts.identity } : {}),
-        baseURL: opts.baseURL,
-        at,
-        environment,
-        development: opts.development === true,
-        jose,
-        APIError,
-        current: () => transactions.tryGetCurrentAuthEndpointContext() ?? undefined,
-        load,
-        ...(absoluteMs !== undefined ? { absoluteMs } : {}),
-        ...(federatedSignIn ? { federatedSignIn } : {}),
-      })
-    : undefined;
   const passwordReset = sessions && passwordResetDelivery(spec, environment, at, Boolean(mail)) !== undefined;
   if (passwordReset && !mail && opts.development !== true) warnOnce(`reset-without-mail ${loaded.app.id}`, RESET_WITHOUT_MAIL_WARNING);
-  /* Hosts that sign their own people in here (embed/): each issuer the config
-     file names for this App, its key read now so a missing secret refuses
-     startup. A process that signs no one in trusts none. */
-  const embedded = (() => {
-    if (!sessions || !opts.embed?.length) return [];
-    const configs = issuersFor(loaded.app.id, captureTenantData([...opts.embed]));
-    const problems = embedProblems(loaded.app, configs);
-    if (problems.length) throw new Error(`${at}: ${problems[0]}`);
-    return embedIssuers(configs, jose, environment, at);
-  })();
-  const embedPlugin = embedded.length ? await embedSignInPlugin(load) : undefined;
-  const hostPlugin = sessions ? await hostSignInPlugin(load) : undefined;
   /* The authorization server that issues for this App (api/oauthConfig.ts):
      judged now, before the store opens, as an identity provider is. Its
      consent is a session's, so a process that signs no one in serves none. */
@@ -1340,10 +1185,77 @@ export async function createAppAuth(
     }
     return { config, home, ceiling: Object.freeze(oauthRoleCeiling(loaded.app, config)) };
   })();
-
   /* The directories that provision this App (scimConfig.ts), judged before the store opens: none where no one signs in. */
   const directories = sessions ? scimEntriesFor(loaded.app, opts.scim ?? [], opts.identity ?? [], at) : [];
-  const authFeatures = { federation: Boolean(federation), scim: directories.length > 0 };
+  const hasFederation =
+    sessions &&
+    ((opts.identity?.length ?? 0) > 0 ||
+      spec.providers.some((p) => typeof p === 'string' && (p.startsWith('oidc') || p.startsWith('saml'))));
+  const hasEmbed = sessions && (opts.embed?.length ?? 0) > 0;
+  const adminEmail = environment.MISTRI_AUTH_ADMIN_EMAIL?.trim();
+  const adminPassword = environment.MISTRI_AUTH_ADMIN_PASSWORD;
+  const halfSet = sessions ? ignoredAdminEnvironment(environment, loaded.app.name, true) : undefined;
+  const hasAdminBootstrap = sessions && Boolean(adminEmail && adminPassword);
+  const authFeatures = { federation: hasFederation, scim: directories.length > 0 };
+  const canDeferBetterAuth =
+    postgres && Boolean(installedBetterAuthVersion()) && !hasFederation && !directories.length && !hasEmbed && !hasAdminBootstrap;
+
+  const earlyPgStore = postgres ? openPostgresAuthStore(store, authFeatures) : undefined;
+  void earlyPgStore?.catch(() => {});
+  const earlySeparation =
+    postgres && opts.excludeConnections !== undefined
+      ? preparePostgresAuthStoreServerSeparation(opts.excludeConnections, environment)
+      : undefined;
+
+  let eagerMods: LoadedBetterAuthModules | undefined;
+  if (!canDeferBetterAuth) {
+    try {
+      eagerMods = await loadBetterAuthModules(at, hasExternalAuthPlugins);
+    } catch (err) {
+      void earlyPgStore?.then(
+        (h) => h.close(),
+        () => {},
+      );
+      throw err;
+    }
+  }
+
+  /* Identity providers: each `oidc('<name>')` or `saml('<name>')` the App
+     names is the config file's entry of that name, and `oidc.tenants()` and
+     `saml.tenants()` are every entry of that kind a tenant owns. A process
+     that signs no one in needs none of them. */
+  const federation =
+    sessions && eagerMods && (hasFederation || Boolean(opts.identity?.length))
+      ? await (
+          await import('./authFederation.js')
+        ).buildAuthFederation({
+          app: loaded.app,
+          spec,
+          ...(opts.identity ? { identity: opts.identity } : {}),
+          baseURL: opts.baseURL,
+          at,
+          environment,
+          development: opts.development === true,
+          jose: eagerMods.jose,
+          APIError: eagerMods.APIError,
+          current: () => eagerMods!.transactions.tryGetCurrentAuthEndpointContext() ?? undefined,
+          load: eagerMods.load,
+          ...(absoluteMs !== undefined ? { absoluteMs } : {}),
+          ...(federatedSignIn ? { federatedSignIn } : {}),
+        })
+      : undefined;
+  /* Hosts that sign their own people in here (embed/): each issuer the config
+     file names for this App, its key read now so a missing secret refuses
+     startup. A process that signs no one in trusts none. */
+  const embedded = (() => {
+    if (!sessions || !opts.embed?.length || !eagerMods) return [];
+    const configs = issuersFor(loaded.app.id, captureTenantData([...opts.embed]));
+    const problems = embedProblems(loaded.app, configs);
+    if (problems.length) throw new Error(`${at}: ${problems[0]}`);
+    return embedIssuers(configs, eagerMods.jose, environment, at);
+  })();
+  const embedPlugin = embedded.length && eagerMods ? await embedSignInPlugin(eagerMods.load) : undefined;
+
   try {
     separate();
   } catch (err) {
@@ -1353,15 +1265,7 @@ export async function createAppAuth(
     );
     throw err;
   }
-  const handle: AuthStoreHandle = postgres
-    ? earlyPgStore && !authFeatures.federation && !authFeatures.scim
-      ? await earlyPgStore
-      : (void earlyPgStore?.then(
-          (h) => h.close(),
-          () => {},
-        ),
-        await openPostgresAuthStore(store, authFeatures))
-    : openSqliteAuthStore(store, separate);
+  const handle: AuthStoreHandle = postgres ? await earlyPgStore! : openSqliteAuthStore(store, separate);
   separate();
   let closed = false;
   const close = () => {
@@ -1373,7 +1277,13 @@ export async function createAppAuth(
     /* The URL comparison above cannot see aliases; the servers can. Each
        PostgreSQL connection is asked who it is before sign-in is accepted. */
     if (postgres && opts.excludeConnections !== undefined) {
-      await assertPostgresAuthStoreServerSeparation(handle.database as PgQuery, opts.excludeConnections, environment);
+      await assertPostgresAuthStoreServerSeparation(
+        handle.database as PgQuery,
+        opts.excludeConnections,
+        environment,
+        undefined,
+        earlySeparation,
+      );
     }
     /* `baseURL` is where the server is served, a reverse proxy's path
        included (shared/mount.ts): its routes and the links it mails are
@@ -1394,10 +1304,6 @@ export async function createAppAuth(
       const insecure = insecureCookieWarning(opts.baseURL, listening);
       if (insecure) warnOnce(`insecure-cookies ${served.origin}`, insecure);
     }
-    /* Where a directory provisions this App (scimDirectory.ts): its plugin, its routes, and its tenants' members. */
-    const current = () => transactions.tryGetCurrentAuthEndpointContext() ?? undefined;
-    const scim = { environment, baseURL: opts.baseURL, APIError, store: handle, current };
-    const provisioning = directories.length ? await scimProvisioning(directories, loaded, scim, () => auth.handler) : undefined;
     const failures = authFailureLog(loaded.app.id, under);
     /* A reset ends the account's sessions (revokeSessionsOnPasswordReset); its API tokens and OAuth grants go
        with them, since whoever held the old password may have made one, and a token outlives every session. */
@@ -1411,112 +1317,141 @@ export async function createAppAuth(
           },
         }
       : {};
-    const given = {
-      appName: loaded.app.name,
-      database: handle.database,
-      baseURL: `${served.origin}${under}/api/auth`,
-      basePath: '/api/auth',
-      ...betterAuthSessionConfig(idleSeconds),
-      advanced: {
-        cookiePrefix: `mistri-${loaded.app.id.replace(/[^A-Za-z0-9_-]/g, '-')}`,
-        defaultCookieAttributes: { path: under || '/' },
-        /* The client its budgets count and its sessions record is the one
-           this server names (trust.ts forwardedClient), written by the handler
-           below over whatever the request carried. Better Auth's own reading
-           believed a client's single X-Forwarded-For — a new address per
-           guess was a new budget — and without one put everyone in one. */
-        ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
-        /* A session is read with its user in one statement, a join, where it was the session row and then the user
-           row: every request that read its session paid two round trips to the sign-in store for it (a profile: the
-           request at each cache window's turn, on a store 30 ms away). The same expiry, ban and refusal follow it. */
-        database: { joins: true },
-      },
-      secret,
-      trustedOrigins: [...opts.trustedOrigins],
-      ...providers,
-      ...endsTokens,
-      plugins: [
-        admin({ defaultRole: spec.defaultRole }),
-        accountAuditPlugin(),
-        signInLockoutPlugin({ appId: loaded.app.id, createAuthMiddleware, APIError }),
-        // Modular, opt-in: only create idpSession / SCIM tables when federation or SCIM is configured.
-        ...(federation || provisioning ? [identityStorePlugin({ federation: Boolean(federation), scim: Boolean(provisioning) })] : []),
-        ...(federation ? [federation.plugin] : []),
-        ...(federation?.saml ? [federation.saml] : []),
-        ...(embedPlugin ? [embedPlugin] : []),
-        ...(hostPlugin ? [hostPlugin] : []),
-        ...(provisioning ? [provisioning.plugin] : []),
-      ],
-      /* The SAML plugin's registration and management routes, also refused by its allowlist (samlSignIn.ts). */
-      ...(federation?.saml ? { disabledPaths: [...(await import('./samlSignIn.js')).SAML_DISABLED_PATHS] } : {}),
-      /* A verified address from a provider links to the account that has it,
-         whether or not that account's own address was ever verified: the
-         hooks end what such an account held first (identityRoles.ts). An
-         unverified address never links: no provider is trusted by name. */
-      account: { accountLinking: { enabled: true, requireLocalEmailVerified: false, trustedProviders: [] } },
-      ...(federation ? { databaseHooks: federation.hooks } : {}),
-      telemetry: { enabled: false },
-      /* Its default error logging is silent in production: the failure log says which route failed (authFailureLog.ts). */
-      onAPIError: { onError: failures.onError },
-      /* Better Auth limits its own routes (in production, by the client's
-         forwarded address). Counted where the deployment's sign-in state is,
-         so a second instance behind the load balancer does not double it. */
-      /* A directory is counted per connection, not per address, before Better Auth sees it (scimDirectory.ts). */
-      rateLimit: {
-        /* Always, not only where NODE_ENV says production: a server started without it was a password oracle. */
-        enabled: !authLimitsOffForTests(opts.listenHost ?? new URL(opts.baseURL).hostname, environment),
-        customStorage: { consume: signInState.consume },
-        ...(provisioning ? { customRules: { '/scim/**': false } } : {}),
-      },
-    };
-    /* On PostgreSQL every table is the runtime schema's `auth_` one (postgresAuthStore.ts); the file keeps Better Auth's names. */
-    const options = postgres ? withPostgresAuthModels(given) : given;
-    /* Bring the private session store up before accepting sign-in requests:
-       Better Auth migrates the file itself; the PostgreSQL layout is attested.
-       Before Better Auth is made, because making it starts its own schema
-       check (1.7.3 and later), which on a file not yet migrated logs a
-       mismatch for tables the migration is about to create. */
-    await handle.prepare(async () => {
-      const { getMigrations } = (await load('better-auth/db/migration')) as {
-        getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
-      };
-      const { runMigrations } = await getMigrations(options);
-      await runMigrations();
-      // Better Auth makes the trail's table; its append-only triggers are mistri's.
-      if (handle.file) provisionSqliteAccountAudit(handle.file);
-    });
-    separate();
-    const auth = betterAuth(options);
-    /* Better Auth checks the store holds what it writes, and every request
-       waits on that check. Waited for here, so a store it refuses stops the
-       start rather than each sign-in, and a runtime closed soon after it
-       starts is not closed under the check's own reads. */
-    await ((await auth.$context) as unknown as { checkSchema?: () => Promise<void> | undefined }).checkSchema?.();
 
-    const adminEmail = environment.MISTRI_AUTH_ADMIN_EMAIL?.trim();
-    const adminPassword = environment.MISTRI_AUTH_ADMIN_PASSWORD;
-    const halfSet = sessions ? ignoredAdminEnvironment(environment, loaded.app.name, true) : undefined;
+    interface InitializedBetterAuth {
+      readonly mods: LoadedBetterAuthModules;
+      readonly auth: AuthLike;
+      readonly nativeHandler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+      readonly profileHandler: ReturnType<typeof createAccountProfileHandler>;
+      readonly audit: ReturnType<typeof createAccountAuditStore>;
+      readonly administration: ReturnType<typeof createAccountAdministration>;
+      readonly hostApi: HostApi;
+      readonly provisioning: Awaited<ReturnType<typeof scimProvisioning>> | undefined;
+    }
+
+    let initialized: Promise<InitializedBetterAuth> | undefined;
+    const ensureBetterAuth = (): Promise<InitializedBetterAuth> => {
+      if (closed) return Promise.reject(new Error('The authentication runtime is closed.'));
+      if (!initialized) {
+        const loading = (async (): Promise<InitializedBetterAuth> => {
+          const mods = eagerMods ?? (await loadBetterAuthModules(at, hasExternalAuthPlugins));
+          if (closed) throw new Error('The authentication runtime is closed.');
+          const hostPlugin = sessions ? await hostSignInPlugin(mods.load) : undefined;
+          let authRef!: AuthLike;
+          const current = () => mods.transactions.tryGetCurrentAuthEndpointContext() ?? undefined;
+          const scim = { environment, baseURL: opts.baseURL, APIError: mods.APIError, store: handle, current };
+          const provisioning = directories.length ? await scimProvisioning(directories, loaded, scim, () => authRef.handler) : undefined;
+          const given = {
+            appName: loaded.app.name,
+            database: handle.database,
+            baseURL: `${served.origin}${under}/api/auth`,
+            basePath: '/api/auth',
+            ...betterAuthSessionConfig(idleSeconds),
+            advanced: {
+              cookiePrefix: `mistri-${loaded.app.id.replace(/[^A-Za-z0-9_-]/g, '-')}`,
+              defaultCookieAttributes: { path: under || '/' },
+              ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
+              database: { joins: true },
+            },
+            secret,
+            trustedOrigins: [...opts.trustedOrigins],
+            ...providers,
+            ...endsTokens,
+            plugins: [
+              mods.admin({ defaultRole: spec.defaultRole }),
+              accountAuditPlugin(),
+              signInLockoutPlugin({ appId: loaded.app.id, createAuthMiddleware: mods.createAuthMiddleware, APIError: mods.APIError }),
+              ...(federation || provisioning
+                ? [identityStorePlugin({ federation: Boolean(federation), scim: Boolean(provisioning) })]
+                : []),
+              ...(federation ? [federation.plugin] : []),
+              ...(federation?.saml ? [federation.saml] : []),
+              ...(embedPlugin ? [embedPlugin] : []),
+              ...(hostPlugin ? [hostPlugin] : []),
+              ...(provisioning ? [provisioning.plugin] : []),
+            ],
+            ...(federation?.saml ? { disabledPaths: [...(await import('./samlSignIn.js')).SAML_DISABLED_PATHS] } : {}),
+            account: { accountLinking: { enabled: true, requireLocalEmailVerified: false, trustedProviders: [] } },
+            ...(federation ? { databaseHooks: federation.hooks } : {}),
+            telemetry: { enabled: false },
+            onAPIError: { onError: failures.onError },
+            rateLimit: {
+              enabled: !authLimitsOffForTests(opts.listenHost ?? new URL(opts.baseURL).hostname, environment),
+              customStorage: { consume: signInState.consume },
+              ...(provisioning ? { customRules: { '/scim/**': false } } : {}),
+            },
+          };
+          const options = postgres ? withPostgresAuthModels(given) : given;
+          if (!postgres) {
+            await handle.prepare(async () => {
+              const { getMigrations } = (await mods.load('better-auth/db/migration')) as {
+                getMigrations: (o: Record<string, unknown>) => Promise<{ runMigrations: () => Promise<void> }>;
+              };
+              const { runMigrations } = await getMigrations(options);
+              await runMigrations();
+              if (handle.file) provisionSqliteAccountAudit(handle.file);
+            });
+          }
+          separate();
+          if (closed) throw new Error('The authentication runtime is closed.');
+          authRef = mods.betterAuth(options);
+          await ((await authRef.$context) as unknown as { checkSchema?: () => Promise<void> | undefined }).checkSchema?.();
+          if (closed) throw new Error('The authentication runtime is closed.');
+          const nativeHandler = mods.toNodeHandler(authRef);
+          const profileHandler = createAccountProfileHandler({
+            appId: loaded.app.id,
+            basePath: under,
+            ...(absoluteMs !== undefined ? { absoluteMs } : {}),
+            trustedOrigins: [...opts.trustedOrigins, opts.baseURL],
+            api: authRef.api,
+            headers: mods.fromNodeHeaders,
+            emailChange: Boolean(mail && spec.providers.includes('email')),
+            connectedClients: Boolean(oauth),
+          });
+          const audit = createAccountAuditStore((await authRef.$context).adapter as AuditAdapter, mods.transactions);
+          federation?.bindAudit(audit);
+          const administration = createAccountAdministration(authRef.api as unknown as AccountAdminApi, {
+            passwords: spec.providers.includes('email'),
+            audit,
+            revokeTokens: revokeAccountTokens,
+          });
+          return {
+            mods,
+            auth: authRef,
+            nativeHandler,
+            profileHandler,
+            audit,
+            administration,
+            hostApi: authRef.api as unknown as HostApi,
+            provisioning,
+          };
+        })();
+        initialized = loading;
+        void loading.catch(() => {
+          if (initialized === loading) initialized = undefined;
+        });
+      }
+      return initialized;
+    };
+
+    const eager = canDeferBetterAuth ? undefined : await ensureBetterAuth();
     if (halfSet) console.error(halfSet);
-    if (sessions && adminEmail && adminPassword) {
+    if (hasAdminBootstrap && eager) {
       try {
-        await auth.api.createUser({
+        await eager.auth.api.createUser({
           // The operator names this address: it is proven as far as this App can know.
           body: {
-            email: adminEmail,
-            password: adminPassword,
-            name: nameFromEmail(adminEmail),
+            email: adminEmail!,
+            password: adminPassword!,
+            name: nameFromEmail(adminEmail!),
             role: 'admin',
             data: { emailVerified: true },
           },
         });
         console.log(`mistri: created the admin account ${adminEmail} for "${loaded.app.name}"`);
       } catch (err) {
-        /* Already there is the usual case after the first start. The password
-           is read only to make the account, so one that no longer opens it is
-           said to be unused, and where the store is, since a store an earlier
-           start left elsewhere is the usual reason it is not the one meant. */
         if (!/exist|already/i.test((err as Error).message ?? '')) throw err;
-        const context = (await auth.$context) as unknown as {
+        const context = (await eager.auth.$context) as unknown as {
           internalAdapter: {
             findUserByEmail(
               email: string,
@@ -1525,9 +1460,9 @@ export async function createAppAuth(
           };
           password: { verify(data: { password: string; hash: string }): Promise<boolean> };
         };
-        const found = await context.internalAdapter.findUserByEmail(adminEmail.toLowerCase(), { includeAccounts: true });
+        const found = await context.internalAdapter.findUserByEmail(adminEmail!.toLowerCase(), { includeAccounts: true });
         const hash = found?.accounts.find((account) => account.providerId === 'credential')?.password;
-        if (!hash || !(await context.password.verify({ password: adminPassword, hash }))) {
+        if (!hash || !(await context.password.verify({ password: adminPassword!, hash }))) {
           const where = postgres ? 'its PostgreSQL auth store' : store;
           console.error(
             `mistri: the admin account ${adminEmail} already exists in ${where} with another password, so MISTRI_AUTH_ADMIN_PASSWORD was not applied: it is read only when the account is made.`,
@@ -1536,54 +1471,28 @@ export async function createAppAuth(
       }
     }
 
-    const nativeHandler = toNodeHandler(auth);
-    const profileHandler = createAccountProfileHandler({
-      appId: loaded.app.id,
-      basePath: under,
-      ...(absoluteMs !== undefined ? { absoluteMs } : {}),
-      trustedOrigins: [...opts.trustedOrigins, opts.baseURL],
-      api: auth.api,
-      headers: fromNodeHeaders,
-      emailChange: Boolean(mail && spec.providers.includes('email')),
-      connectedClients: Boolean(oauth),
-    });
-    const audit = createAccountAuditStore((await auth.$context).adapter as AuditAdapter, transactions);
-    federation?.bindAudit(audit);
-    const administration = createAccountAdministration(auth.api as unknown as AccountAdminApi, {
-      passwords: spec.providers.includes('email'),
-      audit,
-      revokeTokens: revokeAccountTokens,
-    });
     const signInInstants = new WeakMap<VerifiedSessionInstance, number>();
     const displayNames = new WeakMap<VerifiedSessionInstance, string>();
     const sessionsAsked = new WeakMap<IncomingMessage, Promise<Identity | null>>();
-    /* Better Auth's answer for a request's session: read from a PostgreSQL
-       store, or kept from a read of it a moment ago (authStoreReads.ts says
-       how long and what drops it). What that read depends on is the request's
-       cookies and its Authorization header, so the two, digested, are the
-       key: another request gets a kept answer only by presenting the same
-       credentials, and with them it would read the same. Only a signed-in
-       answer is kept, one whose session has since expired is read again, and
-       every caller gets its own copy. The row a session observation reads
-       (storeObserver.ts) is kept beside it from the same read, so the
-       observations a request makes after it cost nothing. */
     const reads = handle.reads;
     const postgresPool = handle.kind === 'postgres' ? (handle.database as PgQuery) : undefined;
     const credentialDigestOf = createCredentialDigestCache();
+    const sessionCookie = eager
+      ? ((await eager.auth.$context) as unknown as { authCookies: { sessionToken: { name: string } } }).authCookies.sessionToken.name
+      : sessionCookieName(opts.baseURL, loaded.app.id);
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
       if (!req.headers.authorization && (!req.headers.cookie || !req.headers.cookie.includes(`${sessionCookie}=`))) return null;
-      /* The store failing beneath it is that failure, not Better Auth's bare 500 over it (storeFailureBeneath): the
-         tenant path answers it as the store not answering, never as the session refused. */
       const ask = async () => {
         if (fixed && postgresPool) {
           const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret, Date.now, absoluteMs);
           if (direct !== undefined) return direct;
         }
-        const headers = fromNodeHeaders(req.headers);
+        const ready = await ensureBetterAuth();
+        const headers = ready.mods.fromNodeHeaders(req.headers);
         const answer = await storeFailureBeneath(() =>
-          auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),
+          ready.auth.api.getSession(fixed ? { headers, query: { disableCookieCache: true, disableRefresh: true } } : { headers }),
         );
         if (answer?.session && !isSessionAlive(answer.session, absoluteMs)) return null;
         return answer;
@@ -1616,7 +1525,7 @@ export async function createAppAuth(
     const logout = federation?.logout.size
       ? (await import('./backchannelLogout.js')).backchannelLogout({
           providers: federation.logout,
-          context: async () => (await auth.$context) as unknown as LogoutContext,
+          context: async () => (await (await ensureBetterAuth()).auth.$context) as unknown as LogoutContext,
           where: at,
           ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
         })
@@ -1624,10 +1533,8 @@ export async function createAppAuth(
     const logoutPrefix = `${under}/api/auth/backchannel-logout/`;
     const oauthPrefix = `${under}/api/auth/oauth/`;
     let oauthDoor: { handle(req: IncomingMessage, res: ServerResponse, route: string): Promise<void> } | undefined;
-    const sessionCookie = ((await auth.$context) as unknown as { authCookies: { sessionToken: { name: string } } }).authCookies.sessionToken
-      .name;
     /* Sessions handed to a tenant's own host (hostHandoff.ts), and where each is pinned. */
-    const hostAdapter = async () => ((await auth.$context) as unknown as { adapter: HostAdapter }).adapter;
+    const hostAdapter = async () => ((await (await ensureBetterAuth()).auth.$context) as unknown as { adapter: HostAdapter }).adapter;
     federation?.bindAdapter(hostAdapter);
     const embedSessions = embedSessionMarks(hostAdapter, Date.now, absoluteMs);
     const openedByHost = new Map<string, boolean>();
@@ -1656,8 +1563,6 @@ export async function createAppAuth(
       pinsKnown.set(sessionId, pin);
       return pin;
     };
-    /* Whether a session counts on this request's host: a pinned one only on the host, App and tenant it was pinned
-       to, and one of the deployment's own host never on a tenant's host, where its cookie was never meant to arrive. */
     const countsAt = (intent: TenantHostIntent | undefined, pin: HostPin | null) => {
       if (!intent) return pin === null;
       return pin !== null && pin.host === intent.host && pin.app === intent.app && pin.tenant === intent.tenant;
@@ -1665,91 +1570,75 @@ export async function createAppAuth(
     const countsHere = (req: IncomingMessage, pin: HostPin | null) => countsAt(getTenantHostIntent(req), pin);
     const pinnedProofs = new WeakMap<VerifiedSessionInstance, HostPin>();
     const issuedProofs = new WeakSet<VerifiedSessionInstance>();
-    const hostApi = auth.api as unknown as HostApi;
-    const embedExchange = embedded.length
-      ? createEmbedExchange({
-          appId: loaded.app.id,
-          issuers: embedded,
-          jose,
-          ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
-          /* Spent ids live in the auth store, so a replay is refused by every
-             instance that shares it, cache or none (ledger.ts). */
-          spend: assertionLedger(async () => ((await auth.$context) as unknown as { adapter: LedgerAdapter }).adapter).spend,
-          signIn: async (assertion, userAgent, lifetimeMs) => {
-            const { config } = assertion.issuer;
-            let answer: { headers: Headers; response: EmbedSignInAnswer };
-            try {
-              answer = await (auth.api as unknown as EmbedApi).mistriEmbedSignIn({
-                body: {
-                  issuer: config.name,
-                  iss: config.issuer,
-                  subject: assertion.subject,
-                  ...(assertion.email ? { email: assertion.email } : {}),
-                  emailVerified: assertion.emailVerified,
-                  ...(assertion.name || assertion.email ? { name: assertion.name ?? nameFromEmail(assertion.email!) } : {}),
-                  link: config.accounts === 'link-verified-email',
-                  create: config.createAccounts !== false,
-                  ...(lifetimeMs ? { lifetimeMs } : {}),
-                },
-                headers: new Headers(userAgent ? { 'user-agent': userAgent } : {}),
-                returnHeaders: true,
-              });
-            } catch (error) {
-              // A banned account, or one a hook refused: Better Auth's own word, said as a refusal.
-              if ((error as { statusCode?: unknown }).statusCode !== undefined || (error as Error).name === 'APIError') {
-                throw new EmbedRefusal(403, 'account_refused', 'This account may not sign in.');
+    const embedExchange =
+      embedded.length && eager
+        ? createEmbedExchange({
+            appId: loaded.app.id,
+            issuers: embedded,
+            jose: eager.mods.jose,
+            ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+            spend: assertionLedger(async () => ((await eager.auth.$context) as unknown as { adapter: LedgerAdapter }).adapter).spend,
+            signIn: async (assertion, userAgent, lifetimeMs) => {
+              const { config } = assertion.issuer;
+              let answer: { headers: Headers; response: EmbedSignInAnswer };
+              try {
+                answer = await (eager.auth.api as unknown as EmbedApi).mistriEmbedSignIn({
+                  body: {
+                    issuer: config.name,
+                    iss: config.issuer,
+                    subject: assertion.subject,
+                    ...(assertion.email ? { email: assertion.email } : {}),
+                    emailVerified: assertion.emailVerified,
+                    ...(assertion.name || assertion.email ? { name: assertion.name ?? nameFromEmail(assertion.email!) } : {}),
+                    link: config.accounts === 'link-verified-email',
+                    create: config.createAccounts !== false,
+                    ...(lifetimeMs ? { lifetimeMs } : {}),
+                  },
+                  headers: new Headers(userAgent ? { 'user-agent': userAgent } : {}),
+                  returnHeaders: true,
+                });
+              } catch (error) {
+                if ((error as { statusCode?: unknown }).statusCode !== undefined || (error as Error).name === 'APIError') {
+                  throw new EmbedRefusal(403, 'account_refused', 'This account may not sign in.');
+                }
+                throw error;
               }
-              throw error;
-            }
-            const { response } = answer;
-            if ('refused' in response) throw new EmbedRefusal(response.refused.status, response.refused.code, response.refused.message);
-            const cookies = answer.headers.getSetCookie();
-            const token = cookies
-              .find((line) => line.startsWith(`${sessionCookie}=`))
-              ?.slice(sessionCookie.length + 1)
-              .split(';')[0];
-            if (!token) throw new Error(`${at}: the embed sign-in set no session cookie.`);
-            /* Marked before the cookie or bearer leaves: a host's sign-in asked the person nothing here, so it never
-               counts as a recent one (opening support, issuing an API token). A mark that cannot be written ends the
-               session rather than hand out one that would. */
-            try {
-              /* The roles the issuer's mapping gave, for this session alone (embedRole), are kept in the same row:
-                 the account keeps what an administrator set, and a record that lived only in a cache would be lost to
-                 an eviction or a restart, handing back the roles the host withheld. */
-              const roles = config.roles ? JSON.stringify({ issuer: config.name, roles: [...assertion.roles] }) : undefined;
-              await embedSessions.mark(response.sessionId, response.expiresAt, roles);
-            } catch (error) {
-              await (auth.api as unknown as EmbedApi).mistriEmbedEnd({ body: { token } }).catch(() => {});
-              throw error;
-            }
-            return { accountId: response.accountId, sessionId: response.sessionId, expiresAt: response.expiresAt, cookies, token };
-          },
-          endSession: async (token) => {
-            await (auth.api as unknown as EmbedApi).mistriEmbedEnd({ body: { token } });
-          },
-          signOutCookie: async (req) => {
-            try {
-              const { headers } = await (auth.api as unknown as EmbedApi).signOut({
-                headers: fromNodeHeaders(req.headers),
-                returnHeaders: true,
-              });
-              return headers.getSetCookie();
-            } catch {
-              return [];
-            }
-          },
-        })
-      : undefined;
-    /* A session an issuer that maps roles opened holds the roles its
-       assertion gave in place of the ones that mapping can give: the host
-       gives and takes those, and every other role stays as an administrator
-       set it. Any other session, and an issuer without a mapping, reads the
-       account's roles unchanged — a `roles` claim is never read there. */
+              const { response } = answer;
+              if ('refused' in response) throw new EmbedRefusal(response.refused.status, response.refused.code, response.refused.message);
+              const cookies = answer.headers.getSetCookie();
+              const token = cookies
+                .find((line) => line.startsWith(`${sessionCookie}=`))
+                ?.slice(sessionCookie.length + 1)
+                .split(';')[0];
+              if (!token) throw new Error(`${at}: the embed sign-in set no session cookie.`);
+              try {
+                const roles = config.roles ? JSON.stringify({ issuer: config.name, roles: [...assertion.roles] }) : undefined;
+                await embedSessions.mark(response.sessionId, response.expiresAt, roles);
+              } catch (error) {
+                await (eager.auth.api as unknown as EmbedApi).mistriEmbedEnd({ body: { token } }).catch(() => {});
+                throw error;
+              }
+              return { accountId: response.accountId, sessionId: response.sessionId, expiresAt: response.expiresAt, cookies, token };
+            },
+            endSession: async (token) => {
+              await (eager.auth.api as unknown as EmbedApi).mistriEmbedEnd({ body: { token } });
+            },
+            signOutCookie: async (req) => {
+              try {
+                const { headers } = await (eager.auth.api as unknown as EmbedApi).signOut({
+                  headers: eager.mods.fromNodeHeaders(req.headers),
+                  returnHeaders: true,
+                });
+                return headers.getSetCookie();
+              } catch {
+                return [];
+              }
+            },
+          })
+        : undefined;
     const roleMappings = new Map(
       embedded.flatMap((issuer) => (issuer.config.roles ? [[issuer.config.name, issuer.config.roles] as const] : [])),
     );
-    /* What the store kept with a session's host mark (ledger.ts), once per session in this process: the mark is written
-       before the session is handed out, so an answer holds for the session's life. Bounded as a cache is. */
     const embedRecords = new Map<string, string | null>();
     const embedRecordOf = async (sessionId: string): Promise<string | null> => {
       const known = embedRecords.get(sessionId);
@@ -1759,7 +1648,6 @@ export async function createAppAuth(
       embedRecords.set(sessionId, kept);
       return kept;
     };
-    /** The roles the session holds, or `null` for no session at all: a host's session whose record of what it gave cannot be read fails closed, never to the account's stored roles. */
     const embedRole = async (sessionId: string | undefined, role: string | null | undefined): Promise<string | undefined | null> => {
       if (!roleMappings.size || !sessionId) return role ?? undefined;
       let kept: string | null;
@@ -1768,7 +1656,6 @@ export async function createAppAuth(
       } catch {
         return null;
       }
-      // Not a host's session, or the host's issuer maps nothing: the account's roles, unchanged.
       if (kept === null || kept === 'embed') return role ?? undefined;
       let record: { issuer?: unknown; roles?: unknown } | undefined;
       try {
@@ -1783,8 +1670,6 @@ export async function createAppAuth(
       return next.length ? next.join(',') : undefined;
     };
     type SessionUser = { id: string; email?: string; name?: string; role?: string | null; emailVerified?: unknown };
-    /* Who an account is in this App for one session: its roles (a host's mapped ones, or an identity provider's, count for
-       that session alone), its name and whether its email is proven. Null when the session's roles cannot be told. */
     const identityOf = async (user: SessionUser, sessionId: string | undefined): Promise<Identity | null> => {
       const role = await embedRole(
         sessionId,
@@ -1809,7 +1694,6 @@ export async function createAppAuth(
             if (typeof input.surface !== 'string' || !input.surface)
               throw new SurfaceTokenRefused('unknown_surface', 'tokenFor: name the surface the token is for.');
             const cookie = request.headers.get('cookie');
-            // The session as the cookie says it, never refreshed by asking: a render must not extend anyone's sign-in.
             const got = cookie ? await sessionOf({ headers: { cookie } } as IncomingMessage, true) : null;
             if (!got?.user || !got.session || isActiveBan(got.user as { banned?: unknown; banExpires?: unknown })) {
               throw new SurfaceTokenRefused(
@@ -1817,8 +1701,6 @@ export async function createAppAuth(
                 'tokenFor: the request carries no signed-in session, so there is no one to mint a token for.',
               );
             }
-            /* A token stands for its session wherever it is presented, so only a session that counts where this mint
-               was asked mints one: a session pinned to a tenant's host never becomes a bearer token anywhere else. */
             const pin = await pinOf(got.session.id).catch(() => undefined);
             if (pin === undefined || !countsAt(tenantHostIntentOf(request), pin))
               throw new SurfaceTokenRefused('no_session', 'tokenFor: this session is not signed in here.');
@@ -1830,7 +1712,6 @@ export async function createAppAuth(
                 `tokenFor: ${loaded.app.name} has no surface "${input.surface}" for this person.`,
               );
             }
-            // Never longer than the session it stands for (including any hard absolute lifetime ceiling).
             const sessionExpiry = clampedSessionExpiry(instantOf(got.session.expiresAt), instantOf(got.session.createdAt), absoluteMs);
             const expires = Math.min(Date.now() + seconds * 1000, sessionExpiry);
             if (!Number.isSafeInteger(expires) || expires <= Date.now()) {
@@ -1849,9 +1730,7 @@ export async function createAppAuth(
             if (!credential || !isSurfaceToken(credential)) return undefined;
             const claims = readSurfaceToken(secret, loaded.app.id, credential);
             if (!claims) return undefined;
-            /* The session and its account are read as the cookie's are, on every request: signing out, a ban or a
-               role taken away ends the token before its time. */
-            const db = ((await auth.$context) as unknown as { adapter: LedgerAdapter }).adapter;
+            const db = ((await (await ensureBetterAuth()).auth.$context) as unknown as { adapter: LedgerAdapter }).adapter;
             const row = await storeFailureBeneath(async () => {
               const session = await db.findOne<{ userId?: unknown; expiresAt?: unknown; createdAt?: unknown }>({
                 model: 'session',
@@ -1864,7 +1743,6 @@ export async function createAppAuth(
               });
             });
             if (!row || isActiveBan(row)) return undefined;
-            // As the cookie's own session: one pinned to a tenant's host counts there and nowhere else.
             const pin = await pinOf(claims.session).catch(() => undefined);
             if (pin === undefined || !countsHere(req, pin)) return undefined;
             const identity = await identityOf(row, claims.session);
@@ -1886,9 +1764,15 @@ export async function createAppAuth(
       ...(sessions
         ? {
             accounts: {
-              list: (req, options, roles) => administration.list(fromNodeHeaders(req.headers), options, roles),
-              change: (req, actor, change, roles) => administration.change(fromNodeHeaders(req.headers), actor, change, roles),
-              trail: (options) => administration.trail(options),
+              list: async (req, options, roles) => {
+                const ready = await ensureBetterAuth();
+                return ready.administration.list(ready.mods.fromNodeHeaders(req.headers), options, roles);
+              },
+              change: async (req, actor, change, roles) => {
+                const ready = await ensureBetterAuth();
+                return ready.administration.change(ready.mods.fromNodeHeaders(req.headers), actor, change, roles);
+              },
+              trail: async (options) => (await ensureBetterAuth()).administration.trail(options),
             } satisfies AccountAdministrationRuntime,
           }
         : {}),
@@ -1900,11 +1784,8 @@ export async function createAppAuth(
       ...(embedExchange ? { embed: Object.freeze({ origins: embedExchange.origins, sessionCookie, bearer: embedExchange.bearer }) } : {}),
       ...(surfaceTokens ? { surfaceTokens } : {}),
       handler: async (req, res) => {
-        // Before anything reaches Better Auth, so no value the client sent under this name survives.
         req.headers[CLIENT_ADDRESS_HEADER] = clientAddress(req, opts.trustedProxies ?? []);
         const path = new URL(req.url ?? '', opts.baseURL).pathname;
-        /* A session handed to a tenant's host is that host's alone: none of Better Auth's own doors answer it, wherever
-           its cookie is replayed (a tenant's host never routes here; the deployment's own host could). */
         if (req.headers.cookie?.includes(`${sessionCookie}=`)) {
           const got = await sessionOf(req, true).catch(() => null);
           const id = got?.session?.id;
@@ -1914,16 +1795,13 @@ export async function createAppAuth(
               .end(JSON.stringify({ error: 'unauthorized' }));
             return;
           }
-          /* Retirement may have torn the request down while its session was read: handed on, Better Auth would take
-             the torn body for an empty one, and a sign-out needs no body. */
           if (req.destroyed || closed) {
             req.destroy();
             return;
           }
         }
-        if (path === `${under}/api/auth/profile`) return profileHandler(req, res);
+        if (path === `${under}/api/auth/profile`) return (await ensureBetterAuth()).profileHandler(req, res);
         if (workEmail && path === `${under}/api/auth/work-email`) return workEmail(req, res);
-        // Every provider's logout address answers, 404 for one that does not take it: none reaches Better Auth.
         if (path.startsWith(logoutPrefix)) {
           const name = path.slice(logoutPrefix.length);
           if (logout) return logout(req, res, name);
@@ -1932,7 +1810,6 @@ export async function createAppAuth(
             .end(JSON.stringify({ error: 'not_found' }));
           return;
         }
-        // Every OAuth address answers, 404 where no authorization server issues for this App: none reaches Better Auth.
         if (path.startsWith(oauthPrefix)) {
           if (oauthDoor) return oauthDoor.handle(req, res, path.slice(oauthPrefix.length - 1));
           res
@@ -1940,11 +1817,10 @@ export async function createAppAuth(
             .end(JSON.stringify({ error: 'not_found' }));
           return;
         }
-        if (provisioning && path.startsWith(`${under}/api/auth/scim/`))
-          return provisioning.serve(req, res, String(req.headers[CLIENT_ADDRESS_HEADER]));
+        if (eager?.provisioning && path.startsWith(`${under}/api/auth/scim/`))
+          return eager.provisioning.serve(req, res, String(req.headers[CLIENT_ADDRESS_HEADER]));
         if (embedExchange && path === `${under}/api/auth/embed/exchange`) return embedExchange.exchange(req, res);
         if (embedExchange && path === `${under}/api/auth/embed/sign-out`) return embedExchange.signOut(req, res);
-        /* Gate every native admin endpoint on the effective session's App roles unconditionally. */
         if (nativeAdminPath(path.slice(under.length)) && !rolesOf((await runtime.session(req))?.role).includes(ADMIN_ROLE)) {
           res.statusCode = 403;
           res.setHeader('content-type', 'application/json');
@@ -1964,9 +1840,8 @@ export async function createAppAuth(
           );
           return;
         }
-        return nativeHandler(req, res);
+        return (await ensureBetterAuth()).nativeHandler(req, res);
       },
-      /* Once per request: the gate asks, and so does a row policy's verifier for the same request. */
       session: (req) => {
         const surfaced = surfaceAdmitted.get(req);
         if (surfaced) return Promise.resolve({ ...surfaced });
@@ -1996,9 +1871,6 @@ export async function createAppAuth(
           if (isActiveBan(got.user as { banned?: unknown; banExpires?: unknown })) return null;
           const user = got.user,
             session = got.session;
-          // Native deployment admins may impersonate users in ordinary auth.
-          // That delegated login must never become the user's own tenant or
-          // operator authority after its provenance is projected away.
           if (session.impersonatedBy !== undefined && session.impersonatedBy !== null) return denyTenant();
           const pin = typeof session.id === 'string' ? await pinOf(session.id) : null;
           if (closed) return denyTenant();
@@ -2026,37 +1898,24 @@ export async function createAppAuth(
           const expiresAt = clampedSessionExpiry(instantOf(session.expiresAt), createdAt, absoluteMs);
           if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return denyTenant();
           const proof = captureTenantData({ identity: identity as unknown as Identity, sessionId: session.id, expiresAt });
-          // Bad age metadata disables only the private opening capability.
           if (Number.isSafeInteger(createdAt) && createdAt >= 0 && createdAt <= Date.now() && createdAt < expiresAt) {
             signInInstants.set(proof, createdAt);
           }
-          // A malformed name disables only what needs one (a support opening).
           const name: unknown = user.name;
           if (sayableName(name)) displayNames.set(proof, name);
-          /* A session an identity provider opened is as recent, for a step-up,
-             as the provider's own authentication says (identityProviders.ts). */
           issuedProofs.add(proof);
           if (pin) {
-            /* A session handed to a tenant's host was opened by a code, not by the person proving anything there: it
-               is never a recent sign-in, so a step-up there sends them to sign in again. */
             pinnedProofs.set(proof, pin);
             stepUps.instants.set(proof, null);
           } else if (evidence) {
             stepUps.instants.set(proof, evidence.at);
             stepUps.providers.set(proof, evidence.provider);
-          } else if (
-            /* A session a host's assertion opened is never recent (embed/ledger.ts). Older than any step-up asks, it
-               could not count as recent anyway, so only a young one is looked up. */
-            Number.isSafeInteger(createdAt) &&
-            Date.now() - createdAt <= RECENT_SIGN_IN_MAX_MS &&
-            (await hostOpened(session.id))
-          ) {
+          } else if (Number.isSafeInteger(createdAt) && Date.now() - createdAt <= RECENT_SIGN_IN_MAX_MS && (await hostOpened(session.id))) {
             if (closed) return denyTenant();
             stepUps.instants.set(proof, null);
           }
           return proof;
         } catch (error) {
-          // As `observeSession`: the store not answering is unavailable, never a denial of the session.
           return denyTenantFor(error);
         }
       },
@@ -2065,7 +1924,6 @@ export async function createAppAuth(
         if (closed || !sessions || !federation?.delegatedStore) return undefined;
         return federation.delegatedStore.userAccessToken(accountId, options);
       },
-      // Nothing is signed in here, and nothing may become so.
       ...(sessions
         ? {}
         : {
@@ -2085,7 +1943,6 @@ export async function createAppAuth(
         Object.freeze({
           pinned: (proof: VerifiedSessionInstance) => (issuedProofs.has(proof) ? (pinnedProofs.get(proof) ?? null) : denyTenant()),
           async mint(proof: VerifiedSessionInstance, at: HostPlace, verifierHash: string, to: string) {
-            /* Only a session of the deployment's own host hands one out: a pinned one would carry its pin elsewhere. */
             if (!issuedProofs.has(proof) || pinnedProofs.has(proof) || !(proof.expiresAt > Date.now())) return denyTenant();
             return handoffs.mint({ ...at, userId: proof.identity.id, staffSessionId: proof.sessionId, to }, verifierHash);
           },
@@ -2093,9 +1950,8 @@ export async function createAppAuth(
             if (closed) return denyTenant();
             const handoff = await handoffs.redeem(code, verifier, at);
             if (!handoff) return null;
-            /* The session that asked must still be there: signing out on the deployment's own host within the minute
-               leaves its code nothing to open. */
             if (!(await sessionLive(await hostAdapter(), handoff.staffSessionId, Date.now(), handoff.userId, absoluteMs))) return null;
+            const { hostApi } = await ensureBetterAuth();
             const answer = await hostApi.mistriHostSignIn({
               body: { userId: handoff.userId },
               headers: new Headers({ 'user-agent': userAgent }),
@@ -2107,7 +1963,6 @@ export async function createAppAuth(
             try {
               await pins.pin(sessionId, pin, expiresAt, createdAt);
             } catch (error) {
-              /* Never handed out unpinned: unpinned, it would be a session of the deployment's own host. */
               await hostApi.mistriHostEnd({ body: { sessionIds: [sessionId] } }).catch(() => {});
               throw error;
             }
@@ -2117,14 +1972,13 @@ export async function createAppAuth(
           async signOut(proof: VerifiedSessionInstance, everywhere: boolean, ending?: (sessionIds: readonly string[]) => void) {
             const pin = issuedProofs.has(proof) ? pinnedProofs.get(proof) : undefined;
             if (!pin) return denyTenant();
-            /* Everywhere is the sign-in this host's session came from, and what it handed to any tenant's host: never the
-               account's other sessions, which this host has no business with. */
             const ended = new Set([proof.sessionId]);
             if (everywhere) {
               ended.add(pin.staffSessionId);
               for (const id of await pins.from(pin.staffSessionId)) ended.add(id);
             }
             ending?.([...ended]);
+            const { hostApi } = await ensureBetterAuth();
             try {
               await hostApi.mistriHostEnd({ body: { sessionIds: [...ended] } });
             } finally {
@@ -2135,25 +1989,19 @@ export async function createAppAuth(
             }
           },
           async clearing(cookieHeader: string | undefined) {
-            const { authCookies } = (await auth.$context) as unknown as { authCookies: SessionCookies };
+            const { authCookies } = (await (await ensureBetterAuth()).auth.$context) as unknown as { authCookies: SessionCookies };
             return clearingCookies(authCookies, cookieHeader);
           },
         }),
       );
-    /* A 5xx from any auth route is one line on stderr, with the route and the error but no request data (authFailureLog.ts). */
     const unwatched = runtime.handler;
     runtime.handler = (req, res) => failures.watch(req, res, () => unwatched(req, res));
-    /* The tenant binding observes the file store synchronously, and a
-       PostgreSQL store asynchronously, on its own pool. */
     const database = handle.file;
     if (database) nativeTokenFiles.set(runtime, database);
     else {
       nativeTokenPools.set(runtime, handle.database as PgPool);
       if (handle.reads) nativeTokenReads.set(runtime, handle.reads);
     }
-    /* The authorization server, on the store the API tokens are in: that store
-       must be there already (`mistri api-token provision`), since every
-       token it issues is one of them. Loaded only here (oauthServer.ts). */
     if (oauth) {
       const [{ createOAuthServer }, { sqliteOAuthStore, postgresOAuthStore }] = await Promise.all([
         import('./oauthServer.js'),
@@ -2161,7 +2009,6 @@ export async function createAppAuth(
       ]);
       const store = database ? sqliteOAuthStore(database, loaded.app.id) : postgresOAuthStore(handle.database as PgPool, loaded.app.id);
       try {
-        // The store's own attestation (layout, version, this App's binding), then one read of the OAuth rows.
         await store(function* (tables) {
           yield { kind: 'all', sql: `SELECT count(*) AS n FROM ${tables.client}`, params: [] };
           return true;
@@ -2188,14 +2035,22 @@ export async function createAppAuth(
       nativeOAuth.set(runtime, Object.freeze({ roles: oauth.ceiling }));
       bindOAuthResource(runtime, { origin: served.origin, under, appId: loaded.app.id, version: loaded.app.api!.version });
     }
-    /* Accounts made on someone's behalf (authAccounts.ts): the operator's
-       maintenance step and an invitation's claim, through Better Auth's own
-       createUser, called with no request as the admin bootstrap above is. */
-    if (provisioning) provisioning.register(runtime);
+    if (eager?.provisioning) eager.provisioning.register(runtime);
+    const lazyAudit =
+      eager?.audit ??
+      Object.freeze({
+        transaction: async <T>(work: () => Promise<T>) => (await ensureBetterAuth()).audit.transaction(work),
+        write: async (row: Parameters<ReturnType<typeof createAccountAuditStore>['write']>[0]) =>
+          (await ensureBetterAuth()).audit.write(row),
+        lock: async (accountIds: readonly string[]) => (await ensureBetterAuth()).audit.lock(accountIds),
+        read: async (options: { offset: number; accountId?: string }) => (await ensureBetterAuth()).audit.read(options),
+      });
     registerNativeAccounts(runtime, {
-      create: (body) => auth.api.createUser({ body }),
+      create: async (body) => (await ensureBetterAuth()).auth.api.createUser({ body }),
       setPassword: async (accountId, password) => {
-        const context = (await auth.$context) as unknown as {
+        const context = (await (
+          await ensureBetterAuth()
+        ).auth.$context) as unknown as {
           password: { hash(password: string): Promise<string> };
           internalAdapter: {
             findCredentialAccount(userId: string): Promise<unknown>;
@@ -2207,7 +2062,7 @@ export async function createAppAuth(
         if (await context.internalAdapter.findCredentialAccount(accountId)) await context.internalAdapter.updatePassword(accountId, hashed);
         else await context.internalAdapter.createAccount({ userId: accountId, providerId: 'credential', accountId, password: hashed });
       },
-      audit,
+      audit: lazyAudit,
       closed: () => closed,
       ...(database ? { file: database } : { pool: handle.database as PgQuery }),
     });
@@ -2227,17 +2082,4 @@ export async function createAppAuth(
     close();
     throw error;
   }
-}
-
-/** The slice of Better Auth's instance this file calls. */
-interface AuthLike {
-  $context: Promise<{ adapter: unknown }>;
-  handler: (request: Request) => Promise<Response>;
-  api: Omit<AccountProfileApi, 'getSession'> & {
-    getSession: (a: { headers: Headers; query?: { disableCookieCache: true; disableRefresh: true } }) => Promise<{
-      user?: Record<string, unknown>;
-      session?: { id: string; userId: string; expiresAt: Date; createdAt?: unknown; impersonatedBy?: unknown };
-    } | null>;
-    createUser: (a: { body: Record<string, unknown> }) => Promise<unknown>;
-  };
 }

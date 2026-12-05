@@ -86,23 +86,25 @@ class Budget {
   /** Roll over the windows that have elapsed; the seconds until the longest one `weight` more would exceed reopens, or 0. */
   wait(windows: readonly RateWindow[], now: number, weight = 1): number {
     let wait = 0;
-    windows.forEach((window, i) => {
-      if (now - this.starts[i] >= window.ms) {
+    for (let i = 0; i < windows.length; i++) {
+      const window = windows[i]!;
+      if (now - this.starts[i]! >= window.ms) {
         this.starts[i] = now;
         this.counts[i] = 0;
       }
-      if (this.counts[i] + weight > window.limit) wait = Math.max(wait, Math.ceil((this.starts[i] + window.ms - now) / 1000), 1);
-    });
+      if (this.counts[i]! + weight > window.limit) wait = Math.max(wait, Math.ceil((this.starts[i]! + window.ms - now) / 1000), 1);
+    }
     return wait;
   }
 
   /** Count one request, for `weight`; what is left in the tightest window. */
   count(windows: readonly RateWindow[], weight = 1): number {
     let remaining = Infinity;
-    windows.forEach((window, i) => {
-      this.counts[i] += weight;
-      remaining = Math.min(remaining, window.limit - this.counts[i]);
-    });
+    for (let i = 0; i < windows.length; i++) {
+      this.counts[i] = this.counts[i]! + weight;
+      const left = windows[i]!.limit - this.counts[i]!;
+      if (left < remaining) remaining = left;
+    }
     return remaining;
   }
 }
@@ -162,8 +164,10 @@ export class FixedWindowLimiter implements WindowLimiter {
     const entry = this.hits.get(key);
     if (entry) {
       // Seen again, refused or not: a client still knocking keeps what it spent.
-      this.hits.delete(key);
-      this.hits.set(key, entry);
+      if (this.hits.size > 1 && entry.seen !== now) {
+        this.hits.delete(key);
+        this.hits.set(key, entry);
+      }
       entry.seen = now;
       const wait = entry.wait(this.windows, now, weight);
       if (wait > 0) return { ok: false, retryAfterSeconds: wait, scope: 'client' };

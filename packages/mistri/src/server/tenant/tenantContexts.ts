@@ -330,17 +330,42 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     return denyTenant();
   const tabs = new Map<string, Tab>(),
     accountTabs = new Map<string, Set<Tab>>(),
+    sessionHashTabs = new Map<string, Set<Tab>>(),
+    tabSessionHashes = new WeakMap<Tab, string>(),
+    unindexedTabs = new Set<Tab>(),
     releasedTabs = new Set<Tab>(),
     pending = new Set<Promise<void>>();
+  const indexTabSession = (tab: Tab, cache: SharedCacheHandle | undefined) => {
+    if (!cache) {
+      unindexedTabs.add(tab);
+      return;
+    }
+    const hash = cache.hashKey(tab.sessionId);
+    tabSessionHashes.set(tab, hash);
+    let byHash = sessionHashTabs.get(hash);
+    if (!byHash) sessionHashTabs.set(hash, (byHash = new Set()));
+    byHash.add(tab);
+  };
   const addTab = (tab: Tab) => {
     tabs.set(tab.id, tab);
     let owned = accountTabs.get(tab.accountId);
     if (!owned) accountTabs.set(tab.accountId, (owned = new Set()));
     owned.add(tab);
+    indexTabSession(tab, l2());
   };
   const removeTab = (tab: Tab) => {
     tabs.delete(tab.id);
     releasedTabs.delete(tab);
+    unindexedTabs.delete(tab);
+    const hash = tabSessionHashes.get(tab);
+    if (hash !== undefined) {
+      const byHash = sessionHashTabs.get(hash);
+      if (byHash) {
+        byHash.delete(tab);
+        if (!byHash.size) sessionHashTabs.delete(hash);
+      }
+      tabSessionHashes.delete(tab);
+    }
     const owned = accountTabs.get(tab.accountId);
     if (owned) {
       owned.delete(tab);
@@ -454,9 +479,14 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     if (!cache) return;
     const msg = payload as { kind?: unknown; sessionHash?: unknown };
     if (msg.kind !== 'endSession' || typeof msg.sessionHash !== 'string') return;
-    for (const tab of [...tabs.values()]) {
-      if (cache.hashKey(tab.sessionId) === msg.sessionHash) evictLocalTab(tab);
+    // Backfill any tabs added before L2 cache was initialized.
+    if (unindexedTabs.size) {
+      for (const tab of unindexedTabs) indexTabSession(tab, cache);
+      unindexedTabs.clear();
     }
+    const matched = sessionHashTabs.get(msg.sessionHash);
+    if (!matched) return;
+    for (const tab of [...matched]) evictLocalTab(tab);
   };
   const flushIdleTabs = () => {
     for (const tab of [...tabs.values()]) {
