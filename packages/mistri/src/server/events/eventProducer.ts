@@ -18,7 +18,7 @@ interface EventProducerOptions {
 export interface EventProducer {
   readonly source: EventSourceEnrollment;
   readonly policy: EventDeliveryPolicy;
-  readonly tick: () => Promise<PublicationTick>;
+  readonly tick: (options?: Readonly<{ skipDiscover?: boolean }>) => Promise<PublicationTick>;
   readonly status: () => ReturnType<ReturnType<typeof createEventPublisher>['status']>;
   readonly stop: () => Promise<void>;
 }

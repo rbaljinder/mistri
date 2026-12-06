@@ -69,7 +69,7 @@ import { checkApiTenantCommandCatalog, tenantCommandEvidence } from './apiTenant
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
 import { askedChosen, chosenAskOf, resolveApiChosen, takeChosenAsk, type ApiChosen } from './apiChosen.js';
-import { materializeApiReadResult } from './apiReadResult.js';
+import { serializeApiReadResult } from './apiReadResult.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { narrowApiOpenApi, renderApiOpenApi } from './apiOpenApiDocument.js';
@@ -94,6 +94,17 @@ type Input = { key: string } | { query: string } | { spec: true } | { tools: tru
 const refuse = (code: ConstructorParameters<typeof ApiReadFailure>[0] = 'temporarily_unavailable'): never => {
   throw new ApiReadFailure(code);
 };
+const tenantScopeFingerprints = new WeakMap<object, WeakMap<object, string>>();
+function tenantScopeFingerprintOf(observed: object, binding: object): string {
+  let byBinding = tenantScopeFingerprints.get(observed);
+  if (!byBinding) tenantScopeFingerprints.set(observed, (byBinding = new WeakMap()));
+  let fp = byBinding.get(binding);
+  if (fp === undefined) {
+    fp = createHash('sha256').update(JSON.stringify({ observed, binding })).digest('hex');
+    byBinding.set(binding, fp);
+  }
+  return fp;
+}
 /* A deployment that cannot serve its API refuses as any read would, with the
    reason recorded for the operator, never the caller. */
 const unserved = (cause: unknown): never => {
@@ -303,7 +314,7 @@ export async function createTenantApiOwner(input: {
                   secret: cursorSecret,
                   deploymentId,
                   catalogId: `${app.id}:${binding.tenantId}`,
-                  scopeFingerprint: createHash('sha256').update(JSON.stringify({ observed, binding })).digest('hex'),
+                  scopeFingerprint: tenantScopeFingerprintOf(observed, binding),
                   ttlMs: 15 * 60 * 1000,
                 },
                 now,
@@ -383,21 +394,9 @@ export async function createTenantApiOwner(input: {
               // 10,000 the answer says "more", so no count reads further.
               count = Math.min(await data.countView(cursor.count, 10001), 10001);
             }
-            const wire = materializeApiReadResult(checked, rows, count);
-            const status = wire.stage === 'item-read-result' && wire.status === 'not-found' ? (404 as const) : (200 as const);
-            const body = JSON.stringify(
-              wire.stage === 'item-read-result'
-                ? wire.status === 'not-found'
-                  ? { error: { code: 'not_found', message: 'The API request could not be completed.' } }
-                  : wire.item
-                : {
-                    items: wire.items,
-                    next: wire.more ? cursor!.sealNext(wire.boundary) : null,
-                    ...(wire.count ? { count: wire.count } : {}),
-                  },
-            );
-            if (Buffer.byteLength(body) > 8 * 1024 * 1024) return refuse();
-            return { status, body };
+            const serialized = serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
+            if (serialized.body.length * 3 > 8 * 1024 * 1024 && Buffer.byteLength(serialized.body) > 8 * 1024 * 1024) return refuse();
+            return serialized;
           };
           let answer: Answer;
           try {

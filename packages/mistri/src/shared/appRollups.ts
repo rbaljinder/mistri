@@ -12,7 +12,7 @@
  * the reader may not see.
  */
 import { grantsByRole, type AppDef, type AppRollup } from './appModel.js';
-import { ANYONE_ONCE, saidAt } from '@mistriwork/engine/shared/query.js';
+import { ANYONE_ONCE, readsOf, saidAt } from '@mistriwork/engine/shared/query.js';
 import { parseViewQuery } from '@mistriwork/engine/shared/view.js';
 import type { Condition, Filter } from '@mistriwork/engine/shared/filter.js';
 import {
@@ -521,13 +521,55 @@ export function appRollupRules(
   return { rules, problems };
 }
 
+const ROLLUPS_HELD = 64;
+interface HeldRollups {
+  reads?: { clock: 0 | 1 | 2; reader: boolean };
+  readonly entries: Map<string, DatabaseSchema>;
+}
+const rollupCatalogs = new WeakMap<DatabaseSchema, WeakMap<AppDef, Map<string, HeldRollups>>>();
+
+function heldRollupsFor(given: DatabaseSchema, app: AppDef, zone: string | undefined): HeldRollups {
+  let byApp = rollupCatalogs.get(given);
+  if (!byApp) rollupCatalogs.set(given, (byApp = new WeakMap()));
+  let byZone = byApp.get(app);
+  if (!byZone) byApp.set(app, (byZone = new Map()));
+  const z = zone ?? '';
+  let held = byZone.get(z);
+  if (!held) {
+    if (byZone.size >= ROLLUPS_HELD) byZone.delete(byZone.keys().next().value!);
+    byZone.set(z, (held = { entries: new Map() }));
+  }
+  return held;
+}
+
 /**
  * The catalog an App serves, each table carrying the rollups that resolve in
  * it (appRollupRules) and then its computed columns (appComputed.ts), which
  * may read them. `me` is the reader a computed column's `me` means.
  */
 export function withRollups(app: AppDef, given: DatabaseSchema, now?: Date, me: string | null = null, zone?: string): DatabaseSchema {
-  return servedSegments(appCatalog(app, given, now, me, zone));
+  const held = heldRollupsFor(given, app, zone);
+  if (held.reads?.clock === 2) return servedSegments(appCatalog(app, given, now, me, zone));
+  const cacheKey = (clock: 0 | 1 | 2, reader: boolean) =>
+    `${clock === 1 ? computedConstants(app, now ?? new Date(), null, zone).today : ''}\0${reader ? (me ?? '\u0001') : ''}`;
+  if (held.reads) {
+    const key = cacheKey(held.reads.clock, held.reads.reader);
+    const found = held.entries.get(key);
+    if (found) {
+      held.entries.delete(key);
+      held.entries.set(key, found);
+      return found;
+    }
+  }
+  const read = readsOf(() => appCatalog(app, given, now, me, zone));
+  const result = servedSegments(read.value);
+  held.reads = { clock: read.clock, reader: read.reader };
+  if (read.clock !== 2) {
+    const key = cacheKey(read.clock, read.reader);
+    held.entries.set(key, result);
+    while (held.entries.size > ROLLUPS_HELD) held.entries.delete(held.entries.keys().next().value!);
+  }
+  return result;
 }
 
 /**

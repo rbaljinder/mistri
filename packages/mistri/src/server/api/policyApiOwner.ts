@@ -58,7 +58,7 @@ import { checkApiCommandCatalog } from './apiCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
 import { askedChosen, chosenAskOf, resolveApiChosen, takeChosenAsk, type ApiChosen } from './apiChosen.js';
-import { materializeApiReadResult } from './apiReadResult.js';
+import { serializeApiReadResult } from './apiReadResult.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { narrowApiOpenApi, renderApiOpenApi } from './apiOpenApiDocument.js';
@@ -85,6 +85,15 @@ type Input = { key: string } | { query: string } | { spec: true } | { tools: tru
 const refuse = (code: ConstructorParameters<typeof ApiReadFailure>[0] = 'temporarily_unavailable'): never => {
   throw new ApiReadFailure(code);
 };
+const scopeFingerprints = new WeakMap<object, string>();
+function scopeFingerprintOf(observed: object): string {
+  let fp = scopeFingerprints.get(observed);
+  if (fp === undefined) {
+    fp = createHash('sha256').update(JSON.stringify(observed)).digest('hex');
+    scopeFingerprints.set(observed, fp);
+  }
+  return fp;
+}
 // After a command's owner has the request, only uncertainty may be reported.
 const unknown = (): never => {
   throw new BusinessCommandExecutionError('temporarily_unavailable', 'unknown');
@@ -276,7 +285,7 @@ export async function createPolicyApiOwner(input: {
                   secret: cursorSecret,
                   deploymentId,
                   catalogId: `${app.id}:policy`,
-                  scopeFingerprint: createHash('sha256').update(JSON.stringify(observed)).digest('hex'),
+                  scopeFingerprint: scopeFingerprintOf(observed),
                   ttlMs: 15 * 60 * 1000,
                 },
                 now,
@@ -362,21 +371,9 @@ export async function createPolicyApiOwner(input: {
                 // Bounded, as on the ordinary owners: past 10,000 the answer says "more".
                 count = Math.min(await reads.countView(cursor.count, 10001), 10001);
               }
-              const wire = materializeApiReadResult(checked, rows, count);
-              const status = wire.stage === 'item-read-result' && wire.status === 'not-found' ? (404 as const) : (200 as const);
-              const body = JSON.stringify(
-                wire.stage === 'item-read-result'
-                  ? wire.status === 'not-found'
-                    ? { error: { code: 'not_found', message: 'The API request could not be completed.' } }
-                    : wire.item
-                  : {
-                      items: wire.items,
-                      next: wire.more ? cursor!.sealNext(wire.boundary) : null,
-                      ...(wire.count ? { count: wire.count } : {}),
-                    },
-              );
-              if (Buffer.byteLength(body) > 8 * 1024 * 1024) return refuse();
-              return { status, body };
+              const serialized = serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
+              if (serialized.body.length * 3 > 8 * 1024 * 1024 && Buffer.byteLength(serialized.body) > 8 * 1024 * 1024) return refuse();
+              return serialized;
             });
           } catch (error) {
             // A token that no longer observes is unauthenticated; anything the

@@ -519,7 +519,9 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
         );
       }
       adapter = resources.adapter;
-      schema = withRollups(host.app.app, cutSchema(app, resources.schema, transitions, appInputs), clockNow(), who ?? null, zone);
+      schema = markStableCatalog(
+        withRollups(host.app.app, cutSchema(app, resources.schema, transitions, appInputs), clockNow(), who ?? null, zone),
+      );
     }
   }
   connectionId = target;

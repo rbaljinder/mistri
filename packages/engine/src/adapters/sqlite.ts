@@ -138,7 +138,7 @@ import { runInStatementProcess } from './sqliteStatementProcess.js';
 import { heavyRelations, readInProcess, stalls } from './sqliteCostlyReads.js';
 import { sqliteAllBigInts, sqliteGetBigInts, sqliteRun } from './sqlitePrepared.js';
 import { scaleArrays, scaleRows, scalesOf } from './sqliteDecimals.js';
-import { compileView, compileViewCount, type ViewDef } from '../shared/view.js';
+import { compileView, compileViewCount, markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import { roundTrip } from './dbLatency.js';
 import { compileBreakdown, compileBreakdownCount, type BreakdownDef } from '../shared/breakdown.js';
 import { flagsFromDDL, vocabularyFromDDL } from '../shared/vocabulary.js';
@@ -553,7 +553,7 @@ export class SqliteAdapter implements Adapter {
        it here is what stops the first of them from reading the whole catalog
        a second time — on a wide file that was a statement per table and
        index, on the synchronous driver, with the server frozen for it. */
-    this.cachedSchema = schema;
+    this.cachedSchema = markFixedViewCatalog(schema);
     return schema;
   }
 

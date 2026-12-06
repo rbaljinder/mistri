@@ -257,10 +257,11 @@ export async function assertPostgresCommandEvents(
   receipt: StoredCommandReceipt,
   audit: CommandAudit,
   expected?: CommandEventManifest,
+  trust?: LayoutTrust,
 ): Promise<readonly CommandEventEnvelope[]> {
   try {
     if (expected === undefined && !(await hasPostgresCommandEventStore(client))) return Object.freeze([]);
-    await assertPostgresCommandEventStore(client, { appId: source.appId, storeId: source.storeId, sourceId: source.sourceId });
+    await assertPostgresCommandEventStore(client, { appId: source.appId, storeId: source.storeId, sourceId: source.sourceId }, trust);
     const declared = expected === undefined ? undefined : captureCommandEventManifest(expected, true);
     const batch = (
       await client.query(

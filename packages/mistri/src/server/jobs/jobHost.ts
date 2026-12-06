@@ -570,7 +570,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     let worked = false;
     for (const { job, producer } of deliveries) {
       for (let i = 0; i < DELIVERIES_PER_CYCLE && !stopping; i++) {
-        const tick = await producer.tick();
+        const tick = await producer.tick(i > 0 ? { skipDiscover: true } : undefined);
         if (tick.pressure) pressure.add(job);
         else if (tick.status === 'idle') pressure.delete(job);
         if (tick.status !== 'accepted' && tick.status !== 'rejected' && tick.status !== 'unknown') break;

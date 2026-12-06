@@ -386,7 +386,7 @@ export class PostgresAdapter implements Adapter {
       await (this.scopeStyleRead = postgresScopeStyle(db).catch(() => POSTGRES_STYLE));
       return described;
     });
-    return (this.cachedSchema = schema);
+    return (this.cachedSchema = markFixedViewCatalog(schema));
   }
 
   private scopeStyleRead?: Promise<SqlStyle>;

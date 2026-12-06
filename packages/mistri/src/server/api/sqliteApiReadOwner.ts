@@ -19,7 +19,7 @@ import { acquireSqliteApiTokenObservation } from '../auth/nativeSqliteTokenObser
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
 import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
 import { createApiReadView } from './apiReadView.js';
-import { materializeApiReadResult } from './apiReadResult.js';
+import { serializeApiReadResult } from './apiReadResult.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
 import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
 import { ApiReadFailure, type ApiReadFailureCode } from './apiReadFailure.js';
@@ -48,6 +48,15 @@ const refuse = (code: ApiReadFailureCode = 'temporarily_unavailable'): never => 
 /** The token store could not be read, so nothing was decided about the
  * credential: 503, never the 401 that says the token itself is bad. */
 const storeDown = (error: unknown) => error instanceof ApiTokenStoreUnavailable;
+const scopeFingerprints = new WeakMap<object, string>();
+function scopeFingerprintOf(observed: object): string {
+  let fp = scopeFingerprints.get(observed);
+  if (fp === undefined) {
+    fp = createHash('sha256').update(JSON.stringify(observed)).digest('hex');
+    scopeFingerprints.set(observed, fp);
+  }
+  return fp;
+}
 function data(object: object, key: string): unknown {
   if (isProxy(object)) return refuse();
   const property = Object.getOwnPropertyDescriptor(object, key);
@@ -416,7 +425,7 @@ export async function createSqliteApiReadOwner(
                     secret: cursorSecret,
                     deploymentId,
                     catalogId: lane,
-                    scopeFingerprint: createHash('sha256').update(JSON.stringify(before)).digest('hex'),
+                    scopeFingerprint: scopeFingerprintOf(before),
                     ttlMs: 15 * 60 * 1000,
                   },
                   new Date(),
@@ -456,22 +465,10 @@ export async function createSqliteApiReadOwner(
           if ((await registry.open(lane)).adapter !== physical) return refuse();
           requestCurrent();
           failure = 'temporarily_unavailable';
-          const wire = materializeApiReadResult(checked, result, count);
-          const status = wire.stage === 'item-read-result' && wire.status === 'not-found' ? (404 as const) : (200 as const);
-          const body = JSON.stringify(
-            wire.stage === 'item-read-result'
-              ? wire.status === 'not-found'
-                ? { error: { code: 'not_found', message: 'The API request could not be completed.' } }
-                : wire.item
-              : {
-                  items: wire.items,
-                  next: wire.more ? cursor!.sealNext(wire.boundary) : null,
-                  ...(wire.count ? { count: wire.count } : {}),
-                },
-          );
+          const serialized = serializeApiReadResult(checked, result, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
           // Re-observe after all encoding, which can cross expiry or invoke
           // a driver-provided value boundary. Consumption observes once more.
-          return buffer(credential, before, status, body, signal);
+          return buffer(credential, before, serialized.status, serialized.body, signal);
         } catch (error) {
           if (error instanceof ApiReadFailure) throw error;
           return refuse(storeDown(error) ? 'temporarily_unavailable' : failure);
