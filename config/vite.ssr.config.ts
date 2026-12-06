@@ -31,7 +31,7 @@ export default defineConfig({
     target: 'node24',
     minify: true,
     sourcemap: false,
-    // One file: the parts the client loads on demand are drawn here in the same render.
-    rolldownOptions: { output: { entryFileNames: 'render.js', codeSplitting: false } },
+    // Split optional SDK surfaces and on-demand blocks so cold SSR pages parse only what they import.
+    rolldownOptions: { output: { entryFileNames: 'render.js', chunkFileNames: 'chunks/[name]-[hash].js' } },
   },
 });

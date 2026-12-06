@@ -11,8 +11,7 @@ export function containerEnv(options: MistriContainerOptions, env: Record<string
   return {
     PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     PORT: String(options.port ?? DEFAULT_PORT),
-    NODE_OPTIONS: '--enable-source-maps',
-    NODE_COMPILE_CACHE: '/tmp/v8',
+    NODE_COMPILE_CACHE: '/srv/.v8-cache',
     NODE_ENV: 'production',
     /* The client address is Cloudflare's CF-Connecting-IP; without this every visitor shares one rate limit. */
     MISTRI_TRUST_PROXY_CLOUDFLARE: '1',

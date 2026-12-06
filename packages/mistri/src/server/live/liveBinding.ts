@@ -42,7 +42,7 @@ import { isPoolBusy } from '@mistriwork/engine/adapters/poolMetrics.js';
 import { bareTable, bindLiveChanges, type LiveBinding } from '../../adapters/live/liveChange.js';
 import { wakeListenUrl } from '../../adapters/events/postgresCommandEventWake.js';
 import { postgresPoolDefaults } from '@mistriwork/engine/adapters/postgresPool.js';
-import { isFormView, isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/app.js';
+import { isFormView, isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
 import { formCommands } from '../../shared/appSavedForms.js';
 import { resolveConnection } from '@mistriwork/engine/server/auth/credentials.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';

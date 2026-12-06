@@ -111,12 +111,15 @@ FROM \${NODE_IMAGE} AS runtime
 RUN apk add --no-cache tini
 WORKDIR /srv
 ENV NODE_ENV=production
+ENV NODE_COMPILE_CACHE=/srv/.v8-cache
 # The platform's PORT wins; mistri reads it when no --port is given.
 ENV PORT=4111
 COPY --from=build /srv/package.json ./
 COPY --from=build /srv/node_modules ./node_modules
 COPY --from=build /srv/build ./build
-${config ? `COPY ${config} /config/mistri.json\n` : ''}# The node image's unprivileged user (uid 1000).
+${config ? `COPY ${config} /config/mistri.json\n` : ''}# Pre-warm V8 bytecode compile cache in the image layer so cold starts skip parsing the server bundle.
+RUN mkdir -p /srv/.v8-cache && node_modules/.bin/mistri --version >/dev/null && chown -R node:node /srv/.v8-cache
+# The node image's unprivileged user (uid 1000).
 USER node
 EXPOSE 4111
 
