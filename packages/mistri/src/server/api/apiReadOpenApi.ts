@@ -100,7 +100,7 @@ function chosenParameters(app: AppDef): Json[] {
 export function renderApiReadOpenApi(
   rawApp: AppDef,
   schema: DatabaseSchema,
-  options: { integers: 'number' | 'decimal-string' },
+  options: { integers: 'number' | 'decimal-string'; basePath?: string },
   /** A tenant App's catalog, from trusted composition; otherwise checked here. */
   given?: ReturnType<typeof checkApiReadCatalog>,
 ) {
@@ -245,10 +245,11 @@ export function renderApiReadOpenApi(
       },
     };
   }
+  const prefix = (options.basePath ?? '').replace(/\/+$/, '');
   const document = {
     openapi: '3.1.0',
     info: { title: app.name, version: String(api.version), ...(api.description ? { description: api.description } : {}) },
-    servers: [{ url: `/api/apps/${encodeURIComponent(app.id)}/v${api.version}` }],
+    servers: [{ url: `${prefix}/api/apps/${encodeURIComponent(app.id)}/v${api.version}` }],
     security: [{ bearer: [] }],
     paths,
     components: { schemas, securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },

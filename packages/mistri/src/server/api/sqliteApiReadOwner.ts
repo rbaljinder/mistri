@@ -41,6 +41,7 @@ import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
 import { withReadAuditSink, withReadAuditSinkPer } from '../readAuditStore.js';
 import { commandsOf } from '../stores/commandStores.js';
+import { formatApiWhoami } from './apiReadRoute.js';
 
 const refuse = (code: ApiReadFailureCode = 'temporarily_unavailable'): never => {
   throw new ApiReadFailure(code);
@@ -270,7 +271,14 @@ export async function createSqliteApiReadOwner(
     const read = (
       credential: unknown,
       operationId: string,
-      input: { key: string } | { query: string } | { spec: true } | { tools: true } | { events: string } | { asyncapi: true },
+      input:
+        | { key: string }
+        | { query: string }
+        | { spec: true }
+        | { whoami: true }
+        | { tools: true }
+        | { events: string }
+        | { asyncapi: true },
       signal?: AbortSignal,
     ) => {
       // Cancellation belongs to this read, never the shared owner's current()
@@ -290,14 +298,16 @@ export async function createSqliteApiReadOwner(
           requestCurrent();
           const item = 'key' in input;
           const spec = 'spec' in input,
+            whoami = 'whoami' in input,
             tools = 'tools' in input,
             feed = 'events' in input,
             asyncapi = 'asyncapi' in input;
-          // A command-exposing App's document is composed by the command
-          // transport; its read half alone would misdescribe the API.
-          if (spec && exposesCommands) return refuse();
+          // A command-exposing App's document and whoami are served by the command
+          // transport; its read half alone would omit command operations.
+          if ((spec || whoami) && exposesCommands) return refuse();
           if (
             !spec &&
+            !whoami &&
             !tools &&
             !feed &&
             !asyncapi &&
@@ -312,7 +322,7 @@ export async function createSqliteApiReadOwner(
           release = registry.lease(lane);
           failure = 'unauthenticated';
           const before = auth.inspect(auth.observe(credential));
-          if (!spec && !tools && !feed && !asyncapi && !before.operations.includes(operationId)) return refuse('forbidden');
+          if (!spec && !whoami && !tools && !feed && !asyncapi && !before.operations.includes(operationId)) return refuse('forbidden');
           failure = 'temporarily_unavailable';
           if ((await registry.open(lane)).adapter !== physical) return refuse();
           requestCurrent();
@@ -320,6 +330,9 @@ export async function createSqliteApiReadOwner(
             const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
             const body = JSON.stringify(narrowApiReadOpenApi(document, before.operations));
             return buffer(credential, before, 200, body, signal);
+          }
+          if (whoami) {
+            return buffer(credential, before, 200, JSON.stringify(formatApiWhoami(before)), signal);
           }
           if (feed) {
             // The token's events, about records its roles read (apiEventFeed.ts).
@@ -492,6 +505,7 @@ export async function createSqliteApiReadOwner(
       readList: (credential: unknown, operationId: string, query: string, signal?: AbortSignal) =>
         read(credential, operationId, { query }, signal),
       readSpec: (credential: unknown, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, signal),
+      readWhoami: (credential: unknown, signal?: AbortSignal) => read(credential, '$whoami', { whoami: true }, signal),
       /** The event feed: one page after a cursor, for this token now. */
       readEvents: (credential: unknown, query: string, signal?: AbortSignal) => read(credential, '$events', { events: query }, signal),
       /** The AsyncAPI document, narrowed to the token's feed events. */

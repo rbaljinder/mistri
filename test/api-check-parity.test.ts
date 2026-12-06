@@ -115,10 +115,15 @@ test('a view that names totals is a check problem [api-view-totals], as the expo
   await parity(f, 'api-view-totals');
 });
 
-test('an exposed command that names no record is a check problem [api-command-no-record], as the export refuses it', async (t) => {
+test('an exposed targets: none command without a UI commandForm passes both check and export', async (t) => {
   const f = fixture(ledger(['change']), ITEM, ", targets: 'none'");
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
-  await parity(f, 'api-command-no-record');
+  const checked = await run(f.directory, f.check);
+  assert.equal(checked.code, 0, checked.out + checked.err);
+  const exported = await run(f.directory, f.exported);
+  assert.equal(exported.code, 0, exported.err);
+  const doc = JSON.parse(exported.out) as { paths?: Record<string, unknown> };
+  assert.ok(doc.paths && Object.hasOwn(doc.paths, '/item/commands/change/v1'));
 });
 
 test('an exposed command no role holds is a check problem [api-command-unheld], as the export refuses it', async (t) => {

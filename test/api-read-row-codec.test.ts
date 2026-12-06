@@ -378,3 +378,71 @@ test('a timestamp with no zone is a date-time string read as UTC', () => {
     for (const bad of ['yesterday', '2026-13-04 07:21:00', 5, null]) assert.throws(() => codec.encode(bad), String(bad));
   }
 });
+
+test('SQLite TEXT columns declared as date or datetime route to date and timestamp codecs while raw DATETIME stays refused', () => {
+  const formats = new Ajv2020({ strict: true });
+  formats.addFormat('date-time', true);
+  for (const type of ['TEXT as date', 'VARCHAR(32) as date', 'CHAR(10) as date', 'CLOB as date', ' as date']) {
+    const codec = apiValueCodec({ type }, 'sqlite', 'decimal-string');
+    assert.equal(codec.kind, 'date', type);
+    assert.equal(codec.encode('2026-04-15'), '2026-04-15');
+    for (const bad of ['2026-02-29', '2026-04-15T00:00:00Z', 42]) assert.throws(() => codec.encode(bad), `${type}: ${String(bad)}`);
+  }
+  for (const type of ['TEXT as datetime', 'VARCHAR(64) as datetime', 'CHARACTER VARYING(64) as datetime', ' as datetime']) {
+    const codec = apiValueCodec({ type }, 'sqlite', 'decimal-string');
+    assert.equal(codec.kind, 'timestamp', type);
+    assert.equal((codec.schema as unknown as { format: string }).format, 'date-time');
+    assert.equal(codec.encode('2026-10-04 07:21:00'), '2026-10-04T07:21:00Z');
+    assert.equal(codec.encode('2026-10-04T07:21:00.25+02:00'), '2026-10-04T07:21:00.25+02:00');
+    assert.equal(formats.compile(codec.schema)(codec.encode('2026-10-04 07:21:00')), true);
+    for (const bad of ['2026-02-30 07:21:00', '2026-10-04', 'not-a-date', 123])
+      assert.throws(() => codec.encode(bad), `${type}: ${String(bad)}`);
+  }
+  // Raw SQLite DATETIME DDL and non-textual synthetic types stay refused; Postgres never uses SQLite synthetic types.
+  for (const type of ['DATETIME', 'datetime', 'INTEGER as date', 'BLOB as datetime', 'REAL as date'])
+    assert.throws(() => apiValueCodec({ type }, 'sqlite', 'decimal-string'), type);
+  for (const type of ['TEXT as date', 'TEXT as datetime']) assert.throws(() => apiValueCodec({ type }, 'postgres', 'decimal-string'), type);
+  // In the read catalog, SQLite `TEXT as date` is filterable/sortable while `TEXT as datetime` is excluded like timestamp.
+  const sqliteSchema = (type: string): DatabaseSchema => ({
+    dialect: 'sqlite',
+    label: 'Logical',
+    readAt: '2000-01-01',
+    foreignKeys: [],
+    tables: [
+      {
+        id: 'item',
+        name: 'item',
+        schema: '',
+        isView: false,
+        columns: [
+          { name: 'id', type: 'INTEGER', primaryKey: true, nullable: false },
+          { name: 'recorded', type, primaryKey: false, nullable: false },
+        ],
+      },
+    ],
+  });
+  const checkSqlite = (type: string, resource: Record<string, unknown>) => {
+    const app = parseAppConfig(
+      {
+        name: 'Rows',
+        resources: { item: {} },
+        auth: { roles: { reader: { read: true } } },
+        views: { items: { kind: 'list', from: 'item' } },
+        home: 'items',
+        api: {
+          version: 1,
+          roles: ['reader'],
+          integers: 'decimal-string',
+          requestsPerMinute: 600,
+          resources: { item: { fields: ['id', 'recorded'], sorts: ['id'], ...resource } },
+        },
+      },
+      'fixture',
+    );
+    return checkApiReadCatalog(app.api!, app, sqliteSchema(type));
+  };
+  assert.doesNotThrow(() => checkSqlite('TEXT as date', { filters: ['recorded'], sorts: ['id', 'recorded'] }));
+  assert.doesNotThrow(() => checkSqlite('TEXT as datetime', {}));
+  assert.throws(() => checkSqlite('TEXT as datetime', { filters: ['recorded'] }), /does not filter or sort/);
+  assert.throws(() => checkSqlite('TEXT as datetime', { sorts: ['id', 'recorded'] }), /does not filter or sort/);
+});

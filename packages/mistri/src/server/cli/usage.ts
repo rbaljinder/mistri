@@ -228,6 +228,11 @@ Options:
                       /tools: every address, asset, API call, cookie and
                       link carries it. Or "basePath" in the config, or set
                       MISTRI_BASE_PATH.
+      --api-base-path <path>
+                      Serve the App API under a separate path prefix (like ""
+                      for root /api/apps/…) while the browser UI stays under
+                      --base-path. Or "apiBasePath" in the config, or set
+                      MISTRI_API_BASE_PATH.
       --app-entry <file>
                       With one --app: the manifest to read, when it is not
                       the directory's own app.ts. The directory stays the

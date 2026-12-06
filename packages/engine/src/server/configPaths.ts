@@ -30,3 +30,33 @@ export function sqliteTargetFrom(url: string, base: string | undefined): string 
   if (url.includes('://')) return url;
   return isAbsolute(url) ? url : resolve(base, url);
 }
+
+/**
+ * Normalizes a literal SQLite file path — either plain (`/path/to/db.sqlite`, `./db.sqlite`) or
+ * carrying a clean `sqlite:` / `sqlite://` prefix (`sqlite:/path/to/db.sqlite`,
+ * `sqlite:///path/to/db.sqlite`, `sqlite:./db.sqlite`) — returning the stripped literal file path,
+ * or `undefined` when the input is non-literal or unsupported.
+ *
+ * Rejects empty strings, surrounding whitespace, control/surrogate characters, `:memory:` and any
+ * leading-colon target, query parameters on `sqlite:` URIs (`?`), tilde expansion (`~`), other or
+ * nested URI schemes (`file:`, `http:`, `sqlite:sqlite:...`), and unresolved environment references
+ * (`${VAR}`, plus bare `$VAR` unless `allowBareDollar` is set for auth store paths that keep bare
+ * `$` literal).
+ */
+export function normalizeLiteralSqlitePath(value: unknown, options?: { readonly allowBareDollar?: boolean }): string | undefined {
+  if (typeof value !== 'string' || !value || value.trim() !== value || /[\p{Cc}\p{Cs}]/u.test(value)) return undefined;
+  const hadPrefix = /^sqlite:/i.test(value);
+  const path = hadPrefix ? value.replace(/^sqlite:(\/\/)?/i, '') : value;
+  if (!path || path.trim() !== path) return undefined;
+  if (
+    path === ':memory:' ||
+    path.startsWith(':') ||
+    path.startsWith('~') ||
+    (hadPrefix && path.includes('?')) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(path) ||
+    (options?.allowBareDollar ? path.includes('${') : /\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$\{/.test(path))
+  ) {
+    return undefined;
+  }
+  return path;
+}

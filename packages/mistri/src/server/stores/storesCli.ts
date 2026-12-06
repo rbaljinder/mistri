@@ -356,6 +356,7 @@ export async function runStores(sub: string, input: Parameters<typeof storeLocat
   if (sub === 'up' && input.loaded && code !== EXIT.couldNot) {
     code = Math.max(code, await provisionAppStores(input.registry, input.loaded, input.jobs, input.policy, write));
     code = Math.max(code, await provisionSignInStore(input.loaded, write, input.registry));
+    code = Math.max(code, await provisionApiTokenStore(input.loaded, write, input.registry));
   }
   if (sub === 'status')
     write(
@@ -927,6 +928,153 @@ export async function provisionSignInStore(loaded: LoadedApp, write: (line: stri
     return EXIT.ok;
   } catch (error) {
     write(`  auth.store: the sign-in store could not be provisioned, and its transaction rolled back: ${(error as Error).message}`);
+    return EXIT.failed;
+  }
+}
+
+/** Exact core SQLite auth tables and indexes matching `sqliteAuthStoreLayout.ts` for first-time provisioning. */
+const SQLITE_AUTH_CORE_DDL: readonly string[] = [
+  'CREATE TABLE "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date)',
+  'CREATE TABLE "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null)',
+  'CREATE TABLE "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade, "impersonatedBy" text)',
+  'CREATE TABLE "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null)',
+  'CREATE TABLE "accountAudit" ("id" text not null primary key, "createdAt" date not null, "action" text not null, "actorId" text not null, "actorEmail" text not null, "principal" text not null, "targetId" text not null, "targetEmail" text not null, "before" text, "after" text)',
+  'CREATE INDEX "accountAudit_createdAt_idx" on "accountAudit" ("createdAt")',
+  'CREATE INDEX "accountAudit_targetId_idx" on "accountAudit" ("targetId")',
+  'CREATE INDEX "account_userId_idx" on "account" ("userId")',
+  'CREATE INDEX "session_userId_idx" on "session" ("userId")',
+  'CREATE INDEX "verification_identifier_idx" on "verification" ("identifier")',
+];
+
+/**
+ * Provisions the API token tables (`api-tokens`) on the App's sign-in store when `app.api` is declared and
+ * `app.auth` is present (and not `mode: 'local'`). Initializes the SQLite auth core layout when the SQLite auth
+ * file does not yet exist (or is empty), checks auth-store separation against all configured connections, and
+ * skips cleanly when already provisioned for this App.
+ */
+export async function provisionApiTokenStore(loaded: LoadedApp, write: (line: string) => void, registry?: Registry): Promise<number> {
+  if (!loaded.app.api || !loaded.app.auth || loaded.app.auth.mode === 'local') return EXIT.ok;
+  try {
+    const [{ randomUUID }, { localAuthStore }, { isPostgresAuthStore }] = await Promise.all([
+      import('node:crypto'),
+      import('../auth/auth.js'),
+      import('../auth/authStore.js'),
+    ]);
+    const { store } = localAuthStore(loaded);
+    if (isPostgresAuthStore(store)) {
+      const [
+        { withPostgresMaintenanceTransaction },
+        { postgresStoreMetaRow },
+        { API_TOKEN_STORE_ID, parseApiTokenStoreBinding },
+        { provisionPostgresApiTokenStore },
+      ] = await Promise.all([
+        import('../../adapters/commands/postgresCommandJournal.js'),
+        import('@mistriwork/engine/adapters/storeMeta.js'),
+        import('../../adapters/auth/postgresApiTokenLayout.js'),
+        import('../auth/provisionPostgresApiTokenStore.js'),
+      ]);
+      const existing = await withPostgresMaintenanceTransaction(store, (client) => postgresStoreMetaRow(client, API_TOKEN_STORE_ID));
+      if (existing) {
+        const parsed = parseApiTokenStoreBinding(existing.bindingJson);
+        if (!parsed || parsed.app_id !== loaded.app.id) {
+          write(`  auth.store: api-tokens is already bound to a different App (expected "${loaded.app.id}")`);
+          return EXIT.failed;
+        }
+        return EXIT.ok;
+      }
+      const excludeConnections: Array<{ url: string; name: string; source: 'session' }> = [];
+      for (const connection of registry?.configs() ?? []) {
+        if (connection.http) continue;
+        try {
+          const target = (await resolveConnection(connection.name, connection.url, { secrets: connection.source !== 'session' })).url;
+          if (/^postgres(?:ql)?:\/\//i.test(target)) excludeConnections.push({ url: target, name: connection.name, source: 'session' });
+        } catch {
+          /* Skip unresolvable unrelated connections; separation probe still runs on resolved ones. */
+        }
+      }
+      await provisionPostgresApiTokenStore(store, { appId: loaded.app.id, storeId: randomUUID(), excludeConnections });
+      write('  auth.store: api-tokens provisioned');
+      return EXIT.ok;
+    }
+    const [
+      { mkdirSync },
+      { dirname, resolve },
+      { DatabaseSync },
+      { expandEnv },
+      { normalizeLiteralSqlitePath },
+      { ensureSqliteStoreMeta, sqliteStoreMetaRow },
+      { assertSqliteAuthCoreLayout, SQLITE_ACCOUNT_AUDIT_TRIGGERS, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION },
+      { API_TOKEN_STORE_ID, parseApiTokenStoreBinding },
+      { assertAuthStoreSeparation, captureAuthStoreExclusion },
+      { provisionSqliteApiTokenStore },
+    ] = await Promise.all([
+      import('node:fs'),
+      import('node:path'),
+      import('node:sqlite'),
+      import('@mistriwork/engine/server/auth/credentials.js'),
+      import('@mistriwork/engine/server/configPaths.js'),
+      import('@mistriwork/engine/adapters/storeMeta.js'),
+      import('../../adapters/auth/sqliteAuthStoreLayout.js'),
+      import('../../adapters/auth/sqliteApiTokenLayout.js'),
+      import('../auth/authStoreSeparation.js'),
+      import('../auth/provisionSqliteApiTokenStore.js'),
+    ]);
+    const normalizedStore = normalizeLiteralSqlitePath(store, { allowBareDollar: true });
+    if (!normalizedStore) {
+      write('  auth.store: api-tokens requires a literal SQLite file path or PostgreSQL URL.');
+      return EXIT.failed;
+    }
+    const storePath = resolve(normalizedStore);
+    const exclusions = [];
+    for (const connection of registry?.configs() ?? []) {
+      if (connection.http) continue;
+      let target: string;
+      try {
+        target = expandEnv(connection.url);
+      } catch {
+        continue;
+      }
+      if (/^postgres(?:ql)?:\/\//i.test(target)) continue;
+      const normalized = normalizeLiteralSqlitePath(target, { allowBareDollar: true });
+      if (!normalized) continue;
+      const candidate = resolve(normalized);
+      if (existsSync(candidate)) exclusions.push(captureAuthStoreExclusion(candidate));
+    }
+    for (const exclusion of exclusions) assertAuthStoreSeparation(storePath, exclusion);
+    mkdirSync(dirname(storePath), { recursive: true });
+    const db = new DatabaseSync(storePath, { enableForeignKeyConstraints: true, timeout: 5000 });
+    try {
+      const existing = sqliteStoreMetaRow(db, API_TOKEN_STORE_ID);
+      if (existing) {
+        const parsed = parseApiTokenStoreBinding(existing.bindingJson);
+        if (!parsed || parsed.app_id !== loaded.app.id) {
+          write(`  auth.store: api-tokens is already bound to a different App (expected "${loaded.app.id}")`);
+          return EXIT.failed;
+        }
+        return EXIT.ok;
+      }
+      const schemaEntries = db.prepare('SELECT 1 FROM main.sqlite_schema LIMIT 1').all();
+      if (schemaEntries.length === 0) {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          for (const ddl of SQLITE_AUTH_CORE_DDL) db.exec(ddl);
+          for (const [, sql] of SQLITE_ACCOUNT_AUDIT_TRIGGERS) db.exec(sql);
+          ensureSqliteStoreMeta(db, SQLITE_AUTH_STORE_ID, SQLITE_AUTH_STORE_VERSION);
+          assertSqliteAuthCoreLayout(db);
+          db.exec('COMMIT');
+        } catch (error) {
+          if (db.isTransaction) db.exec('ROLLBACK');
+          throw error;
+        }
+      }
+    } finally {
+      db.close();
+    }
+    provisionSqliteApiTokenStore(storePath, { appId: loaded.app.id, storeId: randomUUID(), exclusions });
+    write('  auth.store: api-tokens provisioned');
+    return EXIT.ok;
+  } catch (error) {
+    write(`  auth.store: api-tokens could not be provisioned: ${(error as Error).message}`);
     return EXIT.failed;
   }
 }

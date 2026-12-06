@@ -107,8 +107,9 @@ test('composition checks select exact literal SQLite inputs without opening or d
   assert.throws(() => assertApiReadStartupComposition([loaded, loaded], [connection]));
   assert.throws(() => assertApiReadStartupComposition([loaded], [{ ...connection, id: 'other', name: 'other' }]));
   assert.throws(() => assertApiReadStartupComposition([loaded], [connection, { ...connection, id: 'other' }]));
-  for (const url of ['postgres://host/db', '${DB}', '$DB', 'sqlite:/data.db']) {
-    assert.throws(() => assertApiReadStartupComposition([loaded], [{ ...connection, url }]));
+  assert.equal(assertApiReadStartupComposition([loaded], [{ ...connection, url: 'sqlite:/missing/data.db' }]), 'sqlite');
+  for (const url of ['postgres://host/db', '${DB}', '$DB', ':memory:', 'sqlite::memory:', 'sqlite:/data.db?mode=memory', 'file:/data.db']) {
+    assert.throws(() => assertApiReadStartupComposition([loaded], [{ ...connection, url }]), url);
   }
   assert.throws(() => assertApiReadStartupComposition([{ ...loaded, app: { ...app, auth: undefined } }], [connection]));
   assert.equal(assertApiReadStartupComposition([loaded], [connection]), 'sqlite');

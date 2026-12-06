@@ -45,6 +45,7 @@ import { apiCatalogOn } from './apiValueCodec.js';
 import { commandsOf } from '../stores/commandStores.js';
 import { hearingWrites } from '../commands/commandWrites.js';
 import { invalidatePublicTables } from '../http/publicPageCache.js';
+import { formatApiWhoami } from './apiReadRoute.js';
 
 const refuse = (): never => {
   throw new BusinessCommandExecutionError('temporarily_unavailable', 'unknown');
@@ -274,7 +275,7 @@ export async function createSqliteApiCommandOwner(
       auth.inspect(handle);
     };
     const run = (
-      mode: 'execute' | 'recover' | 'prepare' | 'spec' | 'tools',
+      mode: 'execute' | 'recover' | 'prepare' | 'spec' | 'tools' | 'whoami',
       credential: unknown,
       request: unknown,
       signal?: AbortSignal,
@@ -285,8 +286,8 @@ export async function createSqliteApiCommandOwner(
         try {
           if (signal) throwIfCancelled(signal);
           current();
-          // A document or a tool listing carries no envelope.
-          const listing = mode === 'spec' || mode === 'tools';
+          // A document, tool listing, or whoami carries no envelope.
+          const listing = mode === 'spec' || mode === 'tools' || mode === 'whoami';
           // The picks the mapper carried (`chosen`, apiChosen.ts) are not part of the envelope the executor judges.
           const { envelope: captured, ask } = takeChosenAsk(listing ? undefined : snapshot(request, MAX_COMMAND_BYTES).value);
           const named = captured && typeof captured === 'object' && !Array.isArray(captured) ? own(captured, 'command') : undefined;
@@ -325,6 +326,12 @@ export async function createSqliteApiCommandOwner(
               integers: integers as 'decimal-string' | 'number',
             }).document;
             answer = { status: 200, value: narrowApiOpenApi(document, observation.operations) };
+          } else if (mode === 'whoami') {
+            if (!mapper) return refuse();
+            current();
+            if ((await registry.open(lane)).adapter !== physical) return refuse();
+            current();
+            answer = { status: 200, value: formatApiWhoami(observation) };
           } else if (mode === 'tools') {
             // App MCP discovery from this one fresh observation, which holds the
             // token's read and command operations alike: one owner, one answer.
@@ -481,6 +488,8 @@ export async function createSqliteApiCommandOwner(
       recover: (credential: unknown, request: unknown, signal?: AbortSignal) => run('recover', credential, request, signal),
       /** api-v1 only: the composed `$openapi` document, narrowed per token. */
       readSpec: (credential: unknown, signal?: AbortSignal) => run('spec', credential, undefined, signal),
+      /** api-v1 only: the token's own identity, roles, operations, scope, and expiry. */
+      readWhoami: (credential: unknown, signal?: AbortSignal) => run('whoami', credential, undefined, signal),
       /** api-v1 only: App MCP `{tools}` — read and command — for this token now. */
       readTools: (credential: unknown, signal?: AbortSignal) => run('tools', credential, undefined, signal),
       /** Pure: the executor still validates everything the envelope says. */

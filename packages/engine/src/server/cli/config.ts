@@ -79,6 +79,12 @@ export interface StartupConfig {
   mount?: Record<string, string>;
   /** `"basePath": "/tools"`, as written; `--base-path` wins. */
   basePath?: string;
+  /** `"apiBasePath": "/"`, as written; `--api-base-path` wins. */
+  apiBasePath?: string;
+  /** `"tenantDomain": "yourapp.com"` or `{ "domain": "yourapp.com", "reserved": [...] }`, for standalone tenant host routing. */
+  tenantDomain?: unknown;
+  /** `"hosts": [{ "host": "...", "tenant": "..." }]` or standalone host routing configuration. */
+  hosts?: unknown;
   /** `"presentation": { "<app>": { name, logo, theme, locale } }`, as written: one deployment's name, logo, theme and
       locale for an App, which the App framework checks and applies (mistri app/appPresentation.ts). Never read by the browser. */
   presentation?: unknown;
@@ -191,6 +197,9 @@ export async function readStartupConfig(
         apps?: unknown;
         mount?: unknown;
         basePath?: unknown;
+        apiBasePath?: unknown;
+        tenantDomain?: unknown;
+        hosts?: unknown;
         presentation?: unknown;
         auth?: unknown;
       };
@@ -237,9 +246,11 @@ export async function readStartupConfig(
       }
       /* Where the Apps are served, beside which Apps: a deployment's fact,
          checked with the flags' own rule once the Apps are loaded (main). */
-      const { mount, basePath, presentation, auth } = rawConfig;
+      const { mount, basePath, apiBasePath, tenantDomain, hosts, presentation, auth } = rawConfig;
       if (presentation !== undefined) read.presentation = presentation;
       if (auth !== undefined) read.auth = auth;
+      if (tenantDomain !== undefined) read.tenantDomain = tenantDomain;
+      if (hosts !== undefined) read.hosts = hosts;
       if (mount !== undefined) {
         if (!mount || typeof mount !== 'object' || Array.isArray(mount) || Object.values(mount).some((at) => typeof at !== 'string')) {
           throw new Error(`${config.path}: "mount" must name each App's place by its id, like { "main": "/", "billing": "/billing" }.`);
@@ -249,6 +260,10 @@ export async function readStartupConfig(
       if (basePath !== undefined) {
         if (typeof basePath !== 'string') throw new Error(`${config.path}: "basePath" must be a path, like "/tools".`);
         read.basePath = basePath;
+      }
+      if (apiBasePath !== undefined) {
+        if (typeof apiBasePath !== 'string') throw new Error(`${config.path}: "apiBasePath" must be a path, like "/" or "/api-root".`);
+        read.apiBasePath = apiBasePath;
       }
     }
   } catch (err) {

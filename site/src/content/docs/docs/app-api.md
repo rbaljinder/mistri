@@ -40,7 +40,7 @@ works on SQLite and PostgreSQL.
 | `publicSpec` | `true` serves the whole OpenAPI document to a request with no token. Off by default. |
 | `explorer` | `true` serves the self-hosted OpenAPI 3.1 Explorer at `/$docs` (zero external CDN, Bearer-token interactive console, JSON/YAML download, and Mistri `prepare` → `If-Match` / `Idempotency-Key` helpers). Off by default. |
 | `auto` | `true` (or `{ resources?, writes?, views?, commands?, events?, exclude? }`) derives API exposure automatically from the App's tables, role grants, views and commands — still enforcing every role grant, row policy, tenant scope, and `hidden`/file column exclusion. Explicit `resources`, `views`, `commands` and `events` entries override or extend it. Recorded in `authority.lock`. |
-| `commands` | Commands by name, from the App's commands module, that name a record; preparation returns its opaque revision to send back as `If-Match`, with no required version column, or `{ command, label, description }`. Each route carries the command's version from `authority.lock` (`…/commands/change/v2`). A signed-in form's command (`targets: 'none'`) is exposed too, on its resource with no record. A public form's is served as well: the token alone grants it, and its scope must name `command:<id>`. It runs with the public door's grants, never the token's roles, is marked `x-mistri-door: public`, and the door's submit budget applies (429). In a tenant App it runs in the token's tenant. |
+| `commands` | Commands by name, from the App's commands module, that name a record; preparation returns its opaque revision to send back as `If-Match`, with no required version column, or `{ command, label, description }`. Each route carries the command's version from `authority.lock` (`…/commands/change/v2`). An untargeted command (`targets: 'none'`) is exposed too, on its resource with no record — with or without a UI `commandForm` view. A public form's command is served as well: the token alone grants it, and its scope must name `command:<id>`. It runs with the public door's grants, never the token's roles, is marked `x-mistri-door: public`, and the door's submit budget applies (429). In a tenant App it runs in the token's tenant. |
 
 The declaration is checked against the catalog and the App's grants and
 recorded in `authority.lock`. Features may add resources, views and commands.
@@ -60,11 +60,14 @@ the commands it exposes; it has no event feed and no generic writes
 ## Tokens
 
 Tokens live in the App's native auth store; cookies never authenticate the API.
-`mistri api-token --help` lists the commands: `provision` (once per store),
-`issue` (prints the secret once), `inspect` and `revoke`.
+`mistri migrate stores up` provisions the token tables automatically whenever an
+App declares `api`, and `mistri api-token --help` lists the maintenance
+commands: `provision` (once per store; generates or reuses the store UUID when
+`--store-id` is omitted), `issue` (prints the secret once; auto-reads the store
+UUID from the store when `--store-id` is omitted), `inspect` and `revoke`.
 
 ```sh
-mistri api-token issue --app ./ledger --config ./mistri.json --store-id <uuid> \
+mistri api-token issue --app ./ledger --config ./mistri.json \
   --commands ./ledger/commands.ts --subject <account-id> --actor <account-id> \
   --role operator --label "Ledger automation" --expires-at 2030-01-01T00:00:00Z
 ```
@@ -128,11 +131,12 @@ mistri --app ./ledger --config ./mistri.json --commands ./ledger/commands.ts \
 
 `api.integers` (`decimal-string` or `number`) and `api.requestsPerMinute` are
 declared in the App with no defaults. Leave out `--commands` when the App
-exposes none. Routes live under
-`/api/apps/<app-id>/v<version>`:
+exposes none. Routes live under `/api/apps/<app-id>/v<version>` (prefixed by
+`--api-base-path` when set, else `--base-path`):
 
 | Request | Does |
 | --- | --- |
+| `GET /$whoami` | Returns the authenticated bearer token's identity, roles, tenant, scope, and ISO 8601 `expiresAt` (`401` without a valid token; `403` when a tenant membership or service is no longer active) |
 | `GET /<resource>` | Lists exposed rows; pass a non-null `next` back as `cursor`. A nullable sort puts its nulls last, both ways |
 | `GET /<resource>/<key>` | Reads one row |
 | `GET /views/<view-id>` | Applies an exposed list view; `?segment=<tab>` picks one of its tabs (the word the App's own address spells `?tab=`), and `sort=` orders it |
@@ -141,7 +145,7 @@ exposes none. Routes live under
 | `POST /<resource>/commands/<id>/v<n>` | Runs a `targets: 'many'` command: `{ "targets": [{ "key", "version" }], "input" }` |
 | `POST /$scope` | Mints a token narrowed to one row: `{ "scope", "key", "ttl"? }` ([a token for one row](#a-token-for-one-row)) |
 | `GET /commands/<id>/v<n>/receipts/<idempotency-key>` | Recovers a receipt |
-| `POST /<resource>/commands/<id>/v<n>` | Runs a signed-in form's command: the input as the body, an `Idempotency-Key` and no `If-Match` |
+| `POST /<resource>/commands/<id>/v<n>` | Runs a `targets: 'none'` command: the input as the body, an `Idempotency-Key` and no `If-Match` |
 | `POST /<resource>/commands/create-<resource>/v1` | A generic create, with an `Idempotency-Key`; answers the new record's key |
 | `GET /$events?after=<next>&limit=<n>` | The event feed, oldest first: `{ items, next }`; only the token's `event:` operations, about records its roles read |
 | `GET /$openapi` | The OpenAPI 3.1 document (JSON, or YAML with `Accept: application/yaml`), narrowed to this token; with `publicSpec`, the whole document to a request with no `Authorization` |

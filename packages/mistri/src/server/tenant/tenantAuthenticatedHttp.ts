@@ -102,7 +102,7 @@ import type { PageLoader } from '../commands/pageLoaders.js';
 import { challengesOf, namedChallenge } from '../commands/challenges.js';
 import { tenantPublicChoices } from './tenantPublicChoices.js';
 import { tenantPublicAsked } from './tenantPublicAsked.js';
-import { openTenantJobHost, tenantDecisionProviders, tenantMailRuntime } from './tenantJobs.js';
+import { openTenantInboundHost, openTenantJobHost, tenantDecisionProviders, tenantMailRuntime, type TenantJobHost } from './tenantJobs.js';
 import { tenantServiceActor } from './tenantServiceActor.js';
 import { openTenantMail, type TenantMail } from './tenantMail.js';
 import { openTenantNoticeMail } from './tenantNoticeMail.js';
@@ -111,7 +111,6 @@ import { appEmailsContacts, openContactMail, type ContactMail } from '../email/c
 import { UNSUBSCRIBE_PATH } from '../email/unsubscribe.js';
 import { contactEmailFindings } from '../integrations/integrationChecks.js';
 import { openTenantIntegrations, type TenantIntegrations } from './tenantIntegrations.js';
-import type { JobHost } from '../jobs/jobHost.js';
 import { tenantRetirement } from './tenantRetirement.js';
 import { createTenantPublicHttp, isTenantPublicPath } from './tenantPublicHttp.js';
 import { publicPageCommands } from '../commands/commandContracts.js';
@@ -134,7 +133,7 @@ import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { createApiReadHandoffHttp } from '../api/postgresApiReadHttp.js';
 import { createTenantServiceLiveHttp } from './tenantServiceLive.js';
 import { createApiCommandHttp } from '../api/apiCommandHttp.js';
-import { apiAdmission } from '../api/apiHttpAdmission.js';
+import { apiAdmission, claimsApiNamespace } from '../api/apiHttpAdmission.js';
 import { createApiPublicSpec, renderAppApiOpenApi } from '../api/apiPublicSpec.js';
 import { serveClient, shellEgress, type SocialHead } from '@mistriwork/engine/server/clientHttp.js';
 import { CLIENT_FILES } from '../clientFiles.js';
@@ -158,13 +157,15 @@ import { createTenantAssistant, type TenantAssistant } from './tenantAssistant.j
 import { captureSuiteFlagAccess, captureSuiteFlagScopeProof, captureSuiteFlagScopes } from './suiteFlagAccess.js';
 import { tenantFilesSweep } from './tenantFilesSweep.js';
 import { wearing, type TenantLook } from './tenantLook.js';
-import { createTenantPublicReadHttp } from './tenantPublicReadHttp.js';
+import { createTenantPublicReadHttp, resolvePublicPathPlacement } from './tenantPublicReadHttp.js';
 import { isPublicReadRequest } from '../../shared/tenantPublicReads.js';
 import { publicAddress } from './tenantPublicRead.js';
 import { TenantPublicNotFound } from './tenantPublicReadRuntime.js';
 import type { TenantAddresses } from './tenantIntakeModel.js';
 import { emailConfigOf, emailOf, webhookConfigOf } from '../serviceConnections.js';
 import { timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
+import { notifyTenantLiveChanges } from './tenantLiveNotify.js';
+import type { LiveChangeNotification } from '../live/liveStore.js';
 
 type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
 interface TenantAuthenticatedHttpOptions {
@@ -187,7 +188,10 @@ interface TenantAuthenticatedHttpOptions {
     requestsPerMinute: number;
     network?: true;
     trustedProxies?: readonly ProxyRange[];
+    basePath?: string;
   }>;
+  readonly jobsMode?: 'auto' | 'manual' | 'disabled';
+  readonly acceptHost?: (req: IncomingMessage) => boolean;
   /** `--trust-proxy`: whose X-Forwarded-For names a signed-out visitor's address on the public forms and reads — the
       per-client budgets and the address the human check is told. Absent, the socket's peer is the client. */
   readonly trustedProxies?: readonly ProxyRange[];
@@ -288,7 +292,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let support: TenantSupport | undefined;
   let claimedAuth: AppAuthRuntime | undefined;
   let apiOwner: Awaited<ReturnType<typeof createTenantApiOwner>> | undefined;
-  let jobHost: JobHost | undefined;
+  let jobHost: TenantJobHost | undefined;
+  let standaloneInbound: Awaited<ReturnType<typeof openTenantInboundHost>> | undefined;
   let retentionTimer: { stop(): void } | undefined;
   let filesSwept = false;
   let search: TenantSearch | undefined;
@@ -320,7 +325,14 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'testControl',
       'trustedProxies',
       'shutdown',
+      'jobsMode',
+      'acceptHost',
     ]);
+    if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
+      return denyTenant();
+    const jobsMode = raw.jobsMode as 'auto' | 'manual' | 'disabled' | undefined;
+    if (raw.acceptHost !== undefined && typeof raw.acceptHost !== 'function') return denyTenant();
+    const acceptHost = raw.acceptHost as ((req: IncomingMessage) => boolean) | undefined;
     let shutdown = DEFAULT_SHUTDOWN_TIMINGS as { readonly drainMs: number; readonly graceMs: number };
     if (raw.shutdown !== undefined) {
       const timings = tenantOptions(raw.shutdown, ['drainMs', 'graceMs']);
@@ -518,9 +530,12 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     /* With it, each tenant's bucket objects no row names are swept daily, one tenant to a run (tenantFilesSweep.ts). */
     const captured = captureTenantEnrollment(enrollment);
     const builtIn = tenantFilesSweep(loaded.app, captured.ownership, captured.source);
+    const jobEnv = (raw.registry as Registry | undefined)?.environment;
     jobHost = await openTenantJobHost(enrollment, {
       ...(builtIn.length ? { builtIn } : {}),
       source: captured.source,
+      ...(jobsMode === 'manual' ? { manual: true } : {}),
+      ...(jobEnv ? { environment: jobEnv } : {}),
       ...(input.policy.decisions ? { decisionPolicy: input.policy.decisions } : {}),
       ...(loaded.authority
         ? { decisionsDirectory: dirname(loaded.authority.lockPath) }
@@ -528,9 +543,10 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           ? { decisionsDirectory: loaded.dir }
           : {}),
     });
+    if (!jobHost) standaloneInbound = await openTenantInboundHost(enrollment, { ...(jobEnv ? { environment: jobEnv } : {}) });
     filesSwept = Boolean(jobHost && builtIn.length);
     /* An App with no jobs opens no job host, so nothing would schedule its retention: the same job runs on its own timer. */
-    if (!jobHost) {
+    if (!jobHost && jobsMode !== 'disabled') {
       const { retentionJob, retentionPrunes, startRetentionTimer } = await import('../retention.js');
       const { storeTargetOf } = await import('../commands/appCommandEvents.js');
       const target = storeTargetOf('path' in captured.source ? captured.source.path : captured.source.url);
@@ -896,13 +912,19 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           live: ReturnType<typeof createTenantServiceLiveHttp>;
         }
       | undefined;
+    let configuredApiBase: string | undefined;
     if (raw.api !== undefined) {
       const chosen = tenantOptions(raw.api, [
         'integers',
         'requestsPerMinute',
         'network',
         'trustedProxies',
+        'basePath',
       ]) as TenantAuthenticatedHttpOptions['api'] & object;
+      if (chosen.basePath !== undefined) {
+        if (typeof chosen.basePath !== 'string') return denyTenant();
+        configuredApiBase = chosen.basePath;
+      }
       if (chosen.network !== undefined && (chosen.network !== true || loaded.app.api?.network !== true))
         throw new Error('The App API serves beyond loopback only for an App whose api declares network: true.');
       const owner = (apiOwner = await createTenantApiOwner({
@@ -968,11 +990,13 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
                 });
               await (kind === 'spec'
                 ? active.readSpec(credential, send)
-                : kind === 'prepare'
-                  ? active.prepare(credential, envelope, send, signal)
-                  : kind === 'recover'
-                    ? active.recover(credential, envelope, send, signal)
-                    : active.execute(credential, envelope, send, signal));
+                : kind === 'whoami'
+                  ? active.readWhoami(credential, send, signal)
+                  : kind === 'prepare'
+                    ? active.prepare(credential, envelope, send, signal)
+                    : kind === 'recover'
+                      ? active.recover(credential, envelope, send, signal)
+                      : active.execute(credential, envelope, send, signal));
             },
           })
         : undefined;
@@ -1095,6 +1119,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const addressesOf = enrollment.addresses;
     const home = publicHome(loaded.app);
     const mount: AddressMount = raw.mount === undefined ? NO_MOUNT : (captureTenantData(raw.mount) as AddressMount);
+    const apiBase = configuredApiBase !== undefined ? configuredApiBase : mount.base;
+    const separateApiReq = new WeakSet<IncomingMessage>();
     const suiteBase = (raw.suiteBase as string | undefined) ?? mount.base;
     /* A mapped host's public pages wear its tenant's branding: the host names the tenant there, and these pages
        show only what that tenant chose to publish about its look — never a member's private presentation. */
@@ -1545,18 +1571,24 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           if (doorRefusal(req, binding(), proven)) return refuse(403);
           if (await contactMail.handle(req, res, new URL(req.url ?? '/', 'http://localhost'))) return;
         }
-        // An integration's webhook, an inbound endpoint, proves itself the same way: its provider's signature, under one tenant's secret.
-        if (integrations && (req.url ?? '').split('?')[0].startsWith('/api/inbound/')) {
+        // An integration's webhook or tenant defineInbound endpoint proves itself by signature under one tenant's secret.
+        const tenantInbound = jobHost?.inbound ?? standaloneInbound;
+        if ((integrations || tenantInbound) && (req.url ?? '').split('?')[0].startsWith('/api/inbound/')) {
           if (doorRefusal(req, binding(), proven)) return refuse(403);
-          if (await integrations.handle(req, res, new URL(req.url ?? '/', 'http://localhost'))) return;
+          const inboundUrl = new URL(req.url ?? '/', 'http://localhost');
+          if (integrations && (await integrations.handle(req, res, inboundUrl))) return;
+          if (tenantInbound && (await tenantInbound.handle(req, res, inboundUrl))) return;
         }
         // A bearer request claims the App API namespace before anything else,
         // with its own admission; it never reaches a browser or data route.
         if (api) {
-          if (await api.mcp.handle(req, res)) return;
-          if (api.commands && (await api.commands.handle(req, res, mount.base))) return;
-          if (await api.reads.handle(req, res, mount.base)) return;
+          if (separateApiReq.has(req) || apiBase === mount.base) {
+            if (await api.mcp.handle(req, res)) return;
+            if (api.commands && (await api.commands.handle(req, res, apiBase))) return;
+            if (await api.reads.handle(req, res, apiBase)) return;
+          }
           if (await api.live.handle(req, res)) return;
+          if (separateApiReq.has(req)) return refuse(404);
         }
         // Never inside a dealer: an account holding a live support session
         // manages no tenant and no invitation until it exits. Fails closed.
@@ -1630,6 +1662,14 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
                 address: vias.length === 1 ? (publicAddress(vias[0]!) ?? '') : '',
               };
           return dispatchPublicReads!(req, res, url, placement);
+        }
+        if (dispatchPublicReads && !mappedHost(req) && !url.searchParams.has('via')) {
+          const slugPlacement = resolvePublicPathPlacement(loaded.app, input.policy, path);
+          if (slugPlacement && isPublicReadRequest(req.method, slugPlacement.rewrittenPath)) {
+            return dispatchPublicReads(req, res, new URL(slugPlacement.rewrittenPath + url.search, 'http://localhost'), {
+              address: slugPlacement.address,
+            });
+          }
         }
         /* A tenant's logo: public, as its sign-in page and its email need it, and named by the hash of its bytes,
            which only its tenant's pages say. Served as an image that runs nothing, whatever it holds. */
@@ -1922,11 +1962,30 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       } catch {
         return false;
       }
+      acceptHost?.(req);
       /* The OAuth documents a client discovers the API's authorization server by (auth/oauthResource.ts), read
          before the base path as the App server reads them (http/server.ts). Only where the API is served. */
       if (api && answerOAuthWellKnown(raw.auth, req, res, url.pathname)) {
         routedPath(req, url.pathname);
         return true;
+      }
+      if (api && apiBase !== mount.base) {
+        const stripped = apiBase
+          ? url.pathname === apiBase || url.pathname.startsWith(`${apiBase}/`)
+            ? url.pathname.slice(apiBase.length) || '/'
+            : undefined
+          : url.pathname;
+        if (stripped !== undefined && claimsApiNamespace(stripped)) {
+          if (apiBase) {
+            arrivedUrls.set(req, req.url ?? '/');
+            const rawUrl = req.url ?? '/';
+            req.url = rawUrl.startsWith(apiBase) ? rawUrl.slice(apiBase.length) || '/' : stripped + url.search;
+          }
+          separateApiReq.add(req);
+          routedPath(req, stripped);
+          servedApp(req, loaded.app.id);
+          return false;
+        }
       }
       if (!routeAddress(req, res, url, mount)) {
         routedPath(req, undefined);
@@ -1950,6 +2009,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
     const jobs = jobHost;
+    const inboundHost = standaloneInbound;
     const retentionTick = retentionTimer;
     const mailHost = mail;
     const outbound = integrations;
@@ -1968,6 +2028,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(contacts ? [() => contacts.stop()] : []),
         ...(outbound ? [() => outbound.stop()] : []),
         ...(jobs ? [() => jobs.stop()] : []),
+        ...(inboundHost ? [() => inboundHost.stop()] : []),
         ...(retentionTick ? [async () => retentionTick.stop()] : []),
         ...(search ? [async () => search!.close()] : []),
         ...(tenantAssistant ? [tenantAssistant.close] : []),
@@ -2028,6 +2089,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       readAudit: readAudit.read,
       /* The suite router's host refresh: a plain read on the running reader, never a maintenance transaction. */
       readHosts: enrollment.deployment.readHosts,
+      /** Out-of-band live sync notification for external writes (`handler.notifyChange`). */
+      notifyChange: (changes: readonly LiveChangeNotification[]) => notifyTenantLiveChanges(loaded.app, captured.ownership, changes),
       /** Wear a look a save changed in place (tenantLook.ts): the next page and payload are dressed in it. */
       restyle(next: TenantLook): void {
         if (retired) return;
@@ -2111,6 +2174,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(contactMail ? [() => contactMail!.stop()] : []),
         ...(integrations ? [() => integrations!.stop()] : []),
         ...(jobHost ? [() => jobHost!.stop()] : []),
+        ...(standaloneInbound ? [() => standaloneInbound!.stop()] : []),
         ...(retentionTimer ? [async () => retentionTimer!.stop()] : []),
         ...(search ? [async () => search!.close()] : []),
         ...(tenantAssistant ? [tenantAssistant.close] : []),

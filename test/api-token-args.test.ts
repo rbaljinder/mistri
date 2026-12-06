@@ -51,10 +51,13 @@ test('explicit verbs share no scope/store/path defaults and return immutable dat
   ]);
   assert.equal(revoke.verb, 'revoke');
   for (const verb of ['provision', 'inspect', 'revoke', 'issue']) denied([verb]);
-  for (const flag of ['--app', '--config', '--store-id']) {
+  for (const flag of ['--app', '--config']) {
     const at = common.indexOf(flag);
     denied(['provision', ...common.slice(0, at), ...common.slice(at + 2)]);
   }
+  const withoutStore = parseApiTokenArgs(['provision', '--app', 'a', '--config', 'c']);
+  assert.equal(withoutStore.verb, 'provision');
+  assert.equal(withoutStore.storeId, undefined);
 });
 
 test('issue preserves absent operations versus explicit deny-all and exact repeated names', () => {
