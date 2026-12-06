@@ -47,6 +47,8 @@ export interface UseAgentStreamOptions {
   readonly enabled?: boolean;
   /** Reconnect automatically from the last received sequence number on lifetime rollover or transient drop. Default `true`. */
   readonly reconnect?: boolean;
+  /** Maximum raw `AgentStreamEvent` envelopes retained in `events` (ring buffer). Accumulated `text`, `reasoning`, `toolCalls`, `pendingApprovals`, and `diffs` are never dropped. Default `500`. */
+  readonly maxEvents?: number;
   /** Optional callback fired for every arriving `AgentStreamEvent`. */
   readonly onEvent?: (event: AgentStreamEvent) => void;
 }
@@ -85,85 +87,112 @@ const EMPTY_STATE: InternalState = {
   error: null,
 };
 
+const DEFAULT_MAX_EVENTS = 500;
 const RECONNECT_BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
 
-function reduceEnvelope(prev: InternalState, envelope: AgentStreamEvent): InternalState {
-  const nextEvents = [...prev.events, envelope];
-  const { event, data } = envelope;
+function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[], maxEvents: number): InternalState {
+  if (batch.length === 0) return prev;
+  const limit = Number.isFinite(maxEvents) && maxEvents > 0 ? Math.floor(maxEvents) : DEFAULT_MAX_EVENTS;
+  const combinedLen = prev.events.length + batch.length;
+  const nextEvents =
+    combinedLen <= limit
+      ? [...prev.events, ...batch]
+      : batch.length >= limit
+        ? batch.slice(batch.length - limit)
+        : [...prev.events.slice(combinedLen - limit), ...batch];
+
   let { text, reasoning, status, error } = prev;
   let toolCalls = prev.toolCalls;
   let pendingApprovals = prev.pendingApprovals;
   let diffs = prev.diffs;
+  const textPieces: string[] = [];
+  const reasoningPieces: string[] = [];
 
-  if (status === 'connecting' || status === 'idle') status = 'streaming';
+  for (const envelope of batch) {
+    const { event, data } = envelope;
+    if (status === 'connecting' || status === 'idle') status = 'streaming';
 
-  if (event === 'text') {
-    const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
-    if (piece) text = text + piece;
-  } else if (event === 'reasoning') {
-    const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
-    if (piece) reasoning = reasoning + piece;
-  } else if (event === 'tool_call' || event === 'running') {
-    const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : `call-${envelope.seq}`;
-    const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : id;
-    const label = typeof data.label === 'string' ? data.label : undefined;
-    const input =
-      data.input && typeof data.input === 'object' && !Array.isArray(data.input)
-        ? (data.input as Readonly<Record<string, unknown>>)
-        : undefined;
-    const existing = toolCalls.findIndex((item) => item.id === id);
-    const updated: AgentStreamToolCall = {
-      id,
-      name,
-      ...(label ? { label } : {}),
-      status: 'running',
-      ...(input ? { input } : {}),
-    };
-    toolCalls = existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...updated } : item)) : [...toolCalls, updated];
-  } else if (event === 'tool_call_update' || event === 'step') {
-    const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : undefined;
-    const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : (id ?? `step-${envelope.seq}`);
-    const failed = data.failed === true || data.status === 'failed' || data.status === 'error';
-    const done = failed || data.status === 'completed' || data.status === 'done' || event === 'step';
-    const output = typeof data.output === 'string' ? data.output : undefined;
-    const label = typeof data.label === 'string' ? data.label : undefined;
-    const existing = id ? toolCalls.findIndex((item) => item.id === id) : -1;
-    const nextItem: AgentStreamToolCall = {
-      id: id ?? `step-${envelope.seq}`,
-      name,
-      ...(label ? { label } : {}),
-      status: failed ? 'failed' : done ? 'completed' : 'running',
-      ...(output !== undefined ? { output } : {}),
-    };
-    toolCalls =
-      existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...nextItem } : item)) : [...toolCalls, nextItem];
-  } else if (event === 'permission_request') {
-    const id = typeof data.id === 'string' ? data.id : `perm-${envelope.seq}`;
-    const tool = typeof data.tool === 'string' ? data.tool : typeof data.name === 'string' ? data.name : id;
-    const summary = typeof data.summary === 'string' ? data.summary : tool;
-    const risk = data.risk === 'low' || data.risk === 'medium' || data.risk === 'high' ? data.risk : undefined;
-    const input =
-      data.input && typeof data.input === 'object' && !Array.isArray(data.input)
-        ? (data.input as Readonly<Record<string, unknown>>)
-        : undefined;
-    if (!pendingApprovals.some((item) => item.id === id)) {
-      pendingApprovals = [...pendingApprovals, { id, tool, summary, ...(risk ? { risk } : {}), ...(input ? { input } : {}) }];
+    if (event === 'text') {
+      const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
+      if (piece) textPieces.push(piece);
+    } else if (event === 'reasoning') {
+      const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
+      if (piece) reasoningPieces.push(piece);
+    } else if (event === 'tool_call' || event === 'running') {
+      const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : `call-${envelope.seq}`;
+      const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : id;
+      const label = typeof data.label === 'string' ? data.label : undefined;
+      const input =
+        data.input && typeof data.input === 'object' && !Array.isArray(data.input)
+          ? (data.input as Readonly<Record<string, unknown>>)
+          : undefined;
+      const existing = toolCalls.findIndex((item) => item.id === id);
+      const updated: AgentStreamToolCall = {
+        id,
+        name,
+        ...(label ? { label } : {}),
+        status: 'running',
+        ...(input ? { input } : {}),
+      };
+      toolCalls =
+        existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...updated } : item)) : [...toolCalls, updated];
+    } else if (event === 'tool_call_update' || event === 'step') {
+      const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : undefined;
+      const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : (id ?? `step-${envelope.seq}`);
+      const failed = data.failed === true || data.status === 'failed' || data.status === 'error';
+      const done = failed || data.status === 'completed' || data.status === 'done' || event === 'step';
+      const output = typeof data.output === 'string' ? data.output : undefined;
+      const label = typeof data.label === 'string' ? data.label : undefined;
+      const existing = id ? toolCalls.findIndex((item) => item.id === id) : -1;
+      const nextItem: AgentStreamToolCall = {
+        id: id ?? `step-${envelope.seq}`,
+        name,
+        ...(label ? { label } : {}),
+        status: failed ? 'failed' : done ? 'completed' : 'running',
+        ...(output !== undefined ? { output } : {}),
+      };
+      toolCalls =
+        existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...nextItem } : item)) : [...toolCalls, nextItem];
+    } else if (event === 'permission_request') {
+      const id = typeof data.id === 'string' ? data.id : `perm-${envelope.seq}`;
+      const tool = typeof data.tool === 'string' ? data.tool : typeof data.name === 'string' ? data.name : id;
+      const summary = typeof data.summary === 'string' ? data.summary : tool;
+      const risk = data.risk === 'low' || data.risk === 'medium' || data.risk === 'high' ? data.risk : undefined;
+      const input =
+        data.input && typeof data.input === 'object' && !Array.isArray(data.input)
+          ? (data.input as Readonly<Record<string, unknown>>)
+          : undefined;
+      if (!pendingApprovals.some((item) => item.id === id)) {
+        pendingApprovals = [...pendingApprovals, { id, tool, summary, ...(risk ? { risk } : {}), ...(input ? { input } : {}) }];
+      }
+    } else if (event === 'permission_resolved') {
+      const id = typeof data.id === 'string' ? data.id : undefined;
+      if (id) pendingApprovals = pendingApprovals.filter((item) => item.id !== id);
+    } else if (event === 'diff') {
+      const path = typeof data.path === 'string' ? data.path : '';
+      const patch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
+      if (path || patch) diffs = [...diffs, { path, patch }];
+    } else if (event === 'done') {
+      status = 'done';
+    } else if (event === 'error') {
+      status = 'error';
+      error = typeof data.message === 'string' ? data.message : typeof data.error === 'string' ? data.error : error;
     }
-  } else if (event === 'permission_resolved') {
-    const id = typeof data.id === 'string' ? data.id : undefined;
-    if (id) pendingApprovals = pendingApprovals.filter((item) => item.id !== id);
-  } else if (event === 'diff') {
-    const path = typeof data.path === 'string' ? data.path : '';
-    const patch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
-    if (path || patch) diffs = [...diffs, { path, patch }];
-  } else if (event === 'done') {
-    status = 'done';
-  } else if (event === 'error') {
-    status = 'error';
-    error = typeof data.message === 'string' ? data.message : typeof data.error === 'string' ? data.error : error;
   }
 
+  if (textPieces.length > 0) text = text + textPieces.join('');
+  if (reasoningPieces.length > 0) reasoning = reasoning + reasoningPieces.join('');
+
   return { status, events: nextEvents, text, reasoning, toolCalls, pendingApprovals, diffs, error };
+}
+
+function scheduleBatchFlush(flush: () => void): () => void {
+  if (typeof globalThis.requestAnimationFrame === 'function') {
+    const id = globalThis.requestAnimationFrame(() => flush());
+    return () => globalThis.cancelAnimationFrame?.(id);
+  }
+  const timer = setTimeout(flush, 0);
+  return () => clearTimeout(timer);
 }
 
 /**
@@ -173,6 +202,9 @@ function reduceEnvelope(prev: InternalState, envelope: AgentStreamEvent): Intern
 export function useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState {
   const enabled = options?.enabled !== false;
   const shouldReconnect = options?.reconnect !== false;
+  const maxEvents = options?.maxEvents ?? DEFAULT_MAX_EVENTS;
+  const maxEventsRef = useRef(maxEvents);
+  maxEventsRef.current = maxEvents;
   const onEventRef = useRef(options?.onEvent);
   onEventRef.current = options?.onEvent;
   const [state, setState] = useState<InternalState>(EMPTY_STATE);
@@ -197,6 +229,31 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
     let active = true;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let pending: AgentStreamEvent[] = [];
+    let cancelFlush: (() => void) | undefined;
+
+    const flushPending = () => {
+      if (cancelFlush) {
+        cancelFlush();
+        cancelFlush = undefined;
+      }
+      if (!active || controller.signal.aborted || pending.length === 0) {
+        pending = [];
+        return;
+      }
+      const batch = pending;
+      pending = [];
+      setState((prev) => reduceEnvelopes(prev, batch, maxEventsRef.current));
+    };
+
+    const enqueueEnvelope = (envelope: AgentStreamEvent) => {
+      pending.push(envelope);
+      if (envelope.event === 'done' || envelope.event === 'error') {
+        flushPending();
+      } else if (!cancelFlush) {
+        cancelFlush = scheduleBatchFlush(flushPending);
+      }
+    };
 
     const scheduleReconnect = (delayMs: number) => {
       if (!active || controller.signal.aborted || !shouldReconnect) return;
@@ -258,14 +315,16 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
                 ? (payload.data as Readonly<Record<string, unknown>>)
                 : {},
           };
-          setState((prev) => reduceEnvelope(prev, envelope));
+          enqueueEnvelope(envelope);
           onEventRef.current?.(envelope);
         });
+        flushPending();
         if (!active || controller.signal.aborted || sawDone) return;
         if (sawLifetimeEnd && shouldReconnect) {
           scheduleReconnect(0);
         }
       } catch (err) {
+        flushPending();
         if (!active || controller.signal.aborted) return;
         if (shouldReconnect && attempt < RECONNECT_BACKOFF_MS.length) {
           const delay = RECONNECT_BACKOFF_MS[attempt]!;
@@ -284,6 +343,7 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
     void connect();
     return () => {
       active = false;
+      if (cancelFlush) cancelFlush();
       if (retryTimer) clearTimeout(retryTimer);
       controller.abort();
     };
@@ -291,6 +351,281 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
 
   return {
     ...state,
+    clear,
+  };
+}
+
+export interface UseAgentStreamsOptions {
+  /** Set `false` to pause subscribing without clearing accumulated state. Default `true`. */
+  readonly enabled?: boolean;
+  /** Reconnect automatically using per-session sequence cursors on lifetime rollover or transient drop. Default `true`. */
+  readonly reconnect?: boolean;
+  /** Maximum raw `AgentStreamEvent` envelopes retained per session in `events` (ring buffer). Default `500`. */
+  readonly maxEvents?: number;
+  /** Optional callback fired for every arriving `AgentStreamEvent` across all subscribed sessions. */
+  readonly onEvent?: (event: AgentStreamEvent) => void;
+}
+
+export interface AgentStreamsState {
+  /** Overall transport status across the multiplexed SSE connection. */
+  readonly status: AgentStreamStatus;
+  /** Per-session accumulated stream state keyed by `sessionId`. */
+  readonly streams: Readonly<Record<string, AgentStreamState>>;
+  /** Transport-level error (e.g. 401/503/network failure), if any. */
+  readonly error: string | null;
+  /** Clear accumulated state for one `sessionId`, or for all subscribed sessions when omitted. */
+  readonly clear: (sessionId?: string) => void;
+}
+
+function normalizeSessionIds(ids: readonly (string | null | undefined)[] | null | undefined): string[] {
+  if (!ids || ids.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+/**
+ * Subscribe a free-form page to multiple live agent sessions over a single
+ * multiplexed SSE connection (`GET /api/agent-stream?sessions=<id1>,<id2>,...`)
+ * with per-session cursor replay on reconnect or membership changes.
+ */
+export function useAgentStreams(
+  sessionIds: readonly (string | null | undefined)[] | null | undefined,
+  options?: UseAgentStreamsOptions,
+): AgentStreamsState {
+  const enabled = options?.enabled !== false;
+  const shouldReconnect = options?.reconnect !== false;
+  const maxEvents = options?.maxEvents ?? DEFAULT_MAX_EVENTS;
+  const maxEventsRef = useRef(maxEvents);
+  maxEventsRef.current = maxEvents;
+  const onEventRef = useRef(options?.onEvent);
+  onEventRef.current = options?.onEvent;
+
+  const normalized = normalizeSessionIds(sessionIds);
+  const sessionsKey = normalized.join('\0');
+
+  const [status, setStatus] = useState<AgentStreamStatus>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [bySession, setBySession] = useState<Record<string, InternalState>>({});
+  const lastSeqBySessionRef = useRef<Map<string, number>>(new Map());
+
+  const clear = useCallback((targetId?: string) => {
+    if (targetId) {
+      lastSeqBySessionRef.current.delete(targetId);
+      setBySession((prev) => (Object.hasOwn(prev, targetId) ? { ...prev, [targetId]: EMPTY_STATE } : prev));
+      return;
+    }
+    lastSeqBySessionRef.current.clear();
+    setBySession((prev) => {
+      const next: Record<string, InternalState> = {};
+      for (const id of Object.keys(prev)) next[id] = EMPTY_STATE;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const activeIds = sessionsKey ? sessionsKey.split('\0') : [];
+    const activeSet = new Set(activeIds);
+
+    for (const id of [...lastSeqBySessionRef.current.keys()]) {
+      if (!activeSet.has(id)) lastSeqBySessionRef.current.delete(id);
+    }
+
+    if (activeIds.length === 0 || !enabled) {
+      setStatus('idle');
+      setError(null);
+      if (activeIds.length === 0) setBySession({});
+      return;
+    }
+
+    setBySession((prev) => {
+      const next: Record<string, InternalState> = {};
+      for (const id of activeIds) {
+        next[id] = Object.hasOwn(prev, id) ? prev[id]! : { ...EMPTY_STATE, status: 'connecting' };
+      }
+      return next;
+    });
+    setStatus('connecting');
+    setError(null);
+
+    const controller = new AbortController();
+    let active = true;
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingBySession = new Map<string, AgentStreamEvent[]>();
+    let cancelFlush: (() => void) | undefined;
+
+    const flushPending = () => {
+      if (cancelFlush) {
+        cancelFlush();
+        cancelFlush = undefined;
+      }
+      if (!active || controller.signal.aborted || pendingBySession.size === 0) {
+        pendingBySession.clear();
+        return;
+      }
+      const batches = pendingBySession;
+      pendingBySession = new Map();
+      const limit = maxEventsRef.current;
+      setBySession((prev) => {
+        const next: Record<string, InternalState> = { ...prev };
+        for (const [id, batch] of batches) {
+          const current = next[id] ?? EMPTY_STATE;
+          next[id] = reduceEnvelopes(current, batch, limit);
+        }
+        return next;
+      });
+    };
+
+    const enqueueEnvelope = (targetSession: string, envelope: AgentStreamEvent) => {
+      const list = pendingBySession.get(targetSession);
+      if (list) list.push(envelope);
+      else pendingBySession.set(targetSession, [envelope]);
+      if (envelope.event === 'done' || envelope.event === 'error') {
+        flushPending();
+      } else if (!cancelFlush) {
+        cancelFlush = scheduleBatchFlush(flushPending);
+      }
+    };
+
+    const scheduleReconnect = (delayMs: number) => {
+      if (!active || controller.signal.aborted || !shouldReconnect) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        if (active && !controller.signal.aborted) void connect();
+      }, delayMs);
+    };
+
+    const connect = async () => {
+      let sawLifetimeEnd = false;
+      try {
+        const sinceParts: string[] = [];
+        for (const id of activeIds) {
+          const seq = lastSeqBySessionRef.current.get(id) ?? 0;
+          if (seq > 0) sinceParts.push(`${id}:${seq}`);
+        }
+        const sessionsParam = `sessions=${activeIds.map(encodeURIComponent).join(',')}`;
+        const sinceParam = sinceParts.length > 0 ? `&since=${sinceParts.map(encodeURIComponent).join(',')}` : '';
+        const response = await fetchServer(`/api/agent-stream?${sessionsParam}${sinceParam}`, {
+          method: 'GET',
+          headers: { accept: 'text/event-stream' },
+          signal: controller.signal,
+        });
+        if (!active || controller.signal.aborted) return;
+        if (!response.ok || !response.body) {
+          const retryable = response.status >= 500 || response.status === 429;
+          if (retryable && shouldReconnect && attempt < RECONNECT_BACKOFF_MS.length) {
+            const delay = RECONNECT_BACKOFF_MS[attempt]!;
+            attempt += 1;
+            scheduleReconnect(delay);
+            return;
+          }
+          const msg = say('streamErrorStatus', { status: String(response.status) });
+          setStatus('error');
+          setError(msg);
+          setBySession((prev) => {
+            const next: Record<string, InternalState> = {};
+            for (const id of activeIds) {
+              const cur = prev[id] ?? EMPTY_STATE;
+              next[id] = cur.status === 'done' ? cur : { ...cur, status: 'error', error: msg };
+            }
+            return next;
+          });
+          return;
+        }
+        attempt = 0;
+        setStatus('streaming');
+        setError(null);
+        setBySession((prev) => {
+          let changed = false;
+          const next: Record<string, InternalState> = { ...prev };
+          for (const id of activeIds) {
+            const cur = next[id] ?? EMPTY_STATE;
+            if (cur.status === 'connecting' || cur.status === 'idle') {
+              next[id] = { ...cur, status: 'streaming' };
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+
+        await readEvents(response.body, (incoming) => {
+          if (!active || controller.signal.aborted) return;
+          if (incoming.event === 'end') {
+            if (incoming.data.reason === 'lifetime') sawLifetimeEnd = true;
+            return;
+          }
+          if (incoming.event !== 'agent') return;
+          const payload = incoming.data;
+          const targetSession = typeof payload.sessionId === 'string' ? payload.sessionId : activeIds[0]!;
+          if (!activeSet.has(targetSession)) return;
+          const prevSeq = lastSeqBySessionRef.current.get(targetSession) ?? 0;
+          const seq = typeof payload.seq === 'number' ? payload.seq : prevSeq + 1;
+          if (seq <= prevSeq) return;
+          lastSeqBySessionRef.current.set(targetSession, seq);
+          const eventName = typeof payload.event === 'string' ? payload.event : 'text';
+          const envelope: AgentStreamEvent = {
+            seq,
+            sessionId: targetSession,
+            timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+            event: eventName,
+            data:
+              payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+                ? (payload.data as Readonly<Record<string, unknown>>)
+                : {},
+          };
+          enqueueEnvelope(targetSession, envelope);
+          onEventRef.current?.(envelope);
+        });
+        flushPending();
+        if (!active || controller.signal.aborted) return;
+        if (sawLifetimeEnd && shouldReconnect) {
+          scheduleReconnect(0);
+        }
+      } catch (err) {
+        flushPending();
+        if (!active || controller.signal.aborted) return;
+        if (shouldReconnect && attempt < RECONNECT_BACKOFF_MS.length) {
+          const delay = RECONNECT_BACKOFF_MS[attempt]!;
+          attempt += 1;
+          scheduleReconnect(delay);
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        setStatus('error');
+        setError(msg);
+      }
+    };
+
+    void connect();
+    return () => {
+      active = false;
+      if (cancelFlush) cancelFlush();
+      if (retryTimer) clearTimeout(retryTimer);
+      controller.abort();
+    };
+  }, [sessionsKey, enabled, shouldReconnect]);
+
+  const streams: Record<string, AgentStreamState> = {};
+  for (const id of normalized) {
+    const internal = bySession[id] ?? EMPTY_STATE;
+    streams[id] = {
+      ...internal,
+      clear: () => clear(id),
+    };
+  }
+
+  return {
+    status,
+    streams,
+    error,
     clear,
   };
 }

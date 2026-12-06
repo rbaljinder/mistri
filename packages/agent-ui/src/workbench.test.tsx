@@ -375,4 +375,116 @@ describe('Tools, terminal, controls, enhanced thread/composer & streamBridge', (
     expect(streamStateToApprovals(stream, { sessionId: 's1', agentLabel: 'Coder' })[0]?.agentLabel).toBe('Coder');
     expect(streamStateToDiffFiles(stream)[0]?.path).toBe('src/a.ts');
   });
+
+  test('SessionTree supports repos pills, pinned-first ordering, archived tab, inline rename, watch/pin/archive, and custom slots', () => {
+    const onSelect = vi.fn();
+    const onRename = vi.fn();
+    const onWatch = vi.fn();
+    const onPin = vi.fn();
+    const onArchive = vi.fn();
+
+    render(
+      <SessionTree
+        filterable
+        searchable
+        onSelect={onSelect}
+        onRename={onRename}
+        onWatch={onWatch}
+        onPin={onPin}
+        onArchive={onArchive}
+        renderNodeBadges={(node) => <span data-testid={`badge-${node.id}`}>{`custom:${node.id}`}</span>}
+        renderNodeActions={(node) => (
+          <button type="button" onClick={() => onSelect(`extra:${node.id}`)}>
+            {`Extra ${node.id}`}
+          </button>
+        )}
+        sessions={[
+          { id: 's-regular', title: 'Regular task', status: 'running', repos: ['api', 'web'] },
+          { id: 's-pinned', title: 'Pinned task', status: 'idle', pinned: true, watched: true },
+          { id: 's-archived', title: 'Old task', status: 'completed', archived: true },
+        ]}
+      />,
+    );
+
+    // Archived session is hidden by default until Archived filter is selected.
+    expect(screen.queryByText('Old task')).toBeNull();
+    expect(screen.getByText('api')).toBeTruthy();
+    expect(screen.getByText('web')).toBeTruthy();
+    expect(screen.getByTestId('badge-s-pinned').textContent).toBe('custom:s-pinned');
+
+    // Pinned session sorts ahead of regular sibling.
+    const titles = screen.getAllByRole('treeitem').map((el) => el.textContent ?? '');
+    expect(titles[0]).toContain('Pinned task');
+    expect(titles[1]).toContain('Regular task');
+
+    // Watch / Pin / Archive callbacks.
+    fireEvent.click(screen.getByRole('button', { name: 'Watch Regular task' }));
+    expect(onWatch).toHaveBeenCalledWith('s-regular', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unwatch Pinned task' }));
+    expect(onWatch).toHaveBeenCalledWith('s-pinned', false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Regular task' }));
+    expect(onPin).toHaveBeenCalledWith('s-regular', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Regular task' }));
+    expect(onArchive).toHaveBeenCalledWith('s-regular', true);
+
+    // Inline rename flow.
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Regular task' }));
+    const renameInput = screen.getByRole('textbox', { name: 'Rename Regular task' });
+    fireEvent.change(renameInput, { target: { value: 'Renamed API task' } });
+    fireEvent.keyDown(renameInput, { key: 'Enter' });
+    expect(onRename).toHaveBeenCalledWith('s-regular', 'Renamed API task');
+
+    // Switch to Archived filter tab to reveal archived sessions.
+    fireEvent.click(screen.getByRole('radio', { name: 'Archived' }));
+    expect(screen.getByText('Old task')).toBeTruthy();
+  });
+
+  test('ToolCallInspector lazy-mounts closed details, windows large call lists, and truncates huge outputs', () => {
+    const calls = Array.from({ length: 5 }, (_, idx) => ({
+      id: `call-${idx + 1}`,
+      name: `tool_${idx + 1}`,
+      status: 'completed' as const,
+      input: { marker: `INPUT_MARKER_${idx + 1}` },
+      output: idx === 4 ? 'X'.repeat(40) + 'END_OF_OUTPUT' : `out-${idx + 1}`,
+    }));
+
+    render(<ToolCallInspector calls={calls} initialVisibleCount={2} loadMoreStep={2} maxOutputChars={20} />);
+
+    // Only the latest 2 calls (tool_4, tool_5) render initially.
+    expect(screen.queryByText('tool_1')).toBeNull();
+    expect(screen.getByText('tool_4')).toBeTruthy();
+    expect(screen.getByText('tool_5')).toBeTruthy();
+
+    // Closed card does NOT mount input or output into the DOM.
+    expect(screen.queryByText(/INPUT_MARKER_5/)).toBeNull();
+    expect(screen.queryByText(/END_OF_OUTPUT/)).toBeNull();
+
+    // Opening tool_5 mounts input and truncated output.
+    const details = screen.getByText('tool_5').closest('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    expect(screen.getByText(/INPUT_MARKER_5/)).toBeTruthy();
+    expect(screen.queryByText(/END_OF_OUTPUT/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show full output' }));
+    expect(screen.getByText(/END_OF_OUTPUT/)).toBeTruthy();
+
+    // Windowing controls reveal earlier calls.
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText('tool_1')).toBeTruthy();
+  });
+
+  test('TerminalOutput virtualizes long logs above virtualizeThreshold and renders only a bounded slice', () => {
+    const lines = Array.from({ length: 1000 }, (_, i) => `log-line-${i + 1}`);
+    const { container } = render(<TerminalOutput title="build" lines={lines} virtualizeThreshold={200} overscan={5} />);
+
+    expect(screen.getByText('1,000 lines')).toBeTruthy();
+    const renderedRows = container.querySelectorAll('.aui-terminal-line');
+    // Must render far fewer DOM nodes than the 1,000 total lines.
+    expect(renderedRows.length).toBeGreaterThan(0);
+    expect(renderedRows.length).toBeLessThan(80);
+  });
 });

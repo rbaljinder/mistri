@@ -7,7 +7,7 @@
  */
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Badge, Button, TextArea } from '@mistriwork/mistri/ui';
-import { DiffView, type DiffFile } from './agentIde.js';
+import { DiffView, type DiffFile, type DiffViewRoot } from './agentIde.js';
 import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
 import './workbench.css';
 
@@ -63,11 +63,23 @@ export interface DiffSurfaceFileInput {
   readonly lang?: string;
 }
 
+export interface DiffSurfaceRoot {
+  readonly id: string;
+  readonly label?: string;
+  readonly badge?: string;
+  readonly patch?: string;
+  readonly files?: readonly DiffFile[];
+  readonly oldFile?: DiffSurfaceFileInput;
+  readonly newFile?: DiffSurfaceFileInput;
+}
+
 export interface DiffSurfaceProps {
   /** Raw unified diff text (e.g. `git diff`). */
   readonly patch?: string;
   /** Structured file list (compatible with `<DiffView>`). */
   readonly files?: readonly DiffFile[];
+  /** Optional multi-root / multi-repo diff groups rendered under collapsible headers. */
+  readonly roots?: readonly DiffSurfaceRoot[];
   /** Explicit old/new file pair for file-to-file diffing (used natively by Pierre `FileDiff`). */
   readonly oldFile?: DiffSurfaceFileInput;
   readonly newFile?: DiffSurfaceFileInput;
@@ -75,10 +87,16 @@ export interface DiffSurfaceProps {
   readonly editable?: boolean;
   readonly onChange?: (nextNewContent: string) => void;
   readonly selectedFile?: string;
+  /** Optional selected root id when rendering multi-root diffs. */
+  readonly selectedRoot?: string;
   readonly onSelectFile?: (path: string) => void;
+  /** Called when selecting a file inside a multi-root diff. */
+  readonly onSelectInRoot?: (rootId: string, path: string) => void;
   readonly annotations?: readonly DiffAnnotation[];
   readonly onLineComment?: (file: string, line: number, content: string) => void;
   readonly onAddToChat?: (snippet: CodeSelectionSnippet) => void;
+  /** Maximum lines rendered per file in the fallback `<DiffView>` before truncation. */
+  readonly maxLinesPerFile?: number;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -255,11 +273,15 @@ function buildFallbackPatchFromPair(oldFile: DiffSurfaceFileInput, newFile: Diff
 export function DefaultDiffSurface({
   patch,
   files,
+  roots,
   oldFile,
   newFile,
   selectedFile,
+  selectedRoot,
   onSelectFile,
+  onSelectInRoot,
   onLineComment,
+  maxLinesPerFile,
   empty,
   className,
 }: DiffSurfaceProps) {
@@ -269,13 +291,28 @@ export function DefaultDiffSurface({
     return undefined;
   }, [patch, oldFile, newFile]);
 
+  const resolvedRoots = useMemo<DiffViewRoot[] | undefined>(() => {
+    if (!roots || roots.length === 0) return undefined;
+    return roots.map((root) => ({
+      id: root.id,
+      label: root.label,
+      badge: root.badge,
+      files: root.files,
+      diff: root.patch ?? (root.oldFile && root.newFile ? buildFallbackPatchFromPair(root.oldFile, root.newFile) : undefined),
+    }));
+  }, [roots]);
+
   return (
     <DiffView
       diff={resolvedPatch}
       files={files}
+      roots={resolvedRoots}
       selectedFile={selectedFile}
+      selectedRoot={selectedRoot}
       onSelectFile={onSelectFile}
+      onSelectInRoot={onSelectInRoot}
       onLineComment={onLineComment}
+      maxLinesPerFile={maxLinesPerFile}
       empty={empty}
       className={className}
     />

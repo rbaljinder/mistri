@@ -69,15 +69,18 @@ export { PageHeader } from '@mistriwork/ui/views.js';
 export { DateNav } from './DateNav.js';
 export {
   useAgentStream,
+  useAgentStreams,
   type AgentStreamApproval,
   type AgentStreamDiff,
   type AgentStreamEvent,
   type AgentStreamState,
+  type AgentStreamsState,
   type AgentStreamStatus,
   type AgentStreamToolCall,
   type UseAgentStreamOptions,
+  type UseAgentStreamsOptions,
 } from './agentStream.js';
-import { useAgentStream } from './agentStream.js';
+import { useAgentStream, useAgentStreams } from './agentStream.js';
 
 const InlineCommandForm = onDemand(() => import('./InlineCommandForm.js'), 'InlineCommandForm');
 
@@ -252,6 +255,7 @@ export interface PageDefinition<D = unknown> {
   readonly useForm: typeof useForm;
   readonly useLoader: typeof useLoader;
   readonly useAgentStream: typeof useAgentStream;
+  readonly useAgentStreams: typeof useAgentStreams;
   readonly useRecordKey: (resource: string) => Readonly<Record<string, unknown>>;
   readonly useParam: (name: string) => [ParamValue | undefined, (value: string | number | undefined, options?: { push?: boolean }) => void];
   /** The param controls, held to the page's params and reads by the types (schema/page.d.ts); the same components at run time. */
@@ -316,6 +320,7 @@ export function definePage<D = unknown>(
     useForm,
     useLoader,
     useAgentStream,
+    useAgentStreams,
     useRecordKey,
     useParam,
     Choose,

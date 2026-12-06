@@ -11,8 +11,9 @@
  * imported Pierre modules so Vite/Rolldown tree-shakes cleanly, and surfaces
  * fall back gracefully to built-in zero-dep primitives if omitted.
  */
-import { useCallback, useMemo, useRef, type ComponentType, type ReactNode } from 'react';
-import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
+import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Badge } from '@mistriwork/mistri/ui';
+import { DefaultFileTree, resolveFileTreeRoots, type FileTreeProps } from './fileTree.js';
 import {
   DefaultCodeSurface,
   DefaultDiffSurface,
@@ -494,9 +495,64 @@ function PierreDiffSurfaceMounted({
   return rendered;
 }
 
+function PierreMultiRootDiffSurface(props: PierreDiffSurfaceProps & { readonly diffs: PierreDiffsReactModule }) {
+  const [collapsedRoots, setCollapsedRoots] = useState<ReadonlySet<string>>(() => new Set());
+  const roots = props.roots ?? [];
+
+  const toggleRoot = useCallback((rootId: string) => {
+    setCollapsedRoots((prev) => {
+      const next = new Set(prev);
+      if (next.has(rootId)) next.delete(rootId);
+      else next.add(rootId);
+      return next;
+    });
+  }, []);
+
+  if (roots.length === 0) {
+    return props.empty ? <div className={props.className}>{props.empty}</div> : null;
+  }
+
+  return (
+    <div className={props.className ? `aui-diff-roots ${props.className}` : 'aui-diff-roots'}>
+      {roots.map((root) => {
+        const label = root.label ?? root.id;
+        const isCollapsed = collapsedRoots.has(root.id);
+        return (
+          <section key={root.id} className="aui-diff-root" aria-label={label}>
+            <button type="button" className="aui-diff-root-head" aria-expanded={!isCollapsed} onClick={() => toggleRoot(root.id)}>
+              <span className="aui-file-tree-caret" aria-hidden="true">
+                {isCollapsed ? '▸' : '▾'}
+              </span>
+              <span className="aui-diff-root-label">{label}</span>
+              {root.badge ? <Badge tone="neutral">{root.badge}</Badge> : null}
+            </button>
+            {!isCollapsed ? (
+              <div className="aui-diff-root-body">
+                <PierreDiffSurfaceMounted
+                  {...props}
+                  roots={undefined}
+                  patch={root.patch}
+                  files={root.files}
+                  oldFile={root.oldFile}
+                  newFile={root.newFile}
+                  selectedFile={props.selectedRoot && props.selectedRoot !== root.id ? undefined : props.selectedFile}
+                  onSelectFile={(path) => {
+                    props.onSelectInRoot?.(root.id, path);
+                    props.onSelectFile?.(path);
+                  }}
+                />
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * `@pierre/diffs/react` `<MultiFileDiff>` / `<PatchDiff>` surface wrapper with
- * automatic zero-dep fallback.
+ * automatic zero-dep fallback and optional multi-root grouping.
  *
  * Note: While `editable` is true, `PierreDiffSurface` keeps `newFile` stable
  * across echoed `onChange` updates per `@pierre/diffs`'s `onEditChange` contract.
@@ -505,6 +561,9 @@ export function PierreDiffSurface(props: PierreDiffSurfaceProps) {
   if (!props.diffs) {
     const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
     return <DefaultDiffSurface {...rest} />;
+  }
+  if (props.roots && props.roots.length > 0) {
+    return <PierreMultiRootDiffSurface {...props} diffs={props.diffs} />;
   }
   return <PierreDiffSurfaceMounted {...props} diffs={props.diffs} />;
 }
@@ -530,14 +589,64 @@ function PierreFileTreeMounted({
 }
 
 export function PierreFileTree({ trees, ...props }: PierreFileTreeProps) {
+  const [collapsedRoots, setCollapsedRoots] = useState<ReadonlySet<string>>(() => new Set());
+
+  const resolvedRoots = useMemo(() => resolveFileTreeRoots({ entries: props.entries, roots: props.roots }), [props.entries, props.roots]);
+
   const flatPaths = useMemo(() => {
     if (props.paths) return props.paths;
     if (props.entries) return props.entries.map((entry) => entry.path);
     return [];
   }, [props.paths, props.entries]);
 
+  const toggleRoot = useCallback((rootId: string) => {
+    setCollapsedRoots((prev) => {
+      const next = new Set(prev);
+      if (next.has(rootId)) next.delete(rootId);
+      else next.add(rootId);
+      return next;
+    });
+  }, []);
+
   if (!trees?.FileTree || !trees?.useFileTree) {
     return <DefaultFileTree {...props} />;
+  }
+
+  if (resolvedRoots && resolvedRoots.length > 0) {
+    return (
+      <div className={props.className ? `aui-file-tree aui-file-tree-roots ${props.className}` : 'aui-file-tree aui-file-tree-roots'}>
+        {resolvedRoots.map((root) => {
+          const label = root.label ?? root.id;
+          const rootPaths = root.paths ? root.paths : (root.entries ?? []).map((entry) => entry.path);
+          const isCollapsed = collapsedRoots.has(root.id);
+          return (
+            <section key={root.id} className="aui-file-tree-root" aria-label={label}>
+              <button type="button" className="aui-file-tree-root-head" aria-expanded={!isCollapsed} onClick={() => toggleRoot(root.id)}>
+                <span className="aui-file-tree-caret" aria-hidden="true">
+                  {isCollapsed ? '▸' : '▾'}
+                </span>
+                <span className="aui-file-tree-root-label">{label}</span>
+                {root.badge ? <Badge tone="neutral">{root.badge}</Badge> : null}
+              </button>
+              {!isCollapsed ? (
+                <PierreFileTreeMounted
+                  key={`${root.id}:${rootPaths.join('\0')}`}
+                  trees={trees}
+                  flatPaths={rootPaths}
+                  {...props}
+                  roots={undefined}
+                  className={undefined}
+                  onSelect={(path) => {
+                    props.onSelectInRoot?.(root.id, path);
+                    props.onSelect(path);
+                  }}
+                />
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    );
   }
 
   /* `@pierre/trees/react`'s `useFileTree` initializes `new FileTree(options)` once on mount inside `useState`,

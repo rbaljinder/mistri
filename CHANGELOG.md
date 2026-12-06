@@ -7,6 +7,16 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.4.3 — 2026-12-06
+
+Ships multiplexed multi-session SSE streaming (`page.useAgentStreams`), richer `SessionTree` inline controls and multi-repo pills, multi-root `FileTree` / `DiffView` / `DiffSurface` grouping (including `@mistriwork/agent-ui/pierre`), long-session UI/streaming performance upgrades, and Valkey L2 reconnect resurrection fixes.
+
+- **Multiplexed multi-session SSE streaming & bounded event batching (`@mistriwork/mistri`).** Added `GET /api/agent-stream?sessions=a,b,c` (up to 32 sessions per connection) with per-session sequence cursors (`?since=a:4,b:9`) and `id: <sessionId>:<seq>` frames in `agentStreamRoute.ts`; added `page.useAgentStreams(ids[], options?)` alongside frame-coalesced `requestAnimationFrame` event batching and bounded `maxEvents` ring buffers (default `500`, preserving full accumulated text/reasoning/tool calls) in both `useAgentStream` and `useAgentStreams`.
+- **Richer `SessionTree` node slots & controls (`@mistriwork/agent-ui`).** Added `repos`, `watched`, `pinned`, and `archived` node state plus first-class `onRename` (inline editor), `onWatch`, `onPin`, `onArchive`, `renderNodeActions`, `renderNodeBadges`, multi-repo pill badges, pinned-first sibling sorting, `searchable` input, and `Archived` filter tab on `<SessionTree>` with memoized rows.
+- **Multi-root `FileTree`, `DiffView`, and `DiffSurface` (`@mistriwork/agent-ui` & `/pierre`).** Added `roots` / `selectedRoot` / `onSelectInRoot` (and implicit `FileTreeEntry.root` / `DiffFile.root` grouping) with collapsible repo headers across `DefaultFileTree`, `PierreFileTree`, `DiffView`, `DefaultDiffSurface`, and `PierreDiffSurface`.
+- **Long-session & heavy-payload UI performance (`@mistriwork/agent-ui`).** Windowed `<AgentThread>` (`initialVisibleCount`, `loadMoreStep`, `onLoadEarlier`, `stickyScroll` + `"Jump to latest"`) and `<ToolCallInspector>` (`initialVisibleCount`, `loadMoreStep`), added memoized message/tool/diff rows, lazy-mounted closed `<details>` tool inputs, capped large tool outputs and diff files (`maxToolOutputChars`, `maxOutputChars`, `maxLinesPerFile`) with one-click expansion, and virtualized `<TerminalOutput>` above `virtualizeThreshold` with smart sticky tail-follow.
+- **Valkey L2 reconnect resurrection fix & Wave-2 Jepsen chaos coverage (`#189`).** Added 5 Wave-2 Jepsen chaos workloads (22/22 passing) and fixed Valkey L2 reconnect resurrection edge cases.
+
 ## 1.4.2 — 2026-12-06
 
 Ships Rolldown code splitting for custom components, removes compiled browser component bundles from `captureTenantData`'s 16 MB tenant-evidence cap, updates `@mistriwork/agent-ui/pierre` for `@pierre/diffs@1.7.2` and `@pierre/trees`, and surfaces `captureTenantData` limit causes in startup diagnostics.

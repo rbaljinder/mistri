@@ -5,7 +5,7 @@
  * - `<ModeSwitcher>`: compact agent mode selector (`Ask` / `Plan` / `Agent` / `Review`)
  * - `<ModelPicker>`: compact model / ACP provider selector
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, SegmentedControl, Select, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
 import type { ToolCallRecord } from './streamBridge.js';
 import './workbench.css';
@@ -21,6 +21,12 @@ export interface ToolCallInspectorProps {
   readonly selectedId?: string;
   readonly onSelect?: (id: string) => void;
   readonly title?: string;
+  /** Number of tool calls rendered initially before showing a "Show more" control. Default `50`. */
+  readonly initialVisibleCount?: number;
+  /** How many additional calls to reveal per click on "Show more". Default `50`. */
+  readonly loadMoreStep?: number;
+  /** Maximum characters rendered inline for a single tool call output before showing a "Show full output" toggle. Default `8000`. */
+  readonly maxOutputChars?: number;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -31,13 +37,111 @@ function callTone(status: ToolCallRecord['status']): Tone {
   return 'info';
 }
 
-export function ToolCallInspector({ calls, selectedId, onSelect, title = 'Tool calls', empty, className }: ToolCallInspectorProps) {
+interface ToolCallCardProps {
+  readonly call: ToolCallRecord;
+  readonly defaultOpen: boolean;
+  readonly maxOutputChars: number;
+  readonly onSelect?: (id: string) => void;
+}
+
+const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputChars, onSelect }: ToolCallCardProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [showFullOutput, setShowFullOutput] = useState(false);
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
+
+  const inputJson = useMemo(() => (open && call.input ? JSON.stringify(call.input, null, 2) : undefined), [open, call.input]);
+  const outputInfo = useMemo(() => {
+    if (!open || !call.output) return undefined;
+    const total = call.output.length;
+    if (showFullOutput || !Number.isFinite(maxOutputChars) || total <= maxOutputChars) {
+      return { text: call.output, truncated: false, total };
+    }
+    return { text: call.output.slice(0, maxOutputChars), truncated: true, total };
+  }, [open, call.output, showFullOutput, maxOutputChars]);
+
+  return (
+    <details
+      className="aui-tool-card"
+      open={open}
+      onToggle={(e) => {
+        const nextOpen = e.currentTarget.open;
+        setOpen(nextOpen);
+        if (nextOpen) onSelect?.(call.id);
+      }}
+    >
+      <summary className="aui-tool-card-summary">
+        <StatusDot tone={callTone(call.status)} pulse={call.status === 'running'} />
+        <span>{call.label ?? call.name}</span>
+        <Badge tone={callTone(call.status)}>{call.status}</Badge>
+        {call.durationMs !== undefined ? <span className="kit-agent-msg-meta">{`${call.durationMs}ms`}</span> : null}
+      </summary>
+      {open ? (
+        <div className="aui-tool-card-body">
+          {inputJson ? (
+            <div>
+              <div className="aui-tool-section-label">Input</div>
+              <pre className="kit-agent-code">
+                <code>{inputJson}</code>
+              </pre>
+            </div>
+          ) : null}
+          {call.error ? (
+            <div>
+              <div className="aui-tool-section-label">Error</div>
+              <pre className="kit-agent-code">
+                <code>{call.error}</code>
+              </pre>
+            </div>
+          ) : null}
+          {outputInfo ? (
+            <div>
+              <div className="aui-tool-section-label">Output</div>
+              <pre className="kit-agent-code">
+                <code>{outputInfo.text}</code>
+              </pre>
+              {outputInfo.truncated ? (
+                <div className="aui-truncate-bar">
+                  <span>{`Showing ${maxOutputChars.toLocaleString()} of ${outputInfo.total.toLocaleString()} chars`}</span>
+                  <Button size="sm" variant="ghost" onClick={() => setShowFullOutput(true)}>
+                    Show full output
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </details>
+  );
+});
+
+export function ToolCallInspector({
+  calls,
+  selectedId,
+  onSelect,
+  title = 'Tool calls',
+  initialVisibleCount = 50,
+  loadMoreStep = 50,
+  maxOutputChars = 8_000,
+  empty,
+  className,
+}: ToolCallInspectorProps) {
   const [filter, setFilter] = useState<ToolCallFilter>('all');
+  const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
 
   const visible = useMemo(() => {
     if (filter === 'all') return calls;
     return calls.filter((c) => c.status === filter);
   }, [calls, filter]);
+
+  const hiddenCount = Number.isFinite(visibleLimit) ? Math.max(0, visible.length - visibleLimit) : 0;
+  const windowed = useMemo(
+    () => (hiddenCount > 0 ? visible.slice(visible.length - visibleLimit) : visible),
+    [visible, hiddenCount, visibleLimit],
+  );
 
   return (
     <section className={className ? `aui-tool-inspector ${className}` : 'aui-tool-inspector'} aria-label={title}>
@@ -50,7 +154,10 @@ export function ToolCallInspector({ calls, selectedId, onSelect, title = 'Tool c
           ariaLabel="Filter tool calls"
           size="sm"
           value={filter}
-          onValueChange={(next) => setFilter(next)}
+          onValueChange={(next) => {
+            setFilter(next);
+            setVisibleLimit(initialVisibleCount);
+          }}
           options={[
             { value: 'all', label: 'All' },
             { value: 'running', label: 'Running' },
@@ -63,48 +170,27 @@ export function ToolCallInspector({ calls, selectedId, onSelect, title = 'Tool c
         (empty ?? <EmptyState compact title="No tool calls" />)
       ) : (
         <div className="aui-tool-inspector-list">
-          {visible.map((call) => (
-            <details
-              key={call.id}
-              className="aui-tool-card"
-              open={selectedId === call.id || call.status === 'failed'}
-              onToggle={(e) => {
-                if (e.currentTarget.open) onSelect?.(call.id);
-              }}
-            >
-              <summary className="aui-tool-card-summary">
-                <StatusDot tone={callTone(call.status)} pulse={call.status === 'running'} />
-                <span>{call.label ?? call.name}</span>
-                <Badge tone={callTone(call.status)}>{call.status}</Badge>
-                {call.durationMs !== undefined ? <span className="kit-agent-msg-meta">{`${call.durationMs}ms`}</span> : null}
-              </summary>
-              <div className="aui-tool-card-body">
-                {call.input ? (
-                  <div>
-                    <div className="aui-tool-section-label">Input</div>
-                    <pre className="kit-agent-code">
-                      <code>{JSON.stringify(call.input, null, 2)}</code>
-                    </pre>
-                  </div>
-                ) : null}
-                {call.error ? (
-                  <div>
-                    <div className="aui-tool-section-label">Error</div>
-                    <pre className="kit-agent-code">
-                      <code>{call.error}</code>
-                    </pre>
-                  </div>
-                ) : null}
-                {call.output ? (
-                  <div>
-                    <div className="aui-tool-section-label">Output</div>
-                    <pre className="kit-agent-code">
-                      <code>{call.output}</code>
-                    </pre>
-                  </div>
-                ) : null}
+          {hiddenCount > 0 ? (
+            <div className="aui-thread-window-bar">
+              <span>{`Showing latest ${windowed.length} of ${visible.length} calls`}</span>
+              <div className="aui-session-actions">
+                <Button size="sm" variant="ghost" onClick={() => setVisibleLimit((n) => n + loadMoreStep)}>
+                  {`Show ${Math.min(loadMoreStep, hiddenCount)} earlier`}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(Number.POSITIVE_INFINITY)}>
+                  Show all
+                </Button>
               </div>
-            </details>
+            </div>
+          ) : null}
+          {windowed.map((call) => (
+            <ToolCallCard
+              key={call.id}
+              call={call}
+              defaultOpen={selectedId === call.id || call.status === 'failed'}
+              maxOutputChars={maxOutputChars}
+              onSelect={onSelect}
+            />
           ))}
         </div>
       )}
@@ -215,8 +301,32 @@ export interface TerminalOutputProps {
   readonly searchable?: boolean;
   readonly autoFollow?: boolean;
   readonly defaultWrap?: boolean;
+  /** Line count threshold above which `<TerminalOutput>` virtualizes line rendering so 50k+ line logs stay 60 FPS. Default `200`. */
+  readonly virtualizeThreshold?: number;
+  /** Estimated line height in pixels used for virtualized scrolling. Default `20`. */
+  readonly rowHeight?: number;
+  /** Extra lines rendered above and below the viewport when virtualized. Default `25`. */
+  readonly overscan?: number;
   readonly onClear?: () => void;
   readonly className?: string;
+}
+
+const DEFAULT_VIEWPORT_HEIGHT = 384;
+
+function renderAnsiLine(line: string, key: number) {
+  return (
+    <div key={key} className="aui-terminal-line">
+      {parseAnsiLine(line).map((seg, segIdx) =>
+        seg.className ? (
+          <span key={segIdx} className={seg.className}>
+            {seg.text}
+          </span>
+        ) : (
+          <span key={segIdx}>{seg.text}</span>
+        ),
+      )}
+    </div>
+  );
 }
 
 export function TerminalOutput({
@@ -227,12 +337,22 @@ export function TerminalOutput({
   searchable = false,
   autoFollow = true,
   defaultWrap = true,
+  virtualizeThreshold = 200,
+  rowHeight = 20,
+  overscan = 25,
   onClear,
   className,
 }: TerminalOutputProps) {
   const [wrap, setWrap] = useState(defaultWrap);
   const [query, setQuery] = useState('');
+  const [following, setFollowing] = useState(autoFollow);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT);
   const bodyRef = useRef<HTMLPreElement | null>(null);
+
+  useEffect(() => {
+    setFollowing(autoFollow);
+  }, [autoFollow]);
 
   const allLines = useMemo(() => {
     if (lines) return lines;
@@ -246,10 +366,64 @@ export function TerminalOutput({
     return allLines.filter((line) => line.replace(ANSI_SGR_RE, '').toLowerCase().includes(q));
   }, [allLines, query]);
 
+  const virtualized = filteredLines.length > virtualizeThreshold;
+
+  const { startIndex, endIndex, topPad, bottomPad } = useMemo(() => {
+    if (!virtualized) {
+      return { startIndex: 0, endIndex: filteredLines.length, topPad: 0, bottomPad: 0 };
+    }
+    const visibleRows = Math.max(1, Math.ceil(viewportHeight / rowHeight));
+    if (following) {
+      const end = filteredLines.length;
+      const start = Math.max(0, end - visibleRows - overscan * 2);
+      return {
+        startIndex: start,
+        endIndex: end,
+        topPad: start * rowHeight,
+        bottomPad: 0,
+      };
+    }
+    const rawStart = Math.floor(scrollTop / rowHeight);
+    const start = Math.max(0, rawStart - overscan);
+    const end = Math.min(filteredLines.length, rawStart + visibleRows + overscan);
+    return {
+      startIndex: start,
+      endIndex: end,
+      topPad: start * rowHeight,
+      bottomPad: Math.max(0, (filteredLines.length - end) * rowHeight),
+    };
+  }, [virtualized, filteredLines.length, viewportHeight, rowHeight, following, scrollTop, overscan]);
+
   useEffect(() => {
-    if (!autoFollow || !bodyRef.current) return;
+    if (!following || !bodyRef.current) return;
     bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [autoFollow, filteredLines.length]);
+  }, [following, filteredLines.length]);
+
+  const handleScroll = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
+    setScrollTop(el.scrollTop);
+    if (distanceFromBottom > rowHeight * 2) {
+      setFollowing(false);
+    } else if (autoFollow) {
+      setFollowing(true);
+    }
+  }, [autoFollow, rowHeight]);
+
+  const jumpToTail = useCallback(() => {
+    setFollowing(true);
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+      setScrollTop(bodyRef.current.scrollTop);
+    }
+  }, []);
+
+  const visibleSlice = useMemo(
+    () => (virtualized ? filteredLines.slice(startIndex, endIndex) : filteredLines),
+    [virtualized, filteredLines, startIndex, endIndex],
+  );
 
   return (
     <section className={className ? `aui-terminal ${className}` : 'aui-terminal'} aria-label={title}>
@@ -258,6 +432,7 @@ export function TerminalOutput({
           <StatusDot tone={running ? 'info' : 'neutral'} pulse={running} />
           <span>{title}</span>
           {running ? <Badge tone="info">Running</Badge> : null}
+          {virtualized ? <Badge tone="neutral">{`${filteredLines.length.toLocaleString()} lines`}</Badge> : null}
         </span>
         <div className="aui-terminal-controls">
           {searchable ? (
@@ -270,6 +445,11 @@ export function TerminalOutput({
               placeholder="Filter logs…"
             />
           ) : null}
+          {!following && filteredLines.length > 0 ? (
+            <Button size="sm" variant="secondary" onClick={jumpToTail}>
+              Follow tail
+            </Button>
+          ) : null}
           <Button size="sm" variant="ghost" onClick={() => setWrap((w) => !w)}>
             {wrap ? 'No wrap' : 'Wrap'}
           </Button>
@@ -280,20 +460,16 @@ export function TerminalOutput({
           ) : null}
         </div>
       </header>
-      <pre ref={bodyRef} className="aui-terminal-body" data-wrap={wrap ? 'true' : 'false'}>
-        {filteredLines.map((line, lineIdx) => (
-          <div key={lineIdx}>
-            {parseAnsiLine(line).map((seg, segIdx) =>
-              seg.className ? (
-                <span key={segIdx} className={seg.className}>
-                  {seg.text}
-                </span>
-              ) : (
-                <span key={segIdx}>{seg.text}</span>
-              ),
-            )}
-          </div>
-        ))}
+      <pre
+        ref={bodyRef}
+        className="aui-terminal-body"
+        data-wrap={wrap ? 'true' : 'false'}
+        data-virtualized={virtualized ? 'true' : undefined}
+        onScroll={handleScroll}
+      >
+        {topPad > 0 ? <div aria-hidden="true" style={{ height: `${topPad}px` }} /> : null}
+        {visibleSlice.map((line, offset) => renderAnsiLine(line, startIndex + offset))}
+        {bottomPad > 0 ? <div aria-hidden="true" style={{ height: `${bottomPad}px` }} /> : null}
       </pre>
     </section>
   );

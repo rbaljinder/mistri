@@ -1,11 +1,12 @@
 /**
- * `GET /api/agent-stream?session=<id>`: SSE endpoint streaming live `AgentEvent`
- * envelopes published via `publishAgentEvent` / `createAgentStreamBridge`.
+ * `GET /api/agent-stream?session=<id>` (or `?sessions=<id1>,<id2>,...`):
+ * SSE endpoint streaming live `AgentEvent` envelopes published via
+ * `publishAgentEvent` / `createAgentStreamBridge`.
  *
- * Uses the same session gate as other App routes (signed-in account when the App
- * declares `auth`, including loopback `auth.mode: 'local'`), enforces per-account
- * and global connection limits, replays buffered events after `since` / `Last-Event-ID`,
- * and cleans up cleanly on disconnect or server shutdown.
+ * Supports both single-session subscriptions and multiplexed multi-session
+ * subscriptions over one SSE connection (with per-session `since=<id>:<seq>,...`
+ * cursors), using the same session gate as other App routes (signed-in account
+ * when the App declares `auth`, including loopback `auth.mode: 'local'`).
  */
 import type { ServerResponse } from 'node:http';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
@@ -17,6 +18,7 @@ const AGENT_STREAM_PATH = '/api/agent-stream';
 
 const MAX_AGENT_STREAMS = 512;
 const MAX_AGENT_STREAMS_PER_ACCOUNT = 8;
+const MAX_SESSIONS_PER_STREAM = 32;
 const HEARTBEAT_MS = 25_000;
 const LIFETIME_MS = 10 * 60_000;
 const MAX_BACKLOG_BYTES = 64 * 1024;
@@ -39,12 +41,81 @@ export function closeAgentStreams(): void {
   for (const stream of [...openStreams]) stream.close();
 }
 
-function parseSince(raw: string | null | undefined): number {
+function parseSeq(raw: string | null | undefined): number {
   if (!raw) return 0;
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return 0;
   const parsed = Number(trimmed);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function parseRequestedSessions(searchParams: URLSearchParams): { sessions: string[]; multiplexed: boolean; invalid: boolean } {
+  const seen = new Set<string>();
+  const sessions: string[] = [];
+  const multiParam = searchParams.getAll('sessions');
+  const singleParams = searchParams.getAll('session');
+  const multiplexed = multiParam.length > 0 || singleParams.length > 1;
+
+  const pushId = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (!SESSION_ID_RE.test(trimmed)) return false;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      sessions.push(trimmed);
+    }
+    return true;
+  };
+
+  for (const raw of singleParams) {
+    if (!pushId(raw)) return { sessions: [], multiplexed, invalid: true };
+  }
+  for (const group of multiParam) {
+    const parts = group
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    if (parts.length === 0) return { sessions: [], multiplexed: true, invalid: true };
+    for (const part of parts) {
+      if (!pushId(part)) return { sessions: [], multiplexed: true, invalid: true };
+    }
+  }
+  if (sessions.length === 0 || sessions.length > MAX_SESSIONS_PER_STREAM) {
+    return { sessions: [], multiplexed, invalid: true };
+  }
+  return { sessions, multiplexed, invalid: false };
+}
+
+function parseSinceCursors(rawSince: string | null, lastEventId: string | undefined, sessions: readonly string[]): Map<string, number> {
+  const cursors = new Map<string, number>();
+  const applyScalar = (n: number) => {
+    if (n <= 0) return;
+    for (const id of sessions) {
+      cursors.set(id, Math.max(cursors.get(id) ?? 0, n));
+    }
+  };
+  const applyEntry = (token: string) => {
+    const trimmed = token.trim();
+    if (!trimmed) return;
+    if (/^\d+$/.test(trimmed)) {
+      applyScalar(parseSeq(trimmed));
+      return;
+    }
+    const splitAt = trimmed.lastIndexOf(':');
+    if (splitAt <= 0) return;
+    const id = trimmed.slice(0, splitAt).trim();
+    const seq = parseSeq(trimmed.slice(splitAt + 1));
+    if (seq > 0 && sessions.includes(id)) {
+      cursors.set(id, Math.max(cursors.get(id) ?? 0, seq));
+    }
+  };
+
+  if (rawSince) {
+    for (const part of rawSince.split(',')) applyEntry(part);
+  }
+  if (lastEventId) {
+    applyEntry(lastEventId);
+  }
+  return cursors;
 }
 
 export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
@@ -58,9 +129,11 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
     send(ctx.res, 401, { error: 'Sign in to subscribe to agent streams.' });
     return true;
   }
-  const sessionId = ctx.url.searchParams.get('session')?.trim() ?? '';
-  if (!SESSION_ID_RE.test(sessionId)) {
-    send(ctx.res, 400, { error: 'A valid ?session=<id> query parameter is required.' });
+  const { sessions, multiplexed, invalid } = parseRequestedSessions(ctx.url.searchParams);
+  if (invalid) {
+    send(ctx.res, 400, {
+      error: `A valid ?session=<id> or ?sessions=<id1>,<id2> (1–${MAX_SESSIONS_PER_STREAM} sessions) query parameter is required.`,
+    });
     return true;
   }
   const ownerId = ctx.signedIn ? ctx.identity.who : undefined;
@@ -76,9 +149,10 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
     return true;
   }
 
-  const since = Math.max(
-    parseSince(ctx.url.searchParams.get('since')),
-    parseSince(typeof ctx.req.headers['last-event-id'] === 'string' ? ctx.req.headers['last-event-id'] : undefined),
+  const sinceBySession = parseSinceCursors(
+    ctx.url.searchParams.get('since'),
+    typeof ctx.req.headers['last-event-id'] === 'string' ? ctx.req.headers['last-event-id'] : undefined,
+    sessions,
   );
 
   const { req, res } = ctx;
@@ -91,7 +165,7 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
   });
 
   let closed = false;
-  let unsubscribe = () => {};
+  const unsubscribers: Array<() => void> = [];
   let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
   let stalledSince: number | undefined;
 
@@ -102,7 +176,8 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
     close: () => {
       if (closed) return;
       closed = true;
-      unsubscribe();
+      for (const unsub of unsubscribers) unsub();
+      unsubscribers.length = 0;
       if (lifetimeTimer) clearTimeout(lifetimeTimer);
       openStreams.delete(entry);
       if (!openStreams.size && sharedHeartbeat) {
@@ -158,15 +233,21 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
   res.once('close', entry.close);
   res.once('error', entry.close);
 
-  writeChunk(`retry: 1500\n\nevent: hello\ndata: ${JSON.stringify({ sessionId })}\n\n`);
+  const helloPayload = multiplexed ? { sessionIds: sessions } : { sessionId: sessions[0]! };
+  writeChunk(`retry: 1500\n\nevent: hello\ndata: ${JSON.stringify(helloPayload)}\n\n`);
 
   const onEnvelope = (envelope: AgentStreamEnvelope) => {
-    writeChunk(`id: ${envelope.seq}\nevent: agent\ndata: ${JSON.stringify(envelope)}\n\n`);
+    const frameId = multiplexed ? `${envelope.sessionId}:${envelope.seq}` : String(envelope.seq);
+    writeChunk(`id: ${frameId}\nevent: agent\ndata: ${JSON.stringify(envelope)}\n\n`);
   };
-  unsubscribe = subscribeAgentStream(sessionId, onEnvelope, {
-    since,
-    ...(ownerId ? { ownerId } : {}),
-  });
+  for (const sessionId of sessions) {
+    unsubscribers.push(
+      subscribeAgentStream(sessionId, onEnvelope, {
+        since: sinceBySession.get(sessionId) ?? 0,
+        ...(ownerId ? { ownerId } : {}),
+      }),
+    );
+  }
 
   lifetimeTimer = setTimeout(() => {
     writeChunk(`event: end\ndata: ${JSON.stringify({ reason: 'lifetime' })}\n\n`);
