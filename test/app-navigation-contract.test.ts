@@ -68,7 +68,7 @@ test('only authored switchers survive normalization and serving, independently o
         from: 'brand',
         by: 'tenant',
         tenantField: 'tenant_id',
-        fallback: { preset: 'sage' },
+        fallback: { preset: 'atelier' },
         fields: { name: 'name' },
       },
     },

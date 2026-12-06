@@ -150,7 +150,7 @@ describe("a build's fingerprints", () => {
     const { out, loaded } = await build();
     const first = (await buildFingerprints(loaded, files(out), connections))!;
     assert.deepEqual(await buildFingerprints(await loadApp(out), files(out), connections), first);
-    const restyled = { ...loaded, app: { ...loaded.app, ui: { ...loaded.app.ui, theme: 'sage' } } } as LoadedApp;
+    const restyled = { ...loaded, app: { ...loaded.app, ui: { ...loaded.app.ui, theme: 'atelier' } } } as LoadedApp;
     assert.equal((await buildFingerprints(restyled, files(out), connections))!.declarations, first.declarations);
     const renamed = { ...loaded, app: { ...loaded.app, name: 'Ignition, renamed' } } as LoadedApp;
     assert.notEqual((await buildFingerprints(renamed, files(out), connections))!.declarations, first.declarations);

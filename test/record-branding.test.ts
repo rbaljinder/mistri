@@ -7,7 +7,7 @@ const spec = fromRecord('dealer_site', {
   by: 'tenant',
   tenantField: 'dealer_id',
   publishedField: 'published',
-  fallback: { preset: 'sage' },
+  fallback: { preset: 'atelier' },
   fields: { accent: 'color', name: 'name' },
 });
 const catalog: BrandingCatalog = {

@@ -53,7 +53,7 @@ test('changing role realm invalidates the lock and reports the correct effective
 });
 test('presentation-only changes and absent versus false deletion preserve authority', () => {
   const before = ordinary(),
-    after = { ...ordinary(), name: 'Another title', ui: { theme: { preset: 'sage' } } };
+    after = { ...ordinary(), name: 'Another title', ui: { theme: { preset: 'atelier' } } };
   const report = authorityReport(parseAppConfig(before, 'fixture'));
   assert.deepEqual(authorityDiff(report, authorityReport(parseAppConfig(after, 'fixture'))), []);
   const omitted = { ...before, resources: { item: { access: 'write' } } };

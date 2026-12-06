@@ -350,7 +350,7 @@ export async function openTenantPublicForms(
                   ...(options.tenantFont ? ['font'] : []),
                 ],
                 editors: ['staff'],
-                ...(options.brandingPresets ? { themes: ['workshop', 'sage'] } : {}),
+                ...(options.brandingPresets ? { themes: ['workshop', 'atelier'] } : {}),
                 ...(options.tenantFont ? { themes: ['workshop', { kind: 'theme', id: 'figtree' }] } : {}),
               },
             }

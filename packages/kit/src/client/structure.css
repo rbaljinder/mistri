@@ -172,6 +172,19 @@
   body.app-site .topbar:not([data-header-width='full'], [data-width]) {
     padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2));
   }
+  /* Public landing pages (`.front`) align the topbar's brand and actions with the hero/content
+     column edges while keeping the bar's background and hairline full-bleed. */
+  body.app-mode:has(.front) {
+    --front-width: clamp(68rem, 40vw + 32rem, 80rem);
+  }
+  body.app-mode:has(.front) .topbar:not([data-header-width='full'], [data-width]) {
+    padding-inline: max(var(--space-7), calc((100% - var(--front-width)) / 2 + var(--space-7)));
+  }
+  @media (max-width: 600px) {
+    body.app-mode:has(.front) .topbar:not([data-header-width='full'], [data-width]) {
+      padding-inline: var(--space-5);
+    }
+  }
   @media (max-width: 720px) {
     body.app-site .topbar {
       flex-wrap: wrap;

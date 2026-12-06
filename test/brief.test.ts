@@ -12,7 +12,7 @@ import { BriefRefusal, columnOf, commandsModule, parseBrief, schemaSql } from '.
 import { runNewApp } from '../packages/mistri/src/server/cli/newApp.js';
 
 const BLOCK = {
-  app: { name: 'Wag & Wander', theme: 'sage', logo: 'heart' },
+  app: { name: 'Wag & Wander', theme: 'atelier', logo: 'heart' },
   entities: {
     client: { name: 'text!', email: 'email unique' },
     dog: { client: 'ref client!', name: 'text!' },
@@ -53,7 +53,7 @@ describe('the brief parser', () => {
   test('reads the machine block out of the document', () => {
     const brief = parseBrief(document(BLOCK));
     assert.equal(brief.name, 'Wag & Wander');
-    assert.equal(brief.theme, 'sage');
+    assert.equal(brief.theme, 'atelier');
     assert.deepEqual(
       brief.entities.map((entity) => entity.name),
       ['client', 'dog', 'booking'],
@@ -71,7 +71,7 @@ describe('the brief parser', () => {
     assert.throws(() => parseBrief('# no block here'), /no ```json mistri-brief block/);
     refused(
       edit((b) => ((b.app as { theme: string }).theme = 'neon')),
-      /app\.theme.*workshop, lumen, mono, sage, ledger, atelier, graphite, bloom/,
+      /app\.theme.*workshop, lumen, mono, ledger, atelier, graphite, gallery, parlor, signal/,
     );
     refused(
       edit((b) => ((b.app as { logo: string }).logo = 'paw-print')),
@@ -198,7 +198,7 @@ describe('mistri new --brief', () => {
     ])
       assert.ok(existsSync(join(dir, written)), `${written} is written`);
     const app = readFileSync(join(dir, 'app.ts'), 'utf8');
-    assert.match(app, /preset: 'sage'/);
+    assert.match(app, /preset: 'atelier'/);
     assert.match(app, /logo: 'heart'/);
     assert.match(app, /connection: 'wag_wander'/);
     assert.match(app, /commands: \['confirmBooking'\]/);

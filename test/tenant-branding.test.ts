@@ -116,7 +116,7 @@ test('a saved value is checked field by field: CSS and markup never pass, and an
 });
 
 test('a deep brand blue reads by night in Lumen and Sage: the dark accent is lifted, not refused', () => {
-  for (const theme of ['lumen', 'sage']) {
+  for (const theme of ['lumen', 'atelier']) {
     const declaration = parseBrandingDeclaration(
       { allow: ['accent'], editors: ['admin'] },
       { ui: { theme: { preset: theme } } as never, auth: tenantAuth },
@@ -403,16 +403,16 @@ test("a tenant's accent is its charts' first series, in a theme whose first seri
 
 test("a role's theme (ui.theme.for) wins over the tenant's pick, the tenant's accent laid over it, and a save reads on it too", () => {
   const forUi = {
-    theme: { preset: 'mono', for: { public: 'sage', roles: { agent: 'lumen' } } },
+    theme: { preset: 'mono', for: { public: 'atelier', roles: { agent: 'lumen' } } },
   } as never;
   const declaration = parseBrandingDeclaration(
-    { allow: ['accent', 'preset', 'name'], editors: ['admin'], themes: ['mono', 'sage'] },
+    { allow: ['accent', 'preset', 'name'], editors: ['admin'], themes: ['mono', 'atelier'] },
     { ui: forUi, auth: tenantAuth },
     'test',
   );
   assert.deepEqual(
     declaration.audienceThemes?.map((theme) => theme.id),
-    ['sage', 'lumen'],
+    ['atelier', 'lumen'],
   );
   const value = validateTenantBranding({ name: 'North Co', accent: '#1d4ed8', preset: 'mono' }, declaration);
   const worn = (audience: { public?: boolean; roles?: string[] }) => {
@@ -423,13 +423,13 @@ test("a role's theme (ui.theme.for) wins over the tenant's pick, the tenant's ac
   assert.equal(worn({ roles: ['agent'] }).base, 'lumen');
   assert.equal(worn({ roles: ['agent'] }).light.accent, '#1d4ed8');
   assert.equal(worn({ roles: ['admin'] }).base, 'mono');
-  assert.equal(worn({ public: true }).base, 'sage');
+  assert.equal(worn({ public: true }).base, 'atelier');
   assert.equal(worn({ public: true }).label, 'North Co');
   // An accent that cannot be read on a theme some of the tenant's people wear is refused, naming that theme.
   assert.throws(
     () => validateTenantBranding({ accent: '#ffe066', preset: 'mono' }, declaration),
     (error: BrandingRefused) =>
-      error.refusals.some((refusal) => / in (Lumen|Sage), which some of your people wear\.$/.test(refusal.message)),
+      error.refusals.some((refusal) => / in (Lumen|Atelier), which some of your people wear\.$/.test(refusal.message)),
   );
 });
 
@@ -549,7 +549,7 @@ test('a tab icon is allowed with the logo key and with nothing else', () => {
 });
 
 test("a tenant's accent is its form's primary action too, where the look drew that in its accent, with words that read on it", () => {
-  for (const preset of ['workshop', 'mono', 'sage', 'lumen']) {
+  for (const preset of ['workshop', 'mono', 'atelier', 'lumen']) {
     const declaration = declare({ allow: ['accent'], editors: ['admin'], themes: [preset] });
     const base = declaration.themes[0]!;
     const theme = tenantTheme(declaration, { accent: { light: '#0f766e', dark: '#2dd4bf' } });

@@ -351,7 +351,7 @@ describe('mistri check --json', () => {
     const tick = readFileSync(join(ROOT, 'examples/apps/tick/app.ts'), 'utf8');
     const theme =
       "import { defineTheme } from '@mistriwork/mistri/app';\n" +
-      "const wide = defineTheme({ id: 'wide', label: 'Wide', extends: 'sage', type: { roles: { display: { tracking: '0.5em' } } } });\n";
+      "const wide = defineTheme({ id: 'wide', label: 'Wide', extends: 'atelier', type: { roles: { display: { tracking: '0.5em' } } } });\n";
     const dir = app('theme-range', { 'app.ts': theme + tick.replace('  ui: {\n', '  ui: {\n    customThemes: [wide],\n') });
     const ran = await run(['check', '--app', dir, '--config', config, '--json']);
     assert.equal(ran.code, 4, ran.out + ran.err);

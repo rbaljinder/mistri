@@ -59,7 +59,7 @@ Patient (phone): Home (next visit, upcoming, intake reminder) · My appointments
 
 ```json mistri-brief
 {
-  "app": { "name": "Stillwater Physio", "theme": "sage", "logo": "heart" },
+  "app": { "name": "Stillwater Physio", "theme": "parlor", "logo": "heart" },
   "entities": {
     "site": { "name": "text! unique", "address": "text", "phone": "phone" },
     "therapist": { "name": "text!", "email": "email! unique", "specialty": "text", "site": "ref site!", "active": "bool =true" },

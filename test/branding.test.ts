@@ -27,7 +27,7 @@ const options = {
   by: 'host',
   tenantField: 'dealer_id',
   publishedField: 'published',
-  fallback: { preset: 'sage' },
+  fallback: { preset: 'atelier' },
   fields: {
     preset: 'base',
     accent: 'color',
@@ -88,7 +88,7 @@ const row = () => ({
 });
 
 test('fromRecord is detached, deeply frozen plain data and preserves literal references', () => {
-  const own = { ...options, fallback: { preset: 'sage' as const }, fields: { logo: { from: 'asset', key: { id: 'logo_id' } } } };
+  const own = { ...options, fallback: { preset: 'atelier' as const }, fields: { logo: { from: 'asset', key: { id: 'logo_id' } } } };
   const descriptor = fromRecord('dealer_site', own);
   const typed: RecordBrandingSpec<'dealer_site'> = descriptor;
   assert.equal(typed.kind, 'fromRecord');
@@ -115,7 +115,7 @@ test('descriptor parsing refuses unknown properties, callbacks, accessors and CS
     { ...spec, by: 'cookie' },
     { ...spec, kind: 'theme' },
     { ...spec, css: 'body{}' },
-    { ...spec, fallback: { preset: 'sage', css: 'body{}' } },
+    { ...spec, fallback: { preset: 'atelier', css: 'body{}' } },
     { ...spec, fallback: { preset: 'unknown' } },
     { ...spec, fields: { font: 'font' } },
     { ...spec, fields: { accent: () => '#123456' } },
@@ -297,7 +297,7 @@ test('the four-file foundation typechecks in an isolated TypeScript program', ()
 
 test('the look and the brand color are named as ui.theme names them, and the old words are refused by name', () => {
   assert.throws(
-    () => parseRecordBranding({ ...spec, fallback: { base: 'sage' } }),
+    () => parseRecordBranding({ ...spec, fallback: { base: 'atelier' } }),
     /fromRecord fallback has "base", which is now "preset"/,
   );
   assert.throws(

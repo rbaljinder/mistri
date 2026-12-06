@@ -723,7 +723,11 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
                 // Read out whole; drawn short, the whole figure in its title.
                 return {
                   subtitle: said.title,
-                  line: <span title={said.title}>{said.text}</span>,
+                  line: (
+                    <span className="num-value" title={said.title}>
+                      {said.text}
+                    </span>
+                  ),
                   ...(said.title !== said.text ? { hear: said.title } : {}),
                 };
               })()
@@ -760,7 +764,11 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
                 const named = namedCell(table, fact.column, row, referenceLabels);
                 const said = short
                   ? {
-                      node: <span title={short.title}>{short.text}</span>,
+                      node: (
+                        <span className="num-value" title={short.title}>
+                          {short.text}
+                        </span>
+                      ),
                       text: short.title,
                       person: false,
                       ...(short.title !== short.text ? { hear: short.title } : {}),

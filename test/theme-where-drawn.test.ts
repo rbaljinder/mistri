@@ -158,7 +158,7 @@ test("the logo's picture is chosen by the bar it is drawn on: a dark bar by day 
   assert.equal(recipeAttributes(inverted).attributes['data-bar-ground'], 'light:dark');
   // A soft bar is drawn on the page's surface, whatever the menu's ground.
   const soft = compileAppTheme(
-    { kind: 'theme', id: 'soft', label: 'Soft', extends: 'sage', colors: { light: { nav: { ground: '#1f1a24', ink: '#f4f1f7' } } } },
+    { kind: 'theme', id: 'soft', label: 'Soft', extends: 'parlor', colors: { light: { nav: { ground: '#1f1a24', ink: '#f4f1f7' } } } },
     'soft',
   );
   assert.equal(recipeAttributes(soft).attributes['data-bar-ground'], undefined);

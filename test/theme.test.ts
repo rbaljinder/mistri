@@ -123,7 +123,7 @@ test('app defaults resolve built-in and registered presets and preserve legacy t
     parseAppConfig({ name: 'App', ...HOME, ui: { customThemes: [sampleSpec()], theme: { preset: 'sample' } } }, 'app').ui.theme?.preset,
     'sample',
   );
-  assert.equal(parseAppConfig({ name: 'App', ...HOME, ui: { theme: { preset: 'sage' } } }, 'app').ui.theme?.preset, 'sage');
+  assert.equal(parseAppConfig({ name: 'App', ...HOME, ui: { theme: { preset: 'atelier' } } }, 'app').ui.theme?.preset, 'atelier');
   assert.throws(
     () => parseAppConfig({ name: 'App', ...HOME, ui: { theme: { preset: 'missing' } } }, 'app'),
     /not a built-in theme or one of ui.customThemes/,
@@ -185,13 +185,13 @@ test('App palette defaults are scoped to their named preset', () => {
   assert.equal(parse({ preset: 'mono', palette: 'default' }).ui.theme?.palette, 'default');
   // A built-in look's palettes are authorable: every built-in offers the same twelve.
   assert.equal(parse({ preset: 'lumen', palette: 'teal' }).ui.theme?.palette, 'teal');
-  assert.equal(parse({ preset: 'sage', palette: 'teal' }).ui.theme?.palette, 'teal');
+  assert.equal(parse({ preset: 'atelier', palette: 'teal' }).ui.theme?.palette, 'teal');
   assert.equal(parse({ preset: 'workshop', palette: 'cobalt' }).ui.theme?.palette, 'cobalt');
   for (const theme of [
     { palette: 'mint' },
     { palette: 'default' },
     { preset: 'mono', palette: 'mint' },
-    { preset: 'sage', palette: 'sunset' },
+    { preset: 'atelier', palette: 'sunset' },
     { preset: 'sample', palette: 'missing' },
     { preset: 'sample', palette: 'Bad' },
   ]) {
@@ -341,8 +341,8 @@ test('contrast warnings also check colors inherited from a new theme base', () =
   // Sage's muted text on a surface of the same colour: inherited, and caught.
   const custom = {
     ...sample(),
-    base: 'sage' as const,
-    light: { surface: themePreset('sage')!.light.inkMuted!, ink: '#ffffff', accent: '#ffffff' },
+    base: 'atelier' as const,
+    light: { surface: themePreset('atelier')!.light.inkMuted!, ink: '#ffffff', accent: '#ffffff' },
   };
   assert.ok(themeWarnings([custom]).some((warning) => /inkMuted\/surface.*1.00:1/.test(warning)));
 });
@@ -350,12 +350,9 @@ test('contrast warnings also check colors inherited from a new theme base', () =
 test('the four built-in looks read as a sans interface with AA accents, and every one is an inheritable base', () => {
   assert.deepEqual(
     THEME_PRESETS.map((preset) => preset.id),
-    ['workshop', 'lumen', 'mono', 'sage', 'ledger', 'atelier', 'graphite', 'bloom', 'gallery', 'parlor', 'signal'],
+    ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal'],
   );
-  assert.deepEqual(
-    [...THEME_BASES],
-    ['workshop', 'lumen', 'mono', 'sage', 'ledger', 'atelier', 'graphite', 'bloom', 'gallery', 'parlor', 'signal'],
-  );
+  assert.deepEqual([...THEME_BASES], ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal']);
   assert.equal(parseAppConfig({ name: 'Unchanged default', ...HOME }, 'app').ui.theme, undefined);
   for (const preset of THEME_PRESETS) {
     // The interface and its data are one sans, except Ledger's, whose data is a monospace (its figures line up down a
@@ -379,8 +376,8 @@ test('the four built-in looks read as a sans interface with AA accents, and ever
       assert.ok(contrastRatio(text, preset[mode].ground!) >= 4.5, `${preset.id} ${mode} accent on background`);
     }
   }
-  const sage = themePreset('sage')!;
-  const authored = compiled({ ...sample(), id: 'my-workspace', base: 'sage', fonts: undefined, radius: undefined });
+  const sage = themePreset('atelier')!;
+  const authored = compiled({ ...sample(), id: 'my-workspace', base: 'atelier', fonts: undefined, radius: undefined });
   const inherited = inheritThemePreset(parseThemes([authored], 'app')![0]!);
   assert.equal(inherited.fonts?.data, sage.fonts?.data);
   assert.equal(inherited.radius?.field, sage.radius?.field);
@@ -388,7 +385,7 @@ test('the four built-in looks read as a sans interface with AA accents, and ever
   assert.equal(inherited.light.accent, authored.light.accent);
   assert.throws(
     () => parseThemes([{ ...sample(), base: 'unknown-look' as never }], 'app'),
-    /base must be one of workshop, lumen, mono, sage, ledger, atelier, graphite, bloom, gallery, parlor, signal/,
+    /base must be one of workshop, lumen, mono, ledger, atelier, graphite, gallery, parlor, signal/,
   );
 });
 
@@ -473,8 +470,8 @@ test("a matrix's heat stops where its ink would fade on the accent's tint (G186)
 });
 
 test("an authored accent takes the focus ring with it; a base look's tint of another hue is not inherited", () => {
-  const sage = themePreset('sage')!;
-  const own = { id: 'brand', label: 'Brand', base: 'sage' as const, light: { accent: '#7a1fa2' }, dark: { accent: '#e0b0ff' } };
+  const sage = themePreset('atelier')!;
+  const own = { id: 'brand', label: 'Brand', base: 'atelier' as const, light: { accent: '#7a1fa2' }, dark: { accent: '#e0b0ff' } };
   const worn = effectiveThemeDefinition(own as never);
   assert.equal(worn.light.focus, undefined);
   assert.equal(effectiveThemePalette(worn.light, false).focus, '#7a1fa2');
@@ -485,8 +482,8 @@ test("an authored accent takes the focus ring with it; a base look's tint of ano
 });
 
 test('a focus ring under 3:1 on its ground is warned', () => {
-  const sage = themePreset('sage')!;
-  const warnings = themeWarnings([{ ...sage, id: 'pale', base: 'sage', light: { ...sage.light, focus: '#f0f0f0' } } as never]);
+  const sage = themePreset('atelier')!;
+  const warnings = themeWarnings([{ ...sage, id: 'pale', base: 'atelier', light: { ...sage.light, focus: '#f0f0f0' } } as never]);
   assert.ok(
     warnings.some((warning) => /focus\/surface/.test(warning)),
     warnings.join('\n'),

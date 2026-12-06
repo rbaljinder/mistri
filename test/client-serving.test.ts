@@ -96,7 +96,7 @@ before(async () => {
           : url.startsWith('/lumen-app/')
             ? { title: 'Lumen App', looks: ['lumen', 'inter'], faces: ['inter'] }
             : url.startsWith('/borrowing-app/')
-              ? { title: "A theme on Sage with one of Lumen's recipes", looks: ['sage', 'lumen'] }
+              ? { title: "A theme on Sage with one of Lumen's recipes", looks: ['atelier', 'lumen'] }
               : undefined;
   server = createServer((req, res) => {
     serve(req, res, req.method === 'HEAD', shellFor(req.url)).catch((error) => res.destroy(error));
@@ -414,14 +414,18 @@ test("the face is asked for where the App's look is set in it, not wherever its 
   const { themePreset } = await import('../packages/engine/src/shared/themePresets.js');
   assert.deepEqual(lookFacesFor({}), ['barlow'], 'an App that names no look wears Workshop, set in Barlow');
   assert.deepEqual(lookFacesFor({ theme: { preset: 'lumen' } }), ['inter'], "Lumen's interface and heading face is Inter");
-  assert.deepEqual(lookFacesFor({ theme: { preset: 'sage' } }), []);
+  assert.deepEqual(lookFacesFor({ theme: { preset: 'graphite' } }), []);
   assert.deepEqual(lookFacesFor({ theme: { preset: 'mono' } }), []);
   assert.deepEqual(lookFacesFor(undefined), [], 'the Workbench');
-  const borrowing = compileTheme({ id: 'harbor', label: 'Harbor', extends: 'sage', recipes: { avatar: 'round' } }, 'harbor', themePreset);
+  const borrowing = compileTheme(
+    { id: 'harbor', label: 'Harbor', extends: 'graphite', recipes: { avatar: 'round' } },
+    'harbor',
+    themePreset,
+  );
   const harbor = { theme: { preset: 'harbor' }, customThemes: [borrowing] };
   assert.ok(lookSheetsFor(harbor).includes('lumen'), "Lumen's round avatars are in Lumen's sheet");
   assert.ok(!lookSheetsFor(harbor).includes('inter'), "but Harbor is not set in Inter, so Inter's sheet stays unfetched");
-  assert.deepEqual(lookFacesFor(harbor), [], "but Harbor is set in Sage's face");
+  assert.deepEqual(lookFacesFor(harbor), [], "but Harbor is set in Graphite's face");
   const serif = compileTheme(
     { id: 'paper', label: 'Paper', extends: 'lumen', type: { font: { ui: 'Georgia, serif', heading: 'Georgia, serif' } } },
     'paper',

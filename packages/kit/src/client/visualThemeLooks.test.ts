@@ -30,8 +30,10 @@ test("a look titles at its own weight, never past 700, and an App theme takes it
     configureVisualThemes([], look.id, true);
     expect(Number(customThemeTokens(false)['--heading-weight'])).toBeLessThanOrEqual(700);
   }
-  configureVisualThemes([], 'sage', true);
+  configureVisualThemes([], 'lumen', true);
   expect(customThemeTokens(false)['--heading-weight']).toBe('600');
+  configureVisualThemes([], 'atelier', true);
+  expect(customThemeTokens(false)['--heading-weight']).toBe('400');
   const house: ThemeDefinition = {
     id: 'house',
     label: 'House',

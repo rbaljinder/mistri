@@ -137,7 +137,7 @@ test.describe('Atelier back office', () => {
     try {
       await signIn(page, sample, ATELIER_ADMIN);
       const customer = scalar(sample.db, 'SELECT id FROM customer ORDER BY id LIMIT 1');
-      for (const look of ['lumen', 'mono', 'sage']) {
+      for (const look of ['lumen', 'mono', 'atelier']) {
         await page.addInitScript((value) => localStorage.setItem('mistri.visual-theme', value), look);
         for (const width of [1280, 390]) {
           await page.setViewportSize({ width, height: 900 });

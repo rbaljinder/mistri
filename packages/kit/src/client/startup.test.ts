@@ -75,7 +75,7 @@ test("the veil's cached colors are a look's own: switching the Workbench's look,
     veil();
     expect(ground()).toBe('rgb(10, 37, 80)');
     // Another look, a built-in or the host's: the page starts on the plain ground, not the cached look's.
-    for (const look of ['console', 'sage']) {
+    for (const look of ['console', 'atelier']) {
       localStorage.setItem('mistri.workbench-visual-theme', look);
       document.documentElement.removeAttribute('style');
       veil();

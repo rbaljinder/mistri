@@ -7863,7 +7863,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["preset"],
-          "properties": { "preset": { "enum": ["workshop", "lumen", "mono", "sage", "ledger", "atelier", "graphite", "bloom", "gallery", "parlor", "signal"] } }
+          "properties": { "preset": { "enum": ["workshop", "lumen", "mono", "ledger", "atelier", "graphite", "gallery", "parlor", "signal"] } }
         },
         "fields": {
           "type": "object",

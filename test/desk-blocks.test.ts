@@ -242,7 +242,7 @@ describe('theme roles that quiet the chrome', () => {
   const theme = (light: Fragment) => ({
     id: 'quiet',
     label: 'Quiet',
-    base: 'sage',
+    base: 'atelier',
     light: { surface: '#ffffff', ink: '#222222', accent: '#006b73', ...light },
     dark: { surface: '#151515', ink: '#eeeeee', accent: '#87d8d3' },
   });

@@ -70,7 +70,7 @@
    for one value and plain text for another, which made "Todo" plain and
    "Doing" a blue pill in the same board. In a head, the mark keeps its
    word and its dot, never a pill background, so all lanes read alike. */
-.triage-lane-head .tone { background: none; padding: 0; }
+.triage-lane-head .tone { background: none; border: 0; padding: 0; }
 .triage-lane-head .tone-marked { gap: var(--space-2); }
 
 .triage-lane-count { margin-left: auto; color: var(--ink-subtle); font: var(--text-xs) var(--mono); white-space: nowrap; }
@@ -171,13 +171,14 @@
 /* A toned value on the card's line is a dot in its tone and its word in that ink, never a pill: the line is one run
    of words, and a pill in it was the loudest thing on the card. A value with a mark of its own keeps the mark. */
 .triage-card-facts .tone {
-  display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border-radius: 0; background: none;
+  display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; border-radius: 0; background: none;
   font: inherit; letter-spacing: inherit; text-transform: none;
 }
 .triage-card-facts .tone:not(.tone-neutral, .tone-marked)::before {
   content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
 }
 .triage-card-facts .tone-neutral { color: inherit; }
+.triage-card-facts .num-value:not(.is-zero) { color: var(--ink); font-weight: 500; }
 /* A card's kind, over its title: a chip in one of the theme's series colors, which a look may also draw as the card's
    stripe (lumenLook.css). The ink is the series deepened by the text's as an avatar's initials are (features.css), 45%
    of it: at 72%, as the tone pills', Mono's grey eighth series read 3.0:1 and a custom theme's amber 4.3:1, and no

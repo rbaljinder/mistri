@@ -10,7 +10,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const story = async (id) => {
-    await page.goto(`${origin}/iframe.html?id=${id}&viewMode=story&globals=look:sage;mode:dark`);
+    await page.goto(`${origin}/iframe.html?id=${id}&viewMode=story&globals=look:parlor;mode:dark`);
   };
 
   await story('navigation-app-menus--top-bar');
@@ -121,7 +121,7 @@ try {
   console.log('PASS server refusal preserves the draft and validation layout stays aligned');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const look of ['lumen', 'mono', 'sage']) {
+  for (const look of ['lumen', 'mono', 'parlor']) {
     for (const mode of ['light', 'dark']) {
       await page.goto(
         `${origin}/iframe.html?id=records-related-collections--table-and-phone-records&viewMode=story&globals=look:${look};mode:${mode}`,

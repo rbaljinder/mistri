@@ -58,7 +58,7 @@ export const showroom = defineTheme({
 export const marketplace = defineTheme({
   id: 'marketplace',
   label: 'Marketplace',
-  extends: 'sage',
+  extends: 'parlor',
   colors: {
     light: {
       surface: '#ffffff',

@@ -130,14 +130,18 @@ export const Dressed = memo(function Dressed({ dress, compact = false }: { dress
       return <span title={dress.label === dress.text ? undefined : dress.text}>{dress.label}</span>;
     case 'money':
       return (
-        <span className="num-value" title={dress.title}>
-          {dress.text}
+        <span className={`num-value${dress.zero ? ' is-zero' : ''}`} title={dress.title}>
+          {dress.unitBefore && <span className="num-unit">{dress.unitBefore}</span>}
+          {dress.figure ?? dress.text}
+          {dress.unitAfter && <span className="num-unit">{dress.unitAfter}</span>}
         </span>
       );
     case 'number':
       return (
         <span className="num-value" title={dress.title}>
-          {dress.text}
+          {dress.unitBefore && <span className="num-unit">{dress.unitBefore}</span>}
+          {dress.figure ?? dress.text}
+          {dress.unitAfter && <span className="num-unit">{dress.unitAfter}</span>}
         </span>
       );
     case 'date':

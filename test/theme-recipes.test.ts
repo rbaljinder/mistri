@@ -215,15 +215,15 @@ test('every type role property is answered by a rule in an always-loaded sheet',
 test('a face the kit ships is a sheet of its own: a theme set in it brings the face, not the look it was made for', () => {
   const set = (id: string, preset: string, ui: string) =>
     compileAppTheme({ kind: 'theme', id, label: id, extends: preset, type: { font: { ui } } }, 'theme');
-  // Sage's recipes, set in Inter: Inter's sheet, and neither Lumen's nor Workshop's.
-  const sage = recipeAttributes(set('probe', 'sage', 'Inter, sans-serif')).sheets;
-  assert.ok(sage.includes('inter'));
-  assert.ok(!sage.includes('lumen') && !sage.includes('workshop'), sage.join());
-  const barlow = recipeAttributes(set('probe', 'sage', '"Barlow", sans-serif')).sheets;
+  // Mono's recipes, set in Inter: Inter's sheet, and neither Lumen's nor Workshop's.
+  const mono = recipeAttributes(set('probe', 'mono', 'Inter, sans-serif')).sheets;
+  assert.ok(mono.includes('inter'));
+  assert.ok(!mono.includes('lumen') && !mono.includes('workshop'), mono.join());
+  const barlow = recipeAttributes(set('probe', 'mono', '"Barlow", sans-serif')).sheets;
   assert.ok(barlow.includes('barlow'));
   assert.ok(!barlow.includes('lumen') && !barlow.includes('workshop'), barlow.join());
-  assert.ok(!recipeAttributes(set('probe', 'sage', 'Georgia, serif')).sheets.some((sheet) => sheet === 'inter' || sheet === 'barlow'));
-  const manrope = recipeAttributes(set('probe', 'sage', 'Manrope, sans-serif')).sheets;
+  assert.ok(!recipeAttributes(set('probe', 'mono', 'Georgia, serif')).sheets.some((sheet) => sheet === 'inter' || sheet === 'barlow'));
+  const manrope = recipeAttributes(set('probe', 'mono', 'Manrope, sans-serif')).sheets;
   assert.ok(manrope.includes('manrope'));
   // Workshop, Lumen and Parlor are set in the faces made for them and bring theirs; Manrope stays an on-demand sheet for a theme that asks for it.
   assert.ok(recipeAttributes(themePreset('lumen')!).sheets.includes('inter'));

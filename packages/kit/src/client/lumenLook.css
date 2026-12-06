@@ -127,6 +127,10 @@
     color: var(--current-ink);
     font-weight: 500;
   }
+  :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:not(:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--current-ink) 18%, transparent);
+    outline-offset: -1px;
+  }
   :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] .nav-icon {
     color: inherit;
   }
@@ -147,12 +151,12 @@
     color: var(--status-critical);
     font-weight: 600;
   }
-  /* A group's heading: the menu's quiet ink, a step further in than a row. */
+  /* A group's heading: the menu's own ink, a step further in than a row, so groups anchor the rail. */
   :root[data-look-nav='pill'] #table-list li.nav-group {
     padding: 18px var(--space-4) var(--space-2h) calc(12px + var(--nav-group-inset, 0px));
-    /* The menu's quiet ink on the menu's ground (nav.muted, measured there), not the page's caption: under a dark
-       side menu the page's ink read as nothing. */
-    color: var(--nav-muted);
+    /* The menu's own ink on the menu's ground (nav.ink, measured at 4.5:1), not the page's caption. */
+    color: var(--nav-ink);
+    font-weight: 600;
   }
   :root[data-look-nav='pill'] body.app-nav-rail.sidebar-hidden #table-list {
     padding-inline: var(--space-2h);
@@ -527,7 +531,7 @@
     padding-block: var(--space-2h);
   }
   :root[data-look-table='card'] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+    background: color-mix(in srgb, var(--raised) 70%, var(--surface));
   }
   :root[data-look-table='card'] .grid-totals td {
     border-top: 1px solid var(--line);
@@ -597,12 +601,13 @@
    layer's `.tone` without reordering stylesheets, as Sage's does. */
   html:root[data-look-status='pill-dot'] .tone:not(.record-tag, .tone-neutral) {
     gap: var(--space-2h);
-    padding: var(--space-1) var(--space-3h) var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2h);
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
     border-radius: var(--pill-radius, 999px);
     font-size: var(--text-sm);
-    font-weight: 600;
-    line-height: 1.5;
-    background: color-mix(in srgb, currentColor 11%, transparent);
+    font-weight: 500;
+    line-height: 1.45;
+    background: color-mix(in srgb, currentColor 9%, var(--surface));
   }
   html:root[data-look-status='pill-dot'] .tone:not(.tone-neutral)::before {
     width: 6px;
@@ -982,14 +987,15 @@
   :root[data-look-filters='quiet'] .applist-add {
     height: var(--control-h-sm);
     padding: 0 var(--space-3h);
-    border: 1px solid transparent;
-    background: var(--raised);
-    color: var(--ink-muted);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: none;
+    color: var(--ink);
     font-weight: 500;
   }
   :root[data-look-filters='quiet'] .applist-add:is(:hover, [aria-expanded='true']) {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+    border-color: var(--line-strong);
+    background: var(--raised);
     color: var(--ink);
   }
   :root[data-look-buttons='raised'] .applist-sheet-open {
@@ -1139,10 +1145,10 @@
   }
   :root[data-look-board='strip'] :is(.triage-lane-head, .board-lane-head, .triage-lane-top) {
     align-items: center;
-    min-height: 34px;
+    min-height: 36px;
     box-sizing: border-box;
     margin: 0 0 var(--space-2h);
-    padding: var(--space-1h) var(--space-3);
+    padding: var(--space-2) var(--space-3h);
     border: 0;
     border-radius: var(--radius);
     background: var(--lane-strip);
@@ -1156,6 +1162,7 @@
   }
   html:root[data-look-board='strip'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone {
     padding: 0;
+    border: 0;
     background: none;
     font: inherit;
     color: var(--lane-ink);
@@ -1165,11 +1172,17 @@
     height: 7px;
   }
   :root[data-look-board='strip'] :is(.board-lane-count, .triage-lane-count) {
-    padding: 0 var(--space-2);
-    border-radius: var(--pill-radius, 999px);
+    padding: 0;
+    border-radius: 0;
     border: 0;
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-    font: 600 var(--text-xs)/1.6 var(--sans);
+    background: none;
+    font: 500 var(--text-xs)/1.5 var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+  }
+  :root[data-look-board='strip'] .triage-lane-sum {
+    font: 500 var(--text-xs)/1.5 var(--mono);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-muted);
   }
   :root[data-look-board='strip'] .triage-lane-count.is-over {
@@ -1489,11 +1502,24 @@
     /* A theme that says its headings' weight (a book serif at the regular) says this one too. */
     font-weight: var(--type-heading-weight, 600);
   }
-  /* The rail's facts hang from one rule down their leading edge, so a group of properties reads as one thing under
-     its name without a box round it. */
+  /* The rail's facts stand as clean editorial rows separated by hairlines, label left and value right-aligned,
+     so a record's related context reads like a printed specification block rather than a stack of boxes. */
   :root[data-look-fields='rail'] .page-aside .page-card-facts {
-    padding-inline-start: var(--space-4h);
-    border-inline-start: 2px solid var(--line);
+    gap: 0;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+  :root[data-look-fields='rail'] .page-aside .page-card-fact {
+    padding-block: var(--space-2h);
+    border-bottom: 1px solid var(--line);
+  }
+  :root[data-look-fields='rail'] .page-aside .page-card-fact:last-child {
+    border-bottom-color: transparent;
+  }
+  :root[data-look-fields='rail'] .page-aside .page-card-fact > dd {
+    text-align: end;
+    color: var(--ink);
+    font-weight: 500;
   }
   :root[data-look-fields='rail'] .page-aside .page-properties .page-field > dt {
     font: 500 var(--text-sm)/1.4 var(--sans);
@@ -1517,7 +1543,7 @@
     text-underline-offset: 3px;
   }
   :root[data-look-fields='rail'] .page-card-foot {
-    margin-top: 0;
+    margin-top: var(--space-3);
     padding-top: 0;
     border-top: 0;
   }

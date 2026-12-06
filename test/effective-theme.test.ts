@@ -146,7 +146,7 @@ test('legacy radius diagnostics preserve literal shorthands and distinguish unme
 });
 
 test("the search is a field on the surface in the page's ink, so nav.muted is read there only under the dark bar", () => {
-  for (const family of ['lumen', 'mono', 'sage', undefined] as const) {
+  for (const family of ['lumen', 'mono', 'atelier', undefined] as const) {
     const base = THEME_PRESETS.find((theme) => theme.id === (family ?? 'mono'))!;
     const theme = {
       ...base,
@@ -171,7 +171,7 @@ test("the search is a field on the surface in the page's ink, so nav.muted is re
 });
 
 test("the words on an accent fill are the theme's own or derived, and checked on the fill whatever the tabs draw", () => {
-  for (const [family, tabs] of [['lumen'], ['mono'], ['sage'], ['lumen', 'pill']] as const) {
+  for (const [family, tabs] of [['lumen'], ['mono'], ['atelier'], ['lumen', 'pill']] as const) {
     const base = THEME_PRESETS.find((theme) => theme.id === family)!;
     const palette = {
       surface: '#ffffff',

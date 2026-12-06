@@ -18,7 +18,7 @@ const CRM = COMPASS;
    cannot prove — and the rest start from the stored choice. The dialog is
    driven again at the end of every one of these, for the boundaries. The
    pair is a look other than the default (Workshop), so the pick is a change. */
-const THROUGH_DIALOG = 'sage';
+const THROUGH_DIALOG = 'atelier';
 
 /** Nothing the reader is shown may reach past the window, at any width. */
 async function inside(page: import('@playwright/test').Page): Promise<void> {
@@ -307,16 +307,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
       expect(parseFloat(shape.title!.size)).toBeCloseTo((20 * base) / 13, 2);
       expect(shape.title!.weight).toBeLessThanOrEqual(700);
       expect(shape.title!.tracking).toBeLessThan(0);
-      if (id === 'sage') {
-        /* Sage's recorded exceptions (docs/design.md), asserted as exactly that
-       rather than left unchecked: its list open on the ground as in every
-       look, under a hairline rule, and meaning — only meaning — in tinted
-       pills: a neutral value stays plain text. */
-        expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
-        expect(shape.rule).toBeGreaterThan(0.5);
-        expect(shape.boxedNeutral).toEqual([]);
-        expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
-      } else if (id === 'workshop') {
+      if (id === 'workshop') {
         /* Workshop's recorded exceptions (docs/design.md, Workshop's exceptions), exactly: the list open on the
        ground as in every look, its heads over a hairline rather than the 2px rule (since rc.18), and every status
        a dot and its word, boxed by nothing. */
@@ -352,17 +343,6 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.rule).toBeGreaterThan(0.5);
         expect(shape.rule).toBeLessThan(1.5);
         expect(shape.boxedTones.length).toBeGreaterThanOrEqual(shape.meaningfulTones);
-      } else if (id === 'bloom') {
-        /* Bloom's (docs/design.md): the list is one soft tile (`table: 'rows'`), the surface's own fill under a ring
-       and the card's shadow with no border of its own, its heads over a hairline, and meaning in tinted pills, as
-       Sage's is. */
-        expect(shape.box!.border).toBe('0px');
-        expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
-        expect(shape.box!.shadow).toContain('inset');
-        expect(shape.rule).toBeGreaterThan(0.5);
-        expect(shape.rule).toBeLessThan(1.5);
-        expect(shape.boxedNeutral).toEqual([]);
-        expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
       } else if (id === 'gallery') {
         /* Gallery's: open table on warm linen paper with a hairline head rule and meaningful tinted status pills. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
@@ -574,7 +554,7 @@ test('new bases honor authored defaults and inherit custom palette roles across 
       {
         id: 'my-sage',
         label: 'My Sage',
-        base: 'sage',
+        base: 'atelier',
         light: { surface: '#ffffff', ink: '#20211f', accent: '#bb341c' },
         dark: { surface: '#1d1e1b', ink: '#f2f3ed', accent: '#ff9d81' },
       },
@@ -584,10 +564,10 @@ test('new bases honor authored defaults and inherit custom palette roles across 
   });
   await page.goto(CRM);
   await expect(page.locator('.chart-donut')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-theme-style', 'sage');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-style', 'atelier');
   for (const mode of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: mode });
-    const preset = THEME_PRESETS.find((theme) => theme.id === 'sage')!;
+    const preset = THEME_PRESETS.find((theme) => theme.id === 'atelier')!;
     await expect
       .poll(() => page.locator('html').evaluate((node) => (node as HTMLElement).style.getPropertyValue('--nav-ground')))
       .toBe(preset[mode].navGround);

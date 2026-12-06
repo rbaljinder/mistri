@@ -63,7 +63,7 @@ test.describe('the tenant shell', () => {
     app = await startTenantApp({ writable: true, shell: true });
     await signIn(page, app.accounts.alice);
     const bar = page.locator('header.topbar');
-    for (const look of ['lumen', 'mono', 'sage']) {
+    for (const look of ['lumen', 'mono', 'atelier']) {
       /* Each document enters north, the tenant of Alice's its address names, with no chooser; the look is the
          visitor's own, set before the page reads it. */
       await page.addInitScript((l) => localStorage.setItem('mistri.visual-theme', l), look);

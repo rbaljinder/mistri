@@ -187,9 +187,9 @@ try {
       'workshop',
       'The library opens in Workshop, the default look',
     );
-    await page.goto(origin + '/components/?path=/story/dashboards-stat-cards--trends-and-marks&globals=look:sage');
+    await page.goto(origin + '/components/?path=/story/dashboards-stat-cards--trends-and-marks&globals=look:atelier');
     await preview.locator('#storybook-root .home-cards').waitFor({ state: 'visible' });
-    assert.equal(await preview.locator('html').getAttribute('data-visual-theme'), 'sage');
+    assert.equal(await preview.locator('html').getAttribute('data-visual-theme'), 'atelier');
     await page.goto(origin + '/docs/components/');
     assert.ok((await page.locator('main a[href^="/components/?path=/story/"]').count()) >= 20, 'The component tour links into the library');
     assert.deepEqual(errors, [], 'The component library threw');

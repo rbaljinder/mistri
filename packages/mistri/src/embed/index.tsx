@@ -35,7 +35,7 @@ export interface ProviderProps {
   /** `'cookie'` (the default): the page already carries mistri's session. Or exchange the host's own. */
   auth?: Auth;
   /**
-   * Worn in place of the reader's choice: a look's id (`lumen`, `mono`, `sage`,
+   * Worn in place of the reader's choice: a look's id (`lumen`, `mono`, `atelier`,
    * or one the App defines), or the host's own `defineTheme(...)` from
    * `@mistriwork/mistri/app`, which dresses the App as its own `ui.theme` would.
    */

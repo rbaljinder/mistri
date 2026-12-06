@@ -356,6 +356,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         title: { size: '26px', weight: 600, tracking: '-0.022em' },
         heading: { size: '21px', weight: 600, tracking: '-0.018em' },
         section: { size: '15px', weight: 600, tracking: '-0.01em' },
+        body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
         data: { features: ['tnum'] },
         figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
       },
@@ -438,7 +439,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         chart: ['#ffffff', '#8a8a8a', '#cccccc', '#6a6a6a', '#a8a8a8', '#4a4a4a', '#e6e6e6', '#333333'],
       },
     },
-    shape: { radius: { control: '0px', field: '0px', pill: 'round' }, elevation: 'flat' },
+    shape: { radius: { control: '0px', field: '0px', pill: '0px' }, elevation: 'flat' },
     /* Figures and the labels that make the look in the platform's monospace, the labels and the bar's entries in
        capitals: not data, which a reader who wants monospace picks in Preferences. */
     type: {
@@ -453,108 +454,9 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     /* Compact, as Lumen: these looks' comfortable cut zooms by 1.12, and a wide list (Lintel's rent roll at a 1280px
        desk) then overflowed sideways. A reader's own density still wins. */
     density: 'compact',
-    /* Open, and the current one inverted wherever it is; a figure framed in the ink, and a breakdown's steps as the
-       hairline cards the plain structure draws. */
-    recipes: { blocks: 'open', current: 'inverted', stat: 'framed', steps: 'flat', bar: 'ruled', links: 'underline' },
-  },
-  {
-    // A soft workspace, recreated as it is from a reference the maintainer
-    // chose: warm cream grounds with the content on white panels (a soft
-    // shadow, a larger radius), near-black ink for text and calls to action,
-    // sage green for the charts and good news, a warm tint for what is chosen
-    // and meaning in soft tinted pills (sageLook.css; docs/design.md,
-    // Sage, for its exceptions). The one look whose content ground is warm.
-    id: 'sage',
-    label: 'Sage',
-    defaultPalette: 'ink',
-    colors: {
-      light: {
-        ground: '#f4f2ec',
-        surface: '#fdfcf9',
-        raised: '#efece5',
-        ink: '#1f2320',
-        inkMuted: '#484d48',
-        inkSubtle: '#5d625c',
-        line: '#e6e2d8',
-        lineStrong: '#837e72',
-        lineControl: '#837e72',
-        accentSoft: '#ebe8df',
-        status: {
-          good: '#23784a',
-          warning: '#8f5800',
-          critical: '#b83a2c',
-          info: '#2f5fa3',
-        },
-        /* The menu is a panel on the cream page, as a section is: white beside the
-           page, and a bar that holds the menu (placement top) white above it. */
-        nav: {
-          ground: '#fdfcf9',
-          ink: '#1f2320',
-          muted: '#565b55',
-          line: '#e6e2d8',
-        },
-        // Ordered so neighbors differ for a red-green reader too (themeCheck.ts), and with one green among the
-        // first four: a second green and a teal there made a five-way breakdown read as three. The dark series
-        // are the same hues in the same order, so a series keeps its color across modes.
-        chart: ['#3a8560', '#7b61c4', '#c4573f', '#b25c8c', '#a8781f', '#2f8f89', '#3f76c2', '#8a8578'],
-      },
-      dark: {
-        ground: '#141613',
-        surface: '#1b1e1a',
-        raised: '#242822',
-        ink: '#f1f0ea',
-        inkMuted: '#cdcbc2',
-        inkSubtle: '#aaa89f',
-        line: '#323630',
-        lineStrong: '#7d8277',
-        lineControl: '#7d8277',
-        accentSoft: '#2a2d27',
-        status: {
-          good: '#72d59c',
-          warning: '#efc26a',
-          critical: '#f28d7f',
-          info: '#92b8f2',
-        },
-        nav: {
-          ground: '#1b1e1a',
-          ink: '#f1f0ea',
-          muted: '#aaa89f',
-          line: '#2a2e28',
-        },
-        chart: ['#7fd1a0', '#c4b1f2', '#f2a08a', '#f08cc4', '#ecc36e', '#6fd1c8', '#92b8f2', '#8c887f'],
-      },
-    },
-    shape: { radius: { control: '8px', field: '8px', pill: 'round' }, elevation: 'soft' },
-    type: {
-      font: { ui: SANS, data: SANS, heading: SANS, figures: FIGURES },
-      roles: {
-        title: { size: '28px', weight: 600, tracking: '-0.02em' },
-        heading: { size: '22px', weight: 600, tracking: '-0.015em' },
-        section: { size: '16px', weight: 600 },
-        figure: { size: '28px', weight: 600, tracking: '-0.02em', features: ['tnum'] },
-        label: { weight: 500 },
-      },
-    },
-    // Compact, as Mono and Lumen: see Mono's density.
-    density: 'compact',
-    // Airy between its panels: a page read by the person it is about wants room round each thing, where a desk's
-    // look packs them. The rows keep the compact density.
-    rhythm: 'airy',
-    recipes: {
-      // White panels on the cream page, whatever is in them.
-      blocks: 'panel',
-      // What is chosen sits on the warm tint; the menu's entry is quieter still, shaded in its ink.
-      current: 'tint',
-      nav: 'quiet',
-      bar: 'soft',
-      status: 'pill',
-      board: 'soft',
-      chart: 'wash',
-      rules: 'hairline',
-      avatar: 'large',
-      // The head stands on one band of the surface, as its cards do on the warm ground.
-      header: 'band',
-    },
+    /* Open, edge-to-edge stark paper, and the current one inverted wherever it is; a figure framed in the ink, and a
+       breakdown's steps as the hairline cards the plain structure draws. */
+    recipes: { blocks: 'open', current: 'inverted', stat: 'framed', steps: 'flat', bar: 'ruled', links: 'underline', pane: 'edge' },
   },
   {
     // A bookkeeper's desk, ported from a field report's theme (it extended
@@ -851,94 +753,6 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
     },
   },
   {
-    // Soft and round. A ground in the palette's faintest tint with everything on it a white tile: the menu a card
-    // standing off the window's edge, a dashboard's figures as tiles with a large figure, a list one tile with its
-    // rows ruled apart, sections as panels under a soft shadow. Buttons and tabs are pills and the primary one is
-    // the hue itself: a slate grey until a palette says another. Friendly, for a product people meet now and then:
-    // bookings, a members' area, onboarding.
-    id: 'bloom',
-    label: 'Bloom',
-    /* Worn grey until a hue is picked: the shape is the look, and a lavender page under an App whose brand is
-       another colour read as the look's choice, not the App's. The colours below are written in Violet, which is
-       one pick away: the lavender page, the lilac hairlines and the plum ink are violet's, and under Emerald they
-       are emerald's. */
-    defaultPalette: 'slate',
-    tinted: 'violet',
-    colors: {
-      light: {
-        ground: '#f4f1fb',
-        surface: '#ffffff',
-        /* A field is a white tile too, on the tinted page as on a panel. */
-        field: '#ffffff',
-        raised: '#f1edf9',
-        ink: '#1c1730',
-        inkMuted: '#544c6e',
-        inkSubtle: '#665e82',
-        line: '#e6e0f2',
-        lineStrong: '#b3a8cc',
-        /* A field's edge at the least a control's may be (3:1 on the tint and on a raised tile): beside pills and
-           soft tiles a darker line made every field the heaviest thing on its form. */
-        lineControl: '#8a7fa8',
-        status: { good: '#1c7550', warning: '#875600', critical: '#c0263b', info: '#2f62c9' },
-        /* The menu is a white card on the tinted page. */
-        nav: { ground: '#ffffff', ink: '#1c1730', muted: '#544c6e', line: '#e6e0f2' },
-        /* Hairlines throughout: a tile's edge is its shape, and a rule in the ink across one would cut it. */
-        rules: { section: '#e6e0f2', head: '#e6e0f2' },
-        chart: ['#9a6cf7', '#0e9a6c', '#d97706', '#e0428a', '#0e8fb0', '#2557e0', '#a3510b', '#94a3b8'],
-      },
-      dark: {
-        ground: '#110e1c',
-        surface: '#191527',
-        field: '#191527',
-        raised: '#221d33',
-        ink: '#f0ecfb',
-        inkMuted: '#b9b0d2',
-        inkSubtle: '#9a91b6',
-        line: '#2c2640',
-        lineStrong: '#584d7a',
-        lineControl: '#8176a3',
-        status: { good: '#6fd0a0', warning: '#e6b458', critical: '#ff8f9d', info: '#8fb5ff' },
-        nav: { ground: '#191527', ink: '#f0ecfb', muted: '#b9b0d2', line: '#2c2640' },
-        rules: { section: '#2c2640', head: '#2c2640' },
-        chart: ['#9a78ec', '#12a678', '#c88317', '#e0559b', '#1597b9', '#3559e6', '#d26b3b', '#6b7694'],
-      },
-    },
-    shape: { radius: { control: 'round', field: '12px', pill: 'round', panel: '20px' }, elevation: 'soft', border: { rule: '1px' } },
-    type: {
-      /* No figures face of its own: a date, a phone number and an amount are set in the look's sans, their digits
-         a column wide (themeFamilies.css). A monospace column is an instrument's, and nothing here is one. */
-      font: { ui: SANS, data: SANS, heading: SANS },
-      roles: {
-        // A page names itself large: the greeting on a dashboard is the one generous line on it.
-        title: { size: '30px', weight: 700, tracking: '-0.02em' },
-        section: { size: '16px', weight: 600, tracking: '-0.01em' },
-        figure: { size: '32px', weight: 700, tracking: '-0.03em' },
-      },
-    },
-    // Compact, as the other looks: see Mono's density. Airy between its tiles: soft boxes with generous corners
-    // crowd one another at the house's gaps, and the page is one people meet now and then, not work in all day.
-    density: 'compact',
-    rhythm: 'airy',
-    recipes: {
-      // Everything a soft tile: figures, a list (one tile, its rows ruled apart), a breakdown's steps.
-      blocks: 'tile',
-      // Pills, and a raised key on the windows' tray; the menu itself a card standing off the window's edge.
-      current: 'pill',
-      nav: 'float',
-      bar: 'soft',
-      status: 'pill',
-      board: 'soft',
-      chart: 'wash',
-      rules: 'hairline',
-      avatar: 'round',
-      workflow: 'segments',
-      banner: 'gradient',
-      filters: 'solid',
-      // A form's actions stand on a raised bar, as every other block here is lifted off the tint.
-      actionBar: 'raised',
-    },
-  },
-  {
     // A gallery: warm linen paper under crisp lifted white cards, editorial book serif for display titles, headings,
     // and lead figures, clean sans for navigation and facts, generous soft corners, and the App's own brand accent
     // filling primary calls to action. Made for public sites people browse and trust: marketplaces, storefronts,
@@ -1167,6 +981,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         title: { face: 'heading', size: '34px', weight: 400, tracking: '-0.03em' },
         heading: { face: 'heading', size: '21px', weight: 400, tracking: '-0.025em' },
         section: { face: 'heading', size: '14px', weight: 500, tracking: '-0.01em' },
+        body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
         label: { face: 'code', size: '11.5px', weight: 500, case: 'upper', tracking: '0.06em' },
         figure: { face: 'heading', size: '30px', weight: 400, tracking: '-0.03em', features: ['tnum'] },
         data: { features: ['tnum'] },

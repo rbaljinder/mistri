@@ -327,10 +327,6 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
         light: { accent: '#000000', focus: '#000000', chart: '#000000' },
         dark: { accent: '#ffffff', focus: '#ffffff', chart: '#ffffff' },
       },
-      sage: {
-        light: { accent: '#1f2320', link: '#256b43', focus: '#256b43', chart: '#3a8560' },
-        dark: { accent: '#f1f0ea', link: '#8fd9ad', focus: '#8fd9ad', chart: '#7fd1a0' },
-      },
     },
   },
 ];
@@ -547,15 +543,6 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
       };
     case 'mono':
       return { accent: tone.accent, link, focus: tone.focus, nav: { accent: link }, chart: ledSeries(series, tone.chart) };
-    case 'sage':
-      return {
-        accent: tone.accent,
-        link,
-        focus: tone.focus,
-        /* Sage's menu marks the current entry in its ink by day, as its buttons are; by night in the brighter link. */
-        nav: { accent: mode === 'light' ? tone.accent : link },
-        chart: ledSeries(series, tone.chart),
-      };
     case 'ledger': {
       /* The rules stand in the hue by day, and by night in its mid-tone, a rung under the link so a 3px double rule
          is a line and not a glare on the dark paper. */
@@ -591,7 +578,6 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         chart: ledSeries(series, tone.chart),
       };
     }
-    case 'bloom':
     case 'gallery':
       /* The hue is the look: the primary button is filled in it, what is chosen sits on its tint. What is merely so
          (a step that is new or under way, a note) keeps the look's own blue, moved off the hue only where the palette

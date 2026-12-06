@@ -23,7 +23,7 @@ for (const mode of ['light', 'dark'] as const) {
     };
     const prefs = await preferences();
     for (const [control, option] of [
-      ['Visual theme', 'Sage'],
+      ['Visual theme', 'Atelier'],
       ['Color mode', mode === 'light' ? 'Light' : 'Dark'],
       ['Density', 'Compact'],
     ]) {
@@ -32,7 +32,7 @@ for (const mode of ['light', 'dark'] as const) {
     }
     await page.goBack();
     await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-theme-style', 'sage');
+    await expect(page.locator('html')).toHaveAttribute('data-theme-style', 'atelier');
     await expect(page.locator('html')).toHaveAttribute('data-theme', mode);
     await page.goto(`${CRM}/opportunity`);
     for (const width of [1440, 1024, 390]) {

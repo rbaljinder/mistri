@@ -14,7 +14,7 @@ import { startLayersApp } from './support/layersServer';
 
 type Fixture = Awaited<ReturnType<typeof startLayersApp>>;
 
-const LOOKS = ['workshop', 'lumen', 'mono', 'sage', 'ledger', 'atelier', 'graphite', 'bloom'];
+const LOOKS = ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'parlor'];
 const MODES = ['light', 'dark'] as const;
 const WIDTHS = [
   { name: 'desk', width: 1280, height: 900 },

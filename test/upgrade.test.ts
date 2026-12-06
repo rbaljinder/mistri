@@ -91,7 +91,7 @@ test('a renamed key is renamed where it means one thing, and a key of the same n
   assert.match(text, /label: \{ face: 'ui' \}/);
   assert.match(text, /CustomFigure/);
   assert.equal(upgraded('defineTheme({ palette: { light: {}, dark: {} } })'), 'defineTheme({ colors: { light: {}, dark: {} } })');
-  assert.equal(upgradeSource("ui: { theme: { palette: 'sage' } }").text, "ui: { theme: { palette: 'sage' } }");
+  assert.equal(upgradeSource("ui: { theme: { palette: 'atelier' } }").text, "ui: { theme: { palette: 'atelier' } }");
   assert.equal(upgradeSource("const list = { head: 1, layout: 'record' };").text, "const list = { head: 1, layout: 'record' };");
 });
 

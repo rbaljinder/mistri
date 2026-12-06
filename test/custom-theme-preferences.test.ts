@@ -71,11 +71,11 @@ test('same custom slug is isolated by stable App ID and restored after boot', ()
 
 test('built-in choice stays global while custom choices remain local', () => {
   app('one');
-  setVisualTheme('sage');
+  setVisualTheme('atelier');
   setVisualTheme('harbor');
-  assert.equal(saved.get(VISUAL_THEME_KEY), 'sage');
+  assert.equal(saved.get(VISUAL_THEME_KEY), 'atelier');
   app('two');
-  assert.equal(visualThemeChoice(), 'sage');
+  assert.equal(visualThemeChoice(), 'atelier');
   setVisualTheme('lumen');
   app('one');
   assert.equal(visualThemeChoice(), 'harbor');
@@ -88,7 +88,7 @@ test('built-in choice stays global while custom choices remain local', () => {
 
 test('missing scoped theme falls back to App default and returns without losing preference', () => {
   app('one');
-  setVisualTheme('sage');
+  setVisualTheme('atelier');
   setVisualTheme('harbor');
   app('one', [], 'mono');
   assert.equal(visualThemeChoice(), 'mono');
@@ -120,7 +120,7 @@ test('blocked persistence keeps scoped choices tab-local and malformed entries c
   saved.set(
     'mistri.custom-theme-choices',
     JSON.stringify([
-      ['one', 'sage'],
+      ['one', 'atelier'],
       ['', 'harbor'],
       ['one', {}],
     ]),

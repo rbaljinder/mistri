@@ -31,13 +31,13 @@ test('every built-in look, palette and mode draws a form field edge at 3:1 on it
   }
 });
 
-test("Lumen's and Sage's form field is the inline edit's edge; Mono's is lightened from its ink to about 3.5:1", () => {
+test("Lumen's and Atelier's form field is the inline edit's edge; Mono's is lightened from its ink to about 3.5:1", () => {
   const look = (id: string) =>
     effectiveThemeDefinition(
       THEME_PRESETS.find((preset) => preset.id === id)!,
       'default',
     );
-  for (const id of ['lumen', 'sage'])
+  for (const id of ['lumen', 'atelier'])
     for (const mode of ['light', 'dark'] as const) assert.equal(fieldEdge(look(id)[mode]), undefined, `${id} ${mode}`);
   for (const mode of ['light', 'dark'] as const) {
     const mono = look('mono')[mode];

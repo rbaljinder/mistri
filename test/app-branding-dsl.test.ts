@@ -18,7 +18,7 @@ const options = () => ({
   by: 'host',
   tenantField: 'tenant_id',
   publishedField: 'published',
-  fallback: { preset: 'sage' },
+  fallback: { preset: 'atelier' },
   fields: {
     name: 'name',
     preset: 'base',
@@ -80,14 +80,14 @@ test('fromRecord helper is package-local plain data and normalization detaches a
     ui = parseUi({ theme: input }, 'branding fixture');
   assert.deepEqual(input, { ...options(), kind: 'fromRecord', from: 'profile' });
   assert.deepEqual(ui.branding, parseRecordBranding(input));
-  assert.deepEqual(ui.theme, { preset: 'sage' });
+  assert.deepEqual(ui.theme, { preset: 'atelier' });
   assert.ok(Object.isFrozen(ui.branding));
   assert.ok(Object.isFrozen(ui.branding!.fields.logo!.key));
   assert.ok(Object.isFrozen(ui.theme));
   input.fields.name = 'secret';
   input.fallback.preset = 'mono';
   assert.equal(ui.branding!.fields.name, 'name');
-  assert.equal(ui.theme!.preset, 'sage');
+  assert.equal(ui.theme!.preset, 'atelier');
   assert.deepEqual(parseUi({ theme: { ...descriptor(), by: 'tenant' } }, 'fixture').branding!.by, 'tenant');
   assert.doesNotMatch(
     readFileSync(new URL('../packages/mistri/schema/app.mjs', import.meta.url), 'utf8'),
@@ -108,10 +108,10 @@ test('static themes, appLook and browser payloads retain the fallback without th
   }
   const app = parse(),
     before = JSON.stringify(app);
-  assert.deepEqual(appLook(app), { id: 'brand-desk', name: 'Brand desk', theme: { preset: 'sage' } });
+  assert.deepEqual(appLook(app), { id: 'brand-desk', name: 'Brand desk', theme: { preset: 'atelier' } });
   for (const ui of [servedUi(app.ui), servedApp(app, schema()).ui]) {
     assert.equal(Object.hasOwn(ui, 'branding'), false);
-    assert.deepEqual(ui.theme, { preset: 'sage' });
+    assert.deepEqual(ui.theme, { preset: 'atelier' });
     assert.doesNotMatch(JSON.stringify(ui), /tenantField|brand_profile|fromRecord/);
   }
   assert.equal(JSON.stringify(app), before);
@@ -133,7 +133,7 @@ test('branding parser closes every descriptor layer and never accepts a separate
     { ...valid, publishedField: 1 },
     { ...valid, fallback: {} },
     { ...valid, fallback: { preset: 'custom' } },
-    { ...valid, fallback: { preset: 'sage', css: 'body{}' } },
+    { ...valid, fallback: { preset: 'atelier', css: 'body{}' } },
     { ...valid, css: 'body{}' },
     { ...valid, fields: { css: 'secret' } },
     { ...valid, fields: { accent: '#334455' } },
@@ -416,7 +416,7 @@ test('generated App types check record branding resource/columns, file reference
   const generated = new URL('./.branding-schema.d.ts', import.meta.url).pathname;
   const source = `import { defineApp, fromRecord, type AppConfig, type AppUi, listView } from '@mistriwork/mistri/app';
     import type { App } from './.branding-schema.js';
-    const options = {by:'host',tenantField:'tenant_id',publishedField:'published',fallback:{preset:'sage'},fields:{name:'name'}} as const;
+    const options = {by:'host',tenantField:'tenant_id',publishedField:'published',fallback:{preset:'atelier'},fields:{name:'name'}} as const;
     const base = {name:'Brand',resources:{profile:{},asset:{}},views:{profiles:listView('Profile', 'profile')},home:'profiles'} as const;
     defineApp({...base,ui:{theme:fromRecord('profile',options)}} satisfies App);
     defineApp({...base,ui:{theme:fromRecord('profile',{...options,fields:{logo:{from:'asset',key:{id:'logo_id'}}}})}} satisfies App);

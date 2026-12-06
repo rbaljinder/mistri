@@ -109,10 +109,10 @@ test('a whole page is taller than the window, and a look is named in the file', 
   mkdirSync(out, { recursive: true });
   // A record page, not the issues list: Sage starts an App compact (ca0a0ed8d), and at
   // that density the list's twenty rows fit a 900px window, so it has nothing to grow by.
-  const ran = await shot(['/issues/1', '--full', '--theme', 'sage', '--dark', '--out', out]);
+  const ran = await shot(['/issues/1', '--full', '--theme', 'atelier', '--dark', '--out', out]);
   expect(ran.code, ran.err).toBe(0);
-  expect(readdirSync(out)).toEqual(['issues-1-sage-dark-desk.png']);
-  expect(size(join(out, 'issues-1-sage-dark-desk.png')).height).toBeGreaterThan(900);
+  expect(readdirSync(out)).toEqual(['issues-1-atelier-dark-desk.png']);
+  expect(size(join(out, 'issues-1-atelier-dark-desk.png')).height).toBeGreaterThan(900);
 });
 
 test('--phone with --width is a window that wide, --theme names the look in the file, and --compare draws two looks side by side', async () => {
@@ -128,7 +128,7 @@ test('--phone with --width is a window that wide, --theme names the look in the 
   expect(both.err).toMatch(/--width sets one window's width; use it with --desk or --phone/);
   expect(existsSync(join(directory, 'refused-width'))).toBe(false);
   // --desk at its own width, the App's look beside Sage in one picture, in --out itself.
-  const compared = await shot(['issues', '--desk', '--compare', 'sage', '--out', join(directory, 'compared')]);
+  const compared = await shot(['issues', '--desk', '--compare', 'atelier', '--out', join(directory, 'compared')]);
   expect(compared.code, compared.err).toBe(0);
   expect(readdirSync(join(directory, 'compared'))).toEqual(['issues-light.png']);
   expect(size(join(directory, 'compared', 'issues-light.png')).width).toBeGreaterThan(2 * 1280 - 1);

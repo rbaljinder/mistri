@@ -87,10 +87,10 @@ test('a card is drawn from words and the look: the App accent, a plain colour on
     site: 'Lot',
     title: 'Toyota',
     summary: 'Toyota',
-    ui: { logo: 'car', theme: { preset: 'sage', accent: '#7a1f5c' } },
+    ui: { logo: 'car', theme: { preset: 'atelier', accent: '#7a1f5c' } },
   })!;
   assert.equal(own.accent, '#7a1f5c');
-  assert.equal(own.ground, themePreset('sage')!.light.ground);
+  assert.equal(own.ground, themePreset('atelier')!.light.ground);
   assert.equal(own.summary, undefined, 'a summary that only repeats the title is left off');
   assert.deepEqual(own.mark, APP_ICON_GLYPHS.car[1]);
   // A look's CSS expression is not a colour the renderer reads: that role is the default look's.
@@ -317,7 +317,7 @@ async function dealers(t: TestContext) {
           by: 'host',
           tenantField: 'dealer_id',
           publishedField: 'published',
-          fallback: { preset: 'sage' },
+          fallback: { preset: 'atelier' },
           fields: { accent: 'color', name: 'name', heading: 'headline', tagline: 'tagline' },
         }),
       },

@@ -20,25 +20,12 @@
   src: url('./fonts/ibm-plex-mono-500.woff2') format('woff2');
 }
 @layer look {
-  /* `rules: 'double'`. A column head closes with a double rule, as a ledger closes a total: the head's rule color (`rules.head`, the hue
-     or its mid-tone by night) at 3px, so the two lines and the gap between them are 1px each. */
+  /* `rules: 'double'`. A column head stands on the paper itself and closes with a double rule, as a ledger closes a
+     total: the head's rule color (`rules.head`, the hue or its mid-tone by night) at 3px, so the two lines and the gap
+     between them are 1px each. */
   :root[data-look-rules='double'] .app-mode .table-wrap thead th {
+    background: var(--part-table-head-ground, var(--surface));
     border-bottom: 3px double var(--rules-head);
-  }
-  /* The book's cover runs over the pane as it runs down the menu: the pane's bar stands on the menu's ground in the
-     menu's ink. The bar's own rules read the page's colour roles (structure.css), so the bar is given the menu's
-     under those names and everything in it — the trail, the search's well, the keys — follows without a rule each. */
-  :root[data-look-rules='double'] body.app-sidebar-shell .layout > .pane-bar {
-    --surface: var(--nav-ground);
-    --raised: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
-    --ground: var(--raised);
-    --field-fill: var(--raised);
-    --line: var(--nav-line);
-    --line-control: var(--nav-line);
-    --ink: var(--nav-ink);
-    --ink-muted: var(--nav-muted);
-    --ink-subtle: var(--nav-muted);
-    color: var(--nav-ink);
   }
   /* A list's tabs are words to choose between, not a column's head: the text face in sentence case, where the
      label role would set them in the book's capitals. */

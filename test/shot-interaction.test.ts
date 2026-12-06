@@ -125,7 +125,7 @@ test('--matrix shoots every built-in look, light and dark, desk and phone, and i
 test("--matrix shoots the App's own theme as well as the built-in looks", MATRIX, async (t) => {
   const { code, warned, out } = await shootWith(
     t,
-    { customThemes: [{ kind: 'theme', id: 'harbor', label: 'Harbor', extends: 'sage' }], theme: { preset: 'harbor' } },
+    { customThemes: [{ kind: 'theme', id: 'harbor', label: 'Harbor', extends: 'atelier' }], theme: { preset: 'harbor' } },
     '--matrix',
     '/tickets',
   );

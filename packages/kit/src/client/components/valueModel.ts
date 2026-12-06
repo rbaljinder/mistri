@@ -256,6 +256,21 @@ export function withUnit(figure: string, unit: string | undefined, position?: 'p
   return `${figure} ${unitWord(figure, unit)}`;
 }
 
+/** Splits a formatted figure from its unit text so cells can soften repeating suffixes (e.g. "/mo") while keeping text intact. */
+function unitParts(
+  figure: string,
+  unit: string | undefined,
+  position?: 'prefix' | 'suffix',
+): { text: string; figure?: string; unitBefore?: string; unitAfter?: string } {
+  if (!unit || unit === '%') return { text: withUnit(figure, unit, position) };
+  if (position === 'prefix') {
+    const unitBefore = /^[+\-~#$€£]$/.test(unit) ? unit : `${unit} `;
+    return { text: `${unitBefore}${figure}`, figure, unitBefore };
+  }
+  const unitAfter = unit.startsWith('/') ? unit : ` ${unitWord(figure, unit)}`;
+  return { text: `${figure}${unitAfter}`, figure, unitAfter };
+}
+
 /** The tone a rule gives a value: an exact key first, then — for a numeric
     value — the first satisfied threshold key (">= 90"), in the order the
     author wrote them; "*" for every value no other key names, which wears
@@ -299,7 +314,7 @@ export type Dress =
   | { kind: 'tone'; tone: string; text: string; label: string; icon?: string; figure?: true }
   | { kind: 'mark'; icon: string; text: string; label: string }
   | { kind: 'word'; text: string; label: string }
-  | { kind: 'money'; text: string; title: string }
+  | { kind: 'money'; text: string; title: string; figure?: string; unitBefore?: string; unitAfter?: string; zero?: true }
   | { kind: 'percent'; text: string; bar?: number; ring?: number }
   /* Stars: `value` whole ones of `outOf`, toned where the rule says; `text` says it in words. */
   | { kind: 'rating'; value: number; outOf: number; tone: string | null; text: string }
@@ -309,7 +324,7 @@ export type Dress =
   | { kind: 'qr'; text: string }
   /* A signature: the stored picture's address; `text` says it was signed. */
   | { kind: 'signature'; src: string; text: string }
-  | { kind: 'number'; text: string; title: string }
+  | { kind: 'number'; text: string; title: string; figure?: string; unitBefore?: string; unitAfter?: string }
   | { kind: 'relative'; text: string; title: string; date?: string; overdue?: true }
   /* A day or a moment said absolutely (`format: 'date'`, `'datetime'`): the same words on any day, for any reader. */
   | { kind: 'date'; text: string; title: string }
@@ -513,12 +528,16 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
       : undefined;
   if (named !== undefined) return { kind: 'word', text, label: named };
   /* To the currency's minor digits, always: "5294" is $5,294.00, "1999" cents $19.99. */
-  if (rule.format === 'money' && safe)
+  if (rule.format === 'money' && safe) {
+    const parts = unitParts(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition);
+    const isZero = Number.isFinite(n) ? n === 0 : /^[+-]?0+(?:\.0+)?$/.test(text.trim());
     return {
       kind: 'money',
-      text: withUnit(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition),
+      ...parts,
+      ...(isZero ? { zero: true as const } : {}),
       title: text,
     };
+  }
   if (rule.format === 'percent' && safe) {
     const said = formatPercent(n);
     const fill = Math.max(0, Math.min(100, n));
@@ -530,7 +549,7 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   }
   /* A unit with no format is a number's: a numeric value says "85,780 mi", and a text one stays itself. */
   if ((rule.format === 'number' || (rule.format === undefined && rule.unit)) && safe && text.trim() !== '')
-    return { kind: 'number', text: withUnit(formatNumber(n), rule.unit, rule.unitPosition), title: text };
+    return { kind: 'number', ...unitParts(formatNumber(n), rule.unit, rule.unitPosition), title: text };
   /* A duration is a figure too: tabular, and the stored seconds in the title.
      An interval the database hands back as text is not a number, and stays itself. */
   if (rule.format === 'duration' && safe) return { kind: 'number', text: sayDuration(n, formatLocale()), title: `${text} s` };

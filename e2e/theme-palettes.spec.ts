@@ -33,7 +33,7 @@ test('themed calendar header masks scrolling filters in both modes', async ({ pa
   });
   for (const mode of ['light', 'dark']) {
     await page.addInitScript((mode) => {
-      localStorage.setItem('mistri.visual-theme', 'sage');
+      localStorage.setItem('mistri.visual-theme', 'atelier');
       localStorage.setItem('mistri.theme', mode);
     }, mode);
     await page.goto(`${CRM}/task-calendar`);

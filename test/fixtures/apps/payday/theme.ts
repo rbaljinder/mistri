@@ -5,7 +5,7 @@ import { defineTheme } from '@mistriwork/mistri/app';
 export const payday = defineTheme({
   id: 'payday',
   label: 'Payday',
-  extends: 'sage',
+  extends: 'parlor',
   colors: {
     light: {
       ground: '#f8f7f4',

@@ -325,11 +325,11 @@ test('native branding shells use a private base without admitting selector-only 
   const f = await fixture(t, false);
   f.loaded.app.ui = {
     ...f.loaded.app.ui,
-    theme: { preset: 'sage' },
+    theme: { preset: 'atelier' },
     branding: fromRecord('item', {
       by: 'tenant',
       tenantField: 'business_id',
-      fallback: { preset: 'sage' },
+      fallback: { preset: 'atelier' },
       fields: { name: 'name' },
     }),
   };
@@ -356,7 +356,7 @@ test('native branding shells use a private base without admitting selector-only 
     assert.equal(presentation.value.identity.version, null);
     assert.deepEqual(presentation.value.content, {});
     assert.deepEqual(presentation.value.images, {});
-    assert.equal(presentation.value.theme.base, 'sage');
+    assert.equal(presentation.value.theme.base, 'atelier');
     assert.ok(html.indexOf('id="mistri-branding"') < html.indexOf('Runs before styles'));
     const head = await fetch(url, { method: 'HEAD', headers: { cookie: account.cookie, 'if-none-match': '*' } });
     assert.equal(head.status, 200);
