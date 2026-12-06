@@ -780,7 +780,7 @@ export async function putTenant(
       : undefined;
     return Object.freeze({ status, version: after.version, receiptId, ...(claim ? { host: claim, hostReceiptId } : {}) });
   });
-  if (claim) notifyTenantHostsChanged();
+  if (claim) notifyTenantHostsChanged(owner.appId);
   return result as TenantAnchorResult & Readonly<{ host?: string; hostReceiptId?: string }>;
 }
 
@@ -879,7 +879,7 @@ export async function putTenantHost(
     if (row.primary) await step.hosts.setPrimary(tenantId, name);
     return Object.freeze({ host: name, receiptId });
   });
-  notifyTenantHostsChanged();
+  notifyTenantHostsChanged(owner.appId);
   return result;
 }
 
@@ -920,7 +920,7 @@ export async function removeTenantHost(
     );
     return Object.freeze({ host, tenantId: row.tenantId, kind: row.kind, source: row.source, status: row.status, receiptId });
   });
-  notifyTenantHostsChanged();
+  notifyTenantHostsChanged(owner.appId);
   return result;
 }
 
@@ -952,7 +952,7 @@ export async function setPrimaryTenantHost(
     );
     return Object.freeze({ host, receiptId });
   });
-  notifyTenantHostsChanged();
+  notifyTenantHostsChanged(owner.appId);
   return result;
 }
 
@@ -1009,7 +1009,7 @@ export async function addCustomTenantHost(
     );
     return Object.freeze({ host, verifyToken, receiptId });
   });
-  notifyTenantHostsChanged();
+  notifyTenantHostsChanged(owner.appId);
   return result;
 }
 
@@ -1049,7 +1049,7 @@ export async function expirePendingTenantHost(
     );
     return true;
   });
-  if (dropped) notifyTenantHostsChanged();
+  if (dropped) notifyTenantHostsChanged(owner.appId);
   return dropped;
 }
 
@@ -1094,7 +1094,7 @@ export async function recordTenantHostCheck(
           );
     return Object.freeze({ host, status: next.status, receiptId });
   });
-  if (result.receiptId) notifyTenantHostsChanged();
+  if (result.receiptId) notifyTenantHostsChanged(owner.appId);
   return result;
 }
 
@@ -1129,7 +1129,7 @@ export async function seedTenantHosts(
     }
     return added;
   });
-  if (seeded) notifyTenantHostsChanged();
+  if (seeded) notifyTenantHostsChanged(owner.appId);
   return seeded;
 }
 

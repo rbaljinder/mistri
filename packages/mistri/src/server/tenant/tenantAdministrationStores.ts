@@ -53,6 +53,23 @@ function readTenant(db: DatabaseSync, id: string): TenantImage | null {
   return captureTenantData(row);
 }
 
+function readTenants(db: DatabaseSync, ids: readonly string[]): Map<string, TenantImage> {
+  const result = new Map<string, TenantImage>();
+  if (!ids.length) return result;
+  const rows = db
+    .prepare(
+      `SELECT id AS tenantId, status, version FROM main."${TENANT_TABLES.tenant}"
+    WHERE id IN (${ids.map(() => '?').join(',')}) COLLATE BINARY AND kind = 'tenant'`,
+    )
+    .all(...ids);
+  for (const row of rows) {
+    tenantImage(row);
+    const image = captureTenantData(row);
+    result.set(image.tenantId, image);
+  }
+  return result;
+}
+
 function readMembership(db: DatabaseSync, tenantId: string, id: string): MembershipImage | null {
   const row = db
     .prepare(
@@ -93,6 +110,8 @@ export interface AdministrationStore {
   /** `lock` holds the row for the rest of a mutating transaction where the
    * engine has row locks; SQLite's writer fence already holds everything. */
   readTenant(session: StoreSession, id: string, lock?: boolean): TenantImage | null | Promise<TenantImage | null>;
+  /** Batched read of multiple tenant images in one statement. */
+  readTenants(session: StoreSession, ids: readonly string[]): Map<string, TenantImage> | Promise<Map<string, TenantImage>>;
   readMembership(
     session: StoreSession,
     tenantId: string,
@@ -213,6 +232,7 @@ export async function openSqliteAdministrationStore(
       invitationTransaction: (session, operations, active, assertCurrent) =>
         createSqliteInvitationTransaction(sqlite(session), operations, owner, active, assertCurrent),
       readTenant: (session, id) => readTenant(sqlite(session), id),
+      readTenants: (session, ids) => readTenants(sqlite(session), ids),
       readMembership: (session, tenantId, id) => readMembership(sqlite(session), tenantId, id),
       listMemberships: (session, tenantId, after, activeOnly, roles, limit, excludeAccount) =>
         sqlite(session)
@@ -345,6 +365,24 @@ export async function openPostgresAdministrationStore(
         if (!row) return null;
         tenantImage(row);
         return captureTenantData(row);
+      },
+      async readTenants(session, ids) {
+        const result = new Map<string, TenantImage>();
+        if (!ids.length) return result;
+        wellFormed(...ids);
+        const rows = (
+          await pg(session).query(
+            `SELECT id AS "tenantId", status, version FROM ${runtimeTable('postgres', TENANT_TABLES.tenant)}
+          WHERE id = ANY($1::text[]) AND kind = 'tenant'`,
+            [[...ids]],
+          )
+        ).rows;
+        for (const row of rows) {
+          tenantImage(row);
+          const image = captureTenantData(row);
+          result.set(image.tenantId, image);
+        }
+        return result;
       },
       async readMembership(session, tenantId, id, lock = false) {
         wellFormed(tenantId, id);

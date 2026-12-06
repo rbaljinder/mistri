@@ -308,7 +308,10 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     supportHolds = holds as SupportAdmission<Request>['holds'];
   }
   const now = tenantRuntimeClock((raw.now ?? Date.now) as () => number);
-  const maximum = raw.maxContexts ?? 4096,
+  const envMax = process.env.MISTRI_MAX_TENANT_CONTEXTS?.trim();
+  const defaultMax =
+    envMax && /^[1-9]\d*$/.test(envMax) && Number.isSafeInteger(Number(envMax)) ? Math.min(16_384, Math.max(1, Number(envMax))) : 16_384;
+  const maximum = raw.maxContexts ?? defaultMax,
     lifetime = raw.maxLifetimeMs ?? 300_000,
     dormant = raw.maxDormantMs ?? 1_800_000;
   const grace = raw.releaseGraceMs ?? RELEASE_GRACE;
@@ -616,16 +619,27 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         removeTab(victim);
       }
       if (tabs.size >= maximum) {
-        let victim: Tab | undefined;
-        for (const candidateTab of releasedTabs) {
-          if (idleEvictable(candidateTab)) {
-            victim = candidateTab;
-            break;
+        prune();
+        if (tabs.size >= maximum) {
+          let victim: Tab | undefined;
+          for (const candidateTab of releasedTabs) {
+            if (idleEvictable(candidateTab)) {
+              victim = candidateTab;
+              break;
+            }
           }
+          if (!victim) {
+            for (const candidateTab of tabs.values()) {
+              if (idleEvictable(candidateTab)) {
+                victim = candidateTab;
+                break;
+              }
+            }
+          }
+          if (!victim) return undefined;
+          if (victim.lease) victim.lease.active = false;
+          removeTab(victim);
         }
-        if (!victim) return undefined;
-        if (victim.lease) victim.lease.active = false;
-        removeTab(victim);
       }
       const window: LeaseWindow = Object.freeze({ revision: w.revision, expiresAt: w.expiresAt });
       const receipt = sealed.lease.receipt
@@ -1398,8 +1412,13 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
           if (evictable(tab)) idle++;
         }
       }
+      const l2Backed = Boolean(l2()?.canSeal);
       if (tabs.size + opening >= maximum) {
-        for (const tab of releasedTabs) if (evictable(tab)) globalReclaimable++;
+        if (l2Backed) {
+          for (const tab of tabs.values()) if (evictable(tab)) globalReclaimable++;
+        } else {
+          for (const tab of releasedTabs) if (evictable(tab)) globalReclaimable++;
+        }
       }
       // No provider, clock callback or await between the checks and reservation.
       if (tabs.size + opening - globalReclaimable >= maximum) return denyTenant();
@@ -1431,13 +1450,21 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
           removeTab(victim);
           held--;
         }
-        // If global capacity is full, reclaim the oldest already-released tab (never a live or dormant tab).
+        // If global capacity is full, reclaim the oldest already-released tab (or oldest idle tab when L2 can re-hydrate it).
         while (tabs.size >= maximum) {
           let victim: Tab | undefined;
           for (const candidateTab of releasedTabs) {
             if (evictable(candidateTab)) {
               victim = candidateTab;
               break;
+            }
+          }
+          if (!victim && l2()?.canSeal) {
+            for (const candidateTab of tabs.values()) {
+              if (evictable(candidateTab)) {
+                victim = candidateTab;
+                break;
+              }
             }
           }
           if (!victim) return denyTenant();
@@ -2085,6 +2112,8 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
       retirement = Promise.allSettled([...pending]).then(() => {
         tabs.clear();
         accountTabs.clear();
+        sessionHashTabs.clear();
+        unindexedTabs.clear();
         releasedTabs.clear();
       });
       void retirement.catch(() => {});

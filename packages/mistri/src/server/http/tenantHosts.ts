@@ -218,21 +218,28 @@ export interface TenantHostSource {
   list(): Promise<readonly TenantHostRow[]>;
 }
 
-const hostChangeListeners = new Set<() => void>();
+const hostChangeListeners = new Set<(app?: string) => void>();
 let hostPubSubWired = false;
-function notifyLocalTenantHostsChanged(): void {
-  for (const listener of hostChangeListeners) listener();
+function notifyLocalTenantHostsChanged(app?: string): void {
+  for (const listener of hostChangeListeners) listener(app);
 }
 function wireHostInvalidation(): void {
   if (hostPubSubWired) return;
   hostPubSubWired = true;
-  onSharedInvalidation('tenant-hosts.evict', notifyLocalTenantHostsChanged, notifyLocalTenantHostsChanged);
+  onSharedInvalidation(
+    'tenant-hosts.evict',
+    (payload) => {
+      const app = payload && typeof payload === 'object' ? (payload as { app?: unknown }).app : undefined;
+      notifyLocalTenantHostsChanged(typeof app === 'string' && app ? app : undefined);
+    },
+    () => notifyLocalTenantHostsChanged(),
+  );
 }
 /** Called after a host row is written, so routers in this process and across shared-cache peers refresh immediately. */
-export function notifyTenantHostsChanged(): void {
-  notifyLocalTenantHostsChanged();
+export function notifyTenantHostsChanged(app?: string): void {
+  notifyLocalTenantHostsChanged(app);
   const shared = activeSharedCache();
-  if (shared) void shared.publish('tenant-hosts.evict', {});
+  if (shared) void shared.publish('tenant-hosts.evict', app ? { app } : {});
 }
 
 /** How long a router trusts what it last read, when no write in its own process says otherwise. */
@@ -255,14 +262,26 @@ export function createTenantHostRouter(
   const snapshots = new Map<string, readonly TenantHostRow[]>();
   let live = new Map<string, TenantHostIntent>();
   let primaries = new Map<string, string>();
+  let heldByIndex = new Map<string, Readonly<{ app: string; tenant: string; row?: TenantHostRow }>>();
+  let certWantedSet = new Set<string>();
   const rebuild = () => {
     const next = new Map<string, TenantHostIntent>();
     const first = new Map<string, string>();
+    const nextHeldBy = new Map<string, Readonly<{ app: string; tenant: string; row?: TenantHostRow }>>();
+    const nextCertWanted = new Set<string>();
     /* Each App's table keys its own hosts, so two Apps could each hold one name live (a custom domain added to both
        before either refresh saw the other). Such a host is served by neither, rather than by whichever was read last. */
     const holders = new Map<string, number>();
-    for (const rows of snapshots.values())
-      for (const row of rows) if (row.status === 'live') holders.set(row.host, (holders.get(row.host) ?? 0) + 1);
+    for (const [app, rows] of snapshots) {
+      for (const row of rows) {
+        if (!nextHeldBy.has(row.host)) nextHeldBy.set(row.host, { app, tenant: row.tenantId, row });
+        if (row.kind === 'custom' && (row.status === 'verified' || row.status === 'live')) nextCertWanted.add(row.host);
+        if (row.status === 'live') holders.set(row.host, (holders.get(row.host) ?? 0) + 1);
+      }
+    }
+    for (const [host, intent] of mapped) {
+      if (!nextHeldBy.has(host)) nextHeldBy.set(host, { app: intent.app, tenant: intent.tenant });
+    }
     for (const [app, rows] of snapshots) {
       for (const row of rows) {
         if (row.status !== 'live' || row.app !== app || mapped.has(row.host) || row.host === staff || holders.get(row.host) !== 1) continue;
@@ -285,21 +304,36 @@ export function createTenantHostRouter(
     }
     live = next;
     primaries = first;
+    heldByIndex = nextHeldBy;
+    certWantedSet = nextCertWanted;
   };
+  rebuild();
   let inflight: Promise<void> | undefined,
-    again = false,
+    pendingAll = false,
+    pendingApps = new Set<string>(),
     closed = false;
-  const refresh = (): Promise<void> => {
+  const refresh = (onlyApp?: string): Promise<void> => {
     if (closed) return Promise.resolve();
-    if (inflight) {
-      again = true;
-      return inflight;
+    if (onlyApp !== undefined) {
+      if (!sources.has(onlyApp)) return Promise.resolve();
+      if (!pendingAll) pendingApps.add(onlyApp);
+    } else {
+      pendingAll = true;
+      pendingApps.clear();
     }
+    if (inflight) return inflight;
     inflight = (async () => {
-      do {
-        again = false;
+      while (!closed && (pendingAll || pendingApps.size > 0)) {
+        const targets: Array<[string, TenantHostSource]> = pendingAll
+          ? [...sources]
+          : [...pendingApps].flatMap((app) => {
+              const source = sources.get(app);
+              return source ? ([[app, source]] as const) : [];
+            });
+        pendingAll = false;
+        pendingApps = new Set<string>();
         await Promise.all(
-          [...sources].map(async ([app, source]) => {
+          targets.map(async ([app, source]) => {
             try {
               snapshots.set(app, await source.list());
             } catch (error) {
@@ -310,13 +344,13 @@ export function createTenantHostRouter(
           }),
         );
         rebuild();
-      } while (again && !closed);
+      }
     })().finally(() => {
       inflight = undefined;
     });
     return inflight;
   };
-  const changed = () => void refresh();
+  const changed = (app?: string) => void refresh(app);
   wireHostInvalidation();
   hostChangeListeners.add(changed);
   let timer: NodeJS.Timeout | undefined;
@@ -352,20 +386,13 @@ export function createTenantHostRouter(
     /** Which App and tenant hold a host in any state, as last read: so a domain one App's tenant has added is refused
      * to another App's. Each App's own table refuses its own duplicates; this covers the tables beside it. */
     heldBy(host: string): Readonly<{ app: string; tenant: string; row?: TenantHostRow }> | undefined {
-      for (const [app, rows] of snapshots) {
-        const row = rows.find((each) => each.host === host);
-        if (row) return { app, tenant: row.tenantId, row };
-      }
-      return mapped.has(host) ? { app: mapped.get(host)!.app, tenant: mapped.get(host)!.tenant } : undefined;
+      return heldByIndex.get(host);
     },
     /** Whether any App's table holds `host` as a custom domain that is verified or live: Caddy's question before it
      * issues a certificate. Every row is asked, not the first found: two Apps may hold the name (each table refuses only
      * its own duplicates), and one's pending claim must not hide the other's proven one. */
     certificateWanted(host: string): boolean {
-      for (const rows of snapshots.values())
-        if (rows.some((row) => row.host === host && row.kind === 'custom' && (row.status === 'verified' || row.status === 'live')))
-          return true;
-      return false;
+      return certWantedSet.has(host);
     },
     /** One App's host rows as last read, for a panel's plain list: undefined until the first read. */
     rowsOf(app: string): readonly TenantHostRow[] | undefined {
@@ -375,16 +402,16 @@ export function createTenantHostRouter(
     primaryHost(app: string, tenant: string): string | undefined {
       return primaries.get(`${app}\0${tenant}`);
     },
-    /** An App's host table, read now and then every refresh interval. */
-    async register(app: string, source: TenantHostSource): Promise<void> {
+    /** An App's host table, read now (unless `{ refresh: false }` for batched boot) and then every refresh interval. */
+    async register(app: string, source: TenantHostSource, registerOptions?: Readonly<{ refresh?: boolean }>): Promise<void> {
       sources.set(app, source);
-      await refresh();
+      if (registerOptions?.refresh !== false) await refresh(app);
     },
     refresh,
     /** Starts the refresh interval; stopped by `close`. */
     start() {
       if (!timer && sources.size) {
-        timer = setInterval(changed, options.refreshMs ?? HOST_REFRESH_MS);
+        timer = setInterval(() => changed(), options.refreshMs ?? HOST_REFRESH_MS);
         timer.unref();
       }
     },

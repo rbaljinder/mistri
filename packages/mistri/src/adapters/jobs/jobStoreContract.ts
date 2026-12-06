@@ -34,6 +34,8 @@ export interface JobStore {
   /** Idempotent by (job, idempotencyKey) within the namespace: the same
    * fingerprint replays the accepted job; a different one is a conflict. */
   enqueue(input: JobEnqueueInput, now: number): Promise<JobEnqueued>;
+  /** Optional batched enqueue: inserts a slice of jobs in one transaction and sends one wake notification. */
+  enqueueMany?(inputs: readonly JobEnqueueInput[], now: number): Promise<readonly JobEnqueued[]>;
   /** Leases due jobs FIFO by timer then insertion, up to `limit` and the
    * namespace's in-flight bound. Expired leases are released first. Two
    * claimers never lease the same attempt. */
