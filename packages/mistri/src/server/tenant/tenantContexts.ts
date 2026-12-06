@@ -401,6 +401,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     readonly sessionExpiresAt: number;
     readonly expiresAt: number;
     readonly released: boolean;
+    readonly sealedAt?: number;
     readonly lease: {
       readonly token: string;
       readonly realm: 'tenant' | 'platform';
@@ -410,19 +411,31 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     };
   }
   const hydrating = new Map<string, Promise<Tab | undefined>>();
+  let l2FloorAt = 0;
+  const evictedTabAt = new Map<string, number>();
+  const evictedSessionAt = new Map<string, number>();
+  const recordFloor = (map: Map<string, number>, key: string, at: number) => {
+    const prev = map.get(key);
+    if (prev !== undefined && prev >= at) return;
+    map.delete(key);
+    if (map.size >= 4096) map.delete(map.keys().next().value!);
+    map.set(key, at);
+  };
   const scopeHashOf = (cache: SharedCacheHandle) => (deploymentScope ? cache.hashKey(deploymentScope) : undefined);
   const sharedTabKey = (cache: SharedCacheHandle, tabId: string) => {
     const scope = scopeHashOf(cache);
     return scope ? `ctx:${scope}:${tabId}` : undefined;
   };
   const syncSharedTab = (tab: Tab, broadcast = false) => {
+    evictedTabAt.delete(tab.id);
     const cache = l2();
     const lease = tab.lease;
     if (!cache || !lease || lease.realm === 'support' || !deploymentScope) return;
     const key = sharedTabKey(cache, tab.id);
     if (!key) return;
     if (cache.canSeal) {
-      const ttlMs = tab.expiresAt - now();
+      const sealedAt = now();
+      const ttlMs = tab.expiresAt - sealedAt;
       if (ttlMs > 0) {
         const snapshot: SealedTab = {
           id: tab.id,
@@ -431,6 +444,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
           sessionExpiresAt: tab.sessionExpiresAt,
           expiresAt: tab.expiresAt,
           released: tab.released === true,
+          sealedAt,
           lease: {
             token: lease.token,
             realm: lease.realm,
@@ -444,16 +458,17 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     }
     if (broadcast) {
       const scope = scopeHashOf(cache);
-      if (scope) void cache.publish('context.evict', { scope, tabId: tab.id });
+      if (scope) void cache.publish('context.evict', { scope, tabId: tab.id, synced: true });
     }
   };
   const dropSharedTab = (tabId: string) => {
+    recordFloor(evictedTabAt, tabId, now());
     const cache = l2();
     if (!cache || !deploymentScope) return;
     const key = sharedTabKey(cache, tabId);
     const scope = scopeHashOf(cache);
     if (key) void cache.deleteKey(key);
-    if (scope) void cache.publish('context.evict', { scope, tabId });
+    if (scope) void cache.publish('context.evict', { scope, tabId, dropped: true });
   };
   const evictLocalTab = (tab: Tab) => {
     if (tab.lease?.realm === 'support') return;
@@ -468,8 +483,10 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     if (retired || !payload || typeof payload !== 'object') return;
     const cache = l2();
     if (!cache || !deploymentScope) return;
-    const msg = payload as { scope?: unknown; tabId?: unknown };
+    const msg = payload as { scope?: unknown; tabId?: unknown; dropped?: unknown; synced?: unknown };
     if (msg.scope !== scopeHashOf(cache) || typeof msg.tabId !== 'string') return;
+    if (msg.dropped === true) recordFloor(evictedTabAt, msg.tabId, now());
+    else if (msg.synced === true) evictedTabAt.delete(msg.tabId);
     const existing = tabs.get(msg.tabId);
     if (existing) evictLocalTab(existing);
   };
@@ -479,6 +496,7 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     if (!cache) return;
     const msg = payload as { kind?: unknown; sessionHash?: unknown };
     if (msg.kind !== 'endSession' || typeof msg.sessionHash !== 'string') return;
+    recordFloor(evictedSessionAt, msg.sessionHash, now());
     // Backfill any tabs added before L2 cache was initialized.
     if (unindexedTabs.size) {
       for (const tab of unindexedTabs) indexTabSession(tab, cache);
@@ -489,6 +507,8 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     for (const tab of [...matched]) evictLocalTab(tab);
   };
   const flushIdleTabs = () => {
+    const at = now();
+    if (at > l2FloorAt) l2FloorAt = at;
     for (const tab of [...tabs.values()]) {
       if (tab.lease?.realm !== 'support' && !tab.switching && !tab.lease?.pending.size) {
         if (tab.lease) tab.lease.active = false;
@@ -500,8 +520,8 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
     ? explicitSharedCache.subscribe('context.evict', handleContextEvict, flushIdleTabs)
     : onSharedInvalidation('context.evict', handleContextEvict, flushIdleTabs);
   const unsubSession = explicitSharedCache
-    ? explicitSharedCache.subscribe('admission.evict', handleSessionEvict)
-    : onSharedInvalidation('admission.evict', handleSessionEvict);
+    ? explicitSharedCache.subscribe('admission.evict', handleSessionEvict, flushIdleTabs)
+    : onSharedInvalidation('admission.evict', handleSessionEvict, flushIdleTabs);
   const hydrateTab = async (tabId: string, forceRefresh = false): Promise<Tab | undefined> => {
     const existing = tabs.get(tabId);
     if (existing && !forceRefresh) return existing;
@@ -540,8 +560,23 @@ export function createTenantContexts<Request>(options: TenantContextsOptions<Req
         !Number.isSafeInteger(w.expiresAt)
       )
         return undefined;
-      const [revoked] = await cache.mgetRaw([`adm:rev:${cache.hashKey(sealed.sessionId)}`]);
-      if (retired || revoked !== undefined) return undefined;
+      const sealedAt = typeof sealed.sealedAt === 'number' && Number.isFinite(sealed.sealedAt) ? sealed.sealedAt : 0;
+      const sessionHash = cache.hashKey(sealed.sessionId);
+      if (
+        (l2FloorAt > 0 && sealedAt <= l2FloorAt) ||
+        (evictedTabAt.get(tabId) ?? -1) >= sealedAt ||
+        (evictedSessionAt.get(sessionHash) ?? -1) >= sealedAt
+      )
+        return undefined;
+      const [revoked] = await cache.mgetRaw([`adm:rev:${sessionHash}`]);
+      if (
+        retired ||
+        revoked !== undefined ||
+        (l2FloorAt > 0 && sealedAt <= l2FloorAt) ||
+        (evictedTabAt.get(tabId) ?? -1) >= sealedAt ||
+        (evictedSessionAt.get(sessionHash) ?? -1) >= sealedAt
+      )
+        return undefined;
       const instant = now();
       if (instant >= Math.min(sealed.expiresAt, sealed.sessionExpiresAt)) return undefined;
       let principal: TenantMembershipEvidence | PlatformMembershipEvidence;

@@ -262,6 +262,13 @@ export async function runEnterRevocationWorkload(options: EnterRevocationWorkloa
           resultReferences: { qualifyLead: () => [] },
         });
 
+        let monoNow = Date.now();
+        const monotonicNow = () => {
+          const now = Date.now();
+          if (now > monoNow) monoNow = now;
+          return monoNow;
+        };
+
         host = await createTenantAuthenticatedHttpServer({
           loaded,
           auth,
@@ -273,6 +280,7 @@ export async function runEnterRevocationWorkload(options: EnterRevocationWorkloa
             roles: ROLES,
             maxLifetimeMs: 300_000,
             commands: Object.freeze({ registry: commands }),
+            now: monotonicNow,
           },
         });
         await new Promise<void>((resolve, reject) => {

@@ -73,6 +73,9 @@ describe('Jepsen history recorder & EDN serialization', () => {
     assert.equal(parsed.nemesis, false);
     assert.equal(parsed.seed, 99);
     assert.equal(parsed.pgUrl, 'postgres://localhost/db');
+    for (const name of ['api-tuple-ddl', 'pgbouncer-prepared-chaos', 'noisy-tenant-fairness', 'auth-tag-churn', 'api-cursor-revocation']) {
+      assert.equal(parseCliArgs(['--workload', name], {}).workload, name);
+    }
     assert.throws(() => parseCliArgs(['--workload', 'bogus'], {}), /Invalid --workload/);
     assert.throws(() => parseCliArgs(['--concurrency', '1'], {}), /Invalid --concurrency/);
   });

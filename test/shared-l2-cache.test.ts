@@ -26,6 +26,7 @@ import {
   createSharedCache,
   type SharedCacheHandle,
 } from '../packages/mistri/src/server/cache/sharedCache.js';
+import { createFlagSnapshotCache } from '../packages/mistri/src/server/flags/flagSnapshotCache.js';
 import {
   createAdmissionCache,
   endAdmissionSession,
@@ -221,6 +222,93 @@ test('authStoreReads: shares sealed sessions across pods, evicts via Pub/Sub, bl
     { tags: { sessionId: 'sess-2', userId: 'bob' } },
   );
   assert.equal(dbReadsB, bobReadsBeforeOutage + 1);
+});
+
+test('authStoreReads: never resurrects pre-partition or post-tag-eviction Valkey L2 entries', async (t) => {
+  const podA = openPodValkey('auth-resurrect', 'pod-a');
+  const podB = openPodValkey('auth-resurrect', 'pod-b');
+  t.after(async () => {
+    await Promise.all([podA.store.close(), podB.store.close()]);
+  });
+
+  let now = 2_000_000_000_000;
+  const clock = () => now;
+  const url = 'postgres://user:pass@db.example/auth_resurrect';
+  const readsB = createAuthStoreReads(url, 60_000, clock, podB.handle);
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SUBSCRIBE' && cmd[1].includes('auth.evict')));
+
+  const expiresAt = new Date(now + 3_600_000);
+  let dbReadsB = 0;
+
+  // 1. Pod B warms carol into both L1 and Valkey L2 at `at = now`.
+  const first = await readsB.read(
+    'get-session:fixed:cred-carol',
+    async () => {
+      dbReadsB += 1;
+      return { user: { id: 'carol' }, session: { id: 'sess-carol', expiresAt } };
+    },
+    { tags: { sessionId: 'sess-carol', userId: 'carol' } },
+  );
+  assert.equal(dbReadsB, 1);
+  assert.equal(first.user.id, 'carol');
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SET' && cmd[1].includes('auth:e:')));
+
+  // 2. Simulate a Valkey network partition: Valkey preserves the pre-partition sealed L2 entry
+  //    (unlike a cold Valkey restart), while Pod B drops and reconnects its subscriber at now + 200.
+  now += 200;
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  // Wait for RespSubscriber reconnect + onReconnect globalAt floor bump on Pod B.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // Even if the pre-partition L2 entry is still present in Valkey with `at < globalAt`,
+  // Pod B MUST NOT resurrect it from L2 and MUST fall back to PG.
+  now += 50;
+  const afterPartition = await readsB.read(
+    'get-session:fixed:cred-carol',
+    async () => {
+      dbReadsB += 1;
+      return { user: { id: 'carol-reloaded-post-partition' }, session: { id: 'sess-carol', expiresAt } };
+    },
+    { keep: () => false, tags: { sessionId: 'sess-carol', userId: 'carol' } },
+  );
+  assert.equal(dbReadsB, 2);
+  assert.equal(afterPartition.user.id, 'carol-reloaded-post-partition');
+
+  // 3. Targeted Pub/Sub eviction vs missing/delayed L2 revocation marker:
+  //    warm dave in L1 + L2, then publish a targeted `auth.evict` WITHOUT writing the L2 marker.
+  now += 100;
+  let daveReads = 0;
+  await readsB.read(
+    'get-session:fixed:cred-dave',
+    async () => {
+      daveReads += 1;
+      return { user: { id: 'dave' }, session: { id: 'sess-dave', expiresAt } };
+    },
+    { tags: { sessionId: 'sess-dave', userId: 'dave' } },
+  );
+  assert.equal(daveReads, 1);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  now += 50;
+  // Publish targeted eviction directly from podA (simulating setMarker race / transient drop).
+  const storeDigest = (await import('node:crypto')).createHash('sha256').update(url).digest('base64url').slice(0, 22);
+  await podA.handle.publish('auth.evict', { store: storeDigest, tag: 'u:dave' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Pod B MUST reject the stale L2 entry via its local `tagAt` floor even without an L2 marker.
+  now += 10;
+  const afterTagPub = await readsB.read(
+    'get-session:fixed:cred-dave',
+    async () => {
+      daveReads += 1;
+      return { user: { id: 'dave-fresh-from-pg' }, session: { id: 'sess-dave', expiresAt } };
+    },
+    { keep: () => false, tags: { sessionId: 'sess-dave', userId: 'dave' } },
+  );
+  assert.equal(daveReads, 2);
+  assert.equal(afterTagPub.user.id, 'dave-fresh-from-pg');
 });
 
 test('admissionCache: shares sealed evidence across pods and evicts via drop and sign-out Pub/Sub', async (t) => {
@@ -504,4 +592,163 @@ test('tenantContexts: lease opened on Pod A serves reads, renew, switch, release
     ),
     (error: unknown) => error instanceof TenantContextError,
   );
+});
+
+test('admissionCache: never resurrects pre-partition Valkey L2 evidence after reconnect', async (t) => {
+  const podA = openPodValkey('adm-reconnect', 'pod-a');
+  const podB = openPodValkey('adm-reconnect', 'pod-b');
+  t.after(async () => {
+    await Promise.all([podA.store.close(), podB.store.close()]);
+  });
+
+  const identity = {
+    appId: 'app-adm-rc',
+    storeId: 'store-adm-rc',
+    canonicalPath: '/db/app-rc.db',
+    source: { id: 'business', connection: 'business-db' },
+  };
+  const cacheA = createAdmissionCache(identity, 'dep-rc', podA.handle);
+  const cacheB = createAdmissionCache(identity, 'dep-rc', podB.handle);
+  t.after(() => {
+    cacheA.retire();
+    cacheB.retire();
+  });
+  await waitFor(() => fake.commands.filter((cmd) => cmd[0] === 'SUBSCRIBE' && cmd[1].includes('admission.evict')).length >= 2);
+
+  const reqA = { id: 'req-rc-a' };
+  const reqB = { id: 'req-rc-b' };
+  noteAdmissionSession(reqA, 'sess-adm-rc');
+  noteAdmissionSession(reqB, 'sess-adm-rc');
+
+  const slotA = cacheA.find(reqA, 'alice', 'north');
+  const evidence = Object.freeze({
+    appId: 'app-adm-rc',
+    accountId: 'alice',
+    tenantId: 'north',
+    source: { id: 'business', connection: 'business-db' },
+    deployment: 'dep-rc',
+    membershipId: 'm-rc-1',
+    membershipVersion: '1',
+    tenantVersion: '1',
+    roles: Object.freeze(['member']),
+    verifiedAt: Date.now() - 100,
+    validUntil: Date.now() + 600_000,
+  });
+  cacheA.keep(slotA.key, evidence);
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SET' && cmd[1].includes('adm:e:')));
+
+  // Warm Pod B from L2 before partition.
+  const beforePartition = await cacheB.findShared!(reqB, 'alice', 'north');
+  assert.equal(beforePartition.evidence?.membershipId, 'm-rc-1');
+
+  // Simulate Valkey network partition (store preserved across stop/start).
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // Pod B MUST NOT resurrect pre-partition L2 evidence after reconnect.
+  const afterReconnect = await cacheB.findShared!(reqB, 'alice', 'north');
+  assert.equal(afterReconnect.evidence, undefined);
+});
+
+test('tenantContexts: never resurrects pre-partition Valkey L2 tab lease after reconnect', async (t) => {
+  const podAValkey = openPodValkey('ctx-reconnect', 'pod-a');
+  const podBValkey = openPodValkey('ctx-reconnect', 'pod-b');
+  t.after(async () => {
+    await Promise.all([podAValkey.store.close(), podBValkey.store.close()]);
+  });
+  const fx = await openMultiPodTenantFixture(t, podAValkey.handle, podBValkey.handle);
+  await waitFor(
+    () => fake.commands.filter((cmd) => cmd[0] === 'SUBSCRIBE' && cmd.slice(1).some((ch) => ch.includes('context.evict'))).length >= 2,
+  );
+
+  const reqA = { session: 'sess-ctx-rc', account: 'alice' };
+  const reqB = { session: 'sess-ctx-rc', account: 'alice' };
+  noteAdmissionSession(reqA, reqA.session);
+  noteAdmissionSession(reqB, reqB.session);
+
+  const opened = await fx.podA.contexts.open(reqA, ['north']);
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SET' && cmd[1].includes(`:${opened.tabId}`)));
+
+  // Warm Pod B from L2 before partition.
+  const before = await fx.podB.contexts.withContext(
+    reqB,
+    ['north'],
+    { tabId: opened.tabId, expectedContext: opened.context, expectedRevision: opened.revision },
+    async (ctx) => (await ctx.data.query({ table: 'item', limit: 10, offset: 0 })).rows,
+  );
+  assert.equal(before.value.length, 1);
+
+  // Advance clock and simulate Valkey network partition (Valkey retains the pre-partition sealed tab).
+  fx.advance(50);
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // Pod B's L1 tab was flushed on reconnect AND pre-partition L2 tab MUST NOT be resurrected.
+  await assert.rejects(
+    fx.podB.contexts.withContext(
+      reqB,
+      ['north'],
+      { tabId: opened.tabId, expectedContext: opened.context, expectedRevision: opened.revision },
+      async () => 'should-not-resurrect',
+    ),
+    (error: unknown) => error instanceof TenantContextError,
+  );
+});
+
+test('flagSnapshotCache: never resurrects pre-partition Valkey L2 flag snapshots after reconnect', async (t) => {
+  const podA = openPodValkey('flags-reconnect', 'pod-a');
+  const podB = openPodValkey('flags-reconnect', 'pod-b');
+  t.after(async () => {
+    await Promise.all([podA.store.close(), podB.store.close()]);
+  });
+
+  const cacheA = createFlagSnapshotCache({ cache: () => podA.handle });
+  const cacheB = createFlagSnapshotCache({ cache: () => podB.handle });
+  t.after(() => {
+    cacheA.close();
+    cacheB.close();
+  });
+  await waitFor(() => fake.commands.filter((cmd) => cmd[0] === 'SUBSCRIBE' && cmd[1].includes('flags.changed')).length >= 2);
+
+  const scope = { appId: 'app-flags-rc', environment: 'prod', tenantId: null } as const;
+  let loadsB = 0;
+  await cacheA.read(scope, async () => ({
+    global: { appId: 'app-flags-rc', environment: 'prod', tenantId: null, revision: 1, overrides: {} },
+    tenant: null,
+  }));
+  await waitFor(() => fake.commands.some((cmd) => cmd[0] === 'SET' && cmd[1].includes('flags:')));
+
+  // Warm Pod B from L2 with 0 DB loads.
+  const hitBefore = await cacheB.read(scope, async () => {
+    loadsB += 1;
+    return {
+      global: { appId: 'app-flags-rc', environment: 'prod', tenantId: null, revision: 2, overrides: {} },
+      tenant: null,
+    };
+  });
+  assert.equal(loadsB, 0);
+  assert.equal(hitBefore.global.revision, 1);
+
+  // Simulate Valkey network partition (Valkey retains the stale pre-partition flag snapshot).
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await fake.stop();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await fake.start();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  // Pod B MUST NOT resurrect pre-partition L2 flag snapshot and MUST reload fresh from backing store.
+  const freshAfter = await cacheB.read(scope, async () => {
+    loadsB += 1;
+    return {
+      global: { appId: 'app-flags-rc', environment: 'prod', tenantId: null, revision: 2, overrides: {} },
+      tenant: null,
+    };
+  });
+  assert.equal(loadsB, 1);
+  assert.equal(freshAfter.global.revision, 2);
 });

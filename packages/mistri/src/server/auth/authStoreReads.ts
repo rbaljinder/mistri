@@ -115,6 +115,7 @@ interface StoreEpoch {
   value: number;
   untagged: number;
   seq: number;
+  globalAt: number;
   tagSeq: Map<string, number>;
   tagAt: Map<string, number>;
 }
@@ -128,10 +129,11 @@ const epochs = new Map<string, StoreEpoch>();
 const byDigest = new Map<string, StoreEpoch>();
 const storeKey = (store: string) => createHash('sha256').update(store).digest('base64url').slice(0, 22);
 
-function bumpGlobal(state: StoreEpoch): void {
+function bumpGlobal(state: StoreEpoch, now = Date.now()): void {
   state.value += 1;
   state.untagged += 1;
   state.seq += 1;
+  if (now > state.globalAt) state.globalAt = now;
   state.tagSeq.clear();
   state.tagAt.clear();
 }
@@ -148,7 +150,7 @@ function bumpTag(state: StoreEpoch, tag: string, now = Date.now()): void {
       state.tagSeq.delete(oldTag);
     }
     if (state.tagSeq.size >= MAX_TAG_SEQ) {
-      bumpGlobal(state);
+      bumpGlobal(state, now);
       return;
     }
   }
@@ -178,7 +180,8 @@ function listen(): void {
     'auth.evict',
     (payload) => applyEviction(payload as { store?: unknown; tag?: unknown } | undefined),
     () => {
-      for (const state of byDigest.values()) bumpGlobal(state);
+      const now = Date.now();
+      for (const state of byDigest.values()) bumpGlobal(state, now);
     },
   );
 }
@@ -254,21 +257,21 @@ export function createAuthStoreReads(
   const digest = storeKey(store);
   let shared: StoreEpoch;
   if (l2Override) {
-    shared = { value: 0, untagged: 0, seq: 0, tagSeq: new Map(), tagAt: new Map() };
+    shared = { value: 0, untagged: 0, seq: 0, globalAt: 0, tagSeq: new Map(), tagAt: new Map() };
     l2Override.subscribe(
       'auth.evict',
       (payload) => {
         const said = payload as { store?: unknown; tag?: unknown } | undefined;
         if (said?.store !== digest) return;
         if (typeof said?.tag === 'string' && said.tag.length > 0) bumpTag(shared, said.tag, clock());
-        else bumpGlobal(shared);
+        else bumpGlobal(shared, clock());
       },
-      () => bumpGlobal(shared),
+      () => bumpGlobal(shared, clock()),
     );
   } else {
     let epoch = epochs.get(store);
     if (!epoch) {
-      epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, tagSeq: new Map(), tagAt: new Map() }));
+      epochs.set(store, (epoch = { value: 0, untagged: 0, seq: 0, globalAt: 0, tagSeq: new Map(), tagAt: new Map() }));
       byDigest.set(digest, epoch);
     }
     listen();
@@ -312,10 +315,11 @@ export function createAuthStoreReads(
   };
 
   const changed = () => {
-    bumpGlobal(shared);
+    const now = clock();
+    bumpGlobal(shared, now);
     const cache = l2();
     if (cache) {
-      if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(clock()), ttlMs + 5_000);
+      if (ttlMs > 0) void cache.setMarker(l2GlobalRevKey, String(now), ttlMs + 5_000);
       void cache.publish('auth.evict', { store: digest });
     }
     if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'auth_l1', result: 'evict' });
@@ -424,13 +428,17 @@ export function createAuthStoreReads(
     const envelope = cache.openSealed<SealedAuthEntry>('auth', entryKey, rawEntry);
     if (!envelope || typeof envelope.at !== 'number' || !Number.isFinite(envelope.at) || !Array.isArray(envelope.tags)) return undefined;
     const now = clock();
-    if (envelope.at > now || now - envelope.at >= ttlMs) return undefined;
+    if (envelope.at <= shared.globalAt || envelope.at > now || now - envelope.at >= ttlMs) return undefined;
     if (rawGlobalRev !== undefined) {
       const revokedAt = Number(rawGlobalRev);
       if (!Number.isFinite(revokedAt) || revokedAt >= envelope.at) return undefined;
     }
     if (shared.value !== mark.epoch || !tagsFresh(envelope.tags, mark.seq, mark.untaggedEpoch)) return undefined;
     if (envelope.tags.length > 0) {
+      for (const tag of envelope.tags) {
+        const localTagRevAt = shared.tagAt.get(tag);
+        if (localTagRevAt !== undefined && localTagRevAt >= envelope.at) return undefined;
+      }
       const revKeys = envelope.tags.map((tag) => l2TagRevKey(cache, tag));
       const tagRevs = await cache.mgetRaw(revKeys);
       for (const raw of tagRevs) {
@@ -442,7 +450,12 @@ export function createAuthStoreReads(
     const value = envelope.v as T;
     if (usable && !usable(value)) return undefined;
     const after = clock();
-    if (after - envelope.at >= ttlMs || shared.value !== mark.epoch || !tagsFresh(envelope.tags, mark.seq, mark.untaggedEpoch))
+    if (
+      envelope.at <= shared.globalAt ||
+      after - envelope.at >= ttlMs ||
+      shared.value !== mark.epoch ||
+      !tagsFresh(envelope.tags, mark.seq, mark.untaggedEpoch)
+    )
       return undefined;
     keepLocal(key, value, mark, envelope.at, envelope.tags);
     return { hit: true, value };
@@ -581,11 +594,12 @@ export function createAuthStoreReads(
  */
 export function invalidateAuthStoreReads(store: string, clock: () => number = Date.now, l2Override?: SharedCacheHandle): void {
   const digest = storeKey(store);
+  const now = clock();
   const shared = epochs.get(store) ?? byDigest.get(digest);
-  if (shared) bumpGlobal(shared);
+  if (shared) bumpGlobal(shared, now);
   const cache = l2Override ?? activeSharedCache();
   if (cache) {
-    void cache.setMarker(`auth:r:${digest}:*`, String(clock()), DEFAULT_AUTH_READ_TTL_MS + 5_000);
+    void cache.setMarker(`auth:r:${digest}:*`, String(now), DEFAULT_AUTH_READ_TTL_MS + 5_000);
     void cache.publish('auth.evict', { store: digest });
   }
   if (!l2Override) publish('session.evict', { store: digest, from: process.pid });

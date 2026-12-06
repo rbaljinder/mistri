@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       workload:
-        description: Workload to run (bank, append, workflow, outbox, replica, tenant, pgbouncer, ddl, cache, proposals, failover, support-lease, http-cluster, sqlite-crash, retry-storm, enter-revocation, batch-writes, or all)
+        description: Workload to run (bank, append, workflow, outbox, replica, tenant, pgbouncer, ddl, cache, proposals, failover, support-lease, http-cluster, sqlite-crash, retry-storm, enter-revocation, batch-writes, api-tuple-ddl, pgbouncer-prepared-chaos, noisy-tenant-fairness, auth-tag-churn, api-cursor-revocation, or all)
         required: false
         default: all
       duration:
@@ -25,7 +25,7 @@ permissions:
 jobs:
   jepsen:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
