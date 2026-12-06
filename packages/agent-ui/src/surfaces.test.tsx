@@ -3,6 +3,7 @@
  * `<DiffSurface>`, `<FileTree>`, `<AgentUiProvider>`) and the optional
  * `@mistriwork/agent-ui/pierre` adapter.
  */
+import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AgentUiProvider, CodeSurface, DiffSurface, FileTree, buildFileTreeNodes } from './index.js';
@@ -98,36 +99,125 @@ describe('FileTree & CodeSurface / DiffSurface built-in fallbacks', () => {
 });
 
 describe('@mistriwork/agent-ui/pierre adapter', () => {
-  const createMockPierre = (): { diffs: PierreDiffsReactModule; trees: PierreTreesReactModule } => {
+  const createMockPierre = () => {
+    const receivedFiles: unknown[] = [];
+    const receivedOptions: unknown[] = [];
+    let lastEditCompleteResult: unknown;
+
     const diffs: PierreDiffsReactModule = {
-      EditProvider: ({ children }) => <div data-testid="pierre-edit-provider">{children}</div>,
-      File: ({ file, options, lineAnnotations, renderAnnotation, renderSelectionAction }) => (
-        <div data-testid="pierre-file" data-theme-type={options?.themeType} data-edit={String(Boolean(options?.edit))}>
-          <span>{file.name}</span>
-          {lineAnnotations?.map((ann, idx) => (
-            <div key={idx} data-testid="pierre-ann">
-              {renderAnnotation?.(ann)}
-            </div>
-          ))}
-          {renderSelectionAction ? <div data-testid="pierre-selection">{renderSelectionAction({ start: 2, end: 3 })}</div> : null}
+      EditProvider: ({ children, createEditor }: { children: unknown; createEditor?: unknown }) => (
+        <div data-testid="pierre-edit-provider" data-has-factory={String(typeof createEditor === 'function')}>
+          {children as never}
         </div>
       ),
-      MultiFileDiff: ({ oldFile, newFile, options, renderSelectionAction }) => (
-        <div data-testid="pierre-multifile-diff" data-style={options?.diffStyle} data-edit={String(Boolean(options?.edit))}>
-          <span>{`${oldFile.name}->${newFile.name}`}</span>
-          {renderSelectionAction ? renderSelectionAction({ start: 1, end: 1 }) : null}
+      File: (props: {
+        file: { name: string; contents: string };
+        options?: {
+          themeType?: string;
+          enableLineSelection?: boolean;
+          enableGutterUtility?: boolean;
+          onGutterUtilityClick?: (range: { start: number; end: number }) => void;
+        };
+        edit?: boolean;
+        editStateKey?: string;
+        onEditChange?: (ev: { file: { name: string; contents: string } }) => void;
+        onEditComplete?: (ev: { file: { name: string; contents: string } }) => unknown;
+        lineAnnotations?: Array<{ lineNumber: number; metadata?: unknown }>;
+        renderAnnotation?: (ann: { lineNumber: number; metadata?: unknown }) => unknown;
+      }) => {
+        receivedFiles.push(props.file);
+        receivedOptions.push(props.options);
+        return (
+          <div
+            data-testid="pierre-file"
+            data-theme-type={props.options?.themeType}
+            data-edit={String(Boolean(props.edit))}
+            data-edit-key={props.editStateKey ?? ''}
+            data-gutter={String(Boolean(props.options?.enableGutterUtility))}
+            data-line-select={String(Boolean(props.options?.enableLineSelection))}
+            data-has-render-selection={String('renderSelectionAction' in props)}
+          >
+            <span>{props.file.name}</span>
+            {props.lineAnnotations?.map((ann, idx) => (
+              <div key={idx} data-testid="pierre-ann">
+                {props.renderAnnotation?.(ann) as never}
+              </div>
+            ))}
+            {props.options?.onGutterUtilityClick ? (
+              <button type="button" onClick={() => props.options!.onGutterUtilityClick!({ start: 2, end: 3 })}>
+                Gutter +
+              </button>
+            ) : null}
+            {props.onEditChange ? (
+              <button type="button" onClick={() => props.onEditChange!({ file: { name: props.file.name, contents: 'edited-live' } })}>
+                Emit Edit Change
+              </button>
+            ) : null}
+            {props.onEditComplete ? (
+              <button
+                type="button"
+                onClick={() => {
+                  lastEditCompleteResult = props.onEditComplete!({
+                    file: { name: props.file.name, contents: 'edited-final' },
+                  });
+                }}
+              >
+                Emit Edit Complete
+              </button>
+            ) : null}
+          </div>
+        );
+      },
+      MultiFileDiff: (props: {
+        oldFile: { name: string; contents: string };
+        newFile: { name: string; contents: string };
+        options?: {
+          diffStyle?: string;
+          enableGutterUtility?: boolean;
+          onGutterUtilityClick?: (range: { start: number; end: number; side?: 'additions' | 'deletions' }) => void;
+        };
+        edit?: boolean;
+        editStateKey?: string;
+        onEditChange?: (ev: { file: { name: string; contents: string } }) => void;
+      }) => (
+        <div
+          data-testid="pierre-multifile-diff"
+          data-style={props.options?.diffStyle}
+          data-edit={String(Boolean(props.edit))}
+          data-edit-key={props.editStateKey ?? ''}
+        >
+          <span>{`${props.oldFile.name}->${props.newFile.name}`}</span>
+          {props.options?.onGutterUtilityClick ? (
+            <button type="button" onClick={() => props.options!.onGutterUtilityClick!({ start: 1, end: 1, side: 'additions' })}>
+              Diff Gutter +
+            </button>
+          ) : null}
         </div>
       ),
-      PatchDiff: ({ patch, options }) => (
-        <div data-testid="pierre-patch-diff" data-style={options?.diffStyle}>
-          {patch}
+      PatchDiff: (props: {
+        patch: string;
+        options?: { diffStyle?: string; enableGutterUtility?: boolean };
+        edit?: boolean;
+        editStateKey?: string;
+      }) => (
+        <div
+          data-testid="pierre-patch-diff"
+          data-style={props.options?.diffStyle}
+          data-edit={String(Boolean(props.edit))}
+          data-edit-key={props.editStateKey ?? ''}
+        >
+          {props.patch}
         </div>
       ),
     };
 
+    /* Mimic `@pierre/trees/react` `useFileTree`, which captures `paths` once on mount inside `useState`. */
     const trees: PierreTreesReactModule = {
-      useFileTree: ({ paths, onSelect }) => ({ model: { paths, onSelect } }),
-      FileTree: ({ model }) => {
+      useFileTree: ({ paths, onSelect }: { paths: readonly string[]; onSelect?: (path: string) => void }) => {
+        const [initialPaths] = useState(paths);
+        return { model: { paths: initialPaths, onSelect } };
+      },
+      FileTree: ({ model }: { model: unknown }) => {
         const m = model as { paths: readonly string[]; onSelect?: (path: string) => void };
         return (
           <div data-testid="pierre-tree">
@@ -141,14 +231,24 @@ describe('@mistriwork/agent-ui/pierre adapter', () => {
       },
     };
 
-    return { diffs, trees };
+    return { diffs, trees, receivedFiles, receivedOptions, getLastEditCompleteResult: () => lastEditCompleteResult };
   };
 
-  test('AgentUiProvider + createPierreSurfaces upgrades CodeSurface, DiffSurface, and FileTree with EditProvider + Add to chat', () => {
-    const { diffs, trees } = createMockPierre();
+  test('AgentUiProvider + createPierreSurfaces wires top-level edit props, gutter utility clicks, and generic createEditor', () => {
+    const { diffs, trees, getLastEditCompleteResult } = createMockPierre();
     const onAddToChat = vi.fn();
+    const onLineComment = vi.fn();
+    const onChange = vi.fn();
     const onSelectFile = vi.fn();
-    const surfaces = createPierreSurfaces({ diffs, trees, themeMode: 'dark', diffStyle: 'split' });
+    // Generic EditorFactory shape matching `@pierre/diffs/edit` — must assign with zero casts.
+    const genericEditorFactory = <T extends { host: HTMLElement }>(opts: T) => ({ opts, dispose() {} });
+    const surfaces = createPierreSurfaces({
+      diffs,
+      trees,
+      themeMode: 'dark',
+      diffStyle: 'split',
+      createEditor: genericEditorFactory,
+    });
 
     render(
       <AgentUiProvider surfaces={surfaces}>
@@ -156,21 +256,33 @@ describe('@mistriwork/agent-ui/pierre adapter', () => {
           path="src/app.ts"
           content={'line1\nline2\nline3'}
           editable
+          onChange={onChange}
           markers={[{ line: 2, severity: 'error', message: 'Boom' }]}
           onAddToChat={onAddToChat}
         />
-        <DiffSurface oldFile={{ name: 'src/a.ts', contents: 'a' }} newFile={{ name: 'src/a.ts', contents: 'b' }} />
+        <DiffSurface
+          oldFile={{ name: 'src/a.ts', contents: 'old1' }}
+          newFile={{ name: 'src/a.ts', contents: 'new1' }}
+          onLineComment={onLineComment}
+          onAddToChat={onAddToChat}
+        />
         <FileTree paths={['src/app.ts', 'src/a.ts']} onSelect={onSelectFile} />
       </AgentUiProvider>,
     );
 
-    expect(screen.getByTestId('pierre-edit-provider')).toBeTruthy();
+    const provider = screen.getByTestId('pierre-edit-provider');
+    expect(provider.getAttribute('data-has-factory')).toBe('true');
+
     const pierreFile = screen.getByTestId('pierre-file');
     expect(pierreFile.getAttribute('data-theme-type')).toBe('dark');
     expect(pierreFile.getAttribute('data-edit')).toBe('true');
+    expect(pierreFile.getAttribute('data-edit-key')).toBe('src/app.ts');
+    expect(pierreFile.getAttribute('data-gutter')).toBe('true');
+    expect(pierreFile.getAttribute('data-line-select')).toBe('true');
+    expect(pierreFile.getAttribute('data-has-render-selection')).toBe('false');
     expect(screen.getByTestId('pierre-ann').textContent).toBe('ERROR: Boom');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gutter +' }));
     expect(onAddToChat).toHaveBeenCalledWith({
       path: 'src/app.ts',
       startLine: 2,
@@ -178,12 +290,56 @@ describe('@mistriwork/agent-ui/pierre adapter', () => {
       text: 'line2\nline3',
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Change' }));
+    expect(onChange).toHaveBeenCalledWith('edited-live');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Complete' }));
+    expect(onChange).toHaveBeenCalledWith('edited-final');
+    expect(getLastEditCompleteResult()).toBe('accept');
+
     const pierreDiff = screen.getByTestId('pierre-multifile-diff');
     expect(pierreDiff.getAttribute('data-style')).toBe('split');
     expect(pierreDiff.getAttribute('data-edit')).toBe('false');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Diff Gutter +' }));
+    expect(onLineComment).toHaveBeenCalledWith('src/a.ts', 1, 'new1');
+    expect(onAddToChat).toHaveBeenLastCalledWith({
+      path: 'src/a.ts',
+      startLine: 1,
+      endLine: 1,
+      text: 'new1',
+    });
+
     fireEvent.click(screen.getByRole('button', { name: 'src/app.ts' }));
     expect(onSelectFile).toHaveBeenCalledWith('src/app.ts');
+  });
+
+  test('PierreCodeSurface keeps file and options references stable during active edit echoes', () => {
+    const { diffs, receivedFiles, receivedOptions } = createMockPierre();
+    function ControlledEditor() {
+      const [content, setContent] = useState('initial');
+      return <PierreCodeSurface diffs={diffs} path="src/doc.ts" content={content} editable onChange={setContent} />;
+    }
+
+    render(<ControlledEditor />);
+    expect(receivedFiles).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Edit Change' }));
+    expect(receivedFiles).toHaveLength(2);
+    // Echoed onChange must NOT mutate or recreate `file` or `options` while `edit` is active.
+    expect(receivedFiles[1]).toBe(receivedFiles[0]);
+    expect(receivedOptions[1]).toBe(receivedOptions[0]);
+  });
+
+  test('PierreFileTree remounts when async file paths arrive after initial empty mount', () => {
+    const { trees } = createMockPierre();
+    const onSelect = vi.fn();
+    const { rerender } = render(<PierreFileTree trees={trees} paths={[]} onSelect={onSelect} />);
+    expect(screen.queryByRole('button', { name: 'src/async.ts' })).toBeNull();
+
+    rerender(<PierreFileTree trees={trees} paths={['src/async.ts', 'README.md']} onSelect={onSelect} />);
+    expect(screen.getByRole('button', { name: 'src/async.ts' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'README.md' })).toBeTruthy();
   });
 
   test('Pierre standalone wrappers gracefully fall back when Pierre modules are omitted', () => {

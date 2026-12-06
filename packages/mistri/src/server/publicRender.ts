@@ -30,7 +30,7 @@ import type { PublicRoom } from '../shared/publicDocument.js';
 import type { AppPayloadApp } from '../shared/appPayload.js';
 import { readAppSegments } from '../shared/appAddress.js';
 import { publicAddressBook } from './http/publicPage.js';
-import { componentCode, type CompiledComponents } from './app/appComponents.js';
+import { componentChunks, componentCode, type CompiledComponents } from './app/appComponents.js';
 
 import type { AppPageSeo } from '../shared/appPublicCache.js';
 
@@ -53,6 +53,7 @@ type PageRenderInput = {
   place: Record<string, string>;
   code: string;
   layouts?: ReadonlyArray<{ id: string; code: string }>;
+  chunks?: Readonly<Record<string, string>>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: PublicPageReader;
   signedIn?: boolean;
@@ -232,6 +233,7 @@ function buildCustomPageInput(
     if (!layoutCode) return undefined;
     layouts.push({ id, code: layoutCode });
   }
+  const chunks = componentChunks(customPage.components, [resolved.componentId, ...resolved.layoutIds]);
   const namedApp = worn ? { ...servedApp, name: worn } : servedApp;
   return {
     kind: 'page',
@@ -244,6 +246,7 @@ function buildCustomPageInput(
     place: resolved.place,
     code,
     ...(layouts.length ? { layouts } : {}),
+    ...(chunks ? { chunks } : {}),
     answers,
     read: customPage.read,
     ...(!customPage.visitor ? { signedIn: true } : {}),

@@ -29,7 +29,7 @@ export interface TenantHttpOptions {
   /** The host's support owner: its routes and the support lease's fence. */
   readonly support?: TenantSupport;
   /** Where each of the App's compiled custom components is served (appComponents.ts componentHrefs): code, never a row. */
-  readonly components?: Readonly<Record<string, { kind: string; href: string; css?: string }>>;
+  readonly components?: Readonly<Record<string, { kind: string; href: string; css?: string; sharedCss?: readonly string[] }>>;
   /** A member's own App API tokens (tenantTokenService.ts), when the App declares an `api`. */
   readonly tokens?: TenantTokenService;
   /** The App's search (tenantSearch.ts): a context's reader made searchable within its tenant. */

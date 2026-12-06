@@ -39,6 +39,7 @@ import { sessionRoles as readerRoles } from '../../shared/appViewRoles.js';
 import { isSurfaceToken, issueSurfaceToken, readSurfaceToken, surfaceTokenTtl, SurfaceTokenRefused } from './surfaceToken.js';
 import { LOADED_APP_KEYS } from '../app/appKeys.js';
 import type { LoadedApp } from '../app/apps.js';
+import { captureCompiledComponents } from '../app/componentCapture.js';
 import { configLocations } from '@mistriwork/engine/server/config/locations.js';
 import { createAccountProfileHandler } from './accountProfile.js';
 import { createAccountAdministration, type AccountAdminApi, type AccountAdministrationRuntime } from './accountAdministration.js';
@@ -1048,15 +1049,10 @@ export async function createAppAuth(
   // needs the manifest and paths, never the handlers; inspect descriptors
   // before separating them so an accessor cannot run during capture.
   const metadata = tenantOptions(loaded, LOADED_APP_KEYS);
-  /* A page's loaders, the App's human checks, and custom server routes/middleware are code beside the commands: authentication needs none of them. */
-  loaded = captureTenantData({
-    ...metadata,
-    commands: undefined,
-    loaders: undefined,
-    challenges: undefined,
-    routes: undefined,
-    middleware: undefined,
-  }) as unknown as LoadedApp;
+  captureCompiledComponents(metadata.components);
+  /* Loaders, challenges, routes/middleware, and compiled browser components are code beside commands: auth needs none of them. */
+  for (const key of ['commands', 'loaders', 'challenges', 'routes', 'middleware', 'components']) metadata[key] = undefined;
+  loaded = captureTenantData(metadata) as unknown as LoadedApp;
   /* The transport is trusted server code, not evidence: held apart from what
      is captured. Taken off the options without invoking an accessor, as
      captureTenantData reads the rest; spreading the options first ran a

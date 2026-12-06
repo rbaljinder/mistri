@@ -143,6 +143,7 @@ import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { cardRequest, SHARE_CARD_PATH, sendShareCard, shareCard, shareCardImage } from '../http/shareCard.js';
 import { outward } from '@mistriwork/engine/shared/mount.js';
 import { componentHrefs, uiKitHref } from '../app/appComponents.js';
+import { captureCompiledComponents } from '../app/componentCapture.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
 import { tenantComponentRoute } from '../http/componentRoutes.js';
@@ -366,14 +367,17 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
        names asked by every tenant's public doors (tenantPublicHttp.ts). One check for the App — its secret is the
        deployment's, in the verifier — never a tenant's, and never in anything a tenant or a visitor is sent. */
     const challenges = metadata.challenges === undefined ? undefined : challengesOf({ challenges: metadata.challenges }, 'commands');
-    const loaded = captureTenantData({
+    const compiledComponents = captureCompiledComponents(metadata.components);
+    const capturedLoaded = captureTenantData({
       ...metadata,
       commands: undefined,
       loaders: undefined,
       challenges: undefined,
       routes: undefined,
       middleware: undefined,
+      components: undefined,
     }) as unknown as LoadedApp;
+    const loaded: LoadedApp = compiledComponents ? Object.freeze({ ...capturedLoaded, components: compiledComponents }) : capturedLoaded;
     tenantIdentifier(loaded.path, 32768);
     tenantRecord(loaded.app);
     const challenge = namedChallenge(loaded.app.auth?.challenge, challenges, loaded.path);
@@ -746,9 +750,9 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const visitorFiles = new Set([
       ...Object.entries(loaded.components?.entries ?? {})
         .filter(([id]) => visitorComponents.has(id))
-        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]),
+        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? []), ...(entry.chunks ?? [])]),
       // The control kit draws the sign-in screen too.
-      ...(kit ? [kit.js, ...(kit.css ? [kit.css] : [])] : []),
+      ...(kit ? [kit.js, ...(kit.css ? [kit.css] : []), ...(kit.chunks ?? [])] : []),
     ]);
     const visitorHrefs =
       components && visitorComponents.size

@@ -329,14 +329,21 @@ const KIT_INDEX = '#uiKit';
 /** The index a build writes: each component's kind and served files, without the sources a watcher needs. */
 export function componentsIndex(
   compiled: CompiledComponents,
-): Record<string, { kind: string; js: string; css?: string; sharedCss?: string[] }> {
+): Record<string, { kind: string; js: string; css?: string; sharedCss?: string[]; chunks?: string[] }> {
   const { kit } = compiled;
   return Object.fromEntries([
-    ...Object.entries(compiled.entries).map(([id, { kind, js, css, sharedCss }]) => [
+    ...Object.entries(compiled.entries).map(([id, { kind, js, css, sharedCss, chunks }]) => [
       id,
-      { kind, js, ...(css ? { css } : {}), ...(sharedCss?.length ? { sharedCss } : {}) },
+      { kind, js, ...(css ? { css } : {}), ...(sharedCss?.length ? { sharedCss } : {}), ...(chunks?.length ? { chunks } : {}) },
     ]),
-    ...(kit ? [[KIT_INDEX, { kind: 'kit', js: kit.js, ...(kit.css ? { css: kit.css } : {}) }]] : []),
+    ...(kit
+      ? [
+          [
+            KIT_INDEX,
+            { kind: 'kit', js: kit.js, ...(kit.css ? { css: kit.css } : {}), ...(kit.chunks?.length ? { chunks: kit.chunks } : {}) },
+          ],
+        ]
+      : []),
   ]);
 }
 
@@ -344,27 +351,35 @@ async function readBuiltComponents(dir: string, index: string, verified?: Readon
   const indexBytes = verified?.get(index);
   const listed = JSON.parse(indexBytes ? indexBytes.toString('utf8') : await readFile(join(dir, index), 'utf8')) as Record<
     string,
-    { kind: 'section' | 'value' | 'kit'; js: string; css?: string; sharedCss?: string[] }
+    { kind: 'section' | 'value' | 'kit'; js: string; css?: string; sharedCss?: string[]; chunks?: string[] }
   >;
   const files: Record<string, string> = {};
   const entries: CompiledComponents['entries'] = {};
   let kit: CompiledComponents['kit'];
   const folder = join(dir, 'components');
   for (const [id, entry] of Object.entries(listed)) {
-    for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]) {
+    const chunkFiles = (entry.chunks ?? []).flatMap((chunk) => [chunk, `${chunk}.map`]);
+    for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? []), ...chunkFiles]) {
       if (Object.hasOwn(files, file)) continue;
       const cached = verified?.get(`components/${file}`);
       const text = cached !== undefined ? cached.toString('utf8') : await readFile(join(folder, file), 'utf8').catch(() => undefined);
       if (text === undefined && !file.endsWith('.map')) throw new Error(`${dir}: components/${file} is missing. ${rebuild}`);
       if (text !== undefined) files[file] = text;
     }
-    if (entry.kind === 'kit') kit = { js: entry.js, ...(entry.css ? { css: entry.css } : {}), sources: [] };
+    if (entry.kind === 'kit')
+      kit = {
+        js: entry.js,
+        ...(entry.css ? { css: entry.css } : {}),
+        ...(entry.chunks?.length ? { chunks: entry.chunks } : {}),
+        sources: [],
+      };
     else
       entries[id] = {
         kind: entry.kind,
         js: entry.js,
         ...(entry.css ? { css: entry.css } : {}),
         ...(entry.sharedCss?.length ? { sharedCss: entry.sharedCss } : {}),
+        ...(entry.chunks?.length ? { chunks: entry.chunks } : {}),
         sources: [],
       };
   }
