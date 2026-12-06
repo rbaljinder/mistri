@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/search-postgres",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "PostgreSQL tsvector + GIN search provider pack for mistri Apps, living beside your deployment's PostgreSQL database.",
   "keywords": [
     "mistri",
@@ -42,7 +42,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.4.2",
+    "@mistriwork/mistri": "1.4.3",
     "pg": "^8.0.0"
   },
   "peerDependenciesMeta": {
