@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { loadSsrPageComponent, rewriteHostImports } from '../packages/mistri/src/client/ssr/pageHost.js';
 import { componentChunks, componentCode, type CompiledComponents } from '../packages/mistri/src/server/app/appComponents.js';
+import { captureCompiledComponents } from '../packages/mistri/src/server/app/componentCapture.js';
 import { appDockerfile } from '../packages/mistri/src/server/build/dockerfile.js';
 import { buildFingerprints } from '../packages/mistri/src/server/tenant/tenantValidationRecord.js';
 import type { LoadedApp } from '../packages/mistri/src/server/app/apps.js';
@@ -189,4 +190,42 @@ test('@mistriwork/cloudflare env, probe short-circuit, and edge public cache saf
   } finally {
     (globalThis as Record<string, unknown>).caches = prevCaches;
   }
+});
+
+test('captureCompiledComponents preserves valid mapDir/maps and refuses invalid shapes', () => {
+  const maps = new Set(['entry-1.js.map']);
+  const captured = captureCompiledComponents({
+    entries: { 'page:home': { js: 'entry-1.js', sources: ['home.tsx'] } },
+    files: { 'entry-1.js': 'export default 1;' },
+    mapDir: '/tmp/app/components',
+    maps,
+  });
+  assert.ok(captured);
+  assert.equal(captured.mapDir, '/tmp/app/components');
+  assert.equal(captured.maps?.has('entry-1.js.map'), true);
+  // Mutating caller's Set must not affect the captured snapshot.
+  maps.add('tampered.js.map');
+  assert.equal(captured.maps?.has('tampered.js.map'), false);
+
+  assert.throws(() =>
+    captureCompiledComponents({
+      entries: {},
+      files: {},
+      mapDir: '',
+    }),
+  );
+  assert.throws(() =>
+    captureCompiledComponents({
+      entries: {},
+      files: {},
+      maps: ['not-a-set'],
+    }),
+  );
+  assert.throws(() =>
+    captureCompiledComponents({
+      entries: {},
+      files: {},
+      maps: new Set([123]),
+    }),
+  );
 });
