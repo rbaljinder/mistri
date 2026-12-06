@@ -15,7 +15,7 @@ import { isPromise } from 'node:util/types';
 import type { AggregateRequest, CteRequest, Filter, QueryRequest, ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
 import { startSpan, withSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
-import { captureTenantData, denyTenant, TenantContextError } from '@mistriwork/engine/server/evidence.js';
+import { captureTenantData, denyTenant, denyTenantFor, TenantContextError } from '@mistriwork/engine/server/evidence.js';
 import { cteTables } from '@mistriwork/engine/shared/cte.js';
 import type { TenantValue } from '@mistriwork/engine/shared/queryOperands.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
@@ -216,7 +216,7 @@ export async function resolveTenantPolicyRows<P>(options: {
       ? await (Promise.prototype.then.call(
           returned,
           (result: RowScope) => captureTenantData(result),
-          () => denyTenant(),
+          (error: unknown) => denyTenantFor(error),
         ) as Promise<RowScope>)
       : captureTenantData(returned);
     return { rows, touched: handle.touched };

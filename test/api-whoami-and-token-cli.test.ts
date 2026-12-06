@@ -374,7 +374,7 @@ test('GET /$whoami on a Tenant App returns tenantId and enforces live membership
   const storeBinding = { appId: 'depot', source: { id: 'business', connection: 'data' }, storeId: DEPOT_STORE };
   const db = new DatabaseSync(businessPath);
   t.after(() => db.close());
-  db.exec(`${DEPOT_TABLE('physical_item')}; ${DEPOT_ROWS('physical_item')}`);
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; ${DEPOT_TABLE('physical_item')}; ${DEPOT_ROWS('physical_item')}`);
   provisionSqliteTenantStore(businessPath, storeBinding);
 
   const maintenance = async (run: (admin: TenantStoreAdministration) => Promise<void>) => {

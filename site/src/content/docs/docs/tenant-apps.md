@@ -123,7 +123,7 @@ export default defineAppTenantPolicy({
   },
   support: { id: 'leads-support', version: '1', grants: [{ platformRole: 'automation', tenants: 'all', dealerRoles: ['staff'] }] },
   intake: { address: 'intake_address' },
-  public: { address: 'public_address' },
+  public: { address: 'public_address', pathPrefix: 'p' },
   resolvePublicRows: () => ({ listing: { groups: [[{ column: 'status', op: '=', value: 'published' }]] } }),
   assistant: { tokensPerTenantPerDay: 200_000, retentionDays: 30 },
   decisions: { callsPerTenantPerDay: 2_000, retentionDays: 180 },
@@ -157,7 +157,7 @@ export default defineAppTenantPolicy({
 | `support.grants`                         | `[{ platformRole, tenants: 'all' or [ids], dealerRoles }]`                                                   | required                                    | 1 to 256, one per platform role; 1024 tenants; 256 roles                                                                             |
 | `intake.address`                         | a text column of the profile table                                                                           | none: no public form or public command page | needs a `'platform'` table                                                                                                           |
 | `public.address`                         | a text column of the profile table                                                                           | none: no public reads                       | needs a `'platform'` table; comes with `resolvePublicRows`                                                                           |
-| `public.pathPrefix`                      | optional path prefix (e.g. `'/p'`) for clean `/<prefix>/<slug>/<view>` public URLs                          | none: uses `?via=` or mapped host           | leading `/`, non-reserved segment                                                                                                    |
+| `public.pathPrefix`                      | optional URL segment (e.g. `'p'`) for clean `/<prefix>/<slug>/<view>` public URLs                            | none: uses `?via=` or mapped host           | 1 to 64 letters/digits/`-`/`_`, non-reserved segment                                                                                 |
 | `resolvePublicRows`                      | `(visitor) => RowScope`                                                                                      | none                                        | comes with `public`                                                                                                                  |
 | `assistant.tokensPerTenantPerDay`        | tokens                                                                                                       | the App's own caps                          | 1 to 1000000000                                                                                                                      |
 | `assistant.retentionDays`                | days                                                                                                         | 90                                          | 1 to 3650                                                                                                                            |
@@ -513,7 +513,7 @@ options). Without `intake.address` such a page is refused as a public form is.
 
 A visitor may browse one tenant's public rows (`auth.public`) by that tenant's
 public address, `?via=<address>` on every page, on a clean path prefix when the
-policy opts into `public: { address, pathPrefix: '/p' }` (`/<prefix>/<slug>/<view>`),
+policy opts into `public: { address, pathPrefix: 'p' }` (`/<prefix>/<slug>/<view>`),
 or on the tenant's mapped host. Standalone tenant Apps can also declare
 `tenantDomain` or `hosts` in `mistri.json` (or `hosts` in `createHandler(...)`)
 for subdomain and custom-domain routing without needing `mistri suite`.

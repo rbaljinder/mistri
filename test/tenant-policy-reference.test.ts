@@ -106,8 +106,9 @@ test("the tenant docs' policy reference and example agree with the validator", a
       // A key left undefined is still named: delete it, as an author who never wrote it.
       if (key === undefined) delete (without as Record<string, unknown>)[part];
       else delete (without as Record<string, Record<string, unknown>>)[part][key];
-      // `public` and `resolvePublicRows` come together: either alone is refused, both absent is not.
-      if (part === 'public' || part === 'resolvePublicRows') {
+      // `public.address` and `resolvePublicRows` come together: either alone is refused, both absent is not.
+      // Optional keys under `public` (like `public.pathPrefix`) fall through to the optional check below.
+      if (path === 'public.address' || part === 'resolvePublicRows') {
         refuses(without, `${path} without its partner`);
         const neither = { ...without };
         delete (neither as Record<string, unknown>).public;
