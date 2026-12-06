@@ -54,12 +54,45 @@ function isSnapshot(value: unknown): value is FlagOverrideSnapshot {
   );
 }
 
+interface SealedFlagSnapshot {
+  readonly snap: FlagOverrideSnapshot;
+  readonly at: number;
+}
+
+function unwrapSealedSnapshot(value: unknown): { readonly snap: FlagOverrideSnapshot; readonly at: number } | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const obj = value as Record<string, unknown>;
+  if (isSnapshot(obj.snap) && typeof obj.at === 'number' && Number.isFinite(obj.at)) {
+    return { snap: obj.snap, at: obj.at };
+  }
+  if (isSnapshot(value)) return { snap: value, at: 0 };
+  return undefined;
+}
+
 /** Create a per-deployment L1 + L2 flag snapshot cache bound to the active shared cache hub. */
 export function createFlagSnapshotCache(options?: { readonly cache?: () => SharedCacheHandle | undefined }): FlagSnapshotCache {
   const resolveCache = options?.cache ?? activeSharedCache;
   const l1 = new Map<string, L1Entry>();
+  let l2FloorAt = 0;
+  const evictedScopeAt = new Map<string, number>();
+
+  const recordScopeEviction = (appId: string, environment: string, tenantId: string | null, at: number) => {
+    const scopeKey = `${appId}\u0000${environment}\u0000${tenantId ?? ''}`;
+    const prev = evictedScopeAt.get(scopeKey);
+    if (prev !== undefined && prev >= at) return;
+    evictedScopeAt.delete(scopeKey);
+    if (evictedScopeAt.size >= MAX_L1_ENTRIES * 2) evictedScopeAt.delete(evictedScopeAt.keys().next().value!);
+    evictedScopeAt.set(scopeKey, at);
+  };
+
+  const bumpFloor = () => {
+    const at = Date.now();
+    if (at > l2FloorAt) l2FloorAt = at;
+    l1.clear();
+  };
 
   const evictL1 = (appId: string, environment: string, tenantId: string | null) => {
+    recordScopeEviction(appId, environment, tenantId, Date.now());
     if (tenantId === null) {
       const prefix = `${appId}\u0000${environment}\u0000`;
       for (const key of l1.keys()) {
@@ -72,7 +105,7 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
 
   const onMessage = (payload: unknown) => {
     if (!payload || typeof payload !== 'object') {
-      l1.clear();
+      bumpFloor();
       return;
     }
     const msg = payload as Record<string, unknown>;
@@ -80,12 +113,12 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
       evictL1(msg.appId, msg.environment, typeof msg.tenantId === 'string' ? msg.tenantId : null);
       return;
     }
-    l1.clear();
+    bumpFloor();
   };
 
   const unsub = options?.cache
-    ? options.cache()?.subscribe(INVALIDATION_TOPIC, onMessage, () => l1.clear())
-    : onSharedInvalidation(INVALIDATION_TOPIC, onMessage, () => l1.clear());
+    ? options.cache()?.subscribe(INVALIDATION_TOPIC, onMessage, bumpFloor)
+    : onSharedInvalidation(INVALIDATION_TOPIC, onMessage, bumpFloor);
 
   const putL1 = (key: string, pair: FlagScopePair, now: number) => {
     if (l1.has(key)) l1.delete(key);
@@ -95,6 +128,17 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
       l1.delete(oldest);
     }
     l1.set(key, { pair, expiresAt: now + L1_TTL_MS });
+  };
+
+  const l2Fresh = (appId: string, environment: string, tenantId: string | null, at: number): boolean => {
+    if (l2FloorAt > 0 && at <= l2FloorAt) return false;
+    const globalFloor = evictedScopeAt.get(`${appId}\u0000${environment}\u0000`);
+    if (globalFloor !== undefined && at <= globalFloor) return false;
+    if (tenantId !== null) {
+      const tenantFloor = evictedScopeAt.get(`${appId}\u0000${environment}\u0000${tenantId}`);
+      if (tenantFloor !== undefined && at <= tenantFloor) return false;
+    }
+    return true;
   };
 
   return {
@@ -115,11 +159,17 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
       const tKey = scope.tenantId !== null ? l2Key(shared, scope.appId, scope.environment, scope.tenantId) : undefined;
       if (shared.canSeal) {
         const raw = await shared.mgetRaw(tKey ? [gKey, tKey] : [gKey]);
-        const gSnap = shared.openSealed<FlagOverrideSnapshot>('flags', gKey, raw[0]);
-        const tSnap = tKey ? shared.openSealed<FlagOverrideSnapshot>('flags', tKey, raw[1]) : null;
-        if (isSnapshot(gSnap) && (tKey === undefined || isSnapshot(tSnap))) {
+        const gOpened = unwrapSealedSnapshot(shared.openSealed<SealedFlagSnapshot | FlagOverrideSnapshot>('flags', gKey, raw[0]));
+        const tOpened = tKey
+          ? unwrapSealedSnapshot(shared.openSealed<SealedFlagSnapshot | FlagOverrideSnapshot>('flags', tKey, raw[1]))
+          : undefined;
+        if (
+          gOpened &&
+          l2Fresh(scope.appId, scope.environment, null, gOpened.at) &&
+          (tKey === undefined || (tOpened !== undefined && l2Fresh(scope.appId, scope.environment, scope.tenantId, tOpened.at)))
+        ) {
           metrics.cacheOps.record(1, { layer: 'flags_l2', result: 'hit' });
-          const pair = Object.freeze({ global: gSnap, tenant: tSnap ?? null });
+          const pair = Object.freeze({ global: gOpened.snap, tenant: tOpened ? tOpened.snap : null });
           putL1(key, pair, Date.now());
           return pair;
         }
@@ -127,10 +177,12 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
       }
 
       const fresh = await load();
-      putL1(key, fresh, Date.now());
+      const sealedAt = Date.now();
+      putL1(key, fresh, sealedAt);
       if (shared.canSeal) {
-        void shared.setSealed('flags', gKey, fresh.global, L2_TTL_MS);
-        if (tKey && fresh.tenant) void shared.setSealed('flags', tKey, fresh.tenant, L2_TTL_MS);
+        void shared.setSealed('flags', gKey, { snap: fresh.global, at: sealedAt } satisfies SealedFlagSnapshot, L2_TTL_MS);
+        if (tKey && fresh.tenant)
+          void shared.setSealed('flags', tKey, { snap: fresh.tenant, at: sealedAt } satisfies SealedFlagSnapshot, L2_TTL_MS);
       }
       return fresh;
     },

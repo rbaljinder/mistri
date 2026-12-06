@@ -134,7 +134,19 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     entries.delete(key);
     return true;
   };
+  let l2FloorAt = 0;
+  const droppedKeyAt = new Map<string, number>();
+  const revokedSessionAt = new Map<string, number>();
+  const recordFloor = (map: Map<string, number>, key: string, at: number) => {
+    const prev = map.get(key);
+    if (prev !== undefined && prev >= at) return;
+    map.delete(key);
+    if (map.size >= MAXIMUM) map.delete(map.keys().next().value!);
+    map.set(key, at);
+  };
   const endLocalSession = (sessionId: string) => {
+    const cache = l2();
+    if (cache) recordFloor(revokedSessionAt, cache.hashKey(sessionId), Date.now());
     for (const [key, entry] of entries) if (entry.session === sessionId) deleteLocal(key);
   };
   if (!l2Override) live.add(endLocalSession);
@@ -184,6 +196,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     const cache = l2();
     if (!cache) return;
     if (msg.kind === 'drop' && typeof msg.keyHash === 'string') {
+      recordFloor(droppedKeyAt, msg.keyHash, Date.now());
       if (indexedCache === cache) {
         const key = byKeyHash.get(msg.keyHash);
         if (key !== undefined && deleteLocal(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
@@ -196,6 +209,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
         }
       }
     } else if (msg.kind === 'endSession' && typeof msg.sessionHash === 'string') {
+      recordFloor(revokedSessionAt, msg.sessionHash, Date.now());
       if (indexedCache === cache) {
         const group = bySessionHash.get(msg.sessionHash);
         if (group) {
@@ -214,6 +228,8 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
     }
   };
   const flushLocal = () => {
+    const at = Date.now();
+    if (at > l2FloorAt) l2FloorAt = at;
     if (entries.size > 0) metrics.cacheOps.record(entries.size, { layer: 'admission_l1', result: 'evict' });
     entries.clear();
     clearIndexes();
@@ -246,15 +262,26 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       if (retired || fresh.has(request as object)) return { key: found.key };
       const cache = l2();
       if (!cache?.canSeal) return { key: found.key };
-      const entryKey = `adm:e:${cache.hashKey(found.key)}`;
-      const revKey = `adm:rev:${cache.hashKey(found.session)}`;
+      const keyHash = cache.hashKey(found.key);
+      const sessionHash = cache.hashKey(found.session);
+      const entryKey = `adm:e:${keyHash}`;
+      const revKey = `adm:rev:${sessionHash}`;
       const [rawEntry, rawRev] = await cache.mgetRaw([entryKey, revKey]);
       if (retired || rawRev !== undefined || rawEntry === undefined) {
         metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
         return { key: found.key };
       }
-      const opened = cache.openSealed<{ evidence?: unknown }>('admission', entryKey, rawEntry);
+      const opened = cache.openSealed<{ evidence?: unknown; at?: unknown }>('admission', entryKey, rawEntry);
       if (!opened || !opened.evidence || typeof opened.evidence !== 'object') {
+        metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
+        return { key: found.key };
+      }
+      const sealedAt = typeof opened.at === 'number' && Number.isFinite(opened.at) ? opened.at : 0;
+      if (
+        (l2FloorAt > 0 && sealedAt <= l2FloorAt) ||
+        (droppedKeyAt.get(keyHash) ?? -1) >= sealedAt ||
+        (revokedSessionAt.get(sessionHash) ?? -1) >= sealedAt
+      ) {
         metrics.cacheOps.record(1, { layer: 'admission_l2', result: 'miss' });
         return { key: found.key };
       }
@@ -279,9 +306,10 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       keepLocal(key, session, evidence);
       const cache = l2();
       if (cache?.canSeal) {
-        const ttlMs = evidence.validUntil - Date.now();
+        const at = Date.now();
+        const ttlMs = evidence.validUntil - at;
         if (ttlMs > 0) {
-          void cache.setSealed('admission', `adm:e:${cache.hashKey(key)}`, { evidence }, ttlMs);
+          void cache.setSealed('admission', `adm:e:${cache.hashKey(key)}`, { evidence, at }, ttlMs);
         }
       }
     },
@@ -291,6 +319,7 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       const cache = l2();
       if (cache) {
         const keyHash = cache.hashKey(key);
+        recordFloor(droppedKeyAt, keyHash, Date.now());
         void cache.deleteKey(`adm:e:${keyHash}`);
         void cache.publish('admission.evict', { kind: 'drop', keyHash });
       }
