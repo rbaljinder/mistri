@@ -376,7 +376,13 @@ export async function createPostgresApiReadOwner(
           }
           const queryText = 'query' in input ? input.query : '';
           const isDataRead = !spec && !feed && !asyncapi && !tools;
-          const lanePinnedMeta = isDataRead ? laneMeta(lane, pinned.schema) : undefined;
+          const lanePinnedMeta = isDataRead
+            ? laneMeta(
+                lane,
+                laneSchemas.get(lane) ??
+                  map(lane, { assertCurrent: current, schema: pinned.schema } as unknown as PinnedPostgresRead).schema,
+              )
+            : undefined;
           const asked = lanePinnedMeta && queryText.length > 0 ? chosenAskOf(frozenApp, lanePinnedMeta.schema, queryText) : undefined;
           const hasChosen = asked !== undefined && Object.keys(asked).length > 0;
           const needsMultiStatement = queryText.length > 0 && (/(?:^|&)count=true(?:&|$)/i.test(queryText) || hasChosen);
