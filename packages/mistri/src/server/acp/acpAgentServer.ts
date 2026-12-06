@@ -18,6 +18,7 @@ import { createPermissionBroker, type PermissionBroker, type PermissionMode } fr
 import { defineTool, type AgentDefinition, type AgentPrincipal, type ToolDefinition } from '../agents/agentPrimitives.js';
 import { runAgentTurn } from '../agents/agentRunner.js';
 import { createMcpClient } from '../mcp/mcpClient.js';
+import type { McpClient } from '../mcp/mcpTypes.js';
 import { mcpToolsToAgentTools } from '../mcp/mcpAgentBridge.js';
 
 export interface MistriAcpSlashCommandResult {
@@ -64,6 +65,9 @@ interface ActiveSession {
   readonly broker: PermissionBroker;
   readonly history: ModelMessage[];
   readonly mcpServers: readonly Record<string, unknown>[];
+  mcpClients?: McpClient[];
+  mcpTools?: readonly ToolDefinition[];
+  mcpInitialized?: boolean;
   activeTurn?: AbortController;
 }
 
@@ -369,8 +373,8 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
 
             // 2. Run the configured Mistri `defineAgent` + `model` if present!
             if (options.agent && options.model) {
-              // Attach any HTTP MCP servers provided by the ACP client in `session/new.mcpServers`.
-              const mcpClients = [];
+              // Attach any HTTP MCP servers provided by the ACP client in `session/new.mcpServers`,
+              // reusing connected McpClient instances and discovered tools across turns of this session.
               const extraTools: ToolDefinition[] = [];
               const existingNames = new Set((options.agent.tools ?? []).map((t) => t.name));
               for (const fsTool of buildClientFsTools(sid)) {
@@ -379,95 +383,99 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
                   existingNames.add(fsTool.name);
                 }
               }
-              for (const srv of session.mcpServers) {
-                if (srv.type === 'http' && typeof srv.url === 'string' && typeof srv.name === 'string') {
-                  const hdrs: Record<string, string> = {};
-                  if (Array.isArray(srv.headers)) {
-                    for (const h of srv.headers) {
-                      if (h && typeof h === 'object' && typeof (h as { name?: unknown }).name === 'string') {
-                        hdrs[String((h as { name: string }).name)] = String((h as { value?: unknown }).value ?? '');
+              if (!session.mcpInitialized && session.mcpServers.length > 0) {
+                const clients: McpClient[] = [];
+                const adaptedTools: ToolDefinition[] = [];
+                for (const srv of session.mcpServers) {
+                  if (srv.type === 'http' && typeof srv.url === 'string' && typeof srv.name === 'string') {
+                    const hdrs: Record<string, string> = {};
+                    if (Array.isArray(srv.headers)) {
+                      for (const h of srv.headers) {
+                        if (h && typeof h === 'object' && typeof (h as { name?: unknown }).name === 'string') {
+                          hdrs[String((h as { name: string }).name)] = String((h as { value?: unknown }).value ?? '');
+                        }
                       }
                     }
-                  }
-                  const mcp = createMcpClient({ url: srv.url, headers: hdrs, statelessFirst: true });
-                  try {
-                    const adapted = await mcpToolsToAgentTools(mcp, {
-                      namespace: srv.name,
-                      authority: 'auto-from-annotations',
-                      signal: ac.signal,
-                    });
-                    mcpClients.push(mcp);
-                    for (const t of adapted) {
-                      if (!existingNames.has(t.name)) {
-                        extraTools.push(t);
-                        existingNames.add(t.name);
-                      }
+                    const mcp = createMcpClient({ url: srv.url, headers: hdrs, statelessFirst: true });
+                    try {
+                      const adapted = await mcpToolsToAgentTools(mcp, {
+                        namespace: srv.name,
+                        authority: 'auto-from-annotations',
+                        signal: ac.signal,
+                      });
+                      clients.push(mcp);
+                      adaptedTools.push(...adapted);
+                    } catch {
+                      await mcp.close();
                     }
-                  } catch {
-                    await mcp.close();
                   }
+                }
+                session.mcpClients = clients;
+                session.mcpTools = adaptedTools;
+                session.mcpInitialized = true;
+              }
+              for (const t of session.mcpTools ?? []) {
+                if (!existingNames.has(t.name)) {
+                  extraTools.push(t);
+                  existingNames.add(t.name);
                 }
               }
 
-              try {
-                const effectiveAgent: AgentDefinition = extraTools.length
-                  ? { ...options.agent, tools: [...(options.agent.tools ?? []), ...extraTools] }
-                  : options.agent;
-                const turn = await runAgentTurn(effectiveAgent, text, {
-                  model: options.model,
-                  principal,
-                  history: session.history,
-                  sessionId: sid,
-                  permissions: session.broker,
-                  signal: ac.signal,
-                  emit: (ev) => {
-                    if (ev.event === 'text' && typeof ev.data.delta === 'string') {
-                      sendText(ev.data.delta);
-                    } else if (ev.event === 'reasoning' && typeof ev.data.delta === 'string') {
-                      peer.notify('session/update', {
-                        sessionId: sid,
-                        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ev.data.delta } },
-                      });
-                    } else if (ev.event === 'plan' && Array.isArray(ev.data.entries)) {
-                      peer.notify('session/update', {
-                        sessionId: sid,
-                        update: { sessionUpdate: 'plan', entries: ev.data.entries },
-                      });
-                    } else if (ev.event === 'tool_call') {
-                      peer.notify('session/update', {
-                        sessionId: sid,
-                        update: {
-                          sessionUpdate: 'tool_call',
-                          toolCallId: String(ev.data.id ?? ''),
-                          title: String(ev.data.title ?? ev.data.name ?? 'tool'),
-                          kind: String(ev.data.kind ?? 'tool'),
-                          status: 'in_progress',
-                          rawInput: ev.data.input ?? {},
-                        },
-                      });
-                    } else if (ev.event === 'tool_call_update') {
-                      peer.notify('session/update', {
-                        sessionId: sid,
-                        update: {
-                          sessionUpdate: 'tool_call_update',
-                          toolCallId: String(ev.data.id ?? ''),
-                          status: ev.data.status === 'failed' ? 'failed' : 'completed',
-                          ...(ev.data.output !== undefined ? { rawOutput: ev.data.output } : {}),
-                          ...(ev.data.error !== undefined ? { rawOutput: ev.data.error } : {}),
-                        },
-                      });
-                    }
-                  },
-                });
-                if (text) session.history.push({ role: 'user', content: text });
-                if (turn.text) session.history.push({ role: 'assistant', content: turn.text });
-                if (session.history.length > MAX_SESSION_HISTORY) {
-                  session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
-                }
-                return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
-              } finally {
-                await Promise.allSettled(mcpClients.map((c) => c.close()));
+              const effectiveAgent: AgentDefinition = extraTools.length
+                ? { ...options.agent, tools: [...(options.agent.tools ?? []), ...extraTools] }
+                : options.agent;
+              const turn = await runAgentTurn(effectiveAgent, text, {
+                model: options.model,
+                principal,
+                history: session.history,
+                sessionId: sid,
+                permissions: session.broker,
+                signal: ac.signal,
+                emit: (ev) => {
+                  if (ev.event === 'text' && typeof ev.data.delta === 'string') {
+                    sendText(ev.data.delta);
+                  } else if (ev.event === 'reasoning' && typeof ev.data.delta === 'string') {
+                    peer.notify('session/update', {
+                      sessionId: sid,
+                      update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ev.data.delta } },
+                    });
+                  } else if (ev.event === 'plan' && Array.isArray(ev.data.entries)) {
+                    peer.notify('session/update', {
+                      sessionId: sid,
+                      update: { sessionUpdate: 'plan', entries: ev.data.entries },
+                    });
+                  } else if (ev.event === 'tool_call') {
+                    peer.notify('session/update', {
+                      sessionId: sid,
+                      update: {
+                        sessionUpdate: 'tool_call',
+                        toolCallId: String(ev.data.id ?? ''),
+                        title: String(ev.data.title ?? ev.data.name ?? 'tool'),
+                        kind: String(ev.data.kind ?? 'tool'),
+                        status: 'in_progress',
+                        rawInput: ev.data.input ?? {},
+                      },
+                    });
+                  } else if (ev.event === 'tool_call_update') {
+                    peer.notify('session/update', {
+                      sessionId: sid,
+                      update: {
+                        sessionUpdate: 'tool_call_update',
+                        toolCallId: String(ev.data.id ?? ''),
+                        status: ev.data.status === 'failed' ? 'failed' : 'completed',
+                        ...(ev.data.output !== undefined ? { rawOutput: ev.data.output } : {}),
+                        ...(ev.data.error !== undefined ? { rawOutput: ev.data.error } : {}),
+                      },
+                    });
+                  }
+                },
+              });
+              if (text) session.history.push({ role: 'user', content: text });
+              if (turn.text) session.history.push({ role: 'assistant', content: turn.text });
+              if (session.history.length > MAX_SESSION_HISTORY) {
+                session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
               }
+              return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
             }
 
             // 3. No model configured: guide the user to slash commands or setting a model API key.
@@ -489,8 +497,26 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
     },
   });
 
+  let mcpClosed = false;
+  const closeAllMcp = () => {
+    if (mcpClosed) return Promise.resolve();
+    mcpClosed = true;
+    const all: McpClient[] = [];
+    for (const s of sessions.values()) {
+      if (s.mcpClients) {
+        all.push(...s.mcpClients);
+        s.mcpClients = undefined;
+      }
+    }
+    return Promise.allSettled(all.map((c) => c.close())).then(() => undefined);
+  };
+  const closed = peer.closed.then(closeAllMcp, closeAllMcp);
+
   return Object.freeze({
-    closed: peer.closed,
-    close: () => peer.close(),
+    closed,
+    close: () => {
+      peer.close();
+      void closeAllMcp();
+    },
   });
 }

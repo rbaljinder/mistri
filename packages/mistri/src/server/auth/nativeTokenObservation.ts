@@ -417,6 +417,42 @@ export async function acquirePostgresTokenObservation(
           return Object.freeze({ stage: 'token-handoff' as const, outcome: 'uncertain' as const });
         }
       },
+      /** Fresh native observation reusing the admitted handle's knownSubject so PostgreSQL runs one locked CTE instead of two queries. */
+      reverify: async (credential: unknown, expectedHandle: unknown): Promise<void> => {
+        try {
+          current();
+          if (!expectedHandle || typeof expectedHandle !== 'object' || isProxy(expectedHandle)) return refuse();
+          const expected = handles.get(expectedHandle);
+          if (!expected || !(expected.expiresAt > Date.now())) return refuse();
+          const observed = await transaction(
+            (client, operations, tableLocked) =>
+              observePostgresAccountToken(
+                client,
+                operations,
+                {
+                  app: observeInput.app,
+                  schema: observeInput.schema,
+                  storeId,
+                  assertCurrent: current,
+                  trust,
+                  tableLocked,
+                  knownSubject: expected.subject,
+                  ...owner.oauthOf(runtime),
+                },
+                credential,
+                Date.now,
+                commandContext?.catalog,
+                tenant,
+              ),
+            true,
+          );
+          current();
+          if (!(observed.expiresAt > Date.now()) || JSON.stringify(observed) !== JSON.stringify(expected)) return refuse();
+        } catch (error) {
+          if (error instanceof ApiTokenStoreUnavailable) throw error;
+          return refuse();
+        }
+      },
       retire: async () => {
         retired = true;
         tokenCache.clear();

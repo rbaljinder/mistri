@@ -19,16 +19,20 @@ const MAX_AGENT_STREAMS = 512;
 const MAX_AGENT_STREAMS_PER_ACCOUNT = 8;
 const HEARTBEAT_MS = 25_000;
 const LIFETIME_MS = 10 * 60_000;
+const MAX_BACKLOG_BYTES = 64 * 1024;
+const STALLED_MS = 10_000;
 const SESSION_ID_RE = /^[A-Za-z0-9._:/-]{1,128}$/;
 
 interface OpenStream {
   readonly res: ServerResponse;
   readonly account: string;
+  readonly writeHeartbeat: () => void;
   readonly close: () => void;
 }
 
 const openStreams = new Set<OpenStream>();
 const streamsByAccount = new Map<string, number>();
+let sharedHeartbeat: ReturnType<typeof setInterval> | undefined;
 
 /** End every open `/api/agent-stream` SSE connection during server shutdown. */
 export function closeAgentStreams(): void {
@@ -88,19 +92,23 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
 
   let closed = false;
   let unsubscribe = () => {};
-  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
+  let stalledSince: number | undefined;
 
   const entry: OpenStream = {
     res,
     account,
+    writeHeartbeat: () => writeChunk(': ping\n\n'),
     close: () => {
       if (closed) return;
       closed = true;
       unsubscribe();
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (lifetimeTimer) clearTimeout(lifetimeTimer);
       openStreams.delete(entry);
+      if (!openStreams.size && sharedHeartbeat) {
+        clearInterval(sharedHeartbeat);
+        sharedHeartbeat = undefined;
+      }
       const next = (streamsByAccount.get(account) ?? 1) - 1;
       if (next <= 0) streamsByAccount.delete(account);
       else streamsByAccount.set(account, next);
@@ -114,20 +122,36 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
     },
   };
 
-  openStreams.add(entry);
-  streamsByAccount.set(account, currentForAccount + 1);
-
   const writeChunk = (chunk: string) => {
     if (closed || req.destroyed || res.destroyed || res.writableEnded) {
       entry.close();
       return;
     }
+    if (res.writableLength > MAX_BACKLOG_BYTES) {
+      const now = Date.now();
+      stalledSince ??= now;
+      if (now - stalledSince > STALLED_MS) {
+        entry.close();
+        res.destroy();
+      }
+      return;
+    }
+    stalledSince = undefined;
     try {
       res.write(chunk);
     } catch {
       entry.close();
     }
   };
+
+  openStreams.add(entry);
+  streamsByAccount.set(account, currentForAccount + 1);
+  if (!sharedHeartbeat) {
+    sharedHeartbeat = setInterval(() => {
+      for (const stream of [...openStreams]) stream.writeHeartbeat();
+    }, HEARTBEAT_MS);
+    sharedHeartbeat.unref?.();
+  }
 
   req.once('close', entry.close);
   req.once('aborted', entry.close);
@@ -144,8 +168,6 @@ export async function agentStreamRoute(ctx: RequestContext): Promise<boolean> {
     ...(ownerId ? { ownerId } : {}),
   });
 
-  heartbeatTimer = setInterval(() => writeChunk(': ping\n\n'), HEARTBEAT_MS);
-  heartbeatTimer.unref?.();
   lifetimeTimer = setTimeout(() => {
     writeChunk(`event: end\ndata: ${JSON.stringify({ reason: 'lifetime' })}\n\n`);
     entry.close();
