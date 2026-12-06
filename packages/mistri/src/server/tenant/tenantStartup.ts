@@ -20,6 +20,7 @@ import {
 } from '../../shared/app.js';
 import { GENERATED_TYPE_FILES } from '../formatterConfig.js';
 import { appRoutes, commandsInWords, LOADED_APP_KEYS, type LoadedApp } from '../app/apps.js';
+import { captureCompiledComponents } from '../app/componentCapture.js';
 import { appCatalogs, MessageSayer } from '../app/appMessages.js';
 import type { SuiteLinkSurface } from '../app/suiteLinks.js';
 import { tenantAuthoringSchema } from './tenantVisibleFields.js';
@@ -121,12 +122,21 @@ export async function prepareTenantStartup(
   // descriptors before separating trusted handlers from the data declaration.
   const given = tenantOptions(input, ['loaded', 'connections', 'policyFile', 'commandsFile', 'jobsFile']);
   const metadata = tenantOptions(given.loaded, LOADED_APP_KEYS);
+  captureCompiledComponents(metadata.components);
   const commandModule = metadata.commands === undefined ? undefined : tenantOptions(metadata.commands, ['file', 'registry']);
   const discovered = commandModule ? defineCommands(commandModule.registry as NonNullable<LoadedApp['commands']>['registry']) : undefined;
   const { loaded, connections, policyFile, commandsFile, jobsFile } = captureTenantData({
     ...given,
-    // A page's loaders, challenges, and custom routes/middleware are code beside the commands: not tenant data to capture.
-    loaded: { ...metadata, commands: undefined, loaders: undefined, challenges: undefined, routes: undefined, middleware: undefined },
+    // A page's loaders, challenges, custom routes/middleware, and compiled browser components are code beside the commands: not tenant data to capture.
+    loaded: {
+      ...metadata,
+      commands: undefined,
+      loaders: undefined,
+      challenges: undefined,
+      routes: undefined,
+      middleware: undefined,
+      components: undefined,
+    },
   }) as unknown as TenantStartupOptions;
   const app = loaded.app,
     source = homeSourceOf(app);

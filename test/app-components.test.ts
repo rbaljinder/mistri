@@ -19,10 +19,14 @@ import { componentPropValues, MAX_CUSTOM_READS, parseComponentDecl } from '../pa
 import { appComponents } from '../packages/mistri/src/shared/appComponentPlaces.js';
 import { parseAppConfig, type AppDef } from '../packages/mistri/src/shared/app.js';
 import { parsePagesConfig, validatePage, type PageDef } from '../packages/engine/src/shared/page.js';
-import { compileComponents } from '../packages/mistri/src/server/app/appComponents.js';
+import { compileComponents, componentChunks } from '../packages/mistri/src/server/app/appComponents.js';
+import { captureCompiledComponents } from '../packages/mistri/src/server/app/componentCapture.js';
 import { componentsIndex } from '../packages/mistri/src/server/app/appBuild.js';
 import { withHead } from '../packages/engine/src/server/clientHttp.js';
-import { withHostPaths } from '../packages/mistri/src/server/http/componentRoutes.js';
+import { tenantComponentRoute, withHostPaths } from '../packages/mistri/src/server/http/componentRoutes.js';
+import { rewriteHostImports } from '../packages/mistri/src/client/ssr/pageHost.js';
+import { captureTenantData, refusalReasons, TenantContextError } from '../packages/engine/src/server/evidence.js';
+import { startupReport } from '../packages/engine/src/shared/refusal.js';
 import { HAND_ROLES, lintComponents, NATIVE_CONTROLS } from '../packages/mistri/src/server/app/componentLint.js';
 import { componentCode } from '../packages/mistri/src/server/build/checkProblems.js';
 import { hostModuleSource } from '../packages/mistri/src/server/app/componentSdk.js';
@@ -823,5 +827,122 @@ describe('first-class host UI deduplication across custom pages', () => {
     /* The primitives' sheet stands on the charts', so a component that imports a primitive already has it. */
     assert.equal(await leading('sheet-charts-control', control, '@mistriwork/ui/styles/surfaces/charts.css'), undefined);
     assert.equal(await leading('sheet-primitives-control', control, '@mistriwork/ui/styles/surfaces/primitives.css'), undefined);
+  });
+
+  test('code-splits dynamic imports into lazy chunks served with host-SDK rewriting, visitor gating, and SSR chunk resolution', async () => {
+    const splitDir = dir('code-split', {
+      'pages/shared.ts': 'let counter = 0;\nexport function bump() { return ++counter; }\n',
+      'pages/heavyGrammar.tsx':
+        "import { useState } from 'react';\nimport { bump } from './shared.js';\nexport const HEAVY_PAYLOAD = 'x'.repeat(8192);\nexport function HeavyViewer() { const [n] = useState(() => bump()); return <div>{HEAVY_PAYLOAD.length}:{n}</div>; }\n",
+      'pages/workbench.page.tsx':
+        "import { definePage } from '@mistriwork/mistri/page';\nimport { bump } from './shared.js';\nexport default definePage({ label: 'Workbench', reads: [], component: () => { const load = () => import('./heavyGrammar.js'); return <div data-count={bump()}>{String(typeof load)}</div>; } });\n",
+      'pages/review.page.tsx':
+        "import { definePage } from '@mistriwork/mistri/page';\nexport default definePage({ label: 'Review', reads: [], component: () => { const load = () => import('./heavyGrammar.js'); return <div>{String(typeof load)}</div>; } });\n",
+    });
+
+    const compiled = (await compileComponents(
+      splitDir,
+      new Map([
+        ['workbench', { id: 'workbench', module: './pages/workbench.page.tsx', kind: 'page' }],
+        ['review', { id: 'review', module: './pages/review.page.tsx', kind: 'page' }],
+      ]),
+    ))!;
+
+    const wbEntry = compiled.entries.workbench;
+    assert.ok(wbEntry.chunks && wbEntry.chunks.length > 0, 'dynamic import emits lazy chunks');
+    const entryJs = compiled.files[wbEntry.js];
+    assert.ok(!entryJs.includes('HEAVY_PAYLOAD'), 'lazy module stays out of the initial entry bundle');
+    const heavyChunk = wbEntry.chunks.find((name) => compiled.files[name]?.includes('HEAVY_PAYLOAD'));
+    assert.ok(heavyChunk, 'lazy chunk holds the dynamically imported module');
+    assert.ok(Object.hasOwn(compiled.files, `${heavyChunk}.map`), 'lazy chunk emits a hidden source map');
+    assert.match(withHostPaths(compiled.files, heavyChunk, ''), /\/_mistri\/sdk\/[0-9a-f]{10}\/react\.js/);
+
+    const index = componentsIndex(compiled);
+    assert.deepEqual(index.workbench.chunks, wbEntry.chunks);
+
+    /* Serve the lazy chunk through tenantComponentRoute (including mixed-case Rolldown hashes). */
+    const served = async (path: string, signedIn: boolean, visitorFiles: ReadonlySet<string>) => {
+      let status = 0;
+      const chunks: Buffer[] = [];
+      const req = { method: 'GET', headers: {} } as unknown as import('node:http').IncomingMessage;
+      const res = {
+        writeHead(code: number) {
+          status = code;
+          return this;
+        },
+        end(body?: string | Buffer) {
+          if (body) chunks.push(Buffer.isBuffer(body) ? body : Buffer.from(body));
+        },
+      } as unknown as import('node:http').ServerResponse;
+      await tenantComponentRoute({ req, res }, path, 'app', compiled.files, async () => signedIn, '', visitorFiles);
+      return { status, body: Buffer.concat(chunks).toString('utf8') };
+    };
+
+    const visitorFiles = new Set([wbEntry.js, ...wbEntry.chunks]);
+    const chunkReply = await served(`/app/_components/${heavyChunk}`, false, visitorFiles);
+    assert.equal(chunkReply.status, 200);
+    assert.match(chunkReply.body, /\/_mistri\/sdk\/[0-9a-f]{10}\/react\.js/);
+
+    const mapVisitorReply = await served(`/app/_components/${heavyChunk}.map`, false, visitorFiles);
+    assert.equal(mapVisitorReply.status, 404, 'visitors never receive chunk source maps');
+
+    const mapMemberReply = await served(`/app/_components/${heavyChunk}.map`, true, visitorFiles);
+    assert.equal(mapMemberReply.status, 200, 'signed-in members receive chunk source maps');
+
+    /* SSR static chunk resolution inlines static relative chunk imports as data: URLs. */
+    const ssrChunks = componentChunks(compiled, ['workbench']);
+    assert.ok(ssrChunks && Object.keys(ssrChunks).length === wbEntry.chunks.length);
+    const rewrittenForSsr = rewriteHostImports(entryJs, ssrChunks);
+    assert.match(rewrittenForSsr, /data:text\/javascript;charset=utf-8,/);
+  });
+
+  test('captureCompiledComponents snapshots >16 MB compiled assets outside captureTenantData while rejecting proxies and accessors', () => {
+    const bigJs = `export default function Big() { return "${'a'.repeat(10_000_000)}"; }\n`;
+    const bigMap = JSON.stringify({ version: 3, sources: ['big.tsx'], mappings: 'A'.repeat(10_000_000) });
+    const compiled = {
+      entries: {
+        workbench: {
+          kind: 'page' as const,
+          js: 'workbench-1234567890ab.js',
+          chunks: ['chunk-abc1234567-AbC_9.js'],
+          sources: ['pages/wb.tsx'],
+        },
+      },
+      files: {
+        'workbench-1234567890ab.js': bigJs,
+        'workbench-1234567890ab.js.map': bigMap,
+        'chunk-abc1234567-AbC_9.js': 'export const ok = 1;\n',
+      },
+    };
+
+    /* Raw captureTenantData rejects >16 MB and records the exact limit cause for startup diagnostics. */
+    assert.throws(
+      () => captureTenantData(compiled),
+      (err: unknown) => {
+        assert.ok(err instanceof TenantContextError);
+        assert.deepEqual(refusalReasons(err), ['characters exceeded 16777216']);
+        assert.match(startupReport(err), /characters exceeded 16777216/);
+        return true;
+      },
+    );
+
+    /* captureCompiledComponents keeps >20 MB of compiled assets frozen and detached without hitting the 16 MB cap. */
+    const snapped = captureCompiledComponents(compiled)!;
+    assert.ok(Object.isFrozen(snapped));
+    assert.ok(Object.isFrozen(snapped.files));
+    assert.equal(snapped.files['workbench-1234567890ab.js'], bigJs);
+    assert.equal(snapped.entries.workbench.js, 'workbench-1234567890ab.js');
+
+    /* Security boundaries remain strict: proxies and getters on files are still rejected. */
+    assert.throws(
+      () => captureCompiledComponents({ entries: {}, files: new Proxy({}, {}) }),
+      (err: unknown) => err instanceof TenantContextError,
+    );
+    const getterFiles = {};
+    Object.defineProperty(getterFiles, 'evil.js', { enumerable: true, get: () => 'boom' });
+    assert.throws(
+      () => captureCompiledComponents({ entries: {}, files: getterFiles }),
+      (err: unknown) => err instanceof TenantContextError,
+    );
   });
 });

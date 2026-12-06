@@ -228,11 +228,11 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
         const [PageComponent, loadedLayouts] = await Promise.all([
-          loadSsrPageComponent(input.code, hostModules),
+          loadSsrPageComponent(input.code, hostModules, input.chunks),
           Promise.all(
             (input.layouts ?? []).map(async (layout) => ({
               id: layout.id,
-              Component: await loadSsrPageComponent(layout.code, hostModules),
+              Component: await loadSsrPageComponent(layout.code, hostModules, input.chunks),
             })),
           ),
         ]);

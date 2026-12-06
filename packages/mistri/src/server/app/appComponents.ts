@@ -42,6 +42,8 @@ interface CompiledComponent {
   css?: string;
   /** Shared stylesheets deduplicated across multiple components (loaded before `css`). */
   sharedCss?: string[];
+  /** Code-split JS chunks emitted beside the entry (`import()` / shared helpers). */
+  chunks?: string[];
   /** Relative to the App directory: what `mistri check` lints. */
   sources: string[];
 }
@@ -51,7 +53,7 @@ export interface CompiledComponents {
   entries: Record<string, CompiledComponent>;
   files: Record<string, string>;
   /** The App's control kit (`uiKit`, Preview): served from the same place, named `ui-kit-<hash>`. */
-  kit?: { js: string; css?: string; sources: string[] };
+  kit?: { js: string; css?: string; chunks?: string[]; sources: string[] };
 }
 
 const APP_DSL = fileURLToPath(new URL('../../../schema/app.mjs', import.meta.url));
@@ -301,14 +303,25 @@ export async function compilePageModule(dir: string, decl: ComponentDecl): Promi
   return bundler ? (await compileOne(bundler, dir, decl, false)).code : undefined;
 }
 
+const ENTRY_PLACEHOLDER = '__mistri_entry__.js';
+
 interface CompiledCssUnit {
   readonly key: string;
   readonly css: string;
 }
 
+interface CompiledChunk {
+  readonly fileName: string;
+  readonly code: string;
+  readonly map: string;
+  readonly imports: readonly string[];
+  readonly dynamicImports: readonly string[];
+}
+
 interface CompiledOutput {
   code: string;
   map: string;
+  chunks: readonly CompiledChunk[];
   css: string;
   cssUnits: readonly CompiledCssUnit[];
   sources: string[];
@@ -337,6 +350,7 @@ async function compileOne(
   minify: boolean,
   shared: readonly string[] = [],
   kit = false,
+  codeSplitting = false,
 ): Promise<CompiledOutput> {
   const entry = resolve(dir, decl.module);
   const at = kit ? `the UI kit (${decl.module})` : `the component "${decl.id}" (${decl.module})`;
@@ -349,7 +363,10 @@ async function compileOne(
   }
   const root = real(dir);
   if (!inside(file, root)) throw new Error(`${at} resolves outside the App directory. A component's module lives inside it.`);
-  const cacheKey = !shared.length ? `${root}\0${decl.id}\0${decl.kind}\0${file}\0${minify ? 1 : 0}\0${kit ? 1 : 0}` : undefined;
+  const hostVer = codeSplitting ? hostVersion() : '';
+  const cacheKey = !shared.length
+    ? `${root}\0${decl.id}\0${decl.kind}\0${file}\0${minify ? 1 : 0}\0${kit ? 1 : 0}\0${codeSplitting ? hostVer : 0}`
+    : undefined;
   if (cacheKey) {
     const hit = COMPILE_CACHE.get(cacheKey);
     if (hit && hit.stamps.every(([abs, prev]) => statStamp(abs) === prev)) {
@@ -395,9 +412,9 @@ async function compileOne(
          before the module itself, each once — the cascade order a page would get. */
       const seen = new Set<string>();
       order = [];
-      /* A module reached by `import()` is inlined into the one script (no code splitting), so its stylesheet
-         ships with it too: walked after everything the entry imports, as a page would load it later. Left out,
-         a component's lazily loaded part drew without its rules (a field report). */
+      /* A module reached by `import()` ships its stylesheet beside the entry too: walked after everything
+         the entry imports, as a page would load it later. Left out, a component's lazily loaded part drew
+         without its rules (a field report). */
       const later: string[] = [];
       const visit = (id: string) => {
         if (seen.has(id)) return;
@@ -427,7 +444,14 @@ async function compileOne(
       resolve: { extensionAlias: { '.js': ['.ts', '.tsx', '.js', '.jsx'] } },
       plugins: [boundary],
       logLevel: 'silent',
-      output: { dir: root, format: 'esm', sourcemap: 'hidden', minify, codeSplitting: false },
+      output: {
+        dir: root,
+        format: 'esm',
+        sourcemap: 'hidden',
+        minify,
+        codeSplitting,
+        ...(codeSplitting ? { entryFileNames: ENTRY_PLACEHOLDER, chunkFileNames: `chunk-${hostVer}-[hash].js` } : {}),
+      },
       write: false,
     })) as import('rolldown').RolldownOutput);
   } catch (error) {
@@ -443,6 +467,15 @@ async function compileOne(
           ? `[page-file] ${at} has no default export. Export the page: export default definePage({ … }).`
           : `${at} has no default export. Export the component: export default function Thing(props) { … }.`,
     );
+  const chunks: CompiledChunk[] = output
+    .filter((item): item is import('rolldown').OutputChunk => item.type === 'chunk' && !item.isEntry)
+    .map((item) => ({
+      fileName: item.fileName,
+      code: item.code,
+      map: item.map?.toString() ?? '',
+      imports: item.imports,
+      dynamicImports: item.dynamicImports,
+    }));
   const cssFiles = order.filter((id) => id.endsWith('.css') && isAbsolute(id));
   const extraCss = new Set<string>();
   const visitedCss = new Set<string>();
@@ -520,7 +553,7 @@ async function compileOne(
   const own = (id: string) => isAbsolute(id) && inside(real(id), root) && !installed(id);
   const ownFiles = [...new Set([...modules.filter(own), ...cssFiles.filter(own), ...[...extraCss].filter(own)])].map((id) => real(id));
   const sources = ownFiles.map((id) => relative(root, id).split(sep).join('/')).sort();
-  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', css, cssUnits, sources };
+  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', chunks, css, cssUnits, sources };
   if (cacheKey) {
     const tracked = ownFiles.includes(file) ? ownFiles : [file, ...ownFiles];
     const stamps: Array<readonly [string, string]> = [];
@@ -539,6 +572,14 @@ async function compileOne(
     }
   }
   return builtResult;
+}
+
+function rewriteChunkRefs(code: string, renames: ReadonlyMap<string, string>): string {
+  let out = code;
+  for (const [from, to] of renames) {
+    out = out.replaceAll(`./${from}`, `./${to}`);
+  }
+  return out;
 }
 
 /**
@@ -564,7 +605,7 @@ export async function compileComponents(
     Array.from({ length: concurrency }, async () => {
       while (next < ordered.length) {
         const index = next++;
-        compiled[index] = await compileOne(bundler, dir, ordered[index]!, options.minify ?? false, options.shared);
+        compiled[index] = await compileOne(bundler, dir, ordered[index]!, options.minify ?? false, options.shared, false, true);
       }
     }),
   );
@@ -610,26 +651,58 @@ export async function compileComponents(
       }
     }
     const ownCss = ownCssParts.join('\n').trim();
+    /* Chunks that transitively reference this component's entry are namespaced per component id so two components
+       never overwrite each other; standalone lazy chunks (e.g. Shiki grammars/themes) keep their content-hashed name
+       and deduplicate cleanly across components. */
+    const entryDependent = new Set<string>();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const ch of built.chunks) {
+        if (entryDependent.has(ch.fileName)) continue;
+        const refs = [...ch.imports, ...ch.dynamicImports];
+        if (refs.includes(ENTRY_PLACEHOLDER) || refs.some((ref) => entryDependent.has(ref))) {
+          entryDependent.add(ch.fileName);
+          changed = true;
+        }
+      }
+    }
+    const chunkRenames = new Map<string, string>();
+    for (const fileName of entryDependent) chunkRenames.set(fileName, `${decl.id}-${fileName}`);
+    const entryCode = chunkRenames.size ? rewriteChunkRefs(built.code, chunkRenames) : built.code;
+    const chunkNames = built.chunks.map((ch) => chunkRenames.get(ch.fileName) ?? ch.fileName).sort();
     /* The host version is in the name because the code is served with its host paths written, and those name it. */
     const hash = createHash('sha256')
-      .update(built.code)
+      .update(entryCode)
       .update('\0')
       .update(ownCss)
       .update('\0')
       .update(sharedCss.join(','))
       .update('\0')
+      .update(chunkNames.join(','))
+      .update('\0')
       .update(hostVer)
       .digest('hex')
       .slice(0, 12);
     const name = `${decl.id}-${hash}`;
-    files[`${name}.js`] = `${built.code.trimEnd()}\n//# sourceMappingURL=${name}.js.map\n`;
-    if (built.map) files[`${name}.js.map`] = JSON.stringify({ ...JSON.parse(built.map), file: `${name}.js` });
+    const entryFile = `${name}.js`;
+    const fullRenames = new Map<string, string>([...chunkRenames, [ENTRY_PLACEHOLDER, entryFile]]);
+    for (const ch of built.chunks) {
+      const finalName = chunkRenames.get(ch.fileName) ?? ch.fileName;
+      if (Object.hasOwn(files, finalName)) continue;
+      const chunkCode = entryDependent.has(ch.fileName) ? rewriteChunkRefs(ch.code, fullRenames) : ch.code;
+      files[finalName] = `${chunkCode.trimEnd()}\n//# sourceMappingURL=${finalName}.map\n`;
+      if (ch.map) files[`${finalName}.map`] = JSON.stringify({ ...JSON.parse(ch.map), file: finalName });
+    }
+    files[entryFile] = `${entryCode.trimEnd()}\n//# sourceMappingURL=${entryFile}.map\n`;
+    if (built.map) files[`${entryFile}.map`] = JSON.stringify({ ...JSON.parse(built.map), file: entryFile });
     if (ownCss) files[`${name}.css`] = wrapCss(decl.id, ownCss);
     entries[decl.id] = {
       kind: decl.kind,
-      js: `${name}.js`,
+      js: entryFile,
       ...(ownCss ? { css: `${name}.css` } : {}),
       ...(sharedCss.length ? { sharedCss } : {}),
+      ...(chunkNames.length ? { chunks: chunkNames } : {}),
       sources: built.sources,
     };
   }
@@ -658,7 +731,7 @@ export async function compileUiKit(
       'The App declares a UI kit, which is compiled with rolldown: install it beside mistri (`npm i -D rolldown`), or serve a `mistri build` of the App.',
     );
   const decl: ComponentDecl = { id: UI_KIT, module, kind: 'section' };
-  const built = await compileOne(bundler, dir, decl, options.minify ?? false, options.shared, true);
+  const built = await compileOne(bundler, dir, decl, options.minify ?? false, options.shared, true, false);
   const hash = createHash('sha256')
     .update(built.code)
     .update('\0')
@@ -701,6 +774,28 @@ export function uiKitHref(
 export function componentCode(compiled: CompiledComponents | undefined, id: string): string | undefined {
   const entry = compiled && Object.hasOwn(compiled.entries, id) ? compiled.entries[id] : undefined;
   return entry ? compiled?.files[entry.js]?.replace(/\n\/\/# sourceMappingURL=.*\n$/, '\n') : undefined;
+}
+
+/** Code-split chunk sources referenced by one or more compiled component ids (sourcemap comments stripped), for SSR static chunk resolution. */
+export function componentChunks(
+  compiled: CompiledComponents | undefined,
+  ids: readonly string[],
+): Readonly<Record<string, string>> | undefined {
+  if (!compiled) return undefined;
+  const out: Record<string, string> = Object.create(null);
+  let count = 0;
+  for (const id of ids) {
+    const entry = Object.hasOwn(compiled.entries, id) ? compiled.entries[id] : undefined;
+    for (const file of entry?.chunks ?? []) {
+      if (Object.hasOwn(out, file)) continue;
+      const source = Object.hasOwn(compiled.files, file) ? compiled.files[file] : undefined;
+      if (source !== undefined) {
+        out[file] = source.replace(/\n\/\/# sourceMappingURL=.*\n$/, '\n');
+        count++;
+      }
+    }
+  }
+  return count ? out : undefined;
 }
 
 /** Where a compiled page component's JS and CSS are served, for `<head>` preloading (clientHttp.ts `pageAsset`). */

@@ -1,7 +1,8 @@
 /**
  * `@mistriwork/agent-ui/pierre`: Optional adapter connecting `@pierre/diffs`
- * (Shiki code/diff viewer, virtualized split/unified diffs, inline annotations,
- * `renderSelectionAction` -> "Add to chat", and lazy `@pierre/diffs/edit`) and
+ * (`@pierre/diffs@1.7.2` Shiki code/diff viewer, virtualized split/unified
+ * diffs, inline annotations, `enableGutterUtility` / `onGutterUtilityClick`,
+ * and top-level `edit` + `EditProvider` / `@pierre/diffs/edit`) and
  * `@pierre/trees` (virtualized file tree) into `@mistriwork/agent-ui`'s
  * `<AgentUiProvider>` surface seam.
  *
@@ -10,8 +11,7 @@
  * imported Pierre modules so Vite/Rolldown tree-shakes cleanly, and surfaces
  * fall back gracefully to built-in zero-dep primitives if omitted.
  */
-import { useMemo, type ComponentType, type ReactNode } from 'react';
-import { Button } from '@mistriwork/mistri/ui';
+import { useCallback, useMemo, useRef, type ComponentType, type ReactNode } from 'react';
 import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
 import {
   DefaultCodeSurface,
@@ -51,8 +51,20 @@ export interface PierreDiffLineAnnotation<T = unknown> {
 export interface PierreSelectionRange {
   readonly start: number;
   readonly end: number;
+  readonly side?: 'additions' | 'deletions';
+  readonly endSide?: 'additions' | 'deletions';
   readonly text?: string;
 }
+
+export interface PierreEditEvent {
+  readonly file: PierreFileContents;
+}
+
+export type PierreEditCompleteResult = 'accept' | 'reject' | void;
+
+/** Compatible with `@pierre/diffs/edit`'s generic `EditorFactory` without requiring casts. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type PierreEditorFactory = (...args: any[]) => any;
 
 export interface PierreCommonOptions {
   readonly theme?: string | PierreThemeConfig;
@@ -61,16 +73,20 @@ export interface PierreCommonOptions {
   readonly overflow?: 'scroll' | 'wrap';
   readonly disableLineNumbers?: boolean;
   readonly unsafeCSS?: string;
-  readonly edit?: boolean;
-  readonly onChange?: (value: string) => void;
+  readonly enableLineSelection?: boolean;
+  readonly enableGutterUtility?: boolean;
+  readonly onGutterUtilityClick?: (range: PierreSelectionRange) => void;
 }
 
 export interface PierreFileProps {
   readonly file: PierreFileContents;
   readonly options?: PierreCommonOptions;
-  readonly lineAnnotations?: readonly PierreLineAnnotation[];
+  readonly edit?: boolean;
+  readonly editStateKey?: string;
+  readonly onEditChange?: (event: PierreEditEvent) => void;
+  readonly onEditComplete?: (event: PierreEditEvent) => PierreEditCompleteResult;
+  readonly lineAnnotations?: PierreLineAnnotation[];
   readonly renderAnnotation?: (annotation: PierreLineAnnotation) => ReactNode;
-  readonly renderSelectionAction?: (selection: PierreSelectionRange) => ReactNode;
   readonly className?: string;
 }
 
@@ -78,46 +94,55 @@ export interface PierreMultiFileDiffProps {
   readonly oldFile: PierreFileContents;
   readonly newFile: PierreFileContents;
   readonly options?: PierreCommonOptions;
-  readonly lineAnnotations?: readonly PierreDiffLineAnnotation[];
+  readonly edit?: boolean;
+  readonly editStateKey?: string;
+  readonly onEditChange?: (event: PierreEditEvent) => void;
+  readonly onEditComplete?: (event: PierreEditEvent) => PierreEditCompleteResult;
+  readonly lineAnnotations?: PierreDiffLineAnnotation[];
   readonly renderAnnotation?: (annotation: PierreDiffLineAnnotation) => ReactNode;
-  readonly renderSelectionAction?: (selection: PierreSelectionRange) => ReactNode;
   readonly className?: string;
 }
 
 export interface PierrePatchDiffProps {
   readonly patch: string;
   readonly options?: PierreCommonOptions;
-  readonly lineAnnotations?: readonly PierreDiffLineAnnotation[];
+  readonly edit?: boolean;
+  readonly editStateKey?: string;
+  readonly onEditChange?: (event: PierreEditEvent) => void;
+  readonly onEditComplete?: (event: PierreEditEvent) => PierreEditCompleteResult;
+  readonly lineAnnotations?: PierreDiffLineAnnotation[];
   readonly renderAnnotation?: (annotation: PierreDiffLineAnnotation) => ReactNode;
-  readonly renderSelectionAction?: (selection: PierreSelectionRange) => ReactNode;
   readonly className?: string;
 }
 
 export interface PierreEditProviderProps {
   readonly children: ReactNode;
-  readonly createEditor?: unknown;
+  readonly createEditor?: PierreEditorFactory;
 }
 
-/** Structural subset of `@pierre/diffs/react`. */
+/**
+ * Structural subset of `@pierre/diffs/react`.
+ * Component prop types use `any` so real `@pierre/diffs/react` generic components
+ * (with narrow literal `SupportedLanguages`/`ThemesType` unions and `EditorFactory`)
+ * assign directly without caller-side type casts.
+ */
 export interface PierreDiffsReactModule {
-  readonly File: ComponentType<PierreFileProps>;
-  readonly MultiFileDiff?: ComponentType<PierreMultiFileDiffProps>;
-  readonly PatchDiff?: ComponentType<PierrePatchDiffProps>;
-  readonly EditProvider?: ComponentType<PierreEditProviderProps>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly File: ComponentType<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly MultiFileDiff?: ComponentType<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly PatchDiff?: ComponentType<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly EditProvider?: ComponentType<any>;
 }
 
 /** Structural subset of `@pierre/trees/react`. */
 export interface PierreTreesReactModule {
-  readonly FileTree: ComponentType<{
-    readonly model: unknown;
-    readonly className?: string;
-  }>;
-  readonly useFileTree: (options: {
-    readonly paths: readonly string[];
-    readonly search?: boolean;
-    readonly initialExpandedPaths?: readonly string[];
-    readonly onSelect?: (path: string) => void;
-  }) => { readonly model: unknown };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly FileTree: ComponentType<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly useFileTree: (options: any) => { readonly model: unknown };
 }
 
 export interface PierreAdapterOptions {
@@ -133,31 +158,55 @@ export interface PierreAdapterOptions {
   readonly diffStyle?: 'split' | 'unified';
   /** Optional custom CSS injected into Pierre's Shadow DOM. */
   readonly unsafeCSS?: string;
-  /** Optional custom `@pierre/diffs/edit` editor factory passed to `EditProvider`. */
-  readonly createEditor?: unknown;
+  /** Optional `@pierre/diffs/edit` editor factory passed to `EditProvider`. */
+  readonly createEditor?: PierreEditorFactory;
 }
 
 const DEFAULT_THEME: PierreThemeConfig = { dark: 'pierre-dark', light: 'pierre-light' };
 
-function renderChatSelectionButton(
-  path: string,
-  content: string,
-  selection: PierreSelectionRange,
-  onAddToChat: (snippet: CodeSelectionSnippet) => void,
-) {
-  const startLine = Math.min(selection.start, selection.end);
-  const endLine = Math.max(selection.start, selection.end);
-  const text =
-    selection.text ??
-    content
-      .split('\n')
-      .slice(Math.max(0, startLine - 1), endLine)
-      .join('\n');
-  return (
-    <Button size="sm" variant="primary" onClick={() => onAddToChat({ path, startLine, endLine, text })}>
-      Add to chat
-    </Button>
-  );
+function extractLineRange(content: string, startLine: number, endLine: number): string {
+  return content
+    .split('\n')
+    .slice(Math.max(0, startLine - 1), endLine)
+    .join('\n');
+}
+
+function buildSelectionSnippet(path: string, content: string, range: PierreSelectionRange): CodeSelectionSnippet {
+  const startLine = Math.min(range.start, range.end);
+  const endLine = Math.max(range.start, range.end);
+  const text = range.text ?? extractLineRange(content, startLine, endLine);
+  return { path, startLine, endLine, text };
+}
+
+/**
+ * Keep a memoized `PierreFileContents` reference stable while live editing is
+ * active: per `@pierre/diffs@1.7.2`'s `onEditChange` contract, `file.contents`
+ * must not be mutated on every keystroke while `edit` is enabled, otherwise
+ * Pierre resets the active editor state. If a parent mirrors `onChange` into
+ * state and passes the echoed text back as `contents`, this hook shields the
+ * `file` object reference until `name`/`lang` changes, editing ends, or an
+ * external update provides different contents.
+ */
+function useStableEditableFile(
+  name: string,
+  contents: string,
+  lang: string | undefined,
+  editable: boolean,
+  lastEmittedRef: { current: { key: string; contents: string } | null },
+): PierreFileContents {
+  const fileRef = useRef<PierreFileContents | null>(null);
+  return useMemo(() => {
+    const prev = fileRef.current;
+    if (prev && prev.name === name && prev.lang === lang) {
+      if (prev.contents === contents) return prev;
+      if (editable && lastEmittedRef.current?.key === name && lastEmittedRef.current.contents === contents) {
+        return prev;
+      }
+    }
+    const next: PierreFileContents = { name, contents, ...(lang ? { lang } : {}) };
+    fileRef.current = next;
+    return next;
+  }, [name, contents, lang, editable, lastEmittedRef]);
 }
 
 /* ============================================================================
@@ -169,62 +218,121 @@ export interface PierreCodeSurfaceProps extends CodeSurfaceProps {
   readonly theme?: string | PierreThemeConfig;
   readonly themeMode?: 'light' | 'dark' | 'system';
   readonly unsafeCSS?: string;
-  readonly createEditor?: unknown;
+  readonly createEditor?: PierreEditorFactory;
 }
 
-export function PierreCodeSurface({
+function PierreCodeSurfaceMounted({
   diffs,
   theme = DEFAULT_THEME,
   themeMode = 'system',
   unsafeCSS,
   createEditor,
   ...props
-}: PierreCodeSurfaceProps) {
-  if (!diffs?.File) return <DefaultCodeSurface {...props} />;
+}: PierreCodeSurfaceProps & { readonly diffs: PierreDiffsReactModule }) {
+  const editable = Boolean(props.editable);
+  const lastEmittedRef = useRef<{ key: string; contents: string } | null>(null);
+  const latestRef = useRef({
+    path: props.path,
+    content: props.content,
+    onChange: props.onChange,
+    onAddToChat: props.onAddToChat,
+  });
+  latestRef.current = {
+    path: props.path,
+    content: props.content,
+    onChange: props.onChange,
+    onAddToChat: props.onAddToChat,
+  };
+
+  const file = useStableEditableFile(props.path, props.content, props.language, editable, lastEmittedRef);
+
+  const handleEditChange = useCallback((ev: PierreEditEvent) => {
+    lastEmittedRef.current = { key: latestRef.current.path, contents: ev.file.contents };
+    latestRef.current.onChange?.(ev.file.contents);
+  }, []);
+
+  const handleEditComplete = useCallback((ev: PierreEditEvent): PierreEditCompleteResult => {
+    lastEmittedRef.current = { key: latestRef.current.path, contents: ev.file.contents };
+    latestRef.current.onChange?.(ev.file.contents);
+    return 'accept';
+  }, []);
+
+  const hasGutterAction = Boolean(props.onAddToChat);
+  const handleGutterUtilityClick = useCallback((range: PierreSelectionRange) => {
+    const { path, content, onAddToChat } = latestRef.current;
+    if (!onAddToChat) return;
+    const activeContent = lastEmittedRef.current?.key === path ? lastEmittedRef.current.contents : content;
+    onAddToChat(buildSelectionSnippet(path, activeContent, range));
+  }, []);
+
+  const options = useMemo<PierreCommonOptions>(
+    () => ({
+      theme,
+      themeType: themeMode,
+      ...(unsafeCSS ? { unsafeCSS } : {}),
+      ...(hasGutterAction
+        ? {
+            enableLineSelection: true,
+            enableGutterUtility: true,
+            onGutterUtilityClick: handleGutterUtilityClick,
+          }
+        : {}),
+    }),
+    [theme, themeMode, unsafeCSS, hasGutterAction, handleGutterUtilityClick],
+  );
+
+  const lineAnnotations = useMemo<PierreLineAnnotation<ReactNode>[]>(
+    () => [
+      ...(props.markers ?? []).map((m) => ({
+        lineNumber: m.line,
+        metadata: `${m.severity.toUpperCase()}: ${m.message}`,
+      })),
+      ...(props.annotations ?? []).map((a) => ({
+        lineNumber: a.line,
+        metadata: a.body,
+      })),
+    ],
+    [props.markers, props.annotations],
+  );
+
+  const renderAnnotation = useCallback((ann: PierreLineAnnotation) => ann.metadata as ReactNode, []);
 
   const PierreFile = diffs.File;
   const EditProvider = diffs.EditProvider;
-  const file: PierreFileContents = {
-    name: props.path,
-    contents: props.content,
-    ...(props.language ? { lang: props.language } : {}),
+  const fileProps: PierreFileProps = {
+    file,
+    options,
+    edit: editable,
+    editStateKey: editable ? props.path : undefined,
+    onEditChange: editable ? handleEditChange : undefined,
+    onEditComplete: editable ? handleEditComplete : undefined,
+    lineAnnotations: lineAnnotations.length > 0 ? lineAnnotations : undefined,
+    renderAnnotation: lineAnnotations.length > 0 ? renderAnnotation : undefined,
+    className: props.className,
   };
 
-  const lineAnnotations: PierreLineAnnotation<ReactNode>[] = [
-    ...(props.markers ?? []).map((m) => ({
-      lineNumber: m.line,
-      metadata: `${m.severity.toUpperCase()}: ${m.message}`,
-    })),
-    ...(props.annotations ?? []).map((a) => ({
-      lineNumber: a.line,
-      metadata: a.body,
-    })),
-  ];
+  const rendered = <PierreFile {...fileProps} />;
 
-  const options: PierreCommonOptions = {
-    theme,
-    themeType: themeMode,
-    ...(unsafeCSS ? { unsafeCSS } : {}),
-    ...(props.editable ? { edit: true, onChange: props.onChange } : {}),
-  };
-
-  const rendered = (
-    <PierreFile
-      file={file}
-      options={options}
-      lineAnnotations={lineAnnotations.length > 0 ? lineAnnotations : undefined}
-      renderAnnotation={lineAnnotations.length > 0 ? (ann) => ann.metadata as ReactNode : undefined}
-      renderSelectionAction={
-        props.onAddToChat ? (sel) => renderChatSelectionButton(props.path, props.content, sel, props.onAddToChat!) : undefined
-      }
-      className={props.className}
-    />
-  );
-
-  if (props.editable && EditProvider) {
-    return <EditProvider createEditor={createEditor}>{rendered}</EditProvider>;
+  if (editable && EditProvider) {
+    const providerProps: Omit<PierreEditProviderProps, 'children'> = { createEditor };
+    return <EditProvider {...providerProps}>{rendered}</EditProvider>;
   }
   return rendered;
+}
+
+/**
+ * `@pierre/diffs/react` `<File>` surface wrapper with automatic zero-dep fallback.
+ *
+ * Note: While `editable` is true, avoid replacing `content` from parent state on
+ * every keystroke unless needed — `PierreCodeSurface` shields echoed `onChange`
+ * values so `@pierre/diffs`'s active editor stays stable.
+ */
+export function PierreCodeSurface(props: PierreCodeSurfaceProps) {
+  if (!props.diffs?.File) {
+    const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
+    return <DefaultCodeSurface {...rest} />;
+  }
+  return <PierreCodeSurfaceMounted {...props} diffs={props.diffs} />;
 }
 
 export interface PierreDiffSurfaceProps extends DiffSurfaceProps {
@@ -232,89 +340,184 @@ export interface PierreDiffSurfaceProps extends DiffSurfaceProps {
   readonly theme?: string | PierreThemeConfig;
   readonly themeMode?: 'light' | 'dark' | 'system';
   readonly unsafeCSS?: string;
-  readonly createEditor?: unknown;
+  readonly createEditor?: PierreEditorFactory;
 }
 
-export function PierreDiffSurface({
+function PierreDiffSurfaceMounted({
   diffs,
   theme = DEFAULT_THEME,
   themeMode = 'system',
   unsafeCSS,
   createEditor,
   ...props
-}: PierreDiffSurfaceProps) {
-  if (!diffs) return <DefaultDiffSurface {...props} />;
-
-  const EditProvider = diffs.EditProvider;
-  const lineAnnotations: PierreDiffLineAnnotation<ReactNode>[] | undefined = props.annotations?.map((ann) => ({
-    side: ann.side,
-    lineNumber: ann.line,
-    metadata: ann.body,
-  }));
-
-  const options: PierreCommonOptions = {
-    theme,
-    themeType: themeMode,
-    diffStyle: props.diffStyle ?? 'split',
-    ...(unsafeCSS ? { unsafeCSS } : {}),
-    ...(props.editable ? { edit: true, onChange: props.onChange } : {}),
+}: PierreDiffSurfaceProps & { readonly diffs: PierreDiffsReactModule }) {
+  const editable = Boolean(props.editable);
+  const editKey = props.newFile?.name ?? props.selectedFile;
+  const lastEmittedRef = useRef<{ key: string; contents: string } | null>(null);
+  const latestRef = useRef({
+    editKey,
+    oldFile: props.oldFile,
+    newFile: props.newFile,
+    patch: props.patch,
+    selectedFile: props.selectedFile,
+    onChange: props.onChange,
+    onLineComment: props.onLineComment,
+    onAddToChat: props.onAddToChat,
+  });
+  latestRef.current = {
+    editKey,
+    oldFile: props.oldFile,
+    newFile: props.newFile,
+    patch: props.patch,
+    selectedFile: props.selectedFile,
+    onChange: props.onChange,
+    onLineComment: props.onLineComment,
+    onAddToChat: props.onAddToChat,
   };
 
+  const oldFile = useMemo<PierreFileContents | undefined>(
+    () =>
+      props.oldFile
+        ? { name: props.oldFile.name, contents: props.oldFile.contents, ...(props.oldFile.lang ? { lang: props.oldFile.lang } : {}) }
+        : undefined,
+    [props.oldFile?.name, props.oldFile?.contents, props.oldFile?.lang],
+  );
+
+  const stableNewFile = useStableEditableFile(
+    props.newFile?.name ?? '',
+    props.newFile?.contents ?? '',
+    props.newFile?.lang,
+    editable,
+    lastEmittedRef,
+  );
+  const newFile = props.newFile ? stableNewFile : undefined;
+
+  const handleEditChange = useCallback((ev: PierreEditEvent) => {
+    const key = latestRef.current.editKey ?? ev.file.name;
+    lastEmittedRef.current = { key, contents: ev.file.contents };
+    latestRef.current.onChange?.(ev.file.contents);
+  }, []);
+
+  const handleEditComplete = useCallback((ev: PierreEditEvent): PierreEditCompleteResult => {
+    const key = latestRef.current.editKey ?? ev.file.name;
+    lastEmittedRef.current = { key, contents: ev.file.contents };
+    latestRef.current.onChange?.(ev.file.contents);
+    return 'accept';
+  }, []);
+
+  const hasGutterAction = Boolean(props.onLineComment || props.onAddToChat);
+  const handleGutterUtilityClick = useCallback((range: PierreSelectionRange) => {
+    const { oldFile: oldF, newFile: newF, patch, selectedFile, onLineComment, onAddToChat } = latestRef.current;
+    const isDeletion = range.side === 'deletions';
+    const targetPath = newF ? (isDeletion && oldF ? oldF.name : newF.name) : (selectedFile ?? 'diff');
+    const sourceContent = newF
+      ? isDeletion && oldF
+        ? oldF.contents
+        : lastEmittedRef.current?.key === newF.name
+          ? lastEmittedRef.current.contents
+          : newF.contents
+      : (patch ?? '');
+    const snippet = buildSelectionSnippet(targetPath, sourceContent, range);
+    onLineComment?.(snippet.path, snippet.startLine, snippet.text);
+    onAddToChat?.(snippet);
+  }, []);
+
+  const diffStyle = props.diffStyle ?? 'split';
+  const options = useMemo<PierreCommonOptions>(
+    () => ({
+      theme,
+      themeType: themeMode,
+      diffStyle,
+      ...(unsafeCSS ? { unsafeCSS } : {}),
+      ...(hasGutterAction
+        ? {
+            enableLineSelection: true,
+            enableGutterUtility: true,
+            onGutterUtilityClick: handleGutterUtilityClick,
+          }
+        : {}),
+    }),
+    [theme, themeMode, diffStyle, unsafeCSS, hasGutterAction, handleGutterUtilityClick],
+  );
+
+  const lineAnnotations = useMemo<PierreDiffLineAnnotation<ReactNode>[] | undefined>(
+    () =>
+      props.annotations?.map((ann) => ({
+        side: ann.side,
+        lineNumber: ann.line,
+        metadata: ann.body,
+      })),
+    [props.annotations],
+  );
+
+  const renderAnnotation = useCallback((ann: PierreDiffLineAnnotation) => ann.metadata as ReactNode, []);
+
+  const EditProvider = diffs.EditProvider;
   let rendered: ReactNode = null;
-  if (props.oldFile && props.newFile && diffs.MultiFileDiff) {
+  if (oldFile && newFile && diffs.MultiFileDiff) {
     const MultiFileDiff = diffs.MultiFileDiff;
-    rendered = (
-      <MultiFileDiff
-        oldFile={props.oldFile}
-        newFile={props.newFile}
-        options={options}
-        lineAnnotations={lineAnnotations}
-        renderAnnotation={lineAnnotations ? (ann) => ann.metadata as ReactNode : undefined}
-        renderSelectionAction={
-          props.onAddToChat
-            ? (sel) => renderChatSelectionButton(props.newFile!.name, props.newFile!.contents, sel, props.onAddToChat!)
-            : undefined
-        }
-        className={props.className}
-      />
-    );
+    const multiProps: PierreMultiFileDiffProps = {
+      oldFile,
+      newFile,
+      options,
+      edit: editable,
+      editStateKey: editable ? editKey : undefined,
+      onEditChange: editable ? handleEditChange : undefined,
+      onEditComplete: editable ? handleEditComplete : undefined,
+      lineAnnotations,
+      renderAnnotation: lineAnnotations ? renderAnnotation : undefined,
+      className: props.className,
+    };
+    rendered = <MultiFileDiff {...multiProps} />;
   } else if (props.patch && diffs.PatchDiff) {
     const PatchDiff = diffs.PatchDiff;
-    rendered = (
-      <PatchDiff
-        patch={props.patch}
-        options={options}
-        lineAnnotations={lineAnnotations}
-        renderAnnotation={lineAnnotations ? (ann) => ann.metadata as ReactNode : undefined}
-        renderSelectionAction={
-          props.onAddToChat
-            ? (sel) => renderChatSelectionButton(props.selectedFile ?? 'diff', props.patch!, sel, props.onAddToChat!)
-            : undefined
-        }
-        className={props.className}
-      />
-    );
+    const patchProps: PierrePatchDiffProps = {
+      patch: props.patch,
+      options,
+      edit: editable,
+      editStateKey: editable ? editKey : undefined,
+      onEditChange: editable ? handleEditChange : undefined,
+      onEditComplete: editable ? handleEditComplete : undefined,
+      lineAnnotations,
+      renderAnnotation: lineAnnotations ? renderAnnotation : undefined,
+      className: props.className,
+    };
+    rendered = <PatchDiff {...patchProps} />;
   } else {
     return <DefaultDiffSurface {...props} />;
   }
 
-  if (props.editable && EditProvider) {
-    return <EditProvider createEditor={createEditor}>{rendered}</EditProvider>;
+  if (editable && EditProvider) {
+    const providerProps: Omit<PierreEditProviderProps, 'children'> = { createEditor };
+    return <EditProvider {...providerProps}>{rendered}</EditProvider>;
   }
   return rendered;
+}
+
+/**
+ * `@pierre/diffs/react` `<MultiFileDiff>` / `<PatchDiff>` surface wrapper with
+ * automatic zero-dep fallback.
+ *
+ * Note: While `editable` is true, `PierreDiffSurface` keeps `newFile` stable
+ * across echoed `onChange` updates per `@pierre/diffs`'s `onEditChange` contract.
+ */
+export function PierreDiffSurface(props: PierreDiffSurfaceProps) {
+  if (!props.diffs) {
+    const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
+    return <DefaultDiffSurface {...rest} />;
+  }
+  return <PierreDiffSurfaceMounted {...props} diffs={props.diffs} />;
 }
 
 export interface PierreFileTreeProps extends FileTreeProps {
   readonly trees?: PierreTreesReactModule;
 }
 
-function PierreFileTreeMounted({ trees, ...props }: FileTreeProps & { readonly trees: PierreTreesReactModule }) {
-  const flatPaths = useMemo(() => {
-    if (props.paths) return props.paths;
-    if (props.entries) return props.entries.map((entry) => entry.path);
-    return [];
-  }, [props.paths, props.entries]);
-
+function PierreFileTreeMounted({
+  trees,
+  flatPaths,
+  ...props
+}: FileTreeProps & { readonly trees: PierreTreesReactModule; readonly flatPaths: readonly string[] }) {
   const { model } = trees.useFileTree({
     paths: flatPaths,
     search: props.searchable,
@@ -327,10 +530,19 @@ function PierreFileTreeMounted({ trees, ...props }: FileTreeProps & { readonly t
 }
 
 export function PierreFileTree({ trees, ...props }: PierreFileTreeProps) {
+  const flatPaths = useMemo(() => {
+    if (props.paths) return props.paths;
+    if (props.entries) return props.entries.map((entry) => entry.path);
+    return [];
+  }, [props.paths, props.entries]);
+
   if (!trees?.FileTree || !trees?.useFileTree) {
     return <DefaultFileTree {...props} />;
   }
-  return <PierreFileTreeMounted trees={trees} {...props} />;
+
+  /* `@pierre/trees/react`'s `useFileTree` initializes `new FileTree(options)` once on mount inside `useState`,
+     so keying on the joined path list ensures async file lists loaded after mount populate the tree cleanly. */
+  return <PierreFileTreeMounted key={flatPaths.join('\0')} trees={trees} flatPaths={flatPaths} {...props} />;
 }
 
 /* ============================================================================

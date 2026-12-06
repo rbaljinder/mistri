@@ -143,6 +143,8 @@ const ALLOWED = [
   })),
   ...[
     "globalThis[Symbol.for('mistri.ssr.host')][{}]",
+    'import {}{}{};',
+    'import {} from {}{}{};',
     'const {} = {};',
     'const {} = {}; const {} = {}.default ?? {}; const {} = {};',
     'const {} = {}; const {} = {}.default ?? {};',

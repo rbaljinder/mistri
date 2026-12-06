@@ -37,7 +37,7 @@ const TYPES: Record<string, string> = {
   css: 'text/css; charset=utf-8',
   map: 'application/json; charset=utf-8',
 };
-const FILE = new RegExp(`^/([^/]+)/${COMPONENTS_SEGMENT}/([a-z0-9][a-z0-9-]*\\.(js|css|js\\.map))$`);
+const FILE = new RegExp(`^/([^/]+)/${COMPONENTS_SEGMENT}/([A-Za-z0-9][A-Za-z0-9._-]*\\.(js|css|js\\.map))$`);
 /* A host module named as a module specifier: `from "react"`, `import "react"`,
    `import("react")`, quoted either way, as the compiler emits an external. */
 const HOST_SPECIFIER = new RegExp(
@@ -150,7 +150,7 @@ export async function tenantComponentRoute(
   if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return false;
   if (path.startsWith(SDK_PATH)) return hostModuleRoute(ctx, path);
   const match = FILE.exec(path);
-  if (!match) return underComponents(path) ? missing(ctx) : false;
+  if (!match || match[2].includes('..')) return underComponents(path) ? missing(ctx) : false;
   let named: string;
   try {
     named = decodeURIComponent(match[1]);
@@ -179,9 +179,9 @@ function publicVisitorFiles(host: AppHost): ReadonlySet<string> {
     files = new Set([
       ...Object.entries(compiled.entries)
         .filter(([id]) => ids.has(id))
-        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? [])]),
+        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? []), ...(entry.chunks ?? [])]),
       /* The control kit draws the sign-in screen and a public form as it draws every other page, before anyone signs in. */
-      ...(compiled.kit ? [compiled.kit.js, ...(compiled.kit.css ? [compiled.kit.css] : [])] : []),
+      ...(compiled.kit ? [compiled.kit.js, ...(compiled.kit.css ? [compiled.kit.css] : []), ...(compiled.kit.chunks ?? [])] : []),
     ]);
     visitorFilesCache.set(host.app, files);
   }
@@ -193,7 +193,7 @@ export async function componentRoutes(ctx: RequestContext): Promise<boolean> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   if (path.startsWith(SDK_PATH)) return hostModuleRoute(ctx, path);
   const match = FILE.exec(path);
-  if (!match) return underComponents(path) ? missing(ctx) : false;
+  if (!match || match[2].includes('..')) return underComponents(path) ? missing(ctx) : false;
   let appId: string;
   try {
     appId = decodeURIComponent(match[1]);

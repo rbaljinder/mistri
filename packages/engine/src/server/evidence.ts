@@ -225,31 +225,39 @@ export function captureTenantData<T>(input: T): T {
       (isCapturedScopeCatalog(value as DatabaseSchema) || isRowScopeSnapshot(value) ? catalogCost(value) : undefined);
     if (!cost) return undefined;
     // Exactly the counts a fresh copy of this value would have added.
-    if ((nodes += cost.nodes) > 262_144 || depth + cost.depth > 24 || (characters += cost.characters) > 16_777_216) return denyTenant();
+    if ((nodes += cost.nodes) > 262_144) return denyTenant('nodes exceeded 262144');
+    if (depth + cost.depth > 24) return denyTenant('depth exceeded 24');
+    if ((characters += cost.characters) > 16_777_216) return denyTenant('characters exceeded 16777216');
     if (depth + cost.depth > reach) reach = depth + cost.depth;
     if (cost.maxKeys > maxKeys) maxKeys = cost.maxKeys;
     return value;
   };
   const copy = (value: unknown, depth = 0): unknown => {
     if (value === undefined || value === null || typeof value === 'boolean') {
-      if (++nodes > 262_144 || depth > 24) return denyTenant();
+      if (++nodes > 262_144) return denyTenant('nodes exceeded 262144');
+      if (depth > 24) return denyTenant('depth exceeded 24');
       if (depth > reach) reach = depth;
       return value;
     }
     if (typeof value === 'string') {
-      if (++nodes > 262_144 || depth > 24 || (characters += value.length) > 16_777_216) return denyTenant();
+      if (++nodes > 262_144) return denyTenant('nodes exceeded 262144');
+      if (depth > 24) return denyTenant('depth exceeded 24');
+      if ((characters += value.length) > 16_777_216) return denyTenant('characters exceeded 16777216');
       if (depth > reach) reach = depth;
       return value;
     }
     if (typeof value === 'number') {
-      if (++nodes > 262_144 || depth > 24 || !Number.isFinite(value)) return denyTenant();
+      if (++nodes > 262_144) return denyTenant('nodes exceeded 262144');
+      if (depth > 24) return denyTenant('depth exceeded 24');
+      if (!Number.isFinite(value)) return denyTenant();
       if (depth > reach) reach = depth;
       return value;
     }
     if (typeof value !== 'object' || isProxy(value)) return denyTenant();
     const kept = reuse(frozenCaptures.get(value) ?? value, depth);
     if (kept !== undefined) return kept;
-    if (++nodes > 262_144 || depth > 24) return denyTenant();
+    if (++nodes > 262_144) return denyTenant('nodes exceeded 262144');
+    if (depth > 24) return denyTenant('depth exceeded 24');
     if (depth > reach) reach = depth;
     /* A file's bytes (a file resource's content column, read or written): a
        genuine byte array, copied, so nothing the caller still holds changes
@@ -257,14 +265,14 @@ export function captureTenantData<T>(input: T): T {
     if (isUint8Array(value)) {
       const copied = Buffer.from(value);
       bytes++;
-      if ((characters += copied.byteLength) > 16_777_216) return denyTenant();
+      if ((characters += copied.byteLength) > 16_777_216) return denyTenant('characters exceeded 16777216');
       return copied;
     }
     const array = Array.isArray(value),
       prototype = Object.getPrototypeOf(value);
     if (array ? prototype !== Array.prototype : prototype !== null && prototype !== Object.prototype) return denyTenant();
     const keys = Reflect.ownKeys(value);
-    if (keys.length > 65_537) return denyTenant();
+    if (keys.length > 65_537) return denyTenant('keys exceeded 65537');
     captureCounters.copied++;
     const prevNodes = nodes - 1,
       prevChars = characters,
@@ -279,7 +287,8 @@ export function captureTenantData<T>(input: T): T {
     let result: object;
     if (array) {
       const length = Object.getOwnPropertyDescriptor(value, 'length')?.value;
-      if (!Number.isInteger(length) || length > 65_536 || keys.length !== length + 1) return denyTenant();
+      if (!Number.isInteger(length) || length > 65_536 || keys.length !== length + 1)
+        return denyTenant(Number.isInteger(length) && length > 65_536 ? 'array length exceeded 65536' : undefined);
       if (length > maxKeys) maxKeys = length;
       const out: unknown[] = [];
       for (let index = 0; index < length; index++) {
@@ -293,7 +302,8 @@ export function captureTenantData<T>(input: T): T {
       const record: Record<string, unknown> = Object.create(null);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
-        if (typeof key !== 'string' || (characters += key.length) > 16_777_216) return denyTenant();
+        if (typeof key !== 'string') return denyTenant();
+        if ((characters += key.length) > 16_777_216) return denyTenant('characters exceeded 16777216');
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
         if (!descriptor?.enumerable || !('value' in descriptor)) return denyTenant();
         record[key] = copy(descriptor.value, depth + 1);
@@ -316,7 +326,8 @@ export function captureTenantData<T>(input: T): T {
   try {
     // A request the server built for a file's own columns stays the server's through the copy (serverRequests.ts).
     return carryServerRequest(input, copy(input) as T);
-  } catch {
+  } catch (error) {
+    if (error instanceof TenantContextError) throw error;
     return denyTenant();
   }
 }

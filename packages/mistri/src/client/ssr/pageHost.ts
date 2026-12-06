@@ -61,6 +61,8 @@ export interface SsrPageInput {
   code: string;
   /** Compiled nested layout components (`pages/_layout.tsx`, `pages/<dir>/_layout.tsx`), outer-to-inner. */
   layouts?: ReadonlyArray<{ id: string; code: string }>;
+  /** Code-split JS chunk sources referenced by this page or its layouts, for static chunk import resolution. */
+  chunks?: Readonly<Record<string, string>>;
   answers?: Readonly<Record<string, { body: unknown }>>;
   read: SsrLoopReader;
   /** True when rendering a signed-in user's custom page (omits visitor-only site chrome and never caches). */
@@ -100,22 +102,40 @@ function resolveHostSpec(spec: string): string | undefined {
   return undefined;
 }
 
-/** Rewrite static ESM imports of Mistri host modules (bare or compiled `/_mistri/sdk/...` URLs) to read from the SSR bundle's own module registry. */
-export function rewriteHostImports(code: string): string {
+/** Rewrite static ESM imports of Mistri host modules (bare or compiled `/_mistri/sdk/...` URLs) and static relative chunk imports to load inside SSR. */
+export function rewriteHostImports(
+  code: string,
+  chunks?: Readonly<Record<string, string>>,
+  visiting: ReadonlySet<string> = new Set(),
+): string {
   const access = (spec: string) => `globalThis[Symbol.for('mistri.ssr.host')][${JSON.stringify(spec)}]`;
   let counter = 0;
+  const chunkDataUrl = (spec: string): string | undefined => {
+    if (!chunks || !spec.startsWith('./')) return undefined;
+    const name = spec.slice(2);
+    if (visiting.has(name) || !Object.hasOwn(chunks, name)) return undefined;
+    const nextVisiting = new Set(visiting);
+    nextVisiting.add(name);
+    const rewrittenChunk = rewriteHostImports(chunks[name]!, chunks, nextVisiting);
+    return `data:text/javascript;charset=utf-8,${encodeURIComponent(rewrittenChunk)}`;
+  };
   /* Side-effect imports: `import "@mistriwork/mistri/views";` or `import "/_mistri/sdk/.../views.js";`
      Use a non-consuming lookbehind so minified consecutive imports (`import"a";import{x}from"b";`) all match. */
-  let out = code.replace(/(?<=^|[\n;])\s*import\s*(['"])([^'"]+)\1\s*;?/g, (full, _q: string, spec: string) => {
+  let out = code.replace(/(?<=^|[\n;])\s*import\s*(['"])([^'"]+)\1\s*;?/g, (full, q: string, spec: string) => {
     const resolved = resolveHostSpec(spec);
-    return resolved ? `/* ssr-host:${resolved} */;` : full;
+    if (resolved) return `/* ssr-host:${resolved} */;`;
+    const inlineUrl = chunkDataUrl(spec);
+    return inlineUrl ? `import ${q}${inlineUrl}${q};` : full;
   });
   /* Binding imports: default, namespace, named, or default + named. Clause excludes `;` so non-host side-effect imports cannot be spanned. */
   out = out.replace(
     /(?<=^|[\n;])\s*import(?:\s+|(?=[{*]))([^;]*?)\s*from\s*(['"])([^'"]+)\2\s*;?/g,
-    (full, clause: string, _q: string, spec: string) => {
+    (full, clause: string, q: string, spec: string) => {
       const resolved = resolveHostSpec(spec);
-      if (!resolved) return full;
+      if (!resolved) {
+        const inlineUrl = chunkDataUrl(spec);
+        return inlineUrl ? `import ${clause.trim()} from ${q}${inlineUrl}${q};` : full;
+      }
       const trimmed = clause.trim();
       const mod = access(resolved);
       const ns = /^\*\s+as\s+([A-Za-z_$][\w$]*)$/.exec(trimmed);
@@ -144,12 +164,13 @@ export function rewriteHostImports(code: string): string {
 export function loadSsrPageComponent(
   code: string,
   hostModules: Readonly<Record<string, unknown>>,
+  chunks?: Readonly<Record<string, string>>,
 ): Promise<ComponentType<Record<string, unknown>>> {
   (globalThis as Record<PropertyKey, unknown>)[HOST_REGISTRY] = hostModules;
-  const key = hashText(code);
+  const rewritten = rewriteHostImports(code, chunks);
+  const key = hashText(rewritten);
   const existing = moduleCache.get(key);
   if (existing) return existing;
-  const rewritten = rewriteHostImports(code);
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(rewritten)}`;
   const loaded = import(/* @vite-ignore */ url).then((mod: { default?: ComponentType<Record<string, unknown>> }) => {
     if (typeof mod?.default !== 'function') throw new Error('Compiled page module has no default component export.');
