@@ -358,7 +358,7 @@ export async function openPostgresAuthStore(url: string, features?: PostgresAuth
       connectionTimeoutMillis: 10_000,
       ...idle,
       Client: observedClient(pooled ? transactionPooledClient(Client) : Client, reads),
-      ...(pooled ? { pipeline: true } : {}),
+      pipeline: true,
       onConnect: async (client: { query(text: string): Promise<unknown>; on(event: 'error', listener: () => void): unknown }) => {
         /* An idle client's error is the pool's to hear; a leased one's is its
            own. When the store's backends are ended under a lease (a failover,

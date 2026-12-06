@@ -230,6 +230,7 @@ export async function createPostgresApiCommandOwner(
     });
     current();
     acquisitionRelease();
+    type Observation = ReturnType<typeof auth.inspect>;
     const pending = new Set<Promise<unknown>>();
     // The async final check before COMMIT: a fresh native observation that
     // must equal the one this request was admitted with (single CTE via knownSubject).

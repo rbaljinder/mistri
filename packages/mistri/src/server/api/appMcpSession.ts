@@ -171,7 +171,7 @@ export function tenantAppMcpCommands(owner: Omit<Awaited<ReturnType<typeof creat
     });
 }
 
-export interface AppMcpSessionStaticOptions {
+interface AppMcpSessionStaticOptions {
   version: string;
   app: AppDef;
   schema: DatabaseSchema;
@@ -285,7 +285,7 @@ interface AppMcpDispatchOptions extends AppMcpSessionStaticOptions {
 }
 
 function buildAppMcpDispatcher(options: AppMcpDispatchOptions) {
-  const { output, credential, app: rawApp, deliver, commands } = options;
+  const { output, credential, app: rawApp, schema, deliver, commands } = options;
   const refusedToken = (error: unknown) => {
     const refused = (error instanceof ApiReadFailure && error.code === 'unauthenticated') || error instanceof ApiCommandUnauthenticated;
     if (refused) options.unauthenticated?.();
@@ -298,6 +298,7 @@ function buildAppMcpDispatcher(options: AppMcpDispatchOptions) {
     throw new Error('The App MCP session is unavailable.');
   const { app, catalog, reads, runs, operationByReadTool, toolNameByOperationId, decoder, keyCodec } =
     options.routing ?? prepareAppMcpRouting(options);
+  const api = app.api!;
 
   // stdout is the protocol: one JSON message per line, nothing else.
   const line = (id: Id | null, member: 'result' | 'error', json: string) =>

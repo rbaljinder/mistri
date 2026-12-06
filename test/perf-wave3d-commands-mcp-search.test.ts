@@ -105,6 +105,7 @@ test('dispatchAppMcpMessage reuses prepareAppMcpRouting without stream framing',
   const schema: DatabaseSchema = {
     label: 'demo',
     dialect: 'sqlite',
+    readAt: new Date().toISOString(),
     tables: [
       {
         id: 'item',

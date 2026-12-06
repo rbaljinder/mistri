@@ -281,7 +281,7 @@ export async function openEffectHost(
     let worked = false;
     for (const { webhook, producer } of deliveries) {
       for (let i = 0; i < DELIVERIES_PER_CYCLE && !stopping; i++) {
-        const tick = await producer.tick();
+        const tick = await producer.tick(i > 0 ? { skipDiscover: true } : undefined);
         if (tick.pressure) pressure.add(webhook);
         else if (tick.status === 'idle') pressure.delete(webhook);
         if (tick.status !== 'accepted' && tick.status !== 'rejected' && tick.status !== 'unknown') break;

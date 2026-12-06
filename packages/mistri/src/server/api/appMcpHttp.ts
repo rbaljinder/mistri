@@ -29,12 +29,7 @@ import type { Bound } from '@mistriwork/engine/server/http/trust.js';
 import { readBounded } from '@mistriwork/engine/server/http/reply.js';
 import { admitApiRequest, API_PENDING_LIMIT, ApiAdmission, apiTransportBound } from './apiHttpAdmission.js';
 import { readApiBearerHeader } from './apiBearerHeader.js';
-import {
-  dispatchAppMcpMessage,
-  prepareAppMcpRouting,
-  type AppMcpRouting,
-  type createAppMcpSession,
-} from './appMcpSession.js';
+import { dispatchAppMcpMessage, prepareAppMcpRouting, type AppMcpRouting, type createAppMcpSession } from './appMcpSession.js';
 
 /** A message past this is not one an agent sends to a tool. */
 const MCP_BODY_LIMIT = 1024 * 1024;
