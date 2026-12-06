@@ -556,7 +556,23 @@ async function openAdministration(
     let retired = false,
       retirement: Promise<void> | undefined;
     const pending = new Set<Promise<unknown>>(),
-      queue = new Serial();
+      queue = new Serial(),
+      tenantQueues = new Map<string, { readonly serial: Serial; count: number }>();
+    const runRead = <T>(work: () => Promise<T>): Promise<T> => (engine === 'sqlite' ? queue.run(work) : work());
+    const runForTenant = <T>(tenantId: string, work: () => Promise<T>): Promise<T> => {
+      if (engine === 'sqlite') return queue.run(work);
+      let entry = tenantQueues.get(tenantId);
+      if (!entry) {
+        entry = { serial: new Serial(), count: 0 };
+        tenantQueues.set(tenantId, entry);
+      }
+      entry.count += 1;
+      const held = entry;
+      return held.serial.run(work).finally(() => {
+        held.count -= 1;
+        if (held.count === 0 && tenantQueues.get(tenantId) === held) tenantQueues.delete(tenantId);
+      });
+    };
     const sessions = new Map<
       string,
       {
@@ -702,7 +718,7 @@ async function openAdministration(
               auth.assertSessionCurrent(proof);
               if (request.aborted) denyTenant();
             };
-            const admitted = await queue.run(() =>
+            const admitted = await runRead(() =>
               maintenance<boolean>(
                 (session) => attested(session, fence),
                 async (session) =>
@@ -786,7 +802,7 @@ async function openAdministration(
         };
         try {
           await current();
-          const result = await queue.run(async () => {
+          const result = await runRead(async () => {
             await current();
             return maintenance<T>(
               (session) => attested(session, live),
@@ -833,6 +849,10 @@ async function openAdministration(
             .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
             .filter((id) => captured.after === undefined || Buffer.compare(Buffer.from(id), Buffer.from(captured.after)) > 0)
             .slice(0, limit + 1);
+          const tenantImages = await opened().readTenants(session, ids);
+          /* Attest sandbox store presence once per page instead of once per tenant. */
+          const sandboxes = clonePlan && ids.length ? await sandboxesOf(session, active) : undefined;
+          const sortedProviders = providers ? [...providers].sort() : undefined;
           const targets: AdministrationTenantTarget[] = [];
           for (const tenantId of ids) {
             active();
@@ -850,25 +870,23 @@ async function openAdministration(
             });
             const switchable = capabilities.some((capability) => capability.operation === 'setTenantAssistant');
             const assistant = switchable ? await opened().assistant(session).read(tenantId) : null;
-            const decidable = providers && capabilities.some((capability) => capability.operation === 'setTenantDecisions');
-            const decisions = decidable
-              ? await opened()
-                  .decisions(session)
-                  .read(tenantId, [...providers].sort())
-              : null;
+            const decidable = sortedProviders && capabilities.some((capability) => capability.operation === 'setTenantDecisions');
+            const decisions = decidable ? await opened().decisions(session).read(tenantId, sortedProviders) : null;
             /* A sandbox says so, and a tenant whose owner may import says which of its sandboxes there are. */
-            const sandboxes = clonePlan ? await sandboxesOf(session, active) : undefined;
             const record = sandboxes ? await sandboxes.read(tenantId) : null;
             const importable = capabilities.some((capability) => capability.operation === 'importTenant');
             const copies = sandboxes && importable && !record ? await sandboxes.of(tenantId) : [];
+            const copyImages = copies.length ? await opened().readTenants(session, copies) : undefined;
             const images: TenantImage[] = [];
-            for (const id of copies) {
-              const image = await opened().readTenant(session, id);
-              if (image) images.push(image);
+            if (copyImages) {
+              for (const id of copies) {
+                const image = copyImages.get(id);
+                if (image) images.push(image);
+              }
             }
             targets.push({
               tenantId,
-              tenant: await opened().readTenant(session, tenantId),
+              tenant: tenantImages.get(tenantId) ?? null,
               capabilities,
               ...(assistant ? { assistant } : {}),
               ...(decisions ? { decisions } : {}),
@@ -988,7 +1006,7 @@ async function openAdministration(
           const known = [...new Set(captureTenantData(roles) as string[])];
           for (const role of known) tenantIdentifier(role);
           if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1024) return denyTenant();
-          return await queue.run(() =>
+          return await runRead(() =>
             maintenance<readonly { membershipId: string; accountId: string }[]>(
               (session) =>
                 attested(session, () => {
@@ -1221,7 +1239,7 @@ async function openAdministration(
             operationVersion: 1,
             idempotencyKey: captured.idempotencyKey,
           };
-          const returned = await queue.run(async () => {
+          const returned = await runForTenant(intent.tenantId, async () => {
             await current();
             attempted = true;
             return maintenance<AdministrationResult | null>(
@@ -1648,7 +1666,7 @@ async function openAdministration(
         // One queue, writer, transaction lifetime and drain for every maintenance
         // operation. Recipient admission never opens an administration session.
         transact: (checks, work) =>
-          queue.run(() =>
+          runRead(() =>
             maintenance(
               (session) => {
                 clock();
@@ -1735,7 +1753,7 @@ async function openAdministration(
             tenantIdentifier(accountId, 1024);
             const granted = roles === null ? null : [...new Set(captureTenantData(roles) as string[])];
             if (granted) for (const role of granted) tenantIdentifier(role);
-            return queue.run(() => {
+            return runForTenant(tenantId, () => {
               let touchedInvitations = false;
               return maintenance<boolean>(
                 (session) => {

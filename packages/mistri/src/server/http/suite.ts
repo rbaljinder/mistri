@@ -552,9 +552,10 @@ export async function createSuite(
             .catch((error: Error) =>
               console.warn(`mistri: the hosts of "${app.id}" could not be recorded in its tenant store. ${error.message.split('\n')[0]}`),
             );
-        await hostRouter.register(app.id, host.tenantHosts);
+        await hostRouter.register(app.id, host.tenantHosts, { refresh: false });
       }
     }
+    if (tableHosts) await hostRouter.refresh();
     hostRouter.start();
     if (flagOptions) {
       flags = await openSuiteFlags(flagOptions, hosts, mount);
