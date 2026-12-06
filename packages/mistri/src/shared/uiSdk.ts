@@ -189,6 +189,7 @@ const PAGE_ONLY = [
   'Tooltip',
   'defineUiKit',
   'useAgentStream',
+  'useAgentStreams',
 ] as const;
 
 /**
