@@ -121,4 +121,102 @@ describe('DiffView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Comment on line 1 of src/b.ts' }));
     expect(onLineComment).toHaveBeenCalledWith('src/b.ts', 1, 'export const z = 4;');
   });
+
+  test('renders multi-root diff groups with collapsible headers and truncates large files with maxLinesPerFile', () => {
+    const onSelectInRoot = vi.fn();
+    const bigLines = Array.from({ length: 25 }, (_, i) => ({
+      kind: 'add' as const,
+      newLine: i + 1,
+      content: `line-${i + 1}`,
+    }));
+
+    render(
+      <DiffView
+        maxLinesPerFile={10}
+        onSelectInRoot={onSelectInRoot}
+        roots={[
+          {
+            id: 'api',
+            label: 'api',
+            badge: 'main',
+            files: [
+              { path: 'src/server.ts', status: 'M', additions: 25, deletions: 0, lines: bigLines },
+              { path: 'src/routes.ts', status: 'A', additions: 1, deletions: 0, lines: [{ kind: 'add', newLine: 1, content: 'route()' }] },
+            ],
+          },
+          {
+            id: 'web',
+            label: 'web',
+            diff: 'diff --git a/src/App.tsx b/src/App.tsx\n--- a/src/App.tsx\n+++ b/src/App.tsx\n@@ -1 +1 @@\n-old\n+new',
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'api' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'web' })).toBeTruthy();
+    expect(screen.getByText('+line-10')).toBeTruthy();
+    expect(screen.queryByText('+line-11')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 25 lines' }));
+    expect(screen.getByText('+line-25')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'A src/routes.ts' }));
+    expect(onSelectInRoot).toHaveBeenCalledWith('api', 'src/routes.ts');
+
+    // Collapse the web root header.
+    fireEvent.click(screen.getByRole('button', { name: /web/ }));
+    expect(screen.queryByText('+new')).toBeNull();
+  });
+});
+
+describe('AgentThread long-session performance', () => {
+  test('windows long histories, lazy-mounts tool input JSON, and caps inline tool output', () => {
+    const messages = Array.from({ length: 8 }, (_, idx) => ({
+      id: `m-${idx + 1}`,
+      role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `Turn message #${idx + 1}`,
+      ...(idx === 7
+        ? {
+            toolCalls: [
+              {
+                id: 'tc-big',
+                name: 'read_log',
+                status: 'completed' as const,
+                input: { secretKey: 'LAZY_PAYLOAD_MARKER' },
+                output: 'A'.repeat(40) + 'TAIL_END_MARKER',
+              },
+            ],
+          }
+        : {}),
+    }));
+
+    render(<AgentThread messages={messages} initialVisibleCount={3} loadMoreStep={2} maxToolOutputChars={20} />);
+
+    // Only latest 3 messages (6, 7, 8) are rendered initially.
+    expect(screen.queryByText('Turn message #1')).toBeNull();
+    expect(screen.queryByText('Turn message #5')).toBeNull();
+    expect(screen.getByText('Turn message #6')).toBeTruthy();
+    expect(screen.getByText('Turn message #8')).toBeTruthy();
+
+    // Tool input JSON is NOT mounted while details is closed.
+    expect(screen.queryByText(/LAZY_PAYLOAD_MARKER/)).toBeNull();
+    const details = screen.getByText('Input').closest('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    expect(screen.getByText(/LAZY_PAYLOAD_MARKER/)).toBeTruthy();
+
+    // Tool output is truncated until "Show full output" is clicked.
+    expect(screen.queryByText(/TAIL_END_MARKER/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full output' }));
+    expect(screen.getByText(/TAIL_END_MARKER/)).toBeTruthy();
+
+    // Reveal 2 earlier messages (4 & 5), then Show all.
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 earlier' }));
+    expect(screen.getByText('Turn message #4')).toBeTruthy();
+    expect(screen.queryByText('Turn message #3')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText('Turn message #1')).toBeTruthy();
+  });
 });

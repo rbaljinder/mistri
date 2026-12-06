@@ -8,7 +8,7 @@
  * - `<DiffView>`: unified diff parser + line-numbered renderer with file
  *   summary pills (`M`/`A`/`D`/`R` + `+add`/`-del`) and `onLineComment`.
  */
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
 import './agentIde.css';
 import './workbench.css';
@@ -73,6 +73,25 @@ export interface AgentThreadProps {
   /** Optional custom renderer for fenced code blocks (e.g. `<CodeSurface>` / Pierre). */
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
   readonly labels?: AgentThreadLabels;
+  /**
+   * Maximum number of recent messages rendered initially for long-running sessions.
+   * Defaults to `60`; set to `0` or `Infinity` to render all messages immediately.
+   */
+  readonly initialVisibleCount?: number;
+  /** Number of additional earlier messages revealed per "Show earlier" click (defaults to `60`). */
+  readonly loadMoreStep?: number;
+  /**
+   * Maximum characters rendered inline for each tool call's output before showing
+   * a "Show full output" toggle. Defaults to `4000`; set to `0` or `Infinity` to disable.
+   */
+  readonly maxToolOutputChars?: number;
+  /**
+   * When true, renders the thread in a sticky bottom-following scroll container
+   * that pauses auto-follow when the user scrolls up and shows a "Jump to latest" button.
+   */
+  readonly stickyScroll?: boolean;
+  /** Optional callback to load older persisted history when the user requests earlier turns. */
+  readonly onLoadEarlier?: () => void;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -118,104 +137,259 @@ function riskTone(risk: AgentThreadApproval['risk']): 'critical' | 'warning' | '
   return 'neutral';
 }
 
-export function AgentThread({ messages, onApprove, onDeny, renderCodeBlock, labels, empty, className }: AgentThreadProps) {
+const DEFAULT_THREAD_VISIBLE = 60;
+const DEFAULT_THREAD_OUTPUT_CHARS = 4_000;
+
+interface AgentThreadToolRowProps {
+  readonly tool: AgentThreadToolCall;
+  readonly maxOutputChars: number;
+}
+
+const AgentThreadToolRow = memo(function AgentThreadToolRow({ tool, maxOutputChars }: AgentThreadToolRowProps) {
+  const [inputOpen, setInputOpen] = useState(false);
+  const [showFullOutput, setShowFullOutput] = useState(false);
+
+  const formattedInput = useMemo(() => (inputOpen && tool.input ? JSON.stringify(tool.input, null, 2) : null), [inputOpen, tool.input]);
+
+  const output = tool.output ?? '';
+  const isTruncated = maxOutputChars > 0 && Number.isFinite(maxOutputChars) && output.length > maxOutputChars && !showFullOutput;
+  const visibleOutput = isTruncated ? `${output.slice(0, maxOutputChars)}…` : output;
+
+  return (
+    <div className="kit-agent-tool" data-status={tool.status}>
+      <div className="kit-agent-tool-head">
+        <span>{tool.label ?? tool.name}</span>
+        <Badge tone={toolTone(tool.status)}>{tool.status}</Badge>
+      </div>
+      {tool.input ? (
+        <details
+          className="kit-agent-reasoning"
+          open={inputOpen}
+          onToggle={(e) => setInputOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>Input</summary>
+          {formattedInput ? <pre className="kit-agent-reasoning-body">{formattedInput}</pre> : null}
+        </details>
+      ) : null}
+      {output ? (
+        <>
+          <pre className="kit-agent-tool-out">{visibleOutput}</pre>
+          {isTruncated ? (
+            <div className="aui-truncate-bar">
+              <span>{`Showing first ${maxOutputChars.toLocaleString()} of ${output.length.toLocaleString()} chars`}</span>
+              <Button size="sm" variant="ghost" onClick={() => setShowFullOutput(true)}>
+                Show full output
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+});
+
+interface AgentThreadMessageRowProps {
+  readonly msg: AgentThreadMessage;
+  readonly onApprove?: (callId: string) => void;
+  readonly onDeny?: (callId: string) => void;
+  readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
+  readonly labels?: AgentThreadLabels;
+  readonly maxToolOutputChars: number;
+}
+
+const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
+  msg,
+  onApprove,
+  onDeny,
+  renderCodeBlock,
+  labels,
+  maxToolOutputChars,
+}: AgentThreadMessageRowProps) {
+  const segments = useMemo(() => parseBodySegments(msg.content), [msg.content]);
+
+  return (
+    <article className="kit-agent-msg" data-role={msg.role}>
+      <header className="kit-agent-msg-head">
+        <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
+        {msg.model ? <Badge tone="neutral">{msg.model}</Badge> : null}
+        {msg.streaming ? <Badge tone="info">{labels?.streaming ?? 'Streaming…'}</Badge> : null}
+        {msg.timestamp ? <span className="kit-agent-msg-meta">{msg.timestamp}</span> : null}
+      </header>
+      {msg.reasoning ? (
+        <details className="kit-agent-reasoning">
+          <summary>{labels?.reasoning ?? 'Reasoning'}</summary>
+          <pre className="kit-agent-reasoning-body">{msg.reasoning}</pre>
+        </details>
+      ) : null}
+      {segments.length > 0 ? (
+        <div className="kit-agent-msg-body">
+          {segments.map((seg, i) =>
+            seg.kind === 'code' ? (
+              renderCodeBlock ? (
+                <div key={i}>{renderCodeBlock({ messageId: msg.id, index: i, lang: seg.lang, code: seg.code })}</div>
+              ) : (
+                <pre key={i} className="kit-agent-code" data-lang={seg.lang || undefined}>
+                  <code>{seg.code}</code>
+                </pre>
+              )
+            ) : (
+              <p key={i} className="kit-agent-msg-para">
+                {seg.text}
+              </p>
+            ),
+          )}
+        </div>
+      ) : null}
+      {msg.toolCalls && msg.toolCalls.length > 0 ? (
+        <div className="kit-agent-tools" aria-label={labels?.toolCalls ?? 'Tool calls'}>
+          {msg.toolCalls.map((tool) => (
+            <AgentThreadToolRow key={tool.id} tool={tool} maxOutputChars={maxToolOutputChars} />
+          ))}
+        </div>
+      ) : null}
+      {msg.approvals && msg.approvals.length > 0
+        ? msg.approvals.map((approval) => (
+            <div
+              key={approval.id}
+              className="kit-agent-approval"
+              role="region"
+              aria-label={labels?.approvalRequired ?? 'Approval required'}
+            >
+              <div className="kit-agent-approval-head">
+                <Badge tone={riskTone(approval.risk)}>{approval.risk ?? 'medium'}</Badge>
+                <code>{approval.tool}</code>
+              </div>
+              <p className="kit-agent-approval-summary">{approval.summary}</p>
+              {approval.input ? (
+                <pre className="kit-agent-code">
+                  <code>{JSON.stringify(approval.input, null, 2)}</code>
+                </pre>
+              ) : null}
+              {onApprove || onDeny ? (
+                <div className="kit-agent-approval-actions">
+                  {onApprove ? (
+                    <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
+                      {labels?.approve ?? 'Approve'}
+                    </Button>
+                  ) : null}
+                  {onDeny ? (
+                    <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
+                      {labels?.deny ?? 'Deny'}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))
+        : null}
+    </article>
+  );
+});
+
+export function AgentThread({
+  messages,
+  onApprove,
+  onDeny,
+  renderCodeBlock,
+  labels,
+  initialVisibleCount = DEFAULT_THREAD_VISIBLE,
+  loadMoreStep = DEFAULT_THREAD_VISIBLE,
+  maxToolOutputChars = DEFAULT_THREAD_OUTPUT_CHARS,
+  stickyScroll = false,
+  onLoadEarlier,
+  empty,
+  className,
+}: AgentThreadProps) {
+  const windowEnabled = initialVisibleCount > 0 && Number.isFinite(initialVisibleCount);
+  const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [pinnedToBottom, setPinnedToBottom] = useState(true);
+
+  const effectiveLimit = windowEnabled ? Math.max(initialVisibleCount, visibleLimit) : messages.length;
+  const hiddenCount = windowEnabled ? Math.max(0, messages.length - effectiveLimit) : 0;
+  const visibleMessages = useMemo(() => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages), [messages, hiddenCount]);
+
+  const lastMessage = visibleMessages[visibleMessages.length - 1];
+  const tailSignature = lastMessage
+    ? `${visibleMessages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.toolCalls?.length ?? 0}`
+    : '0';
+
+  useEffect(() => {
+    if (!stickyScroll || !pinnedToBottom) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [stickyScroll, pinnedToBottom, tailSignature]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setPinnedToBottom(distanceFromBottom <= 32);
+  }, []);
+
+  const jumpToLatest = useCallback(() => {
+    setPinnedToBottom(true);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+
   if (messages.length === 0) {
     return empty ? <div className={className}>{empty}</div> : null;
   }
+
+  const rootClass = stickyScroll
+    ? className
+      ? `kit-agent-thread aui-thread-sticky ${className}`
+      : 'kit-agent-thread aui-thread-sticky'
+    : className
+      ? `kit-agent-thread ${className}`
+      : 'kit-agent-thread';
+
   return (
-    <div className={className ? `kit-agent-thread ${className}` : 'kit-agent-thread'}>
-      {messages.map((msg) => {
-        const segments = parseBodySegments(msg.content);
-        return (
-          <article key={msg.id} className="kit-agent-msg" data-role={msg.role}>
-            <header className="kit-agent-msg-head">
-              <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
-              {msg.model ? <Badge tone="neutral">{msg.model}</Badge> : null}
-              {msg.streaming ? <Badge tone="info">{labels?.streaming ?? 'Streaming…'}</Badge> : null}
-              {msg.timestamp ? <span className="kit-agent-msg-meta">{msg.timestamp}</span> : null}
-            </header>
-            {msg.reasoning ? (
-              <details className="kit-agent-reasoning">
-                <summary>{labels?.reasoning ?? 'Reasoning'}</summary>
-                <pre className="kit-agent-reasoning-body">{msg.reasoning}</pre>
-              </details>
+    <div ref={stickyScroll ? scrollRef : undefined} className={rootClass} onScroll={stickyScroll ? handleScroll : undefined}>
+      {hiddenCount > 0 || onLoadEarlier ? (
+        <div className="aui-thread-window-bar">
+          <span>
+            {hiddenCount > 0
+              ? `Showing latest ${visibleMessages.length.toLocaleString()} of ${messages.length.toLocaleString()} messages`
+              : `${messages.length.toLocaleString()} messages loaded`}
+          </span>
+          <div className="aui-session-actions">
+            {hiddenCount > 0 ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => setVisibleLimit((prev) => prev + Math.max(1, loadMoreStep))}>
+                  {`Show ${Math.min(hiddenCount, Math.max(1, loadMoreStep))} earlier`}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(messages.length)}>
+                  Show all
+                </Button>
+              </>
+            ) : onLoadEarlier ? (
+              <Button size="sm" variant="ghost" onClick={onLoadEarlier}>
+                Load earlier
+              </Button>
             ) : null}
-            {segments.length > 0 ? (
-              <div className="kit-agent-msg-body">
-                {segments.map((seg, i) =>
-                  seg.kind === 'code' ? (
-                    renderCodeBlock ? (
-                      <div key={i}>{renderCodeBlock({ messageId: msg.id, index: i, lang: seg.lang, code: seg.code })}</div>
-                    ) : (
-                      <pre key={i} className="kit-agent-code" data-lang={seg.lang || undefined}>
-                        <code>{seg.code}</code>
-                      </pre>
-                    )
-                  ) : (
-                    <p key={i} className="kit-agent-msg-para">
-                      {seg.text}
-                    </p>
-                  ),
-                )}
-              </div>
-            ) : null}
-            {msg.toolCalls && msg.toolCalls.length > 0 ? (
-              <div className="kit-agent-tools" aria-label={labels?.toolCalls ?? 'Tool calls'}>
-                {msg.toolCalls.map((tool) => (
-                  <div key={tool.id} className="kit-agent-tool" data-status={tool.status}>
-                    <div className="kit-agent-tool-head">
-                      <span>{tool.label ?? tool.name}</span>
-                      <Badge tone={toolTone(tool.status)}>{tool.status}</Badge>
-                    </div>
-                    {tool.input ? (
-                      <details className="kit-agent-reasoning">
-                        <summary>Input</summary>
-                        <pre className="kit-agent-reasoning-body">{JSON.stringify(tool.input, null, 2)}</pre>
-                      </details>
-                    ) : null}
-                    {tool.output ? <pre className="kit-agent-tool-out">{tool.output}</pre> : null}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {msg.approvals && msg.approvals.length > 0
-              ? msg.approvals.map((approval) => (
-                  <div
-                    key={approval.id}
-                    className="kit-agent-approval"
-                    role="region"
-                    aria-label={labels?.approvalRequired ?? 'Approval required'}
-                  >
-                    <div className="kit-agent-approval-head">
-                      <Badge tone={riskTone(approval.risk)}>{approval.risk ?? 'medium'}</Badge>
-                      <code>{approval.tool}</code>
-                    </div>
-                    <p className="kit-agent-approval-summary">{approval.summary}</p>
-                    {approval.input ? (
-                      <pre className="kit-agent-code">
-                        <code>{JSON.stringify(approval.input, null, 2)}</code>
-                      </pre>
-                    ) : null}
-                    {onApprove || onDeny ? (
-                      <div className="kit-agent-approval-actions">
-                        {onApprove ? (
-                          <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
-                            {labels?.approve ?? 'Approve'}
-                          </Button>
-                        ) : null}
-                        {onDeny ? (
-                          <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
-                            {labels?.deny ?? 'Deny'}
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ))
-              : null}
-          </article>
-        );
-      })}
+          </div>
+        </div>
+      ) : null}
+      {visibleMessages.map((msg) => (
+        <AgentThreadMessageRow
+          key={msg.id}
+          msg={msg}
+          onApprove={onApprove}
+          onDeny={onDeny}
+          renderCodeBlock={renderCodeBlock}
+          labels={labels}
+          maxToolOutputChars={maxToolOutputChars}
+        />
+      ))}
+      {stickyScroll && !pinnedToBottom ? (
+        <div className="aui-thread-jump">
+          <Button size="sm" variant="secondary" onClick={jumpToLatest}>
+            Jump to latest
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -414,6 +588,8 @@ export interface DiffLine {
 
 export interface DiffFile {
   readonly path: string;
+  /** Optional repository / workspace root identifier for multi-root grouping. */
+  readonly root?: string;
   readonly status?: 'M' | 'A' | 'D' | 'R';
   readonly additions?: number;
   readonly deletions?: number;
@@ -421,17 +597,38 @@ export interface DiffFile {
   readonly patch?: string;
 }
 
+export interface DiffViewRoot {
+  readonly id: string;
+  readonly label?: string;
+  readonly badge?: string;
+  /** Raw unified diff text for this repository/root. */
+  readonly diff?: string;
+  /** Structured file list for this repository/root. */
+  readonly files?: readonly DiffFile[];
+}
+
 export interface DiffViewProps {
   /** Raw unified diff text (e.g. from `git diff` or `worktree.diff()`). */
   readonly diff?: string;
   /** Structured file list (alternative to raw `diff` string). */
   readonly files?: readonly DiffFile[];
+  /** Optional multi-root / multi-repo groups rendered under collapsible headers. */
+  readonly roots?: readonly DiffViewRoot[];
   /** Optional selected file path to filter the displayed diff. */
   readonly selectedFile?: string;
+  /** Optional selected root id when rendering multi-root diffs. */
+  readonly selectedRoot?: string;
   /** Called when a user selects a file pill in the summary bar. */
   readonly onSelectFile?: (path: string) => void;
+  /** Called when a user selects a file pill inside a multi-root diff. */
+  readonly onSelectInRoot?: (rootId: string, path: string) => void;
   /** Called when a user clicks the comment action on a diff line. */
   readonly onLineComment?: (file: string, line: number, content: string) => void;
+  /**
+   * Maximum diff lines rendered per file before showing a "Show all N lines" toggle.
+   * Defaults to `400`; pass `0` or `Infinity` to render all lines immediately.
+   */
+  readonly maxLinesPerFile?: number;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -514,60 +711,61 @@ function statusBadgeTone(status: DiffFile['status']): 'good' | 'critical' | 'inf
   return 'warning';
 }
 
-export function DiffView({ diff, files, selectedFile, onSelectFile, onLineComment, empty, className }: DiffViewProps) {
-  const parsedFiles = useMemo<DiffFile[]>(() => {
-    if (files && files.length > 0) {
-      return files.map((file) => {
-        if (file.lines) return file;
-        const parsed = file.patch ? parsePatchLines(file.patch) : { lines: [], additions: 0, deletions: 0 };
-        return {
-          ...file,
-          lines: parsed.lines,
-          additions: file.additions ?? parsed.additions,
-          deletions: file.deletions ?? parsed.deletions,
-        };
-      });
-    }
-    return diff ? parseUnifiedDiff(diff) : [];
-  }, [diff, files]);
-
-  if (parsedFiles.length === 0) {
-    return (
-      <div className={className ? `kit-diff-view ${className}` : 'kit-diff-view'}>{empty ?? <p className="note">No file changes.</p>}</div>
-    );
+function normalizeDiffFiles(files?: readonly DiffFile[], diff?: string): DiffFile[] {
+  if (files && files.length > 0) {
+    return files.map((file) => {
+      if (file.lines) return file;
+      const parsed = file.patch ? parsePatchLines(file.patch) : { lines: [], additions: 0, deletions: 0 };
+      return {
+        ...file,
+        lines: parsed.lines,
+        additions: file.additions ?? parsed.additions,
+        deletions: file.deletions ?? parsed.deletions,
+      };
+    });
   }
+  return diff ? parseUnifiedDiff(diff) : [];
+}
 
-  const visible = selectedFile ? parsedFiles.filter((file) => file.path === selectedFile) : parsedFiles;
+const DEFAULT_MAX_DIFF_LINES = 400;
+
+interface DiffFileSectionProps {
+  readonly file: DiffFile;
+  readonly maxLinesPerFile: number;
+  readonly onLineComment?: (file: string, line: number, content: string) => void;
+}
+
+const DiffFileSection = memo(function DiffFileSection({ file, maxLinesPerFile, onLineComment }: DiffFileSectionProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [expandedLines, setExpandedLines] = useState(false);
+  const lines = file.lines ?? [];
+  const capActive = maxLinesPerFile > 0 && Number.isFinite(maxLinesPerFile) && lines.length > maxLinesPerFile && !expandedLines;
+  const visibleLines = capActive ? lines.slice(0, maxLinesPerFile) : lines;
 
   return (
-    <div className={className ? `kit-diff-view ${className}` : 'kit-diff-view'}>
-      {parsedFiles.length > 1 && onSelectFile ? (
-        <div className="kit-diff-files" role="group" aria-label="Changed files">
-          {parsedFiles.map((file) => (
-            <Button
-              key={file.path}
-              size="sm"
-              variant={selectedFile === file.path ? 'primary' : 'secondary'}
-              onClick={() => onSelectFile(file.path)}
-            >
-              {`${file.status ?? 'M'} ${file.path}`}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {visible.map((file) => (
-        <section key={file.path} className="kit-diff-file">
-          <header className="kit-diff-file-head">
-            <Badge tone={statusBadgeTone(file.status)}>{file.status ?? 'M'}</Badge>
-            <span className="kit-diff-file-path">{file.path}</span>
-            <span className="kit-diff-file-stats">
-              {file.additions !== undefined ? <span className="kit-diff-stat-add">{`+${file.additions}`}</span> : null}
-              {file.deletions !== undefined ? <span className="kit-diff-stat-del">{`-${file.deletions}`}</span> : null}
-            </span>
-          </header>
+    <section className="kit-diff-file">
+      <header className="kit-diff-file-head">
+        <button
+          type="button"
+          className="aui-diff-file-toggle"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${file.path}`}
+          onClick={() => setCollapsed((prev) => !prev)}
+        >
+          {collapsed ? '▸' : '▾'}
+        </button>
+        <Badge tone={statusBadgeTone(file.status)}>{file.status ?? 'M'}</Badge>
+        <span className="kit-diff-file-path">{file.path}</span>
+        <span className="kit-diff-file-stats">
+          {file.additions !== undefined ? <span className="kit-diff-stat-add">{`+${file.additions}`}</span> : null}
+          {file.deletions !== undefined ? <span className="kit-diff-stat-del">{`-${file.deletions}`}</span> : null}
+        </span>
+      </header>
+      {!collapsed ? (
+        <>
           <table className="kit-diff-table">
             <tbody>
-              {(file.lines ?? []).map((line, idx) => {
+              {visibleLines.map((line, idx) => {
                 const targetLine = line.newLine ?? line.oldLine;
                 const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : line.kind === 'hunk' ? '' : ' ';
                 return (
@@ -594,7 +792,196 @@ export function DiffView({ diff, files, selectedFile, onSelectFile, onLineCommen
               })}
             </tbody>
           </table>
-        </section>
+          {capActive ? (
+            <div className="aui-truncate-bar">
+              <span>{`Showing first ${maxLinesPerFile.toLocaleString()} of ${lines.length.toLocaleString()} lines`}</span>
+              <Button size="sm" variant="ghost" onClick={() => setExpandedLines(true)}>
+                {`Show all ${lines.length.toLocaleString()} lines`}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+});
+
+interface ResolvedDiffRoot {
+  readonly id: string;
+  readonly label: string;
+  readonly badge?: string;
+  readonly files: readonly DiffFile[];
+  readonly additions: number;
+  readonly deletions: number;
+}
+
+export function DiffView({
+  diff,
+  files,
+  roots,
+  selectedFile,
+  selectedRoot,
+  onSelectFile,
+  onSelectInRoot,
+  onLineComment,
+  maxLinesPerFile = DEFAULT_MAX_DIFF_LINES,
+  empty,
+  className,
+}: DiffViewProps) {
+  const [collapsedRoots, setCollapsedRoots] = useState<ReadonlySet<string>>(() => new Set());
+
+  const resolvedRoots = useMemo<ResolvedDiffRoot[] | null>(() => {
+    if (roots && roots.length > 0) {
+      return roots.map((root) => {
+        const rootFiles = normalizeDiffFiles(root.files, root.diff);
+        let additions = 0;
+        let deletions = 0;
+        for (const f of rootFiles) {
+          additions += f.additions ?? 0;
+          deletions += f.deletions ?? 0;
+        }
+        return {
+          id: root.id,
+          label: root.label ?? root.id,
+          badge: root.badge,
+          files: rootFiles,
+          additions,
+          deletions,
+        };
+      });
+    }
+    if (files && files.some((file) => Boolean(file.root))) {
+      const normalized = normalizeDiffFiles(files);
+      const grouped = new Map<string, DiffFile[]>();
+      for (const file of normalized) {
+        const key = file.root ?? 'default';
+        const bucket = grouped.get(key) ?? [];
+        bucket.push(file);
+        grouped.set(key, bucket);
+      }
+      return [...grouped.entries()].map(([id, rootFiles]) => {
+        let additions = 0;
+        let deletions = 0;
+        for (const f of rootFiles) {
+          additions += f.additions ?? 0;
+          deletions += f.deletions ?? 0;
+        }
+        return { id, label: id, files: rootFiles, additions, deletions };
+      });
+    }
+    return null;
+  }, [roots, files]);
+
+  const parsedFiles = useMemo<DiffFile[]>(() => (resolvedRoots ? [] : normalizeDiffFiles(files, diff)), [resolvedRoots, files, diff]);
+
+  const toggleRoot = useCallback((rootId: string) => {
+    setCollapsedRoots((prev) => {
+      const next = new Set(prev);
+      if (next.has(rootId)) next.delete(rootId);
+      else next.add(rootId);
+      return next;
+    });
+  }, []);
+
+  if (resolvedRoots) {
+    const totalFiles = resolvedRoots.reduce((sum, r) => sum + r.files.length, 0);
+    if (totalFiles === 0) {
+      return (
+        <div className={className ? `kit-diff-view ${className}` : 'kit-diff-view'}>
+          {empty ?? <p className="note">No file changes.</p>}
+        </div>
+      );
+    }
+    const canSelect = Boolean(onSelectInRoot || onSelectFile);
+    return (
+      <div className={className ? `kit-diff-view aui-diff-roots ${className}` : 'kit-diff-view aui-diff-roots'}>
+        {resolvedRoots.map((root) => {
+          const isCollapsed = collapsedRoots.has(root.id);
+          const visibleFiles =
+            selectedFile && (!selectedRoot || selectedRoot === root.id)
+              ? root.files.filter((file) => file.path === selectedFile)
+              : selectedFile && selectedRoot && selectedRoot !== root.id
+                ? []
+                : root.files;
+          return (
+            <section key={root.id} className="aui-diff-root" aria-label={root.label}>
+              <button type="button" className="aui-diff-root-head" aria-expanded={!isCollapsed} onClick={() => toggleRoot(root.id)}>
+                <span className="aui-file-tree-caret" aria-hidden="true">
+                  {isCollapsed ? '▸' : '▾'}
+                </span>
+                <span className="aui-diff-root-label">{root.label}</span>
+                {root.badge ? <Badge tone="neutral">{root.badge}</Badge> : null}
+                <Badge tone="neutral">{`${root.files.length} ${root.files.length === 1 ? 'file' : 'files'}`}</Badge>
+                <span className="kit-diff-file-stats">
+                  {root.additions > 0 ? <span className="kit-diff-stat-add">{`+${root.additions}`}</span> : null}
+                  {root.deletions > 0 ? <span className="kit-diff-stat-del">{`-${root.deletions}`}</span> : null}
+                </span>
+              </button>
+              {!isCollapsed ? (
+                <div className="aui-diff-root-body">
+                  {root.files.length > 1 && canSelect ? (
+                    <div className="kit-diff-files" role="group" aria-label={`Changed files in ${root.label}`}>
+                      {root.files.map((file) => {
+                        const isSelected = selectedFile === file.path && (!selectedRoot || selectedRoot === root.id);
+                        return (
+                          <Button
+                            key={`${root.id}:${file.path}`}
+                            size="sm"
+                            variant={isSelected ? 'primary' : 'secondary'}
+                            onClick={() => {
+                              onSelectInRoot?.(root.id, file.path);
+                              onSelectFile?.(file.path);
+                            }}
+                          >
+                            {`${file.status ?? 'M'} ${file.path}`}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {visibleFiles.map((file) => (
+                    <DiffFileSection
+                      key={`${root.id}:${file.path}`}
+                      file={file}
+                      maxLinesPerFile={maxLinesPerFile}
+                      onLineComment={onLineComment}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (parsedFiles.length === 0) {
+    return (
+      <div className={className ? `kit-diff-view ${className}` : 'kit-diff-view'}>{empty ?? <p className="note">No file changes.</p>}</div>
+    );
+  }
+
+  const visible = selectedFile ? parsedFiles.filter((file) => file.path === selectedFile) : parsedFiles;
+
+  return (
+    <div className={className ? `kit-diff-view ${className}` : 'kit-diff-view'}>
+      {parsedFiles.length > 1 && onSelectFile ? (
+        <div className="kit-diff-files" role="group" aria-label="Changed files">
+          {parsedFiles.map((file) => (
+            <Button
+              key={file.path}
+              size="sm"
+              variant={selectedFile === file.path ? 'primary' : 'secondary'}
+              onClick={() => onSelectFile(file.path)}
+            >
+              {`${file.status ?? 'M'} ${file.path}`}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {visible.map((file) => (
+        <DiffFileSection key={file.path} file={file} maxLinesPerFile={maxLinesPerFile} onLineComment={onLineComment} />
       ))}
     </div>
   );

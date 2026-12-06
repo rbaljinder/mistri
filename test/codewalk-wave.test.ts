@@ -330,6 +330,26 @@ export default defineCommands({ summarize });
     assert.match(sseText, /Preparing summary\.\.\./);
     assert.match(sseText, /Wire local auth: zero-login works/);
 
+    // Multiplexed GET /api/agent-stream?sessions=...&since=s1:1,s2:0 replays per-session cursors over one SSE stream.
+    const multiAbort = new AbortController();
+    const multiRes = await fetch(
+      `http://127.0.0.1:${port}/api/agent-stream?sessions=local-stream-1,local-stream-2&since=local-stream-1:1,local-stream-2:0`,
+      { signal: multiAbort.signal },
+    );
+    assert.equal(multiRes.status, 200);
+    const multiReader = multiRes.body!.getReader();
+    let multiText = '';
+    while (!multiText.includes('"event":"done"')) {
+      const { value, done } = await multiReader.read();
+      if (done) break;
+      multiText += decoder.decode(value, { stream: true });
+    }
+    multiAbort.abort();
+    assert.match(multiText, /"sessionIds":\["local-stream-1","local-stream-2"\]/);
+    assert.doesNotMatch(multiText, /id: local-stream-1:1\n/);
+    assert.match(multiText, /id: local-stream-1:2\n/);
+    assert.match(multiText, /Wire local auth: zero-login works/);
+
     // Verify SQLite row was committed via prepare() -> handle().
     const check = new DatabaseSync(dbPath, { readOnly: true });
     try {

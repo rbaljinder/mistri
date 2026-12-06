@@ -5,8 +5,8 @@
  * - `<ApprovalQueue>`: cross-agent permission & checkpoint approval inbox
  * - `<PlanView>`: structured agent execution plan with progress meter
  */
-import { useMemo, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, type Tone } from '@mistriwork/mistri/ui';
+import { memo, useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
 import type { ApprovalQueueItem } from './streamBridge.js';
 import './workbench.css';
 
@@ -22,6 +22,14 @@ export interface AgentSessionNode {
   readonly status: AgentSessionStatus;
   readonly model?: string;
   readonly branch?: string;
+  /** Optional multi-repo labels rendered as compact pill badges (e.g. `['api', 'web']`). */
+  readonly repos?: readonly string[];
+  /** Whether this session is currently observed/watched in a multi-session view. */
+  readonly watched?: boolean;
+  /** Whether this session is pinned to the top of its sibling list. */
+  readonly pinned?: boolean;
+  /** Whether this session is archived. */
+  readonly archived?: boolean;
   readonly durationLabel?: string;
   readonly tokensLabel?: string;
   readonly pendingApprovals?: number;
@@ -34,6 +42,22 @@ export interface SessionTreeProps {
   readonly onSelect: (id: string) => void;
   readonly onCancel?: (id: string) => void;
   readonly onFork?: (id: string) => void;
+  /** Inline rename callback invoked when the user confirms a new session title. */
+  readonly onRename?: (id: string, nextTitle: string) => void;
+  /** Toggle watch/observe state for a session (`nextWatched = !node.watched`). */
+  readonly onWatch?: (id: string, nextWatched: boolean) => void;
+  /** Toggle pin state for a session (`nextPinned = !node.pinned`). */
+  readonly onPin?: (id: string, nextPinned: boolean) => void;
+  /** Toggle archive state for a session (`nextArchived = !node.archived`). */
+  readonly onArchive?: (id: string, nextArchived: boolean) => void;
+  /** Optional custom inline action slot rendered at the end of each session row. */
+  readonly renderNodeActions?: (node: AgentSessionNode) => ReactNode;
+  /** Optional custom badge/meta slot rendered inside each session row's metadata bar. */
+  readonly renderNodeBadges?: (node: AgentSessionNode) => ReactNode;
+  /** Include archived sessions in the default non-archived view. Default `false`. */
+  readonly showArchived?: boolean;
+  /** Show an inline search input to filter large session lists by title, branch, model, or repo. */
+  readonly searchable?: boolean;
   readonly filterable?: boolean;
   readonly empty?: ReactNode;
   readonly className?: string;
@@ -56,73 +80,202 @@ function sessionLabel(status: AgentSessionStatus): string {
   return 'Idle';
 }
 
-type SessionFilter = 'all' | 'active' | 'waiting' | 'failed';
+type SessionFilter = 'all' | 'active' | 'waiting' | 'failed' | 'archived';
 
-function matchesFilter(node: AgentSessionNode, filter: SessionFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'active') return node.status === 'running' || node.status === 'waiting_approval' || node.status === 'paused';
-  if (filter === 'waiting') return node.status === 'waiting_approval' || (node.pendingApprovals ?? 0) > 0;
-  return node.status === 'failed';
+function hasAnyArchived(nodes: readonly AgentSessionNode[]): boolean {
+  for (const node of nodes) {
+    if (node.archived) return true;
+    if (node.children && hasAnyArchived(node.children)) return true;
+  }
+  return false;
 }
 
-function filterTree(nodes: readonly AgentSessionNode[], filter: SessionFilter): AgentSessionNode[] {
-  if (filter === 'all') return [...nodes];
-  const out: AgentSessionNode[] = [];
+function matchesFilter(node: AgentSessionNode, filter: SessionFilter, showArchived: boolean, query: string): boolean {
+  if (filter === 'archived') {
+    if (!node.archived) return false;
+  } else if (node.archived && !showArchived) {
+    return false;
+  }
+  if (filter === 'active' && node.status !== 'running' && node.status !== 'waiting_approval' && node.status !== 'paused') {
+    return false;
+  }
+  if (filter === 'waiting' && node.status !== 'waiting_approval' && (node.pendingApprovals ?? 0) === 0) {
+    return false;
+  }
+  if (filter === 'failed' && node.status !== 'failed') {
+    return false;
+  }
+  if (query) {
+    const haystack = [node.title, node.model, node.branch, ...(node.repos ?? [])].filter(Boolean).join(' ').toLowerCase();
+    if (!haystack.includes(query)) return false;
+  }
+  return true;
+}
+
+function sortPinnedFirst(nodes: readonly AgentSessionNode[]): AgentSessionNode[] {
+  const pinned: AgentSessionNode[] = [];
+  const rest: AgentSessionNode[] = [];
   for (const node of nodes) {
-    const kids = node.children ? filterTree(node.children, filter) : [];
-    if (matchesFilter(node, filter) || kids.length > 0) {
-      out.push({ ...node, ...(kids.length > 0 ? { children: kids } : {}) });
+    if (node.pinned) pinned.push(node);
+    else rest.push(node);
+  }
+  return [...pinned, ...rest];
+}
+
+function filterTree(nodes: readonly AgentSessionNode[], filter: SessionFilter, showArchived: boolean, query: string): AgentSessionNode[] {
+  const ordered = sortPinnedFirst(nodes);
+  const out: AgentSessionNode[] = [];
+  for (const node of ordered) {
+    const kids = node.children ? filterTree(node.children, filter, showArchived, query) : [];
+    if (matchesFilter(node, filter, showArchived, query) || kids.length > 0) {
+      out.push({ ...node, ...(kids.length > 0 ? { children: kids } : { children: undefined }) });
     }
   }
   return out;
 }
 
-export function SessionTree({ sessions, selectedId, onSelect, onCancel, onFork, filterable = false, empty, className }: SessionTreeProps) {
-  const [filter, setFilter] = useState<SessionFilter>('all');
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+interface SessionRowProps {
+  readonly node: AgentSessionNode;
+  readonly selectedId?: string;
+  readonly collapsed: ReadonlySet<string>;
+  readonly editingId: string | null;
+  readonly draftTitle: string;
+  readonly onDraftTitleChange: (next: string) => void;
+  readonly onStartRename: (node: AgentSessionNode) => void;
+  readonly onCommitRename: () => void;
+  readonly onCancelRename: () => void;
+  readonly onToggleCollapse: (id: string) => void;
+  readonly onSelect: (id: string) => void;
+  readonly onCancel?: (id: string) => void;
+  readonly onFork?: (id: string) => void;
+  readonly onRename?: (id: string, nextTitle: string) => void;
+  readonly onWatch?: (id: string, nextWatched: boolean) => void;
+  readonly onPin?: (id: string, nextPinned: boolean) => void;
+  readonly onArchive?: (id: string, nextArchived: boolean) => void;
+  readonly renderNodeActions?: (node: AgentSessionNode) => ReactNode;
+  readonly renderNodeBadges?: (node: AgentSessionNode) => ReactNode;
+}
 
-  const visible = useMemo(() => filterTree(sessions, filter), [sessions, filter]);
+const SessionRow = memo(function SessionRow({
+  node,
+  selectedId,
+  collapsed,
+  editingId,
+  draftTitle,
+  onDraftTitleChange,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onToggleCollapse,
+  onSelect,
+  onCancel,
+  onFork,
+  onRename,
+  onWatch,
+  onPin,
+  onArchive,
+  renderNodeActions,
+  renderNodeBadges,
+}: SessionRowProps) {
+  const hasKids = Boolean(node.children && node.children.length > 0);
+  const isCollapsed = collapsed.has(node.id);
+  const selected = node.id === selectedId;
+  const isEditing = editingId === node.id;
 
-  const toggleCollapse = (id: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const handleRenameKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onCommitRename();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancelRename();
+    }
   };
 
-  const renderNode = (node: AgentSessionNode) => {
-    const hasKids = Boolean(node.children && node.children.length > 0);
-    const isCollapsed = collapsed.has(node.id);
-    const selected = node.id === selectedId;
-    return (
-      <li key={node.id}>
-        <div className="aui-session-row" data-selected={selected ? 'true' : undefined}>
-          <div className="aui-session-row-head">
-            {hasKids ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                ariaLabel={isCollapsed ? `Expand ${node.title}` : `Collapse ${node.title}`}
-                onClick={() => toggleCollapse(node.id)}
-              >
-                {isCollapsed ? '▸' : '▾'}
+  return (
+    <li role="treeitem" aria-selected={selected} aria-expanded={hasKids ? !isCollapsed : undefined}>
+      <div
+        className="aui-session-row"
+        data-selected={selected ? 'true' : undefined}
+        data-pinned={node.pinned ? 'true' : undefined}
+        data-watched={node.watched ? 'true' : undefined}
+        data-archived={node.archived ? 'true' : undefined}
+      >
+        <div className="aui-session-row-head">
+          {hasKids ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              ariaLabel={isCollapsed ? `Expand ${node.title}` : `Collapse ${node.title}`}
+              onClick={() => onToggleCollapse(node.id)}
+            >
+              {isCollapsed ? '▸' : '▾'}
+            </Button>
+          ) : null}
+          <StatusDot tone={sessionTone(node.status)} pulse={node.status === 'running'} />
+          {isEditing ? (
+            <div className="aui-session-rename" onKeyDown={handleRenameKeyDown}>
+              <TextField label={`Rename ${node.title}`} labelHidden reserve={false} value={draftTitle} onValueChange={onDraftTitleChange} />
+              <Button size="sm" variant="primary" onClick={onCommitRename}>
+                Save
               </Button>
-            ) : null}
-            <StatusDot tone={sessionTone(node.status)} pulse={node.status === 'running'} />
+              <Button size="sm" variant="ghost" onClick={onCancelRename}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
             <button type="button" className="aui-session-title" onClick={() => onSelect(node.id)}>
               {node.title}
             </button>
-            <Badge tone={sessionTone(node.status)}>{sessionLabel(node.status)}</Badge>
+          )}
+          <Badge tone={sessionTone(node.status)}>{sessionLabel(node.status)}</Badge>
+        </div>
+        {node.repos && node.repos.length > 0 ? (
+          <div className="aui-session-repos" aria-label="Repositories">
+            {node.repos.map((repo) => (
+              <Badge key={repo} tone="neutral">
+                {repo}
+              </Badge>
+            ))}
           </div>
-          <div className="aui-session-meta">
-            {node.model ? <span>{node.model}</span> : null}
-            {node.branch ? <span>{node.branch}</span> : null}
-            {node.durationLabel ? <span>{node.durationLabel}</span> : null}
-            {node.tokensLabel ? <span>{node.tokensLabel}</span> : null}
-            {node.pendingApprovals && node.pendingApprovals > 0 ? (
-              <Badge tone="warning">{`${node.pendingApprovals} approval${node.pendingApprovals === 1 ? '' : 's'}`}</Badge>
+        ) : null}
+        <div className="aui-session-meta">
+          {node.pinned ? <Badge tone="neutral">Pinned</Badge> : null}
+          {node.watched ? <Badge tone="info">Watching</Badge> : null}
+          {node.archived ? <Badge tone="neutral">Archived</Badge> : null}
+          {node.model ? <span>{node.model}</span> : null}
+          {node.branch ? <span>{node.branch}</span> : null}
+          {node.durationLabel ? <span>{node.durationLabel}</span> : null}
+          {node.tokensLabel ? <span>{node.tokensLabel}</span> : null}
+          {node.pendingApprovals && node.pendingApprovals > 0 ? (
+            <Badge tone="warning">{`${node.pendingApprovals} approval${node.pendingApprovals === 1 ? '' : 's'}`}</Badge>
+          ) : null}
+          {renderNodeBadges ? renderNodeBadges(node) : null}
+          <span className="aui-session-actions">
+            {onWatch ? (
+              <Button
+                size="sm"
+                variant={node.watched ? 'secondary' : 'ghost'}
+                ariaLabel={node.watched ? `Unwatch ${node.title}` : `Watch ${node.title}`}
+                onClick={() => onWatch(node.id, !node.watched)}
+              >
+                {node.watched ? 'Unwatch' : 'Watch'}
+              </Button>
+            ) : null}
+            {onPin ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                ariaLabel={node.pinned ? `Unpin ${node.title}` : `Pin ${node.title}`}
+                onClick={() => onPin(node.id, !node.pinned)}
+              >
+                {node.pinned ? 'Unpin' : 'Pin'}
+              </Button>
+            ) : null}
+            {onRename && !isEditing ? (
+              <Button size="sm" variant="ghost" ariaLabel={`Rename ${node.title}`} onClick={() => onStartRename(node)}>
+                Rename
+              </Button>
             ) : null}
             {onFork ? (
               <Button size="sm" variant="ghost" onClick={() => onFork(node.id)}>
@@ -134,15 +287,133 @@ export function SessionTree({ sessions, selectedId, onSelect, onCancel, onFork, 
                 Stop
               </Button>
             ) : null}
-          </div>
+            {onArchive ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                ariaLabel={node.archived ? `Unarchive ${node.title}` : `Archive ${node.title}`}
+                onClick={() => onArchive(node.id, !node.archived)}
+              >
+                {node.archived ? 'Restore' : 'Archive'}
+              </Button>
+            ) : null}
+            {renderNodeActions ? renderNodeActions(node) : null}
+          </span>
         </div>
-        {hasKids && !isCollapsed ? <ul className="aui-session-list aui-session-children">{node.children!.map(renderNode)}</ul> : null}
-      </li>
-    );
-  };
+      </div>
+      {hasKids && !isCollapsed ? (
+        <ul className="aui-session-list aui-session-children">
+          {node.children!.map((child) => (
+            <SessionRow
+              key={child.id}
+              node={child}
+              selectedId={selectedId}
+              collapsed={collapsed}
+              editingId={editingId}
+              draftTitle={draftTitle}
+              onDraftTitleChange={onDraftTitleChange}
+              onStartRename={onStartRename}
+              onCommitRename={onCommitRename}
+              onCancelRename={onCancelRename}
+              onToggleCollapse={onToggleCollapse}
+              onSelect={onSelect}
+              onCancel={onCancel}
+              onFork={onFork}
+              onRename={onRename}
+              onWatch={onWatch}
+              onPin={onPin}
+              onArchive={onArchive}
+              renderNodeActions={renderNodeActions}
+              renderNodeBadges={renderNodeBadges}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+});
+
+export function SessionTree({
+  sessions,
+  selectedId,
+  onSelect,
+  onCancel,
+  onFork,
+  onRename,
+  onWatch,
+  onPin,
+  onArchive,
+  renderNodeActions,
+  renderNodeBadges,
+  showArchived = false,
+  searchable = false,
+  filterable = false,
+  empty,
+  className,
+}: SessionTreeProps) {
+  const [filter, setFilter] = useState<SessionFilter>('all');
+  const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+
+  const archivedPresent = useMemo(() => hasAnyArchived(sessions), [sessions]);
+  const normalizedQuery = query.trim().toLowerCase();
+  const visible = useMemo(
+    () => filterTree(sessions, filter, showArchived, normalizedQuery),
+    [sessions, filter, showArchived, normalizedQuery],
+  );
+
+  const toggleCollapse = useCallback((id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleStartRename = useCallback((node: AgentSessionNode) => {
+    setEditingId(node.id);
+    setDraftTitle(node.title);
+  }, []);
+
+  const handleCancelRename = useCallback(() => {
+    setEditingId(null);
+    setDraftTitle('');
+  }, []);
+
+  const handleCommitRename = useCallback(() => {
+    if (!editingId) return;
+    const trimmed = draftTitle.trim();
+    if (trimmed) onRename?.(editingId, trimmed);
+    setEditingId(null);
+    setDraftTitle('');
+  }, [editingId, draftTitle, onRename]);
+
+  const filterOptions = useMemo(
+    () => [
+      { value: 'all' as const, label: 'All' },
+      { value: 'active' as const, label: 'Active' },
+      { value: 'waiting' as const, label: 'Approvals' },
+      { value: 'failed' as const, label: 'Failed' },
+      ...(archivedPresent ? [{ value: 'archived' as const, label: 'Archived' }] : []),
+    ],
+    [archivedPresent],
+  );
 
   return (
     <div className={className ? `aui-session-tree ${className}` : 'aui-session-tree'}>
+      {searchable ? (
+        <TextField
+          label="Filter sessions"
+          labelHidden
+          reserve={false}
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Search sessions, branches, repos…"
+        />
+      ) : null}
       {filterable ? (
         <div className="aui-session-filters">
           <SegmentedControl<SessionFilter>
@@ -150,12 +421,7 @@ export function SessionTree({ sessions, selectedId, onSelect, onCancel, onFork, 
             size="sm"
             value={filter}
             onValueChange={(next) => setFilter(next)}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'active', label: 'Active' },
-              { value: 'waiting', label: 'Approvals' },
-              { value: 'failed', label: 'Failed' },
-            ]}
+            options={filterOptions}
           />
         </div>
       ) : null}
@@ -163,7 +429,30 @@ export function SessionTree({ sessions, selectedId, onSelect, onCancel, onFork, 
         (empty ?? <EmptyState compact title="No agent sessions" />)
       ) : (
         <ul className="aui-session-list" role="tree" aria-label="Agent sessions">
-          {visible.map(renderNode)}
+          {visible.map((node) => (
+            <SessionRow
+              key={node.id}
+              node={node}
+              selectedId={selectedId}
+              collapsed={collapsed}
+              editingId={editingId}
+              draftTitle={draftTitle}
+              onDraftTitleChange={setDraftTitle}
+              onStartRename={handleStartRename}
+              onCommitRename={handleCommitRename}
+              onCancelRename={handleCancelRename}
+              onToggleCollapse={toggleCollapse}
+              onSelect={onSelect}
+              onCancel={onCancel}
+              onFork={onFork}
+              onRename={onRename}
+              onWatch={onWatch}
+              onPin={onPin}
+              onArchive={onArchive}
+              renderNodeActions={renderNodeActions}
+              renderNodeBadges={renderNodeBadges}
+            />
+          ))}
         </ul>
       )}
     </div>

@@ -563,6 +563,11 @@ export interface PageDefinition<
   useForm<const N extends F>(form: N): PageForm<FormInput<N>>;
   /** Subscribe to live SSE agent events published for `sessionId` via `publishAgentEvent` / `createAgentStreamBridge`. */
   useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState;
+  /** Subscribe to multiple live agent sessions over a single multiplexed SSE connection (`/api/agent-stream?sessions=...`). */
+  useAgentStreams(
+    sessionIds: readonly (string | null | undefined)[] | null | undefined,
+    options?: UseAgentStreamsOptions,
+  ): AgentStreamsState;
   /** One of the page's address parameters, read as its declared kind and written: `/{app}/pick-walk?list=12` is `12` for
       `params: { list: 'id' }`, and an address that does not fit the kind reads as undefined. A change refines the place
       the reader is on, unless `{ push: true }` makes it a step Back returns from. */
@@ -1470,6 +1475,7 @@ export interface AgentStreamDiff {
 export interface UseAgentStreamOptions {
   readonly enabled?: boolean;
   readonly reconnect?: boolean;
+  readonly maxEvents?: number;
   readonly onEvent?: (event: AgentStreamEvent) => void;
 }
 
@@ -1485,5 +1491,25 @@ export interface AgentStreamState {
   readonly clear: () => void;
 }
 
+export interface UseAgentStreamsOptions {
+  readonly enabled?: boolean;
+  readonly reconnect?: boolean;
+  readonly maxEvents?: number;
+  readonly onEvent?: (event: AgentStreamEvent) => void;
+}
+
+export interface AgentStreamsState {
+  readonly status: AgentStreamStatus;
+  readonly streams: Readonly<Record<string, AgentStreamState>>;
+  readonly error: string | null;
+  readonly clear: (sessionId?: string) => void;
+}
+
 /** Subscribe a free-form page to live SSE agent events published via `publishAgentEvent` / `createAgentStreamBridge`. */
 export declare function useAgentStream(sessionId: string | null | undefined, options?: UseAgentStreamOptions): AgentStreamState;
+
+/** Subscribe a free-form page to multiple live agent sessions over one multiplexed SSE stream (`/api/agent-stream?sessions=...`). */
+export declare function useAgentStreams(
+  sessionIds: readonly (string | null | undefined)[] | null | undefined,
+  options?: UseAgentStreamsOptions,
+): AgentStreamsState;

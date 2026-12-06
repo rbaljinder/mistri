@@ -16,6 +16,7 @@ export type {
   DiffFile,
   DiffLine,
   DiffViewProps,
+  DiffViewRoot,
 } from './agentIde.js';
 
 export { CommandPalette, StatusBar, TabStrip, WorkbenchLayout } from './shell.js';
@@ -75,7 +76,7 @@ export type {
 } from './streamBridge.js';
 
 export { DefaultFileTree, buildFileTreeNodes } from './fileTree.js';
-export type { FileGitStatus, FileTreeEntry, FileTreeNode, FileTreeProps } from './fileTree.js';
+export type { FileGitStatus, FileTreeEntry, FileTreeNode, FileTreeProps, FileTreeRoot } from './fileTree.js';
 
 export {
   AgentUiProvider,
@@ -96,4 +97,5 @@ export type {
   DiffAnnotation,
   DiffSurfaceFileInput,
   DiffSurfaceProps,
+  DiffSurfaceRoot,
 } from './surfaces.js';

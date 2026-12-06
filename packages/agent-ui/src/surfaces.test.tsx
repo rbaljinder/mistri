@@ -356,4 +356,67 @@ describe('@mistriwork/agent-ui/pierre adapter', () => {
     expect(screen.getByText('+b')).toBeTruthy();
     expect(screen.getByText('fallback.ts')).toBeTruthy();
   });
+
+  test('FileTree and DiffSurface support multi-root grouping in both default and Pierre adapters', () => {
+    const { diffs, trees } = createMockPierre();
+    const onSelect = vi.fn();
+    const onSelectInRoot = vi.fn();
+
+    const { rerender } = render(
+      <div>
+        <FileTree
+          searchable
+          roots={[
+            { id: 'api', label: 'api', badge: 'main', paths: ['src/server.ts'] },
+            { id: 'web', label: 'web', paths: ['src/App.tsx'] },
+          ]}
+          defaultExpandedPaths={['src']}
+          onSelect={onSelect}
+          onSelectInRoot={onSelectInRoot}
+        />
+        <DiffSurface
+          roots={[
+            { id: 'api', label: 'api', oldFile: { name: 'a.ts', contents: '1' }, newFile: { name: 'a.ts', contents: '2' } },
+            { id: 'web', label: 'web', patch: 'diff --git a/b.tsx b/b.tsx\n--- a/b.tsx\n+++ b/b.tsx\n@@ -1 +1 @@\n-x\n+y' },
+          ]}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText('server.ts')).toBeTruthy();
+    expect(screen.getByText('App.tsx')).toBeTruthy();
+    expect(screen.getByText('+2')).toBeTruthy();
+    expect(screen.getByText('+y')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /App\.tsx/ }));
+    expect(onSelectInRoot).toHaveBeenCalledWith('web', 'src/App.tsx');
+    expect(onSelect).toHaveBeenCalledWith('src/App.tsx');
+
+    // Now render through Pierre surfaces with multi-root headers.
+    rerender(
+      <AgentUiProvider surfaces={createPierreSurfaces({ diffs, trees })}>
+        <FileTree
+          roots={[
+            { id: 'api', label: 'api', badge: 'main', paths: ['src/server.ts'] },
+            { id: 'web', label: 'web', paths: ['src/App.tsx'] },
+          ]}
+          onSelect={onSelect}
+          onSelectInRoot={onSelectInRoot}
+        />
+        <DiffSurface
+          roots={[
+            { id: 'api', label: 'api', oldFile: { name: 'a.ts', contents: '1' }, newFile: { name: 'a.ts', contents: '2' } },
+            { id: 'web', label: 'web', patch: 'diff --git a/b.tsx b/b.tsx\n--- a/b.tsx\n+++ b/b.tsx\n@@ -1 +1 @@\n-x\n+y' },
+          ]}
+        />
+      </AgentUiProvider>,
+    );
+
+    expect(screen.getAllByTestId('pierre-tree')).toHaveLength(2);
+    expect(screen.getByTestId('pierre-multifile-diff')).toBeTruthy();
+    expect(screen.getByTestId('pierre-patch-diff')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'src/server.ts' }));
+    expect(onSelectInRoot).toHaveBeenLastCalledWith('api', 'src/server.ts');
+  });
 });

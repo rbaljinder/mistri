@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useAgentStream } from './agentStream.js';
+import { useAgentStream, useAgentStreams } from './agentStream.js';
 import { InlineCommandForm } from './InlineCommandForm.js';
 import { UiHostContext, type UiCommandHandle, type UiHost } from './context.js';
 import { pageBridge } from '@mistriwork/kit/client/uiBridge.js';
@@ -128,6 +128,105 @@ describe('useAgentStream', () => {
     });
     expect(screen.getByTestId('error').textContent).toContain('401');
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test('bounds retained events with maxEvents while preserving full accumulated text', async () => {
+    const chunks = Array.from(
+      { length: 8 },
+      (_, i) =>
+        `id: ${i + 1}\nevent: agent\ndata: {"seq":${i + 1},"sessionId":"s-cap","timestamp":${i + 1},"event":"text","data":{"delta":"${i + 1}"}}\n\n`,
+    );
+    chunks.push('id: 9\nevent: agent\ndata: {"seq":9,"sessionId":"s-cap","timestamp":9,"event":"done","data":{}}\n\n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse(chunks.join('')));
+
+    function Harness() {
+      const s = useAgentStream('s-cap', { maxEvents: 3 });
+      return (
+        <div>
+          <span data-testid="status">{s.status}</span>
+          <span data-testid="text">{s.text}</span>
+          <span data-testid="count">{s.events.length}</span>
+          <span data-testid="last-seq">{s.events[s.events.length - 1]?.seq ?? 0}</span>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('done');
+    });
+    expect(screen.getByTestId('text').textContent).toBe('12345678');
+    expect(screen.getByTestId('count').textContent).toBe('3');
+    expect(screen.getByTestId('last-seq').textContent).toBe('9');
+  });
+});
+
+describe('useAgentStreams', () => {
+  test('multiplexes multiple sessions over one SSE stream, reconnects with per-session cursors, and clears selectively', async () => {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      urls.push(url);
+      if (urls.length === 1) {
+        return sseResponse(
+          [
+            'event: hello\ndata: {"sessionIds":["a","b"]}\n\n',
+            'id: a:1\nevent: agent\ndata: {"seq":1,"sessionId":"a","timestamp":1,"event":"text","data":{"delta":"Alpha "}}\n\n',
+            'id: b:1\nevent: agent\ndata: {"seq":1,"sessionId":"b","timestamp":2,"event":"text","data":{"delta":"Beta "}}\n\n',
+            'event: end\ndata: {"reason":"lifetime"}\n\n',
+          ].join(''),
+        );
+      }
+      return sseResponse(
+        [
+          'id: a:2\nevent: agent\ndata: {"seq":2,"sessionId":"a","timestamp":3,"event":"text","data":{"delta":"1"}}\n\n',
+          'id: a:3\nevent: agent\ndata: {"seq":3,"sessionId":"a","timestamp":4,"event":"done","data":{}}\n\n',
+          'id: b:2\nevent: agent\ndata: {"seq":2,"sessionId":"b","timestamp":5,"event":"text","data":{"delta":"2"}}\n\n',
+          'id: b:3\nevent: agent\ndata: {"seq":3,"sessionId":"b","timestamp":6,"event":"done","data":{}}\n\n',
+        ].join(''),
+      );
+    });
+
+    function Harness() {
+      const multi = useAgentStreams(['a', 'b']);
+      return (
+        <div>
+          <span data-testid="a-status">{multi.streams.a?.status ?? ''}</span>
+          <span data-testid="a-text">{multi.streams.a?.text ?? ''}</span>
+          <span data-testid="b-status">{multi.streams.b?.status ?? ''}</span>
+          <span data-testid="b-text">{multi.streams.b?.text ?? ''}</span>
+          <button type="button" onClick={() => multi.clear('a')}>
+            clear-a
+          </button>
+          <button type="button" onClick={() => multi.clear()}>
+            clear-all
+          </button>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    await waitFor(() => {
+      expect(screen.getByTestId('a-status').textContent).toBe('done');
+      expect(screen.getByTestId('b-status').textContent).toBe('done');
+    });
+
+    expect(screen.getByTestId('a-text').textContent).toBe('Alpha 1');
+    expect(screen.getByTestId('b-text').textContent).toBe('Beta 2');
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain('sessions=a,b');
+    expect(urls[1]).toContain('since=a%3A1,b%3A1');
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'clear-a' }));
+    });
+    expect(screen.getByTestId('a-text').textContent).toBe('');
+    expect(screen.getByTestId('b-text').textContent).toBe('Beta 2');
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'clear-all' }));
+    });
+    expect(screen.getByTestId('b-text').textContent).toBe('');
   });
 });
 
