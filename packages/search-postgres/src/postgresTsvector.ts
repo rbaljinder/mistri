@@ -199,7 +199,13 @@ interface PgPool extends PgQueryable {
   end(): Promise<void>;
 }
 
-type PgPoolConstructor = new (options: { connectionString: string }) => PgPool;
+type PgPoolConstructor = new (options: {
+  connectionString: string;
+  max?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
+  allowExitOnIdle?: boolean;
+}) => PgPool;
 
 /** The `pg` pool, loaded the way the engine loads it: a missing package is a sentence, not a crash on import. */
 async function openPool(connectionString: string): Promise<PgPool> {
@@ -209,7 +215,13 @@ async function openPool(connectionString: string): Promise<PgPool> {
   })) as unknown as { Pool?: PgPoolConstructor; default?: { Pool?: PgPoolConstructor } };
   const Pool = pg.Pool ?? pg.default?.Pool;
   if (!Pool) throw new Error('Could not find a Pool export in the "pg" package.');
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({
+    connectionString,
+    max: 8,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
+  });
   /* pg removes a failed idle client itself; an unhandled pool error would crash Node, as the engine's pool
      (adapters/postgresPool.ts) is told. This pool sits outside the engine's admission — its own connections,
      not the connection's capped writer pool — so a search is neither queued nor counted there. */
@@ -426,23 +438,21 @@ export class PostgresTsvectorIndex implements SearchIndex {
     const query = tsqueryOf(phrase);
     if (!query) return [];
     const params: unknown[] = [query];
-    let where = `(${asked.map((field) => `"${vectorColumn(field)}" @@ to_tsquery('${TEXT_CONFIG}', $1)`).join(' OR ')})`;
+    let where = `(${asked.map((field) => `"${table}"."${vectorColumn(field)}" @@ q`).join(' OR ')})`;
     if (scope) {
       if (!isIdentifier(scope.field)) return [];
       if (scope.field !== TENANT_FIELD && !held.includes(scope.field)) return [];
       params.push(scope.value);
-      where += ` AND "${scope.field}" = $${params.length}`;
+      where += ` AND "${table}"."${scope.field}" = $${params.length}`;
     }
     /* Asked-order weights, as the SQLite pack's are: an earlier asked
        field weighs more, and a field the search did not ask weighs
        nothing, so it cannot lift a match. */
-    const rank = asked
-      .map((field, at) => `${asked.length - at} * ts_rank("${vectorColumn(field)}", to_tsquery('${TEXT_CONFIG}', $1))`)
-      .join(' + ');
+    const rank = asked.map((field, at) => `${asked.length - at} * ts_rank("${table}"."${vectorColumn(field)}", q)`).join(' + ');
     params.push(Math.floor(limit));
     const pool = await this.db();
     const { rows } = await pool.query(
-      `SELECT "id" FROM "${table}" WHERE ${where} ORDER BY (${rank}) DESC, "id" ASC LIMIT $${params.length}`,
+      `SELECT "${table}"."id" FROM "${table}" CROSS JOIN LATERAL to_tsquery('${TEXT_CONFIG}', $1) AS q WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
       params,
     );
     return rows.map((row) => String(row.id));

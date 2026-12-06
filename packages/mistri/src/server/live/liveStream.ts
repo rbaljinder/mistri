@@ -31,7 +31,9 @@ import { registerGauge } from '@mistriwork/engine/adapters/telemetry/serverTimin
 
 const LIVE_LIMITS = Object.freeze({
   streams: 2_000,
+  maxStreams: 50_000,
   perAccount: 8,
+  perTenant: 0,
   coalesceMs: 250,
   heartbeatMs: 25_000,
   lifetimeMs: 10 * 60_000,
@@ -40,15 +42,34 @@ const LIVE_LIMITS = Object.freeze({
   stalledMs: 10_000,
   retryAfterSeconds: 30,
 });
-type LiveLimits = { readonly [K in keyof typeof LIVE_LIMITS]: number };
+type LiveLimits = { readonly [K in Exclude<keyof typeof LIVE_LIMITS, 'maxStreams'>]: number };
 
-/** Per-account live stream cap: `MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT` (1..2000), defaulting to 8. */
-export function livePerAccountLimit(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT?.trim();
-  if (!raw || !/^[1-9]\d*$/.test(raw)) return LIVE_LIMITS.perAccount;
+/** Process-wide live stream cap: `MISTRI_LIVE_MAX_STREAMS` (1..50000), defaulting to 2000. */
+export function liveStreamLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.MISTRI_LIVE_MAX_STREAMS?.trim();
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return LIVE_LIMITS.streams;
   const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed)) return LIVE_LIMITS.perAccount;
-  return Math.min(LIVE_LIMITS.streams, Math.max(1, parsed));
+  if (!Number.isSafeInteger(parsed)) return LIVE_LIMITS.streams;
+  return Math.min(LIVE_LIMITS.maxStreams, Math.max(1, parsed));
+}
+
+/** Per-account live stream cap: `MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT` (1..streams), defaulting to 8. */
+export function livePerAccountLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const cap = liveStreamLimit(env);
+  const raw = env.MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT?.trim();
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return Math.min(cap, LIVE_LIMITS.perAccount);
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) return Math.min(cap, LIVE_LIMITS.perAccount);
+  return Math.min(cap, Math.max(1, parsed));
+}
+
+/** Optional per-tenant live stream cap: `MISTRI_LIVE_MAX_STREAMS_PER_TENANT` (1..streams); 0 means uncapped beyond process/account limits. */
+export function livePerTenantLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.MISTRI_LIVE_MAX_STREAMS_PER_TENANT?.trim();
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return LIVE_LIMITS.perTenant;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) return LIVE_LIMITS.perTenant;
+  return Math.min(liveStreamLimit(env), Math.max(1, parsed));
 }
 
 interface LiveStreamOptions {
@@ -76,6 +97,7 @@ const streams = new Set<LiveStream>();
 /* Open streams, in the process entry of server timing (nothing when it is off). */
 registerGauge('sse', () => streams.size);
 const byAccount = new Map<string, number>();
+const byTenant = new Map<string, number>();
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 
 /** End every stream: the server is stopping. */
@@ -92,6 +114,7 @@ export function endLiveStreams(responses: Iterable<ServerResponse>, reason: 'sto
 class LiveStream {
   private readonly taps: LiveTap[] = [];
   private readonly positions: Array<LivePosition | undefined>;
+  private readonly tenant?: string;
   private authority: readonly LiveAuthority[];
   private resolvedAt: number;
   private resolving?: Promise<readonly LiveAuthority[]>;
@@ -116,9 +139,16 @@ class LiveStream {
   }
 
   constructor(private readonly options: LiveStreamOptions) {
-    this.limits = { ...LIVE_LIMITS, perAccount: livePerAccountLimit(), ...options.limits };
+    this.limits = {
+      ...LIVE_LIMITS,
+      streams: liveStreamLimit(),
+      perAccount: livePerAccountLimit(),
+      perTenant: livePerTenantLimit(),
+      ...options.limits,
+    };
     this.now = options.now ?? Date.now;
     this.authority = options.authority;
+    this.tenant = options.authority.find((entry) => entry.tenant !== undefined)?.tenant;
     this.resolvedAt = this.now();
     this.positions = options.hubs.map(() => undefined);
   }
@@ -381,10 +411,17 @@ class LiveStream {
     this.ended = true;
     for (const cleanup of this.disconnectCleanups) cleanup();
     this.disconnectCleanups = [];
-    streams.delete(this);
-    const left = (byAccount.get(this.options.account) ?? 1) - 1;
-    if (left > 0) byAccount.set(this.options.account, left);
-    else byAccount.delete(this.options.account);
+    const wasAdmitted = streams.delete(this);
+    if (wasAdmitted) {
+      const left = (byAccount.get(this.options.account) ?? 1) - 1;
+      if (left > 0) byAccount.set(this.options.account, left);
+      else byAccount.delete(this.options.account);
+      if (this.tenant !== undefined) {
+        const tenantLeft = (byTenant.get(this.tenant) ?? 1) - 1;
+        if (tenantLeft > 0) byTenant.set(this.tenant, tenantLeft);
+        else byTenant.delete(this.tenant);
+      }
+    }
     if (!streams.size && heartbeat) {
       clearInterval(heartbeat);
       heartbeat = undefined;
@@ -402,18 +439,21 @@ class LiveStream {
   }
 
   /** Counted against the caps, or returns the reason it was refused. */
-  admit(): 'process' | 'account' | null {
+  admit(): 'process' | 'account' | 'tenant' | null {
     const limits = this.limits;
+    const tenantOver = () => this.tenant !== undefined && limits.perTenant > 0 && (byTenant.get(this.tenant) ?? 0) >= limits.perTenant;
     /* Reclaim any streams whose underlying socket already closed only when a cap would be exceeded. */
-    if (streams.size >= limits.streams || (byAccount.get(this.options.account) ?? 0) >= limits.perAccount) {
+    if (streams.size >= limits.streams || (byAccount.get(this.options.account) ?? 0) >= limits.perAccount || tenantOver()) {
       for (const existing of [...streams]) {
         if (existing.isDisconnected()) guard('stream', () => existing.end(undefined));
       }
     }
     if (streams.size >= limits.streams) return 'process';
     if ((byAccount.get(this.options.account) ?? 0) >= limits.perAccount) return 'account';
+    if (tenantOver()) return 'tenant';
     streams.add(this);
     byAccount.set(this.options.account, (byAccount.get(this.options.account) ?? 0) + 1);
+    if (this.tenant !== undefined) byTenant.set(this.tenant, (byTenant.get(this.tenant) ?? 0) + 1);
     heartbeat ??= setInterval(() => {
       for (const stream of streams) guard('stream', () => stream.heartbeat());
     }, LIVE_LIMITS.heartbeatMs);
@@ -421,8 +461,11 @@ class LiveStream {
     return null;
   }
 
-  limitDetail(reason: 'process' | 'account'): string {
-    if (reason === 'process') return `process stream limit reached (${streams.size}/${this.limits.streams})`;
+  limitDetail(reason: 'process' | 'account' | 'tenant'): string {
+    if (reason === 'process')
+      return `process stream limit reached (${streams.size}/${this.limits.streams}; set MISTRI_LIVE_MAX_STREAMS to raise it)`;
+    if (reason === 'tenant')
+      return `per-tenant stream limit reached (${(this.tenant !== undefined ? byTenant.get(this.tenant) : 0) ?? 0}/${this.limits.perTenant}; set MISTRI_LIVE_MAX_STREAMS_PER_TENANT to raise it)`;
     return `per-account stream limit reached (${byAccount.get(this.options.account) ?? 0}/${this.limits.perAccount}; set MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT to raise it)`;
   }
 }

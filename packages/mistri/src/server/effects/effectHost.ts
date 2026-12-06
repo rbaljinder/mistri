@@ -258,24 +258,19 @@ export async function openEffectHost(
     });
   let snapshot = check('ok');
   let refreshedAt = Number.NEGATIVE_INFINITY;
-  /** Bounded reads: one row to see failure, a page to see age. No payload or id leaves here. */
+  /** One statement a destination: failed or overdue age, without reading delivery rows. */
   async function refresh(): Promise<void> {
     const at = now();
     if (at - refreshedAt < SNAPSHOT_MS) return;
     refreshedAt = at;
-    const late = (time: number | null) => time !== null && time + BACKLOG_LEASES * EFFECT_LIMITS.leaseMs < at;
+    const late = (time: number | null, storeAt: number) => time !== null && time + BACKLOG_LEASES * EFFECT_LIMITS.leaseMs < storeAt;
     try {
       let code: ReadinessCode = 'ok';
       for (const { webhook, store } of deliveries) {
         // Exhausted ambiguous attempts are already 'failed' in the store.
-        const failed = (await store.inspect('failed', '', 1)).length;
-        const waiting = [
-          ...(await store.inspect('pending', '', 128)),
-          ...(await store.inspect('retry', '', 128)),
-          ...(await store.inspect('unknown', '', 128)),
-        ];
-        if (failed) code = 'work_failed';
-        else if (code === 'ok' && (pressure.has(webhook) || waiting.some((row) => late(row.nextAt)))) code = 'backlog_pressure';
+        const standing = await store.standing(at);
+        if (standing.failed) code = 'work_failed';
+        else if (code === 'ok' && (pressure.has(webhook) || late(standing.waitingSince, standing.at))) code = 'backlog_pressure';
       }
       snapshot = check(code);
     } catch {
@@ -286,7 +281,7 @@ export async function openEffectHost(
     let worked = false;
     for (const { webhook, producer } of deliveries) {
       for (let i = 0; i < DELIVERIES_PER_CYCLE && !stopping; i++) {
-        const tick = await producer.tick();
+        const tick = await producer.tick(i > 0 ? { skipDiscover: true } : undefined);
         if (tick.pressure) pressure.add(webhook);
         else if (tick.status === 'idle') pressure.delete(webhook);
         if (tick.status !== 'accepted' && tick.status !== 'rejected' && tick.status !== 'unknown') break;

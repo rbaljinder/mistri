@@ -334,6 +334,23 @@ async function outOfBucket(adapter: Adapter, holding: Holding, id: Record<string
  * they are older than the grace. A hash the sweep cannot read from every row (no hash column, or a row that
  * predates it) means it cannot tell which copies are live, so it deletes none and says so.
  */
+/** Lexicographic `>` keyset filter over ascending primary-key columns, intersected with `base`. */
+function keysetFilter(
+  base: readonly Condition[],
+  key: readonly string[],
+  after: readonly unknown[] | undefined,
+): { groups: Condition[][] } | undefined {
+  if (!after || !key.length) return base.length ? { groups: [[...base]] } : undefined;
+  const groups: Condition[][] = [];
+  for (let i = 0; i < key.length; i++) {
+    const group: Condition[] = [...base];
+    for (let j = 0; j < i; j++) group.push({ column: key[j], op: '=', value: after[j] as string | number });
+    group.push({ column: key[i], op: '>', value: after[i] as string | number });
+    groups.push(group);
+  }
+  return { groups };
+}
+
 async function sweepVariants(
   readerFor: (table: string) => Pick<Adapter, 'query'>,
   appId: string,
@@ -361,13 +378,18 @@ async function sweepVariants(
       write(`  ${prefix}: ${table.id} keeps no hash column, so its pre-made copies are left as they are.`);
       return EXIT.ok;
     }
-    for (let offset = 0; ; offset += 1000) {
+    const columns = [...new Set([...key, rule.hash])];
+    const orderBy = key.map((column) => ({ column, direction: 'asc' as const }));
+    let after: unknown[] | undefined;
+    for (;;) {
+      const filter = keysetFilter([], key, after);
       const page = await readerFor(table.id).query({
         table: table.id,
-        columns: [rule.hash],
-        orderBy: key.map((column) => ({ column, direction: 'asc' as const })),
+        columns,
+        ...(filter ? { filter } : {}),
+        orderBy,
         limit: 1000,
-        offset,
+        offset: 0,
       });
       for (const row of page.rows) {
         const hash = imageHashOfHex(row[rule.hash]);
@@ -378,6 +400,8 @@ async function sweepVariants(
         live.add(hash);
       }
       if (page.rows.length < 1000) break;
+      const last = page.rows[page.rows.length - 1];
+      after = key.map((column) => last[column]);
     }
   }
   let removed = 0;
@@ -453,21 +477,26 @@ async function sweep(
     } while (next);
     const named = new Set<string>();
     for (const { rule, table, key } of sharing) {
-      for (let offset = 0; ; offset += 1000) {
+      const base: Condition[] = [
+        ...inBucket(rule),
+        ...(tenant ? [{ column: tenant.owners.get(rule.resource)!, op: '=' as const, value: tenant.id }] : []),
+      ];
+      const columns = [...new Set([...key, rule.object!])];
+      const orderBy = key.map((column) => ({ column, direction: 'asc' as const }));
+      let after: unknown[] | undefined;
+      for (;;) {
         const page = await readerFor(table.id).query({
           table: table.id,
-          columns: [rule.object!],
-          filter: {
-            groups: [
-              [...inBucket(rule), ...(tenant ? [{ column: tenant.owners.get(rule.resource)!, op: '=' as const, value: tenant.id }] : [])],
-            ],
-          },
-          orderBy: key.map((column) => ({ column, direction: 'asc' as const })),
+          columns,
+          filter: keysetFilter(base, key, after)!,
+          orderBy,
           limit: 1000,
-          offset,
+          offset: 0,
         });
         for (const row of page.rows) named.add(String(row[rule.object!]));
         if (page.rows.length < 1000) break;
+        const last = page.rows[page.rows.length - 1];
+        after = key.map((column) => last[column]);
       }
     }
     let removed = 0;

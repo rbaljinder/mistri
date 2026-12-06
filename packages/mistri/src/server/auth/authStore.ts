@@ -307,6 +307,17 @@ export function authPoolIdle(size: number): { idleTimeoutMillis: number; min: nu
   return { ...resolvePoolIdle({}, serverSettings(), 1, size), allowExitOnIdle: true };
 }
 
+interface SharedPostgresAuthPool {
+  readonly key: string;
+  readonly pool: PgPool;
+  readonly reads: AuthStoreReads;
+  readonly releaseBudget: () => void;
+  refs: number;
+  ended: boolean;
+}
+
+const sharedAuthPools = new Map<string, SharedPostgresAuthPool>();
+
 export async function openPostgresAuthStore(url: string, features?: PostgresAuthFeatures): Promise<AuthStoreHandle> {
   const specifier = 'pg';
   const pg = (await import(specifier).catch(() => {
@@ -333,40 +344,59 @@ export async function openPostgresAuthStore(url: string, features?: PostgresAuth
      MISTRI_AUTH_POOL sizes it where that is not enough. */
   const pooled = postgresPoolDefaults().pooler === 'transaction';
   const size = authPoolSize();
-  const reads = createAuthStoreReads(url, authReadTtlMs());
-  const pool = new (witnessedPool(Pool))({
-    ...pgConnectionOptions(url),
-    max: size,
-    connectionTimeoutMillis: 10_000,
-    ...authPoolIdle(size),
-    Client: observedClient(pooled ? transactionPooledClient(Client) : Client, reads),
-    ...(pooled ? { pipeline: true } : {}),
-    onConnect: async (client: { query(text: string): Promise<unknown>; on(event: 'error', listener: () => void): unknown }) => {
-      /* An idle client's error is the pool's to hear; a leased one's is its
-         own. When the store's backends are ended under a lease (a failover,
-         an administrator's pg_terminate_backend), node-postgres emits 'error'
-         on that client, and an 'error' nobody hears ends the process — every
-         App's sign-in and API with it. The query the client was running
-         rejects with the same failure, and is answered there, as the store
-         being unavailable. */
-      client.on('error', () => {});
-      if (!pooled) await client.query(`SET search_path TO ${POSTGRES_AUTH_SEARCH_PATH}; SET statement_timeout = ${AUTH_STATEMENT_CAP_MS}`);
-    },
-  });
-  pool.on('error', () => {});
-  /* Counted against its database's limit for as long as the pool lives (connectionBudget.ts). */
-  const releaseBudget = holdConnections(url, size, async () => pool);
-  /* Server timing (serverTiming.ts), when on: the store's checkouts and round trips, as `auth`. */
-  timePoolCheckouts(pool, 'auth');
-  (pool as unknown as { on(event: 'connect', listener: (client: object) => void): void }).on('connect', (client) =>
-    timeClient(client, 'auth'),
-  );
+  const ttlMs = authReadTtlMs();
+  const connectionOptions = pgConnectionOptions(url);
+  const idle = authPoolIdle(size);
+  const poolKey = JSON.stringify([connectionOptions, pooled, size, ttlMs, idle.idleTimeoutMillis, idle.min]);
+  let shared = sharedAuthPools.get(poolKey);
+  let created = false;
+  if (!shared || shared.ended) {
+    const reads = createAuthStoreReads(url, ttlMs);
+    const pool = new (witnessedPool(Pool))({
+      ...connectionOptions,
+      max: size,
+      connectionTimeoutMillis: 10_000,
+      ...idle,
+      Client: observedClient(pooled ? transactionPooledClient(Client) : Client, reads),
+      pipeline: true,
+      onConnect: async (client: { query(text: string): Promise<unknown>; on(event: 'error', listener: () => void): unknown }) => {
+        /* An idle client's error is the pool's to hear; a leased one's is its
+           own. When the store's backends are ended under a lease (a failover,
+           an administrator's pg_terminate_backend), node-postgres emits 'error'
+           on that client, and an 'error' nobody hears ends the process — every
+           App's sign-in and API with it. The query the client was running
+           rejects with the same failure, and is answered there, as the store
+           being unavailable. */
+        client.on('error', () => {});
+        if (!pooled)
+          await client.query(`SET search_path TO ${POSTGRES_AUTH_SEARCH_PATH}; SET statement_timeout = ${AUTH_STATEMENT_CAP_MS}`);
+      },
+    });
+    pool.on('error', () => {});
+    /* Counted against its database's limit for as long as the pool lives (connectionBudget.ts). */
+    const releaseBudget = holdConnections(url, size, async () => pool);
+    /* Server timing (serverTiming.ts), when on: the store's checkouts and round trips, as `auth`. */
+    timePoolCheckouts(pool, 'auth');
+    (pool as unknown as { on(event: 'connect', listener: (client: object) => void): void }).on('connect', (client) =>
+      timeClient(client, 'auth'),
+    );
+    shared = { key: poolKey, pool, reads, releaseBudget, refs: 0, ended: false };
+    sharedAuthPools.set(poolKey, shared);
+    created = true;
+  }
+  shared.refs += 1;
+  const entry = shared;
+  const { pool, reads } = entry;
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    releaseBudget();
-    void pool.end().catch(() => {});
+    entry.refs -= 1;
+    if (entry.refs > 0 || entry.ended) return;
+    entry.ended = true;
+    if (sharedAuthPools.get(entry.key) === entry) sharedAuthPools.delete(entry.key);
+    entry.releaseBudget();
+    void entry.pool.end().catch(() => {});
   };
   try {
     await attestPostgresAuthStore(pool, features);
@@ -375,14 +405,16 @@ export async function openPostgresAuthStore(url: string, features?: PostgresAuth
     throw error;
   }
   /* With server timing on, the round trip to the store, once, on a connection of its own. */
-  void probeRoundTrips(
-    'auth',
-    () =>
-      new (Client as unknown as new (options: Record<string, unknown>) => ProbeClient)({
-        ...pgConnectionOptions(url),
-        connectionTimeoutMillis: 10_000,
-      }),
-  );
+  if (created) {
+    void probeRoundTrips(
+      'auth',
+      () =>
+        new (Client as unknown as new (options: Record<string, unknown>) => ProbeClient)({
+          ...connectionOptions,
+          connectionTimeoutMillis: 10_000,
+        }),
+    );
+  }
   return {
     kind: 'postgres',
     label: `postgresql auth store (the ${POSTGRES_AUTH_PREFIX} tables in schema ${RUNTIME_SCHEMA})`,

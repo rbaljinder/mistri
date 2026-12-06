@@ -1759,6 +1759,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
               },
               mount.base,
               visitorFiles,
+              loaded.components,
             )
           )
             return;

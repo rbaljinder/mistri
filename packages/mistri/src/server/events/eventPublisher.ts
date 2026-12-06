@@ -62,18 +62,24 @@ export function createEventPublisher(store: EventDeliveryStore, transport: Event
   // earlier is not a store that failed to answer, and the store refuses it
   // with the same unavailable.
   let lastClaimAt = -Infinity;
+  let lastPressure = false;
   const halt = () => {
     if (state !== 'stopping') state = 'halted';
   };
   type Completion = { outcome: EventDeliveryOutcome; code: EventDeliveryCode; retryAfterMs?: number };
-  async function work(): Promise<PublicationTick> {
+  async function work(skipDiscover = false): Promise<PublicationTick> {
     if (state !== 'running') return { status: state, pressure: false };
     // Destination explicitly pushed back with Retry-After: pause claiming until cooldown elapses
     // instead of leasing queued events and burning their attempt budgets.
     if (budget.cooldownRemainingMs(now()) > 0) return { status: 'idle', pressure: false };
-    let discovery: EventDiscovery, claimedAt: number, claim: EventDeliveryClaim | undefined;
+    let discovery: EventDiscovery = { scanned: 0, scheduled: 0, pressure: lastPressure },
+      claimedAt: number,
+      claim: EventDeliveryClaim | undefined;
     try {
-      discovery = await store.discover();
+      if (!skipDiscover) {
+        discovery = await store.discover();
+        lastPressure = discovery.pressure;
+      }
       // This host's clock before the claim: the lease it measures is on the
       // store's clock, which on PostgreSQL is the database's.
       claimedAt = now();
@@ -85,6 +91,11 @@ export function createEventPublisher(store: EventDeliveryStore, transport: Event
         return { status: 'unavailable', pressure: false };
       }
       claim = await store.claim(claimedAt);
+      if (!claim && skipDiscover) {
+        discovery = await store.discover();
+        lastPressure = discovery.pressure;
+        claim = await store.claim(claimedAt);
+      }
     } catch {
       /* Nothing was sent and nothing is leased that this publisher knows of —
          a claim whose answer was lost is a lease no one holds, which expiry
@@ -191,11 +202,12 @@ export function createEventPublisher(store: EventDeliveryStore, transport: Event
     }
   }
   return Object.freeze({
-    tick(): Promise<PublicationTick> {
+    tick(options?: Readonly<{ skipDiscover?: boolean }>): Promise<PublicationTick> {
       if (state !== 'running') return Promise.resolve({ status: state, pressure: false });
       if (active) return Promise.resolve({ status: 'busy', pressure: false });
+      const skipDiscover = options?.skipDiscover === true;
       // Set the reentry fence before calling even the trusted clock callback.
-      const task = Promise.resolve().then(work);
+      const task = Promise.resolve().then(() => work(skipDiscover));
       active = task;
       void task.then(() => {
         if (active === task) active = undefined;

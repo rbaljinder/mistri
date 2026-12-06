@@ -621,6 +621,68 @@ export async function openPostgresJobStore(
       if (!enqueued.replayed) jobEnqueued();
       return enqueued;
     },
+    enqueueMany: async (requests, now) => {
+      if (!requests.length) return Object.freeze([]);
+      const values = requests.map((request) => captureJobEnqueue(policy, request));
+      const results = await transaction('write', now, async (client, at) => {
+        const out: Array<Readonly<{ id: string; runAt: number; replayed: boolean }>> = [];
+        let insertedAny = false;
+        for (const value of values) {
+          const found = async () =>
+            (
+              await read(
+                client,
+                `SELECT id, fingerprint, run_at FROM ${q(t.job)}
+            WHERE namespace = $3 AND job = $1 AND idempotency_key = $2`,
+                [value.job, value.key, ns],
+              )
+            )[0];
+          const replay = (existing: JobRow) =>
+            existing.fingerprint !== value.fingerprint
+              ? jobRefuse('idempotency_conflict')
+              : Object.freeze({ id: existing.id as string, runAt: existing.run_at as number, replayed: true });
+          const existing = await found();
+          if (existing) {
+            out.push(replay(existing));
+            continue;
+          }
+          const id = randomUUID(),
+            runAt = value.runAt ?? at;
+          const inserted = await client.query(
+            `INSERT INTO ${q(t.job)}
+            (id, seq, job, version, idempotency_key, fingerprint, input_json, provenance_json, state, attempts, max_attempts, redrives,
+             attempt_limit, run_at, created_at, updated_at, fence, lease_until, cancel_requested, last_code, result_json, namespace)
+            VALUES ($1, nextval('${q(SEQUENCE)}'), $2, $3, $4, $5, $6, $7, 'scheduled', 0, $8, 0, $8, $9, $10, $10, NULL, NULL, 0, NULL, NULL, $11)
+            ON CONFLICT (namespace, job, idempotency_key) DO NOTHING RETURNING id`,
+            [
+              id,
+              value.job,
+              value.version,
+              value.key,
+              value.fingerprint,
+              value.inputJson,
+              value.provenanceJson,
+              value.maxAttempts,
+              runAt,
+              at,
+              ns,
+            ],
+          );
+          if (inserted.rowCount === 1) {
+            insertedAny = true;
+            out.push(Object.freeze({ id, runAt, replayed: false }));
+          } else {
+            const raced = await found();
+            if (!raced) return jobFail();
+            out.push(replay(raced));
+          }
+        }
+        if (insertedAny) await client.query(NOTIFY_COMMAND_EVENTS);
+        return out;
+      });
+      if (results.some((entry) => !entry.replayed)) jobEnqueued();
+      return Object.freeze(results);
+    },
     claim: async (now, limit = policy.maxInFlight) => {
       jobInteger(limit, 1, 64);
       return transaction('namespace', now, async (client, at) => {
@@ -631,13 +693,27 @@ export async function openPostgresJobStore(
         );
         const room = Math.min(limit, policy.maxInFlight - inFlight);
         if (!Number.isSafeInteger(inFlight) || room <= 0) return Object.freeze([]);
+        /* Round-robin across tenants (by provenance tenantId, '' for platform/unscoped) so one
+           noisy tenant's burst cannot starve other tenants' due jobs; within a tenant (and for
+           single-tenant namespaces) strict (run_at, seq) FIFO order is preserved. */
         const due = withoutOverlap(
           await read(
             client,
-            `SELECT * FROM ${q(t.job)} AS j WHERE namespace = $3 AND state IN ('scheduled', 'retry') AND run_at <= $1
-          AND NOT (${oneAtATimeSql('j')} AND EXISTS (SELECT 1 FROM ${q(t.job)} AS o
-            WHERE o.namespace = j.namespace AND o.job = j.job AND o.state IN ('leased', 'unknown') AND ${oneAtATimeSql('o')} AND ${leaseGroupSql('o')} = ${leaseGroupSql('j')}))
-          ORDER BY run_at, seq LIMIT $2 FOR UPDATE OF j SKIP LOCKED`,
+            `WITH eligible AS (
+            SELECT j.id, j.run_at, j.seq,
+              row_number() OVER (
+                PARTITION BY coalesce((j.provenance_json::jsonb)->>'tenantId', '')
+                ORDER BY j.run_at, j.seq
+              ) AS fair_rank
+            FROM ${q(t.job)} AS j
+            WHERE j.namespace = $3 AND j.state IN ('scheduled', 'retry') AND j.run_at <= $1
+              AND NOT (${oneAtATimeSql('j')} AND EXISTS (SELECT 1 FROM ${q(t.job)} AS o
+                WHERE o.namespace = j.namespace AND o.job = j.job AND o.state IN ('leased', 'unknown') AND ${oneAtATimeSql('o')} AND ${leaseGroupSql('o')} = ${leaseGroupSql('j')}))
+          )
+          SELECT j.* FROM ${q(t.job)} AS j
+          JOIN eligible e ON e.id = j.id
+          ORDER BY e.fair_rank, e.run_at, e.seq
+          LIMIT $2 FOR UPDATE OF j SKIP LOCKED`,
             [at, room, ns],
           ),
         );

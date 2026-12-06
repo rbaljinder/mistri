@@ -356,23 +356,28 @@ export class LiveHub {
     let from = (this.position = head);
     while (this.joining.length && !stopped()) {
       const joiningBatch = this.joining.splice(0, this.joining.length);
-      for (const entry of joiningBatch) {
-        if (stopped()) break;
-        if (!this.attached.has(entry)) {
-          entry.joined?.();
-          entry.joined = undefined;
-          continue;
-        }
-        try {
-          await this.join(entry, from);
-          if (entry.at) entry.tap.placed(entry.at);
-        } catch (error) {
-          liveFault('join', error);
-          this.unindexEntry(entry);
-          guard('subscriber', () => entry.tap.fail());
-        }
-        entry.joined?.();
-        entry.joined = undefined;
+      const JOIN_CONCURRENCY = 16;
+      for (let at = 0; at < joiningBatch.length && !stopped(); at += JOIN_CONCURRENCY) {
+        await Promise.all(
+          joiningBatch.slice(at, at + JOIN_CONCURRENCY).map(async (entry) => {
+            if (stopped()) return;
+            if (!this.attached.has(entry)) {
+              entry.joined?.();
+              entry.joined = undefined;
+              return;
+            }
+            try {
+              await this.join(entry, from);
+              if (!stopped() && entry.at) entry.tap.placed(entry.at);
+            } catch (error) {
+              liveFault('join', error);
+              this.unindexEntry(entry);
+              guard('subscriber', () => entry.tap.fail());
+            }
+            entry.joined?.();
+            entry.joined = undefined;
+          }),
+        );
       }
     }
     if (stopped()) return;

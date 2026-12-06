@@ -716,6 +716,17 @@ async function executeUntraced(
             /* A handler's reads asked together start together here, in the order asked, and the store beneath decides
              whether they leave together: a writer that pipelines sends them in one flight, any other one by one. */
             let operations = new TransactionOperations(true);
+            const cloneFast = <T>(value: T): T => {
+              if (value === null || typeof value !== 'object') return value;
+              if (value instanceof Date) return new Date(value.getTime()) as unknown as T;
+              if (value instanceof Uint8Array) return new Uint8Array(value) as unknown as T;
+              if (Array.isArray(value)) return value.map((item) => cloneFast(item)) as unknown as T;
+              const proto = Object.getPrototypeOf(value);
+              if (proto !== Object.prototype && proto !== null) return structuredClone(value);
+              const out = proto === null ? Object.create(null) : {};
+              for (const key of Object.keys(value)) out[key] = cloneFast((value as Record<string, unknown>)[key]);
+              return out as T;
+            };
             const accept = <Request, Result>(
               request: Request,
               run: (snapshot: Request) => Promise<Result>,
@@ -723,7 +734,7 @@ async function executeUntraced(
             ): Promise<Result> => {
               // Capture before joining the queue: handlers still own their arguments.
               try {
-                const snapshot = carryServerRequest(request, scoped ? snapshotScopedData(request) : structuredClone(request));
+                const snapshot = carryServerRequest(request, scoped ? snapshotScopedData(request) : cloneFast(request));
                 return read ? operations.read(() => run(snapshot)) : operations.run(() => run(snapshot));
               } catch (error) {
                 return operations.run(async () => {

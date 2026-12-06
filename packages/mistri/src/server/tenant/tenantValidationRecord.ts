@@ -75,7 +75,20 @@ export class ValidationRecordFallback extends Error {
 
 /* The parts of a loaded App that are where it was put, or how it looks, never what it grants or reads:
    its paths, and the look a running host takes in place (tenantLook.ts). Code is hashed as the build's files. */
-const LOCATION_KEYS = new Set(['path', 'dir', 'build', 'entry', 'env', 'sources', 'pageFiles', 'messageFiles', 'modules', 'fonts']);
+const LOCATION_KEYS = new Set([
+  'path',
+  'dir',
+  'build',
+  'entry',
+  'env',
+  'sources',
+  'pageFiles',
+  'messageFiles',
+  'modules',
+  'fonts',
+  'components',
+  'brand',
+]);
 const CODE_KEYS = new Set(['commands', 'loaders', 'challenges']);
 
 function declarationText(loaded: LoadedApp): string {

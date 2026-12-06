@@ -2,6 +2,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describePostgresRelations, withPostgresMaintenanceTransaction } from '../commands/postgresCommandJournal.js';
+import type { LayoutTrust } from '../commands/postgresRelations.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import {
@@ -340,32 +341,35 @@ const INDEXES: Readonly<Record<string, readonly string[]>> = {
 const SEQUENCES = [`${pg.event}_seq_seq`];
 
 /** The exact layout, and this namespace's row in `store_meta` at this version. */
-export async function assertPostgresWorkflowStore(client: PgQuery, namespace: string): Promise<void> {
+export async function assertPostgresWorkflowStore(client: PgQuery, namespace: string, trust?: LayoutTrust): Promise<void> {
   try {
     const ns = captureWorkflowNamespace(namespace);
     const storeId = workflowPostgresStoreId(ns);
     const layoutFail = async () =>
       workflowFail(layoutRefusal('The workflow store', await postgresStoreMetaVersion(client, storeId), WORKFLOW_STORE_VERSION));
-    const actual = await describePostgresRelations(client, WORKFLOW_PREFIX);
-    const tables = actual.filter((relation) => relation.kind === 'r');
-    const others = actual.filter((relation) => relation.kind !== 'r' && !SEQUENCES.includes(relation.name));
-    if (others.length || tables.length !== Object.keys(COLUMNS).length) return layoutFail();
-    for (const relation of tables) {
-      const expected = COLUMNS[relation.name];
-      const found = relation.columns.map((column) => `${column.name} ${column.type}${column.notnull ? ' not null' : ''}`);
-      if (
-        relation.schema !== runtimeSchema('postgres') ||
-        !expected ||
-        found.join('|') !== expected.join('|') ||
-        relation.triggers ||
-        relation.rules ||
-        relation.policies ||
-        relation.rls
-      )
-        return layoutFail();
-      const names = relation.indexes.map((definition) => /INDEX (\S+) ON/.exec(definition)?.[1]);
-      if ((INDEXES[relation.name] ?? []).some((name) => !names.includes(name))) return layoutFail();
-    }
+    const described = async () => {
+      const actual = await describePostgresRelations(client, WORKFLOW_PREFIX);
+      const tables = actual.filter((relation) => relation.kind === 'r');
+      const others = actual.filter((relation) => relation.kind !== 'r' && !SEQUENCES.includes(relation.name));
+      if (others.length || tables.length !== Object.keys(COLUMNS).length) return layoutFail();
+      for (const relation of tables) {
+        const expected = COLUMNS[relation.name];
+        const found = relation.columns.map((column) => `${column.name} ${column.type}${column.notnull ? ' not null' : ''}`);
+        if (
+          relation.schema !== runtimeSchema('postgres') ||
+          !expected ||
+          found.join('|') !== expected.join('|') ||
+          relation.triggers ||
+          relation.rules ||
+          relation.policies ||
+          relation.rls
+        )
+          return layoutFail();
+        const names = relation.indexes.map((definition) => /INDEX (\S+) ON/.exec(definition)?.[1]);
+        if ((INDEXES[relation.name] ?? []).some((name) => !names.includes(name))) return layoutFail();
+      }
+    };
+    await (trust ? trust.through(WORKFLOW_PREFIX, described) : described());
     if (!(await postgresStoreMetaReady(client, storeId, WORKFLOW_STORE_VERSION)))
       return workflowFail(layoutRefusal('The workflow store', await postgresStoreMetaVersion(client, storeId), WORKFLOW_STORE_VERSION));
   } catch (error) {

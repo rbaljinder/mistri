@@ -12,7 +12,6 @@ import { readFile } from 'node:fs/promises';
 import { dirname, relative } from 'node:path';
 import { createAppAuth } from '../auth/auth.js';
 import { loadConfig, type Registry } from '@mistriwork/engine/server/connections.js';
-import { loadApp } from '../app/apps.js';
 import { checkAuthorityLock } from '../app/authorityLock.js';
 import { openBrowser } from '@mistriwork/engine/server/cli/browser.js';
 import { DEFAULT_SHUTDOWN_TIMINGS, shutdownTimings, type Options } from '@mistriwork/engine/server/cli/args.js';
@@ -129,6 +128,7 @@ export async function startTenantServing(
     // one read under observation must agree before importing server policy.
     // A build has no gap to close: it watches nothing, and its load checked every file against its manifest.
     if (!loaded.build) {
+      const { loadApp } = await import('../app/apps.js');
       const observed = await loadApp(opts.apps[0], {
         ...loadOptions,
         ...(loaded.entry ? { entry: loaded.entry } : {}),
@@ -433,6 +433,7 @@ export async function startTenantServing(
        it, and only a look-alone difference is taken. Anything else, or a load that fails, is the restart below. */
     let current = loaded;
     restyle = async (touched) => {
+      const { loadApp } = await import('../app/apps.js');
       const next = await loadApp(opts.apps![0], {
         ...loadOptions,
         ...(loaded.entry ? { entry: loaded.entry } : {}),

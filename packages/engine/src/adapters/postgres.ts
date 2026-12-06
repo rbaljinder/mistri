@@ -386,7 +386,7 @@ export class PostgresAdapter implements Adapter {
       await (this.scopeStyleRead = postgresScopeStyle(db).catch(() => POSTGRES_STYLE));
       return described;
     });
-    return (this.cachedSchema = schema);
+    return (this.cachedSchema = markFixedViewCatalog(schema));
   }
 
   private scopeStyleRead?: Promise<SqlStyle>;
@@ -433,8 +433,8 @@ export class PostgresAdapter implements Adapter {
     return describePostgresCatalog(db, { schemas: this.schemas, label: this.label, dialect: this.dialect });
   }
 
-  /** The catalog as `db` sees it at `version`, read there before: a copy of the one kept under it (sharedDescriptions),
-   * or described now and kept. Another adapter's copy carries this one's label. */
+  /** The catalog as `db` sees it at `version`, read there before: a deeply-frozen copy kept under it (sharedDescriptions),
+   * or described now and kept. Another adapter's view carries this one's label without deep-cloning the catalog. */
   private async describedAt(version: string, db: PgQuery, reread?: () => Promise<string | undefined>): Promise<DatabaseSchema> {
     const shared = !version.startsWith('ttl:');
     const found = shared ? sharedDescriptions.get(version, this.describes) : undefined;
@@ -446,27 +446,26 @@ export class PostgresAdapter implements Adapter {
           : (this.catalogCache.get(version, 'describe') as DatabaseSchema | undefined);
     if (kept) {
       if (shared) descriptionsKept++;
-      return { ...structuredClone(kept), label: this.label };
+      return kept.label === this.label ? kept : Object.freeze({ ...kept, label: this.label });
     }
     const sharedKey = shared ? `${this.describes}\u0000${version}` : undefined;
     if (sharedKey) {
       const fromL2 = await readSharedCatalogSnapshot(sharedKey);
       if (fromL2) {
-        const frozen = Object.freeze(structuredClone(fromL2));
+        const frozen = captureScopeCatalog(fromL2);
         sharedDescriptions.set(version, this.describes, Object.freeze({ schema: frozen, at: Date.now() }));
         descriptionsKept++;
-        return { ...structuredClone(frozen), label: this.label };
+        return frozen.label === this.label ? frozen : Object.freeze({ ...frozen, label: this.label });
       }
     }
-    const schema = await this.describe(db);
+    const schema = captureScopeCatalog(await this.describe(db));
     // A write's version is read again: a description that saw DDL committed after it is not kept under it.
     if (shared) {
       if (!reread || (await reread()) === version) {
-        const frozen = Object.freeze(structuredClone(schema));
-        sharedDescriptions.set(version, this.describes, Object.freeze({ schema: frozen, at: Date.now() }));
-        if (sharedKey) writeSharedCatalogSnapshot(sharedKey, frozen, SHARED_DESCRIPTION_MS);
+        sharedDescriptions.set(version, this.describes, Object.freeze({ schema, at: Date.now() }));
+        if (sharedKey) writeSharedCatalogSnapshot(sharedKey, schema, SHARED_DESCRIPTION_MS);
       }
-    } else this.catalogCache.set(version, 'describe', Object.freeze(structuredClone(schema)));
+    } else this.catalogCache.set(version, 'describe', schema);
     return schema;
   }
 

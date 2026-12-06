@@ -107,6 +107,7 @@ export function rewriteHostImports(
   code: string,
   chunks?: Readonly<Record<string, string>>,
   visiting: ReadonlySet<string> = new Set(),
+  memo: Map<string, string> = new Map(),
 ): string {
   const access = (spec: string) => `globalThis[Symbol.for('mistri.ssr.host')][${JSON.stringify(spec)}]`;
   let counter = 0;
@@ -114,10 +115,14 @@ export function rewriteHostImports(
     if (!chunks || !spec.startsWith('./')) return undefined;
     const name = spec.slice(2);
     if (visiting.has(name) || !Object.hasOwn(chunks, name)) return undefined;
+    const cached = memo.get(name);
+    if (cached !== undefined) return cached;
     const nextVisiting = new Set(visiting);
     nextVisiting.add(name);
-    const rewrittenChunk = rewriteHostImports(chunks[name]!, chunks, nextVisiting);
-    return `data:text/javascript;charset=utf-8,${encodeURIComponent(rewrittenChunk)}`;
+    const rewrittenChunk = rewriteHostImports(chunks[name]!, chunks, nextVisiting, memo);
+    const dataUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(rewrittenChunk)}`;
+    memo.set(name, dataUrl);
+    return dataUrl;
   };
   /* Side-effect imports: `import "@mistriwork/mistri/views";` or `import "/_mistri/sdk/.../views.js";`
      Use a non-consuming lookbehind so minified consecutive imports (`import"a";import{x}from"b";`) all match. */
@@ -160,6 +165,20 @@ export function rewriteHostImports(
   return out;
 }
 
+const chunkFingerprintCache = new WeakMap<object, string>();
+function chunksFingerprint(chunks?: Readonly<Record<string, string>>): string {
+  if (!chunks) return '';
+  let fp = chunkFingerprintCache.get(chunks);
+  if (fp === undefined) {
+    const names = Object.keys(chunks).sort();
+    let acc = '';
+    for (const name of names) acc += `${name}:${hashText(chunks[name]!)};`;
+    fp = names.length ? hashText(acc) : '';
+    chunkFingerprintCache.set(chunks, fp);
+  }
+  return fp;
+}
+
 /** Evaluate a compiled page ESM bundle against the SSR bundle's own host modules (cached by content hash). */
 export function loadSsrPageComponent(
   code: string,
@@ -167,10 +186,10 @@ export function loadSsrPageComponent(
   chunks?: Readonly<Record<string, string>>,
 ): Promise<ComponentType<Record<string, unknown>>> {
   (globalThis as Record<PropertyKey, unknown>)[HOST_REGISTRY] = hostModules;
-  const rewritten = rewriteHostImports(code, chunks);
-  const key = hashText(rewritten);
+  const key = `${hashText(code)}:${chunksFingerprint(chunks)}`;
   const existing = moduleCache.get(key);
   if (existing) return existing;
+  const rewritten = rewriteHostImports(code, chunks);
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(rewritten)}`;
   const loaded = import(/* @vite-ignore */ url).then((mod: { default?: ComponentType<Record<string, unknown>> }) => {
     if (typeof mod?.default !== 'function') throw new Error('Compiled page module has no default component export.');

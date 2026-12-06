@@ -14,8 +14,8 @@ const profile = __ENV.PROFILE || 'steady';
 const encoding = __ENV.ENCODING || 'identity';
 
 if (!base) throw new Error('Set BASE_URL');
-if (!['mistri-ssr', 'nextjs-ssr', 'tanstack-ssr'].includes(target)) {
-  throw new Error('Set TARGET to mistri-ssr, nextjs-ssr, or tanstack-ssr');
+if (!['mistri-ssr', 'nextjs-ssr', 'nextjs-ssr-dynamic', 'tanstack-ssr'].includes(target)) {
+  throw new Error('Set TARGET to mistri-ssr, nextjs-ssr, nextjs-ssr-dynamic, or tanstack-ssr');
 }
 
 const startRps = Number(__ENV.START_RPS || 50);
@@ -54,11 +54,15 @@ function headers() {
 }
 
 function feedUrl() {
-  return target === 'mistri-ssr' ? `${base}/` : `${base}/feed`;
+  if (target === 'mistri-ssr') return `${base}/`;
+  if (target === 'nextjs-ssr-dynamic') return `${base}/dynamic/feed`;
+  return `${base}/feed`;
 }
 
 function detailUrl(id) {
-  return target === 'mistri-ssr' ? `${base}/chirp?id=${id}` : `${base}/chirps/${id}`;
+  if (target === 'mistri-ssr') return `${base}/chirp?id=${id}`;
+  if (target === 'nextjs-ssr-dynamic') return `${base}/dynamic/chirps/${id}`;
+  return `${base}/chirps/${id}`;
 }
 
 export function setup() {

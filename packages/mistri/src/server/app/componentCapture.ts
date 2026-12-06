@@ -17,7 +17,7 @@ import type { CompiledComponents } from './appComponents.js';
  */
 export function captureCompiledComponents(raw: unknown): CompiledComponents | undefined {
   if (raw === undefined) return undefined;
-  const given = tenantOptions(raw, ['entries', 'files', 'kit']);
+  const given = tenantOptions(raw, ['entries', 'files', 'kit', 'mapDir', 'maps']);
   const metadata = captureTenantData({
     entries: given.entries,
     ...(given.kit !== undefined ? { kit: given.kit } : {}),
@@ -33,5 +33,25 @@ export function captureCompiledComponents(raw: unknown): CompiledComponents | un
     if (!descriptor?.enumerable || !('value' in descriptor) || typeof descriptor.value !== 'string') return denyTenant();
     files[key] = descriptor.value;
   }
-  return Object.freeze({ ...metadata, files: Object.freeze(files) }) as CompiledComponents;
+  let mapDir: string | undefined;
+  if (given.mapDir !== undefined) {
+    if (typeof given.mapDir !== 'string' || !given.mapDir.length) return denyTenant();
+    mapDir = given.mapDir;
+  }
+  let maps: ReadonlySet<string> | undefined;
+  if (given.maps !== undefined) {
+    if (!(given.maps instanceof Set) || isProxy(given.maps) || Object.getPrototypeOf(given.maps) !== Set.prototype) return denyTenant();
+    const copied = new Set<string>();
+    for (const item of Set.prototype.values.call(given.maps)) {
+      if (typeof item !== 'string' || !item.length) return denyTenant();
+      copied.add(item);
+    }
+    maps = copied;
+  }
+  return Object.freeze({
+    ...metadata,
+    files: Object.freeze(files),
+    ...(mapDir !== undefined ? { mapDir } : {}),
+    ...(maps !== undefined ? { maps } : {}),
+  }) as CompiledComponents;
 }

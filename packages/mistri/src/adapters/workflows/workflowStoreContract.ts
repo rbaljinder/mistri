@@ -83,6 +83,8 @@ export interface WorkflowStore {
     limit?: number,
   ): Promise<readonly WorkflowInspection[]>;
   steps(id: string): Promise<readonly WorkflowStepInspection[]>;
+  /** Batched step inspections for multiple instances in one transaction (keyed by instance id). */
+  stepsByInstances?(ids: readonly string[]): Promise<ReadonlyMap<string, readonly WorkflowStepInspection[]>>;
   /** The operators' Cancels and Retries of one instance, oldest first. */
   actions(id: string): Promise<readonly WorkflowActionInspection[]>;
   /** Deletes up to `limit` completed or cancelled instances, with their steps, last changed more than `olderThanMs` ago, and the signals no live instance can still read. */

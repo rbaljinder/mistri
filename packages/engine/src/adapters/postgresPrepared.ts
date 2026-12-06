@@ -119,11 +119,12 @@ function hashOf(text: string): string {
 function eligible(text: string, values: readonly unknown[] | undefined): boolean {
   return (
     values !== undefined &&
-    values.length > 0 &&
     text.length <= MAX_SQL_LENGTH &&
     !text.includes(';') &&
     PREPARABLE.test(text) &&
-    !WILDCARD_RESULT.test(text)
+    !WILDCARD_RESULT.test(text) &&
+    !text.includes('AS epoch') &&
+    !text.includes('AS digest')
   );
 }
 
@@ -207,7 +208,7 @@ export function preparedClient(client: PgQuery): PgQuery {
     const alreadyNamed = !isString && request.name !== undefined;
     let name: string | undefined;
     let wasPrepared = false;
-    if (!alreadyNamed && values !== undefined && values.length > 0) {
+    if (!alreadyNamed && values !== undefined) {
       name = state.prepared.get(text);
       wasPrepared = name !== undefined;
     }

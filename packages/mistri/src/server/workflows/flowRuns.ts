@@ -80,9 +80,14 @@ export function flowRunsAccess(
       const prefix = `${record}|`;
       const found = await options.workflows.inspect({ workflow: workflowPartition(runner.workflow, tenantId), keyPrefix: prefix }, 100);
       const newest = [...found].sort((a, b) => b.createdAt - a.createdAt).slice(0, RUNS_MOST);
+      const batchedSteps =
+        newest.length && options.workflows.stepsByInstances
+          ? await options.workflows.stepsByInstances(newest.map((run) => run.id))
+          : undefined;
       return Promise.all(
-        newest.map(async (run) =>
-          Object.freeze({
+        newest.map(async (run) => {
+          const steps = batchedSteps ? (batchedSteps.get(run.id) ?? []) : await options.workflows.steps(run.id);
+          return Object.freeze({
             id: run.id,
             flow: run.key.slice(prefix.length),
             state: run.state,
@@ -91,13 +96,9 @@ export function flowRunsAccess(
             problem: run.problem,
             startedAt: iso(run.createdAt)!,
             updatedAt: iso(run.updatedAt)!,
-            steps: Object.freeze(
-              (await options.workflows.steps(run.id)).map((step) =>
-                Object.freeze({ name: step.name, status: step.status, at: iso(step.updatedAt)! }),
-              ),
-            ),
-          }),
-        ),
+            steps: Object.freeze(steps.map((step) => Object.freeze({ name: step.name, status: step.status, at: iso(step.updatedAt)! }))),
+          });
+        }),
       );
     },
     async start(resource, request, operator, tenantId) {

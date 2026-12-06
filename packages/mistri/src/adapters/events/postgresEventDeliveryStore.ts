@@ -538,6 +538,7 @@ export async function readPostgresEventDeliveryReceipt(
   client: PgQuery,
   policy: EventDeliveryPolicy,
   receiptId: string,
+  trust?: LayoutTrust,
 ): Promise<readonly CommandEventEnvelope[]> {
   deliveryText(receiptId, 128);
   const bounds = EVENT_DELIVERY_RECEIPT_BOUNDS;
@@ -560,7 +561,7 @@ export async function readPostgresEventDeliveryReceipt(
   const { owner, receipt, audit } = eventDeliveryReceiptContext(policy, r[0], a[0], receiptId);
   const route = eventDeliveryRouteFor(policy, owner, receipt.commandId, receipt.commandVersion);
   if (!route) return Object.freeze([]);
-  return assertPostgresCommandEvents(client, owner, receipt, audit, route.manifest);
+  return assertPostgresCommandEvents(client, owner, receipt, audit, route.manifest, trust);
 }
 
 export interface PostgresEventDeliveryStoreOptions {
@@ -667,7 +668,7 @@ export async function openPostgresEventDeliveryStore(
     )[0];
   const verifyRow = async (client: PgQuery, row: DeliveryRow): Promise<CommandEventEnvelope> => {
     inspectDeliveryRow(row);
-    const events = await readPostgresEventDeliveryReceipt(client, policy, row.receipt_id as string);
+    const events = await readPostgresEventDeliveryReceipt(client, policy, row.receipt_id as string, trust);
     const envelope = events[row.ordinal as number];
     if (!envelope || envelope.eventId !== row.event_id) return deliveryFail();
     // Receipt order must be represented completely. Missing delivery rows are
@@ -762,7 +763,7 @@ export async function openPostgresEventDeliveryStore(
           pressure = false;
         for (const candidate of candidates) {
           const receiptId = candidate.receipt_id as string;
-          const events = await readPostgresEventDeliveryReceipt(client, policy, receiptId);
+          const events = await readPostgresEventDeliveryReceipt(client, policy, receiptId, trust);
           if (!events.length) continue;
           const existing = await read(
             client,
@@ -781,15 +782,15 @@ export async function openPostgresEventDeliveryStore(
             pressure = true;
             break;
           }
-          if (!existing.length)
-            for (const event of events) {
-              await client.query(
-                `INSERT INTO ${q(t.delivery)}
+          if (!existing.length) {
+            await client.query(
+              `INSERT INTO ${q(t.delivery)}
             (kind, destination_id, entry_id, receipt_id, event_id, ordinal, state, attempts, redrives, attempt_limit, next_at, token, lease_until, last_code)
-            VALUES ('event', $1, $2, $3, $2, $4, 'pending', 0, 0, $5, 0, NULL, NULL, NULL)`,
-                [destination, event.eventId, event.receiptId, event.ordinal, limits.maxAttempts],
-              );
-            }
+            SELECT 'event', $1, e.event_id, $2, e.event_id, e.ordinal, 'pending', 0, 0, $3, 0, NULL, NULL, NULL
+            FROM unnest($4::text[], $5::int[]) AS e(event_id, ordinal)`,
+              [destination, receiptId, limits.maxAttempts, events.map((event) => event.eventId), events.map((event) => event.ordinal)],
+            );
+          }
           open += additional;
           scheduled += additional;
           scanned++;
