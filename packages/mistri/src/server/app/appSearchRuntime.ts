@@ -29,7 +29,8 @@ import { columnKind, primaryKey, tableNamed, type DatabaseSchema, type TableMeta
 import type { ViewCondition, ViewFilter } from '@mistriwork/engine/shared/viewPaths.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { commandsOf } from '../stores/commandStores.js';
-import { appForConnection, type AppHost } from './apps.js';
+import { appForConnection } from './appForConnection.js';
+import type { AppHost } from './apps.js';
 import { appSourceConnections } from './appRuntimeResources.js';
 import {
   NO_SEARCH_PROVIDER,

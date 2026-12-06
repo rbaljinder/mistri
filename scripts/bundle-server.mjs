@@ -254,6 +254,7 @@ await build({
             {
               name: 'tenant-runtime',
               priority: 10,
+              includeDependenciesRecursively: false,
               test: (id) =>
                 !serveReachable.has(id) &&
                 !postgresServeReachable.has(id) &&

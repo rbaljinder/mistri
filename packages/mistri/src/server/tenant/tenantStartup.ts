@@ -355,7 +355,7 @@ export async function prepareTenantStartup(
       );
       const outsideSchemas = await describeOutside(GRANTS_STAGE);
       resolveAppAccess(app, withPlatformSources(schema, outsideSchemas), []);
-      if (plan?.mode === 'selective') first = { physical, outside: outsideSchemas };
+      first = { physical, outside: outsideSchemas };
     }
     stage = 'the server-only tenant policy';
     const policy = await loadAppTenantPolicy(policyFile);

@@ -30,5 +30,5 @@ export function isRestart(request: Request, env: Record<string, unknown>, tokenE
  * so a stray header never turns a page view into the probe; an older Worker proxies it to the App, which is not JSON.
  */
 export function isProbe(request: Request, env: Record<string, unknown>, tokenEnv = DEFAULT_RESTART_TOKEN_ENV): boolean {
-  return request.method === 'GET' && new URL(request.url).pathname === PROBE_PATH && carriesToken(request, env, tokenEnv);
+  return request.method === 'GET' && carriesToken(request, env, tokenEnv) && new URL(request.url).pathname === PROBE_PATH;
 }

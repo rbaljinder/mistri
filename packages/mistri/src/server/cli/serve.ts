@@ -10,7 +10,6 @@ import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { basename, dirname, relative, resolve as resolvePath } from 'node:path';
-import { captureAppAuthRuntime, createAppAuth, ignoredAdminEnvironment } from '../auth/auth.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import type { TestControl } from '../http/testControl.js';
 import type { Webhook } from '../commands/commandEffects.js';
@@ -524,7 +523,9 @@ export async function startServing(
     // The admin variables reach no store where nothing signs in: said once, so the operator is not left guessing.
     const unread = withAuth.length
       ? undefined
-      : serving.apps[0] && ignoredAdminEnvironment(process.env, serving.apps[0].app.app.name, false);
+      : serving.apps[0] && (process.env.MISTRI_AUTH_ADMIN_EMAIL?.trim() || process.env.MISTRI_AUTH_ADMIN_PASSWORD)
+        ? (await import('../auth/auth.js')).ignoredAdminEnvironment(process.env, serving.apps[0].app.app.name, false)
+        : undefined;
     if (unread) console.error(unread);
     if (withAuth.length === 1) {
       if (opts.port === 0 && !opts.embedded) {
@@ -567,19 +568,21 @@ export async function startServing(
       }
       const missingPromise = checkMissingTables();
       const authPromise = track(
-        createAppAuth(host.app, {
-          baseURL: `${publicURL}${mount.base}`,
-          trustedOrigins,
-          excludeConnections: registry.configs(),
-          identity: identityProvidersOf(registry),
-          embed: embedIssuersOf(registry),
-          scim: scimDirectoriesOf(registry),
-          ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
-          listenHost: opts.host,
-          ...(opts.dev && process.env.NODE_ENV !== 'production' && !host.app.build ? { development: true } : {}),
-          ...(mail ? { mail } : {}),
-          ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
-        }),
+        import('../auth/auth.js').then(({ createAppAuth }) =>
+          createAppAuth(host.app, {
+            baseURL: `${publicURL}${mount.base}`,
+            trustedOrigins,
+            excludeConnections: registry.configs(),
+            identity: identityProvidersOf(registry),
+            embed: embedIssuersOf(registry),
+            scim: scimDirectoriesOf(registry),
+            ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+            listenHost: opts.host,
+            ...(opts.dev && process.env.NODE_ENV !== 'production' && !host.app.build ? { development: true } : {}),
+            ...(mail ? { mail } : {}),
+            ...(oauth ? { oauth: { config: oauth, home: appHome(mount, host.app.app.id).replace(/\/$/, '') } } : {}),
+          }),
+        ),
       );
       const [missingResult, authResult, earlyResult] = await Promise.allSettled([missingPromise, authPromise, earlyWork]);
       if (missingResult.status === 'rejected') {
@@ -818,7 +821,7 @@ export async function startServing(
       try {
         if (serving.apps.length !== 1) throw new Error('"analytics" in a config file serves one App; use a suite for several.');
         const only = serving.apps[0],
-          sessions = only.auth && captureAppAuthRuntime(only.auth);
+          sessions = only.auth && (await import('../auth/auth.js')).captureAppAuthRuntime(only.auth);
         if (analyticsConfig.app !== undefined && analyticsConfig.app !== only.app.app.id)
           throw new Error(`"analytics" names App "${analyticsConfig.app}", but this server serves "${only.app.app.id}".`);
         if (isTenantApp(only.app.app)) throw new Error('analytics for tenant Apps is not available yet.');
