@@ -2,7 +2,13 @@
  * startup. Loaded source is trusted operator code;
  * dependency injection is a test seam, not admission or ownership evidence. */
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { loadApp } from '../app/apps.js';
+import { deploymentAuthOf } from './apps.js';
+import { parseAppEnv } from '@mistriwork/engine/server/cli/config.js';
 import { apiExposesCommands } from '../../shared/appApi.js';
 import { loadConfig, Registry } from '@mistriwork/engine/server/connections.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
@@ -33,6 +39,11 @@ import { readTenantIssuance, readTenantServiceIssuance } from './apiTokenTenant.
 import { issueSqliteApiServiceToken, issueSqliteApiTenantToken } from '../auth/sqliteApiTokenMaintenance.js';
 import { issuePostgresApiServiceToken, issuePostgresApiTenantToken } from '../auth/postgresApiTokenMaintenance.js';
 import { isTenantServiceRole } from '../api/apiTokenScope.js';
+import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
+import { postgresStoreMetaRow, sqliteStoreMetaRow } from '@mistriwork/engine/adapters/storeMeta.js';
+import { API_TOKEN_STORE_ID, parseApiTokenStoreBinding } from '../../adapters/auth/sqliteApiTokenLayout.js';
+import { parseApiTokenStoreBinding as parsePostgresApiTokenStoreBinding } from '../../adapters/auth/postgresApiTokenLayout.js';
+import { withPostgresMaintenanceTransaction } from '../../adapters/commands/postgresCommandJournal.js';
 
 const production = {
   loadApp,
@@ -67,6 +78,75 @@ const refuse = (reason: string): never => {
   throw new MaintenanceRefusal(`API token maintenance could not be completed: ${reason}.`);
 };
 
+/**
+ * Reads top-level `"auth"` (per-App `auth.<appId>.store`) and any matching `"apps"` entry's `env`
+ * from the config file on disk. Skipped cleanly when `configPath` is absent on disk (e.g. unit-test
+ * mocks).
+ */
+function readConfigAppContext(
+  configPath: string | undefined,
+  appArg: string,
+): {
+  deploymentAuth?: ReturnType<typeof deploymentAuthOf>;
+  env?: ReturnType<typeof parseAppEnv>;
+} {
+  if (typeof configPath !== 'string' || !existsSync(configPath)) return {};
+  const raw = JSON.parse(readFileSync(configPath, 'utf8')) as { auth?: unknown; apps?: unknown };
+  const deploymentAuth = deploymentAuthOf({ auth: raw.auth, configPath });
+  let env: ReturnType<typeof parseAppEnv> | undefined;
+  if (Array.isArray(raw.apps)) {
+    const resolvedApp = resolve(appArg);
+    const resolvedAppParent = dirname(resolvedApp);
+    const configDir = dirname(resolve(configPath));
+    for (let i = 0; i < raw.apps.length; i++) {
+      const entry = raw.apps[i];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const dir = (entry as { dir?: unknown }).dir;
+      if (typeof dir !== 'string' || !dir.trim()) continue;
+      const entryDir = resolve(configDir, dir.trim());
+      if ((entryDir === resolvedApp || entryDir === resolvedAppParent) && (entry as { env?: unknown }).env !== undefined) {
+        env = parseAppEnv((entry as { env?: unknown }).env, `${configPath}: apps[${i}]`);
+        break;
+      }
+    }
+  }
+  return { ...(deploymentAuth ? { deploymentAuth } : {}), ...(env ? { env } : {}) };
+}
+
+/** Reads an already-provisioned SQLite API token `store_id` from `store_meta`, verifying `app_id`. */
+function readSqliteApiTokenStoreId(path: string, appId: string): string | undefined {
+  const uri = pathToFileURL(path);
+  uri.searchParams.set('mode', 'ro');
+  const db = new DatabaseSync(uri.href, { readOnly: true, timeout: 5000 });
+  try {
+    const row = sqliteStoreMetaRow(db, API_TOKEN_STORE_ID);
+    if (!row) return undefined;
+    const parsed = parseApiTokenStoreBinding(row.bindingJson);
+    if (!parsed || parsed.app_id !== appId) {
+      return refuse(`the token store is bound to a different App (expected "${appId}")`);
+    }
+    assertApiTokenSecretId(parsed.store_id);
+    return parsed.store_id;
+  } catch (error) {
+    if (error instanceof MaintenanceRefusal) throw error;
+    return undefined;
+  } finally {
+    db.close();
+  }
+}
+
+/** Reads an already-provisioned PostgreSQL API token `store_id` from `store_meta`, verifying `app_id`. */
+async function readPostgresApiTokenStoreId(url: string, appId: string): Promise<string | undefined> {
+  const row = await withPostgresMaintenanceTransaction(url, (client) => postgresStoreMetaRow(client, API_TOKEN_STORE_ID));
+  if (!row) return undefined;
+  const parsed = parsePostgresApiTokenStoreBinding(row.bindingJson);
+  if (!parsed || parsed.app_id !== appId) {
+    return refuse(`the token store is bound to a different App (expected "${appId}")`);
+  }
+  assertApiTokenSecretId(parsed.store_id);
+  return parsed.store_id;
+}
+
 export async function runApiTokenMaintenance(
   rawArgv: unknown,
   dependencies: typeof production = production,
@@ -84,6 +164,7 @@ export async function runApiTokenMaintenance(
     step = 'the configuration file could not be read (check --config)';
     const config = await dependencies.loadConfig(args.config);
     if (!config) return refuse('no mistri.json configuration could be loaded (pass --config)');
+    const { deploymentAuth, env } = readConfigAppContext(config.path, args.app);
     // Registry.add/configs only normalize identities; no adapter is opened.
     // Ignore any undeclared JSON id exactly as ordinary config startup does.
     const registry = new Registry();
@@ -96,7 +177,11 @@ export async function runApiTokenMaintenance(
     }
     step =
       'the App could not be loaded (check --app, and that its commands module, policy and files load: mistri check --app <dir> says what does not)';
-    const app = await dependencies.loadApp(args.app, { lock: 'enforce' });
+    const app = await dependencies.loadApp(args.app, {
+      lock: 'enforce',
+      ...(deploymentAuth ? { deploymentAuth } : {}),
+      ...(env ? { env } : {}),
+    });
     /* A command-exposing App's catalog includes its commands, which only its
        registry can check: issuance takes --commands exactly then, and loads
        no command code otherwise. Decided before any context or data is read.
@@ -154,6 +239,12 @@ export async function runApiTokenMaintenance(
     step = "the App's sign-in store could not be resolved: its connection or path is missing, or it is shared with a business database";
     if (/^postgres(?:ql)?:\/\//i.test(appAuthStore(app))) {
       const pg = await dependencies.pgContext([app], connections);
+      const storeId =
+        args.storeId ??
+        (await readPostgresApiTokenStoreId(pg.url, pg.appId)) ??
+        (args.verb === 'provision'
+          ? randomUUID()
+          : refuse('the token store is not provisioned yet (run mistri api-token provision first, or pass --store-id <uuid>)'));
       if (args.verb === 'issue') {
         step =
           "the --commands module could not be loaded, or the tenant membership (--tenant, --policy) or the App's database schema could not be read";
@@ -177,7 +268,7 @@ export async function runApiTokenMaintenance(
               app.app,
               read.catalog,
               {
-                storeId: args.storeId,
+                storeId,
                 excludeConnections: current.excludeConnections,
                 tokenId,
                 role: args.service,
@@ -207,7 +298,7 @@ export async function runApiTokenMaintenance(
         const tokenId = randomUUID();
         onIssueLocator?.(tokenId);
         const options = {
-          storeId: args.storeId,
+          storeId,
           excludeConnections: current.excludeConnections,
           tokenId,
           subjectId: args.subjectId,
@@ -229,7 +320,7 @@ export async function runApiTokenMaintenance(
         });
       }
       step = WRITING;
-      const owner = { appId: pg.appId, storeId: args.storeId, excludeConnections: pg.excludeConnections };
+      const owner = { appId: pg.appId, storeId, excludeConnections: pg.excludeConnections };
       if (args.verb === 'provision') return Object.freeze({ verb: args.verb, result: await dependencies.pgProvision(pg.url, owner) });
       if (args.verb === 'inspect')
         return Object.freeze({ verb: args.verb, result: await dependencies.pgInspect(pg.url, { ...owner, tokenId: args.tokenId }) });
@@ -243,6 +334,12 @@ export async function runApiTokenMaintenance(
       });
     }
     const context = await dependencies.context([app], connections);
+    const storeId =
+      args.storeId ??
+      readSqliteApiTokenStoreId(context.path, context.appId) ??
+      (args.verb === 'provision'
+        ? randomUUID()
+        : refuse('the token store is not provisioned yet (run mistri api-token provision first, or pass --store-id <uuid>)'));
     if (args.verb === 'issue') {
       // Command code is trusted operator code, loaded before the catalog read
       // so nothing it does can land between that read and the context recheck.
@@ -268,7 +365,7 @@ export async function runApiTokenMaintenance(
             app.app,
             read.catalog,
             {
-              storeId: args.storeId,
+              storeId,
               exclusions: current.exclusions,
               tokenId,
               role: args.service,
@@ -298,7 +395,7 @@ export async function runApiTokenMaintenance(
       const tokenId = randomUUID();
       onIssueLocator?.(tokenId);
       const options = {
-        storeId: args.storeId,
+        storeId,
         exclusions: current.exclusions,
         tokenId,
         subjectId: args.subjectId,
@@ -320,7 +417,7 @@ export async function runApiTokenMaintenance(
       });
     }
     step = WRITING;
-    const owner = { appId: context.appId, storeId: args.storeId, exclusions: context.exclusions };
+    const owner = { appId: context.appId, storeId, exclusions: context.exclusions };
     if (args.verb === 'provision') {
       try {
         return Object.freeze({ verb: args.verb, result: dependencies.provision(context.path, owner) });

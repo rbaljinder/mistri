@@ -24,11 +24,13 @@ export function createPostgresApiCommandHttp(
       const send = (answer: Parameters<typeof write>[0]) => write(answer);
       await (kind === 'spec'
         ? owner.readSpec(credential, send, signal)
-        : kind === 'prepare'
-          ? owner.prepare(credential, envelope, send, signal)
-          : kind === 'recover'
-            ? owner.recover(credential, envelope, send, signal)
-            : owner.execute(credential, envelope, send, signal));
+        : kind === 'whoami'
+          ? owner.readWhoami(credential, send, signal)
+          : kind === 'prepare'
+            ? owner.prepare(credential, envelope, send, signal)
+            : kind === 'recover'
+              ? owner.recover(credential, envelope, send, signal)
+              : owner.execute(credential, envelope, send, signal));
     },
   });
 }

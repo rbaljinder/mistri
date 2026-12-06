@@ -76,12 +76,13 @@ import { commandsOf } from '../stores/commandStores.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
 import { hearingWrites } from '../commands/commandWrites.js';
 import { invalidatePublicTables } from '../http/publicPageCache.js';
+import { formatApiWhoami } from './apiReadRoute.js';
 
 type Answer = Readonly<{ status: 200 | 404; body: string }>;
 type Send = (answer: Answer) => void;
 type CommandAnswer = Readonly<{ status: number; headers: Readonly<Record<string, string>>; body: string }>;
 type CommandSend = (answer: CommandAnswer) => void;
-type Input = { key: string } | { query: string } | { spec: true } | { tools: true };
+type Input = { key: string } | { query: string } | { spec: true } | { whoami: true } | { tools: true };
 const refuse = (code: ConstructorParameters<typeof ApiReadFailure>[0] = 'temporarily_unavailable'): never => {
   throw new ApiReadFailure(code);
 };
@@ -259,8 +260,9 @@ export async function createPolicyApiOwner(input: {
           const { handle, observed } = await observe(credential);
           if (signal?.aborted) return refuse();
           const spec = 'spec' in request,
+            whoami = 'whoami' in request,
             tools = 'tools' in request;
-          if (!spec && !tools && !observed.operations.includes(operationId)) return refuse('forbidden');
+          if (!spec && !whoami && !tools && !observed.operations.includes(operationId)) return refuse('forbidden');
           // Planned against the catalog before any data is read: a bad
           // request is the caller's, answered as such, never a policy refusal.
           const now = new Date();
@@ -326,6 +328,9 @@ export async function createPolicyApiOwner(input: {
                     )
                   : narrowApiReadOpenApi(renderApiReadOpenApi(app, schema, { integers }, catalog).document, observed.operations);
                 return { status: 200 as const, body: JSON.stringify(document) };
+              }
+              if (whoami) {
+                return { status: 200 as const, body: JSON.stringify(formatApiWhoami(observed)) };
               }
               if (tools) {
                 const roles = [...observed.roles];
@@ -516,6 +521,8 @@ export async function createPolicyApiOwner(input: {
         read(credential, operationId, { query }, send, signal),
       /** The `$openapi` document — composed when the App exposes commands — narrowed per token. */
       readSpec: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, send, signal),
+      /** The token's own identity, roles, operations, scope, and expiry after policy context admission. */
+      readWhoami: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$whoami', { whoami: true }, send, signal),
       /** App MCP `{tools}` — read and command — for this token now. */
       readTools: (credential: unknown, send: Send, signal?: AbortSignal) => read(credential, '$tools', { tools: true }, send, signal),
       prepare: (credential: unknown, request: unknown, send: CommandSend, signal?: AbortSignal) =>

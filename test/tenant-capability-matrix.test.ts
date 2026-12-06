@@ -18,9 +18,8 @@ test('every file the matrix names exists', () => {
 });
 
 test('the refusals the matrix quotes are the ones the code gives', () => {
-  const inbound = 'inbound endpoints are not served on a tenant App: a delivery has no tenant to act for.';
-  assert.ok(section.includes(inbound));
-  assert.ok(readFileSync(source('tenant/tenantJobs.ts'), 'utf8').includes(inbound));
+  assert.match(section, /Hand-written `defineInbound`[^\n]+Served at `\/api\/inbound\/<name>\/<tenant>`/);
+  assert.match(readFileSync(source('tenant/tenantJobs.ts'), 'utf8'), /\/api\/inbound\/\{name\}\/\{tenant\}/);
   const feed = 'A tenant App delivers its events through webhooks.';
   assert.ok(section.includes(feed));
   assert.ok(readFileSync(source('api/apiEventFeed.ts'), 'utf8').includes(feed));

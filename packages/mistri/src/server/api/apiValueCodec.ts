@@ -36,7 +36,20 @@ export function apiIntegerRepresentation(options: { integers: 'decimal-string' |
 }
 function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-string') {
   if (!['sqlite', 'postgres'].includes(dialect)) return fail();
-  const normalized = type.trim().toLowerCase().replace(/\s+/g, ' ');
+  const raw = type.trim().toLowerCase().replace(/\s+/g, ' ');
+  const textual =
+    dialect === 'postgres'
+      ? /^(?:text|(?:character varying|varchar|character|char)(?:\([0-9]+\))?)$/
+      : /^(?:text|clob|(?:character varying|varchar|character|char|nvarchar|nchar)(?:\([0-9]+\))?)$/;
+  /* SQLite TEXT columns declared as date or datetime by the App (`types: { col: 'date' | 'datetime' }`,
+     declaredDates.ts) arrive as `<base> as date` or `<base> as datetime`. Raw SQLite `DATETIME` DDL stays refused. */
+  let normalized = raw;
+  if (dialect === 'sqlite') {
+    const declared = /^(?:(.*?)\s+)?as\s+(date|datetime)$/.exec(raw);
+    if (declared && (!declared[1] || textual.test(declared[1]))) {
+      normalized = declared[2] === 'date' ? 'date' : 'timestamp';
+    }
+  }
   if (normalized === 'date') return DATE_CODEC;
   const integer =
     dialect === 'postgres'
@@ -121,10 +134,6 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         return fail();
       },
     });
-  const textual =
-    dialect === 'postgres'
-      ? /^(?:text|(?:character varying|varchar|character|char)(?:\([0-9]+\))?)$/
-      : /^(?:text|clob|(?:character varying|varchar|character|char|nvarchar|nchar)(?:\([0-9]+\))?)$/;
   if (textual.test(normalized))
     return Object.freeze({
       kind: 'text' as const,

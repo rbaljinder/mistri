@@ -226,15 +226,34 @@ async function signInPhase(
     import('../app/deploymentAuth.js'),
   ]);
   const { store, kept } = localAuthStore(loaded);
+  const { signInStorePresent, provisionSignInStore, provisionApiTokenStore } = await import('./storesCli.js');
   if (!isPostgresAuthStore(store)) {
     const where = `${shown(store)}${kept === 'dev' ? ', under mistri dev' : kept === 'named' ? `, ${authStoreFrom(loaded) ?? 'auth.store'}` : ''}`;
+    if (mode === 'up' && !wait && loaded.app.api && loaded.app.auth.mode !== 'local') {
+      const lines: string[] = [];
+      const code = await provisionApiTokenStore(loaded, (line) => lines.push(line.trim()), registry);
+      if (code !== 0)
+        return {
+          phase: 'sign-in store',
+          status: 'failed',
+          detail: `SQLite, ${where}: API token store could not be provisioned`,
+          items: [],
+          error: lines.join(' '),
+        };
+      if (lines.length)
+        return {
+          phase: 'sign-in store',
+          status: 'applied',
+          detail: `SQLite, ${where}: api-tokens provisioned`,
+          items: ['api-tokens'],
+        };
+    }
     return existsSync(store)
       ? { phase: 'sign-in store', status: 'done', detail: `SQLite, ${where}`, items: [] }
       : { phase: 'sign-in store', status: 'at start', detail: `a SQLite file the first start makes (${where})`, items: [] };
   }
   /* A PostgreSQL auth.store: its URL is a secret and never said. The stores step makes it (provisionSignInStore),
      so `migrate stores up` and a deploy's migrate step make it too; read again here, after that step. */
-  const { signInStorePresent, provisionSignInStore } = await import('./storesCli.js');
   // The deployment's own store is named as such, never its URL: the plan says whose choice it ran against.
   const from = loaded.deploymentAuth?.apps[loaded.app.id] ? ` (${authStoreFrom(loaded)})` : '';
   let present: boolean | undefined;
@@ -249,24 +268,56 @@ async function signInPhase(
       error: (error as Error).message,
     };
   }
-  if (present)
+  if (present) {
+    if (mode === 'up' && !wait && loaded.app.api && loaded.app.auth.mode !== 'local') {
+      const tokenLines: string[] = [];
+      const tokenCode = await provisionApiTokenStore(loaded, (line) => tokenLines.push(line.trim()), registry);
+      if (tokenCode !== 0)
+        return {
+          phase: 'sign-in store',
+          status: 'failed',
+          detail: 'auth.store on PostgreSQL: API token store could not be provisioned',
+          items: [],
+          error: tokenLines.join(' '),
+        };
+      if (tokenLines.length)
+        return {
+          phase: 'sign-in store',
+          status: 'applied',
+          detail: 'auth.store on PostgreSQL: api-tokens provisioned',
+          items: before === false ? ['auth', 'api-tokens'] : ['api-tokens'],
+        };
+    }
     return before === false && mode === 'up'
       ? { phase: 'sign-in store', status: 'applied', detail: 'auth.store on PostgreSQL: its tables are made', items: ['auth'] }
       : { phase: 'sign-in store', status: 'done', detail: `auth.store on PostgreSQL${from}`, items: [] };
+  }
   if (mode === 'plan')
     return { phase: 'sign-in store', status: 'pending', detail: `auth.store on PostgreSQL${from}: up makes its tables`, items: ['auth'] };
   if (wait) return { phase: 'sign-in store', status: 'waiting', detail: 'runs after 1 and 2', items: [] };
   const lines: string[] = [];
   const code = await provisionSignInStore(loaded, (line) => lines.push(line.trim()), registry);
-  return code === 0
-    ? { phase: 'sign-in store', status: 'applied', detail: 'auth.store on PostgreSQL: its tables are made', items: ['auth'] }
-    : {
+  if (code !== 0)
+    return {
+      phase: 'sign-in store',
+      status: 'failed',
+      detail: 'auth.store on PostgreSQL was not made, and its transaction rolled back',
+      items: [],
+      error: lines.join(' '),
+    };
+  if (loaded.app.api && loaded.app.auth.mode !== 'local') {
+    const tokenLines: string[] = [];
+    const tokenCode = await provisionApiTokenStore(loaded, (line) => tokenLines.push(line.trim()), registry);
+    if (tokenCode !== 0)
+      return {
         phase: 'sign-in store',
         status: 'failed',
-        detail: 'auth.store on PostgreSQL was not made, and its transaction rolled back',
+        detail: 'auth.store on PostgreSQL: API token store could not be provisioned',
         items: [],
-        error: lines.join(' '),
+        error: tokenLines.join(' '),
       };
+  }
+  return { phase: 'sign-in store', status: 'applied', detail: 'auth.store on PostgreSQL: its tables are made', items: ['auth'] };
 }
 
 /** The App's own tables on the database the migrations ran on, and which are empty: `mistri seed` fills them. */

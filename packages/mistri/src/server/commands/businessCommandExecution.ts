@@ -1611,6 +1611,7 @@ async function executeUntraced(
                       ...(hasLookup ? { lookup, prepared: lookup } : {}),
                       ...(intake ? { intake } : {}),
                       ...(authorized.tenant ? { tenant: authorized.tenant } : {}),
+                      ...(receiptOwner || placement ? { tenantId: receiptOwner?.tenantId ?? placement!.tenantId } : {}),
                       ...(placement ? { placement } : {}),
                       ...(draft ? { draft: draft.context } : {}),
                       ...(options.files ? { files: Object.freeze(options.files.map((file) => Object.freeze({ ...file }))) } : {}),

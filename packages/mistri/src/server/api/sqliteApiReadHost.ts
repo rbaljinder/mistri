@@ -44,7 +44,7 @@ export function createSqliteApiReadHost(
   const read = (
     credential: unknown,
     operationId: string,
-    input: { key: string } | { query: string } | { spec: true } | { events: string } | { asyncapi: true },
+    input: { key: string } | { query: string } | { spec: true } | { whoami: true } | { events: string } | { asyncapi: true },
     signal?: AbortSignal,
   ) => {
     const work = Promise.resolve().then(async () => {
@@ -57,13 +57,15 @@ export function createSqliteApiReadHost(
         const result =
           'spec' in input
             ? await active.readSpec(credential, signal)
-            : 'events' in input
-              ? await active.readEvents(credential, input.events, signal)
-              : 'asyncapi' in input
-                ? await active.readAsyncApi(credential, signal)
-                : 'key' in input
-                  ? await active.readItem(credential, operationId, input.key, signal)
-                  : await active.readList(credential, operationId, input.query, signal);
+            : 'whoami' in input
+              ? await active.readWhoami(credential, signal)
+              : 'events' in input
+                ? await active.readEvents(credential, input.events, signal)
+                : 'asyncapi' in input
+                  ? await active.readAsyncApi(credential, signal)
+                  : 'key' in input
+                    ? await active.readItem(credential, operationId, input.key, signal)
+                    : await active.readList(credential, operationId, input.query, signal);
         if (signal?.aborted) {
           active.discardResult(result);
           return refuse();
@@ -100,6 +102,7 @@ export function createSqliteApiReadHost(
     readList: (credential: unknown, operationId: string, query: string, signal?: AbortSignal) =>
       read(credential, operationId, { query }, signal),
     readSpec: (credential: unknown, signal?: AbortSignal) => read(credential, '$openapi', { spec: true }, signal),
+    readWhoami: (credential: unknown, signal?: AbortSignal) => read(credential, '$whoami', { whoami: true }, signal),
     readEvents: (credential: unknown, query: string, signal?: AbortSignal) => read(credential, '$events', { events: query }, signal),
     readAsyncApi: (credential: unknown, signal?: AbortSignal) => read(credential, '$asyncapi', { asyncapi: true }, signal),
     /** Consume synchronously adjacent to the transport's response handoff. */

@@ -129,6 +129,7 @@ export async function hostCommands(opts: Options, registry: Registry, loadedApps
         current: () => jobApp.current(),
         checkApp: opts.checkApp,
         ...(opts.appMcp ? { jobsDeclarationOnly: true } : {}),
+        ...(opts.embedded?.jobsMode ? { jobsMode: opts.embedded.jobsMode } : {}),
         ...(opts.checkApp && process.env[CHECK_STORES_ASIDE] === '1' ? { storesAside: true } : {}),
         ...decisionsDirectoryOf(loadedApps[0]),
       });
@@ -226,6 +227,8 @@ interface AppCommandHostOptions {
   readonly checkApp?: boolean;
   /** `--app-mcp`: load and validate jobs and integration declarations without opening background job workers or timers. */
   readonly jobsDeclarationOnly?: boolean;
+  /** Per-handler background jobs mode: `'auto'` (default), `'manual'`, or `'disabled'`. */
+  readonly jobsMode?: 'auto' | 'manual' | 'disabled';
   /** `mistri check` found stores the App uses absent from its database (CHECK_STORES_ASIDE): nothing is attested or
    * opened in them, and everything the commands and jobs declare is still judged. */
   readonly storesAside?: boolean;
@@ -543,6 +546,7 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
           webhooks,
           sweep: machineTimerSweep(registry, options.current, owner, options.policy),
           builtIn,
+          ...(options.jobsMode === 'manual' ? { manual: true } : {}),
           ...(flowRunners.length
             ? {
                 flowChanges: (await import('../workflows/flowChanges.js')).flowChangeReader({
@@ -589,8 +593,8 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
     }
     /* An App that runs no jobs opens no job host, and the host is what schedules its retention (a job store is what
        it needs): the same daily prune then runs on its own timer, over the connections the App writes to. With
-       MISTRI_JOBS=off (shot and grade serve so, to look and not to change) nothing is scheduled at all. */
-    if (!jobHost && !checkApp && !jobsDeclarationOnly && process.env.MISTRI_JOBS !== 'off') {
+       MISTRI_JOBS=off (shot and grade serve so, to look and not to change) or jobsMode: 'disabled', nothing is scheduled at all. */
+    if (!jobHost && !checkApp && !jobsDeclarationOnly && options.jobsMode !== 'disabled' && process.env.MISTRI_JOBS !== 'off') {
       const { retentionJob, retentionPrunes, startRetentionTimer } = await import('../retention.js');
       const targets = appConnections
         .filter((id) => registry.configOf(id)?.writable === true)

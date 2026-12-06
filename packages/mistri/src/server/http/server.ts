@@ -31,7 +31,7 @@ if (import.meta.url.endsWith('.ts')) void loadHandler().catch(() => {});
 import type { JobsReadiness } from './appContext.js';
 import { HttpError, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
-import { apiAdmission, apiTransportBound } from '../api/apiHttpAdmission.js';
+import { apiAdmission, apiTransportBound, claimsApiNamespace } from '../api/apiHttpAdmission.js';
 import type { ApiPublicSpec } from '../api/apiPublicSpec.js';
 import { ReadAuditFailed, readAuditRefusal } from '../readAudit.js';
 import type { createAppMcpSession } from '../api/appMcpSession.js';
@@ -48,7 +48,7 @@ import { apiExposesCommands } from '../../shared/appApi.js';
 import { appMounts, NO_MOUNT, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { consoleDispatchOwners } from './appContext.js';
 import { SurfaceRefused } from './surfaceRefused.js';
-import { listen } from '@mistriwork/engine/server/http/serverCore.js';
+import { commandOperations, listen } from '@mistriwork/engine/server/http/serverCore.js';
 import type { InboundHost } from '../jobs/inboundHost.js';
 import type { TestControl } from './testControl.js';
 import { observerRoute } from '../observe/mount.js';
@@ -166,6 +166,7 @@ export function createApp(options: {
     requestsPerMinute: number;
     engine?: 'sqlite' | 'postgres';
     network?: true;
+    apiBasePath?: string;
   };
   bound: Bound;
   /**
@@ -332,11 +333,13 @@ export function createApp(options: {
                   write({ status: answer.status, headers: answer.headers ?? {}, body: answer.body });
                 await (kind === 'spec'
                   ? owner.readSpec(credential, send)
-                  : kind === 'prepare'
-                    ? owner.prepare(credential, envelope, send, signal)
-                    : kind === 'recover'
-                      ? owner.recover(credential, envelope, send, signal)
-                      : owner.execute(credential, envelope, send, signal));
+                  : kind === 'whoami'
+                    ? owner.readWhoami(credential, send, signal)
+                    : kind === 'prepare'
+                      ? owner.prepare(credential, envelope, send, signal)
+                      : kind === 'recover'
+                        ? owner.recover(credential, envelope, send, signal)
+                        : owner.execute(credential, envelope, send, signal));
               },
             });
           }
@@ -490,13 +493,52 @@ export function createApp(options: {
   };
   const inbounds = (url: URL) =>
     options.inbound !== undefined && (url.pathname.startsWith('/api/inbound/') || url.pathname === '/api/mail/unsubscribe');
+  const configuredApiBase = options.apiReads?.apiBasePath;
+  const effectiveApiBase = (mount: AddressMount) => (configuredApiBase !== undefined ? configuredApiBase : mount.base);
+  const stripSeparateApi = (pathname: string, base: string): string | undefined => {
+    if (base) {
+      if (pathname !== base && !pathname.startsWith(`${base}/`)) return undefined;
+      const stripped = pathname.slice(base.length) || '/';
+      return claimsApiNamespace(stripped) ? stripped : undefined;
+    }
+    return claimsApiNamespace(pathname) ? pathname : undefined;
+  };
   const server: Server = listen(options, {
     mount: mountOf,
     /* The OAuth documents a client discovers the API's authorization server by
        (auth/oauthResource.ts): their suffix follows the origin, so they are
-       read before the base path is. Only where the API is served. */
-    outside: (req, res, url) =>
-      Boolean(apiHost && url.pathname.startsWith('/.well-known/') && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)),
+       read before the base path is. When `apiBasePath` differs from `basePath`,
+       App API requests under `apiBasePath` are also claimed before `routeAddress`. */
+    outside: (req, res, url) => {
+      if (apiHost && url.pathname.startsWith('/.well-known/') && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)) {
+        return true;
+      }
+      if (!apiReads) return false;
+      const currentMount = mountOf();
+      const targetApiBase = effectiveApiBase(currentMount);
+      if (targetApiBase === currentMount.base) return false;
+      const stripped = stripSeparateApi(url.pathname, targetApiBase);
+      if (stripped === undefined) return false;
+      if (targetApiBase) {
+        const raw = req.url ?? '/';
+        req.url = raw.startsWith(targetApiBase) ? raw.slice(targetApiBase.length) || '/' : stripped + url.search;
+      }
+      const operation = (async () => {
+        if (apiMcp && (await apiMcp.handle(req, res))) return;
+        if (apiCommands && (await apiCommands.handle(req, res, targetApiBase))) return;
+        if (await apiReads.handle(req, res, targetApiBase)) return;
+        send(res, 404, { error: 'Not found.' });
+      })().catch((err: Error) => {
+        if (!res.headersSent) send(res, 500, { error: err.message });
+        else if (!res.writableEnded) res.destroy();
+      });
+      const ops = commandOperations.get(server);
+      if (ops) {
+        ops.add(operation);
+        void operation.finally(() => ops.delete(operation));
+      }
+      return true;
+    },
     served: (url) => requestApp(options.apps ?? [], url),
     // The dev observer and theme bench, before any gate: none is an App's.
     ahead: (req, res, url, mount) =>
@@ -524,9 +566,12 @@ export function createApp(options: {
       if (options.inbound && (await options.inbound.handle(req, res, url))) return;
       // Dedicated namespace owns malformed aliases as well as valid routes,
       // before the browser gate can inspect a cookie or proxy identity.
-      if (apiMcp && (await apiMcp.handle(req, res))) return;
-      if (apiCommands && (await apiCommands.handle(req, res, mount.base))) return;
-      if (apiReads && (await apiReads.handle(req, res, mount.base))) return;
+      const targetApiBase = effectiveApiBase(mount);
+      if (targetApiBase === mount.base) {
+        if (apiMcp && (await apiMcp.handle(req, res))) return;
+        if (apiCommands && (await apiCommands.handle(req, res, targetApiBase))) return;
+        if (apiReads && (await apiReads.handle(req, res, targetApiBase))) return;
+      }
       const { handle } = await loadHandler();
       const dispatch = (reply: ServerResponse) =>
         handle(req, reply, url, {

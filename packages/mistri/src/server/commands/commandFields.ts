@@ -46,22 +46,33 @@ const spec = (type: string, options: Record<string, unknown> = {}): never => {
   return { type, ...rest, ...(pattern === undefined ? {} : { pattern: pattern instanceof RegExp ? pattern.source : pattern }) } as never;
 };
 
-/* One choice or several: from written values, or from a table's rows (`{ from, labelColumn }`; `label` is the field's title). */
+const normalizeChoiceOptions = (values: readonly unknown[], each?: (value: never) => string) =>
+  values.map((value: unknown) =>
+    value && typeof value === 'object' ? value : { value, label: each ? String(each(value as never)) : choiceWord(value) },
+  );
+
+/* One choice or several: from written values, `{ options }`, or from a table's rows (`{ from, labelColumn }`; `label` is the field's title). */
 function choiceSpec(
   type: 'choice' | 'choices',
   values: unknown,
   options: { each?: (value: never) => string } & Record<string, unknown>,
 ): never {
   if (!Array.isArray(values)) {
+    if (values && typeof values === 'object' && Array.isArray((values as { options?: unknown }).options)) {
+      const {
+        options: rawOptions,
+        each,
+        ...rest
+      } = values as {
+        options: readonly unknown[];
+        each?: (value: never) => string;
+      } & Record<string, unknown>;
+      return spec(type, { ...rest, options: normalizeChoiceOptions(rawOptions, each) });
+    }
     return spec(type, values as Record<string, unknown>);
   }
   const { each, ...rest } = options;
-  return spec(type, {
-    ...rest,
-    options: values.map((value: unknown) =>
-      value && typeof value === 'object' ? value : { value, label: each ? String(each(value as never)) : choiceWord(value) },
-    ),
-  });
+  return spec(type, { ...rest, options: normalizeChoiceOptions(values, each) });
 }
 
 export const field: {
@@ -88,6 +99,8 @@ export const field: {
   ): CommandTextField & { type: 'text'; format: 'member' } & Optional<O>;
   /** A number: `min`, `max`, `integer`, a `step` it is rounded to, `below`/`above` a sibling; `as: 'rating'` asks it as stars, `outOf` of them. */
   number<const O extends Omit<CommandNumberField, 'type'> = {}>(options?: O): CommandNumberField & Optional<O>;
+  /** A whole number: shorthand for `field.number({ ...options, integer: true })`, matching `int()` in `output: shape(...)`. */
+  int<const O extends Omit<CommandNumberField, 'type' | 'integer'> = {}>(options?: O): CommandNumberField & { integer: true } & Optional<O>;
   /** An amount of money in the App's currency (or the field's own `currency`), from 0 unless `min` says less, in cents unless `step` says otherwise. By default the handler receives major units (e.g. `12.5` for $12.50, matching a `REAL`/`NUMERIC`/`DECIMAL` column); set `minor: true` ONLY when storing integer minor units (e.g. `1250` cents in an `INTEGER` column); `as: 'slider'` between `min` and `max`. */
   money<const O extends Omit<CommandMoneyField, 'type'> = {}>(options?: O): CommandMoneyField & Optional<O>;
   /** A month and its year, `YYYY-MM` (typed `MM/YYYY` in en-US): `min`, `max`, `below`/`above` a sibling month. */
@@ -112,6 +125,17 @@ export const field: {
   ): Omit<CommandChoiceField, 'options'> & {
     options: readonly { value: ChoiceValue<V[number]>; label: string | AppMessageRef }[];
   } & Optional<O>;
+  /** One of these static options passed in object form: `field.choice({ options: [{ value: 'low', label: 'Low' }], default: 'low' })`. */
+  choice<
+    const O extends Omit<CommandChoiceField, 'type' | 'options' | 'from' | 'labelColumn'> & {
+      options: readonly (string | number | CommandChoiceOption)[];
+      each?: (value: string | number) => string;
+    },
+  >(
+    source: O,
+  ): Omit<CommandChoiceField, 'options'> & {
+    options: readonly { value: ChoiceValue<O['options'][number]>; label: string | AppMessageRef }[];
+  } & Optional<O>;
   /** One of a table's rows, by key: `field.choice({ from: 'category', labelColumn: 'name' })` offers each row's `name` and
       sends its `id` (`by` names another key column), in the order of `name` unless `sort: { column, direction }` says one;
       `label` is the field's own title. The rows are read as the form opens and again as it is sent. */
@@ -127,6 +151,17 @@ export const field: {
     options?: O & { each?: (value: Exclude<V[number], CommandChoiceOption>) => string },
   ): Omit<CommandChoicesField, 'options'> & {
     options: readonly { value: ChoiceValue<V[number]>; label: string | AppMessageRef }[];
+  } & Optional<O>;
+  /** Several of these static options passed in object form: `field.choices({ options: [{ value: 'a', label: 'A' }], min: 1 })`. */
+  choices<
+    const O extends Omit<CommandChoicesField, 'type' | 'options' | 'from' | 'labelColumn'> & {
+      options: readonly (string | number | CommandChoiceOption)[];
+      each?: (value: string | number) => string;
+    },
+  >(
+    source: O,
+  ): Omit<CommandChoicesField, 'options'> & {
+    options: readonly { value: ChoiceValue<O['options'][number]>; label: string | AppMessageRef }[];
   } & Optional<O>;
   choices<const O extends Omit<CommandChoicesField, 'type' | 'options' | 'from' | 'labelColumn'> & { from: string; labelColumn: string }>(
     source: O,
@@ -174,6 +209,7 @@ export const field: {
   url: (options?: object) => spec('text', { format: 'url', max: 2048, ...options }),
   member: (options?: object) => spec('text', { max: 128, ...options, format: 'member' }),
   number: (options?: object) => spec('number', options as Record<string, unknown>),
+  int: (options?: object) => spec('number', { ...options, integer: true }),
   money: (options?: object) => spec('money', options as Record<string, unknown>),
   month: (options?: object) => spec('month', options as Record<string, unknown>),
   date: (options?: object) => spec('date', options as Record<string, unknown>),

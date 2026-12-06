@@ -46,6 +46,8 @@ type HandoffReadOwner = {
   /** The event feed and AsyncAPI document; an owner without them answers 404. */
   readEvents?(credential: string, query: string, send: Send, signal: AbortSignal): Promise<unknown>;
   readAsyncApi?(credential: string, send: Send, signal: AbortSignal): Promise<unknown>;
+  /** `GET $whoami`: token identity, roles, operations, scope, and expiry; an owner without it answers 404. */
+  readWhoami?(credential: string, send: Send, signal: AbortSignal): Promise<unknown>;
   /** `POST $scope` (apiScopeMint.ts): a row-scoped child of the credential; an owner without it answers 404. */
   mintScope?(credential: string, body: unknown, send: Send): Promise<unknown>;
   retire(): Promise<unknown>;
@@ -457,26 +459,35 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (!written && !signal.aborted) respond(res, 503, 'temporarily_unavailable');
             return true;
           }
-          const metadata = route.operationId === '$events' || route.operationId === '$asyncapi';
-          if (metadata && !(route.operationId === '$events' ? active.readEvents : active.readAsyncApi)) {
+          const metadata = route.operationId === '$events' || route.operationId === '$asyncapi' || route.operationId === '$whoami';
+          if (
+            metadata &&
+            !(route.operationId === '$events'
+              ? active.readEvents
+              : route.operationId === '$asyncapi'
+                ? active.readAsyncApi
+                : active.readWhoami)
+          ) {
             respond(res, 404, 'not_found');
             return true;
           }
           await (isSpec
             ? active.readSpec(credential, send, signal)
-            : route.operationId === '$events'
-              ? active.readEvents!(credential, route.rawQuery, send, signal)
-              : route.operationId === '$asyncapi'
-                ? active.readAsyncApi!(credential, send, signal)
-                : route.rawKey === undefined
-                  ? active.readList(
-                      credential,
-                      route.operationId,
-                      withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
-                      send,
-                      signal,
-                    )
-                  : active.readItem(credential, route.operationId, route.rawKey, send, signal));
+            : route.operationId === '$whoami'
+              ? active.readWhoami!(credential, send, signal)
+              : route.operationId === '$events'
+                ? active.readEvents!(credential, route.rawQuery, send, signal)
+                : route.operationId === '$asyncapi'
+                  ? active.readAsyncApi!(credential, send, signal)
+                  : route.rawKey === undefined
+                    ? active.readList(
+                        credential,
+                        route.operationId,
+                        withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
+                        send,
+                        signal,
+                      )
+                    : active.readItem(credential, route.operationId, route.rawKey, send, signal));
           if (!written && !signal.aborted) respond(res, 503, 'temporarily_unavailable');
           return true;
         } catch (error) {

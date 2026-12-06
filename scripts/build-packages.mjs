@@ -26,7 +26,7 @@
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { untypedExports } from './export-types.mjs';
 import { published } from './pack-manifest.mjs';
@@ -52,6 +52,79 @@ rmSync(STAGE, { recursive: true, force: true });
 rmSync(KIT_STAGE, { recursive: true, force: true });
 for (const { dir } of PACKAGES) rmSync(join(ROOT, dir, 'dist'), { recursive: true, force: true });
 
+const RELATIVE_DTS_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*)['"](\.\.?\/[^'"]+?)\.js['"]/g;
+
+/**
+ * TypeScript 7's multi-threaded `emitDeclarationOnly` pass can intermittently omit transitive `.d.ts` files
+ * that are not listed directly in `config/tsconfig.commands.json`'s `include` (for example `./inboxTables.d.ts`
+ * or `./tenantRuntimeBrand.d.ts`), leaving emitted `.d.ts` files with dangling relative imports that fail
+ * downstream `skipLibCheck: false` consumers with TS7016. Scan every emitted `.d.ts` in `stageDir` and return
+ * any missing `.ts`/`.tsx` source targets so we can explicitly emit them into the same stage before copying.
+ */
+function findMissingDeclarations(stageDir) {
+  const missingSources = new Set();
+  const missingRefs = [];
+  for (const { dir } of PACKAGES) {
+    const emittedRoot = join(stageDir, dir.replace(/^packages\//, ''), 'src');
+    if (!existsSync(emittedRoot)) continue;
+    const stack = [emittedRoot];
+    while (stack.length) {
+      const current = stack.pop();
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const file = join(current, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(file);
+          continue;
+        }
+        if (!entry.name.endsWith('.d.ts')) continue;
+        const text = readFileSync(file, 'utf8');
+        for (const match of text.matchAll(RELATIVE_DTS_IMPORT)) {
+          const targetDts = resolve(dirname(file), `${match[1]}.d.ts`);
+          if (existsSync(targetDts)) continue;
+          const rel = relative(emittedRoot, targetDts);
+          if (rel.startsWith('..')) continue;
+          const srcBase = join(ROOT, dir, 'src', rel.slice(0, -'.d.ts'.length));
+          const tsSource = existsSync(`${srcBase}.ts`) ? `${srcBase}.ts` : existsSync(`${srcBase}.tsx`) ? `${srcBase}.tsx` : undefined;
+          if (!tsSource) continue;
+          missingSources.add(tsSource);
+          missingRefs.push(`${relative(stageDir, file)} -> ${match[1]}.d.ts`);
+        }
+      }
+    }
+  }
+  return { missingSources, missingRefs };
+}
+
+async function ensureCompleteDeclarations(stageDir) {
+  for (let pass = 0; pass < 5; pass++) {
+    const { missingSources } = findMissingDeclarations(stageDir);
+    if (!missingSources.size) return;
+    const repairConfig = join(stageDir, `tsconfig.commands-repair-${pass}.json`);
+    writeFileSync(
+      repairConfig,
+      JSON.stringify({
+        extends: join(ROOT, 'config/tsconfig.commands.json'),
+        compilerOptions: {
+          outDir: stageDir,
+          rootDir: join(ROOT, 'packages'),
+          noCheck: true,
+        },
+        include: [...missingSources],
+        exclude: [],
+      }),
+    );
+    try {
+      await runAsync(bin('tsc'), ['-p', repairConfig]);
+    } finally {
+      rmSync(repairConfig, { force: true });
+    }
+  }
+  const { missingRefs } = findMissingDeclarations(stageDir);
+  if (missingRefs.length) {
+    throw new Error(`build-packages: emitted declarations still reference missing .d.ts files:\n  ${missingRefs.join('\n  ')}`);
+  }
+}
+
 /* The first program is checked: a build from a tag or a tarball has not run `npm test` first, and an emit that
    ignores a type error ships it. The second is the same sources again, emitting only declarations, so it is not
    checked twice (a declaration the checker could not name is still an emit error). The kit's client compiles into
@@ -60,6 +133,7 @@ await Promise.all([
   (async () => {
     await runAsync(bin('tsc'), ['-p', 'config/tsconfig.build.json']);
     await runAsync(bin('tsc'), ['-p', 'config/tsconfig.commands.json']);
+    await ensureCompleteDeclarations(STAGE);
     for (const { dir } of PACKAGES) {
       const emitted = join(STAGE, dir.replace(/^packages\//, ''), 'src');
       if (!existsSync(emitted)) continue;

@@ -43,6 +43,7 @@ import { renderApiAsyncApi } from './apiAsyncApi.js';
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
 import { withReadAuditSink, withReadAuditSinkPer } from '../readAuditStore.js';
 import { commandsOf } from '../stores/commandStores.js';
+import { formatApiWhoami } from './apiReadRoute.js';
 
 const refuse = (): never => {
   throw new ApiReadFailure('temporarily_unavailable');
@@ -307,7 +308,14 @@ export async function createPostgresApiReadOwner(
     const run = (
       credential: unknown,
       operationId: string,
-      input: { key: string } | { query: string } | { spec: true } | { tools: true } | { events: string } | { asyncapi: true },
+      input:
+        | { key: string }
+        | { query: string }
+        | { spec: true }
+        | { whoami: true }
+        | { tools: true }
+        | { events: string }
+        | { asyncapi: true },
       send: Send,
       signal?: AbortSignal,
     ) => {
@@ -328,24 +336,27 @@ export async function createPostgresApiReadOwner(
           requestCurrent();
           verifyDeep();
           const spec = 'spec' in input,
+            whoami = 'whoami' in input,
             tools = 'tools' in input,
             feed = 'events' in input,
             asyncapi = 'asyncapi' in input;
-          // The composed document is the command transport's, as on SQLite.
-          if (spec && exposesCommands) return refuse();
+          // The composed document and whoami are the command transport's, as on SQLite.
+          if ((spec || whoami) && exposesCommands) return refuse();
           if (
             typeof operationId !== 'string' ||
             (spec
               ? operationId !== '$openapi'
-              : tools
-                ? operationId !== '$tools'
-                : feed
-                  ? operationId !== '$events'
-                  : asyncapi
-                    ? operationId !== '$asyncapi'
-                    : 'key' in input
-                      ? !operationId.startsWith('item:')
-                      : !operationId.startsWith('list:') && !operationId.startsWith('view:'))
+              : whoami
+                ? operationId !== '$whoami'
+                : tools
+                  ? operationId !== '$tools'
+                  : feed
+                    ? operationId !== '$events'
+                    : asyncapi
+                      ? operationId !== '$asyncapi'
+                      : 'key' in input
+                        ? !operationId.startsWith('item:')
+                        : !operationId.startsWith('list:') && !operationId.startsWith('view:'))
           )
             return refuse();
           // Fixed when the catalog was checked: an operation's source names its lane.
@@ -364,7 +375,8 @@ export async function createPostgresApiReadOwner(
           }
           requestCurrent();
           const observed = auth.inspect(token);
-          if (!spec && !tools && !feed && !asyncapi && !observed.operations.includes(operationId)) throw new ApiReadFailure('forbidden');
+          if (!spec && !whoami && !tools && !feed && !asyncapi && !observed.operations.includes(operationId))
+            throw new ApiReadFailure('forbidden');
           if (feed && events && !observed.operations.some((id) => id.startsWith('event:'))) throw new ApiReadFailure('forbidden');
           let query: ReturnType<typeof parseEventFeedQuery> | undefined;
           if (feed) {
@@ -375,7 +387,7 @@ export async function createPostgresApiReadOwner(
             }
           }
           const queryText = 'query' in input ? input.query : '';
-          const isDataRead = !spec && !feed && !asyncapi && !tools;
+          const isDataRead = !spec && !whoami && !feed && !asyncapi && !tools;
           const lanePinnedMeta = isDataRead
             ? laneMeta(
                 lane,
@@ -404,6 +416,9 @@ export async function createPostgresApiReadOwner(
                       status: 200 as const,
                       body: JSON.stringify(narrowApiReadOpenApi(document, observed.operations)),
                     });
+                  }
+                  if (whoami) {
+                    return Object.freeze({ status: 200 as const, body: JSON.stringify(formatApiWhoami(observed)) });
                   }
                   if (feed) {
                     if (!events)
@@ -605,6 +620,7 @@ export async function createPostgresApiReadOwner(
       readList: (credential: unknown, operationId: string, query: string, send: Send, signal?: AbortSignal) =>
         run(credential, operationId, { query }, send, signal),
       readSpec: (credential: unknown, send: Send, signal?: AbortSignal) => run(credential, '$openapi', { spec: true }, send, signal),
+      readWhoami: (credential: unknown, send: Send, signal?: AbortSignal) => run(credential, '$whoami', { whoami: true }, send, signal),
       /** App MCP discovery: `{tools}` narrowed by a fresh native observation. */
       readTools: (credential: unknown, send: Send, signal?: AbortSignal) => run(credential, '$tools', { tools: true }, send, signal),
       /** The event feed: one page after a cursor, for this token now. */

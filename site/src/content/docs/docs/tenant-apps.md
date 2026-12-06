@@ -123,7 +123,7 @@ export default defineAppTenantPolicy({
   },
   support: { id: 'leads-support', version: '1', grants: [{ platformRole: 'automation', tenants: 'all', dealerRoles: ['staff'] }] },
   intake: { address: 'intake_address' },
-  public: { address: 'public_address' },
+  public: { address: 'public_address', pathPrefix: 'p' },
   resolvePublicRows: () => ({ listing: { groups: [[{ column: 'status', op: '=', value: 'published' }]] } }),
   assistant: { tokensPerTenantPerDay: 200_000, retentionDays: 30 },
   decisions: { callsPerTenantPerDay: 2_000, retentionDays: 180 },
@@ -139,7 +139,7 @@ export default defineAppTenantPolicy({
 | `storeId`                                | text naming the tenant store                                                                                 | required                                    | 256 characters                                                                                                                       |
 | `ownership`                              | per table: `{ kind: 'tenant', column }`, `{ kind: 'global', access: 'read-only' }` or `{ kind: 'platform' }` | required                                    | 1 to 256 tables, at least one `'tenant'`                                                                                             |
 | `resolveMembershipRows`                  | `(member) => RowScope`                                                                                       | required                                    |                                                                                                                                      |
-| `resolveRows`                            | `(member, { tenant }) => RowScope`, for the roles a request acts under                                       | required                                    |                                                                                                                                      |
+| `resolveRows`                            | `(member, { tenant, db }) => RowScope`, for the roles a request acts under (`db` is a lazy, read-only, tenant-scoped `PolicyDb` excluding platform tables) | required                                    |                                                                                                                                      |
 | `resolvePlatformRows`                    | `(member) => RowScope`                                                                                       | none                                        | required once a table is `'platform'`                                                                                                |
 | `authorizeDeletedRecord`                 | `(member, image) => boolean`                                                                                 | none: a member deletes no tenant row        |                                                                                                                                      |
 | `resultReferences`                       | per command id, `(result) => [{ table, key }]`                                                               | none                                        | one per command under `--commands`; 4096                                                                                             |
@@ -157,6 +157,7 @@ export default defineAppTenantPolicy({
 | `support.grants`                         | `[{ platformRole, tenants: 'all' or [ids], dealerRoles }]`                                                   | required                                    | 1 to 256, one per platform role; 1024 tenants; 256 roles                                                                             |
 | `intake.address`                         | a text column of the profile table                                                                           | none: no public form or public command page | needs a `'platform'` table                                                                                                           |
 | `public.address`                         | a text column of the profile table                                                                           | none: no public reads                       | needs a `'platform'` table; comes with `resolvePublicRows`                                                                           |
+| `public.pathPrefix`                      | optional URL segment (e.g. `'p'`) for clean `/<prefix>/<slug>/<view>` public URLs                            | none: uses `?via=` or mapped host           | 1 to 64 letters/digits/`-`/`_`, non-reserved segment                                                                                 |
 | `resolvePublicRows`                      | `(visitor) => RowScope`                                                                                      | none                                        | comes with `public`                                                                                                                  |
 | `assistant.tokensPerTenantPerDay`        | tokens                                                                                                       | the App's own caps                          | 1 to 1000000000                                                                                                                      |
 | `assistant.retentionDays`                | days                                                                                                         | 90                                          | 1 to 3650                                                                                                                            |
@@ -511,7 +512,11 @@ options). Without `intake.address` such a page is refused as a public form is.
 ### Public reads
 
 A visitor may browse one tenant's public rows (`auth.public`) by that tenant's
-public address, `?via=<address>` on every page, or on the tenant's mapped host.
+public address, `?via=<address>` on every page, on a clean path prefix when the
+policy opts into `public: { address, pathPrefix: 'p' }` (`/<prefix>/<slug>/<view>`),
+or on the tenant's mapped host. Standalone tenant Apps can also declare
+`tenantDomain` or `hosts` in `mistri.json` (or `hosts` in `createHandler(...)`)
+for subdomain and custom-domain routing without needing `mistri suite`.
 The policy names the profile column that holds it (`public: { address:
 'public_address' }`) and chooses the rows (`resolvePublicRows(visitor)`); the
 server adds the tenant, so a visitor reads that tenant's rows and global ones,
@@ -553,7 +558,7 @@ refusal quoted is the one the server gives; the file is where it lives.
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------ |
 | Record history, `activity()` feeds, notifications and their mail | Per tenant: the tenant whose record it is                                                                                          | `tenant/tenantInbox.ts`             | `mistri check --routes --app .`                        |
 | Command effects: `post(...)` and `send(...)`                     | Served; each delivery runs as the tenant it was written for                                                                        | `tenant/tenantFeatureEffects.ts`    | `mistri migrate status --app . --commands commands.ts` |
-| Hand-written `defineInbound`                                     | Refused: "inbound endpoints are not served on a tenant App: a delivery has no tenant to act for."                                  | `tenant/tenantJobs.ts`              | `mistri check --app . --jobs jobs.mjs`                 |
+| Hand-written `defineInbound`                                     | Served at `/api/inbound/<name>/<tenant>`, HMAC-verified and deduplicated per tenant, running a tenant command as the declared principal | `tenant/tenantJobs.ts`              | `mistri check --app . --jobs jobs.mjs`                 |
 | An [integration's](/docs/integrations/) webhooks                 | Served at `/api/inbound/<name>/<tenant>`, verified with that tenant's secret                                                       | `tenant/tenantIntegrations.ts`      | `mistri check --app . --jobs jobs.mjs`                 |
 | An integration's secrets                                         | Per tenant, sealed under `MISTRI_SECRETS_KEY`                                                                                      | `tenant/tenantIntegrations.ts`      | `mistri check --app . --jobs jobs.mjs`                 |
 | Mail in and out (`mail: { receive, send, links }`)               | Served through the jobs module; each message in the tenant its address names ([tenant mail](/docs/tenant-mail/))                   | `tenant/tenantJobs.ts`              | `mistri check --app . --jobs jobs.mjs`                 |

@@ -130,6 +130,8 @@ export interface Options {
   mounts?: Record<string, string>;
   /** `--base-path` (or MISTRI_BASE_PATH) as written: the path a reverse proxy serves this server under. Checked in main. */
   basePath?: string;
+  /** `--api-base-path` (or MISTRI_API_BASE_PATH) as written: optional mount prefix for App API routes (`/api/apps/...`), independent of `basePath` (`""` or `"/"` mounts at root). */
+  apiBasePath?: string;
   commands?: string;
   /** A server-only defineJobs module: durable jobs that run the App's commands. */
   jobs?: string;
@@ -158,7 +160,19 @@ export interface Options {
    * exiting it, and links are minted for the host's own origin. `origins` are
    * its `embed.origins`, carried on the listener's `Bound` (http/trust.ts).
    */
-  embedded?: { publicURL: string; origins?: readonly string[] };
+  embedded?: {
+    publicURL: string;
+    origins?: readonly string[];
+    api?: boolean;
+    apiBasePath?: string;
+    jobsMode?: 'auto' | 'manual' | 'disabled';
+    hosts?: {
+      domain?: string;
+      reserved?: readonly string[];
+      customDomains?: boolean;
+      mappings?: readonly Readonly<{ host: string; tenant: string }>[];
+    };
+  };
 }
 
 export function parseArgs(argv: string[]): Options {
@@ -235,6 +249,9 @@ export function parseArgs(argv: string[]): Options {
     } else if (arg === '--base-path') {
       if (opts.basePath !== undefined) opts.unknown = '--base-path (may be supplied only once)';
       else opts.basePath = argv[++i] ?? '';
+    } else if (arg === '--api-base-path') {
+      if (opts.apiBasePath !== undefined) opts.unknown = '--api-base-path (may be supplied only once)';
+      else opts.apiBasePath = argv[++i] ?? '';
     } else if (arg === '--app-entry') {
       if (opts.appEntry !== undefined) opts.unknown = '--app-entry (may be supplied only once)';
       else opts.appEntry = argv[++i] ?? '';
@@ -334,6 +351,7 @@ export function parseArgs(argv: string[]): Options {
   if (opts.replicas === undefined && productEnv('REPLICAS')?.trim()) opts.replicas = productEnv('REPLICAS')!.trim();
   // Where the proxy serves it is the deployment's, as the host names are.
   if (opts.basePath === undefined && productEnv('BASE_PATH')?.trim()) opts.basePath = productEnv('BASE_PATH')!.trim();
+  if (opts.apiBasePath === undefined && productEnv('API_BASE_PATH')?.trim()) opts.apiBasePath = productEnv('API_BASE_PATH')!.trim();
   return opts;
 }
 

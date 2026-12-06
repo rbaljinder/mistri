@@ -277,7 +277,9 @@ export function admitApiRequest(req: IncomingMessage, bound: Bound, admission: A
     }
   }
   if (
-    (!admission.network && !loopbackAddress(req.socket.remoteAddress)) ||
+    (!admission.network &&
+      !loopbackAddress(req.socket.remoteAddress) &&
+      !(req.socket.remoteAddress === 'embedded' && loopbackAddress(bound.host))) ||
     /* The bearer is the credential and no browser's: the Origin is checked on every request, a host's vouch never
        passes, and the body's type is the API's own reader's to refuse, in the API's own error shape. */
     doorRefusal(req, bound, { writing: writes(req), origin: 'always', json: false })

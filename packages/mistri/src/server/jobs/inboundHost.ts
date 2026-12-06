@@ -325,7 +325,7 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
         },
       });
     },
-    receipts: () => endpoint.name,
+    receipts: (tenant: string) => (tenant ? `${endpoint.name}:${tenant}` : endpoint.name),
   });
 }
 

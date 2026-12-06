@@ -30,6 +30,7 @@ import type { Adapter, AggregateRequest, CteRequest, ScopedReads } from '@mistri
 import { declaredDates, declaredReferences, physicalBindings, resolveAppAccess, tenantAppShape, type AppDef } from '../../shared/app.js';
 import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import type { TenantRowsContext } from '../policy/appTenantPolicy.js';
+import { resolveTenantPolicyRows } from '../policy/tenantPolicyDb.js';
 import { assertScopeCatalog, captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { authorizeResources, markStableGrant, type ResourceAccess } from '../app/appAccess.js';
@@ -314,8 +315,16 @@ export function bindSupportReadRuntime<Request>(options: SupportReadRuntimeOptio
           // The tenant's shared profile, once, as a member's request reads it (tenantReadRuntime.ts).
           const tenant = await readSharedProfile(source, app, view.tenantId);
           assertActive();
-          const authoredResult = delivered(authoredRows(view, Object.freeze({ tenant })));
-          const authored = isPromise(authoredResult) ? await authoredResult : authoredResult;
+          const { rows: authored } = await resolveTenantPolicyRows({
+            app,
+            ownership,
+            principal: view,
+            tenant,
+            bind: () => source.bindSupportReads(principal, member),
+            resolveRows: authoredRows,
+            now,
+            assertActive,
+          });
           assertActive();
           // No snapshot yet: whatever reads next, an operation or the release fence, revalidates the support lease first.
           await revalidateSession();

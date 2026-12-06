@@ -42,6 +42,12 @@ function invokedAs(entry: string): boolean {
 /** Runs the binary whose entry is `entry`: its main, loaded on demand, when the process was started with it. */
 export function runBin(entry: string, load: () => Promise<{ main: Main }>): void {
   if (!invokedAs(entry)) return;
+  const onPipeError = (error: NodeJS.ErrnoException): void => {
+    if (error.code === 'EPIPE') process.exit(0);
+    throw error;
+  };
+  process.stdout.on('error', onPipeError);
+  process.stderr.on('error', onPipeError);
   const refusal = oldNodeRefusal();
   if (refusal) {
     process.stderr.write(`${refusal}\n`);
