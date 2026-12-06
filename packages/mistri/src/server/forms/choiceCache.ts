@@ -426,12 +426,12 @@ function listenTenant(hub: LiveHub, tenant: string, cache: TenantCache, tables: 
   if (cache.tap) return Promise.resolve(true);
   if (cache.listening) return cache.listening;
   cache.listening = (async () => {
+    const grants = new BareGrants();
+    for (const table of tables) grants.set(table, { id: table, key: [], columns: 'all', scope: true, fingerprint: '' });
+    const fixedAuthority: LiveAuthority = { actor: '', tenant, tables: grants, probe: async () => new Set() };
     const tap: LiveTap = {
-      authority: async (): Promise<LiveAuthority> => {
-        const grants = new BareGrants();
-        for (const table of tables) grants.set(table, { id: table, key: [], columns: 'all', scope: true, fingerprint: '' });
-        return { actor: '', tenant, tables: grants, probe: async () => new Set() };
-      },
+      tenant,
+      authority: async () => fixedAuthority,
       receive: (delivery) => {
         for (const table of delivery.tables.keys()) drop(cache, table);
       },

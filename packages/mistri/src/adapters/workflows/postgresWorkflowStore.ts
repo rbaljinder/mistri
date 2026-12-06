@@ -11,6 +11,7 @@ import type { PgQuery, PgWriteClientSource } from '@mistriwork/engine/adapters/p
 import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { WorkflowStore } from './workflowStoreContract.js';
 import { assertPostgresWorkflowStore, captureWorkflowNamespace } from './workflowStoreSchema.js';
+import { layoutTrust } from '../commands/postgresRelations.js';
 import { createWorkflowStore, type Db, type Row, type Transaction } from './workflowStoreCore.js';
 import { WorkflowRefusal, WorkflowStoreUnavailable, workflowFail } from './workflowStoreTypes.js';
 
@@ -24,6 +25,8 @@ export async function openPostgresWorkflowStore(connection: PgWriteClientSource,
   if (!connection || typeof connection.withWriteClient !== 'function') return workflowFail();
   const ns = captureWorkflowNamespace(namespace);
   let closed = false;
+  /* The layout the workflow transactions attest, kept across them (postgresRelations.ts LayoutTrust). */
+  const trust = layoutTrust();
   const transaction: Transaction = async (_write, work) => {
     if (closed) return workflowFail();
     let refusal: WorkflowRefusal | undefined;
@@ -35,11 +38,12 @@ export async function openPostgresWorkflowStore(connection: PgWriteClientSource,
         };
         await client.query('BEGIN');
         try {
-          await assertPostgresWorkflowStore(client, ns);
+          await assertPostgresWorkflowStore(client, ns, trust);
           const value = await work(driver);
           await client.query('COMMIT');
           return value;
         } catch (error) {
+          trust.forget();
           try {
             await client.query('ROLLBACK');
           } catch {

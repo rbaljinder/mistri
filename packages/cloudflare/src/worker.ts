@@ -27,15 +27,54 @@ export interface MistriWorkerOptions {
  * so no visitor can make the object reset; the tick is the Worker's own. Every other request has a client's copy of
  * the header removed, so a stamp the object reads was always put there here.
  */
+interface EdgeCache {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+
+function defaultEdgeCache(): EdgeCache | undefined {
+  return (globalThis as unknown as { caches?: { default?: EdgeCache } }).caches?.default;
+}
+
+function isCacheablePublicResponse(response: Response): boolean {
+  if (response.status !== 200 || response.headers.has('set-cookie')) return false;
+  const cc = response.headers.get('cache-control');
+  if (!cc) return false;
+  const lower = cc.toLowerCase();
+  return lower.includes('public') && !lower.includes('private') && !lower.includes('no-store') && !lower.includes('no-cache');
+}
+
+async function fetchWithEdgeCache(
+  stub: { fetch(request: Request): Promise<Response> },
+  cache: EdgeCache,
+  request: Request,
+  forwarded: Request,
+  ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
+): Promise<Response> {
+  const hit = await cache.match(request).catch(() => undefined);
+  if (hit) return hit;
+  const response = await stub.fetch(forwarded);
+  if (isCacheablePublicResponse(response)) {
+    const stored = cache.put(request, response.clone()).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(stored);
+  }
+  return response;
+}
+
 export function mistriWorker(options: MistriWorkerOptions) {
   const instance = (env: Record<string, unknown>) => instanceOf(env, options.binding, options.instance, options.location);
   return {
-    fetch(request: Request, env: Record<string, unknown>): Promise<Response> {
+    fetch(request: Request, env: Record<string, unknown>, ctx?: { waitUntil?: (promise: Promise<unknown>) => void }): Promise<Response> {
       const stub = instance(env);
       const stamp = isProbe(request, env, options.restartTokenEnv ?? DEFAULT_RESTART_TOKEN_ENV);
       const forwarded = stamp || request.headers.has(WORKER_VERSION_HEADER) ? stamped(request, env, stamp) : request;
-      if (!isEventStreamRequest(request)) return stub.fetch(forwarded);
-      return proxyEventStream(stub, forwarded, request.signal);
+      if (isEventStreamRequest(request)) return proxyEventStream(stub, forwarded, request.signal);
+      const cache =
+        !stamp && request.method === 'GET' && !request.headers.has('authorization') && !request.headers.has('cookie')
+          ? defaultEdgeCache()
+          : undefined;
+      if (!cache) return stub.fetch(forwarded);
+      return fetchWithEdgeCache(stub, cache, request, forwarded, ctx);
     },
     async scheduled(_controller: unknown, env: Record<string, unknown>): Promise<void> {
       const base = (env.MISTRI_PUBLIC_URL as string | undefined) ?? 'http://container';
@@ -50,9 +89,10 @@ function isEventStreamRequest(request: Request): boolean {
   if (request.method !== 'GET') return false;
   const accept = request.headers.get('accept');
   if (accept && accept.toLowerCase().includes('text/event-stream')) return true;
-  if (!request.url.includes('/api/live')) return false;
+  if (!request.url.includes('/api/live') && !request.url.includes('/api/agent-stream')) return false;
   try {
-    return new URL(request.url).pathname.endsWith('/api/live');
+    const pathname = new URL(request.url).pathname;
+    return pathname.endsWith('/api/live') || pathname.endsWith('/api/agent-stream');
   } catch {
     return false;
   }

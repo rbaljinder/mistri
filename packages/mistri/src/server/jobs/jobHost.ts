@@ -570,7 +570,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     let worked = false;
     for (const { job, producer } of deliveries) {
       for (let i = 0; i < DELIVERIES_PER_CYCLE && !stopping; i++) {
-        const tick = await producer.tick();
+        const tick = await producer.tick(i > 0 ? { skipDiscover: true } : undefined);
         if (tick.pressure) pressure.add(job);
         else if (tick.status === 'idle') pressure.delete(job);
         if (tick.status !== 'accepted' && tick.status !== 'rejected' && tick.status !== 'unknown') break;
@@ -678,30 +678,33 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
   /** One slot's runs, each carrying its tenant (none: once, on the platform); throws when the store is unavailable. */
   async function enqueueRuns(job: TimedJob, slot: number, runs: readonly (string | undefined)[], at: number): Promise<boolean> {
     if (!runs.length) return false;
+    const toRequest = (tenantId: string | undefined) => {
+      const key = tenantId === undefined ? everySlotKey(slot) : everyTenantSlotKey(slot, tenantId);
+      return {
+        job: job.id,
+        version: job.version,
+        idempotencyKey: key,
+        input: { key: {}, input: job.input ?? {} },
+        runAt: slot,
+        provenance: {
+          appId: deployment.appId,
+          actorId: `service:${job.runAs}`,
+          ...(tenantId === undefined ? {} : { tenantId }),
+          correlationId: key,
+          causationId: key,
+        },
+      };
+    };
+    if (jobs.enqueueMany && runs.length > 1) {
+      const BATCH = 64;
+      for (let i = 0; i < runs.length; i += BATCH) {
+        await jobs.enqueueMany(runs.slice(i, i + BATCH).map(toRequest), at);
+      }
+      return true;
+    }
     const CONCURRENCY = 8;
     for (let i = 0; i < runs.length; i += CONCURRENCY) {
-      await Promise.all(
-        runs.slice(i, i + CONCURRENCY).map((tenantId) => {
-          const key = tenantId === undefined ? everySlotKey(slot) : everyTenantSlotKey(slot, tenantId);
-          return jobs.enqueue(
-            {
-              job: job.id,
-              version: job.version,
-              idempotencyKey: key,
-              input: { key: {}, input: job.input ?? {} },
-              runAt: slot,
-              provenance: {
-                appId: deployment.appId,
-                actorId: `service:${job.runAs}`,
-                ...(tenantId === undefined ? {} : { tenantId }),
-                correlationId: key,
-                causationId: key,
-              },
-            },
-            at,
-          );
-        }),
-      );
+      await Promise.all(runs.slice(i, i + CONCURRENCY).map((tenantId) => jobs.enqueue(toRequest(tenantId), at)));
     }
     return true;
   }

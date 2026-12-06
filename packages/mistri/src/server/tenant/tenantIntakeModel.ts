@@ -393,17 +393,31 @@ export function captureProfileLookup(owned: TenantOwnershipSnapshot, lookup: Ten
   for (const column of columns) assertProfileColumn(owned, column as string);
   return value as TenantProfileLookup;
 }
+const profileQueryCache = new WeakMap<TenantOwnershipSnapshot, Map<string, string>>();
 /** The shared columns off one tenant's profile row, by the tenant key, in its engine's spelling: aliased by
  * position, so no column's name is ever a result's. One parameter, the tenant id; two rows at most. */
 export function tenantProfileQuery(owned: TenantOwnershipSnapshot, columns: readonly string[]): string {
+  const cacheKey = columns.join('\0');
+  let byColumns = profileQueryCache.get(owned);
+  const cached = byColumns?.get(cacheKey);
+  if (cached !== undefined) return cached;
   for (const column of columns) assertProfileColumn(owned, column);
   const key = intakeProfileKey(owned),
     physical = owned.resources[owned.profile ?? denyTenant()] ?? denyTenant();
   const list = columns.map((column, at) => `${quoted(column)} AS c${at}`).join(', ');
-  if (owned.schema.dialect !== 'postgres') return `SELECT ${list} FROM main.${quoted(physical)} WHERE ${quoted(key)} = ? LIMIT 2`;
-  const dot = physical.indexOf('.');
-  if (dot < 1) return denyTenant();
-  return `SELECT ${list} FROM ${quoted(physical.slice(0, dot))}.${quoted(physical.slice(dot + 1))} WHERE ${quoted(key)} = $1 LIMIT 2`;
+  let sql: string;
+  if (owned.schema.dialect !== 'postgres') sql = `SELECT ${list} FROM main.${quoted(physical)} WHERE ${quoted(key)} = ? LIMIT 2`;
+  else {
+    const dot = physical.indexOf('.');
+    if (dot < 1) return denyTenant();
+    sql = `SELECT ${list} FROM ${quoted(physical.slice(0, dot))}.${quoted(physical.slice(dot + 1))} WHERE ${quoted(key)} = $1 LIMIT 2`;
+  }
+  if (!byColumns) {
+    byColumns = new Map();
+    profileQueryCache.set(owned, byColumns);
+  }
+  byColumns.set(cacheKey, sql);
+  return sql;
 }
 /** Parameter-free `tenantProfileQuery` for PostgreSQL `lead` pipelining (1 round trip instead of 3). */
 export function tenantProfileStatement(owned: TenantOwnershipSnapshot, lookup: TenantProfileLookup): string {

@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { queryDetail } from '../lib/db';
 
 const loadChirp = createServerFn({ method: 'GET' })
-  .inputValidator((id: number) => id)
+  .validator((id: number) => id)
   .handler(async ({ data: id }) => {
     return queryDetail(id);
   });

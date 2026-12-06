@@ -14,6 +14,7 @@ import type { RuntimeResources } from '../app/appRuntimeResources.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { COMMAND_EVENT_TABLES, assertSqliteCommandEventStore } from '../../adapters/events/commandEventSchema.js';
 import { assertPostgresCommandEventStore } from '../../adapters/events/postgresCommandEventStore.js';
+import type { LayoutTrust } from '../../adapters/commands/postgresRelations.js';
 import { COMMAND_JOURNAL_TABLES } from '../../adapters/commands/commandJournal.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { POSTGRES_DATABASE_HORIZON } from '../../adapters/live/postgresLiveChange.js';
@@ -248,36 +249,47 @@ export async function readPostgresEventFeed(
   admit: (envelope: Envelope) => boolean,
   integers: 'decimal-string' | 'number',
   sourceId: string,
+  trust?: LayoutTrust,
 ): Promise<Page> {
-  await assertPostgresCommandEventStore(client as never, appCommandEventStore(app.id, sourceId));
+  await assertPostgresCommandEventStore(client as never, appCommandEventStore(app.id, sourceId), trust);
   // A batch's transaction id is its receipt row's (postgresCommandJournalSchema.ts).
   const event = runtimeTable('postgres', COMMAND_EVENT_TABLES.event),
     receipt = runtimeTable('postgres', COMMAND_JOURNAL_TABLES.receipt);
-  const horizon = String((await client.query(`SELECT ${POSTGRES_DATABASE_HORIZON}::text AS horizon`)).rows[0].horizon);
-  let from = { xact: '0', receipt: '', ordinal: -1 };
-  if (query.after !== undefined) {
-    const found = (
+  let rows: Row[];
+  if (query.after === undefined) {
+    rows = (
       await client.query(
-        `SELECT b.xact_id::text AS xact, e.receipt_id, e.ordinal FROM ${event} e
-      JOIN ${receipt} b ON b.id = e.receipt_id WHERE e.event_id = $1`,
-        [query.after],
+        `WITH h AS (SELECT ${POSTGRES_DATABASE_HORIZON} AS horizon)
+      SELECT e.event_id, e.envelope_json FROM ${event} e
+      JOIN ${receipt} b ON b.id = e.receipt_id
+      CROSS JOIN h
+      WHERE b.xact_id < h.horizon AND b.app_id = $1
+      ORDER BY b.xact_id, e.receipt_id, e.ordinal LIMIT $2`,
+        [app.id, EVENT_FEED_LIMIT.scan],
       )
-    ).rows[0];
-    if (!found) return invalid();
-    from = {
-      xact: String(found.xact),
-      receipt: String(found.receipt_id),
-      ordinal: Number(found.ordinal),
-    };
+    ).rows as Row[];
+  } else {
+    const raw = (
+      await client.query(
+        `WITH h AS (SELECT ${POSTGRES_DATABASE_HORIZON} AS horizon),
+      c AS (
+        SELECT b.xact_id AS xact, e.receipt_id, e.ordinal FROM ${event} e
+        JOIN ${receipt} b ON b.id = e.receipt_id WHERE e.event_id = $1
+      )
+      SELECT e.event_id, e.envelope_json FROM c
+      LEFT JOIN LATERAL (
+        SELECT b.xact_id, e.receipt_id, e.ordinal, e.event_id, e.envelope_json FROM ${event} e
+        JOIN ${receipt} b ON b.id = e.receipt_id
+        CROSS JOIN h
+        WHERE b.xact_id < h.horizon AND (b.xact_id, e.receipt_id, e.ordinal) > (c.xact, c.receipt_id, c.ordinal) AND b.app_id = $2
+        ORDER BY b.xact_id, e.receipt_id, e.ordinal LIMIT $3
+      ) e ON TRUE
+      ORDER BY e.xact_id, e.receipt_id, e.ordinal`,
+        [query.after, app.id, EVENT_FEED_LIMIT.scan],
+      )
+    ).rows as Array<{ event_id: string | null; envelope_json: string | null }>;
+    if (!raw.length) return invalid();
+    rows = raw.filter((row) => row.event_id !== null) as Row[];
   }
-  const rows = (
-    await client.query(
-      `SELECT e.event_id, e.envelope_json FROM ${event} e
-    JOIN ${receipt} b ON b.id = e.receipt_id
-    WHERE b.xact_id < $1::xid8 AND (b.xact_id, e.receipt_id, e.ordinal) > ($2::xid8, $3, $4) AND b.app_id = $5
-    ORDER BY b.xact_id, e.receipt_id, e.ordinal LIMIT $6`,
-      [horizon, from.xact, from.receipt, from.ordinal, app.id, EVENT_FEED_LIMIT.scan],
-    )
-  ).rows as Row[];
   return page(rows, app, admit, query.limit, integers, query.after);
 }

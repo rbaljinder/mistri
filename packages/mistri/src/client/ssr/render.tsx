@@ -77,45 +77,65 @@ const MOST_MS = 2_000;
 const STREAM_MOST_MS = 10_000;
 const PREFETCH_PASSES = 2;
 
-let ssrHostModulesReady: Promise<Readonly<Record<string, unknown>>> | undefined;
+let ssrBaseInstalled = false;
+const ssrSurfacePromises = new Map<string, Promise<unknown>>();
+const ssrResolvedBlocks = new Set<string>();
 
-function getSsrHostModules(): Promise<Readonly<Record<string, unknown>>> {
-  if (!ssrHostModulesReady) {
-    const loading = (async () => {
-      installSurfaceSeam(mistriSurfaceSeam);
-      installShell({ format: () => currentFormat() });
-      registerPageBlocks(() => import('../components/sdk/blocks.js'));
-      const [behaviors, primitives, charts, views] = await Promise.all([
-        import('../components/sdk/behaviors.js'),
-        import('../components/sdk/primitives.js'),
-        import('../components/sdk/charts.js'),
-        import('../components/sdk/views.js'),
-      ]);
-      /* Pre-resolve all onDemand blocks exported on @mistriwork/mistri/page so SSR renders them synchronously. */
-      await Promise.all(
-        Object.values(sdkPage).flatMap((val) => {
-          const maybe = val as { ready?: () => Promise<void> } | null;
-          return typeof maybe?.ready === 'function' ? [maybe.ready().catch(() => undefined)] : [];
-        }),
-      );
-      return Object.freeze({
-        react: React,
-        'react/jsx-runtime': JsxRuntime,
-        'react-dom': ReactDOM,
-        '@mistriwork/mistri/ui': sdkUi,
-        '@mistriwork/mistri/page': sdkPage,
-        '@mistriwork/mistri/behaviors': behaviors,
-        '@mistriwork/mistri/primitives': primitives,
-        '@mistriwork/mistri/charts': charts,
-        '@mistriwork/mistri/views': views,
-      });
-    })();
-    ssrHostModulesReady = loading;
-    loading.catch(() => {
-      if (ssrHostModulesReady === loading) ssrHostModulesReady = undefined;
-    });
+const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () => Promise<unknown> }> = [
+  { spec: '@mistriwork/mistri/behaviors', file: 'behaviors.js', load: () => import('../components/sdk/behaviors.js') },
+  { spec: '@mistriwork/mistri/primitives', file: 'primitives.js', load: () => import('../components/sdk/primitives.js') },
+  { spec: '@mistriwork/mistri/charts', file: 'charts.js', load: () => import('../components/sdk/charts.js') },
+  { spec: '@mistriwork/mistri/views', file: 'views.js', load: () => import('../components/sdk/views.js') },
+];
+
+async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<Record<string, unknown>>> {
+  if (!ssrBaseInstalled) {
+    installSurfaceSeam(mistriSurfaceSeam);
+    installShell({ format: () => currentFormat() });
+    registerPageBlocks(() => import('../components/sdk/blocks.js'));
+    ssrBaseInstalled = true;
   }
-  return ssrHostModulesReady;
+  const neededSurfaces = sources
+    ? OPTIONAL_SURFACES.filter((surface) => sources.some((s) => s.includes(surface.spec) || s.includes(surface.file)))
+    : OPTIONAL_SURFACES;
+  const loadedSurfaces = await Promise.all(
+    neededSurfaces.map(async (surface) => {
+      let promise = ssrSurfacePromises.get(surface.spec);
+      if (!promise) {
+        promise = surface.load();
+        ssrSurfacePromises.set(surface.spec, promise);
+        promise.catch(() => {
+          if (ssrSurfacePromises.get(surface.spec) === promise) ssrSurfacePromises.delete(surface.spec);
+        });
+      }
+      return [surface.spec, await promise] as const;
+    }),
+  );
+  const needsAllBlocks = !sources || sources.some((s) => /\*\s+as\s+[A-Za-z_$]/.test(s));
+  await Promise.all(
+    Object.entries(sdkPage).flatMap(([exportName, val]) => {
+      const maybe = val as { ready?: () => Promise<void> } | null;
+      if (typeof maybe?.ready !== 'function' || ssrResolvedBlocks.has(exportName)) return [];
+      if (!needsAllBlocks && !sources!.some((s) => s.includes(exportName))) return [];
+      return [
+        maybe
+          .ready()
+          .then(() => {
+            ssrResolvedBlocks.add(exportName);
+          })
+          .catch(() => undefined),
+      ];
+    }),
+  );
+  const modules: Record<string, unknown> = {
+    react: React,
+    'react/jsx-runtime': JsxRuntime,
+    'react-dom': ReactDOM,
+    '@mistriwork/mistri/ui': sdkUi,
+    '@mistriwork/mistri/page': sdkPage,
+  };
+  for (const [spec, mod] of loadedSurfaces) modules[spec] = mod;
+  return Object.freeze(modules);
 }
 
 function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortSignal): Promise<string> {
@@ -224,7 +244,12 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
     return await withMount(mount, () =>
       withFormat(format, async () => {
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        const hostModules = await getSsrHostModules();
+        const sources = [
+          input.code,
+          ...(input.layouts ? input.layouts.map((l) => l.code) : []),
+          ...(input.chunks ? Object.values(input.chunks) : []),
+        ];
+        const hostModules = await getSsrHostModules(sources);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
         const [PageComponent, loadedLayouts] = await Promise.all([

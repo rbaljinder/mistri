@@ -56,25 +56,33 @@ test('preparedClient uses 2-hit admission, ignores simple/multi-statement SQL, a
   assert.equal(isRealPgClient({ query: async () => ({ rows: [], fields: [], rowCount: 0 }) }), false);
   const wrapped = preparedClient(client);
 
-  // Simple protocol (no params) and multi-statement SQL are never named.
+  // Simple protocol (no values array) and multi-statement SQL are never named.
   await wrapped.query('BEGIN; LOCK TABLE t IN ACCESS SHARE MODE; SELECT 1');
   await wrapped.query('BEGIN; LOCK TABLE t IN ACCESS SHARE MODE; SELECT 1');
-  await wrapped.query('SELECT 1', []);
-  await wrapped.query('SELECT 1', []);
+  await wrapped.query('SELECT 1');
+  await wrapped.query('SELECT 1');
   assert.equal(
     calls.every((c) => c.name === undefined),
     true,
   );
+
+  // 0-param queries with an explicit values array (e.g. unfiltered countView/runView) prepare on 2nd hit.
+  const countSql = 'SELECT COUNT(*) AS n FROM items';
+  await wrapped.query(countSql, []);
+  await wrapped.query(countSql, []);
+  assert.equal(calls[4]!.name, undefined, 'first 0-param hit runs unnamed');
+  assert.equal(typeof calls[5]!.name, 'string', 'second 0-param hit allocates a prepared name');
+  assert.equal(preparedClientStats(client).prepared, 1);
 
   // 1st hit: unnamed; 2nd and 3rd hits: same prepared name.
   const sql = 'SELECT id FROM items WHERE tenant_id = $1';
   await wrapped.query(sql, ['t1']);
   await wrapped.query(sql, ['t2']);
   await wrapped.query(sql, ['t3']);
-  assert.equal(calls[4]!.name, undefined, 'first hit runs unnamed');
-  assert.equal(typeof calls[5]!.name, 'string', 'second hit allocates a prepared name');
-  assert.equal(calls[6]!.name, calls[5]!.name, 'third hit reuses the same name');
-  assert.equal(preparedClientStats(client).prepared, 1);
+  assert.equal(calls[6]!.name, undefined, 'first hit runs unnamed');
+  assert.equal(typeof calls[7]!.name, 'string', 'second hit allocates a prepared name');
+  assert.equal(calls[8]!.name, calls[7]!.name, 'third hit reuses the same name');
+  assert.equal(preparedClientStats(client).prepared, 2);
 
   // DDL invalidation triggers DEALLOCATE ALL on next idle sync and assigns a fresh prefix.
   invalidatePreparedStatements();
@@ -85,7 +93,7 @@ test('preparedClient uses 2-hit admission, ignores simple/multi-statement SQL, a
   await wrapped.query(sql, ['t4']);
   await wrapped.query(sql, ['t5']);
   assert.equal(calls.at(-2)!.name, undefined, 're-warms after DEALLOCATE ALL');
-  assert.notEqual(calls.at(-1)!.name, calls[5]!.name, 'new prefix avoids pg parsedStatements collision');
+  assert.notEqual(calls.at(-1)!.name, calls[7]!.name, 'new prefix avoids pg parsedStatements collision');
 });
 
 test('preparedClient bounds server-side plans at 256 and flushes cleanly on next idle checkout', async () => {

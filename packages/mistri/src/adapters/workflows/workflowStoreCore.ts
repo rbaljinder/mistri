@@ -487,6 +487,26 @@ export function createWorkflowStore(
         }),
       ),
 
+    stepsByInstances: (ids) =>
+      transaction(false, async (db) => {
+        const out = new Map<string, WorkflowStepInspection[]>();
+        const clean = [...new Set(ids.map(captureId))];
+        if (!clean.length) return out;
+        for (const id of clean) out.set(id, []);
+        const placeholders = clean.map(() => '?').join(',');
+        const rows = await db.all(
+          `SELECT * FROM ${table(t.event)} WHERE kind='step' AND instance_id IN (${placeholders})${scoped ? ` AND instance_id IN (SELECT id FROM ${table(t.instance)} WHERE namespace=?)` : ''}
+        ORDER BY instance_id, ordinal`,
+          ...clean,
+          ...ns,
+        );
+        for (const row of rows) {
+          const { name, ordinal, kind, status, attempts, wakeAt, errorCode, createdAt, updatedAt } = stepOf(row);
+          out.get(String(row.instance_id))?.push({ name, ordinal, kind, status, attempts, wakeAt, errorCode, createdAt, updatedAt });
+        }
+        return out;
+      }),
+
     actions: (id) =>
       transaction(false, async (db) =>
         (

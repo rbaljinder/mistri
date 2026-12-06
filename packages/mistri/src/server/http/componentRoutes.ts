@@ -27,7 +27,11 @@
 import { send, sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { hostModuleSource, hostVersion } from '../app/componentSdk.js';
+import type { CompiledComponents } from '../app/appComponents.js';
 import { COMPONENTS_SEGMENT, HOST_MODULES, SDK_PATH } from '../../shared/uiSdk.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
 import type { AppHost } from '../app/apps.js';
@@ -47,6 +51,9 @@ const HOST_SPECIFIER = new RegExp(
   'g',
 );
 const rewritten = new WeakMap<object, Map<string, string>>();
+const MIN_COMPRESS_BYTES = 1024;
+const MAX_COMPRESSED_CACHE = 256;
+const compressedCache = new Map<string, Readonly<{ encoding: 'br' | 'gzip'; body: Buffer }>>();
 
 /** A compiled component's bare host imports as absolute paths under `base`; memoized per compile, since the names are its content's. */
 export function withHostPaths(files: Readonly<Record<string, string>>, name: string, base: string): string {
@@ -76,6 +83,14 @@ function missing(ctx: Pick<RequestContext, 'req' | 'res'>): true {
   return true;
 }
 
+function cachedEncoding(acceptEncoding: string | string[] | undefined): 'br' | 'gzip' | undefined {
+  const value = Array.isArray(acceptEncoding) ? acceptEncoding.join(',') : (acceptEncoding ?? '');
+  if (!value) return undefined;
+  if (/\bbr\b/i.test(value)) return 'br';
+  if (/\bgzip\b/i.test(value)) return 'gzip';
+  return undefined;
+}
+
 function reply(
   ctx: Pick<RequestContext, 'req' | 'res'>,
   body: string,
@@ -83,12 +98,38 @@ function reply(
   cache: string,
   extra: Record<string, string> = {},
 ): true {
-  sendCompressed(ctx.req, ctx.res, 200, body, {
+  const headers: Record<string, string> = {
     'content-type': type,
     'cache-control': cache,
     'x-content-type-options': 'nosniff',
     ...extra,
-  });
+  };
+  if (cache.includes('immutable') && body.length >= MIN_COMPRESS_BYTES) {
+    const encoding = cachedEncoding(ctx.req.headers['accept-encoding']);
+    if (encoding) {
+      const cacheKey = `${encoding}\0${etagOf(body)}`;
+      let cached = compressedCache.get(cacheKey);
+      if (!cached) {
+        const raw = Buffer.from(body, 'utf8');
+        const compressed =
+          encoding === 'br'
+            ? brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+            : gzipSync(raw, { level: 6 });
+        cached = Object.freeze({ encoding, body: compressed });
+        if (compressedCache.size >= MAX_COMPRESSED_CACHE) compressedCache.delete(compressedCache.keys().next().value!);
+        compressedCache.set(cacheKey, cached);
+      }
+      ctx.res.writeHead(200, {
+        ...headers,
+        'content-encoding': cached.encoding,
+        vary: 'Accept-Encoding',
+        'content-length': String(cached.body.byteLength),
+      });
+      ctx.res.end(ctx.req.method === 'HEAD' ? undefined : cached.body);
+      return true;
+    }
+  }
+  sendCompressed(ctx.req, ctx.res, 200, body, headers);
   return true;
 }
 
@@ -138,6 +179,19 @@ function hostModuleRoute(ctx: Pick<RequestContext, 'req' | 'res'>, path: string)
  * the visitor's, placed by its address. `signedIn` is asked only for a path
  * that names one of the App's files. Answers false for a path that is neither.
  */
+async function readCompiledFile(
+  compiled: Readonly<Pick<CompiledComponents, 'files' | 'mapDir' | 'maps'>> | undefined,
+  name: string,
+  isMap: boolean,
+): Promise<string | undefined> {
+  if (!compiled) return undefined;
+  if (Object.hasOwn(compiled.files, name)) return compiled.files[name];
+  if (isMap && compiled.mapDir && compiled.maps?.has(name)) {
+    return readFile(join(compiled.mapDir, name), 'utf8').catch(() => undefined);
+  }
+  return undefined;
+}
+
 export async function tenantComponentRoute(
   ctx: Pick<RequestContext, 'req' | 'res'>,
   path: string,
@@ -146,6 +200,7 @@ export async function tenantComponentRoute(
   signedIn: () => Promise<boolean>,
   base = '',
   visitorFiles: ReadonlySet<string> = new Set(),
+  compiled?: Readonly<Pick<CompiledComponents, 'files' | 'mapDir' | 'maps'>>,
 ): Promise<boolean> {
   if (ctx.req.method !== 'GET' && ctx.req.method !== 'HEAD') return false;
   if (path.startsWith(SDK_PATH)) return hostModuleRoute(ctx, path);
@@ -157,12 +212,20 @@ export async function tenantComponentRoute(
   } catch {
     return false;
   }
-  const visitorMay = match[3] !== 'js.map' && visitorFiles.has(match[2]);
-  if (named !== appId || !files || !Object.hasOwn(files, match[2]) || (!visitorMay && !(await signedIn()))) {
+  const isMap = match[3] === 'js.map';
+  const visitorMay = !isMap && visitorFiles.has(match[2]);
+  const hasFile =
+    (files !== undefined && Object.hasOwn(files, match[2])) ||
+    (isMap && compiled?.mapDir !== undefined && compiled.maps?.has(match[2]) === true);
+  if (named !== appId || !hasFile || (!visitorMay && !(await signedIn()))) {
     return missing(ctx);
   }
-  const extension = match[3] === 'js.map' ? 'map' : match[3];
-  const body = extension === 'js' ? withHostPaths(files, match[2], base) : files[match[2]];
+  const extension = isMap ? 'map' : match[3];
+  const body =
+    extension === 'js'
+      ? withHostPaths(files!, match[2], base)
+      : await readCompiledFile(compiled ?? (files ? { files } : undefined), match[2], isMap);
+  if (body === undefined) return missing(ctx);
   return reply(ctx, body, TYPES[extension], extension === 'map' ? 'private, no-cache' : 'private, max-age=31536000, immutable');
 }
 
@@ -209,13 +272,20 @@ export async function componentRoutes(ctx: RequestContext): Promise<boolean> {
      cache never keeps one. */
   const signsIn = Boolean(host?.auth);
   const signedIn = typeof ctx.identity.id === 'string' && Boolean(ctx.identity.id.trim());
-  const visitorMay = match[3] !== 'js.map' && host !== undefined && publicVisitorFiles(host).has(match[2]);
-  const files = signsIn && !signedIn && !visitorMay ? undefined : host?.app.components?.files;
-  if (!files || !Object.hasOwn(files, match[2])) {
+  const isMap = match[3] === 'js.map';
+  const visitorMay = !isMap && host !== undefined && publicVisitorFiles(host).has(match[2]);
+  const compiled = signsIn && !signedIn && !visitorMay ? undefined : host?.app.components;
+  const body =
+    !isMap && compiled && Object.hasOwn(compiled.files, match[2])
+      ? match[3] === 'js'
+        ? withHostPaths(compiled.files, match[2], ctx.mount.base)
+        : compiled.files[match[2]]
+      : await readCompiledFile(compiled, match[2], isMap);
+  if (body === undefined) {
     return missing(ctx);
   }
-  const extension = match[3] === 'js.map' ? 'map' : match[3];
+  const extension = isMap ? 'map' : match[3];
   const cache =
     extension === 'map' ? (signsIn ? 'private, no-cache' : 'no-cache') : `${signsIn ? 'private' : 'public'}, max-age=31536000, immutable`;
-  return reply(ctx, extension === 'js' ? withHostPaths(files, match[2], ctx.mount.base) : files[match[2]], TYPES[extension], cache);
+  return reply(ctx, body, TYPES[extension], cache);
 }

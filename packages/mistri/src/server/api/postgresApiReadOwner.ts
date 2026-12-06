@@ -37,6 +37,7 @@ import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { storeTargetOf } from '../commands/appCommandEvents.js';
 import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readPostgresEventFeed } from './apiEventFeed.js';
+import { layoutTrust } from '../../adapters/commands/postgresRelations.js';
 import { renderApiAsyncApi } from './apiAsyncApi.js';
 /* An agent's tool call reads through this owner too: its door is MCP, set where the session delivers (appMcpSession.ts). */
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
@@ -293,6 +294,7 @@ export async function createPostgresApiReadOwner(
     };
     const auth = capability;
     if (!auth) return refuse();
+    const eventTrust = layoutTrust();
     current();
     releaseAcquisition();
     const pending = new Set<Promise<unknown>>(),
@@ -385,8 +387,15 @@ export async function createPostgresApiReadOwner(
             }
           }
           const queryText = 'query' in input ? input.query : '';
-          const lanePinnedMeta = queryText.length > 0 ? laneMeta(lane, pinned.schema) : undefined;
-          const asked = lanePinnedMeta ? chosenAskOf(frozenApp, lanePinnedMeta.schema, queryText) : undefined;
+          const isDataRead = !spec && !whoami && !feed && !asyncapi && !tools;
+          const lanePinnedMeta = isDataRead
+            ? laneMeta(
+                lane,
+                laneSchemas.get(lane) ??
+                  map(lane, { assertCurrent: current, schema: pinned.schema } as unknown as PinnedPostgresRead).schema,
+              )
+            : undefined;
+          const asked = lanePinnedMeta && queryText.length > 0 ? chosenAskOf(frozenApp, lanePinnedMeta.schema, queryText) : undefined;
           const hasChosen = asked !== undefined && Object.keys(asked).length > 0;
           const needsMultiStatement = queryText.length > 0 && (/(?:^|&)count=true(?:&|$)/i.test(queryText) || hasChosen);
           const execute = () =>
@@ -395,12 +404,7 @@ export async function createPostgresApiReadOwner(
                 requestCurrent();
                 read.assertCurrent();
                 const useTupleRows =
-                  !spec &&
-                  !whoami &&
-                  !feed &&
-                  !asyncapi &&
-                  !tools &&
-                  Boolean(lanePinnedMeta && !resolvedAccessOf(lane, lanePinnedMeta.schema, observed.roles).audited?.size);
+                  isDataRead && Boolean(lanePinnedMeta && !resolvedAccessOf(lane, lanePinnedMeta.schema, observed.roles).audited?.size);
                 const resources = map(lane, read, useTupleRows);
                 const response = await (async () => {
                   if (spec) {
@@ -424,9 +428,14 @@ export async function createPostgresApiReadOwner(
                       });
                     // The token's events, about records its roles read (apiEventFeed.ts).
                     const admit = eventFeedAudience(resolvedFull, resources.schema, observed);
-                    const page = await events.withReadClient((client) =>
-                      readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId),
-                    );
+                    const page = await events
+                      .withReadClient((client) =>
+                        readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId, eventTrust),
+                      )
+                      .catch((err) => {
+                        eventTrust.forget();
+                        throw err;
+                      });
                     requestCurrent();
                     // Events about records of an audited resource are reads of them: written before the page leaves (readAudit.ts).
                     // Leases taken for a row's connection are held until its append lands.
@@ -538,18 +547,20 @@ export async function createPostgresApiReadOwner(
                   if (cursor?.plan.count) markDetachedReadData(cursor.count);
                   const scoped = scopedReads();
                   if (!scoped.adapter.runView) return refuse();
-                  const rows = hasReadAudit
-                    ? await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
-                    : await scoped.adapter.runView(checked.view);
-                  requestCurrent();
-                  read.assertCurrent();
+                  const runRows = () =>
+                    hasReadAudit
+                      ? withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
+                      : scoped.adapter.runView!(checked.view);
+                  let rows: Awaited<ReturnType<NonNullable<typeof scoped.adapter.runView>>>;
                   let count: number | undefined;
                   if (cursor?.plan.count) {
                     if (!scoped.adapter.countView) return refuse();
-                    count = await scoped.adapter.countView(cursor.count, 10001);
-                    requestCurrent();
-                    read.assertCurrent();
+                    [rows, count] = await Promise.all([runRows(), scoped.adapter.countView(cursor.count, 10001)]);
+                  } else {
+                    rows = await runRows();
                   }
+                  requestCurrent();
+                  read.assertCurrent();
                   return serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
                 })();
                 // Both row results and spec use one bounded native handoff. No

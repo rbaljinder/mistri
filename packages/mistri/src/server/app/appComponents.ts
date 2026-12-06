@@ -52,6 +52,10 @@ interface CompiledComponent {
 export interface CompiledComponents {
   entries: Record<string, CompiledComponent>;
   files: Record<string, string>;
+  /** On-disk directory for lazily-served `.js.map` sourcemaps (kept out of resident V8 strings on built apps). */
+  mapDir?: string;
+  /** Verified `.js.map` filenames present in `mapDir`. */
+  maps?: ReadonlySet<string>;
   /** The App's control kit (`uiKit`, Preview): served from the same place, named `ui-kit-<hash>`. */
   kit?: { js: string; css?: string; chunks?: string[]; sources: string[] };
 }
@@ -770,10 +774,24 @@ export function uiKitHref(
   return { js: at(kit.js), ...(kit.css ? { css: at(kit.css) } : {}) };
 }
 
+const strippedFilesCache = new WeakMap<CompiledComponents, Map<string, string>>();
+const chunkBundlesCache = new WeakMap<CompiledComponents, Map<string, Readonly<Record<string, string>> | undefined>>();
+
+function strippedFile(compiled: CompiledComponents, file: string): string | undefined {
+  let cache = strippedFilesCache.get(compiled);
+  if (!cache) strippedFilesCache.set(compiled, (cache = new Map()));
+  let text = cache.get(file);
+  if (text === undefined && Object.hasOwn(compiled.files, file)) {
+    text = compiled.files[file]!.replace(/\n\/\/# sourceMappingURL=.*\n$/, '\n');
+    cache.set(file, text);
+  }
+  return text;
+}
+
 /** The compiled module source for one compiled component id (sourcemap comment stripped), for server-side rendering of public custom pages. */
 export function componentCode(compiled: CompiledComponents | undefined, id: string): string | undefined {
   const entry = compiled && Object.hasOwn(compiled.entries, id) ? compiled.entries[id] : undefined;
-  return entry ? compiled?.files[entry.js]?.replace(/\n\/\/# sourceMappingURL=.*\n$/, '\n') : undefined;
+  return entry && compiled ? strippedFile(compiled, entry.js) : undefined;
 }
 
 /** Code-split chunk sources referenced by one or more compiled component ids (sourcemap comments stripped), for SSR static chunk resolution. */
@@ -781,21 +799,28 @@ export function componentChunks(
   compiled: CompiledComponents | undefined,
   ids: readonly string[],
 ): Readonly<Record<string, string>> | undefined {
-  if (!compiled) return undefined;
+  if (!compiled || !ids.length) return undefined;
+  let bundles = chunkBundlesCache.get(compiled);
+  if (!bundles) chunkBundlesCache.set(compiled, (bundles = new Map()));
+  const key = ids.length === 1 ? ids[0]! : ids.join('\0');
+  if (bundles.has(key)) return bundles.get(key);
   const out: Record<string, string> = Object.create(null);
   let count = 0;
   for (const id of ids) {
     const entry = Object.hasOwn(compiled.entries, id) ? compiled.entries[id] : undefined;
     for (const file of entry?.chunks ?? []) {
       if (Object.hasOwn(out, file)) continue;
-      const source = Object.hasOwn(compiled.files, file) ? compiled.files[file] : undefined;
+      const source = strippedFile(compiled, file);
       if (source !== undefined) {
-        out[file] = source.replace(/\n\/\/# sourceMappingURL=.*\n$/, '\n');
+        out[file] = source;
         count++;
       }
     }
   }
-  return count ? out : undefined;
+  const result = count ? Object.freeze(out) : undefined;
+  if (bundles.size >= 256) bundles.delete(bundles.keys().next().value!);
+  bundles.set(key, result);
+  return result;
 }
 
 /** Where a compiled page component's JS and CSS are served, for `<head>` preloading (clientHttp.ts `pageAsset`). */

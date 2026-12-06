@@ -18,6 +18,7 @@
 import { createHash } from 'node:crypto';
 import { deserialize, serialize } from 'node:v8';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -347,24 +348,34 @@ export function componentsIndex(
   ]);
 }
 
-async function readBuiltComponents(dir: string, index: string, verified?: ReadonlyMap<string, Buffer>): Promise<CompiledComponents> {
+async function readBuiltComponents(
+  dir: string,
+  index: string,
+  verified?: ReadonlyMap<string, Buffer>,
+  verifiedNames?: ReadonlySet<string>,
+): Promise<CompiledComponents> {
   const indexBytes = verified?.get(index);
   const listed = JSON.parse(indexBytes ? indexBytes.toString('utf8') : await readFile(join(dir, index), 'utf8')) as Record<
     string,
     { kind: 'section' | 'value' | 'kit'; js: string; css?: string; sharedCss?: string[]; chunks?: string[] }
   >;
   const files: Record<string, string> = {};
+  const maps = new Set<string>();
   const entries: CompiledComponents['entries'] = {};
   let kit: CompiledComponents['kit'];
   const folder = join(dir, 'components');
   for (const [id, entry] of Object.entries(listed)) {
     const chunkFiles = (entry.chunks ?? []).flatMap((chunk) => [chunk, `${chunk}.map`]);
     for (const file of [entry.js, `${entry.js}.map`, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? []), ...chunkFiles]) {
+      if (file.endsWith('.map')) {
+        if (verifiedNames?.has(`components/${file}`) || existsSync(join(folder, file))) maps.add(file);
+        continue;
+      }
       if (Object.hasOwn(files, file)) continue;
       const cached = verified?.get(`components/${file}`);
       const text = cached !== undefined ? cached.toString('utf8') : await readFile(join(folder, file), 'utf8').catch(() => undefined);
-      if (text === undefined && !file.endsWith('.map')) throw new Error(`${dir}: components/${file} is missing. ${rebuild}`);
-      if (text !== undefined) files[file] = text;
+      if (text === undefined) throw new Error(`${dir}: components/${file} is missing. ${rebuild}`);
+      files[file] = text;
     }
     if (entry.kind === 'kit')
       kit = {
@@ -383,7 +394,7 @@ async function readBuiltComponents(dir: string, index: string, verified?: Readon
         sources: [],
       };
   }
-  return { entries, files, ...(kit ? { kit } : {}) };
+  return { entries, files, ...(maps.size ? { mapDir: folder, maps } : {}), ...(kit ? { kit } : {}) };
 }
 
 /** A build's theme fonts (appFonts.ts), from its fonts/ folder by the names its definition carries. */
@@ -438,8 +449,8 @@ async function readBuildManifest(dir: string): Promise<BuildManifest> {
   return manifest;
 }
 
-/** Every file the manifest names, re-hashed in parallel; returns the verified buffers so callers avoid second disk reads. */
-async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<Map<string, Buffer>> {
+/** Every file the manifest names, re-hashed in parallel; returns verified buffers for runtime files (dropping .map buffers after hashing). */
+async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<{ buffers: Map<string, Buffer>; names: Set<string> }> {
   const root = resolve(dir);
   const entries = Object.entries(manifest.sha256);
   for (const [name] of entries) {
@@ -448,7 +459,9 @@ async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<M
       throw new Error(`${join(dir, BUILD_MANIFEST)} names "${name}", which is not inside the build. ${rebuild}`);
     }
   }
-  const results = await Promise.all(
+  const buffers = new Map<string, Buffer>();
+  const names = new Set<string>();
+  await Promise.all(
     entries.map(async ([name, expected]) => {
       const file = resolve(root, name);
       let bytes: Buffer;
@@ -460,10 +473,11 @@ async function verifyBuildFiles(dir: string, manifest: BuildManifest): Promise<M
       if (sha256(bytes) !== expected) {
         throw new Error(`${dir}: ${name} has changed since it was built (its content hash differs). ${rebuild}`);
       }
-      return [name, bytes] as const;
+      names.add(name);
+      if (!name.endsWith('.map')) buffers.set(name, bytes);
     }),
   );
-  return new Map(results);
+  return { buffers, names };
 }
 
 /**
@@ -476,7 +490,7 @@ export async function loadBuiltApp(
   options: { lock?: 'enforce' | 'report'; presentation?: LoadedApp['presentation']; deploymentAuth?: LoadedApp['deploymentAuth'] } = {},
 ): Promise<LoadedApp> {
   const manifest = await readBuildManifest(dir);
-  const verified = await verifyBuildFiles(dir, manifest);
+  const { buffers: verified, names: verifiedNames } = await verifyBuildFiles(dir, manifest);
   const path = join(dir, manifest.outputs.manifest);
   const binaryName = manifest.outputs.binary;
   const binaryBytes = binaryName ? verified.get(binaryName) : undefined;
@@ -611,7 +625,9 @@ export async function loadBuiltApp(
     build: { dir: resolve(dir), mistri: manifest.mistri, node: manifest.node, entries, id: manifest.id },
     ...(options.presentation ? { presentation: options.presentation } : {}),
     ...(options.deploymentAuth ? { deploymentAuth: options.deploymentAuth } : {}),
-    ...(manifest.outputs.components ? { components: await readBuiltComponents(dir, manifest.outputs.components, verified) } : {}),
+    ...(manifest.outputs.components
+      ? { components: await readBuiltComponents(dir, manifest.outputs.components, verified, verifiedNames) }
+      : {}),
     ...(await builtFonts(app, dir, verified)),
     ...(commands ? { commands } : {}),
     ...(loaders ? { loaders } : {}),

@@ -171,10 +171,7 @@ export function tenantAppMcpCommands(owner: Omit<Awaited<ReturnType<typeof creat
     });
 }
 
-export function createAppMcpSession(options: {
-  input: Readable;
-  output: { write(chunk: string): unknown };
-  credential: string;
+interface AppMcpSessionStaticOptions {
   version: string;
   app: AppDef;
   schema: DatabaseSchema;
@@ -186,25 +183,26 @@ export function createAppMcpSession(options: {
   /** A tenant App: its catalogs from trusted composition (its tenant API
    * owner's routing), which the ordinary checks refuse. Routing only. */
   tenant?: Readonly<{ reads: ReturnType<typeof checkApiReadCatalog>; commands?: ReturnType<typeof checkApiCommandCatalog> }>;
-  /** Told when an owner refuses the credential itself, so an HTTP transport
-   * can answer 401 rather than a tool result. */
-  unauthenticated?: () => void;
-  /** Over HTTP, the handshake is the client's first request and the one an
-   * MCP client expects a 401 on: `initialize` and `ping` first ask the owner
-   * whether the token observes, and answer nothing when it does not. */
-  verifyHandshake?: boolean;
-}) {
-  const { input, output, credential, app: rawApp, schema, integers, deliver, commands, tenant } = options;
-  const refusedToken = (error: unknown) => {
-    const refused = (error instanceof ApiReadFailure && error.code === 'unauthenticated') || error instanceof ApiCommandUnauthenticated;
-    if (refused) options.unauthenticated?.();
-    return refused;
-  };
-  const refusedAnswer = (answer: Answer) => {
-    if (answer.status === 401) options.unauthenticated?.();
-  };
-  if (!rawApp.api || typeof credential !== 'string' || typeof deliver !== 'function')
-    throw new Error('The App MCP session is unavailable.');
+}
+
+export interface AppMcpRouting {
+  readonly app: AppDef;
+  readonly readApp: ReturnType<typeof readApiApp>;
+  readonly catalog: ReturnType<typeof checkApiReadCatalog>;
+  readonly reads: ReadonlyMap<string, string>;
+  readonly runs: ReadonlyMap<string, ApiMcpCommandBinding>;
+  readonly operationByReadTool: ReadonlyMap<string, ReturnType<typeof checkApiReadCatalog>['operations'][number]>;
+  readonly toolNameByOperationId: ReadonlyMap<string, string>;
+  decoder(operationId: string): ReturnType<typeof createApiMcpReadArguments>;
+  keyCodec(resource: string): ReturnType<typeof createApiReadKeyCodec>;
+}
+
+/** Credential-free routing projection built once per App MCP endpoint and reused across stateless HTTP POSTs. */
+export function prepareAppMcpRouting(
+  options: Pick<AppMcpSessionStaticOptions, 'app' | 'schema' | 'integers' | 'commands' | 'tenant'>,
+): AppMcpRouting {
+  const { app: rawApp, schema, integers, commands, tenant } = options;
+  if (!rawApp.api) throw new Error('The App MCP session is unavailable.');
   const app = tenant
     ? rawApp
     : resolveAutoApi(rawApp, schema, {
@@ -266,6 +264,41 @@ export function createAppMcpSession(options: {
     }
     return codec;
   };
+  const operationByReadTool = new Map(catalog.operations.map((op) => [op.id, op]));
+  const toolNameByOperationId = new Map<string, string>();
+  for (const [toolName, opId] of reads) toolNameByOperationId.set(opId, toolName);
+  return Object.freeze({ app, readApp, catalog, reads, runs, operationByReadTool, toolNameByOperationId, decoder, keyCodec });
+}
+
+interface AppMcpDispatchOptions extends AppMcpSessionStaticOptions {
+  output: { write(chunk: string): unknown };
+  credential: string;
+  /** Optional precomputed credential-free routing from `prepareAppMcpRouting`. */
+  routing?: AppMcpRouting;
+  /** Told when an owner refuses the credential itself, so an HTTP transport
+   * can answer 401 rather than a tool result. */
+  unauthenticated?: () => void;
+  /** Over HTTP, the handshake is the client's first request and the one an
+   * MCP client expects a 401 on: `initialize` and `ping` first ask the owner
+   * whether the token observes, and answer nothing when it does not. */
+  verifyHandshake?: boolean;
+}
+
+function buildAppMcpDispatcher(options: AppMcpDispatchOptions) {
+  const { output, credential, app: rawApp, schema, deliver, commands } = options;
+  const refusedToken = (error: unknown) => {
+    const refused = (error instanceof ApiReadFailure && error.code === 'unauthenticated') || error instanceof ApiCommandUnauthenticated;
+    if (refused) options.unauthenticated?.();
+    return refused;
+  };
+  const refusedAnswer = (answer: Answer) => {
+    if (answer.status === 401) options.unauthenticated?.();
+  };
+  if (!rawApp.api || typeof credential !== 'string' || typeof deliver !== 'function')
+    throw new Error('The App MCP session is unavailable.');
+  const { app, catalog, reads, runs, operationByReadTool, toolNameByOperationId, decoder, keyCodec } =
+    options.routing ?? prepareAppMcpRouting(options);
+  const api = app.api!;
 
   // stdout is the protocol: one JSON message per line, nothing else.
   const line = (id: Id | null, member: 'result' | 'error', json: string) =>
@@ -286,7 +319,6 @@ export function createAppMcpSession(options: {
   };
 
   // Requests run in arrival order, one at a time, as in the database server.
-  let chain: Promise<unknown> = Promise.resolve();
   let running: { id: Id; controller: AbortController } | undefined;
   const waiting = new Set<Id>(),
     withdrawn = new Set<Id>();
@@ -464,10 +496,6 @@ export function createAppMcpSession(options: {
     }).catch((error) => refusedToken(error));
     return names;
   };
-
-  const operationByReadTool = new Map(catalog.operations.map((op) => [op.id, op]));
-  const toolNameByOperationId = new Map<string, string>();
-  for (const [toolName, opId] of reads) toolNameByOperationId.set(opId, toolName);
 
   const authorizedPrompts = () => {
     const skills = Object.values(app.assistant?.skills ?? {}).filter((s) => !s.roles || s.roles.length === 0);
@@ -653,6 +681,20 @@ export function createAppMcpSession(options: {
     }
   };
 
+  return { dispatch, fail, cancel, waiting };
+}
+
+/** Dispatch a single pre-parsed JSON-RPC message directly (used by stateless HTTP MCP without Readable/readline framing). */
+export async function dispatchAppMcpMessage(options: AppMcpDispatchOptions, message: Json): Promise<void> {
+  const { dispatch } = buildAppMcpDispatcher(options);
+  if (message.method === 'notifications/cancelled') return;
+  await dispatch(message);
+}
+
+export function createAppMcpSession(options: AppMcpDispatchOptions & { input: Readable }) {
+  const { input } = options;
+  const { dispatch, fail, cancel, waiting } = buildAppMcpDispatcher(options);
+  let chain: Promise<unknown> = Promise.resolve();
   const reader = createInterface({ input });
   reader.on('line', (text) => {
     if (!text.trim()) return;

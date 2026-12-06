@@ -108,11 +108,15 @@ export class SqliteFtsIndex implements SearchIndex {
   /** The fields each collection holds, as `ensureCollection` last left them. */
   private readonly fields = new Map<string, string[]>();
   private readonly ensuredKeys = new Set<string>();
+  private readonly searchStmts = new Map<string, ReturnType<DatabaseSync['prepare']>>();
   private readonly stmts = new Map<
     string,
     {
       readonly keyLookup: ReturnType<DatabaseSync['prepare']>;
+      readonly keyLookupAll: ReturnType<DatabaseSync['prepare']>;
       readonly deleteRowid: ReturnType<DatabaseSync['prepare']>;
+      readonly deleteKey: ReturnType<DatabaseSync['prepare']>;
+      readonly deleteKeyAll: ReturnType<DatabaseSync['prepare']>;
       readonly insertKey: ReturnType<DatabaseSync['prepare']>;
       readonly insertRow: ReturnType<DatabaseSync['prepare']>;
       readonly insertRowWithId: ReturnType<DatabaseSync['prepare']>;
@@ -126,6 +130,14 @@ export class SqliteFtsIndex implements SearchIndex {
     this.collectionPrefix = collectionPrefix;
   }
 
+  private clearTableStmts(table: string): void {
+    this.stmts.delete(table);
+    const prefix = `${table}\0`;
+    for (const key of this.searchStmts.keys()) {
+      if (key.startsWith(prefix)) this.searchStmts.delete(key);
+    }
+  }
+
   /** The collection exists and holds every field named; a field added later rebuilds the table to hold it. */
   async ensureCollection(name: string, fields: readonly string[]): Promise<void> {
     const table = identifier(name, 'A search collection');
@@ -137,7 +149,7 @@ export class SqliteFtsIndex implements SearchIndex {
     if (!have) {
       this.db.exec(`CREATE VIRTUAL TABLE "${table}" USING fts5(${definition(wanted)}, tokenize='unicode61')`);
       this.fields.set(table, [...wanted]);
-      this.stmts.delete(table);
+      this.clearTableStmts(table);
       this.ensureKeys(table);
       return;
     }
@@ -164,7 +176,7 @@ export class SqliteFtsIndex implements SearchIndex {
       throw error;
     }
     this.fields.set(table, next);
-    this.stmts.delete(table);
+    this.clearTableStmts(table);
   }
 
   /** The (tenant, key)-to-rowid map for `table`, created when absent and backfilled once from the rows already there. An untenanted record keys on the empty tenant. */
@@ -192,7 +204,10 @@ export class SqliteFtsIndex implements SearchIndex {
       const placeholders = columns.map(() => '?').join(', ');
       cached = {
         keyLookup: this.db.prepare(`SELECT rowid FROM "${keys}" WHERE tenant = ? AND id = ?`),
+        keyLookupAll: this.db.prepare(`SELECT rowid FROM "${keys}" WHERE id = ?`),
         deleteRowid: this.db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`),
+        deleteKey: this.db.prepare(`DELETE FROM "${keys}" WHERE tenant = ? AND id = ?`),
+        deleteKeyAll: this.db.prepare(`DELETE FROM "${keys}" WHERE id = ?`),
         insertKey: this.db.prepare(`INSERT INTO "${keys}"(tenant, id, rowid) VALUES (?, ?, ?)`),
         insertRow: this.db.prepare(`INSERT INTO "${table}"(${quotedCols}) VALUES (${placeholders})`),
         insertRowWithId: this.db.prepare(`INSERT INTO "${table}"("rowid", ${quotedCols}) VALUES (?, ${placeholders})`),
@@ -273,19 +288,16 @@ export class SqliteFtsIndex implements SearchIndex {
   async remove(collection: string, id: string, scope?: SearchScope): Promise<void> {
     if (!isIdentifier(collection)) return;
     const table = collection;
-    if (!this.readFields(table)) return;
+    const held = this.fields.get(table) ?? this.readFields(table);
+    if (!held) return;
     this.ensureKeys(table);
-    const keys = `${table}__keys`;
+    const stmts = this.statementsFor(table, held);
     const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
     this.transact(() => {
-      const rows = (
-        tenant === undefined
-          ? this.db.prepare(`SELECT rowid FROM "${keys}" WHERE id = ?`).all(id)
-          : this.db.prepare(`SELECT rowid FROM "${keys}" WHERE tenant = ? AND id = ?`).all(tenant, id)
-      ) as Array<{ rowid: number }>;
-      for (const row of rows) this.db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`).run(row.rowid);
-      if (tenant === undefined) this.db.prepare(`DELETE FROM "${keys}" WHERE id = ?`).run(id);
-      else this.db.prepare(`DELETE FROM "${keys}" WHERE tenant = ? AND id = ?`).run(tenant, id);
+      const rows = (tenant === undefined ? stmts.keyLookupAll.all(id) : stmts.keyLookup.all(tenant, id)) as Array<{ rowid: number }>;
+      for (const row of rows) stmts.deleteRowid.run(row.rowid);
+      if (tenant === undefined) stmts.deleteKeyAll.run(id);
+      else stmts.deleteKey.run(tenant, id);
     });
   }
 
@@ -299,33 +311,37 @@ export class SqliteFtsIndex implements SearchIndex {
     if (!asked.length) return [];
     const match = matchOf(phrase, asked);
     if (!match) return [];
-    /* bm25 weights follow the table's columns in order, the key and the
-       tenant included at zero: a searched field weighs by its place in the
-       asked order (an earlier field more), and an unsearched column weighs
-       nothing, so it cannot lift a match. */
-    const weights = [
-      '0.0',
-      ...held.map((field) => {
-        const at = asked.indexOf(field);
-        return at < 0 ? '0.0' : String(asked.length - at);
-      }),
-      '0.0',
-    ];
     const params: SQLInputValue[] = [match];
-    let where = `"${table}" MATCH ?`;
+    let scopeField = '';
     if (scope) {
       if (!isIdentifier(scope.field)) return [];
       if (scope.field !== TENANT_FIELD && !held.includes(scope.field)) return [];
-      where += ` AND "${scope.field}" = ?`;
+      scopeField = scope.field;
       params.push(scope.value);
     }
     params.push(Math.floor(limit));
+    const cacheKey = `${table}\0${asked.join(',')}\0${scopeField}`;
+    let stmt = this.searchStmts.get(cacheKey);
+    if (!stmt) {
+      /* bm25 weights follow the table's columns in order, the key and the
+         tenant included at zero: a searched field weighs by its place in the
+         asked order (an earlier field more), and an unsearched column weighs
+         nothing, so it cannot lift a match. */
+      const weights = [
+        '0.0',
+        ...held.map((field) => {
+          const at = asked.indexOf(field);
+          return at < 0 ? '0.0' : String(asked.length - at);
+        }),
+        '0.0',
+      ];
+      const where = scopeField ? `"${table}" MATCH ? AND "${scopeField}" = ?` : `"${table}" MATCH ?`;
+      stmt = this.db.prepare(`SELECT id FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`);
+      if (this.searchStmts.size >= 128) this.searchStmts.delete(this.searchStmts.keys().next().value!);
+      this.searchStmts.set(cacheKey, stmt);
+    }
     try {
-      return (
-        this.db
-          .prepare(`SELECT id FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`)
-          .all(...params) as Array<{ id: string }>
-      ).map((row) => row.id);
+      return (stmt.all(...params) as Array<{ id: string }>).map((row) => row.id);
     } catch (error) {
       throw new SearchUnavailable(`search "${table}" could not be asked: ${(error as Error).message}`);
     }
