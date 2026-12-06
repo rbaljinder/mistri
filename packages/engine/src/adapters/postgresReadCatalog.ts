@@ -540,13 +540,16 @@ export async function createPinnedPostgresReadOwner(
               lease.assertCurrent!();
             };
             leaseCurrent();
-            const observedFast = await captureFastFacts(lease, wanted, wantedSchemas, wantedNames, leaseCurrent);
-            leaseCurrent();
-            if (observedFast !== baseline.fastFacts) {
-              drift = true;
-              return refuse();
+            const now = Date.now();
+            if (!(catalogTrustMs > 0 && now >= lastVerifiedAt && now - lastVerifiedAt < catalogTrustMs)) {
+              const observedFast = await captureFastFacts(lease, wanted, wantedSchemas, wantedNames, leaseCurrent);
+              leaseCurrent();
+              if (observedFast !== baseline.fastFacts) {
+                drift = true;
+                return refuse();
+              }
+              lastVerifiedAt = Date.now();
             }
-            lastVerifiedAt = Date.now();
           } else if (baseline.hasFkeys) {
             const observed = await captureFacts(lease, wanted, wantedSchemas, wantedNames, current);
             current();
@@ -570,7 +573,7 @@ export async function createPinnedPostgresReadOwner(
             lastVerifiedAt = Date.now();
           }
           let active = true;
-          const operations = new TransactionOperations();
+          const operations = new TransactionOperations(true);
           const held = () => {
             current();
             if (!active || !lease.assertCurrent) return refuse();
@@ -584,11 +587,20 @@ export async function createPinnedPostgresReadOwner(
                 execute: (statement: SqlFragment, hint?: { binary?: true; numericColumns?: readonly string[] }) => {
                   const captured = captureSqlFragment(statement);
                   const capturedHint = captureExecuteHint(hint);
-                  return operations.run(async () => {
+                  return operations.read(async () => {
                     held();
-                    const result = await lease.execute(captured, capturedHint);
-                    held();
-                    return result;
+                    try {
+                      const result = await lease.execute(captured, capturedHint);
+                      held();
+                      return result;
+                    } catch (error) {
+                      const code =
+                        error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+                          ? (error as { code: string }).code
+                          : undefined;
+                      if (code && SCHEMA_DRIFT_CODES.has(code)) lastVerifiedAt = 0;
+                      throw error;
+                    }
                   });
                 },
               }),

@@ -27,6 +27,7 @@
 import { send, sendCompressed } from '@mistriwork/engine/server/http/reply.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { createHash } from 'node:crypto';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { hostModuleSource, hostVersion } from '../app/componentSdk.js';
 import { COMPONENTS_SEGMENT, HOST_MODULES, SDK_PATH } from '../../shared/uiSdk.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
@@ -47,6 +48,9 @@ const HOST_SPECIFIER = new RegExp(
   'g',
 );
 const rewritten = new WeakMap<object, Map<string, string>>();
+const MIN_COMPRESS_BYTES = 1024;
+const MAX_COMPRESSED_CACHE = 256;
+const compressedCache = new Map<string, Readonly<{ encoding: 'br' | 'gzip'; body: Buffer }>>();
 
 /** A compiled component's bare host imports as absolute paths under `base`; memoized per compile, since the names are its content's. */
 export function withHostPaths(files: Readonly<Record<string, string>>, name: string, base: string): string {
@@ -76,6 +80,14 @@ function missing(ctx: Pick<RequestContext, 'req' | 'res'>): true {
   return true;
 }
 
+function cachedEncoding(acceptEncoding: string | string[] | undefined): 'br' | 'gzip' | undefined {
+  const value = Array.isArray(acceptEncoding) ? acceptEncoding.join(',') : (acceptEncoding ?? '');
+  if (!value) return undefined;
+  if (/\bbr\b/i.test(value)) return 'br';
+  if (/\bgzip\b/i.test(value)) return 'gzip';
+  return undefined;
+}
+
 function reply(
   ctx: Pick<RequestContext, 'req' | 'res'>,
   body: string,
@@ -83,12 +95,38 @@ function reply(
   cache: string,
   extra: Record<string, string> = {},
 ): true {
-  sendCompressed(ctx.req, ctx.res, 200, body, {
+  const headers: Record<string, string> = {
     'content-type': type,
     'cache-control': cache,
     'x-content-type-options': 'nosniff',
     ...extra,
-  });
+  };
+  if (cache.includes('immutable') && body.length >= MIN_COMPRESS_BYTES) {
+    const encoding = cachedEncoding(ctx.req.headers['accept-encoding']);
+    if (encoding) {
+      const cacheKey = `${encoding}\0${etagOf(body)}`;
+      let cached = compressedCache.get(cacheKey);
+      if (!cached) {
+        const raw = Buffer.from(body, 'utf8');
+        const compressed =
+          encoding === 'br'
+            ? brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+            : gzipSync(raw, { level: 6 });
+        cached = Object.freeze({ encoding, body: compressed });
+        if (compressedCache.size >= MAX_COMPRESSED_CACHE) compressedCache.delete(compressedCache.keys().next().value!);
+        compressedCache.set(cacheKey, cached);
+      }
+      ctx.res.writeHead(200, {
+        ...headers,
+        'content-encoding': cached.encoding,
+        vary: 'Accept-Encoding',
+        'content-length': String(cached.body.byteLength),
+      });
+      ctx.res.end(ctx.req.method === 'HEAD' ? undefined : cached.body);
+      return true;
+    }
+  }
+  sendCompressed(ctx.req, ctx.res, 200, body, headers);
   return true;
 }
 

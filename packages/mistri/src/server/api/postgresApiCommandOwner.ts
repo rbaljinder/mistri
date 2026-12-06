@@ -230,16 +230,15 @@ export async function createPostgresApiCommandOwner(
     });
     current();
     acquisitionRelease();
-    type Observation = ReturnType<typeof auth.inspect>;
     const pending = new Set<Promise<unknown>>();
     // The async final check before COMMIT: a fresh native observation that
-    // must equal the one this request was admitted with.
-    const fresh = async (credential: unknown, expected: Observation, signal?: AbortSignal) => {
+    // must equal the one this request was admitted with (single CTE via knownSubject).
+    const fresh = async (credential: unknown, expectedHandle: Readonly<object>, signal?: AbortSignal) => {
       if (signal) throwIfCancelled(signal);
       current();
-      const handle = await auth.observe(credential);
+      await auth.reverify(credential, expectedHandle);
+      if (signal) throwIfCancelled(signal);
       current();
-      if (JSON.stringify(auth.inspect(handle)) !== JSON.stringify(expected)) return refuse();
     };
     const run = (
       mode: 'execute' | 'recover' | 'prepare' | 'spec' | 'tools',
@@ -337,7 +336,7 @@ export async function createPostgresApiCommandOwner(
             current();
             if ((await registry.open(lane)).adapter !== physical) return refuse();
             current();
-            const binding = bindCommand(() => fresh(credential, observation, signal));
+            const binding = bindCommand(() => fresh(credential, token, signal));
             // A public verb runs as its form's principal under the token's id;
             // the token's roles never widen what the door grants.
             const actor =
@@ -354,7 +353,7 @@ export async function createPostgresApiCommandOwner(
                 return resolved ? { chosen: resolved.chosen } : {};
               };
               const flags = mode === 'recover' ? undefined : await commandFlagsOnce(() => captureFlags?.(authorized.actor))();
-              await fresh(credential, observation, signal);
+              if (mode !== 'recover' && captureFlags !== undefined) await fresh(credential, token, signal);
               const result =
                 mode === 'prepare'
                   ? await prepareApiCommand(binding, actor, captured, signal, flags)

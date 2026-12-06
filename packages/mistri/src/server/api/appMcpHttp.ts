@@ -25,17 +25,21 @@
  * a GET is 405, which the transport allows, and every answer is in the reply.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
 import type { Bound } from '@mistriwork/engine/server/http/trust.js';
 import { readBounded } from '@mistriwork/engine/server/http/reply.js';
 import { admitApiRequest, API_PENDING_LIMIT, ApiAdmission, apiTransportBound } from './apiHttpAdmission.js';
 import { readApiBearerHeader } from './apiBearerHeader.js';
-import { createAppMcpSession } from './appMcpSession.js';
+import {
+  dispatchAppMcpMessage,
+  prepareAppMcpRouting,
+  type AppMcpRouting,
+  type createAppMcpSession,
+} from './appMcpSession.js';
 
 /** A message past this is not one an agent sends to a tool. */
 const MCP_BODY_LIMIT = 1024 * 1024;
 
-type SessionOptions = Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential'>;
+type SessionOptions = Omit<Parameters<typeof createAppMcpSession>[0], 'input' | 'output' | 'credential' | 'routing'>;
 
 const answer = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
   if (res.headersSent || res.destroyed) return;
@@ -71,6 +75,7 @@ export function createAppMcpHttp(
   if (!(options.admission instanceof ApiAdmission) || !apiTransportBound(options.bound, options.admission, options.app))
     throw new Error('API transport configuration is unavailable.');
   let made: Promise<SessionOptions> | undefined;
+  const routingCache = new WeakMap<SessionOptions, AppMcpRouting>();
   const sessionOptions = () => {
     const session = options.session;
     if (typeof session !== 'function') return Promise.resolve(session);
@@ -82,6 +87,14 @@ export function createAppMcpHttp(
       made = created;
     }
     return made;
+  };
+  const routingFor = (composed: SessionOptions): AppMcpRouting => {
+    let cached = routingCache.get(composed);
+    if (!cached) {
+      cached = prepareAppMcpRouting(composed);
+      routingCache.set(composed, cached);
+    }
+    return cached;
   };
   // Charged to the address; one over its budget is told to wait rather than to sign in.
   const unauthenticated = (res: ServerResponse, client: string, presented: boolean) => {
@@ -151,17 +164,19 @@ export function createAppMcpHttp(
     }
     const lines: string[] = [];
     let refused = false;
-    const session = createAppMcpSession({
-      ...composed,
-      credential,
-      input: Readable.from([`${JSON.stringify(message)}\n`]),
-      output: { write: (chunk: string) => lines.push(chunk) },
-      unauthenticated: () => {
-        refused = true;
+    await dispatchAppMcpMessage(
+      {
+        ...composed,
+        routing: routingFor(composed),
+        credential,
+        output: { write: (chunk: string) => lines.push(chunk) },
+        unauthenticated: () => {
+          refused = true;
+        },
+        verifyHandshake: true,
       },
-      verifyHandshake: true,
-    });
-    await session.done;
+      message as Record<string, unknown>,
+    );
     // The owner refused the token itself: no result, a 401 the client can act on.
     if (refused) {
       unauthenticated(res, admitted.client, true);

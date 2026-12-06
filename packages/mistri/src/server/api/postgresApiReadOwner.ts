@@ -532,18 +532,20 @@ export async function createPostgresApiReadOwner(
                   if (cursor?.plan.count) markDetachedReadData(cursor.count);
                   const scoped = scopedReads();
                   if (!scoped.adapter.runView) return refuse();
-                  const rows = hasReadAudit
-                    ? await withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
-                    : await scoped.adapter.runView(checked.view);
-                  requestCurrent();
-                  read.assertCurrent();
+                  const runRows = () =>
+                    hasReadAudit
+                      ? withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
+                      : scoped.adapter.runView!(checked.view);
+                  let rows: Awaited<ReturnType<NonNullable<typeof scoped.adapter.runView>>>;
                   let count: number | undefined;
                   if (cursor?.plan.count) {
                     if (!scoped.adapter.countView) return refuse();
-                    count = await scoped.adapter.countView(cursor.count, 10001);
-                    requestCurrent();
-                    read.assertCurrent();
+                    [rows, count] = await Promise.all([runRows(), scoped.adapter.countView(cursor.count, 10001)]);
+                  } else {
+                    rows = await runRows();
                   }
+                  requestCurrent();
+                  read.assertCurrent();
                   return serializeApiReadResult(checked, rows, count, cursor ? (boundary) => cursor.sealNext(boundary) : undefined);
                 })();
                 // Both row results and spec use one bounded native handoff. No
