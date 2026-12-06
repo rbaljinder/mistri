@@ -26,6 +26,7 @@ import { tenantHostIntentOf } from '../http/tenantHosts.js';
 import { composeTenantReadScope } from './tenantReadScope.js';
 import { captureTenantReadSource, readSharedProfile, type TenantReadSource } from './tenantReadSource.js';
 import type { TenantRowsContext } from '../policy/appTenantPolicy.js';
+import { resolveTenantPolicyRows } from '../policy/tenantPolicyDb.js';
 import type { TenantValue } from '@mistriwork/engine/shared/queryOperands.js';
 import { assertStructuredReadFilter, ResourceReadError } from '@mistriwork/engine/server/resourceReadOperations.js';
 import { PathError } from '@mistriwork/engine/shared/viewPaths.js';
@@ -471,8 +472,16 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
               // The tenant's shared profile, once: what `resolveRows`, `tenant.<column>` and the reader's zone read.
               const tenant = await readSharedProfile(source, app, principal.tenantId);
               assertActive();
-              const authoredResult = delivered(authoredRows(acting, Object.freeze({ tenant })));
-              const authored = isPromise(authoredResult) ? await authoredResult : authoredResult;
+              const { rows: authored } = await resolveTenantPolicyRows({
+                app,
+                ownership,
+                principal: acting,
+                tenant,
+                bind: () => source.bindReads(principal, member),
+                resolveRows: authoredRows,
+                now,
+                assertActive,
+              });
               assertActive();
               // A row-scoped token (api.scopes) reads inside its key: folded into the authored rows, no read of its own.
               const apiScope = requestApiScope(app.api, request, denyTenant);
@@ -890,8 +899,18 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
       if (retired) return denyTenant();
       const profile = await readSharedProfile(source, app, evidence.tenantId);
       if (retired) return denyTenant();
-      const authoredResult = delivered(authoredRows(actingPrincipal(request, evidence), Object.freeze({ tenant: profile })));
-      const policyScope = isPromise(authoredResult) ? await authoredResult : authoredResult;
+      const { rows: policyScope, touched: policyDbTouched } = await resolveTenantPolicyRows({
+        app,
+        ownership,
+        principal: actingPrincipal(request, evidence),
+        tenant: profile,
+        bind: () => source.bindReads(evidence, memberScope),
+        resolveRows: authoredRows,
+        now,
+        assertActive: () => {
+          if (retired) denyTenant();
+        },
+      });
       if (retired) return denyTenant();
       const apiScope = requestApiScope(app.api, request, denyTenant);
       composeTenantReadScope(
@@ -909,7 +928,7 @@ export function bindTenantReadRuntime<Request>(options: TenantReadRuntimeOptions
         return denyTenant();
       const revalidated = revalidateTenantInvocation(guard, evidence);
       if (isPromise(revalidated)) await revalidated;
-      if (app.auth?.tenancy?.shared?.length) await source.assertCurrent(evidence);
+      if (app.auth?.tenancy?.shared?.length || policyDbTouched) await source.assertCurrent(evidence);
       const nowEnd = now();
       if (retired || !Number.isSafeInteger(nowEnd) || nowEnd < verifiedAt || nowEnd >= evidence.validUntil) return denyTenant();
       if (admissionsCache) {

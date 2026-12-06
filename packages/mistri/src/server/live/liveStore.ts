@@ -14,9 +14,18 @@
  */
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { storeHostOf } from '@mistriwork/engine/adapters/storeHost.js';
-import type { StoredLiveChange } from '../../adapters/live/liveChange.js';
+import {
+  LIVE_CHANGE_LIMITS,
+  notifyLiveChangesCommitted,
+  type LiveChangeRow,
+  type LiveEntry,
+  type LiveKey,
+  type LiveKind,
+  type StoredLiveChange,
+} from '../../adapters/live/liveChange.js';
 import {
   POSTGRES_LIVE_START,
+  appendPostgresLiveChange,
   locatePostgresLiveCursor,
   postgresLiveChangeReady,
   postgresLiveHead,
@@ -25,12 +34,117 @@ import {
   readPostgresLiveChanges,
 } from '../../adapters/live/postgresLiveChange.js';
 import {
+  appendSqliteLiveChange,
   pruneSqliteLiveChanges,
   readSqliteLiveChanges,
   sqliteLiveChangeReady,
   sqliteLiveHead,
   sqliteLiveKept,
 } from '../../adapters/live/sqliteLiveChange.js';
+
+export interface LiveChangeNotification {
+  /** Resource or physical table name that changed (as declared in the App). */
+  readonly table: string;
+  /** Owning tenant id (required for tenant-owned tables in a tenant App). */
+  readonly tenantId?: string;
+  /** Changed record keys (up to 200; larger arrays are clamped to `'many'`), or `'many'` (default). */
+  readonly keys?: readonly LiveKey[] | 'many';
+  /** Change kind (`'update'` by default). */
+  readonly kind?: LiveKind;
+  /** Changed column names (used for `'update'`). */
+  readonly columns?: readonly string[];
+  /** Optional source id for multi-source Apps. */
+  readonly source?: string;
+}
+
+const VALID_NOTIFICATION_KINDS = new Set<string>(['insert', 'update', 'delete']);
+
+/** Validate and normalize a single `LiveChangeNotification` input before dispatching to a store. */
+export function validateLiveNotification(input: unknown): LiveChangeNotification {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('notifyChange: each change must be an object naming { table, ... }.');
+  }
+  const raw = input as Record<string, unknown>;
+  if (typeof raw.table !== 'string' || !raw.table.trim()) {
+    throw new Error('notifyChange: table must be a non-empty string.');
+  }
+  const kind = raw.kind === undefined ? 'update' : raw.kind;
+  if (typeof kind !== 'string' || !VALID_NOTIFICATION_KINDS.has(kind)) {
+    throw new Error(`notifyChange: kind must be "insert", "update", or "delete", not ${JSON.stringify(raw.kind)}.`);
+  }
+  let keys: readonly LiveKey[] | 'many' | undefined;
+  if (raw.keys !== undefined) {
+    if (raw.keys === 'many') keys = 'many';
+    else if (Array.isArray(raw.keys)) {
+      if (raw.keys.length > LIVE_CHANGE_LIMITS.keys) {
+        keys = 'many';
+      } else {
+        const checked: LiveKey[] = [];
+        for (const item of raw.keys) {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            throw new Error('notifyChange: each entry in keys must be a plain record of string or number key columns.');
+          }
+          const copy: Record<string, string | number> = {};
+          for (const [col, value] of Object.entries(item as Record<string, unknown>)) {
+            if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) copy[col] = value;
+            else throw new Error(`notifyChange: key column "${col}" must be a string or finite number.`);
+          }
+          if (!Object.keys(copy).length) throw new Error('notifyChange: each key record must name at least one column.');
+          checked.push(Object.freeze(copy));
+        }
+        keys = checked;
+      }
+    } else {
+      throw new Error('notifyChange: keys must be "many" or an array of key records.');
+    }
+  }
+  let columns: readonly string[] | undefined;
+  if (raw.columns !== undefined) {
+    if (!Array.isArray(raw.columns) || raw.columns.some((col) => typeof col !== 'string' || !col.trim())) {
+      throw new Error('notifyChange: columns must be an array of non-empty column names.');
+    }
+    columns = [...raw.columns];
+  }
+  let tenantId: string | undefined;
+  if (raw.tenantId !== undefined) {
+    if (typeof raw.tenantId !== 'string' || !raw.tenantId.trim() || raw.tenantId.length > LIVE_CHANGE_LIMITS.tenant) {
+      throw new Error('notifyChange: tenantId must be a non-empty string.');
+    }
+    tenantId = raw.tenantId;
+  }
+  let source: string | undefined;
+  if (raw.source !== undefined) {
+    if (typeof raw.source !== 'string' || !raw.source.trim()) {
+      throw new Error('notifyChange: source must be a non-empty string.');
+    }
+    source = raw.source;
+  }
+  return {
+    table: raw.table.trim(),
+    kind: kind as LiveKind,
+    ...(keys !== undefined ? { keys } : {}),
+    ...(columns !== undefined ? { columns } : {}),
+    ...(tenantId !== undefined ? { tenantId } : {}),
+    ...(source !== undefined ? { source } : {}),
+  };
+}
+
+/** Build a normalized `LiveEntry`, or undefined when an explicit empty `keys` list changes nothing. */
+export function buildLiveNotificationEntry(physical: string, change: LiveChangeNotification, tenant?: string): LiveEntry | undefined {
+  const kind = change.kind ?? 'update';
+  let keys: readonly LiveKey[] | 'many';
+  if (change.keys === undefined || change.keys === 'many') keys = 'many';
+  else if (change.keys.length === 0) return undefined;
+  else if (change.keys.length > LIVE_CHANGE_LIMITS.keys) keys = 'many';
+  else keys = change.keys;
+  return Object.freeze({
+    table: physical,
+    kind,
+    ...(tenant ? { tenant } : {}),
+    keys,
+    ...(kind === 'update' && change.columns?.length ? { columns: [...change.columns] } : {}),
+  });
+}
 
 /** Where a reader stands in commit order. `xact` only on PostgreSQL. */
 export interface LivePosition {
@@ -66,6 +180,8 @@ export interface LiveStore {
   locate(cursor: string): Promise<LivePosition | undefined>;
   /** Rows older than `before` (ms), the newest always kept. */
   prune(before: number): Promise<number>;
+  /** Append an out-of-band change row and wake local (and PostgreSQL LISTEN) subscribers. */
+  append?(row: LiveChangeRow): Promise<void>;
   /** A cheap look for a commit on the database since the last look (SQLite's data_version). */
   moved?(): Promise<boolean>;
   /**
@@ -94,6 +210,12 @@ export function liveStoreOf(adapter: Adapter): LiveStore | undefined {
         locate: async (cursor) =>
           nonNegative(cursor) && sqliteLiveKept(host.reader(), cursor) ? Object.freeze({ id: cursor }) : undefined,
         prune: (before) => host.queueWrite((write) => pruneSqliteLiveChanges(write, before)),
+        append: async (row) => {
+          await host.queueWrite((write) => {
+            appendSqliteLiveChange(write, row);
+          });
+          notifyLiveChangesCommitted();
+        },
         /* data_version moves when any other connection to the file commits, this process's writer included. */
         moved: async () => {
           if (host.closed()) return false;
@@ -118,6 +240,19 @@ export function liveStoreOf(adapter: Adapter): LiveStore | undefined {
         locate: (cursor) =>
           nonNegative(cursor) ? host.withReadClient((client) => locatePostgresLiveCursor(client, cursor)) : Promise.resolve(undefined),
         prune: (before) => host.withWriteClient((client) => prunePostgresLiveChanges(client, before)),
+        append: async (row) => {
+          await host.withWriteClient(async (client) => {
+            await client.query('BEGIN');
+            try {
+              await appendPostgresLiveChange(client, row);
+              await client.query('COMMIT');
+            } catch (error) {
+              await client.query('ROLLBACK').catch(() => {});
+              throw error;
+            }
+          });
+          notifyLiveChangesCommitted();
+        },
         unsettled: (from) =>
           host.withReadClient((client) =>
             postgresLiveUnsettled(client, from.xact === undefined ? POSTGRES_LIVE_START : { xact: from.xact, id: from.id }),

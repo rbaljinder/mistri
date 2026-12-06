@@ -263,18 +263,20 @@ export function createSqliteApiReadHttp(
           const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
           result = isSpec
             ? await reader.readSpec(credential, cancellation.signal)
-            : route.operationId === '$events'
-              ? await reader.readEvents(credential, route.rawQuery, cancellation.signal)
-              : route.operationId === '$asyncapi'
-                ? await reader.readAsyncApi(credential, cancellation.signal)
-                : route.rawKey === undefined
-                  ? await reader.readList(
-                      credential,
-                      route.operationId,
-                      withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
-                      cancellation.signal,
-                    )
-                  : await reader.readItem(credential, route.operationId, route.rawKey, cancellation.signal);
+            : route.operationId === '$whoami'
+              ? await reader.readWhoami(credential, cancellation.signal)
+              : route.operationId === '$events'
+                ? await reader.readEvents(credential, route.rawQuery, cancellation.signal)
+                : route.operationId === '$asyncapi'
+                  ? await reader.readAsyncApi(credential, cancellation.signal)
+                  : route.rawKey === undefined
+                    ? await reader.readList(
+                        credential,
+                        route.operationId,
+                        withChosenHeader(app, route.rawQuery, req.headers[CHOICE_HEADER]),
+                        cancellation.signal,
+                      )
+                    : await reader.readItem(credential, route.operationId, route.rawKey, cancellation.signal);
           if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
           currentHost();
           // Body serialization is already complete. Keep fresh consumption and

@@ -199,7 +199,7 @@ export async function runCommandLookupPhase(ctx: CommandLookupInput): Promise<Co
                     : undefined,
               }),
               // The tenant it runs in, read before the transaction: a command naming no record has no row to say it.
-              ...(receiptOwner ? { tenant: receiptOwner.tenantId } : {}),
+              ...(receiptOwner ? { tenant: receiptOwner.tenantId, tenantId: receiptOwner.tenantId } : {}),
               ...stood,
             }),
             input,

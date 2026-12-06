@@ -31,7 +31,6 @@ const REPO_ROOT = resolve(SAMPLE_DIR, '../..');
 const MISTRI_ENTRY = resolve(REPO_ROOT, 'packages/mistri/src/server/index.ts');
 const ACP_WORKER_ENTRY = resolve(SAMPLE_DIR, 'acp-worker.ts');
 const SESSION_SECRET = 'workbench-sample-session-secret-at-least-thirty-two-chars';
-const STORE_ID = '9a7c2d10-4b8e-4c1a-8f0b-2e3d4c5b6a70';
 
 function freePort(): Promise<number> {
   return new Promise((done, fail) => {
@@ -208,37 +207,18 @@ export async function runWorkbenchSample(options: { readonly log?: (line: string
     await runMistriCli(['migrate', 'stores', 'up', '--app', appDir, '--config', configPath, '--commands', commandsPath]);
     await runMistriCli(['check', '--app', appDir, '--config', configPath, '--commands', commandsPath, '--write-authority']);
 
-    // Bootstrap Better Auth SQLite store via Mistri itself (creates exact auth tables + native account).
-    const bootstrapPort = await freePort();
-    await runMistriCli(
-      ['--config', configPath, '--app', appDir, '--commands', commandsPath, '--host', '127.0.0.1', '--port', String(bootstrapPort)],
-      {
-        MISTRI_AUTH_ADMIN_EMAIL: 'operator@workbench.test',
-        MISTRI_AUTH_ADMIN_PASSWORD: 'workbench-demo-password-123',
-      },
-    ).catch(() => {
-      // Expected to exit before listening because api-token store is not provisioned yet; auth.db is now initialized.
-    });
-
+    // `migrate stores up` provisions both the core SQLite auth layout and the API token store;
+    // seed the operator account directly before issuing its scoped bearer token.
     const authDb = new DatabaseSync(authDbPath);
-    let operatorId = 'operator-1';
+    const operatorId = 'operator-1';
     try {
-      const existing = authDb.prepare('SELECT id FROM "user" WHERE email = ?').get('operator@workbench.test') as { id: string } | undefined;
-      if (existing?.id) {
-        operatorId = existing.id;
-        authDb.prepare('UPDATE "user" SET role = ? WHERE id = ?').run('operator', operatorId);
-      } else {
-        authDb
-          .prepare(
-            'INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, role, banned) VALUES (?, ?, ?, 1, ?, ?, ?, 0)',
-          )
-          .run(operatorId, 'Operator One', 'operator@workbench.test', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'operator');
-      }
+      authDb
+        .prepare('INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, role, banned) VALUES (?, ?, ?, 1, ?, ?, ?, 0)')
+        .run(operatorId, 'Operator One', 'operator@workbench.test', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'operator');
     } finally {
       authDb.close();
     }
 
-    await runMistriCli(['api-token', 'provision', '--app', appDir, '--config', configPath, '--store-id', STORE_ID]);
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const issueOut = await runMistriCli([
       'api-token',
@@ -247,8 +227,6 @@ export async function runWorkbenchSample(options: { readonly log?: (line: string
       appDir,
       '--config',
       configPath,
-      '--store-id',
-      STORE_ID,
       '--commands',
       commandsPath,
       '--subject',

@@ -560,7 +560,7 @@ async function boundStores(
     const module = capturedJobModule(jobs);
     /* Inbound endpoints alone run no job and keep no job store: the integrations store their deliveries are
        remembered in, and whatever else the App binds here. */
-    if (app.tenant === undefined && !runsJobs(module) && !module.mail && !module.integrations && module.inbound.size) {
+    if (!runsJobs(module) && !module.mail && !module.integrations && module.inbound.size) {
       const integrations = sqlite
         ? provisionSqliteIntegrations(address).provisioned
         : (await provisionPostgresIntegrations(address)).provisioned;
@@ -988,7 +988,7 @@ function provisionSqliteTenantJobs(path: string, binding: TenantStoreBinding, re
     jobs: runsJobs(module) && provisionSqliteJobStore(path, deployment.store).provisioned,
     ...(deployment.workflowDestinations.length ? { workflows: provisionSqliteWorkflowStore(path).provisioned } : {}),
     ...(module.mail ? { mail: provisionSqliteMailStore(path).provisioned } : {}),
-    ...(module.integrations ? { integrations: provisionSqliteIntegrations(path).provisioned } : {}),
+    ...(keepsDeliveries(module) ? { integrations: provisionSqliteIntegrations(path).provisioned } : {}),
   });
 }
 /** The same on a PostgreSQL source, each step under the shared migration lock. */
@@ -1017,7 +1017,7 @@ async function provisionPostgresTenantJobs(
       ? { workflows: (await migratePostgresWorkflowStore(url, deployment.store.namespace)).migrated }
       : {}),
     ...(module.mail ? { mail: (await migratePostgresMailStore(url)).provisioned } : {}),
-    ...(module.integrations ? { integrations: (await provisionPostgresIntegrations(url)).provisioned } : {}),
+    ...(keepsDeliveries(module) ? { integrations: (await provisionPostgresIntegrations(url)).provisioned } : {}),
   });
 }
 /**

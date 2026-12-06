@@ -56,6 +56,11 @@ test('token schema selects the named SQLite source, maps logical resources and c
     ]);
     assert.ok(schema.tables.some((table) => table.name === 'person'));
     assert.equal(closes, 1);
+    const prefixedSchema = await loadSqliteTokenSchema(app(), [
+      { id: 'data', name: 'data', url: `sqlite:${path}`, source: 'config', writable: true },
+    ]);
+    assert.ok(prefixedSchema.tables.some((table) => table.name === 'person'));
+    assert.equal(closes, 2);
     assert.equal(existsSync(missing), false);
     const invalid = app();
     invalid.app.api!.resources.person.fields.push('missing');
@@ -63,7 +68,7 @@ test('token schema selects the named SQLite source, maps logical resources and c
       loadSqliteTokenSchema(invalid, [{ id: 'data', name: 'data', url: path, source: 'config' }]),
       /schema is unavailable/,
     );
-    assert.equal(closes, 2, 'catalog validation failure closes its owned adapter');
+    assert.equal(closes, 3, 'catalog validation failure closes its owned adapter');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -77,7 +82,9 @@ test('token schema refuses nonliteral paths and ambiguous selection before acqui
   });
   for (const url of [
     ':memory:',
-    'sqlite:/tmp/data.db',
+    'sqlite::memory:',
+    'sqlite:/tmp/data.db?mode=memory',
+    'sqlite:file:/tmp/data.db',
     'file:/tmp/data.db',
     '${DATA}',
     '$DATA',

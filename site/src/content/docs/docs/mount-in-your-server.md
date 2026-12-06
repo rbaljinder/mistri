@@ -19,14 +19,16 @@ or `app`); `basePath` is where your server hands requests over;
 `publicOrigin` is the origin people's browsers use.
 
 With `basePath: '/crm'`, everything under `/crm` is the App: its browser UI, its
-sign-in, its files and its internal browser APIs. Standalone [App API](/docs/app-api/)
-token routes (`/api/apps/<id>/v<n>`) are served by a standalone `mistri` server
-process rather than an embedded handler. For server-rendered headless front ends,
-`mistri.tokenFor(request, { surface, ttl? })` mints a short-lived surface bearer
-from the incoming session cookie (at most 300 seconds, 60 by default). Everything
-mounted behaves as `npx @mistriwork/mistri --config ./mistri.json --base-path /crm`
-would serve it behind a proxy, so cookies carry `Path=/crm`, links in mail and the
-App's addresses are said under `/crm`, and the Host and Origin checks expect
+sign-in, its files, its internal browser APIs, and its [App API](/docs/app-api/)
+routes (`/crm/api/apps/<id>/v<n>`) whenever the App declares `api` (pass
+`api: false` to disable it, or `apiBasePath: ''` to serve the App API at the
+root `/api/apps/<id>/v<n>` while keeping the browser UI under `basePath`). For
+server-rendered headless front ends, `mistri.tokenFor(request, { surface, ttl? })`
+mints a short-lived surface bearer from the incoming session cookie (at most 300
+seconds, 60 by default). Everything mounted behaves as
+`npx @mistriwork/mistri --config ./mistri.json --base-path /crm` would serve it
+behind a proxy, so cookies carry `Path=/crm`, links in mail and the App's
+addresses are said under `/crm`, and the Host and Origin checks expect
 `publicOrigin`.
 
 ## Node
@@ -109,9 +111,18 @@ gives it.
 - `app`, `commands`, `policy` and `jobs` name the files the command line's
   `--app`, `--commands`, `--policy` and `--jobs` would. With `jobs`, the
   App's jobs run in your process and stop on `close()`; without it, run them
-  in a `mistri --jobs` process of their own. A tenant App is mounted with
-  `app` and `policy`, as it is started, and takes its embed origins from the
+  in a `mistri --jobs` process of their own. Pass `jobsMode: 'manual'` to run
+  event jobs and workflows while holding back cron schedules and timers for
+  on-demand `await mistri.runJob(name, { tenantId?, timeoutMs? })` (for external
+  schedulers or serverless cron), or `jobsMode: 'disabled'` to keep jobs off.
+  A tenant App is mounted with `app` and `policy`, as it is started, accepts
+  `hosts` (`{ domain?, reserved?, customDomains?, mappings? }`) for standalone
+  subdomain and custom-domain routing, and takes its embed origins from the
   config file.
+- `await mistri.notifyChange({ resource, tenantId?, key?, kind?, source? })`
+  notifies live SSE subscribers when your host server writes directly to the
+  App's database outside a Mistri command; it is a safe no-op when live sync
+  is off.
 - A `basePath` that says one of the server's own paths (`/api`, `/assets`,
   `/_mistri`, `/healthz`, `/readyz`) is refused; under your API, as
   `/api/mistri`, is fine.

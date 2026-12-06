@@ -46,6 +46,11 @@ export function parseApiReadRoute(raw: unknown): Readonly<{
     if (parts.length !== 6) return refuse();
     return Object.freeze({ appId, version, operationId: '$events', rawQuery });
   }
+  // `$whoami` reports the bearer token's own identity, roles, operations, scope, and expiry.
+  if (resource === '$whoami') {
+    if (parts.length !== 6 || hasQuery) return refuse();
+    return Object.freeze({ appId, version, operationId: '$whoami', rawQuery: '' });
+  }
   if (!apiResourceSegment(resource) || resource === 'commands') return refuse();
   let operationId: string, rawKey: string | undefined;
   if (resource === 'views') {
@@ -71,4 +76,29 @@ export function parseApiReadRoute(raw: unknown): Readonly<{
     seen.add(name);
   }
   return Object.freeze({ appId, version, operationId, rawQuery, ...(rawKey === undefined ? {} : { rawKey }) });
+}
+
+interface ApiWhoamiObservation {
+  readonly tokenId: string;
+  readonly appId: string;
+  readonly subject: Readonly<{ kind: 'account' | 'service'; id: string }>;
+  readonly roles: readonly string[];
+  readonly operations: readonly string[];
+  readonly expiresAt: number;
+  readonly tenant?: Readonly<{ tenantId: string }>;
+  readonly scope?: Readonly<{ name: string; key: unknown }>;
+}
+
+/** Public JSON wire shape of `GET /api/apps/<id>/v<n>/$whoami`, built from a fresh native token observation. */
+export function formatApiWhoami(observed: ApiWhoamiObservation) {
+  return Object.freeze({
+    tokenId: observed.tokenId,
+    appId: observed.appId,
+    ...(observed.tenant ? { tenantId: observed.tenant.tenantId } : {}),
+    subject: Object.freeze({ kind: observed.subject.kind, id: observed.subject.id }),
+    roles: Object.freeze([...observed.roles]),
+    operations: Object.freeze([...observed.operations]),
+    ...(observed.scope ? { scope: Object.freeze({ name: observed.scope.name, key: observed.scope.key }) } : {}),
+    expiresAt: new Date(observed.expiresAt).toISOString(),
+  });
 }

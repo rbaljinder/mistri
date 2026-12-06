@@ -19,6 +19,7 @@ import { ASSISTANT_RETENTION_DAYS } from '../../shared/appAssistant.js';
 import type { CommandResultReference } from '../commands/scopedBusinessCommandAccess.js';
 import { captureAdministrationPolicy, type AdministrationPolicy } from '../tenant/tenantAdministrationModel.js';
 import { captureInvitationPolicy, type InvitationPolicy } from '../tenant/tenantInvitationModel.js';
+import type { PolicyDb } from './policyDb.js';
 import { captureSupportPolicy, type SupportPolicy } from '../tenant/tenantSupportChange.js';
 
 export type TenantPolicyOwnership<S extends Record<string, string>> = {
@@ -28,21 +29,31 @@ export type TenantPolicyOwnership<S extends Record<string, string>> = {
     | { readonly kind: 'platform' };
 };
 /** What a tenant App's `resolveRows` is given beside the member. */
-export interface TenantRowsContext {
+export interface TenantRowsContext<Rows = unknown> {
   /** The tenant's profile columns the App shares with its members (`auth.tenancy.shared`), read once for this request:
    * `{ country: 'IN' }`. Empty where it shares none; a tenant with no profile row has every column null. */
   readonly tenant: Readonly<Record<string, TenantValue>>;
+  /** Read-only handles over the tenant's non-platform tables, lazily bound under this member's tenant and
+   * `resolveMembershipRows` scope. Refuses cross-tenant rows, platform tables, and calls after `resolveRows` settles. */
+  readonly db: PolicyDb<Rows>;
+}
+
+/** Public read placement rules on a tenant App (`policy.public`). */
+export interface TenantPolicyPublic {
+  readonly address: string;
+  /** Opt-in path-based public routing: `/{app}/{pathPrefix}/{address}/...` places the visitor without `?via=`. */
+  readonly pathPrefix?: string;
 }
 
 /** Trusted server-only declaration. Account/session verification and membership
  * storage are supplied by the host, never overridable by policy callbacks. */
-export interface AppTenantPolicy<S extends Record<string, string> = Record<string, string>> {
+export interface AppTenantPolicy<S extends Record<string, string> = Record<string, string>, Rows = unknown> {
   readonly kind: 'tenant';
   readonly appId: string;
   readonly storeId: string;
   readonly ownership: TenantPolicyOwnership<S>;
   readonly resolveMembershipRows: (principal: TenantMembershipEvidence) => RowScope | Promise<RowScope>;
-  readonly resolveRows: (principal: TenantMembershipEvidence, context: TenantRowsContext) => RowScope | Promise<RowScope>;
+  readonly resolveRows: (principal: TenantMembershipEvidence, context: TenantRowsContext<Rows>) => RowScope | Promise<RowScope>;
   /** The platform realm's rows (`auth.tenancy.platform`): every table a platform
    * context reads, across tenants. A table it does not name is denied. Present
    * exactly when the App declares the platform realm; required once any
@@ -79,7 +90,7 @@ export interface AppTenantPolicy<S extends Record<string, string> = Record<strin
    * rows; nothing lists the addresses, so a tenant's page is unlisted unless
    * the tenant links to it.
    */
-  readonly public?: { readonly address: string };
+  readonly public?: TenantPolicyPublic;
   /**
    * A visitor's rows, beside `public`: which of the placed tenant's rows of
    * each resource `auth.public` names are public (a status page that says it
@@ -140,9 +151,9 @@ const simple = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const reserved = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const optionalCallbacks = new Set(['authorizeDeletedRecord', 'resolvePlatformRows', 'resolvePublicRows']);
 
-export function defineAppTenantPolicy<S extends Record<string, string> = Record<string, string>>(
-  input: AppTenantPolicy<S>,
-): AppTenantPolicy<S> {
+export function defineAppTenantPolicy<S extends Record<string, string> = Record<string, string>, Rows = unknown>(
+  input: AppTenantPolicy<S, Rows>,
+): AppTenantPolicy<S, Rows> {
   try {
     const fields = [
       'kind',
@@ -263,14 +274,32 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
     if (Object.hasOwn(raw, 'public')) {
       const value = section('public', () => {
         const captured = captureTenantData(raw.public);
-        tenantRecord(captured, ['address']);
+        tenantRecord(captured, ['address', 'pathPrefix']);
         tenantIdentifier(captured.address);
         return captured;
       });
       // The address lives on the platform's profile table, as intake's does.
       if (!simple.test(value.address as string)) return invalid("The tenant policy's public.address names a column of the profile table.");
       if (!platform) return invalid('The tenant policy has public reads, whose addresses the profile holds, but owns no platform table.');
-      publicReads = Object.freeze({ address: value.address as string });
+      let pathPrefix: string | undefined;
+      if (value.pathPrefix !== undefined) {
+        if (
+          typeof value.pathPrefix !== 'string' ||
+          !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value.pathPrefix) ||
+          value.pathPrefix === 'api' ||
+          value.pathPrefix === 'form' ||
+          value.pathPrefix === 'link' ||
+          value.pathPrefix.startsWith('_')
+        )
+          return invalid(
+            "The tenant policy's public.pathPrefix must be a single URL segment (1 to 64 letters, digits, '-' or '_', not 'api', 'form', 'link' or '_*').",
+          );
+        pathPrefix = value.pathPrefix;
+      }
+      publicReads = Object.freeze({
+        address: value.address as string,
+        ...(pathPrefix === undefined ? {} : { pathPrefix }),
+      });
     }
     // The address and the rows it opens: both or neither.
     if ((publicReads === undefined) !== !Object.hasOwn(raw, 'resolvePublicRows'))
@@ -324,11 +353,11 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
       appId: raw.appId as string,
       storeId: raw.storeId as string,
       ownership: ownership as TenantPolicyOwnership<S>,
-      resolveMembershipRows: raw.resolveMembershipRows as AppTenantPolicy<S>['resolveMembershipRows'],
-      resolveRows: raw.resolveRows as AppTenantPolicy<S>['resolveRows'],
+      resolveMembershipRows: raw.resolveMembershipRows as AppTenantPolicy<S, Rows>['resolveMembershipRows'],
+      resolveRows: raw.resolveRows as AppTenantPolicy<S, Rows>['resolveRows'],
       ...(raw.resolvePlatformRows === undefined
         ? {}
-        : { resolvePlatformRows: raw.resolvePlatformRows as NonNullable<AppTenantPolicy<S>['resolvePlatformRows']> }),
+        : { resolvePlatformRows: raw.resolvePlatformRows as NonNullable<AppTenantPolicy<S, Rows>['resolvePlatformRows']> }),
       ...(raw.authorizeDeletedRecord === undefined
         ? {}
         : { authorizeDeletedRecord: raw.authorizeDeletedRecord as TenantDeletedRecordPolicy }),
@@ -339,7 +368,7 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
       ...(intake === undefined ? {} : { intake }),
       ...(publicReads === undefined
         ? {}
-        : { public: publicReads, resolvePublicRows: raw.resolvePublicRows as NonNullable<AppTenantPolicy<S>['resolvePublicRows']> }),
+        : { public: publicReads, resolvePublicRows: raw.resolvePublicRows as NonNullable<AppTenantPolicy<S, Rows>['resolvePublicRows']> }),
       ...(assistant === undefined ? {} : { assistant }),
       ...(decisions === undefined ? {} : { decisions }),
     });

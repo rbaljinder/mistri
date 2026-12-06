@@ -53,6 +53,8 @@ import { tenantFileRead } from './tenantFiles.js';
 import { projectTenantMetadata } from './tenantMetadata.js';
 import { BOUNDED_READS } from './tenantRequestParts.js';
 import { tenantPagePlan, tenantReferences } from './tenantPageOperations.js';
+import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
+import { publicAddress } from './tenantPublicRead.js';
 import { TenantPublicNotFound, type PublicPlacement, type PublicReadContext } from './tenantPublicReadRuntime.js';
 import { withBoundedReads } from './tenantReadRuntime.js';
 import { tenantServedSchema, withRequestInstant } from './tenantServedSchema.js';
@@ -356,4 +358,57 @@ function placedComponents(
   walk(app);
   walk(pages);
   return named.size ? Object.fromEntries([...named].map((id) => [id, served[id]])) : undefined;
+}
+
+/**
+ * Opt-in path-based public address routing (`policy.public.pathPrefix`):
+ * extracts a tenant's public address from `/{app}/{pathPrefix}/{address}/...`
+ * (or root-mounted `/{pathPrefix}/{address}/...`) and rewrites the path so
+ * the host can place the visitor with `PublicPlacement = { address }` without `?via=`.
+ *
+ * Returns `undefined` when `policy.public?.pathPrefix` is unset (keeping `?via=` as
+ * the default), when the path does not match the configured prefix, contains unsafe
+ * segments, or does not carry a valid public address.
+ */
+export function resolvePublicPathPlacement(
+  app: string | Pick<AppDef, 'id'>,
+  policy: Pick<AppTenantPolicy, 'public'> | undefined,
+  path: string,
+): Readonly<{ address: string; rewrittenPath: string }> | undefined {
+  const prefix = policy?.public?.pathPrefix;
+  if (!prefix) return undefined;
+  if (typeof path !== 'string' || !path.startsWith('/') || path.includes('//') || path.includes('\\') || path.includes('%')) {
+    return undefined;
+  }
+  const appId = typeof app === 'string' ? app : app.id;
+  const raw = path.endsWith('/') && path.length > 1 ? path.slice(1, -1) : path.slice(1);
+  if (!raw) return undefined;
+  const segments = raw.split('/');
+  if (segments.some((segment) => segment === '.' || segment === '..')) return undefined;
+
+  let appScoped = false;
+  let offset = 0;
+  if (segments[0] === appId && segments[1] === prefix) {
+    appScoped = true;
+    offset = 2;
+  } else if (segments[0] === prefix) {
+    offset = 1;
+  } else {
+    return undefined;
+  }
+
+  const address = publicAddress(segments[offset]);
+  if (!address) return undefined;
+  const rest = segments.slice(offset + 1);
+  const rewrittenPath =
+    rest[0] === 'api'
+      ? `/${rest.join('/')}`
+      : appScoped
+        ? rest.length
+          ? `/${appId}/${rest.join('/')}`
+          : `/${appId}`
+        : rest.length
+          ? `/${rest.join('/')}`
+          : '/';
+  return Object.freeze({ address, rewrittenPath });
 }

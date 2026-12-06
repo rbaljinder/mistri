@@ -180,8 +180,9 @@ const start = async (): Promise<void> => {
       /* Said before the start's own lines, where the profile decided any of it.
          Modes whose stdout is a protocol or exported document send startup lines to stderr. */
       const stdoutReserved = applied.some(
-        (arg) => arg === '--export' || arg === '--app-mcp' || arg === '--scaffold-app' || arg === '--check-app',
+        (arg) => /^--export(=|$)/.test(arg) || arg === '--app-mcp' || arg === '--scaffold-app' || arg === '--check-app',
       );
+      if (stdoutReserved) console.log = (...args: unknown[]) => console.error(...args);
       if (fromProfile(projectContext()))
         for (const line of contextLines(projectContext())) (stdoutReserved ? console.error : console.log)(line);
       return applied;
@@ -227,7 +228,18 @@ const start = async (): Promise<void> => {
     if (!argv) return;
     process.argv.splice(2, Infinity, ...argv);
   }
-  const opts = parseArgs(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  const normalizedArgs: string[] = [];
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i]!;
+    if (arg === '--') {
+      normalizedArgs.push(...rawArgs.slice(i));
+      break;
+    }
+    if (arg.startsWith('--export=')) normalizedArgs.push('--export', arg.slice('--export='.length));
+    else normalizedArgs.push(arg);
+  }
+  const opts = parseArgs(normalizedArgs);
   if (process.env[CHECK_VALIDATION] === '1') opts.checkApp = true;
   /* A `mistri dev` host whose parent holds the port (devSupervisor.ts): every address it makes is the parent's. */
   if (opts.dev && process.env.MISTRI_DEV_PORT) {

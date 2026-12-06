@@ -8,7 +8,7 @@ import { tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
 interface Common {
   app: string;
   config: string;
-  storeId: string;
+  storeId?: string;
 }
 type Parsed =
   | Readonly<Common & { verb: 'provision' }>
@@ -130,9 +130,12 @@ export function parseApiTokenArgs(raw: unknown): Parsed {
       const value = values.get(flag);
       return value?.length === 1 ? value[0] : refuse();
     };
-    const storeId = one('--store-id');
-    assertApiTokenSecretId(storeId);
-    const common = { app: one('--app'), config: one('--config'), storeId };
+    let storeId: string | undefined;
+    if (values.has('--store-id')) {
+      storeId = one('--store-id');
+      assertApiTokenSecretId(storeId);
+    }
+    const common = { app: one('--app'), config: one('--config'), ...(storeId !== undefined ? { storeId } : {}) };
     if (verb === 'provision') return Object.freeze({ ...common, verb });
     if (verb === 'issue') {
       if (values.has('--operation') && values.has('--deny-all-operations')) return refuse();

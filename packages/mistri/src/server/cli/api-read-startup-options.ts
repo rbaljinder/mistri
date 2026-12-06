@@ -8,6 +8,7 @@ import { apiExposedSources, apiExposesCommands } from '../../shared/appApi.js';
 import { appAuthStore } from '../auth/auth.js';
 import { isExplicitPostgresUrl } from './postgresApiTokenContext.js';
 import { expandEnv } from '@mistriwork/engine/server/auth/credentials.js';
+import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';
 // The flags alone are checked in startupOptions.ts, which main reads on every start.
 
 /** The one App an API mode serves, and its engine, before any database opens:
@@ -52,13 +53,7 @@ export function apiStartupEngine(
   const exposed = app.sources ? apiExposedSources(app).map((source) => app.sources![source].connection) : [];
   const references = exposed.length ? [...new Set(exposed)] : [app.sources ? app.sources[homeSourceOf(app)!]?.connection : app.connection];
   const postgres = (value: string) => /^postgres(?:ql)?:\/\//i.test(value);
-  const literal = (path: string) =>
-    !!path &&
-    path.trim() === path &&
-    !/[\p{Cc}\p{Cs}]/u.test(path) &&
-    !path.startsWith('~') &&
-    !/^[a-z][a-z0-9+.-]*:/i.test(path) &&
-    !/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/.test(path);
+  const literal = (path: string) => normalizeLiteralSqlitePath(path) !== undefined;
   const refusal =
     rows === 'tenant'
       ? `${label} requires a literal SQLite file path or an explicit PostgreSQL URL for the business source, and for the native auth store.`

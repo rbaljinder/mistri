@@ -76,7 +76,7 @@ export function deriveAutoApi(
         continue;
       }
       const ref =
-        cmd.target !== undefined
+        cmd.target !== undefined && cmd.targets !== 'none'
           ? {
               id: cmdId,
               version: cmd.version,

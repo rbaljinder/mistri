@@ -26,12 +26,16 @@ import { parseBasePath, SERVER_SEGMENTS } from '@mistriwork/engine/shared/mount.
 import { embedOrigin } from './issuerConfig.js';
 import { bridgeFetch } from './fetchBridge.js';
 import { SurfaceTokenRefused } from '../auth/surfaceToken.js';
+import { claimsApiNamespace } from '../api/apiHttpAdmission.js';
 import type { SearchProvider } from '../app/searchProvider.js';
 import type { PublicCachePurgeHook } from '../http/publicPageCache.js';
 import type { MountedServing } from '../cli/serve.js';
+import { validateLiveNotification, type LiveChangeNotification } from '../live/liveStore.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
 import { defaultServerSettings, withServerSettings, type ServerSettings } from '@mistriwork/engine/adapters/serverSettings.js';
 import { SHARED_RATE_LIMIT_WARNING, warnOnce } from '@mistriwork/engine/server/startupWarnings.js';
+
+export type { LiveChangeNotification };
 
 export interface HandlerOptions {
   /** A mistri config file (connections, apps, auth), exactly as `--config` reads it. */
@@ -47,12 +51,44 @@ export interface HandlerOptions {
   /** A row-policy or tenant App's policy module, as `--policy`. */
   policy?: string;
   /**
+   * Whether to serve the App's declared `api:` block (defaults to `true` when `app.api` is declared).
+   * Pass `false` to disable the App API routes even when the App declares `api:`.
+   */
+  api?: boolean;
+  /**
+   * Optional base path for App API routes (`/api/apps/<id>/v<n>/*`), independent of `basePath`.
+   * Defaults to `basePath` when omitted. Pass `""` or `"/"` to mount the App API at the origin root
+   * while keeping browser/UI routes under `basePath`.
+   */
+  apiBasePath?: string;
+  /**
    * A `defineJobs` module's path, as `--jobs` names one: its jobs run in this
    * process, beside the requests, and stop with `close()`. Needs `app`. Absent,
    * no job runs here — run them in a `mistri --jobs` process of their own
    * over the same database, as a deployment with several web processes does.
    */
   jobs?: string;
+  /**
+   * How background jobs and timers run inside this handler:
+   * - `'auto'` (default): scheduled jobs, event jobs, workflows, effects, and retention timers run normally.
+   * - `'manual'`: scheduled jobs and machine timers are not enqueued automatically; trigger them via `handler.runJob(...)`.
+   * - `'disabled'`: no background job loops, effect publishers, or retention timers start in this process.
+   */
+  jobsMode?: 'auto' | 'manual' | 'disabled';
+  /**
+   * Standalone tenant host routing (subdomains, custom domains, or static host-to-tenant mappings)
+   * for a tenant App without needing `mistri suite`.
+   */
+  hosts?: {
+    /** Parent domain under which tenants claim `<slug>.<domain>` subdomains (e.g. `"yourapp.com"`). */
+    domain?: string;
+    /** Extra lowercase single DNS labels tenants may not claim under `domain`. */
+    reserved?: readonly string[];
+    /** When `true`, live custom-domain rows in the tenant host table are routed automatically. */
+    customDomains?: boolean;
+    /** Static operator-configured `{ host, tenant }` mappings. */
+    mappings?: readonly Readonly<{ host: string; tenant: string }>[];
+  };
   /**
    * A search provider pack (`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
    * `@mistriwork/search-typesense`, or a custom `SearchProvider` from `@mistriwork/mistri/search`)
@@ -94,6 +130,19 @@ export interface Handler {
    * where there is nothing to mint.
    */
   tokenFor(request: { headers: { get(name: string): string | null } }, input: { surface: string; ttl?: number }): Promise<string>;
+  /**
+   * Trigger a declared job (or machine timer) once on demand and await its completion.
+   * Works with `jobsMode: 'auto'` and `jobsMode: 'manual'` when a `jobs` module is configured.
+   */
+  runJob(
+    name: string,
+    options?: { tenantId?: string; timeoutMs?: number },
+  ): Promise<Readonly<{ state: string; code: string | null; ran?: number }>>;
+  /**
+   * Notify active `/api/live` SSE subscribers of an out-of-band database write (such as external SQL,
+   * webhook handlers, or host-app ORM writes). Cleanly no-ops if live sync is disabled or unprovisioned.
+   */
+  notifyChange(change: LiveChangeNotification | readonly LiveChangeNotification[]): Promise<void>;
   /** Settles when the Apps, sign-in and pools are loaded. Requests before it wait; past ten seconds they are answered 503 with Retry-After. */
   readonly ready: Promise<void>;
   /** Stops the jobs, drains what is in flight and closes the pools and sign-in stores. Requests after it are answered 503. */
@@ -157,6 +206,39 @@ function embedOriginsOf(embed: HandlerOptions['embed'], publicOrigin: URL): stri
   return origins.filter((value) => value !== publicOrigin.origin);
 }
 
+/** Validate `hosts` standalone tenant host routing options at handler construction time. */
+function hostsOf(hosts: HandlerOptions['hosts']): HandlerOptions['hosts'] | undefined {
+  if (hosts === undefined) return undefined;
+  if (
+    !hosts ||
+    typeof hosts !== 'object' ||
+    Array.isArray(hosts) ||
+    Object.keys(hosts).some((key) => !['domain', 'reserved', 'customDomains', 'mappings'].includes(key))
+  ) {
+    throw new Error('createHandler: hosts takes { domain?, reserved?, customDomains?, mappings? }.');
+  }
+  if (hosts.domain !== undefined && (typeof hosts.domain !== 'string' || !hosts.domain.trim())) {
+    throw new Error('createHandler: hosts.domain must be a domain name such as "yourapp.com".');
+  }
+  if (hosts.reserved !== undefined && (!Array.isArray(hosts.reserved) || hosts.reserved.some((label) => typeof label !== 'string'))) {
+    throw new Error('createHandler: hosts.reserved must be a list of DNS labels.');
+  }
+  if (hosts.customDomains !== undefined && typeof hosts.customDomains !== 'boolean') {
+    throw new Error('createHandler: hosts.customDomains must be a boolean.');
+  }
+  if (
+    hosts.mappings !== undefined &&
+    (!Array.isArray(hosts.mappings) ||
+      hosts.mappings.some(
+        (entry) =>
+          !entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.host !== 'string' || typeof entry.tenant !== 'string',
+      ))
+  ) {
+    throw new Error('createHandler: hosts.mappings must be a list of { host, tenant } objects.');
+  }
+  return hosts;
+}
+
 /**
  * The handler's own settings, read from the environment as the command line
  * reads them, and the options the startup is given. Settings, not process
@@ -167,8 +249,10 @@ function embedOriginsOf(embed: HandlerOptions['embed'], publicOrigin: URL): stri
 async function prepare(
   options: HandlerOptions,
   base: string,
+  apiBase: string | undefined,
   origin: URL,
   embedOrigins: readonly string[],
+  hosts: HandlerOptions['hosts'] | undefined,
 ): Promise<{ opts: import('@mistriwork/engine/server/cli/args.js').Options; settings: ServerSettings }> {
   const [{ parseArgs, postgresPoolFlags, shutdownTimings }, { parseClientAddressPolicy, parseTrustedProxies }] = await Promise.all([
     import('@mistriwork/engine/server/cli/args.js'),
@@ -183,6 +267,7 @@ async function prepare(
   opts.targetFromEnvironment = false;
   opts.config = resolve(options.config);
   opts.basePath = base;
+  if (apiBase !== undefined) opts.apiBasePath = apiBase;
   if (options.app !== undefined) opts.apps = [options.app];
   if (options.commands !== undefined) opts.commands = options.commands;
   if (options.policy !== undefined) opts.policy = options.policy;
@@ -193,7 +278,14 @@ async function prepare(
   opts.open = false;
   // The host's name is the one the Host check accepts; it is never "this machine" (trust.ts clientTrusted).
   opts.allowedHosts = [...new Set([origin.host, ...opts.allowedHosts])];
-  opts.embedded = { publicURL: origin.origin, ...(embedOrigins.length ? { origins: embedOrigins } : {}) };
+  opts.embedded = {
+    publicURL: origin.origin,
+    ...(embedOrigins.length ? { origins: embedOrigins } : {}),
+    ...(options.api !== undefined ? { api: options.api } : {}),
+    ...(apiBase !== undefined ? { apiBasePath: apiBase } : {}),
+    ...(options.jobsMode !== undefined ? { jobsMode: options.jobsMode } : {}),
+    ...(hosts !== undefined ? { hosts } : {}),
+  };
   const proxies = parseTrustedProxies(opts.trustProxy);
   if (proxies.invalid.length) throw new Error(`MISTRI_TRUST_PROXY: ${proxies.invalid.join(', ')} is not an address or range.`);
   opts.trustedProxies = proxies.ranges;
@@ -312,6 +404,19 @@ export function createHandler(options: HandlerOptions): Handler {
   const base = parseBasePath(options.basePath, 'createHandler: basePath');
   const clash = basePathClash(base);
   if (clash) throw new Error(clash);
+  if (options.api !== undefined && typeof options.api !== 'boolean') {
+    throw new Error('createHandler: api must be a boolean.');
+  }
+  let apiBase: string | undefined;
+  if (options.apiBasePath !== undefined) {
+    if (typeof options.apiBasePath !== 'string') {
+      throw new Error('createHandler: apiBasePath must be a path like "/" or "/api-root".');
+    }
+    apiBase = parseBasePath(options.apiBasePath, 'createHandler: apiBasePath');
+  }
+  if (options.jobsMode !== undefined && options.jobsMode !== 'auto' && options.jobsMode !== 'manual' && options.jobsMode !== 'disabled') {
+    throw new Error('createHandler: jobsMode must be "auto", "manual", or "disabled".');
+  }
   const origin = parseOrigin(String(options.publicOrigin ?? ''));
   if (options.jobs !== undefined && (typeof options.jobs !== 'string' || !options.jobs)) {
     throw new Error(
@@ -322,13 +427,14 @@ export function createHandler(options: HandlerOptions): Handler {
     throw new Error('createHandler: jobs run the commands of one App; name it with the app option.');
   }
   const embedOrigins = embedOriginsOf(options.embed, origin);
+  const hosts = hostsOf(options.hosts);
 
   let served: MountedServing | undefined;
   let failure: Error | undefined;
   let closing: Promise<void> | undefined;
   /* Filled in before startup opens anything; until then a request waits for `ready`, so none reads it unset. */
   let settings: ServerSettings | undefined;
-  const ready = prepare(options, base, origin, embedOrigins)
+  const ready = prepare(options, base, apiBase, origin, embedOrigins, hosts)
     .then((prepared) => {
       settings = prepared.settings;
       return withServerSettings(prepared.settings, () =>
@@ -347,7 +453,25 @@ export function createHandler(options: HandlerOptions): Handler {
   // A host that never awaits `ready` still gets its requests refused with the reason, not an unhandled rejection.
   ready.catch(() => {});
 
-  const under = (path: string) => !base || path === base || path.startsWith(`${base}/`);
+  const under = (path: string) => {
+    if (!base || path === base || path.startsWith(`${base}/`)) return true;
+    if (options.api === false) return false;
+    const effectiveApiBase = served?.apiBasePath ?? apiBase ?? base;
+    if (effectiveApiBase !== base) {
+      if (effectiveApiBase === '') {
+        if (claimsApiNamespace(path)) return true;
+      } else if (path === effectiveApiBase || path.startsWith(`${effectiveApiBase}/`)) {
+        if (claimsApiNamespace(path.slice(effectiveApiBase.length) || '/')) return true;
+      }
+    }
+    if (
+      served?.oauthWellKnown &&
+      (path.startsWith('/.well-known/oauth-authorization-server') || path.startsWith('/.well-known/oauth-protected-resource'))
+    ) {
+      return true;
+    }
+    return false;
+  };
   const unavailable = (res: ServerResponse, message: string, retry: boolean) => {
     if (res.headersSent) return void res.destroy();
     res.writeHead(503, {
@@ -427,6 +551,21 @@ export function createHandler(options: HandlerOptions): Handler {
         );
       }
       return minter.mint(request, input);
+    },
+    async runJob(name, runOptions) {
+      if (closing) throw new Error('This App is shutting down.');
+      await ready;
+      if (!served?.runJob) {
+        throw new Error(`This handler runs no jobs: configure the jobs option to run "${name}".`);
+      }
+      return withServerSettings(settings!, () => served!.runJob!(name, runOptions));
+    },
+    async notifyChange(change) {
+      const list = (Array.isArray(change) ? change : [change]).map((item) => validateLiveNotification(item));
+      if (!list.length) return;
+      await ready;
+      if (closing || !served?.notifyChange) return;
+      return withServerSettings(settings!, () => served!.notifyChange!(list));
     },
     ready,
     close() {

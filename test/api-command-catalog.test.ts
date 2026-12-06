@@ -116,10 +116,19 @@ test('role grants cannot be combined to satisfy one command', () => {
   assert.throws(f.check, /whole command footprint/);
 });
 
-test('untargeted API-only commands are explicitly deferred', () => {
+test('untargeted targets: none commands are API-callable without a UI commandForm view', () => {
   const f = fixture('none');
   delete f.app.views.create;
-  assert.throws(f.check, /untargeted exposure requires an existing signed-in form/);
+  const result = f.check();
+  assert.equal(result.operations.length, 1);
+  assert.equal(result.operations[0].targets, 'none');
+  assert.deepEqual(result.operations[0].eligibleRoles, ['operator']);
+});
+
+test('targeted commands exposed untargeted still refuse with [api-command-no-record]', () => {
+  const f = fixture('one');
+  delete (f.api.commands[0].command as { target?: string }).target;
+  assert.throws(f.check, /\[api-command-no-record\]/);
 });
 
 test('opaque outputs are refused without parsing', () => {

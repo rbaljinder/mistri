@@ -19,11 +19,13 @@ export function createSqliteApiCommandHttp(
       const handle =
         kind === 'spec'
           ? await owner.readSpec(credential, signal)
-          : kind === 'prepare'
-            ? await owner.prepare(credential, envelope, signal)
-            : kind === 'recover'
-              ? await owner.recover(credential, envelope, signal)
-              : await owner.execute(credential, envelope, signal);
+          : kind === 'whoami'
+            ? await owner.readWhoami(credential, signal)
+            : kind === 'prepare'
+              ? await owner.prepare(credential, envelope, signal)
+              : kind === 'recover'
+                ? await owner.recover(credential, envelope, signal)
+                : await owner.execute(credential, envelope, signal);
       try {
         if (signal.aborted) return;
         // Serialized and re-authorized inside the owner. Consume and hand the

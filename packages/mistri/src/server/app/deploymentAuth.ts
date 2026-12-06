@@ -11,6 +11,7 @@
  * sign-in comparison — reads the one store this deployment uses, and none has to know where it was written.
  */
 import { dirname, isAbsolute, resolve } from 'node:path';
+import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';
 import type { AppDef } from '../../shared/app.js';
 
 export interface DeploymentAuth {
@@ -33,7 +34,11 @@ export function parseDeploymentAuth(raw: unknown, file: string): Record<string, 
   return Object.fromEntries(
     Object.entries(raw).map(([id, value]) => {
       const at = `${file}: "auth.${id}"`;
-      if (!isRecord(value)) throw new Error(`${at} must be an object with "store".`);
+      if (id === 'store' && typeof value === 'string')
+        throw new Error(
+          `${file}: "auth" is keyed by App id, not a flat "store" string. Write { "auth": { "<appId>": { "store": ${JSON.stringify(value)} } } }.`,
+        );
+      if (!isRecord(value)) throw new Error(`${at} must be an object with "store", e.g. { "auth": { "<appId>": { "store": "..." } } }.`);
       for (const key of Object.keys(value))
         if (!(KEYS as readonly string[]).includes(key))
           throw new Error(`${at} has no "${key}". It takes: ${KEYS.join(', ')}. The App's roles and providers are the App's own.`);
@@ -41,8 +46,16 @@ export function parseDeploymentAuth(raw: unknown, file: string): Record<string, 
       if (typeof store !== 'string' || !store.trim())
         throw new Error(`${at}.store must be a postgres:// URL, a \${NAME} the environment holds, or a SQLite file path.`);
       const written = store.trim();
-      const located =
-        /^\$\{|^postgres(ql)?:\/\//i.test(written) || isAbsolute(written) ? written : resolve(dirname(resolve(file)), written);
+      let located: string;
+      if (/^\$\{|^postgres(ql)?:\/\//i.test(written)) {
+        located = written;
+      } else if (/^sqlite:/i.test(written)) {
+        const normalized = normalizeLiteralSqlitePath(written, { allowBareDollar: true });
+        if (!normalized) throw new Error(`${at}.store must be a postgres:// URL, a \${NAME} the environment holds, or a SQLite file path.`);
+        located = isAbsolute(normalized) ? normalized : resolve(dirname(resolve(file)), normalized);
+      } else {
+        located = isAbsolute(written) ? written : resolve(dirname(resolve(file)), written);
+      }
       return [id, { store: located }];
     }),
   );

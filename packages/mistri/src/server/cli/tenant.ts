@@ -20,7 +20,7 @@ import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import type { StartupApps } from './apps.js';
 import { apiReadStartupOptions, apiServingLine } from '@mistriwork/engine/server/cli/startupOptions.js';
 import { refusalHeadline, refusalReasonsBelow } from '@mistriwork/engine/server/evidence.js';
-import { appHome, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
+import { appHome, parseBasePath, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import type { MountedServing } from './serve.js';
 import { unsweptBuckets } from '../files/fileStorage.js';
 import { embedIssuersOf, identityProvidersOf, oauthServerOf, scimDirectoriesOf } from '../serviceConnections.js';
@@ -56,6 +56,7 @@ export async function startTenantServing(
   const { configPath, loadedConfigSignature, loadedConfigText } = config;
   let stopWatching: (() => void) | undefined;
   let observer: import('../observe/observer.js').Observer | undefined;
+  let hostRouter: ReturnType<typeof import('../http/tenantHosts.js').createTenantHostRouter> | undefined;
   try {
     if (
       !opts.policy ||
@@ -88,6 +89,9 @@ export async function startTenantServing(
        --base-path as every server is (shared/mount.ts): the rule the
        ordinary App server reads its addresses by. */
     const mount: AddressMount = settingsMount([loaded.app.id], opts, config);
+    const rawApiBase = opts.embedded?.apiBasePath ?? opts.apiBasePath ?? config.apiBasePath;
+    const apiBase =
+      rawApiBase !== undefined ? parseBasePath(rawApiBase, opts.apiBasePath !== undefined ? '--api-base-path' : 'apiBasePath') : mount.base;
     let changed = false;
     let changedFiles: readonly string[] | undefined;
     /* Which file moved, where the watcher knows: a restart that names none leaves its author to guess which of their
@@ -184,9 +188,10 @@ export async function startTenantServing(
       return undefined;
     }
     const apiOff = process.env.MISTRI_API === 'off';
+    const embeddedApiOff = opts.embedded?.api === false;
     /* The OAuth authorization server issues tokens for the App's network API: served only beside that API, never
        as a door to nothing (cli/serve.ts says the same of a single App). */
-    const oauthServer = apiOff ? undefined : oauthServerOf(registry);
+    const oauthServer = apiOff || embeddedApiOff ? undefined : oauthServerOf(registry);
     if (oauthServer?.apps.includes(loaded.app.id) && !loaded.app.api) {
       throw new Error(
         `the config file's OAuth authorization server "${oauthServer.name}" issues tokens for "${loaded.app.id}"'s API, which declares no api block. Declare api in the App, or take "${loaded.app.id}" off its "apps".`,
@@ -199,6 +204,35 @@ export async function startTenantServing(
           (opts.allowedHosts[0] ? `https://${opts.allowedHosts[0]}` : `http://localhost:${opts.port}`)),
       mount.base,
     );
+    // Standalone tenant host routing (subdomains / custom domains / static mappings) without requiring `mistri suite`.
+    const hostConfig = opts.embedded?.hosts;
+    const rawDomain =
+      hostConfig?.domain !== undefined
+        ? hostConfig.reserved?.length
+          ? { domain: hostConfig.domain, reserved: hostConfig.reserved }
+          : hostConfig.domain
+        : config.tenantDomain;
+    const rawStaticMappings = hostConfig?.mappings ?? (Array.isArray(config.hosts) ? config.hosts : undefined);
+    const hasCustomDomains = Boolean(hostConfig?.customDomains);
+    let tenantDomain: import('../http/tenantHosts.js').TenantDomain | undefined;
+    let hostMappings: readonly import('../http/tenantHosts.js').TenantHostIntent[] = [];
+    let tableHosts = false;
+    if (rawDomain !== undefined || rawStaticMappings !== undefined || hasCustomDomains) {
+      const { createTenantHostRouter, normalizeSuitePublicOrigin, validateTenantDomain, validateTenantHosts } =
+        await import('../http/tenantHosts.js');
+      const origin = normalizeSuitePublicOrigin(publicURL);
+      tenantDomain = rawDomain !== undefined ? validateTenantDomain(rawDomain, origin) : undefined;
+      const normalizedMappings = (rawStaticMappings ?? []).map((entry: unknown) => {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          const item = entry as Record<string, unknown>;
+          return { host: item.host, app: item.app ?? loaded.app.id, tenant: item.tenant };
+        }
+        return entry;
+      });
+      hostMappings = validateTenantHosts(normalizedMappings, [loaded.app.id], origin);
+      tableHosts = Boolean(tenantDomain || hasCustomDomains);
+      hostRouter = createTenantHostRouter(hostMappings, origin, tenantDomain ? { tenantDomain } : {});
+    }
     // A SQLite business file is excluded from a file auth store by path and
     // inode; a postgres:// store is kept apart from every configured
     // connection, by URL and by asking each server who it is.
@@ -224,9 +258,22 @@ export async function startTenantServing(
       ],
     });
     const { createTenantAuthenticatedHttpServer } = await import('../tenant/tenantAuthenticatedHttp.js');
-    // App API beside the browser, checked before startup (mistriMain.ts) — beyond loopback only when the App declares network: true.
-    // Embedded handlers (createHandler) mount the browser/host routes inside another server and do not serve standalone API token endpoints.
-    const api = apiOff || opts.embedded ? undefined : apiReadStartupOptions(opts, loaded.app.api);
+    // App API beside the browser — beyond loopback only when the App declares network: true.
+    let api = apiOff || embeddedApiOff ? undefined : apiReadStartupOptions(opts, loaded.app.api);
+    if (api && opts.embedded && opts.embedded.api === undefined && api.network && loaded.app.api?.network !== true) {
+      console.error(
+        `mistri: warning: "${loaded.app.name}" declares api, which is loopback-only (api.network is not true), ` +
+          'while publicOrigin is beyond loopback; the App API is disabled. Set api.network: true in the App to serve it, or pass api: false to silence this warning.',
+      );
+      api = undefined;
+    } else if (!api && loaded.app.api) {
+      const reason = apiOff
+        ? 'MISTRI_API=off is set'
+        : embeddedApiOff
+          ? 'api: false was passed to createHandler'
+          : 'the App API is disabled';
+      console.error(`mistri: warning: "${loaded.app.name}" declares an api block, but the App API is disabled (${reason}).`);
+    }
     /* `--dev`'s observer, as the ordinary server starts it (cli/serve.ts):
        on a loopback listener only, masking by the same rules, and before the
        host is made, so its requests are traced from the first. */
@@ -298,26 +345,61 @@ export async function startTenantServing(
     }
     const timings = shutdownTimings(opts);
     const shutdown = typeof timings === 'string' ? DEFAULT_SHUTDOWN_TIMINGS : timings;
+    const activeHostRouter = hostRouter;
+    const boundAllowedHosts = activeHostRouter
+      ? [...new Set([...opts.allowedHosts, ...activeHostRouter.listedHosts(loaded.app.id)])]
+      : opts.allowedHosts;
     try {
       owner = await createTenantAuthenticatedHttpServer({
         loaded,
         auth,
         enrollment,
         browser: true,
-        bound: { host: opts.host, port: opts.port, allowedHosts: opts.allowedHosts },
+        bound: {
+          host: opts.host,
+          port: opts.port,
+          allowedHosts: boundAllowedHosts,
+          ...(activeHostRouter && tableHosts ? { allowsHost: (host: string) => activeHostRouter.allows(loaded.app.id, host) } : {}),
+        },
         shutdown,
         /* The public forms' and reads' per-client budgets, and the address the human check is told, are the visitor's
            behind a proxy `--trust-proxy` names, as the App API's are. */
         ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}),
+        ...(opts.embedded?.jobsMode ? { jobsMode: opts.embedded.jobsMode } : {}),
+        ...(activeHostRouter
+          ? {
+              hosts: hostMappings,
+              ...(tableHosts ? { primaryHost: (tenant: string) => activeHostRouter.primaryHost(loaded.app.id, tenant) } : {}),
+              hostIntent: (app: string, host: string) => activeHostRouter.intentFor(app, host),
+              platformHost: (host: string) => activeHostRouter.platformHost(host),
+              acceptHost: (req) => activeHostRouter.accept(req),
+            }
+          : {}),
         mount,
         registry,
         publicURL,
         /* A test host's setup (http/testControl.ts): none unless startTestApp started this process. Its jobs are the
            host's, made with it, so they are read when a test runs one. */
         ...testHost,
-        ...(api ? { api: { ...api, ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}) } } : {}),
+        ...(api
+          ? {
+              api: {
+                ...api,
+                basePath: apiBase,
+                ...(opts.trustedProxies?.length ? { trustedProxies: opts.trustedProxies } : {}),
+              },
+            }
+          : {}),
       });
       made = owner;
+      if (activeHostRouter) {
+        if (tableHosts) await activeHostRouter.register(loaded.app.id, { list: owner.readHosts });
+        activeHostRouter.start();
+        if (tenantDomain) {
+          const { tenantDomainAdvisory } = await import('../http/tenantHosts.js');
+          console.log(`mistri: ${tenantDomainAdvisory(tenantDomain)}`);
+        }
+      }
       /* Kept once the host has enrolled, so a record never names a start that did not serve; in the background, since
          nothing waits on it, and a failure is said once: the next start checks in full, as this one would have. */
       validation?.commit().catch((error: unknown) => {
@@ -333,6 +415,7 @@ export async function startTenantServing(
     let stopping: Promise<void> | undefined;
     const stop = (code: number) => {
       stopWatching?.();
+      hostRouter?.close();
       // Under a parent that holds the port, it stops handing this host connections before it closes.
       return (stopping ??= (releaseForDev() ?? Promise.resolve())
         .then(() => owner.retire())
@@ -389,20 +472,43 @@ export async function startTenantServing(
       await owner.retire();
       throw new Error(`Tenant deployment files changed during authentication startup${which(changedFiles)}; restart.`);
     }
-    /* MISTRI_JOBS=off: shot and grade look at an App and must not change its database, which a scheduled job does
-       (cli/serve.ts says the same of a single App). The endpoints still answer; nothing is scheduled or sent. */
+    /* MISTRI_JOBS=off or jobsMode: 'disabled' / 'manual': scheduled jobs and timers are held back. */
+    const jobsMode = opts.embedded?.jobsMode;
     const startJobs = (): void => {
       if (!owner.jobs) return;
+      if (jobsMode === 'disabled') {
+        console.log('mistri: jobs and effects are off (jobsMode: "disabled"): nothing is scheduled.');
+        return;
+      }
       const jobsOff = process.env.MISTRI_JOBS === 'off';
-      if (jobsOff) console.log('mistri: jobs and effects are off (MISTRI_JOBS=off): nothing is scheduled.');
-      else for (const line of jobLines) console.log(`mistri: ${line}`);
+      if (jobsOff) {
+        console.log('mistri: jobs and effects are off (MISTRI_JOBS=off): nothing is scheduled.');
+      } else if (jobsMode === 'manual') {
+        console.log('mistri: jobs are in manual mode: scheduled jobs and timers wait for handler.runJob().');
+      } else {
+        for (const line of jobLines) console.log(`mistri: ${line}`);
+      }
       owner.jobs.start({ scheduled: !jobsOff });
     };
     if (opts.embedded) {
+      if (api) console.log(apiServingLine(loaded.app, api, true, apiBase));
       for (const line of unsweptBuckets([loaded.app], owner.filesSwept)) console.log(`mistri: ${line}`);
       startJobs();
       console.log(`  ${loaded.app.name}: mounted at ${appHome(mount, loaded.app.id)} (tenant membership isolation enabled)`);
-      return { server: owner.server, mount, close: () => stop(0) };
+      return {
+        server: owner.server,
+        mount,
+        apiBasePath: apiBase,
+        oauthWellKnown: Boolean(api && oauthServer?.apps.includes(loaded.app.id)),
+        ...(owner.jobs
+          ? {
+              runJob: (name: string, runOptions?: { tenantId?: string; timeoutMs?: number }) =>
+                owner.jobs!.runNow(name, runOptions?.timeoutMs, runOptions?.tenantId),
+            }
+          : {}),
+        notifyChange: owner.notifyChange,
+        close: () => stop(0),
+      };
     }
     owner.server.on('error', (error: NodeJS.ErrnoException) => {
       console.error(
@@ -421,7 +527,7 @@ export async function startTenantServing(
       console.log(
         'mistri: tenant membership isolation enabled; explicit selection required. Contexts currently expire after at most five minutes.',
       );
-      if (api) console.log(apiServingLine(loaded.app, api, true));
+      if (api) console.log(apiServingLine(loaded.app, api, true, apiBase));
       for (const line of unsweptBuckets([loaded.app], owner.filesSwept)) console.log(`mistri: ${line}`);
       // One job host, after enrollment: it starts once the listener is up.
       startJobs();
@@ -440,6 +546,7 @@ export async function startTenantServing(
     return undefined;
   } catch (error) {
     stopWatching?.();
+    hostRouter?.close();
     observer?.stop();
     const headline = refusalHeadline(error);
     /* A save that landed while a supervised child was starting is not a failure: close cleanly and exit with

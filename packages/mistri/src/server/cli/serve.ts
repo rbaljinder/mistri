@@ -25,7 +25,9 @@ import { assertAppScopes, mergeAppPages } from '../app/appScopes.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
-import { ensureAppLive, liveStartupLines, settleLiveStartup } from '../live/liveBinding.js';
+import { ensureAppLive, liveStartupLines, liveSyncOn, settleLiveStartup } from '../live/liveBinding.js';
+import { buildLiveNotificationEntry, liveStoreOf, validateLiveNotification, type LiveChangeNotification } from '../live/liveStore.js';
+import { bareTable, type LiveEntry } from '../../adapters/live/liveChange.js';
 import { closeLiveStreams } from '../live/liveStream.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
 import { closeAgentStreams } from '../http/agentStreamRoute.js';
@@ -44,7 +46,7 @@ import { assertApiReadStartupComposition } from './api-read-startup-options.js';
 import { apiReadStartupOptions, apiServingLine, exposureLines, proxyIdentityLines } from '@mistriwork/engine/server/cli/startupOptions.js';
 import { refusalReasons } from '@mistriwork/engine/server/evidence.js';
 import { authoringApp } from '@mistriwork/engine/server/http/refusalReport.js';
-import { appHome, outward, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
+import { appHome, outward, parseBasePath, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { appPublicLinks, configurePublicLinks, type PublicLinkRender } from '../links/publicLink.js';
 import { adviseConnectionLimits } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { startTelemetry } from '@mistriwork/engine/adapters/telemetry/start.js';
@@ -87,8 +89,19 @@ export interface MountedServing {
   /** Never listened on: its `request` listeners are the whole pipeline, analytics' beacon included. */
   readonly server: Server;
   readonly mount: AddressMount;
+  /** Effective base path for App API routes (`/api/apps/...`), when separate from `mount.base` or matching it. */
+  readonly apiBasePath?: string;
+  /** True when OAuth well-known discovery routes are active alongside an App API. */
+  readonly oauthWellKnown?: boolean;
   /** The Apps served now, as a reload leaves them. Absent on a tenant App's server, which signs people in itself. */
   readonly apps?: () => readonly AppHost[];
+  /** Trigger a declared job (or machine timer) once on demand, awaiting completion. */
+  readonly runJob?: (
+    name: string,
+    options?: { tenantId?: string; timeoutMs?: number },
+  ) => Promise<Readonly<{ state: string; code: string | null; ran?: number }>>;
+  /** Notify active `/api/live` subscribers of an out-of-band database write. */
+  readonly notifyChange?: (changes: readonly LiveChangeNotification[]) => Promise<void>;
   /** The same shutdown a signal runs, short of exiting the process. */
   close(): Promise<void>;
 }
@@ -143,6 +156,18 @@ export async function startServing(
     process.exitCode = 1;
     return undefined;
   }
+  const rawApiBase = opts.embedded?.apiBasePath ?? opts.apiBasePath ?? config.apiBasePath;
+  let apiBase = mount.base;
+  if (rawApiBase !== undefined) {
+    try {
+      apiBase = parseBasePath(rawApiBase, opts.apiBasePath !== undefined ? '--api-base-path' : 'apiBasePath');
+    } catch (error) {
+      console.error(`mistri: ${startupReport(error)}`);
+      if (opts.embedded) throw error;
+      process.exitCode = 1;
+      return undefined;
+    }
+  }
   const hasTestControl = process.env.NODE_ENV === 'test' && (process.env.MISTRI_TEST_CONTROL?.length ?? 0) >= 32;
   /* Held in a variable rather than inlined because createApp reads it per
      request: an app reload swaps `pages`, `app` and `appLoadError` here and
@@ -170,7 +195,10 @@ export async function startServing(
     policy: undefined as HttpAppPolicy | undefined,
     policyUnavailable: false as boolean | string,
     apiReads: undefined as
-      | (NonNullable<ReturnType<typeof apiReadStartupOptions>> & { engine: ReturnType<typeof assertApiReadStartupComposition> })
+      | (NonNullable<ReturnType<typeof apiReadStartupOptions>> & {
+          engine: ReturnType<typeof assertApiReadStartupComposition>;
+          apiBasePath?: string;
+        })
       | undefined,
     diagnostics: diagnosticsFromEnvironment(process.env.MISTRI_DIAGNOSTICS),
     bound: {
@@ -450,10 +478,31 @@ export async function startServing(
   }
   try {
     const apiOff = process.env.MISTRI_API === 'off';
-    const apiOptions =
-      !apiOff && !opts.embedded && loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+    const embeddedApiOff = opts.embedded?.api === false;
+    let apiOptions = !apiOff && !embeddedApiOff && loadedApps.length === 1 ? apiReadStartupOptions(opts, loadedApps[0].app.api) : undefined;
+    if (apiOptions && opts.embedded && opts.embedded.api === undefined && apiOptions.network && loadedApps[0].app.api?.network !== true) {
+      console.error(
+        `mistri: warning: "${loadedApps[0].app.name}" declares api, which is loopback-only (api.network is not true), ` +
+          'while publicOrigin is beyond loopback; the App API is disabled. Set api.network: true in the App to serve it, or pass api: false to silence this warning.',
+      );
+      apiOptions = undefined;
+    } else if (!apiOptions && loadedApps.some((loaded) => Boolean(loaded.app.api))) {
+      const reason = apiOff
+        ? 'MISTRI_API=off is set'
+        : embeddedApiOff
+          ? 'api: false was passed to createHandler'
+          : loadedApps.length > 1
+            ? 'multiple Apps are served by one server'
+            : 'the App API is disabled';
+      for (const loaded of loadedApps) {
+        if (loaded.app.api) {
+          console.error(`mistri: warning: "${loaded.app.name}" declares an api block, but the App API is disabled (${reason}).`);
+        }
+      }
+    }
     serving.apiReads = apiOptions && {
       ...apiOptions,
+      apiBasePath: apiBase,
       engine: assertApiReadStartupComposition(
         loadedApps,
         registry.configs(),
@@ -545,7 +594,7 @@ export async function startServing(
       ];
       /* The OAuth authorization server issues tokens for the App's network
          API: served only beside that API, never as a door to nothing. */
-      const oauth = apiOff ? undefined : oauthServerOf(registry);
+      const oauth = apiOff || embeddedApiOff ? undefined : oauthServerOf(registry);
       if (oauth?.apps.includes(host.app.app.id) && !serving.apiReads) {
         await Promise.all([earlyWork, checkMissingTables()]);
         if (stopping) return undefined;
@@ -1227,10 +1276,13 @@ export async function startServing(
       : [];
     const startBackground = (): boolean => {
       try {
-        /* MISTRI_JOBS=off: shot and grade look at an App and must not change its database, which a scheduled job does.
-           The endpoints inbound jobs answer still answer; nothing is scheduled or sent. */
-        const jobsOff = process.env.MISTRI_JOBS === 'off';
-        if (jobsOff && (jobHost || effectHost)) console.log('mistri: jobs and effects are off (MISTRI_JOBS=off): nothing is scheduled.');
+        /* MISTRI_JOBS=off or jobsMode: 'disabled': nothing is scheduled or sent in this process.
+           The endpoints inbound jobs answer still answer. */
+        const jobsOff = process.env.MISTRI_JOBS === 'off' || opts.embedded?.jobsMode === 'disabled';
+        if (jobsOff && (jobHost || effectHost)) {
+          const why = opts.embedded?.jobsMode === 'disabled' ? 'jobsMode: "disabled"' : 'MISTRI_JOBS=off';
+          console.log(`mistri: jobs and effects are off (${why}): nothing is scheduled.`);
+        }
         if (jobHost || inbound) {
           jobApp.current = () => serving.apps[0].app.app;
           if (!jobsOff) for (const line of jobLines) console.log(`mistri: ${line}`);
@@ -1251,11 +1303,94 @@ export async function startServing(
         return false;
       }
     };
+    const notifyChange = async (changes: readonly LiveChangeNotification[]): Promise<void> => {
+      if (!changes.length) return;
+      const validated = changes.map((item) => validateLiveNotification(item));
+      if (!liveSyncOn()) return;
+      const byConnection = new Map<string, LiveEntry[]>();
+      const releases: Array<() => void> = [];
+      try {
+        const loadedResources = new Map<AppHost, Awaited<ReturnType<typeof loadAppRuntimeResources>>>();
+        for (const host of serving.apps) {
+          const entry = appEntrypoint(host, registry);
+          if (!entry) continue;
+          loadedResources.set(
+            host,
+            await loadAppRuntimeResources(registry, host.app.app, entry, (id) => releases.push(registry.lease(id))),
+          );
+        }
+        for (const change of validated) {
+          let matchedConnection: string | undefined;
+          let matchedPhysical: string | undefined;
+          let liveSkipped = false;
+          let appLive = false;
+          for (const [host, resources] of loadedResources) {
+            const app = host.app.app;
+            const qualified = change.source ? `${change.source}.${change.table}` : undefined;
+            const targetBare = bareTable(change.table);
+            const table =
+              (qualified ? resources.schema.tables.find((t) => t.id === qualified) : undefined) ??
+              resources.schema.tables.find((t) => t.id === change.table) ??
+              resources.schema.tables.find((t) => {
+                if (change.source && app.resources?.[t.id]?.source !== change.source) return false;
+                const phys = resources.toPhysical(t.id);
+                return phys === change.table || bareTable(phys) === targetBare;
+              });
+            if (!table) continue;
+            if (app.resources?.[table.id]?.live === false) {
+              liveSkipped = true;
+              break;
+            }
+            appLive = Boolean(app.live);
+            matchedPhysical = resources.toPhysical(table.id);
+            matchedConnection = resources.connectionFor(table.id);
+            break;
+          }
+          if (liveSkipped) continue;
+          if (!matchedConnection || !matchedPhysical) {
+            throw new Error(`notifyChange: unknown table "${change.table}".`);
+          }
+          if (!appLive) continue;
+          const entry = buildLiveNotificationEntry(matchedPhysical, change);
+          if (!entry) continue;
+          const bucket = byConnection.get(matchedConnection) ?? [];
+          bucket.push(entry);
+          byConnection.set(matchedConnection, bucket);
+        }
+      } finally {
+        for (const release of releases.reverse()) release();
+      }
+      for (const [connection, entries] of byConnection) {
+        if (!entries.length) continue;
+        await registry.open(connection);
+        const adapter = registry.dialedAdapter(connection);
+        if (!adapter) continue;
+        const store = liveStoreOf(adapter);
+        if (!store?.append || !(await store.ready().catch(() => false))) continue;
+        await store.append({ at: Date.now(), actor: '', tenant: null, entries });
+      }
+    };
     if (opts.embedded) {
       if (!startBackground()) throw new Error('Background workers could not start.');
       listening = true;
       for (const host of serving.apps) console.log(`  ${host.app.app.name}: mounted at ${appHome(mount, host.app.app.id)}`);
-      return { server: activeServer, mount, apps: () => serving.apps, close: () => exit(0) };
+      if (serving.apiReads) for (const host of serving.apps) console.log(apiServingLine(host.app.app, serving.apiReads, false, apiBase));
+      const oauth = apiOff || embeddedApiOff ? undefined : oauthServerOf(registry);
+      return {
+        server: activeServer,
+        mount,
+        apiBasePath: apiBase,
+        oauthWellKnown: Boolean(serving.apiReads && oauth && serving.apps.some((host) => oauth.apps.includes(host.app.app.id))),
+        apps: () => serving.apps,
+        ...(jobHost
+          ? {
+              runJob: (name: string, runOptions?: { tenantId?: string; timeoutMs?: number }) =>
+                jobHost.runNow(name, runOptions?.timeoutMs, runOptions?.tenantId),
+            }
+          : {}),
+        notifyChange,
+        close: () => exit(0),
+      };
     }
     /* A busy port is a normal thing, not a stack trace.
 
@@ -1330,7 +1465,7 @@ export async function startServing(
        is easy to guess wrong. */
       for (const host of serving.apps)
         console.log(`  ${host.app.app.name}: http://${shown}:${opts.port}${appHome(mount, host.app.app.id)}`);
-      if (serving.apiReads) for (const host of serving.apps) console.log(apiServingLine(host.app.app, serving.apiReads));
+      if (serving.apiReads) for (const host of serving.apps) console.log(apiServingLine(host.app.app, serving.apiReads, false, apiBase));
       if (nothingToOpen) {
         /* Said here rather than left for the browser to explain, because
          somebody who meant to pass a database and mistyped the flag is

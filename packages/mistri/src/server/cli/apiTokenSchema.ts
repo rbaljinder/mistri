@@ -10,6 +10,7 @@ import { loadAppRuntimeResources, type RuntimeResources } from '../app/appRuntim
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { commandsOf } from '../stores/commandStores.js';
+import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';
 
 /** Command-catalog evidence from the same catalog read as the schema, for
  * command token issuance only: where each logical resource is bound, whether
@@ -63,18 +64,9 @@ export async function loadSqliteTokenSchema(
     );
     if (matches.length !== 1) throw new Error('Unconfigured or ambiguous App connection.');
     const selected = matches[0];
-    const url = selected.url;
-    if (
-      selected.http ||
-      !url ||
-      url.trim() !== url ||
-      /[\p{Cc}\p{Cs}]/u.test(url) ||
-      /\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/.test(url) ||
-      url.startsWith('~') ||
-      /^[a-z][a-z0-9+.-]*:/i.test(url)
-    )
-      throw new Error('A literal SQLite file path is required.');
-    const path = resolve(url);
+    const normalized = selected.http ? undefined : normalizeLiteralSqlitePath(selected.url);
+    if (!normalized) throw new Error('A literal SQLite file path is required.');
+    const path = resolve(normalized);
     const observe = () => {
       const canonical = realpathSync(path),
         stat = statSync(canonical, { bigint: true });

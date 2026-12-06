@@ -3,7 +3,7 @@
  * and what it may spend. The declaration only narrows: every read and every
  * proposal is still the person's own, under their grants (docs/assistant.md). */
 
-import { isAppIcon, type AppIconName } from '@mistriwork/engine/shared/appIcons.js';
+import { parseIcon, type AppIconName } from '@mistriwork/engine/shared/appIcons.js';
 import { parseComponentDecl, parsePropDecls, type ComponentDecl, type ComponentPropDecl } from '@mistriwork/engine/shared/appComponents.js';
 import {
   parseAssistantWebhooks,
@@ -921,7 +921,7 @@ function parseAgents(
       throw new Error(`${at}.name is a non-empty string of at most 48 characters.`);
     if (a.description !== undefined && (typeof a.description !== 'string' || !a.description.trim() || a.description.trim().length > 240))
       throw new Error(`${at}.description is a non-empty string of at most 240 characters.`);
-    if (a.icon !== undefined && !isAppIcon(a.icon)) throw new Error(`${at}.icon names "${String(a.icon)}", which is not a known App icon.`);
+    const icon = a.icon === undefined ? undefined : parseIcon(a.icon, at);
     if (a.instructions !== undefined && (typeof a.instructions !== 'string' || !a.instructions.trim()))
       throw new Error(`${at}.instructions is a non-empty string.`);
     if (a.model !== undefined && (typeof a.model !== 'string' || !/^[a-z0-9][a-z0-9.-]*$/.test(a.model)))
@@ -965,7 +965,7 @@ function parseAgents(
       id,
       name: a.name.trim(),
       ...(a.description !== undefined ? { description: (a.description as string).trim() } : {}),
-      ...(a.icon !== undefined ? { icon: a.icon as AppIconName } : {}),
+      ...(icon !== undefined ? { icon } : {}),
       ...(a.instructions !== undefined ? { instructions: (a.instructions as string).trim() } : {}),
       ...(a.model !== undefined ? { model: a.model as string } : {}),
       ...(agentProvider ? { provider: agentProvider } : {}),

@@ -1,7 +1,6 @@
 import { isPromise } from 'node:util/types';
 import { admitTenant } from '@mistriwork/engine/adapters/poolAdmission.js';
-import { inZone } from '../commands/currentZone.js';
-import { appZone, readerZone, zoneColumn } from '../../shared/appZone.js';
+import { resolveTenantPolicyRows } from '../policy/tenantPolicyDb.js';
 import { TransactionOperations, TransactionOutcomeUnknown, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { CommandTransactionFailure, TrialRolledBack, type CommandJournal } from '../../adapters/commands/commandJournal.js';
 import { refusalKeep } from '../commands/commandErrors.js';
@@ -311,7 +310,8 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
         let rows!: RowScope,
           grants!: ResourceAccess,
           profile!: Readonly<Record<string, TenantValue>>,
-          kept = false;
+          kept = false,
+          policyDbTouched = false;
         const admit = async (first: boolean) => {
           for (let fresh = first; ; fresh = true) {
             let admitted: { evidence: TenantMembershipEvidence; kept: boolean };
@@ -334,12 +334,18 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
               const acting = actingPrincipal(request, principal);
               profile = await readSharedProfile(reader, app, principal.tenantId);
               active();
-              /* The policy is the App's own code, and counts its day in this tenant's zone (`currentZone()`): the profile's
-                 `tenant.<column>` where `ui.timezone` names one, else the App's. A zone in a row its scope reads comes later. */
-              const named = zoneColumn(app.ui);
-              const zone = (named?.resource === 'tenant' ? readerZone(profile[named.column]) : undefined) ?? appZone(app.ui);
-              const authored = delivered(inZone(zone, () => authoredRows(acting, Object.freeze({ tenant: profile })))),
-                policy = isPromise(authored) ? await authored : authored;
+              const resolvedPolicy = await resolveTenantPolicyRows({
+                app,
+                ownership,
+                principal: acting,
+                tenant: profile,
+                bind: () => reader.bindReads(principal!, member),
+                resolveRows: authoredRows,
+                now,
+                assertActive: active,
+              });
+              const policy = resolvedPolicy.rows;
+              policyDbTouched = resolvedPolicy.touched;
               active();
               rows = composeTenantReadScope(
                 ownership,
@@ -362,13 +368,13 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
         for (let again = false; ; again = true) {
           const admitted = principal!;
           /* Anything this request observes outside its one transaction — a
-           lookup's reads, advice, a flag — is proven by its own snapshot when
+           lookup's reads, advice, a flag, or a policy db read — is proven by its own snapshot when
            it is read, and then once more by the release fence, after the last
            of it. Pre-transaction reads that completed before a committing write
            transaction began are strictly ordered before that transaction's
            FOR SHARE fence and COMMIT, so the committed transaction proves the
            membership continuously across both. */
-          let outside = false,
+          let outside = policyDbTouched,
             outsideRunning = 0,
             advisoryFenced = false;
           const trackOutside = <R>(work: () => Promise<R>): Promise<R> => {

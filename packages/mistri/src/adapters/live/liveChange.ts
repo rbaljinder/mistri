@@ -196,6 +196,11 @@ function liveChangesCommitted(): void {
   }
 }
 
+/** Wake live-sync hubs in this process after an out-of-band change row has been appended. */
+export function notifyLiveChangesCommitted(): void {
+  liveChangesCommitted();
+}
+
 /* ---------- one transaction's capture ---------- */
 
 /** What the capture needs from its transaction: a row by key on the writer, and the append. */

@@ -204,6 +204,7 @@ test('published policy declaration graph supports consumer types without exposin
     'TenantHistoryImage',
     'TenantMembershipEvidence',
     'TenantPolicyOwnership',
+    'TenantRowsContext',
     'ViaCondition',
     'defineAppRowPolicy',
     'defineAppTenantPolicy',

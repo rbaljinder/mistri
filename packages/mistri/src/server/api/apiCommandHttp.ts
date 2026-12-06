@@ -73,7 +73,7 @@ export function createApiCommandHttp<
     acquire(): Promise<Owner>;
     deliver(
       owner: Owner,
-      kind: ApiCommandRoute['kind'] | 'spec',
+      kind: ApiCommandRoute['kind'] | 'spec' | 'whoami',
       credential: string,
       envelope: unknown,
       signal: AbortSignal,
@@ -155,8 +155,10 @@ export function createApiCommandHttp<
     return path.endsWith('/$openapi') || path.endsWith('/$openapi.yaml');
   };
   const isDocs = (raw: string) => servesSpec && Boolean(api.explorer) && raw.split('?')[0].endsWith('/$docs');
+  const isWhoami = (raw: string) => servesSpec && raw.split('?')[0].endsWith('/$whoami');
   // Command routes only; a normalization alias still reaches the raw parser.
-  const claims = (raw: string) => claimsApiNamespace(raw) && (/\/commands(?:\/|$)/.test(raw.split('?')[0]) || isSpec(raw) || isDocs(raw));
+  const claims = (raw: string) =>
+    claimsApiNamespace(raw) && (/\/commands(?:\/|$)/.test(raw.split('?')[0]) || isSpec(raw) || isDocs(raw) || isWhoami(raw));
   return Object.freeze({
     prepare: async (): Promise<void> => {
       currentHost();
@@ -184,7 +186,7 @@ export function createApiCommandHttp<
       req.once('aborted', disconnect);
       res.once('close', disconnect);
       if (req.aborted || res.destroyed || res.writableEnded) cancellation.abort();
-      const readOnly = isDocs(req.url ?? '') || isSpec(req.url ?? '');
+      const readOnly = isDocs(req.url ?? '') || isSpec(req.url ?? '') || isWhoami(req.url ?? '');
       const work = Promise.resolve().then(async () => {
         let client: string | undefined;
         try {
@@ -240,9 +242,10 @@ export function createApiCommandHttp<
             return true;
           }
           const spec = isSpec(req.url ?? '');
+          const whoami = isWhoami(req.url ?? '');
           let route: ApiCommandRoute | undefined;
           let specYaml = false;
-          if (!spec) {
+          if (!spec && !whoami) {
             try {
               route = parseApiCommandRoute(req.url);
             } catch {
@@ -305,7 +308,7 @@ export function createApiCommandHttp<
             refuseEarly(res, 'unauthenticated');
             return true;
           }
-          if (spec) {
+          if (spec || whoami) {
             let parsed: ReturnType<typeof parseApiReadRoute>;
             try {
               parsed = parseApiReadRoute(req.url);
@@ -314,14 +317,14 @@ export function createApiCommandHttp<
               return true;
             }
             if (
-              (parsed.operationId !== '$openapi' && parsed.operationId !== '$openapi.yaml') ||
+              (whoami ? parsed.operationId !== '$whoami' : parsed.operationId !== '$openapi' && parsed.operationId !== '$openapi.yaml') ||
               parsed.appId !== app.id ||
               parsed.version !== api.version
             ) {
               refuseEarly(res, 'not_found');
               return true;
             }
-            specYaml = parsed.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
+            if (spec) specYaml = parsed.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
           }
           // The token's own budget, before the owner does any work for it.
           const spent = admission.spend(credential);
@@ -367,7 +370,7 @@ export function createApiCommandHttp<
               throw error;
             }
           }
-          await engine.deliver(active, route?.kind ?? 'spec', credential, envelope, cancellation.signal, (answer) => {
+          await engine.deliver(active, route?.kind ?? (whoami ? 'whoami' : 'spec'), credential, envelope, cancellation.signal, (answer) => {
             // Hand the bytes to the socket on the owner's stack, with no
             // asynchronous gap after its final authorization.
             currentHost();

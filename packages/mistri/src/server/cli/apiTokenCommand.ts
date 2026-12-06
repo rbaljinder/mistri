@@ -4,7 +4,7 @@ import type { Writable } from 'node:stream';
 import { assertApiTokenSecretId } from '../api/apiTokenSecret.js';
 import { describeFailure, MaintenanceRefusal } from './apiTokenRefusal.js';
 
-const API_TOKEN_USAGE = `mistri api-token <provision|issue|inspect|revoke> --app <dir> --config <file> --store-id <uuid>
+const API_TOKEN_USAGE = `mistri api-token <provision|issue|inspect|revoke> --app <dir> --config <file> [--store-id <uuid>]
   issue:   --subject <native-account-id> --actor <native-account-id>
            --role <role> (repeatable) --label <label> --expires-at <UTC-instant>
            [--operation <operation-id> (repeatable) | --deny-all-operations]

@@ -39,10 +39,25 @@ import { ownerFields, type ServiceAnchors, type TenantServices } from './tenantS
 import { createBusinessCommandAuthorizer } from '../commands/businessCommandAuthorization.js';
 import { getCommandEvents, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import type { CommandResultReference } from '../commands/scopedBusinessCommandAccess.js';
+import {
+  createInboundHost,
+  inboundEndpoint,
+  inboundFileRule,
+  inboundSecretProblems,
+  InboundNoTenant,
+  type InboundHost,
+} from '../jobs/inboundHost.js';
 import { serviceActor } from '../jobs/jobAuthorization.js';
 import type { JobCommandBinding } from '../jobs/jobCommands.js';
 import { openJobHost, type BuiltInJob, type JobHost } from '../jobs/jobHost.js';
-import { jobDeployment, jobGrantProblems, machineTimers, type JobDeployment } from '../jobs/jobLoader.js';
+import {
+  defaultAttemptTimeoutMs,
+  jobDeployment,
+  jobGrantProblems,
+  jobStorePolicy,
+  machineTimers,
+  type JobDeployment,
+} from '../jobs/jobLoader.js';
 import {
   capturedJobModule,
   JobDeclarationError,
@@ -100,7 +115,36 @@ export function tenantJobDeployment(
   } catch {
     return refuse('the tenant store binding is invalid.');
   }
-  const deployment = jobDeployment(module, {
+  const pinned = pinJobs(module, options.commands);
+  for (const endpoint of pinned.inbound.values()) {
+    const runs = Object.hasOwn(options.commands, endpoint.command.id) ? options.commands[endpoint.command.id] : undefined;
+    if (!runs)
+      refuse(`inbound endpoint "${endpoint.name}" runs command "${endpoint.command.id}", which the commands module does not register.`);
+    if (runs!.realm === 'platform')
+      refuse(
+        `inbound endpoint "${endpoint.name}" runs platform command "${endpoint.command.id}"; an inbound delivery acts for one tenant, so it runs a tenant command.`,
+      );
+    if (runs!.public)
+      refuse(`inbound endpoint "${endpoint.name}" runs command "${endpoint.command.id}", which is public: only its public form runs it.`);
+    if (runs!.source !== owner.source.id)
+      refuse(
+        `inbound endpoint "${endpoint.name}" runs command "${endpoint.command.id}", which is not on the tenant App's source "${owner.source.id}".`,
+      );
+  }
+  if (!pinned.jobs.size && !pinned.workflows.size && !pinned.mail && !pinned.integrations && pinned.inbound.size) {
+    const store = jobStorePolicy(pinned, owner.appId);
+    return Object.freeze({
+      appId: owner.appId,
+      sourceId: owner.source.id,
+      events: Object.freeze({ appId: owner.appId, storeId: owner.storeId, sourceId: owner.source.id }),
+      destinations: Object.freeze([]),
+      workflowDestinations: Object.freeze([]),
+      anchor: [...pinned.inbound.values()][0]!.command.id,
+      store,
+      attemptTimeoutMs: defaultAttemptTimeoutMs(store.leaseMs),
+    });
+  }
+  const deployment = jobDeployment(pinned, {
     appId: owner.appId,
     commands: options.commands,
     events: { scope: 'tenants', store: (sourceId) => ({ appId: owner.appId, storeId: owner.storeId, sourceId }) },
@@ -341,6 +385,30 @@ function tenantJobProblems(
         `mail receive.attachments names "${attachments}", and command "${module.mail!.receive!.command.id}" does not write it.`,
       );
   }
+  // An inbound delivery acts for one tenant: its principal holds tenant service roles alone.
+  for (const endpoint of module.inbound.values()) {
+    if (module.principals.get(endpoint.runAs)!.some((role) => !Object.hasOwn(roles, role) || roles[role].realm === 'platform')) {
+      problems.push(
+        `principal "${endpoint.runAs}" runs inbound endpoint "${endpoint.name}", which acts for one tenant, so every role it holds must be a tenant-realm role.`,
+      );
+    }
+    if (module.integrations?.webhooks?.has(endpoint.name)) {
+      problems.push(
+        `inbound endpoint "${endpoint.name}" shares its name with an integration webhook; each endpoint under /api/inbound/ must have a distinct name.`,
+      );
+    }
+    if (endpoint.files !== undefined) {
+      const command = registry[endpoint.command.id];
+      if (!app.resources?.[endpoint.files]?.file)
+        problems.push(
+          `inbound endpoint "${endpoint.name}" takes files into "${endpoint.files}", which is not a file resource of App "${app.id}".`,
+        );
+      else if (!command?.write?.includes(endpoint.files))
+        problems.push(
+          `inbound endpoint "${endpoint.name}" takes files into "${endpoint.files}", and command "${endpoint.command.id}" does not write it.`,
+        );
+    }
+  }
   // A workflow is one tenant's, always: its steps run tenant commands within that tenant.
   for (const workflow of module.workflows.values()) {
     if (module.principals.get(workflow.runAs)!.some((role) => !Object.hasOwn(roles, role) || roles[role].realm === 'platform')) {
@@ -391,6 +459,15 @@ export function assertTenantJobs(
       authorizer.authorize(command, serviceActor(app.id, runAs, module.principals.get(runAs)!));
     } catch {
       refuse(`principal "${runAs}" cannot run command "${command}" for ${what}: its roles must read the command's whole footprint.`);
+    }
+  }
+  for (const endpoint of module.inbound.values()) {
+    try {
+      authorizer.authorize(endpoint.command.id, serviceActor(app.id, endpoint.runAs, module.principals.get(endpoint.runAs)!));
+    } catch {
+      refuse(
+        `principal "${endpoint.runAs}" cannot run command "${endpoint.command.id}" for inbound endpoint "${endpoint.name}": its roles must read the command's whole footprint.`,
+      );
     }
   }
   assertTenantFlows(module, app, registry, owned, connection);
@@ -496,7 +573,6 @@ export function bindTenantJobs(options: TenantJobsOptions) {
   const module = pinJobs(capturedJobModule(raw.module), registry);
   // What a maker can write, known before the tenant App serves (makerWrites.ts).
   noteMakerModule(app.id, module);
-  if (module.inbound.size) refuse('inbound endpoints are not served on a tenant App: a delivery has no tenant to act for.');
   // Derived again, never taken from a caller: the deployment enrollment attested.
   const deployment = tenantJobDeployment(module, {
     binding: { appId: app.id, storeId: identity.storeId, source: identity.source },
@@ -847,16 +923,30 @@ export function bindTenantJobs(options: TenantJobsOptions) {
       }),
     );
   }
+  /* Each defineInbound endpoint is a delivery part of its own: its service principal and its one tenant command. */
+  for (const endpoint of module.inbound.values()) {
+    const roles = module.principals.get(endpoint.runAs)!,
+      access = resolveAppAccess(app, ownership.schema, [...roles]);
+    mailParts.set(
+      `inbound:${endpoint.name}`,
+      Object.freeze({
+        runAs: endpoint.runAs,
+        roles,
+        grants: validation ? { ...access, validation } : access,
+        commands: new Set([endpoint.command.id]),
+      }),
+    );
+  }
 
   /**
    * A binding for a delivery that is not a job's attempt — a message in, a
-   * held message out, a signed link opened — as the mail part's principal in
-   * one tenant. It reads the tenant's anchors now and refuses unless the
-   * tenant and the platform are active; the writer fences those versions to
-   * COMMIT, as a job's attempt does.
+   * held message out, a signed link opened, an inbound webhook — as the part's
+   * principal in one tenant. It reads the tenant's anchors now and refuses
+   * unless the tenant and the platform are active; the writer fences those
+   * versions to COMMIT, as a job's attempt does.
    */
   const deliver = async (
-    part: 'receive' | 'send' | 'links' | `integration:${string}`,
+    part: 'receive' | 'send' | 'links' | `integration:${string}` | `inbound:${string}`,
     tenantId: string,
     signal?: AbortSignal,
   ): Promise<JobCommandBinding> => {
@@ -955,6 +1045,18 @@ export function bindTenantJobs(options: TenantJobsOptions) {
     bind,
     deliver,
     serve,
+    /** Whether `tenantId` and `@platform` are active now, for inbound endpoint admission before verifying a delivery. */
+    activeTenant: async (tenantId: string): Promise<boolean> => {
+      if (retired) return false;
+      let tenant: string;
+      try {
+        tenant = parseTenantSelector([tenantId]);
+      } catch {
+        return false;
+      }
+      const anchors = captureTenantData(await reader.readServiceAnchors(tenant));
+      return !retired && anchors.platformVersion !== null && anchors.tenantVersion !== null;
+    },
     /** Whom a job at times per tenant runs for at a slot: the tenants active now. */
     tenants: async () => (await reader.readActiveTenants()).map((tenant) => tenant.id),
     /** The same, each with its zone: the one its profile row names, else the App's own (`timezone: 'tenant'`). */
@@ -1055,6 +1157,85 @@ export function tenantDecisionProviders(enrollment: object): readonly string[] |
   return Object.freeze([...new Set([...decisions.values()].flatMap((decision) => decision.providers))].sort());
 }
 
+/** A tenant deployment's job host, carrying its verified `defineInbound` handler when the module declares any. */
+export type TenantJobHost = JobHost & {
+  /** Verified `defineInbound` endpoints (`/api/inbound/{name}/{tenant}`), when the module declares any. */
+  readonly inbound?: InboundHost;
+};
+
+async function buildTenantInbound(
+  jobs: TenantJobs,
+  options: Readonly<{
+    environment?: NodeJS.ProcessEnv;
+    now?: () => number;
+    warn?: (message: string) => void;
+  }>,
+): Promise<{ readonly host: InboundHost; readonly close: () => Promise<void> }> {
+  const environment = options.environment ?? process.env;
+  const missing = inboundSecretProblems(jobs.module, environment);
+  if (missing.length) throw new JobDeclarationError(missing.join(' '));
+  const { openIntegrationStore } = await import('../../adapters/integrations/integrationStore.js');
+  const store = await openIntegrationStore(jobs.target);
+  try {
+    const own = new Set(jobs.module.inbound.keys());
+    const hasIntegrations = Boolean(jobs.module.integrations?.webhooks?.size);
+    const inner = createInboundHost({
+      endpoints: [...jobs.module.inbound.values()].map((endpoint) =>
+        inboundEndpoint(endpoint, environment, inboundFileRule(jobs.app, endpoint)),
+      ),
+      appId: jobs.app.id,
+      principals: jobs.module.principals,
+      tenants: true,
+      active: jobs.activeTenant,
+      deliveries: store,
+      ...(options.now ? { now: options.now } : {}),
+      ...(options.warn ? { warn: options.warn } : {}),
+      bind: async ({ endpoint, tenant }) => {
+        try {
+          return await jobs.deliver(`inbound:${endpoint}`, tenant);
+        } catch {
+          throw new InboundNoTenant();
+        }
+      },
+    });
+    const host: InboundHost = Object.freeze<InboundHost>({
+      async handle(req, res, url) {
+        if (!url.pathname.startsWith('/api/inbound/')) return false;
+        const [name = ''] = url.pathname.slice('/api/inbound/'.length).split('/');
+        // Where integrations also serve webhooks, leave unknown names for their handler to answer or 404.
+        if (hasIntegrations && !own.has(name)) return false;
+        return inner.handle(req, res, url);
+      },
+    });
+    return { host, close: () => store.close() };
+  } catch (error) {
+    await store.close().catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Opens the verified `defineInbound` handler (`/api/inbound/{name}/{tenant}`) for a tenant deployment whose jobs
+ * module declares inbound endpoints without background jobs (where `openTenantJobHost` returns undefined).
+ */
+export async function openTenantInboundHost(
+  enrollment: object,
+  options: Readonly<{
+    environment?: NodeJS.ProcessEnv;
+    now?: () => number;
+    warn?: (message: string) => void;
+  }> = {},
+): Promise<(InboundHost & { stop(): Promise<void> }) | undefined> {
+  const owned = runtimes.get(enrollment);
+  if (!owned || !owned.jobs.module.inbound.size) return undefined;
+  const built = await buildTenantInbound(owned.jobs, options);
+  let stopped: Promise<void> | undefined;
+  return Object.freeze({
+    handle: built.host.handle,
+    stop: () => (stopped ??= built.close()),
+  });
+}
+
 /**
  * The one job host a tenant deployment runs, opened after enrollment over the
  * runtime it bound; undefined when it was enrolled without jobs. One at a
@@ -1063,7 +1244,7 @@ export function tenantDecisionProviders(enrollment: object): readonly string[] |
  *
  * `app` is what each attempt's grants are asked of, the enrolled App unless
  * given; the command is authorized against the enrolled App as well, so it can
- * only narrow. `now`, `idleMs`, `maxIdleMs` and `wakeInProcess` are the job host's own.
+ * only narrow. `now`, `idleMs`, `maxIdleMs`, `manual` and `wakeInProcess` are the job host's own.
  */
 export async function openTenantJobHost(
   enrollment: object,
@@ -1071,8 +1252,13 @@ export async function openTenantJobHost(
     now?: () => number;
     idleMs?: number;
     maxIdleMs?: number;
+    manual?: boolean;
     wakeInProcess?: false;
     app?: () => AppDef;
+    /** Environment variables for `defineInbound` secret resolution; defaults to `process.env`. */
+    environment?: NodeJS.ProcessEnv;
+    /** Diagnostic warning sink for inbound delivery failures. */
+    warn?: (message: string) => void;
     /** The server's own work beside the App's jobs: each tenant's file sweep (tenantAuthenticatedHttp.ts). */
     builtIn?: readonly BuiltInJob[];
     /** The tenant source the deployment reads and writes, whose runtime tables (record history) retention sweeps beside the job store. */
@@ -1082,15 +1268,16 @@ export async function openTenantJobHost(
     /** The tenant policy's `decisions`: each tenant's daily calls and how long its rows are kept. */
     decisionPolicy?: import('../policy/appTenantPolicy.js').TenantDecisionPolicy;
   }> = {},
-): Promise<JobHost | undefined> {
+): Promise<TenantJobHost | undefined> {
   const owned = runtimes.get(enrollment);
   if (!owned) return undefined;
-  // A module of only mail or integrations runs no jobs: their loops are their own hosts', and no job store opens.
+  // A module of only mail, integrations, or inbound runs no jobs: no job store opens (use openTenantInboundHost for inbound-only).
   if (!runsJobs(owned.jobs.module)) return undefined;
   if (owned.open) return denyTenant();
   owned.open = true;
   const { jobs } = owned;
   let decide: import('../decide/decideHost.js').DecisionRuntime | undefined;
+  let inbound: { readonly host: InboundHost; readonly close: () => Promise<void> } | undefined;
   try {
     let builtIn = options.builtIn ?? [];
     /* The App's `retention`, once a day on the platform: the runtime tables are one set shared by every tenant and aged by
@@ -1131,6 +1318,9 @@ export async function openTenantJobHost(
       const { serveDecisions } = await import('../decide/decisionServing.js');
       serveDecisions(enrollment, jobs.app.id, jobs.module.decisions.values(), decide.store);
     }
+    if (jobs.module.inbound.size) {
+      inbound = await buildTenantInbound(jobs, options);
+    }
     const host = await openJobHost({
       ...(decide ? { decide } : {}),
       module: jobs.module,
@@ -1151,15 +1341,18 @@ export async function openTenantJobHost(
       ...(options.now ? { now: options.now } : {}),
       ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       ...(options.maxIdleMs === undefined ? {} : { maxIdleMs: options.maxIdleMs }),
+      ...(options.manual !== undefined ? { manual: options.manual } : {}),
       ...(options.wakeInProcess === false ? { wakeInProcess: false as const } : {}),
     });
     let stopped: Promise<void> | undefined;
     return Object.freeze({
       ...host,
+      ...(inbound ? { inbound: inbound.host } : {}),
       stop: () =>
         (stopped ??= (async () => {
           if (decide) (await import('../decide/decisionServing.js')).serveDecisions(enrollment, jobs.app.id, []);
           await host.stop();
+          await inbound?.close();
         })().finally(() => {
           owned.open = false;
         })),
@@ -1168,6 +1361,7 @@ export async function openTenantJobHost(
     owned.open = false;
     if (decide) (await import('../decide/decisionServing.js')).serveDecisions(enrollment, jobs.app.id, []);
     await decide?.store.close().catch(() => {});
+    await inbound?.close().catch(() => {});
     throw error;
   }
 }

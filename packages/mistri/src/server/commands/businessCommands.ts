@@ -249,6 +249,12 @@ export interface BusinessCommandContext extends CommandContextBase {
    * platform's triage, where no one tenant is meant.
    */
   readonly tenant?: Readonly<Record<string, TenantValue>>;
+  /**
+   * In a tenant App, the identifier of the tenant this command runs in — matching `lookup`'s `tenantId` (the signed-in
+   * member's tenant, the job's tenant, or a placed public form's destination tenant). Absent off a tenant App, on the
+   * platform realm, and in platform triage.
+   */
+  readonly tenantId?: string;
   /** A placed public form's admitted destination, captured by its source owner.
    * This is not native tenant membership and carries no binding or anchors. */
   readonly placement?: Readonly<{ tenantId: string }>;
@@ -320,6 +326,8 @@ export interface BusinessCommandLookupContext extends CommandContextBase {
    * keyed by it) happens here rather than holding the writer in the handler. Absent off a tenant App.
    */
   readonly tenant?: string;
+  /** In a tenant App, the identifier of the tenant this command runs in, consistent with `handle`'s `tenantId`. */
+  readonly tenantId?: string;
   readonly record?: UntypedRow;
   readonly records?: readonly UntypedRow[];
 }
@@ -385,6 +393,7 @@ type CommandHandlerContext<
   readonly publicLink: CommandPublicLink;
   readonly intake?: BusinessCommandContext['intake'];
   readonly tenant?: BusinessCommandContext['tenant'];
+  readonly tenantId?: BusinessCommandContext['tenantId'];
   readonly placement?: BusinessCommandContext['placement'];
   readonly draft?: SavedDraftContext;
   readonly files?: BusinessCommandContext['files'];
@@ -429,6 +438,8 @@ type CommandLookupContext<
   readonly integrations: IntegrationCallsOf<Uses>;
   /** In a tenant App, the tenant this command runs in, known before the transaction; absent off a tenant App. */
   readonly tenant?: string;
+  /** In a tenant App, the identifier of the tenant this command runs in, consistent with `handle`'s `tenantId`. */
+  readonly tenantId?: string;
 } & RecordPart<RowOf<Src, Target>, Names<Many, Pub>>;
 
 /** A definition's `initial` context: every footprint table read-only, and the target — none for a form's command. */

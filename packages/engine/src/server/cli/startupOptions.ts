@@ -31,10 +31,25 @@ export function apiReadStartupOptions(opts: Options, api?: Readonly<{ integers: 
   /* Listening beyond loopback — another interface, a name other than this
      machine's, or behind a proxy — is the operator's half of the network
      opt-in; the App's `api.network: true` is the other, checked once the App
-     is loaded (assertApiReadStartupComposition). */
+     is loaded (assertApiReadStartupComposition). Loopback names in
+     `allowedHosts` (such as `localhost:3000` or `[::1]:4111`) do not widen
+     exposure beyond loopback. */
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1']);
+  const isLoopbackAllowedHost = (entry: string): boolean => {
+    const trimmed = entry.trim().toLowerCase();
+    if (loopbackHosts.has(trimmed)) return true;
+    if (trimmed.startsWith('[')) {
+      const end = trimmed.indexOf(']');
+      if (end < 0) return false;
+      const host = trimmed.slice(1, end);
+      const rest = trimmed.slice(end + 1);
+      return loopbackHosts.has(host) && (rest === '' || /^:\d{1,5}$/.test(rest));
+    }
+    return loopbackHosts.has(trimmed.replace(/:\d{1,5}$/, ''));
+  };
   const network =
-    !['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1'].includes(opts.host) ||
-    opts.allowedHosts.length > 0 ||
+    !loopbackHosts.has(opts.host.toLowerCase()) ||
+    opts.allowedHosts.some((entry) => !isLoopbackAllowedHost(entry)) ||
     opts.trustProxy.length > 0 ||
     opts.trustProxyHops !== undefined ||
     opts.trustProxyCloudflare ||
@@ -53,8 +68,10 @@ export function apiServingLine(
   app: Readonly<{ name: string; id: string; api?: Readonly<{ version: number; explorer?: true }> }>,
   api: Readonly<{ requestsPerMinute: number; network?: true }>,
   tenant = false,
+  apiBasePath = '',
 ): string {
-  const at = `/api/apps/${app.id}/v${app.api?.version ?? 1}`;
+  const prefix = apiBasePath.replace(/\/+$/, '');
+  const at = `${prefix}/api/apps/${app.id}/v${app.api?.version ?? 1}`;
   const extras = [`MCP at ${at}/$mcp`, ...(app.api?.explorer ? [`Explorer at ${at}/$docs`] : [])].join(', ');
   return (
     `${product()}: "${app.name}" API at ${at} (${extras}) ` +

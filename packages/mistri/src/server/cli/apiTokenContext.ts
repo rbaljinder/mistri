@@ -10,6 +10,7 @@ import type { ConnectionConfig } from '@mistriwork/engine/server/connections.js'
 import { appAuthStore } from '../auth/auth.js';
 import { assertAuthStoreSeparation, captureAuthStoreExclusion } from '../auth/authStoreSeparation.js';
 import { expandEnv } from '@mistriwork/engine/server/auth/credentials.js';
+import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';
 
 const refuse = (): never => {
   throw new Error('SQLite token maintenance context is unavailable.');
@@ -32,17 +33,9 @@ function lock(path: string): string | undefined {
   }
 }
 function pathOnly(value: string): string {
-  if (
-    typeof value !== 'string' ||
-    !value ||
-    value.trim() !== value ||
-    /[\p{Cc}\p{Cs}]/u.test(value) ||
-    value.includes('${') ||
-    value.startsWith('~') ||
-    /^[a-z][a-z0-9+.-]*:/i.test(value)
-  )
-    return refuse();
-  return resolve(value);
+  const normalized = normalizeLiteralSqlitePath(value, { allowBareDollar: true });
+  if (!normalized) return refuse();
+  return resolve(normalized);
 }
 
 export async function resolveSqliteTokenRevokeContext(loadedApps: readonly LoadedApp[], configured: readonly ConnectionConfig[]) {

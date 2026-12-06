@@ -10,7 +10,6 @@ import { validateBusinessCommandReferences } from '../commands/businessCommandLo
 import { commandReferenceCatalogProblem } from '../commands/businessCommandReferenceChecks.js';
 import { describeShape } from '../commands/commandShapes.js';
 import { renderApiOutputSchema } from './apiOutputSchema.js';
-import { genericWriteOf } from '../commands/genericWriteBrand.js';
 import { publicActorId } from '../../shared/publicActor.js';
 import { apiJudgment } from './apiRefusals.js';
 
@@ -98,10 +97,6 @@ export function scopedCommandCatalog(
     } else {
       if (!authorizer.creates(id))
         fail(id, 'API-only untargeted commands require future shared reference integration [api-command-no-record]');
-      // A generic create is the platform's own; any other names a signed-in form it shares.
-      const forms = Object.values(app.views).filter((view) => isFormView(view) && !view.public && view.command.id === id);
-      if (!forms.length && !genericWriteOf(command))
-        fail(id, 'untargeted exposure requires an existing signed-in form [api-command-no-record]');
     }
     const read = command.read.map((local) => logicalResource(app, command.source, local));
     /* One App API request reads one connection. The authorizer keeps a
