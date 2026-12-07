@@ -671,8 +671,8 @@ test('A7: mistri migrate up --no-check applies migrations and skips check phase;
     await writeFile(
       join(dir, 'app.json'),
       JSON.stringify({
-        id: 'taksal',
-        name: 'Taksal',
+        id: 'studio',
+        name: 'Studio',
         data: { connection: 'main' },
         ui: { pwa: true },
         views: { items: { kind: 'list', from: 'item' } },
@@ -711,11 +711,11 @@ test('A7: mistri migrate up --no-check applies migrations and skips check phase;
 });
 
 test('A7: single-App root-mounted PWA manifest uses root start_url/scope and standalone display', () => {
-  const urls = pwaUrls({ base: '', apps: { taksal: '' } }, 'taksal');
+  const urls = pwaUrls({ base: '', apps: { studio: '' } }, 'studio');
   assert.equal(urls.manifest, '/manifest.webmanifest');
   assert.equal(urls.start, '/');
   assert.equal(urls.scope, '/');
-  const manifest = JSON.parse(pwaManifest({ name: 'Taksal' }, { light: '#f8f9fa', dark: '#111827' }, urls)) as Record<string, unknown>;
+  const manifest = JSON.parse(pwaManifest({ name: 'Studio' }, { light: '#f8f9fa', dark: '#111827' }, urls)) as Record<string, unknown>;
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
