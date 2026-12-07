@@ -7,6 +7,14 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.5.2 — 2026-12-07
+
+Ships the new `porcelain` built-in look (light *Porcelain* + dark *Obsidian*), removes redundant `sage` and `bloom` built-in looks, eliminates toolbar chip soup across built-in looks, and polishes `workshop`, `parlor`, and the rest of the built-in look gallery.
+
+- **New built-in look: `porcelain` (`#197`).** Added Mistri's 10th built-in look combining a quiet neo-minimalist day palette (*Porcelain*: warm alabaster `#f7f7f5` sidebar with floating white active slot, pure `#ffffff` edge-to-edge canvas, mineral-indigo cobalt accent, optical Inter, unboxed divided KPI strips, hairline tables, quiet dot statuses) with an atmospheric dark studio (*Obsidian*: `#090b10` / `#0c0f15` / `#131722` layered surfaces with top-edge sheen, crisp monochrome `#ffffff` primary CTAs, filled ice-indigo workflow markers, and sentence-case underlined tabs over tracked uppercase table/KPI labels).
+- **Anti-chip-soup & dark-surface polish across built-in looks (`#197`).** Upgraded `filters: 'quiet'` triggers to borderless inline ghost triggers with magnifying-glass search fields (`workshop`, `lumen`, `atelier`, `gallery`, `parlor`, `porcelain`), de-chipped base `.applist-count` to unboxed tabular numerals, added dark-mode `--shadow-edge` top sheen across dark cards, and removed redundant `sage` and `bloom` built-in looks while preserving shared recipe stylesheets (`sageLook.css`, `tilesLook.css`).
+- **Polished `workshop`, `parlor`, and remaining built-in looks (`#197`).** Added `parts.ground` and muted `nav.group` sidebar headings to `workshop` and `parlor`; switched `workshop` to quiet ghost filters, crisp warm-paper `#faf7f0` light active slot, and solid Safety Orange workflow markers + connectors; restored `parlor`'s warm stone (`#f8f4ef`) and deep velvet plum (`#120e1a`) canvas framing with airier card table headers and accent-rimmed active workflow pills; refined `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, and `signal` (calmer `500` table headers, softened dark record hairlines, multi-step `CommandForm` progress & warm note); and refreshed all built-in look documentation screenshots.
+
 ## 1.5.1 — 2026-12-06
 
 Ships the Wave 3 performance sweep across API hot paths, cold start and SSR bundle splitting, multi-tenant connection/admin/job scale, and API commands/MCP/search, plus refreshed apples-to-apples Chirper API, 30s ISR, and dynamic SSR benchmarks.

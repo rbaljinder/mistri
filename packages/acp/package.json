@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/acp",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Agent Client Protocol (ACP) host runtime, stdio MCP client, and coding-agent presets (Claude Code, Codex, Gemini) for mistri Apps, wired to SandboxAdapter, PermissionBroker, and scoped MCP bridges with zero extra runtime dependencies.",
   "keywords": [
     "mistri",
@@ -44,10 +44,10 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@mistriwork/engine": "1.5.1"
+    "@mistriwork/engine": "1.5.2"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.5.1"
+    "@mistriwork/mistri": "1.5.2"
   },
   "engines": {
     "node": ">=24"
