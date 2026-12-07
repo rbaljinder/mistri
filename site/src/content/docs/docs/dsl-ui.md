@@ -21,7 +21,7 @@ ui: {
 `logo` is either a curated App icon or `{ src, dark?, mark? }` naming a local
 image file inside the App directory served from its own origin, never an
 external URL. `theme.preset` is one of the
-built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`) or one registered with
+built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain`) or one registered with
 `defineTheme`; `accent`, `radius` and `font`
 adjust it. `currency` is US dollars unless the App says otherwise, and a money
 rule names its own only for a column in another. `site` configures a dedicated
@@ -200,7 +200,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `branding.themes[][kind=theme].extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `bloom`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `sage`, `signal`, `workshop`. Used in `examples/apps/lintel/hearth.ts`. |
+| `branding.themes[][kind=theme].extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `signal`, `workshop`. Used in `examples/apps/lintel/hearth.ts`. |
 
 ## `branding.themes[][kind=theme].extends[kind=theme]`
 
@@ -743,7 +743,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | --- | --- | --- | --- |
 | `ui.theme[kind=fromRecord].by` | `"host"` · `"tenant"` | Stable |  One of `host`, `tenant`. Used in `examples/apps/lintel/pages/resident.ts`. |
 | `ui.theme[kind=fromRecord].fallback` | object | Stable |  |
-| `ui.theme[kind=fromRecord].fallback.preset` | `"workshop"` · `"lumen"` · `"mono"` · `"ledger"` · `"atelier"` · `"graphite"` · `"gallery"` · `"parlor"` · `"signal"` | Stable |  One of `atelier`, `bloom`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `sage`, `signal`, `workshop`. Used in `examples/apps/tick/app.ts`. |
+| `ui.theme[kind=fromRecord].fallback.preset` | `"workshop"` · `"lumen"` · `"mono"` · `"ledger"` · `"atelier"` · `"graphite"` · `"gallery"` · `"parlor"` · `"signal"` · `"porcelain"` | Stable |  One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `signal`, `workshop`. Used in `examples/apps/tick/app.ts`. |
 | `ui.theme[kind=fromRecord].fields` | object | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `ui.theme[kind=fromRecord].fields.about` | string | Stable |  Used in `examples/apps/lintel/views.ts`. |
 | `ui.theme[kind=fromRecord].fields.accent` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
@@ -897,7 +897,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `theme.extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `bloom`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `sage`, `signal`, `workshop`. Used in `examples/apps/lintel/app.ts`. |
+| `theme.extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `signal`, `workshop`. Used in `examples/apps/lintel/app.ts`. |
 
 ## `theme file: theme.extends[kind=theme]`
 

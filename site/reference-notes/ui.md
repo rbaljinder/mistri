@@ -12,7 +12,7 @@ ui: {
 `logo` is either a curated App icon or `{ src, dark?, mark? }` naming a local
 image file inside the App directory served from its own origin, never an
 external URL. `theme.preset` is one of the
-built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`) or one registered with
+built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain`) or one registered with
 `defineTheme`; `accent`, `radius` and `font`
 adjust it. `currency` is US dollars unless the App says otherwise, and a money
 rule names its own only for a column in another. `site` configures a dedicated

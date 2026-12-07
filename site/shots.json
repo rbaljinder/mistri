@@ -267,6 +267,48 @@
       }
     },
     {
+      "file": "looks/parlor.webp",
+      "app": "lintel",
+      "route": "/leases",
+      "as": "manager",
+      "viewport": "desk",
+      "look": "parlor",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "file": "looks/signal.webp",
+      "app": "lintel",
+      "route": "/leases",
+      "as": "manager",
+      "viewport": "desk",
+      "look": "signal",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "file": "looks/porcelain.webp",
+      "app": "lintel",
+      "route": "/leases",
+      "as": "manager",
+      "viewport": "desk",
+      "look": "porcelain",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
       "file": "looks/tidelight-compare.webp",
       "app": "lintel",
       "route": "/leases/1",

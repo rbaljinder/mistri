@@ -220,11 +220,16 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       onSignal: '#15130f',
       chart: '#4369f0',
     },
-    /* Signal's cobalt palette wears its electric telemetry blue (#3457e6 light, #7396ff dark). */
+    /* Signal's cobalt palette wears its electric telemetry blue (#3457e6 light, #7396ff dark); Porcelain wears mineral
+       indigo by day (#3b4cca) and atmospheric ice-indigo by night (#818cf8). */
     looks: {
       signal: {
         light: { accent: '#3457e6', link: '#2a49cc', soft: '#eaefff', focus: '#5c79f2', chart: '#3457e6' },
         dark: { accent: '#7396ff', link: '#8dabff', soft: '#182347', focus: '#5272e6', chart: '#7396ff' },
+      },
+      porcelain: {
+        light: { accent: '#3b4cca', link: '#3342b8', soft: '#eef0fd', focus: '#6675e0', chart: '#3b4cca' },
+        dark: { accent: '#818cf8', link: '#98a2ff', soft: '#1c2142', focus: '#636ee0', chart: '#818cf8' },
       },
     },
   },
@@ -608,6 +613,19 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
          focus ring, slot marker and lead chart series while the primary button stays stark carbon ink / chalk. */
       return {
         accent: tone.accent,
+        accentSoft: tone.soft,
+        link,
+        focus: tone.focus,
+        nav: { accent: tone.navAccent ?? link },
+        chart: ledSeries(series, tone.chart),
+      };
+    case 'porcelain':
+      /* Quiet neo-minimalist by day, atmospheric obsidian studio by night: the palette colors the accent, soft wash,
+         light-mode primary CTA, links, focus ring, sidebar tick and lead chart series while dark mode keeps crisp
+         monochrome white primary actions over neutral obsidian surfaces. */
+      return {
+        accent: tone.accent,
+        ...(mode === 'light' ? { primary: tone.accent, ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}) } : {}),
         accentSoft: tone.soft,
         link,
         focus: tone.focus,

@@ -213,12 +213,24 @@
     --shadow-modal: 0 24px 64px var(--scrim), 0 8px 24px var(--scrim), var(--shadow-edge);
     --shadow-control: 0 1px 2px var(--scrim-light);
   }
+  :root[data-theme-style][data-look-elevation='hairline']:not([data-theme='light'])
+    :is(.app-mode .page-field-card, .app-mode .page-side-card),
+  :root[data-theme-style][data-look-elevation='hairline'][data-look-table='card']:not([data-theme='light'])
+    .app-mode .table-wrap:has(table) {
+    box-shadow: var(--shadow-edge);
+  }
 }
 :root[data-theme-style][data-theme='dark'] {
   --shadow-pop: 0 8px 24px var(--scrim), var(--shadow-edge);
   --shadow-panel: 0 12px 36px var(--scrim), var(--shadow-edge);
   --shadow-modal: 0 24px 64px var(--scrim), 0 8px 24px var(--scrim), var(--shadow-edge);
   --shadow-control: 0 1px 2px var(--scrim-light);
+}
+:root[data-theme-style][data-look-elevation='hairline'][data-theme='dark']
+  :is(.app-mode .page-field-card, .app-mode .page-side-card),
+:root[data-theme-style][data-look-elevation='hairline'][data-look-table='card'][data-theme='dark']
+  .app-mode .table-wrap:has(table) {
+  box-shadow: var(--shadow-edge);
 }
 /* Sentence-case record eyebrows: applies to every look whose label role is not uppercase or small-caps
    (Workshop, Parlor, custom themes) rather than only when workshopLook.css is loaded. */
@@ -642,6 +654,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
      3.5:1 field-edge filter controls on pure white so black rules and inverted tabs anchor the hierarchy, and crisp
      pure-ink uppercase column heads directly over the 2px black rule. */
   :root[data-look-nav='inverted'] .applist-count {
+    padding: 1px var(--space-3);
     border-radius: 0;
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--line);
@@ -1094,6 +1107,114 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
     color: var(--ink);
   }
+  /* Hairline workflow markers (Porcelain / Obsidian): solid accent current marker and accent passed connector. */
+  :root[data-look-workflow='markers'][data-look-elevation='hairline'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
+    background: var(--accent);
+  }
+  :root[data-look-workflow='markers'][data-look-elevation='hairline'] .workflow-steps[data-ordered] li[aria-current='step'] .workflow-marker::before {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  /* Porcelain open divided KPI strip: unboxed vertical hairlines on bright light canvas; elevated card with sheen in Obsidian dark. */
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-cards {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card:first-child {
+    padding-inline-start: 0;
+  }
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card-label {
+    font-size: var(--text-sm);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-cards {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-edge);
+    }
+    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card:first-child {
+      padding-inline-start: var(--space-5);
+    }
+    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card-label {
+      font-size: var(--type-label-size, var(--text-xs));
+      text-transform: uppercase;
+      letter-spacing: var(--type-label-tracking, var(--track-caps));
+    }
+  }
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-cards {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-edge);
+  }
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card:first-child {
+    padding-inline-start: var(--space-5);
+  }
+  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card-label {
+    font-size: var(--type-label-size, var(--text-xs));
+    text-transform: uppercase;
+    letter-spacing: var(--type-label-tracking, var(--track-caps));
+  }
+  /* Underlined tabs on edge-pane looks (Porcelain) stay calm sentence-case words while table/record labels keep tracked capitals. */
+  :root[data-look-tabs='underline'][data-look-pane='edge'] :is(.tab, :where(body.app-mode) .page-tab) {
+    font-size: var(--text-md);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  /* Quiet neutral active window pill on edge-pane tint looks (Porcelain). */
+  :root[data-look-windows='tint'][data-look-pane='edge'] .dash-window[aria-pressed='true'] {
+    background: var(--raised);
+    color: var(--ink);
+  }
+  /* Workshop keyed workflow markers: Safety Orange filled current marker and passed connector matching primary verbs. */
+  :root[data-look-workflow='markers'][data-look-buttons='keyed'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
+    background: var(--primary);
+  }
+  :root[data-look-workflow='markers'][data-look-buttons='keyed'] .workflow-steps[data-ordered] li[aria-current='step'] .workflow-marker::before {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-look-buttons='keyed']:not([data-theme='light']) :is(.app-mode .page-field-card, .app-mode .page-side-card, .dash-strip .home-cards) {
+      box-shadow: var(--shadow-edge);
+    }
+  }
+  :root[data-look-buttons='keyed'][data-theme='dark'] :is(.app-mode .page-field-card, .app-mode .page-side-card, .dash-strip .home-cards) {
+    box-shadow: var(--shadow-edge);
+  }
+  /* Parlor hero card tables: lighter warm-cream header band so white rounded cards feel airy and modern. */
+  :root[data-look-table='card'][data-look-header='hero'] {
+    --table-head-ground: color-mix(in srgb, var(--raised) 45%, var(--surface));
+  }
+  /* Porcelain active sidebar slot: crisp 2px accent bar + delicate hairline frame (accent-tinted in Obsidian dark). */
+  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
+    --nav-current-mark: inset 2px 0 0 var(--nav-accent);
+    box-shadow: var(--nav-current-mark);
+  }
+  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']
+    :is(#table-list, .mobile-nav-list)
+    button[aria-current='true']:not(:focus-visible) {
+    outline: 1px solid var(--nav-line);
+    outline-offset: -1px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']:not([data-theme='light'])
+      :is(#table-list, .mobile-nav-list)
+      button[aria-current='true']:not(:focus-visible) {
+      outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
+    }
+  }
+  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'][data-theme='dark']
+    :is(#table-list, .mobile-nav-list)
+    button[aria-current='true']:not(:focus-visible) {
+    outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
+  }
   /* Printed-page workflow (`fields: 'rail'` + `rules: 'ink'`, worn by Atelier): replace numbered circles with crisp
      horizontal rules above each step — 2px solid ink for passed and current steps, 1px hairline ahead — with a quiet
      check before completed step names. */
@@ -1242,8 +1363,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
       > :is(.applist-host, .landing-host)
       > .applist-head
       .applist-count {
+      padding: 1px var(--space-3);
+      border-radius: var(--pill-radius, var(--radius));
       background: var(--surface);
       border: 1px solid var(--line);
+      font: 500 var(--text-sm)/1.5 var(--sans);
       color: var(--ink-muted);
     }
     :root[data-look-header='hero'] .app-mode .page-head.has-record.is-room.has-avatar {

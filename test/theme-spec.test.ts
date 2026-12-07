@@ -31,7 +31,7 @@ const WORN: Record<string, Record<string, string>> = {
     steps: 'strip',
     lanes: 'tag',
     header: 'band',
-    filters: 'solid',
+    filters: 'quiet',
   },
   lumen: {
     nav: 'pill',
@@ -51,7 +51,7 @@ const WORN: Record<string, Record<string, string>> = {
     workflow: 'markers',
     banner: 'plain',
     steps: 'strip',
-    filters: 'solid',
+    filters: 'quiet',
   },
   mono: { nav: 'inverted', bar: 'ruled', tabs: 'inverted', stat: 'framed', links: 'underline', pane: 'edge' },
   ledger: {
@@ -197,6 +197,32 @@ const WORN: Record<string, Record<string, string>> = {
     pane: 'edge',
     filters: 'solid',
   },
+  porcelain: {
+    nav: 'slot',
+    bar: 'plain',
+    tabs: 'underline',
+    windows: 'tint',
+    stat: 'divided',
+    section: 'open',
+    fields: 'card',
+    table: 'hairline',
+    status: 'quiet',
+    board: 'strip',
+    chart: 'line',
+    buttons: 'accent',
+    links: 'plain',
+    rules: 'hairline',
+    avatar: 'round',
+    workflow: 'markers',
+    banner: 'plain',
+    steps: 'strip',
+    lanes: 'plain',
+    header: 'plain',
+    pane: 'edge',
+    filters: 'quiet',
+    required: 'optional-word',
+    formStep: 'ruled',
+  },
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
@@ -208,6 +234,7 @@ const SHAPE: Record<string, { elevation: string; title?: string }> = {
   gallery: { elevation: 'soft', title: '34px' },
   parlor: { elevation: 'soft', title: '34px' },
   signal: { elevation: 'hairline', title: '34px' },
+  porcelain: { elevation: 'hairline', title: '28px' },
 };
 
 const spec = (extra: Record<string, unknown> = {}) => ({
@@ -238,7 +265,7 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
   const parlor = themePreset('parlor')!;
   assert.equal(parlor.rhythm, 'house');
   assert.equal(parlor.type?.base, '14px');
-  assert.deepEqual(parlor.parts?.['nav.group'], { case: 'none', weight: 600 });
+  assert.deepEqual(parlor.parts?.['nav.group'], { ink: 'nav.muted', case: 'none', weight: 600 });
   assert.equal(parlor.light.rulesSection, parlor.light.line);
   assert.equal(parlor.dark.rulesSection, parlor.dark.line);
   const signal = themePreset('signal')!;

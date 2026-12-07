@@ -2045,7 +2045,7 @@ function projectFiles({
     '- `app.ts` — the App: its id, name, `home`, `nav` and `ui` — the look, logo and shell it was drafted with.',
     "  `ui.theme` names the look and the App's one colour. The looks, by what they are for: `lumen` an internal tool,",
     '  `parlor` a clinic or welcoming front-of-house workspace, `ledger` finance, `graphite` operations, `gallery` a',
-    '  public storefront or catalog, `atelier` reporting, `signal` telemetry, `mono` a terminal, `workshop` a dense desk.',
+    '  public storefront or catalog, `atelier` reporting, `signal` telemetry, `porcelain` calm minimalist, `mono` a terminal, `workshop` a dense desk.',
     "- `resources.ts` — what each table's records are called, how values dress, and each New form.",
     '- `views.ts`, `dashboard.ts` — the lists and the Overview.',
     '- `pages/` — record pages, one per file.',

@@ -946,10 +946,10 @@
      keeps (WCAG 1.4.11; a fill alone does not say where a field is), each filter not yet asked for a
      word behind a +, with no dashed edge (a dashed box per column read as a form left half-built), and an applied
      filter a quiet filled chip. The list's count beside its title is a figure in the faint ink, not a pill. */
-  :root[data-look-buttons='raised'] .applist-search {
+  :root:is([data-look-buttons='raised'], [data-look-filters='quiet']) .applist-search {
     position: relative;
   }
-  :root[data-look-buttons='raised'] .applist-search::before {
+  :root:is([data-look-buttons='raised'], [data-look-filters='quiet']) .applist-search::before {
     content: '';
     position: absolute;
     left: 10px;
@@ -960,6 +960,10 @@
     background: var(--ink-subtle);
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.75' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M10.5 10.5l3 3' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
     pointer-events: none;
+  }
+  :root[data-look-filters='quiet'] .applist-search-input {
+    padding-left: var(--space-7);
+    background: var(--surface);
   }
   :root[data-look-buttons='raised'] .applist-search-input {
     height: var(--control-h-sm);
@@ -982,19 +986,19 @@
   :root[data-look-buttons='raised']:not([data-look-filters='quiet']) .applist-search-input {
     background: var(--surface);
   }
-  /* `filters: 'quiet'`: a filter not yet asked for is a chip on the raised ground with no edge, a step darker under
-     a pointer. Its own recipe, worn by Lumen beside its raised buttons, so a theme may pick either without the other. */
+  /* `filters: 'quiet'`: zero chip soup — unapplied filters sit as borderless inline ghost triggers beside the search
+     field, lifting onto a quiet wash only on hover or when open, and becoming a chip only once active. */
   :root[data-look-filters='quiet'] .applist-add {
     height: var(--control-h-sm);
-    padding: 0 var(--space-3h);
-    border: 1px solid var(--line);
-    background: var(--surface);
+    padding: 0 var(--space-2h);
+    border: 1px solid transparent;
+    background: transparent;
     box-shadow: none;
-    color: var(--ink);
+    color: var(--ink-muted);
     font-weight: 500;
   }
   :root[data-look-filters='quiet'] .applist-add:is(:hover, [aria-expanded='true']) {
-    border-color: var(--line-strong);
+    border-color: transparent;
     background: var(--raised);
     color: var(--ink);
   }
@@ -1447,6 +1451,7 @@
   :root[data-look-workflow='pills'] .workflow-steps li[aria-current='step'] {
     color: var(--accent-ink);
     background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
   }
   :root[data-look-workflow='pills'] .workflow-steps li[data-reachable] .workflow-marker {
     border-color: var(--accent);

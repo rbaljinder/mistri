@@ -138,10 +138,9 @@ function withPalettes({ tinted, ...look }: HouseLook): ThemeSpec {
     softer titles at 600; Workshop's condensed bold at 700.
 
     Each wears every palette in lookPalettes.ts; its own colors are its
-    default palette's (Workshop's Safety orange, Lumen's Cobalt, Mono's and
-    Sage's Ink, which is each one's own ink, Ledger's Emerald, drawn in the
-    book's own deep green, Atelier's Safety orange at its rust depth,
-    Graphite's Teal), but Bloom, which is written in Violet and worn in Slate (`tinted`, below). */
+    default palette's (Workshop's, Atelier's and Gallery's Safety orange,
+    Lumen's and Porcelain's Cobalt, Mono's Ink, Ledger's Emerald, Graphite's
+    Teal, Parlor's Rose, and Signal's Violet). */
 const WRITTEN: readonly (HouseLook | VariantLook)[] = [
   {
     // The desk as a workbench, ported from a field report's theme, and
@@ -192,8 +191,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
           muted: '#4f483d',
           line: '#d8cfbe',
           accent: '#1b1813',
-          // The current entry: the ink at 7% over the paper, in the ink, its orange slot kept (workshopLook.css).
-          current: '#e3ded4',
+          // The current entry: a crisp warm-paper card clipped to the pegboard with its orange slot kept (workshopLook.css).
+          current: '#faf7f0',
           onCurrent: '#1b1813',
         },
         // Hairlines, not 2px of ink: a section and a table's heads stand on the rule a row does.
@@ -202,8 +201,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       },
       dark: {
         ground: '#121110',
-        surface: '#1a1917',
-        raised: '#24221f',
+        surface: '#1b1a17',
+        raised: '#252320',
         ink: '#efe9de',
         inkMuted: '#c2b9aa',
         inkSubtle: '#a59c8d',
@@ -252,6 +251,10 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       },
     },
     surface: { nav: { kind: 'grain' } },
+    parts: {
+      ground: { ground: 'ground' },
+      'nav.group': { ink: 'nav.muted' },
+    },
     // Compact, as the other looks: see Mono's density.
     density: 'compact',
     rhythm: 'house',
@@ -265,8 +268,8 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       tabs: 'rule',
       bar: 'ruled',
       buttons: 'keyed',
-      // A filter not yet asked for is a key on a solid edge, as the search beside it is, not a dashed place.
-      filters: 'solid',
+      // Unapplied filters sit as quiet borderless inline triggers beside the search field.
+      filters: 'quiet',
       rules: 'hairline',
       banner: 'plain',
       lanes: 'tag',
@@ -372,7 +375,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       board: 'strip',
       chart: 'gradient',
       buttons: 'raised',
-      filters: 'solid',
+      filters: 'quiet',
       rules: 'hairline',
       avatar: 'round',
       banner: 'plain',
@@ -850,9 +853,9 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         chart: ['#c2255c', '#2a55b8', '#177245', '#b06a00', '#7b3fa0', '#0e7c94', '#c04b2b', '#5a6381'],
       },
       dark: {
-        ground: '#171320',
-        surface: '#1e1929',
-        raised: '#272133',
+        ground: '#120e1a',
+        surface: '#1c1728',
+        raised: '#262035',
         ink: '#f3eef7',
         inkMuted: '#beb6cc',
         inkSubtle: '#a79fb8',
@@ -860,7 +863,7 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         lineStrong: '#5e5375',
         lineControl: '#8b82a0',
         status: { good: '#62d39a', warning: '#f3bb55', critical: '#ff8d84', info: '#9db8ff' },
-        nav: { ground: '#120f1a', ink: '#f3eef7', muted: '#a79fb8', line: '#2a2338' },
+        nav: { ground: '#0e0b15', ink: '#f3eef7', muted: '#a79fb8', line: '#2a2338' },
         rules: { section: '#352d45', head: '#352d45' },
         chart: ['#ff8fb3', '#8fb4ff', '#62d39a', '#f3bb55', '#c89eff', '#5ecce0', '#ff9478', '#9ea6c2'],
       },
@@ -880,7 +883,10 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
         nav: { weight: 500 },
       },
     },
-    parts: { 'nav.group': { case: 'none', weight: 600 } },
+    parts: {
+      ground: { ground: 'ground' },
+      'nav.group': { ink: 'nav.muted', case: 'none', weight: 600 },
+    },
     recipes: {
       nav: 'pill',
       bar: 'soft',
@@ -1011,6 +1017,112 @@ const WRITTEN: readonly (HouseLook | VariantLook)[] = [
       header: 'plain',
       pane: 'edge',
       filters: 'solid',
+    },
+  },
+  {
+    // Quiet neo-minimalist workspace by day (Porcelain) and atmospheric dark-first studio by night (Obsidian):
+    // alabaster sidebar (#f7f7f5) with a floating white active slot beside an edge-to-edge pure porcelain-white sheet
+    // (#ffffff) parted by whisper hairlines (#eaeae6); by night, deep obsidian-slate (#090b10 / #0c0f15 / #131722)
+    // with crisp monochrome white primary actions and ice-indigo micro-accents (#818cf8). Zero chip soup: open
+    // hairline tables, borderless inline ghost filters, unboxed tabular counts, open divided KPI strips, muted
+    // sidebar group headers, tracked uppercase micro-labels, and quiet dot status cues in optical Inter.
+    id: 'porcelain',
+    label: 'Porcelain',
+    defaultPalette: 'cobalt',
+    colors: {
+      light: {
+        ground: '#ffffff',
+        surface: '#ffffff',
+        field: '#ffffff',
+        raised: '#f4f4f2',
+        ink: '#141413',
+        inkMuted: '#52524e',
+        inkSubtle: '#666660',
+        line: '#eaeae6',
+        lineStrong: '#a0a09a',
+        lineControl: '#82827c',
+        status: { good: '#137a46', warning: '#9e5006', critical: '#c42b38', info: '#0b6d8a' },
+        nav: {
+          ground: '#f7f7f5',
+          ink: '#141413',
+          muted: '#52524e',
+          line: '#e8e8e4',
+          current: '#ffffff',
+          onCurrent: '#141413',
+        },
+        rules: { section: '#eaeae6', head: '#eaeae6' },
+        chart: ['#3b4cca', '#d946a8', '#0d9468', '#e06b0a', '#6534d8', '#0891b2', '#d9384a', '#666660'],
+      },
+      dark: {
+        ground: '#0c0f15',
+        surface: '#131722',
+        field: '#131722',
+        raised: '#1a2030',
+        ink: '#eef1f7',
+        inkMuted: '#aab4c7',
+        inkSubtle: '#8e99ae',
+        line: '#202636',
+        lineStrong: '#4f5a72',
+        lineControl: '#6c7892',
+        primary: '#ffffff',
+        onPrimary: '#0b0d11',
+        status: { good: '#4ade80', warning: '#fbbf24', critical: '#f87171', info: '#38bdf8' },
+        nav: {
+          ground: '#090b10',
+          ink: '#eef1f7',
+          muted: '#94a0b8',
+          line: '#191f2d',
+          current: '#171d2c',
+          onCurrent: '#eef1f7',
+        },
+        rules: { section: '#202636', head: '#202636' },
+        chart: ['#818cf8', '#f472d0', '#4ade9c', '#fb923c', '#ad91ff', '#38d3eb', '#ff7b89', '#8e99ae'],
+      },
+    },
+    shape: { radius: { control: '6px', field: '6px', pill: '6px', panel: '8px' }, elevation: 'hairline', border: { rule: '1px' } },
+    rhythm: 'house',
+    type: {
+      font: { ui: INTER, data: INTER, heading: INTER },
+      roles: {
+        title: { size: '28px', weight: 600, tracking: '-0.025em' },
+        heading: { size: '20px', weight: 600, tracking: '-0.02em' },
+        section: { size: '14px', weight: 600, tracking: '-0.01em' },
+        body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
+        label: { size: '11px', weight: 500, case: 'upper', tracking: '0.05em' },
+        figure: { size: '28px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
+        data: { features: ['tnum'] },
+        nav: { weight: 500 },
+      },
+    },
+    parts: {
+      ground: { ground: 'ground' },
+      'nav.group': { ink: 'nav.muted', weight: 500 },
+    },
+    recipes: {
+      nav: 'slot',
+      bar: 'plain',
+      tabs: 'underline',
+      windows: 'tint',
+      stat: 'divided',
+      section: 'open',
+      fields: 'card',
+      table: 'hairline',
+      status: 'quiet',
+      board: 'strip',
+      chart: 'line',
+      buttons: 'accent',
+      links: 'plain',
+      rules: 'hairline',
+      avatar: 'round',
+      workflow: 'markers',
+      banner: 'plain',
+      steps: 'strip',
+      lanes: 'plain',
+      header: 'plain',
+      pane: 'edge',
+      filters: 'quiet',
+      required: 'optional-word',
+      formStep: 'ruled',
     },
   },
 ];

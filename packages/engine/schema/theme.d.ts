@@ -1,5 +1,15 @@
 /** Built-in structural styles. Custom themes inherit one without changing app layout. */
-export type ThemeBase = 'workshop' | 'lumen' | 'mono' | 'ledger' | 'atelier' | 'graphite' | 'gallery' | 'parlor' | 'signal';
+export type ThemeBase =
+  | 'workshop'
+  | 'lumen'
+  | 'mono'
+  | 'ledger'
+  | 'atelier'
+  | 'graphite'
+  | 'gallery'
+  | 'parlor'
+  | 'signal'
+  | 'porcelain';
 
 /**
  * One mode's colors as a compiled theme holds them: `ThemeColors` flattened, each

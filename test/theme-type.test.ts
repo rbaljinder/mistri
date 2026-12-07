@@ -267,7 +267,7 @@ test("a theme's figures face: named, it is --figures-face; naming a data face al
   assert.match(String(themePreset('workshop')!.fonts?.figures), /^'IBM Plex Mono', 'IBM Plex Mono Fallback'/);
   /* Lumen, Atelier, Graphite, Gallery, Parlor and Signal are the built-ins that set no data column in a monospace:
      their digits are a column wide in the text face. Every other look keeps Plex Mono. */
-  const inText = ['lumen', 'atelier', 'graphite', 'gallery', 'parlor', 'signal'];
+  const inText = ['lumen', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain'];
   for (const preset of THEME_PRESETS)
     if (preset.fonts?.data && !inText.includes(preset.id)) assert.match(String(preset.fonts.figures), /IBM Plex Mono/, preset.id);
   for (const id of inText) assert.equal(themePreset(id)!.fonts?.figures, themePreset(id)!.fonts?.data, id);

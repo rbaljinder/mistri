@@ -231,7 +231,7 @@ Lintel wears a look of its own, Lumen with one recipe changed; an App that names
   ui: { theme: { preset: 'atelier' } },
 ```
 
-[Looks](/docs/looks/) shows all nine, and the fourteen palettes each offers.
+[Looks](/docs/looks/) shows all ten, and the fourteen palettes each offers.
 
 ## Common first refusals
 

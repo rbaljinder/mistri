@@ -237,7 +237,7 @@ A record under any list over its table opens at the table's canonical address
 A public form's page, /{app}/form/{view}, is opened signed out, as a visitor sees it.
     --theme <id|all>  with shot or grade: a built-in look (workshop, lumen,
                     mono, ledger, atelier, graphite, gallery,
-                    parlor, signal) or one of the App's own themes instead of the
+                    parlor, signal, porcelain) or one of the App's own themes instead of the
                     one it wears; with shot, all shoots every built-in
                     look, then the App's. The menu stands where that
                     theme suggests (shell.placement) unless the App's
@@ -404,7 +404,7 @@ Every color, recipe, type and shape after extends.
 mistri theme show <look|theme-id|.> [--app <dir>] [--diff <look|theme-id>] [--json]
 
 A built-in look (workshop, lumen, mono, ledger, atelier, graphite,
-gallery, parlor, signal), or a theme of the App in --app (else
+gallery, parlor, signal, porcelain), or a theme of the App in --app (else
 the current directory); . is the one the App wears. Every color in light
 and dark and each palette's changes, every recipe, the type and the shape,
 each value it inherits marked with where from: the look it extends, its

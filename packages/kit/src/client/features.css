@@ -2066,8 +2066,8 @@ body.app-mode th .pk { display: none; }
 :is(.applist-verb-mark, .applist-import-mark) { flex: none; }
 :is(.crumb-tools, .applist-head-tools) .applist-link { font-size: var(--text-sm); white-space: nowrap; }
 .applist-count {
-  padding: 1px var(--space-3); border-radius: 999px; background: var(--raised);
-  font: 500 var(--text-sm)/1.5 var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums;
+  padding: 0; border-radius: 0; background: transparent;
+  font: 400 var(--text-md)/1.5 var(--sans); color: var(--ink-subtle); font-variant-numeric: tabular-nums;
 }
 .applist-count-of { font: 400 var(--text-sm)/1.5 var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .crumb-tools :is(button, .export > button) { min-height: var(--control-h-sm); padding-block: var(--space-2); font-size: var(--text-sm); }
