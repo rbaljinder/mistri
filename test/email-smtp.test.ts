@@ -32,7 +32,7 @@ test('an email connection is checked when the file is read, and written back as 
   assert.deepEqual(serviceEntry(CONFIG_SECTIONS, read), entry({ auth: { username: '${SMTP_USER}', password: '${SMTP_PASSWORD}' } }));
   assert.throws(
     () => serviceConnectionOf(CONFIG_SECTIONS, entry({ url: 'https://smtp.example.com' }), 'mistri.json'),
-    /smtps:\/\/ \(TLS\), smtp:\/\/ \(STARTTLS\), or log:/,
+    /smtps:\/\/ \(TLS\), smtp:\/\/ \(STARTTLS\), resend:\/\/, postmark:\/\/, ses:\/\/, or log:/,
   );
   assert.throws(
     () => serviceConnectionOf(CONFIG_SECTIONS, entry({ url: 'smtps://me:secret@smtp.example.com' }), 'mistri.json'),

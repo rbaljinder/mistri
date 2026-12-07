@@ -604,7 +604,9 @@ async function appStoreSteps(
       Object.entries(registryOf).find(([id, command]) => command.integrations || getCommandEffects(command) || inbound.has(id))?.[1] ??
       commands[0];
     const deployment =
-      jobs.jobs.size || jobs.workflows.size ? jobLoader!.jobDeployment(jobs, { appId: app.id, commands: registryOf }) : undefined;
+      jobs.jobs.size || jobs.workflows.size
+        ? jobLoader!.jobDeployment(jobs, { appId: app.id, commands: registryOf, maxWriters: jobLoader!.POSTGRES_SOURCE_WRITERS })
+        : undefined;
     const sourceId = deployment ? deployment.sourceId : anchor?.source;
     const deliveries = deployment ? [...deployment.destinations, ...deployment.workflowDestinations].map(({ policy }) => policy) : [];
     add(

@@ -427,9 +427,9 @@ export type ResourceClientArgs<Path extends string> = string extends Path
     ? // Reverse the overlap check: /api/${string} can name a resource even though
       // that whole pattern is not assignable to any one known route.
       [Extract<ResourceHttpPath, ClientPath<Path>>] extends [never]
-      ? [body?: Record<string, unknown>]
+      ? [body?: Record<string, unknown>, signal?: AbortSignal]
       : [ClientPath<Path>] extends [ResourceHttpPath]
-        ? [body: ClientBody<ClientRoute<Path>> & { conn?: string | null }]
+        ? [body: ClientBody<ClientRoute<Path>> & { conn?: string | null }, signal?: AbortSignal]
         : never
     : never;
 /** Non-resource routes retain their existing contract outside this workstream. */

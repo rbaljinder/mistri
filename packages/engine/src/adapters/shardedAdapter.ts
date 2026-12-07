@@ -47,6 +47,10 @@ import {
   type ShardedTarget,
 } from './shardedScatter.js';
 
+import type { PoolRoleStats } from './poolMetrics.js';
+import type { RowScope } from '../shared/rowScope.js';
+import type { ScopedReads } from './adapter.js';
+
 /** Minimal opt-in lookup directory contract needed by `ShardedAdapter` for `id: 'directory'` tables. */
 interface ShardLookupResolver {
   getLookup(resource: string, lookupKey: string): Promise<Readonly<{ readonly shardId: string; readonly vbucket: number }> | undefined>;
@@ -57,6 +61,7 @@ interface ShardLookupResolver {
   putLookup?(
     entry: Readonly<{ readonly resource: string; readonly lookupKey: string; readonly shardId: string; readonly vbucket: number }>,
   ): Promise<void>;
+  removeLookup?(resource: string, lookupKey: string): Promise<boolean>;
 }
 
 interface ShardedAdapterOptions {
@@ -79,16 +84,25 @@ interface ShardedAdapterOptions {
 
 export interface ShardedAdapter extends Adapter {
   readonly router: ShardRouter;
+  /** Atomically swap the active `ShardRouter` snapshot (e.g. on control-plane topology change). */
+  setRouter(nextRouter: ShardRouter): void;
   /** Lazily open and return the underlying `Adapter` for one physical shard. */
   forShard(shardId: string): Promise<Adapter>;
   /** Run an ACID single-shard transaction anchored to the shard owning `shardKey`. */
   transactionFor<T>(shardKey: string | number, run: (tx: WriteTransaction, shardId: string) => Promise<T>): Promise<T>;
+  /** Run a row-scoped ACID single-shard transaction anchored to the shard owning `shardKey`. */
+  scopeTransactionFor<T>(
+    shardKey: string | number,
+    scope: RowScope,
+    run: (tx: WriteTransaction, catalog: DatabaseSchema, shardId: string) => Promise<T>,
+  ): Promise<T>;
   /** Every shard ID whose adapter has been lazily opened in this process. */
   openedShards(): readonly string[];
 }
 
 export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAdapter {
-  const { router, placements, lookup, defaultScatter = 'refuse', maxBoundedShards } = options;
+  let router = options.router;
+  const { placements, lookup, defaultScatter = 'refuse', maxBoundedShards } = options;
   const opened = new Map<string, Adapter>();
   const pending = new Map<string, Promise<Adapter>>();
   let cachedSchema: DatabaseSchema | undefined;
@@ -244,7 +258,12 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
 
   return {
     dialect: 'postgres',
-    router,
+    get router() {
+      return router;
+    },
+    setRouter(nextRouter: ShardRouter) {
+      router = nextRouter;
+    },
     forShard,
     openedShards: () => Object.freeze([...opened.keys()]),
 
@@ -489,9 +508,17 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
 
     async remove(request: DeleteRequest) {
       const table = await tableOf(request.table);
+      const placement = placementOf(table);
       const { shardId, adapter } = await resolveWriteTarget(table, request.key);
       if (!adapter.remove) throw new Refusal(`Shard "${shardId}" is read-only.`);
-      return adapter.remove(request);
+      const deleted = await adapter.remove(request);
+      if (placement?.kind === 'sharded' && placement.id === 'directory' && lookup?.removeLookup) {
+        const keyValues = Object.values(request.key);
+        if (keyValues.length === 1) {
+          await lookup.removeLookup(table.id, String(keyValues[0]));
+        }
+      }
+      return deleted;
     },
 
     async transaction() {
@@ -506,6 +533,156 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       const shard = await forShard(shardId);
       if (!shard.transaction) throw new Refusal(`Shard "${shardId}" does not support transactions.`);
       return shard.transaction((tx) => run(tx, shardId));
+    },
+
+    async scopeTransaction() {
+      throw new Refusal(
+        'Cannot open an unanchored row-scoped transaction on a sharded adapter. Use scopeTransactionFor(shardKey, scope, run) for single-shard scoped ACID transactions.',
+      );
+    },
+
+    async scopeTransactionFor<T>(
+      shardKey: string | number,
+      scope: RowScope,
+      run: (tx: WriteTransaction, catalog: DatabaseSchema, shardId: string) => Promise<T>,
+    ): Promise<T> {
+      const shardId = router.shardForKey(shardKey);
+      assertWritableShard(shardId);
+      const shard = await forShard(shardId);
+      if (!shard.scopeTransaction) throw new Refusal(`Shard "${shardId}" does not support row-scoped transactions.`);
+      return shard.scopeTransaction(scope, (tx, catalog) => run(tx, catalog, shardId));
+    },
+
+    async scopeReads(scope: RowScope): Promise<ScopedReads> {
+      const scopedCache = new Map<string, Promise<ScopedReads>>();
+      const scopedFor = (target: ShardedTarget): Promise<ScopedReads> => {
+        let existing = scopedCache.get(target.shardId);
+        if (!existing) {
+          if (!target.adapter.scopeReads) {
+            return Promise.reject(new Refusal(`Shard "${target.shardId}" does not support row-scoped reads.`));
+          }
+          existing = target.adapter.scopeReads(scope);
+          scopedCache.set(target.shardId, existing);
+        }
+        return existing;
+      };
+      const scopedTargets = async (targets: readonly ShardedTarget[]): Promise<ShardedTarget[]> =>
+        Promise.all(
+          targets.map(async (target) => {
+            const scoped = await scopedFor(target);
+            const bridged: Adapter = {
+              dialect: target.adapter.dialect,
+              introspect: () => target.adapter.introspect(),
+              query: (req) => scoped.query(req),
+              count: (t, f, l) => scoped.count(t, f, l),
+              runView: (v, o) => scoped.runView(v, o),
+              countView: (v, l) => scoped.countView(v, l),
+              runBreakdown: (b, o) => scoped.runBreakdown(b, o),
+              countBreakdown: (b, l) => scoped.countBreakdown(b, l),
+              ...(scoped.aggregate ? { aggregate: (req) => scoped.aggregate!(req) } : {}),
+              ...(scoped.cte ? { cte: (req) => scoped.cte!(req) } : {}),
+              ...(scoped.countEach ? { countEach: (items, l) => scoped.countEach!(items, l) } : {}),
+              close: async () => undefined,
+            };
+            return { shardId: target.shardId, adapter: bridged };
+          }),
+        );
+
+      return {
+        async query(request) {
+          const table = await tableOf(request.table);
+          const plan = planShardRoute(table, placementOf(table), request.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) {
+            return { columns: request.columns ?? table.columns.map((c) => c.name), rows: [], ms: 0, sql: { text: '', params: [] } };
+          }
+          if (targets.length === 1) return targets[0]!.adapter.query(request);
+          return scatterQuery(targets, request);
+        },
+        async count(tableId, filter, limit) {
+          const table = await tableOf(tableId);
+          const plan = planShardRoute(table, placementOf(table), filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return 0;
+          if (targets.length === 1) return targets[0]!.adapter.count(tableId, filter, limit);
+          return scatterCount(targets, tableId, filter, limit);
+        },
+        async runView(view, offset = 0) {
+          const table = await tableOf(view.base);
+          const plan = planViewShardRoute(table, placementOf(table), view.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return { columns: [], resolved: [], joins: [], rows: [], ms: 0, sql: { text: '', params: [] } };
+          if (targets.length === 1) return targets[0]!.adapter.runView!(view, offset);
+          return scatterView(targets, view, offset);
+        },
+        async countView(view, limit) {
+          const table = await tableOf(view.base);
+          const plan = planViewShardRoute(table, placementOf(table), view.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return 0;
+          if (targets.length === 1) return targets[0]!.adapter.countView!(view, limit);
+          const counts = await Promise.all(targets.map((t) => t.adapter.countView!(view, limit)));
+          let total = 0;
+          for (const n of counts) {
+            total += n;
+            if (limit !== undefined && total > limit) return limit + 1;
+          }
+          return total;
+        },
+        async runBreakdown(breakdown, offset = 0) {
+          const table = await tableOf(breakdown.base);
+          const placement = placementOf(table);
+          const plan = planViewShardRoute(table, placement, breakdown.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return { columns: [], resolved: [], rows: [], ms: 0, sql: { text: '', params: [] } };
+          if (targets.length === 1) return targets[0]!.adapter.runBreakdown!(breakdown, offset);
+          return scatterBreakdown(targets, breakdown, offset, placement?.kind === 'sharded' ? placement.key : undefined);
+        },
+        async countBreakdown(breakdown, limit) {
+          const table = await tableOf(breakdown.base);
+          const placement = placementOf(table);
+          const plan = planViewShardRoute(table, placement, breakdown.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return 0;
+          if (targets.length === 1) return targets[0]!.adapter.countBreakdown!(breakdown, limit);
+          const result = await scatterBreakdown(
+            targets,
+            { ...breakdown, limit: limit ?? 1_000 },
+            0,
+            placement?.kind === 'sharded' ? placement.key : undefined,
+          );
+          return result.rows.length;
+        },
+        async aggregate(request) {
+          const table = await tableOf(request.table);
+          const placement = placementOf(table);
+          const plan = planShardRoute(table, placement, request.filter, router, defaultScatter);
+          const targets = await scopedTargets(await resolveTargets(table, plan));
+          if (!targets.length) return { rows: [] };
+          if (targets.length === 1) {
+            if (!targets[0]!.adapter.aggregate) throw new Refusal(`Shard "${targets[0]!.shardId}" does not support scoped aggregates.`);
+            return targets[0]!.adapter.aggregate(request);
+          }
+          return scatterAggregate(targets, request, placement?.kind === 'sharded' ? placement.key : undefined);
+        },
+      };
+    },
+
+    poolStats(): readonly PoolRoleStats[] {
+      const stats: PoolRoleStats[] = [];
+      if (options.control?.poolStats) stats.push(...options.control.poolStats());
+      for (const adapter of opened.values()) {
+        if (adapter.poolStats) stats.push(...adapter.poolStats());
+      }
+      return stats;
+    },
+
+    readPoolSaturated(): boolean {
+      if (options.control?.readPoolSaturated?.()) return true;
+      for (const adapter of opened.values()) {
+        if (adapter.readPoolSaturated?.()) return true;
+      }
+      return false;
     },
 
     async close() {

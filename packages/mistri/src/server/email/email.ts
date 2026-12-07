@@ -27,15 +27,18 @@ import { SmtpError, sendSmtp } from '../../adapters/email/smtp.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { dkimSign, type DkimKey } from './dkim.js';
+import { parseHttpEmailUrl, renderPlatformEmailHtml, sendHttpEmail, type HttpEmailPayload, type HttpEmailSpec } from './httpEmail.js';
+
+export { renderPlatformEmailHtml };
 
 export interface EmailServiceConfig {
   kind: 'email';
   name: string;
-  /** `smtps://host:465`, `smtp://host:587`, `log:` or `log:<path>`. `${VAR}` references intact. */
+  /** `smtps://host:465`, `smtp://host:587`, `resend://`, `postmark://`, `ses://region`, `log:` or `log:<path>`. `${VAR}` references intact. */
   url: string;
   /** Who the mail is from: `Name <address>` or an address. */
   from: string;
-  auth?: { username: string; password: string };
+  auth?: { username: string; password: string } | { token: string };
   insecure?: boolean;
   allowLinkLocal?: boolean;
   /** Where the config file is, for a relative `log:` path. Not written back. */
@@ -70,11 +73,13 @@ export const EMAIL_KEYS = [
   'returnPath',
 ] as const;
 
-/** One message: plain text, to one person. */
+/** One message: plain text (and optional HTML alternative), to one person. */
 export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Optional HTML alternative sent alongside `text` as `multipart/alternative` (SMTP) or provider HTML body (HTTP). */
+  html?: string;
   /** Bearer secrets: omit observer detail and sanitize transport errors. An operator's `log:` transport still records the mail. */
   sensitive?: boolean;
   /** Where the recipient stops this mail in one click: the List-Unsubscribe and List-Unsubscribe-Post headers (RFC 8058),
@@ -128,16 +133,21 @@ export function emailConnectionOf(entry: Record<string, unknown>, where: string,
   if (entry.auth !== undefined) {
     const given = entry.auth as Record<string, unknown>;
     const keys = given && typeof given === 'object' && !Array.isArray(given) ? Object.keys(given).sort().join(',') : '';
-    if (
-      keys !== 'password,username' ||
-      typeof given.username !== 'string' ||
-      !given.username ||
-      typeof given.password !== 'string' ||
-      !given.password
+    if (keys === 'token' && typeof given.token === 'string' && given.token) {
+      auth = { token: given.token };
+    } else if (
+      keys === 'password,username' &&
+      typeof given.username === 'string' &&
+      given.username &&
+      typeof given.password === 'string' &&
+      given.password
     ) {
-      throw new Error(`${where} has an "auth" mistri cannot read. Write { "username": "\${SMTP_USER}", "password": "\${SMTP_PASSWORD}" }.`);
+      auth = { username: given.username, password: given.password };
+    } else {
+      throw new Error(
+        `${where} has an "auth" mistri cannot read. Write { "username": "\${SMTP_USER}", "password": "\${SMTP_PASSWORD}" } or { "token": "\${EMAIL_API_KEY}" }.`,
+      );
     }
-    auth = { username: given.username, password: given.password };
   }
   return {
     kind: 'email',
@@ -228,7 +238,7 @@ function tenantMailOf(entry: Record<string, unknown>, where: string): Partial<Em
   return out;
 }
 
-type TransportSpec = { kind: 'log'; file?: string } | { kind: 'smtp'; host: string; port: number; secure: boolean };
+type TransportSpec = { kind: 'log'; file?: string } | { kind: 'smtp'; host: string; port: number; secure: boolean } | HttpEmailSpec;
 
 function transportOf(text: string, where: string): TransportSpec {
   if (text === 'log:') return { kind: 'log' };
@@ -237,11 +247,14 @@ function transportOf(text: string, where: string): TransportSpec {
   try {
     url = new URL(text);
   } catch {
-    throw new Error(`${where} has a "url" that is not smtps://, smtp:// or log:.`);
+    throw new Error(`${where} has a "url" that is not smtps://, smtp://, resend://, postmark://, ses:// or log:.`);
+  }
+  if (url.protocol === 'resend:' || url.protocol === 'postmark:' || url.protocol === 'ses:') {
+    return parseHttpEmailUrl(url, where);
   }
   if (url.protocol !== 'smtps:' && url.protocol !== 'smtp:') {
     throw new Error(
-      `${where} has a ${url.protocol}// "url". Email is smtps:// (TLS), smtp:// (STARTTLS), or log: to write messages instead of sending them.`,
+      `${where} has a ${url.protocol}// "url". Email is smtps:// (TLS), smtp:// (STARTTLS), resend://, postmark://, ses://, or log: to write messages instead of sending them.`,
     );
   }
   if (url.username || url.password) throw new Error(`${where} has a credential in its "url"; it belongs in "auth".`);
@@ -277,7 +290,7 @@ const headerText = (value: string) => {
   return /^[\x20-\x7e]*$/.test(line) ? line : `=?UTF-8?B?${Buffer.from(line, 'utf8').toString('base64')}?=`;
 };
 
-/** One message as RFC 5322 text: plain UTF-8, base64 in lines of 76. */
+/** One message as RFC 5322 text: plain UTF-8, or multipart/alternative with HTML, base64 in lines of 76. */
 export function composeMessage(from: string, message: EmailMessage, now = new Date()): string {
   const sender = fromAddress(from)!;
   /* The transport checks the recipient too; this is here so no caller can
@@ -286,10 +299,7 @@ export function composeMessage(from: string, message: EmailMessage, now = new Da
   if (message.unsubscribe !== undefined && !HEADER_URL.test(message.unsubscribe))
     throw new EmailFailure('The unsubscribe link is not one URL.', true);
   const domain = sender.address.split('@')[1];
-  const body = Buffer.from(message.text.replace(/\r?\n/g, '\r\n'), 'utf8')
-    .toString('base64')
-    .replace(/.{1,76}/g, (line) => `${line}\r\n`);
-  return [
+  const head = [
     `From: ${sender.name ? `${headerText(sender.name)} <${sender.address}>` : sender.address}`,
     `To: ${message.to}`,
     `Subject: ${headerText(message.subject)}`,
@@ -303,10 +313,29 @@ export function composeMessage(from: string, message: EmailMessage, now = new Da
         ]
       : []),
     'MIME-Version: 1.0',
+  ];
+  if (!message.html) {
+    return [...head, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', base64Lines(message.text)].join(
+      '\r\n',
+    );
+  }
+  const boundary = `mistri-${randomBytes(12).toString('hex')}`;
+  return [
+    ...head,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',
     '',
-    body,
+    base64Lines(message.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lines(message.html),
+    `--${boundary}--`,
+    '',
   ].join('\r\n');
 }
 
@@ -354,8 +383,13 @@ export function openEmailTransport(service: EmailServiceConfig, options: EmailTr
   });
 }
 
-/** How a raw message leaves: through the relay, or written as a JSON line (`log:`). `logged` is what the log line says of it. */
-type RawSend = (envelope: { from: string; to: readonly string[] }, raw: string, logged: Record<string, unknown>) => Promise<void>;
+/** How a raw message leaves: through SMTP, an HTTP email provider, or written as a JSON line (`log:`). */
+type RawSend = (
+  envelope: { from: string; to: readonly string[] },
+  raw: string,
+  logged: Record<string, unknown>,
+  httpPayload?: HttpEmailPayload,
+) => Promise<void>;
 
 function rawSender(service: EmailServiceConfig, options: EmailTransportOptions): RawSend {
   const where = `connection "${service.name}"`;
@@ -369,13 +403,37 @@ function rawSender(service: EmailServiceConfig, options: EmailTransportOptions):
       else process.stdout.write(line);
     };
   }
-  const username = service.auth ? expandEnvReferences(service.auth.username, options.environment) : undefined;
-  const password = service.auth ? expandEnvReferences(service.auth.password, options.environment) : undefined;
+  const token = service.auth && 'token' in service.auth ? expandEnvReferences(service.auth.token, options.environment) : undefined;
+  const username = service.auth && 'username' in service.auth ? expandEnvReferences(service.auth.username, options.environment) : undefined;
+  const password = service.auth && 'password' in service.auth ? expandEnvReferences(service.auth.password, options.environment) : undefined;
   const policy = {
     ...DEFAULT_POLICY,
     allowLinkLocal: service.allowLinkLocal === true,
     ...(options.resolver ? { resolver: options.resolver } : {}),
   };
+  if (spec.kind === 'http') {
+    return async (envelope, raw, _logged, httpPayload) => {
+      const payload: HttpEmailPayload = httpPayload ?? {
+        from: envelope.from,
+        to: envelope.to,
+        subject: '',
+        text: '',
+        raw,
+      };
+      const result = await sendHttpEmail(spec, payload, {
+        credentials: {
+          ...(token !== undefined ? { token } : {}),
+          ...(username !== undefined ? { username } : {}),
+          ...(password !== undefined ? { password } : {}),
+        },
+        policy,
+        insecure: service.insecure === true,
+      });
+      if (!result.ok) {
+        throw new EmailFailure(`email "${service.name}": ${result.reason}`, result.permanent);
+      }
+    };
+  }
   return async (envelope, raw) => {
     try {
       await sendSmtp(
@@ -405,13 +463,27 @@ function openUntraced(service: EmailServiceConfig, options: EmailTransportOption
     name: service.name,
     async send(message: EmailMessage) {
       if (!ADDRESS.test(message.to)) throw new EmailFailure('The recipient is not one address.', true);
-      await send({ from: sender.address, to: [message.to] }, composeMessage(service.from, message), {
-        from: service.from,
-        to: message.to,
-        subject: message.subject,
-        text: message.text,
-        ...(message.unsubscribe ? { unsubscribe: message.unsubscribe } : {}),
-      });
+      const raw = composeMessage(service.from, message);
+      await send(
+        { from: sender.address, to: [message.to] },
+        raw,
+        {
+          from: service.from,
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+          ...(message.html ? { html: message.html } : {}),
+          ...(message.unsubscribe ? { unsubscribe: message.unsubscribe } : {}),
+        },
+        {
+          from: service.from,
+          to: [message.to],
+          subject: message.subject,
+          text: message.text,
+          ...(message.html ? { html: message.html } : {}),
+          ...(message.unsubscribe ? { unsubscribe: message.unsubscribe } : {}),
+        },
+      );
     },
   });
 }
@@ -511,14 +583,29 @@ export function openMailSender(
       const now = new Date(options.now?.() ?? Date.now());
       let raw = composeMail(mail, now);
       if (options.dkim) raw = dkimSign(raw, options.dkim, mail.from.address.split('@')[1], now);
-      await send({ from: envelopeFrom, to: [...mail.to, ...(mail.cc ?? [])] }, raw, {
-        from: named(mail.from),
-        to: mail.to.join(', '),
-        subject: mail.subject,
-        messageId: mail.messageId,
-        ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
-        text: mail.text,
-      });
+      await send(
+        { from: envelopeFrom, to: [...mail.to, ...(mail.cc ?? [])] },
+        raw,
+        {
+          from: named(mail.from),
+          to: mail.to.join(', '),
+          subject: mail.subject,
+          messageId: mail.messageId,
+          ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
+          text: mail.text,
+          ...(mail.html ? { html: mail.html } : {}),
+        },
+        {
+          from: named(mail.from),
+          to: mail.to,
+          ...(mail.cc?.length ? { cc: mail.cc } : {}),
+          ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
+          subject: mail.subject,
+          text: mail.text,
+          ...(mail.html ? { html: mail.html } : {}),
+          raw,
+        },
+      );
     },
   });
 }

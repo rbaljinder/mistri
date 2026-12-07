@@ -81,18 +81,21 @@ Other frameworks are feature inspiration only; preserve this project's design.
 
 ## Architecture, in one paragraph
 
-The repository is an npm workspace of six packages under `packages/`, one per
-layer (`docs/boundary.md`) and `create-mistri`: `@mistriwork/engine` (adapters, the server's data
+The repository is an npm workspace of twelve packages under `packages/`, one per
+layer (`docs/boundary.md`), `create-mistri`, and the opt-in search, challenge,
+deploy and agent packages: `@mistriwork/engine` (adapters, the server's data
 paths, the shared rules), `@mistriwork/ui` (the standalone primitives: Modal,
 DropMenu, Dropdown, Typeahead, Button, Field, Icon and DateField, the tokens and
 their stylesheet, and the zoom-aware ruler),
 `@mistriwork/kit` (the shared React client), `@mistriwork/mistri` (the App framework and its
-bin, `mistri`), `create-mistri` (`npm create mistri`, which runs `mistri new`) and `@mistriwork/cloudflare`
-(the Worker glue `mistri deploy init cloudflare` writes against). The root is private and
+bin, `mistri`), `create-mistri` (`npm create mistri`, which runs `mistri new`), `@mistriwork/cloudflare`
+(the Worker glue `mistri deploy init cloudflare` writes against), `@mistriwork/search-sqlite`,
+`@mistriwork/search-postgres`, `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
+`@mistriwork/acp` and `@mistriwork/agent-ui`. The root is private and
 publishes nothing. Each package's `exports` answers from its `src/` in the
 checkout and from its `dist/` under `--conditions=mistri-built`, which a pack
 makes the only form (`scripts/pack-manifest.mjs`); a release publishes all
-six at one version. The engine, the kit and ui export each module another
+twelve at one version. The engine, the kit and ui export each module another
 package imports by its path, never `./*`: importing one more is a line in that
 package's `exports`, which `check-boundary` holds you to. The **server** is TypeScript, compiled into each
 package's `dist/` by one `npm run build` (`scripts/build-packages.mjs`). The
@@ -270,7 +273,7 @@ range widens.
   local and never committed; compare on one machine. `--smoke` (CI's) takes
   no pictures: every App page in every look, light at a desk and dark on a
   phone, must load without a page error or a sideways scroll.
-- `node scripts/surface-atlas.mjs --look lumen,mono,sage` — one capture of
+- `node scripts/surface-atlas.mjs --look lumen,mono,porcelain` — one capture of
   every kind of surface (shell, list, record, New drawer and page, command
   dialog, intake, review, dashboard, board, calendar, landing, sign-in, empty,
   refused, not found, settings) side by side in `.visual/atlas.html`, read from

@@ -73,18 +73,38 @@ function compareShardValues(a: unknown, b: unknown): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/** Compare two values according to sort `direction` and optional `nulls` placement. */
+function compareOrderedValues(a: unknown, b: unknown, direction: 'asc' | 'desc', nulls?: 'last' | 'first'): number {
+  const aNull = a === null || a === undefined;
+  const bNull = b === null || b === undefined;
+  if (aNull && bNull) return 0;
+  if (aNull) {
+    if (nulls === 'last') return 1;
+    if (nulls === 'first') return -1;
+    return direction === 'desc' ? -1 : 1;
+  }
+  if (bNull) {
+    if (nulls === 'last') return -1;
+    if (nulls === 'first') return 1;
+    return direction === 'desc' ? 1 : -1;
+  }
+  return compareShardValues(a, b) * (direction === 'desc' ? -1 : 1);
+}
+
 /**
  * Deterministic k-way merge of pre-sorted shard row arrays using `order` plus
  * `shardId` as a stable cross-shard tiebreaker, sliced to `[offset, offset + limit)`.
  */
 function mergeShardedRows(
   batches: readonly Readonly<{ readonly shardId: string; readonly rows: readonly Row[] }>[],
-  order: readonly { readonly column: string; readonly direction: 'asc' | 'desc' }[],
+  order: readonly { readonly column: string; readonly direction: 'asc' | 'desc'; readonly nulls?: 'last' | 'first' }[],
   offset: number,
   limit: number,
+  lanes?: { readonly by: string; readonly limit: number },
 ): Row[] {
   const cursors = batches.map(() => 0);
   const merged: Row[] = [];
+  const laneCounts = lanes ? new Map<string, number>() : undefined;
   const wanted = offset + limit;
   while (merged.length < wanted) {
     let best = -1;
@@ -99,7 +119,7 @@ function mergeShardedRows(
       const b = batches[best]!.rows[cursors[best]!]!;
       let cmp = 0;
       for (const spec of order) {
-        cmp = compareShardValues(a[spec.column], b[spec.column]) * (spec.direction === 'desc' ? -1 : 1);
+        cmp = compareOrderedValues(a[spec.column], b[spec.column], spec.direction, spec.nulls);
         if (cmp !== 0) break;
       }
       if (cmp === 0) {
@@ -108,7 +128,14 @@ function mergeShardedRows(
       if (cmp < 0) best = i;
     }
     if (best < 0) break;
-    merged.push(batches[best]!.rows[cursors[best]!++]!);
+    const row = batches[best]!.rows[cursors[best]!++]!;
+    if (lanes && laneCounts) {
+      const laneKey = String(row[lanes.by] ?? '__null__');
+      const seen = laneCounts.get(laneKey) ?? 0;
+      if (seen >= lanes.limit) continue;
+      laneCounts.set(laneKey, seen + 1);
+    }
+    merged.push(row);
   }
   return offset > 0 ? merged.slice(offset) : merged;
 }
@@ -155,6 +182,7 @@ export async function scatterQuery(targets: readonly ShardedTarget[], request: Q
     order,
     offset,
     limit,
+    request.lanes,
   );
   return {
     columns: first.columns,
@@ -275,6 +303,37 @@ function toFiniteNumber(value: unknown): number | null {
   return null;
 }
 
+const INTEGER_TEXT = /^-?\d+$/;
+
+function parseBigIntValue(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
+  if (typeof value === 'string' && INTEGER_TEXT.test(value.trim())) {
+    try {
+      return BigInt(value.trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function addExactNumbers(prev: unknown, raw: unknown): number | string | null {
+  const prevBig = prev === null || prev === undefined ? 0n : parseBigIntValue(prev);
+  const rawBig = parseBigIntValue(raw);
+  if (prevBig !== null && rawBig !== null) {
+    const sum = prevBig + rawBig;
+    if (sum >= BigInt(Number.MIN_SAFE_INTEGER) && sum <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      return Number(sum);
+    }
+    return sum.toString();
+  }
+  const num = toFiniteNumber(raw);
+  if (num === null) return (prev as number | string | null) ?? null;
+  const base = prev === null || prev === undefined ? 0 : (toFiniteNumber(prev) ?? 0);
+  return base + num;
+}
+
 /**
  * Two-phase partial-aggregate pushdown for cross-shard `runBreakdown`.
  *
@@ -294,7 +353,8 @@ export async function scatterBreakdown(
   const { pushed, plans } = buildPushdownMeasures(breakdown.measures);
   const limit = breakdown.limit ?? 50;
   // Over-fetch per shard when grouped so top-K across shards has accurate merged groups.
-  const shardLimit = breakdown.by.length ? Math.min(Math.max((offset + limit) * 4, 200), 2_000) : 1;
+  const HARD_SHARD_GROUP_CEILING = 2_000;
+  const shardLimit = breakdown.by.length ? Math.min(Math.max((offset + limit) * 4, 200), HARD_SHARD_GROUP_CEILING) : 1;
   const orderMap = new Map<string, string | null>();
   for (const plan of plans) {
     orderMap.set(plan.outputName, plan.original.fn === 'avg' ? null : (pushed[plan.pushIndices[0]!]?.alias ?? null));
@@ -317,6 +377,16 @@ export async function scatterBreakdown(
       return target.adapter.runBreakdown(perShard, 0);
     }),
   );
+
+  if (breakdown.by.length > 0 && targets.length > 1 && breakdown.orderBy?.length) {
+    const saturated = results.some((res) => res.rows.length >= HARD_SHARD_GROUP_CEILING);
+    if (saturated) {
+      throw new Refusal(
+        `Cross-shard grouped breakdown exceeded the ${HARD_SHARD_GROUP_CEILING}-group per-shard top-K ceiling; ` +
+          `filter by shard key or narrow the breakdown so exact global ranking is guaranteed.`,
+      );
+    }
+  }
 
   const first = results[0]!;
   const keyCols = first.resolved.filter((col) => col.kind === 'key').map((col) => col.name);
@@ -353,9 +423,9 @@ export async function scatterBreakdown(
             acc!.counts[pIdx] = acc!.counts[pIdx]! + cntVal;
           }
         } else if (fn === 'count' || fn === 'sum') {
-          const val = toFiniteNumber(row[pushedColNames[plan.pushIndices[0]!]!]);
-          if (val === null) return;
-          acc!.values[pIdx] = ((acc!.values[pIdx] as number | null) ?? 0) + val;
+          const rawVal = row[pushedColNames[plan.pushIndices[0]!]!];
+          if (rawVal === null || rawVal === undefined) return;
+          acc!.values[pIdx] = addExactNumbers(acc!.values[pIdx], rawVal);
         } else if (fn === 'min' || fn === 'max') {
           const rawVal = row[pushedColNames[plan.pushIndices[0]!]!];
           if (rawVal === null || rawVal === undefined) return;
@@ -391,7 +461,7 @@ export async function scatterBreakdown(
   if (breakdown.orderBy?.length) {
     rows.sort((a, b) => {
       for (const spec of breakdown.orderBy!) {
-        const cmp = compareShardValues(a[spec.name], b[spec.name]) * (spec.direction === 'desc' ? -1 : 1);
+        const cmp = compareOrderedValues(a[spec.name], b[spec.name], spec.direction);
         if (cmp !== 0) return cmp;
       }
       return 0;

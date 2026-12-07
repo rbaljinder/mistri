@@ -76,6 +76,8 @@ function parseJson(text: string): unknown {
 export interface EgressReply {
   status: number;
   json: unknown;
+  /** Raw UTF-8 response body when `expectText: true` was requested. */
+  text?: string;
   /** Parsed `Retry-After` pushback in ms when the downstream asked us to wait. */
   retryAfterMs?: number;
   /** Downstream error ownership (`claimed` | `unclaimed`) when carried by the response. */
@@ -89,6 +91,8 @@ interface EgressRequest {
   body?: unknown;
   /** Sent as it is, with its own media type, in place of a JSON body: a warehouse's NDJSON. */
   text?: { readonly type: string; readonly body: string };
+  /** Read a plain-text / NDJSON 2xx response into `reply.text` (under the same byte cap) instead of parsing one JSON value. */
+  expectText?: true;
   /** The answer's body is never read, whatever its status: the reply is the status alone. A webhook's POST. */
   discard?: true;
   /** What the call is, for its span: a webhook, an HTTP source, a search service. */
@@ -227,8 +231,15 @@ function requestUntraced(url: URL, asked: EgressRequest, policy: EgressPolicy): 
           return finish(null, { status, json: undefined, ...meta });
         }
         const type = String(response.headers['content-type'] ?? '');
-        if (!/^application\/([\w.+-]*\+)?json\b/i.test(type)) {
-          return finish(new HttpSourceError('not_json', `${host} answered ${type || 'without a content type'}, not JSON.`));
+        const isJsonType = /^application\/([\w.+-]*\+)?json\b/i.test(type);
+        const isTextType = /^(text\/plain|application\/(x-)?ndjson)\b/i.test(type) || isJsonType;
+        if (asked.expectText ? !isTextType : !isJsonType) {
+          return finish(
+            new HttpSourceError(
+              'not_json',
+              `${host} answered ${type || 'without a content type'}, not ${asked.expectText ? 'text or JSON' : 'JSON'}.`,
+            ),
+          );
         }
         const chunks: Buffer[] = [];
         let size = 0;
@@ -239,8 +250,12 @@ function requestUntraced(url: URL, asked: EgressRequest, policy: EgressPolicy): 
           chunks.push(chunk);
         });
         response.on('end', () => {
+          const rawText = Buffer.concat(chunks).toString('utf8');
+          if (asked.expectText) {
+            return finish(null, { status, json: undefined, text: rawText, ...meta });
+          }
           try {
-            finish(null, { status, json: parseJson(Buffer.concat(chunks).toString('utf8')), ...meta });
+            finish(null, { status, json: parseJson(rawText), ...meta });
           } catch {
             finish(new HttpSourceError('not_json', `${host} answered text that is not JSON.`));
           }

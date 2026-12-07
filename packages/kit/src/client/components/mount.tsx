@@ -93,7 +93,7 @@ const roots = new Map<Element, Root>();
    queries and their refetch clocks alive. So one observer over the whole
    document notices any removal and takes down every tree whose host is
    no longer connected. */
-let watching = false;
+let observer: MutationObserver | null = null;
 let sweepQueued = false;
 function sweepDisconnected(): void {
   sweepQueued = false;
@@ -104,10 +104,15 @@ function sweepDisconnected(): void {
   if (!gone) return;
   for (const host of gone) unmount(host);
 }
+function stopWatching(): void {
+  if (!observer) return;
+  observer.disconnect();
+  observer = null;
+  sweepQueued = false;
+}
 function watch(): void {
-  if (watching || typeof MutationObserver === 'undefined') return;
-  watching = true;
-  new MutationObserver((records) => {
+  if (observer || typeof MutationObserver === 'undefined') return;
+  observer = new MutationObserver((records) => {
     if (sweepQueued || !roots.size) return;
     let removed = false;
     for (let i = 0; i < records.length; i++) {
@@ -119,7 +124,8 @@ function watch(): void {
     if (!removed) return;
     sweepQueued = true;
     queueMicrotask(sweepDisconnected);
-  }).observe(shellRoot(), { childList: true, subtree: true });
+  });
+  observer.observe(shellRoot(), { childList: true, subtree: true });
 }
 
 /**
@@ -167,6 +173,7 @@ export function unmount(host: Element): void {
   const root = roots.get(host);
   if (!root) return;
   roots.delete(host);
+  if (!roots.size) stopWatching();
   /* Later, not now: React refuses to unmount from inside its own render
      or effect, and a repaint can be one. */
   queueMicrotask(() => root.unmount());

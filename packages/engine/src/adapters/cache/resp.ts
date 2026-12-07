@@ -38,6 +38,8 @@ interface RespOptions {
   connectTimeoutMs?: number;
   commandTimeoutMs?: number;
   retryAfterMs?: number;
+  /** Subscriber PING heartbeat interval in ms (default `30_000`; `0` disables). */
+  heartbeatMs?: number;
 }
 
 interface Waiting {
@@ -269,6 +271,7 @@ export class RespClient {
       throw new CacheUnavailable('the cache connection is closed.');
     }
     socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30_000);
     const conn: RespConnection = { socket, chunks: [], buffered: 0, waiting: [], dead: false };
     onSocketError = (error: NodeJS.ErrnoException) => this.fail(conn, `${this.where}: ${error.code ?? 'the connection failed'}.`);
     socket.on('data', (chunk: Buffer) => this.read(conn, chunk));
@@ -354,6 +357,8 @@ interface SubscriberConnection {
   readonly handshake: Waiting[];
   ready: boolean;
   dead: boolean;
+  heartbeatTimer?: ReturnType<typeof setInterval>;
+  pongTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -465,6 +470,14 @@ export class RespSubscriber {
   private drop(conn: SubscriberConnection, message: string, report = true): void {
     if (conn.dead) return;
     conn.dead = true;
+    if (conn.heartbeatTimer) {
+      clearInterval(conn.heartbeatTimer);
+      conn.heartbeatTimer = undefined;
+    }
+    if (conn.pongTimer) {
+      clearTimeout(conn.pongTimer);
+      conn.pongTimer = undefined;
+    }
     if (this.connection === conn) this.connection = undefined;
     conn.chunks = [];
     conn.buffered = 0;
@@ -537,6 +550,7 @@ export class RespSubscriber {
       return;
     }
     socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30_000);
     socket.unref();
     const conn: SubscriberConnection = { socket, chunks: [], buffered: 0, handshake: [], ready: false, dead: false };
     this.connection = conn;
@@ -569,6 +583,20 @@ export class RespSubscriber {
       return;
     }
     conn.ready = true;
+    const heartbeatMs = this.options.heartbeatMs ?? 30_000;
+    if (heartbeatMs > 0) {
+      const pongTimeoutMs = Math.max(50, Math.min(this.options.commandTimeoutMs ?? 5_000, heartbeatMs));
+      conn.heartbeatTimer = setInterval(() => {
+        if (conn.dead || !conn.socket.writable) return;
+        if (conn.pongTimer) return;
+        conn.pongTimer = setTimeout(() => {
+          this.drop(conn, `${this.where} did not answer subscriber heartbeat within ${pongTimeoutMs / 1000} s.`);
+        }, pongTimeoutMs);
+        conn.pongTimer.unref?.();
+        conn.socket.write(encodeCommand(['PING']));
+      }, heartbeatMs);
+      conn.heartbeatTimer.unref?.();
+    }
     const activeChannels = [...this.channels.keys()];
     if (activeChannels.length > 0 && socket.writable) {
       socket.write(encodeCommand(['SUBSCRIBE', ...activeChannels]));
@@ -593,6 +621,10 @@ export class RespSubscriber {
 
   private read(conn: SubscriberConnection, chunk: Buffer): void {
     if (conn.dead) return;
+    if (conn.pongTimer) {
+      clearTimeout(conn.pongTimer);
+      conn.pongTimer = undefined;
+    }
     conn.chunks.push(chunk);
     conn.buffered += chunk.length;
     const buffer = conn.chunks.length === 1 ? conn.chunks[0] : Buffer.concat(conn.chunks, conn.buffered);

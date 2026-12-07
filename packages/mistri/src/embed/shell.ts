@@ -21,6 +21,7 @@ import './embed.css';
 import { bind, binding, isBound, pauseNavigation, rebindNavigator, resumeNavigation, announceNavigation, unbind } from './binding.js';
 import { holdStyles } from './styles.js';
 import { currentEntry } from '@mistriwork/kit/client/core.js';
+import { installUiKit, type UiKit } from '@mistriwork/ui';
 import type { Navigator } from './navigator.js';
 import type { AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { FIRST_PAINT_ELEMENT, type FirstPaintData } from '@mistriwork/engine/shared/firstPaint.js';
@@ -38,6 +39,10 @@ export interface Attachment {
   title(text: string): void;
   /** Applied once the shell has drawn. `theme` is a look's id, or a host's own `defineTheme(...)` value. */
   preferences: { mode?: 'light' | 'dark' | 'system'; density?: 'compact' | 'comfortable' | 'spacious'; theme?: string | object };
+  /** When true, mount the shell and adopt its stylesheets inside an open ShadowRoot on `slot`. */
+  shadowDom?: boolean;
+  /** Optional `@mistriwork/ui` slot overrides applied while this embedded surface is attached. */
+  uiKit?: UiKit;
   /** The boot's first answers (server/embed/boot.ts), for the shell's first requests; read only by the attachment that boots it. */
   firstPaint?: FirstPaintData;
 }
@@ -52,6 +57,7 @@ interface Shell {
 }
 
 let shell: Shell | null = null;
+let appliedEmbedUiKit = false;
 
 /** Why this attachment cannot have the shell, or undefined. */
 function refusal(next: Attachment): string | undefined {
@@ -179,7 +185,15 @@ async function boot(): Promise<void> {
 export function attachShell(next: Attachment): () => void {
   const refused = refusal(next);
   if (refused) throw new Error(refused);
-  const releaseStyles = holdStyles();
+  const shadowRoot = next.shadowDom ? (next.slot.shadowRoot ?? next.slot.attachShadow({ mode: 'open' })) : null;
+  const releaseStyles = holdStyles(shadowRoot ?? document);
+  if (next.uiKit) {
+    installUiKit(next.uiKit as Record<string, never>);
+    appliedEmbedUiKit = true;
+  } else if (appliedEmbedUiKit) {
+    installUiKit(undefined);
+    appliedEmbedUiKit = false;
+  }
   let disposed: Promise<void> | undefined;
   if (shell && shell.app !== next.app) {
     /* Switching to a different App after the previous one was parked: dispose the parked shell first. */
@@ -250,7 +264,7 @@ export function attachShell(next: Attachment): () => void {
   current.attached = next;
   if (next.surface === 'app') current.root.removeAttribute('data-surface');
   else current.root.setAttribute('data-surface', next.surface);
-  next.slot.append(current.frame);
+  (shadowRoot ?? next.slot).append(current.frame);
   const unfollow = followSlot(next.slot, current.root, current.body);
   let parked = false;
   return () => {
@@ -260,6 +274,10 @@ export function attachShell(next: Attachment): () => void {
     if (current.attached === next) {
       current.attached = null;
       current.frame.remove();
+      if (appliedEmbedUiKit) {
+        installUiKit(undefined);
+        appliedEmbedUiKit = false;
+      }
       if (isBound()) pauseNavigation();
       void import('../client/liveSync.js')
         .then((live) => {

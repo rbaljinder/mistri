@@ -354,10 +354,12 @@ test('the check refuses a column the API cannot say, and a filter or sort by an 
   // A field report: a column with no zone is said as an instant (read as UTC), not refused.
   assert.doesNotThrow(() => catalog('timestamp', {}));
   assert.throws(() => catalog('time', {}), /cannot represent/);
-  for (const type of ['numeric(12,2)', 'timestamp', 'timestamptz', 'jsonb']) {
-    assert.throws(() => catalog(type, { filters: ['amount'] }), /does not filter or sort/);
-    assert.throws(() => catalog(type, { sorts: ['id', 'amount'] }), /does not filter or sort/);
+  for (const type of ['numeric(12,2)', 'timestamp', 'timestamptz']) {
+    assert.doesNotThrow(() => catalog(type, { filters: ['amount'] }));
+    assert.doesNotThrow(() => catalog(type, { sorts: ['id', 'amount'] }));
   }
+  assert.throws(() => catalog('jsonb', { filters: ['amount'] }), /does not filter or sort/);
+  assert.throws(() => catalog('jsonb', { sorts: ['id', 'amount'] }), /does not filter or sort/);
 });
 
 test('a timestamp with no zone is a date-time string read as UTC', () => {
@@ -402,7 +404,7 @@ test('SQLite TEXT columns declared as date or datetime route to date and timesta
   for (const type of ['DATETIME', 'datetime', 'INTEGER as date', 'BLOB as datetime', 'REAL as date'])
     assert.throws(() => apiValueCodec({ type }, 'sqlite', 'decimal-string'), type);
   for (const type of ['TEXT as date', 'TEXT as datetime']) assert.throws(() => apiValueCodec({ type }, 'postgres', 'decimal-string'), type);
-  // In the read catalog, SQLite `TEXT as date` is filterable/sortable while `TEXT as datetime` is excluded like timestamp.
+  // In the read catalog, SQLite `TEXT as date` and `TEXT as datetime` are both filterable and sortable.
   const sqliteSchema = (type: string): DatabaseSchema => ({
     dialect: 'sqlite',
     label: 'Logical',
@@ -442,7 +444,5 @@ test('SQLite TEXT columns declared as date or datetime route to date and timesta
     return checkApiReadCatalog(app.api!, app, sqliteSchema(type));
   };
   assert.doesNotThrow(() => checkSqlite('TEXT as date', { filters: ['recorded'], sorts: ['id', 'recorded'] }));
-  assert.doesNotThrow(() => checkSqlite('TEXT as datetime', {}));
-  assert.throws(() => checkSqlite('TEXT as datetime', { filters: ['recorded'] }), /does not filter or sort/);
-  assert.throws(() => checkSqlite('TEXT as datetime', { sorts: ['id', 'recorded'] }), /does not filter or sort/);
+  assert.doesNotThrow(() => checkSqlite('TEXT as datetime', { filters: ['recorded'], sorts: ['id', 'recorded'] }));
 });

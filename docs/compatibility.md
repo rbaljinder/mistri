@@ -13,7 +13,7 @@ A change to any of these is **breaking**:
   `test/fixtures/public-surface.json`. A key may be added; its meaning, its
   accepted values and its default may not change.
 - **The public package surface.** The Stable `@mistriwork/mistri/*` exports (`app`,
-  `commands`, `policy`, `jobs`, `workflows`, `integration`, `maintenance`, `search`, `ui`,
+  `commands`, `policy`, `jobs`, `workflows`, `integration`, `maintenance`, `search`, `mcp`, `ui`,
   `ui/testing`, `page`, `handler`, `testing`, `react`, `react/headless`, `react/next`,
   `react/react-router`, `react/tanstack-router`, and the schema files) plus `@mistriwork/ui`,
   `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`,
@@ -80,7 +80,7 @@ Some features stay preview, and the status page and
 audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
 Console, behavior analytics, SCIM, control kits (`uiKit`),
 `@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
-`@mistriwork/mistri/agents`, extended assistant keys and
+`@mistriwork/mistri/agents`, `@mistriwork/acp`, `@mistriwork/agent-ui`, extended assistant keys and
 `useAssistantContext`, horizontal PostgreSQL sharding, `mistri deploy` /
 `@mistriwork/cloudflare`, and row-policy triggers. The 1.x line promotes
 mounting in a host's server, sign-in from a host app, embedding in a React

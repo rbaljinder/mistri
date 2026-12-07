@@ -77,7 +77,24 @@ export function parseAuthGrants(
   if (!isRecord(raw)) throw new Error(`${at} is not an object.`);
   allowKeys(
     raw,
-    ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session', 'rows', 'roles', 'public', 'challenge', 'tenancy', 'me'],
+    [
+      'mode',
+      'providers',
+      'signUp',
+      'store',
+      'defaultRole',
+      'session',
+      'twoFactor',
+      'magicLink',
+      'emailOtp',
+      'passkey',
+      'rows',
+      'roles',
+      'public',
+      'challenge',
+      'tenancy',
+      'me',
+    ],
     at,
   );
   if (raw.mode !== undefined && raw.mode !== 'local') {
@@ -251,12 +268,101 @@ export function parseAuthGrants(
       me.create = create.name === undefined ? {} : { name: (create.name as string).trim() };
     }
   }
+  let twoFactor: AppAuth['twoFactor'];
+  if (raw.twoFactor !== undefined) {
+    if (typeof raw.twoFactor === 'boolean') {
+      if (raw.twoFactor) twoFactor = true;
+    } else if (isRecord(raw.twoFactor)) {
+      allowKeys(raw.twoFactor, ['issuer'], `${at}, "twoFactor"`);
+      const issuer = raw.twoFactor.issuer;
+      if (issuer !== undefined && (typeof issuer !== 'string' || !issuer.trim())) {
+        throw new Error(`${at}, "twoFactor.issuer" must be a non-empty string.`);
+      }
+      twoFactor = typeof issuer === 'string' ? { issuer: issuer.trim() } : true;
+    } else {
+      throw new Error(`${at} has "twoFactor" that is not a boolean or { issuer? }.`);
+    }
+  }
+  let magicLink: AppAuth['magicLink'];
+  if (raw.magicLink !== undefined) {
+    if (typeof raw.magicLink === 'boolean') {
+      if (raw.magicLink) magicLink = true;
+    } else if (isRecord(raw.magicLink)) {
+      allowKeys(raw.magicLink, ['expiresIn'], `${at}, "magicLink"`);
+      const expiresIn = raw.magicLink.expiresIn;
+      if (
+        expiresIn !== undefined &&
+        (typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn) || expiresIn < 60 || expiresIn > 3600)
+      ) {
+        throw new Error(`${at}, "magicLink.expiresIn" must be an integer between 60 and 3600 seconds.`);
+      }
+      magicLink = typeof expiresIn === 'number' ? { expiresIn } : true;
+    } else {
+      throw new Error(`${at} has "magicLink" that is not a boolean or { expiresIn? }.`);
+    }
+  }
+  let emailOtp: AppAuth['emailOtp'];
+  if (raw.emailOtp !== undefined) {
+    if (typeof raw.emailOtp === 'boolean') {
+      if (raw.emailOtp) emailOtp = true;
+    } else if (isRecord(raw.emailOtp)) {
+      allowKeys(raw.emailOtp, ['expiresIn', 'otpLength'], `${at}, "emailOtp"`);
+      const expiresIn = raw.emailOtp.expiresIn;
+      const otpLength = raw.emailOtp.otpLength;
+      if (
+        expiresIn !== undefined &&
+        (typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn) || expiresIn < 60 || expiresIn > 3600)
+      ) {
+        throw new Error(`${at}, "emailOtp.expiresIn" must be an integer between 60 and 3600 seconds.`);
+      }
+      if (
+        otpLength !== undefined &&
+        (typeof otpLength !== 'number' || !Number.isSafeInteger(otpLength) || otpLength < 4 || otpLength > 10)
+      ) {
+        throw new Error(`${at}, "emailOtp.otpLength" must be an integer between 4 and 10.`);
+      }
+      const nextOtp: { expiresIn?: number; otpLength?: number } = {
+        ...(typeof expiresIn === 'number' ? { expiresIn } : {}),
+        ...(typeof otpLength === 'number' ? { otpLength } : {}),
+      };
+      emailOtp = Object.keys(nextOtp).length ? nextOtp : true;
+    } else {
+      throw new Error(`${at} has "emailOtp" that is not a boolean or { expiresIn?, otpLength? }.`);
+    }
+  }
+  let passkey: AppAuth['passkey'];
+  if (raw.passkey !== undefined) {
+    if (typeof raw.passkey === 'boolean') {
+      if (raw.passkey) passkey = true;
+    } else if (isRecord(raw.passkey)) {
+      allowKeys(raw.passkey, ['rpID', 'rpName'], `${at}, "passkey"`);
+      const rpID = raw.passkey.rpID;
+      const rpName = raw.passkey.rpName;
+      if (rpID !== undefined && (typeof rpID !== 'string' || !rpID.trim())) {
+        throw new Error(`${at}, "passkey.rpID" must be a non-empty hostname.`);
+      }
+      if (rpName !== undefined && (typeof rpName !== 'string' || !rpName.trim())) {
+        throw new Error(`${at}, "passkey.rpName" must be a non-empty string.`);
+      }
+      const nextPasskey: { rpID?: string; rpName?: string } = {
+        ...(typeof rpID === 'string' ? { rpID: rpID.trim() } : {}),
+        ...(typeof rpName === 'string' ? { rpName: rpName.trim() } : {}),
+      };
+      passkey = Object.keys(nextPasskey).length ? nextPasskey : true;
+    } else {
+      throw new Error(`${at} has "passkey" that is not a boolean or { rpID?, rpName? }.`);
+    }
+  }
   const signIn = {
     ...(mode ? { mode } : {}),
     providers: providers as AppAuth['providers'],
     signUp,
     ...(raw.store === undefined ? {} : { store: (raw.store as string).trim() }),
     defaultRole: (raw.defaultRole as string | undefined) ?? 'user',
+    ...(twoFactor ? { twoFactor } : {}),
+    ...(magicLink ? { magicLink } : {}),
+    ...(emailOtp ? { emailOtp } : {}),
+    ...(passkey ? { passkey } : {}),
   };
   if (raw.roles === undefined) {
     if (raw.public !== undefined) {

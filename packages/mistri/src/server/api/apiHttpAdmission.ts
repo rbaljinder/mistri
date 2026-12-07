@@ -9,6 +9,28 @@ import type { IncomingMessage } from 'node:http';
 import { isProxy, isUint8Array } from 'node:util/types';
 import { doorRefusal, forwardedClient, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { FixedWindowLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
+import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+
+/** Distributed rate-limit counter used by `ApiAdmission.spendAsync` / `chargeAsync`. */
+interface SharedRateLimiter {
+  take(key: string, limit: number, windowMs: number): Promise<Spent>;
+}
+
+/**
+ * Wraps a `CacheStore` (such as `ValkeyCacheStore`) as a distributed sliding/fixed
+ * window limiter using atomic `incr(key, windowMs, 1)`. Callers fail back to the
+ * process-local limiter if the shared cache throws (`CacheUnavailable`, network error).
+ */
+export function createValkeyRateLimiter(cache: Pick<CacheStore, 'incr'>, options: Readonly<{ prefix?: string }> = {}): SharedRateLimiter {
+  const prefix = options.prefix ?? 'mistri:api:rl:';
+  return {
+    async take(key: string, limit: number, windowMs: number): Promise<Spent> {
+      const { count, ttlMs } = await cache.incr(`${prefix}${key}`, windowMs, 1);
+      if (count <= limit) return { ok: true };
+      return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(Math.max(1, ttlMs) / 1000)) };
+    },
+  };
+}
 
 /** True only when `value` is a non-Proxy, deeply frozen plain-data tree whose
  * serialized representation cannot change without replacing the reference. */
@@ -198,43 +220,95 @@ type Spent = Readonly<{ ok: true } | { ok: false; retryAfterSeconds: number }>;
  * one `forwardedClient` resolves (a forwarded header only from a trusted
  * proxy). Without it, only loopback peers are.
  */
+interface ApiAdmissionOptions {
+  readonly network?: boolean;
+  readonly now?: () => number;
+  /** Optional distributed rate limiter (e.g. from `createValkeyRateLimiter(cache)`). */
+  readonly sharedLimiter?: SharedRateLimiter;
+  /** Convenience shorthand: wraps any `CacheStore` (such as Valkey) via `createValkeyRateLimiter`. */
+  readonly cache?: Pick<CacheStore, 'incr'>;
+}
+
 export class ApiAdmission {
   readonly network: boolean;
+  private readonly now: () => number;
   private readonly tokens: FixedWindowLimiter;
   private readonly unauthenticated: FixedWindowLimiter;
+  private readonly unauthenticatedLimit: number;
+  private readonly sharedLimiter?: SharedRateLimiter;
   private readonly credentialKeys = new Map<string, string>();
+  private readonly overrideLimiters = new Map<number, FixedWindowLimiter>();
 
   constructor(
     readonly requestsPerMinute: number,
-    options: Readonly<{ network?: boolean; now?: () => number }> = {},
+    options: ApiAdmissionOptions = {},
   ) {
     if (!Number.isSafeInteger(requestsPerMinute) || requestsPerMinute < 1 || requestsPerMinute > 1000000)
       throw new Error('API transport configuration is unavailable.');
     this.network = options.network === true;
-    const now = options.now ?? Date.now;
-    this.tokens = new FixedWindowLimiter([{ limit: requestsPerMinute, ms: 60000 }], now, {
+    this.now = options.now ?? Date.now;
+    this.sharedLimiter = options.sharedLimiter ?? (options.cache ? createValkeyRateLimiter(options.cache) : undefined);
+    this.unauthenticatedLimit = Math.min(requestsPerMinute, API_UNAUTHENTICATED_PER_MINUTE);
+    this.tokens = new FixedWindowLimiter([{ limit: requestsPerMinute, ms: 60000 }], this.now, {
       maxClients: 4096,
       // A forgotten budget is a fresh one, never a refusal: a flood of forged
       // credentials cannot crowd a real token out of its own budget.
       whenFull: 'evict',
     });
-    this.unauthenticated = new FixedWindowLimiter(
-      [{ limit: Math.min(requestsPerMinute, API_UNAUTHENTICATED_PER_MINUTE), ms: 60000 }],
-      now,
-      { maxClients: 10000, whenFull: 'evict' },
-    );
+    this.unauthenticated = new FixedWindowLimiter([{ limit: this.unauthenticatedLimit, ms: 60000 }], this.now, {
+      maxClients: 10000,
+      whenFull: 'evict',
+    });
   }
 
-  /** The credential's own budget, before the owner does any work for it. */
-  spend(credential: string): Spent {
+  private credentialKey(credential: string): string {
     let key = this.credentialKeys.get(credential);
     if (key === undefined) {
       key = `token_${createHash('sha256').update(credential).digest('hex')}`;
       if (this.credentialKeys.size >= 4096) this.credentialKeys.delete(this.credentialKeys.keys().next().value!);
       this.credentialKeys.set(credential, key);
     }
-    const decision = this.tokens.take(key);
+    return key;
+  }
+
+  private resolveLimit(overrideLimit?: number): number {
+    if (overrideLimit === undefined) return this.requestsPerMinute;
+    if (!Number.isSafeInteger(overrideLimit) || overrideLimit < 1 || overrideLimit > 1_000_000) return this.requestsPerMinute;
+    return overrideLimit;
+  }
+
+  private localTokenLimiter(limit: number): FixedWindowLimiter {
+    if (limit === this.requestsPerMinute) return this.tokens;
+    let limiter = this.overrideLimiters.get(limit);
+    if (!limiter) {
+      if (this.overrideLimiters.size >= 128) this.overrideLimiters.delete(this.overrideLimiters.keys().next().value!);
+      limiter = new FixedWindowLimiter([{ limit, ms: 60000 }], this.now, { maxClients: 4096, whenFull: 'evict' });
+      this.overrideLimiters.set(limit, limiter);
+    }
+    return limiter;
+  }
+
+  /** The credential's own budget, before the owner does any work for it. */
+  spend(credential: string, overrideLimit?: number): Spent {
+    const key = this.credentialKey(credential);
+    const limit = this.resolveLimit(overrideLimit);
+    const decision = this.localTokenLimiter(limit).take(key);
     return decision.ok ? { ok: true } : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
+  }
+
+  /**
+   * Distributed-aware token spend: consults the shared Valkey rate limiter when
+   * configured, failing safely back to the process-local limiter on cache errors.
+   */
+  async spendAsync(credential: string, overrideLimit?: number): Promise<Spent> {
+    if (!this.sharedLimiter) return this.spend(credential, overrideLimit);
+    const key = this.credentialKey(credential);
+    const limit = this.resolveLimit(overrideLimit);
+    try {
+      return await this.sharedLimiter.take(key, limit, 60000);
+    } catch {
+      return this.spend(credential, overrideLimit);
+    }
   }
 
   /** One unauthenticated request from the address: refused credentials are counted after the fact. */
@@ -242,10 +316,20 @@ export class ApiAdmission {
     const decision = this.unauthenticated.take(client);
     return decision.ok ? { ok: true } : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
   }
+
+  /** Distributed-aware unauthenticated address charge with process-local fallback. */
+  async chargeAsync(client: string): Promise<Spent> {
+    if (!this.sharedLimiter) return this.charge(client);
+    try {
+      return await this.sharedLimiter.take(`unauth_${client}`, this.unauthenticatedLimit, 60000);
+    } catch {
+      return this.charge(client);
+    }
+  }
 }
 
-/** Process-local only. Shared cache/proxy deployment support is not implied. */
-export function apiAdmission(requestsPerMinute: number, options: Readonly<{ network?: boolean }> = {}): ApiAdmission {
+/** Process-local by default; pass `cache` or `sharedLimiter` for Valkey-backed distributed budgets. */
+export function apiAdmission(requestsPerMinute: number, options: ApiAdmissionOptions = {}): ApiAdmission {
   return new ApiAdmission(requestsPerMinute, options);
 }
 

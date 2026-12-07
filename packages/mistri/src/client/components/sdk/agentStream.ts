@@ -11,6 +11,8 @@ import { readEvents } from '../assistantStream.js';
 import { say } from '../../copy/components/components/sdk/agentStream.js';
 
 export type AgentStreamStatus = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
+export type AgentStreamConnectionStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error';
+export type AgentStreamTurnStatus = 'idle' | 'streaming' | 'paused' | 'done' | 'error';
 
 export interface AgentStreamEvent {
   readonly seq: number;
@@ -55,6 +57,10 @@ export interface UseAgentStreamOptions {
 
 export interface AgentStreamState {
   readonly status: AgentStreamStatus;
+  /** SSE transport lifecycle (`'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error'`). */
+  readonly connectionStatus: AgentStreamConnectionStatus;
+  /** Agent turn execution lifecycle (`'idle' | 'streaming' | 'paused' | 'done' | 'error'`). */
+  readonly turnStatus: AgentStreamTurnStatus;
   readonly events: readonly AgentStreamEvent[];
   readonly text: string;
   readonly reasoning: string;
@@ -67,6 +73,8 @@ export interface AgentStreamState {
 
 interface InternalState {
   status: AgentStreamStatus;
+  connectionStatus: AgentStreamConnectionStatus;
+  turnStatus: AgentStreamTurnStatus;
   events: AgentStreamEvent[];
   text: string;
   reasoning: string;
@@ -78,6 +86,8 @@ interface InternalState {
 
 const EMPTY_STATE: InternalState = {
   status: 'idle',
+  connectionStatus: 'idle',
+  turnStatus: 'idle',
   events: [],
   text: '',
   reasoning: '',
@@ -101,7 +111,7 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
         ? batch.slice(batch.length - limit)
         : [...prev.events.slice(combinedLen - limit), ...batch];
 
-  let { text, reasoning, status, error } = prev;
+  let { text, reasoning, status, connectionStatus, turnStatus, error } = prev;
   let toolCalls = prev.toolCalls;
   let pendingApprovals = prev.pendingApprovals;
   let diffs = prev.diffs;
@@ -110,7 +120,17 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
 
   for (const envelope of batch) {
     const { event, data } = envelope;
-    if (status === 'connecting' || status === 'idle') status = 'streaming';
+    if (event === 'turn.start' || event === 'turn_start') {
+      status = 'streaming';
+      turnStatus = 'streaming';
+      error = null;
+      continue;
+    }
+
+    if (event !== 'done' && event !== 'error' && event !== 'permission_resolved') {
+      if (status === 'connecting' || status === 'idle' || status === 'done') status = 'streaming';
+      if (turnStatus === 'idle' || turnStatus === 'done') turnStatus = 'streaming';
+    }
 
     if (event === 'text') {
       const piece = typeof data.delta === 'string' ? data.delta : typeof data.text === 'string' ? data.text : '';
@@ -165,17 +185,21 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
       if (!pendingApprovals.some((item) => item.id === id)) {
         pendingApprovals = [...pendingApprovals, { id, tool, summary, ...(risk ? { risk } : {}), ...(input ? { input } : {}) }];
       }
+      turnStatus = 'paused';
     } else if (event === 'permission_resolved') {
       const id = typeof data.id === 'string' ? data.id : undefined;
       if (id) pendingApprovals = pendingApprovals.filter((item) => item.id !== id);
+      if (pendingApprovals.length === 0 && turnStatus === 'paused') turnStatus = 'streaming';
     } else if (event === 'diff') {
       const path = typeof data.path === 'string' ? data.path : '';
       const patch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
       if (path || patch) diffs = [...diffs, { path, patch }];
     } else if (event === 'done') {
       status = 'done';
+      turnStatus = 'done';
     } else if (event === 'error') {
       status = 'error';
+      turnStatus = 'error';
       error = typeof data.message === 'string' ? data.message : typeof data.error === 'string' ? data.error : error;
     }
   }
@@ -183,7 +207,7 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
   if (textPieces.length > 0) text = text + textPieces.join('');
   if (reasoningPieces.length > 0) reasoning = reasoning + reasoningPieces.join('');
 
-  return { status, events: nextEvents, text, reasoning, toolCalls, pendingApprovals, diffs, error };
+  return { status, connectionStatus, turnStatus, events: nextEvents, text, reasoning, toolCalls, pendingApprovals, diffs, error };
 }
 
 function scheduleBatchFlush(flush: () => void): () => void {
@@ -212,7 +236,10 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
 
   const clear = useCallback(() => {
     lastSeqRef.current = 0;
-    setState(EMPTY_STATE);
+    setState((prev) => ({
+      ...EMPTY_STATE,
+      connectionStatus: prev.connectionStatus === 'open' || prev.connectionStatus === 'reconnecting' ? prev.connectionStatus : 'idle',
+    }));
   }, []);
 
   useEffect(() => {
@@ -224,7 +251,7 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
     }
 
     const controller = new AbortController();
-    setState({ ...EMPTY_STATE, status: 'connecting' });
+    setState({ ...EMPTY_STATE, status: 'connecting', connectionStatus: 'connecting', turnStatus: 'idle' });
 
     let active = true;
     let attempt = 0;
@@ -257,6 +284,7 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
 
     const scheduleReconnect = (delayMs: number) => {
       if (!active || controller.signal.aborted || !shouldReconnect) return;
+      setState((prev) => (prev.connectionStatus === 'reconnecting' ? prev : { ...prev, connectionStatus: 'reconnecting' }));
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         if (active && !controller.signal.aborted) void connect();
@@ -286,12 +314,17 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
           setState((prev) => ({
             ...prev,
             status: 'error',
+            connectionStatus: 'error',
             error: say('streamErrorStatus', { status: String(response.status) }),
           }));
           return;
         }
         attempt = 0;
-        setState((prev) => (prev.status === 'connecting' ? { ...prev, status: 'streaming' } : prev));
+        setState((prev) => ({
+          ...prev,
+          status: prev.status === 'connecting' ? 'idle' : prev.status,
+          connectionStatus: 'open',
+        }));
         await readEvents(response.body, (incoming) => {
           if (!active || controller.signal.aborted) return;
           if (incoming.event === 'end') {
@@ -319,9 +352,15 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
           onEventRef.current?.(envelope);
         });
         flushPending();
-        if (!active || controller.signal.aborted || sawDone) return;
+        if (!active || controller.signal.aborted) return;
+        if (sawDone) {
+          setState((prev) => ({ ...prev, connectionStatus: 'closed' }));
+          return;
+        }
         if (sawLifetimeEnd && shouldReconnect) {
           scheduleReconnect(0);
+        } else {
+          setState((prev) => ({ ...prev, connectionStatus: 'closed' }));
         }
       } catch (err) {
         flushPending();
@@ -335,6 +374,7 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
         setState((prev) => ({
           ...prev,
           status: 'error',
+          connectionStatus: 'error',
           error: err instanceof Error ? err.message : String(err),
         }));
       }
@@ -369,6 +409,8 @@ export interface UseAgentStreamsOptions {
 export interface AgentStreamsState {
   /** Overall transport status across the multiplexed SSE connection. */
   readonly status: AgentStreamStatus;
+  /** Multiplexed SSE transport lifecycle. */
+  readonly connectionStatus: AgentStreamConnectionStatus;
   /** Per-session accumulated stream state keyed by `sessionId`. */
   readonly streams: Readonly<Record<string, AgentStreamState>>;
   /** Transport-level error (e.g. 401/503/network failure), if any. */
@@ -412,6 +454,7 @@ export function useAgentStreams(
   const sessionsKey = normalized.join('\0');
 
   const [status, setStatus] = useState<AgentStreamStatus>('idle');
+  const [connectionStatus, setConnectionStatus] = useState<AgentStreamConnectionStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [bySession, setBySession] = useState<Record<string, InternalState>>({});
   const lastSeqBySessionRef = useRef<Map<string, number>>(new Map());
@@ -419,13 +462,28 @@ export function useAgentStreams(
   const clear = useCallback((targetId?: string) => {
     if (targetId) {
       lastSeqBySessionRef.current.delete(targetId);
-      setBySession((prev) => (Object.hasOwn(prev, targetId) ? { ...prev, [targetId]: EMPTY_STATE } : prev));
+      setBySession((prev) => {
+        if (!Object.hasOwn(prev, targetId)) return prev;
+        const cur = prev[targetId]!;
+        return {
+          ...prev,
+          [targetId]: {
+            ...EMPTY_STATE,
+            connectionStatus: cur.connectionStatus === 'open' || cur.connectionStatus === 'reconnecting' ? cur.connectionStatus : 'idle',
+          },
+        };
+      });
       return;
     }
     lastSeqBySessionRef.current.clear();
     setBySession((prev) => {
       const next: Record<string, InternalState> = {};
-      for (const id of Object.keys(prev)) next[id] = EMPTY_STATE;
+      for (const [id, cur] of Object.entries(prev)) {
+        next[id] = {
+          ...EMPTY_STATE,
+          connectionStatus: cur.connectionStatus === 'open' || cur.connectionStatus === 'reconnecting' ? cur.connectionStatus : 'idle',
+        };
+      }
       return next;
     });
   }, []);
@@ -440,6 +498,7 @@ export function useAgentStreams(
 
     if (activeIds.length === 0 || !enabled) {
       setStatus('idle');
+      setConnectionStatus('idle');
       setError(null);
       if (activeIds.length === 0) setBySession({});
       return;
@@ -448,11 +507,12 @@ export function useAgentStreams(
     setBySession((prev) => {
       const next: Record<string, InternalState> = {};
       for (const id of activeIds) {
-        next[id] = Object.hasOwn(prev, id) ? prev[id]! : { ...EMPTY_STATE, status: 'connecting' };
+        next[id] = Object.hasOwn(prev, id) ? prev[id]! : { ...EMPTY_STATE, status: 'connecting', connectionStatus: 'connecting' };
       }
       return next;
     });
     setStatus('connecting');
+    setConnectionStatus('connecting');
     setError(null);
 
     const controller = new AbortController();
@@ -497,6 +557,14 @@ export function useAgentStreams(
 
     const scheduleReconnect = (delayMs: number) => {
       if (!active || controller.signal.aborted || !shouldReconnect) return;
+      setConnectionStatus('reconnecting');
+      setBySession((prev) => {
+        const next: Record<string, InternalState> = {};
+        for (const [id, cur] of Object.entries(prev)) {
+          next[id] = { ...cur, connectionStatus: 'reconnecting' };
+        }
+        return next;
+      });
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         if (active && !controller.signal.aborted) void connect();
@@ -529,27 +597,36 @@ export function useAgentStreams(
           }
           const msg = say('streamErrorStatus', { status: String(response.status) });
           setStatus('error');
+          setConnectionStatus('error');
           setError(msg);
           setBySession((prev) => {
             const next: Record<string, InternalState> = {};
             for (const id of activeIds) {
               const cur = prev[id] ?? EMPTY_STATE;
-              next[id] = cur.status === 'done' ? cur : { ...cur, status: 'error', error: msg };
+              next[id] =
+                cur.status === 'done'
+                  ? { ...cur, connectionStatus: 'error' }
+                  : { ...cur, status: 'error', connectionStatus: 'error', error: msg };
             }
             return next;
           });
           return;
         }
         attempt = 0;
-        setStatus('streaming');
+        setStatus('idle');
+        setConnectionStatus('open');
         setError(null);
         setBySession((prev) => {
           let changed = false;
           const next: Record<string, InternalState> = { ...prev };
           for (const id of activeIds) {
             const cur = next[id] ?? EMPTY_STATE;
-            if (cur.status === 'connecting' || cur.status === 'idle') {
-              next[id] = { ...cur, status: 'streaming' };
+            if (cur.status === 'connecting' || cur.connectionStatus !== 'open') {
+              next[id] = {
+                ...cur,
+                status: cur.status === 'connecting' ? 'idle' : cur.status,
+                connectionStatus: 'open',
+              };
               changed = true;
             }
           }
@@ -588,6 +665,8 @@ export function useAgentStreams(
         if (!active || controller.signal.aborted) return;
         if (sawLifetimeEnd && shouldReconnect) {
           scheduleReconnect(0);
+        } else {
+          setConnectionStatus('closed');
         }
       } catch (err) {
         flushPending();
@@ -600,6 +679,7 @@ export function useAgentStreams(
         }
         const msg = err instanceof Error ? err.message : String(err);
         setStatus('error');
+        setConnectionStatus('error');
         setError(msg);
       }
     };
@@ -624,6 +704,7 @@ export function useAgentStreams(
 
   return {
     status,
+    connectionStatus,
     streams,
     error,
     clear,

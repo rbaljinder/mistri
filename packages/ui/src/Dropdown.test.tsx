@@ -178,3 +178,29 @@ test('a letter typed on the closed button moves the choice, and says it followed
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange).toHaveBeenCalledWith('b', expect.objectContaining({ reason: 'sync', source: 'keyboard' }));
 });
+
+test('the trigger carries the selected label as a title tooltip when truncated, preserving explicit option detail', () => {
+  const longLabel = 'Workspace Administrator — Full Provisioning & Audit Permissions';
+  const view = render(
+    <Dropdown
+      ariaLabel="Role"
+      value="admin"
+      items={[
+        { value: 'admin', label: longLabel },
+        { value: 'ops', label: 'Operator', detail: 'Can restart jobs' },
+      ]}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /^Role\b/ })).toHaveAttribute('title', longLabel);
+  view.rerender(
+    <Dropdown
+      ariaLabel="Role"
+      value="ops"
+      items={[
+        { value: 'admin', label: longLabel },
+        { value: 'ops', label: 'Operator', detail: 'Can restart jobs' },
+      ]}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /^Role\b/ })).toHaveAttribute('title', 'Can restart jobs');
+});

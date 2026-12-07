@@ -27,7 +27,7 @@ function depot(t: { after(fn: () => void): void }, api: Record<string, unknown>,
   const db = new DatabaseSync(business);
   db.exec(
     'CREATE TABLE physical_item(id TEXT PRIMARY KEY NOT NULL, tenant_id TEXT NOT NULL, name TEXT NOT NULL, ' +
-      'version INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP)',
+      'version INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP, payload JSON)',
   );
   db.close();
   const env = { XDG_CONFIG_HOME: join(directory, 'xdg'), MISTRI_OPEN: '0', BETTER_AUTH_SECRET: 'x'.repeat(40) };
@@ -38,13 +38,13 @@ function depot(t: { after(fn: () => void): void }, api: Record<string, unknown>,
   };
 }
 
-test("a tenant App's sort by a timestamp column is a check problem [api-sort-type], as its export refuses it", (t) => {
+test("a tenant App's sort by a json column is a check problem [api-sort-type], as its export refuses it", (t) => {
   const f = depot(t, {
     version: 1,
     roles: ['member'],
     integers: 'decimal-string',
     requestsPerMinute: 600,
-    resources: { item: { fields: ['id', 'name', 'created_at'], sorts: ['created_at'] } },
+    resources: { item: { fields: ['id', 'name', 'payload'], sorts: ['payload'] } },
   });
   const exported = f.exported();
   assert.notEqual(exported.code, 0);
@@ -63,7 +63,7 @@ test('one run says a refusal of the reads and a refusal of the commands, not the
       roles: ['reader'],
       integers: 'decimal-string',
       requestsPerMinute: 600,
-      resources: { item: { fields: ['id', 'name', 'created_at'], sorts: ['created_at'] } },
+      resources: { item: { fields: ['id', 'name', 'payload'], sorts: ['payload'] } },
       commands: ['touch'],
     },
     { reader: { read: true } },

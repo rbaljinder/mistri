@@ -122,12 +122,173 @@ const freeze = (value: unknown): void => {
   Object.freeze(value);
 };
 
+/**
+ * OpenAPI 3.1 path definitions for the App API's platform metadata endpoints
+ * (`/$whoami`, `/$events`, `/$scope`). Kept separate from the core read/command
+ * split so `splitApiOpenApi`, `narrowApiOpenApi`, and strict spec comparisons
+ * preserve their exact resource/command path invariants while SDK generators and
+ * interactive docs can include the full surface via `withApiMetaEndpoints()` or
+ * `renderApiOpenApi(..., { includeMeta: true })`.
+ */
+export function apiMetaPaths(): Readonly<Record<string, Json>> {
+  const paths: Record<string, Json> = {
+    '/$whoami': {
+      get: {
+        operationId: 'meta_whoami',
+        summary: 'Inspect the authenticated API token',
+        description:
+          'Returns the bearer token identity, subject, granted roles, allowed operations, optional tenant/row scope, and expiry timestamp.',
+        responses: {
+          '200': {
+            description: 'Authenticated token metadata',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['tokenId', 'appId', 'subject', 'roles', 'operations', 'expiresAt'],
+                  properties: {
+                    tokenId: { type: 'string' },
+                    appId: { type: 'string' },
+                    tenantId: { type: 'string' },
+                    subject: {
+                      type: 'object',
+                      required: ['kind', 'id'],
+                      properties: {
+                        kind: { type: 'string', enum: ['account', 'service'] },
+                        id: { type: 'string' },
+                      },
+                    },
+                    roles: { type: 'array', items: { type: 'string' } },
+                    operations: { type: 'array', items: { type: 'string' } },
+                    scope: {
+                      type: 'object',
+                      required: ['name', 'key'],
+                      properties: { name: { type: 'string' }, key: {} },
+                    },
+                    expiresAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid bearer token' },
+        },
+      },
+    },
+    '/$events': {
+      get: {
+        operationId: 'meta_events',
+        summary: 'Read the App event feed',
+        description: 'Streams or polls durable domain events authorized for the bearer token.',
+        parameters: [
+          {
+            name: 'after',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Opaque cursor or event sequence to resume after.',
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
+            description: 'Maximum number of events to return in one page.',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Event feed page',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['items'],
+                  properties: {
+                    items: { type: 'array', items: { type: 'object' } },
+                    next: { type: ['string', 'null'] },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid bearer token' },
+          '403': { description: 'Token lacks event feed scope' },
+        },
+      },
+    },
+    '/$scope': {
+      post: {
+        operationId: 'meta_scope_mint',
+        summary: 'Mint a narrower row-scoped child token',
+        description:
+          'Issues a short-lived child bearer token restricted to a single declared scope key and a subset of the parent token operations.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['scope', 'key'],
+                properties: {
+                  scope: { type: 'string', description: 'Declared row scope name.' },
+                  key: { description: 'Row key value within the scope.' },
+                  operations: { type: 'array', items: { type: 'string' } },
+                  label: { type: 'string' },
+                  ttlSeconds: { type: 'integer', minimum: 1 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Minted scoped child token',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['token', 'tokenId', 'expiresAt'],
+                  properties: {
+                    token: { type: 'string' },
+                    tokenId: { type: 'string' },
+                    expiresAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid scope request' },
+          '401': { description: 'Missing or invalid bearer token' },
+          '403': { description: 'Parent token may not mint this scope' },
+        },
+      },
+    },
+  };
+  freeze(paths);
+  return paths;
+}
+
+/** Returns a frozen copy of an App API OpenAPI document augmented with `/$whoami`, `/$events`, and `/$scope`. */
+export function withApiMetaEndpoints<T extends Json>(document: T): T {
+  const doc = object(document);
+  const existingPaths = object(doc.paths);
+  const augmented = JSON.parse(
+    canonical({
+      ...doc,
+      paths: { ...existingPaths, ...apiMetaPaths() },
+    }),
+  ) as T;
+  freeze(augmented);
+  return augmented;
+}
+
 export function renderApiOpenApi(
   app: AppDef,
   schema: DatabaseSchema,
   registry: BusinessCommandRegistry,
   evidence: Parameters<typeof checkApiCommandCatalog>[4],
-  options: { integers: 'decimal-string' | 'number' },
+  options: { integers: 'decimal-string' | 'number'; includeMeta?: boolean },
   /** A tenant App's two catalogs, from trusted composition; otherwise checked here. */
   tenant?: Readonly<{ reads: ReturnType<typeof checkApiReadCatalog>; commands: ReturnType<typeof checkApiCommandCatalog> }>,
 ) {
@@ -145,11 +306,12 @@ export function renderApiOpenApi(
   for (const path of Object.keys(commands.paths)) if (Object.hasOwn(read.paths, path) || !isCommandPath(path)) refuse();
   for (const name of Object.keys(commands.schemas))
     if (Object.hasOwn(read.components.schemas, name) || !COMMAND_SCHEMA.test(name)) refuse();
+  const basePaths = { ...read.paths, ...commands.paths };
   const document = JSON.parse(
     canonical({
       ...read,
       'x-mistri-document': DOCUMENT,
-      paths: { ...read.paths, ...commands.paths },
+      paths: options.includeMeta ? { ...basePaths, ...apiMetaPaths() } : basePaths,
       components: { ...read.components, schemas: { ...read.components.schemas, ...commands.schemas } },
     }),
   );

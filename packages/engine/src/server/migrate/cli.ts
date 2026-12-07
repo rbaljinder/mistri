@@ -67,6 +67,8 @@ export interface BootstrapInput {
   readonly opts: Options;
   /** Where a phase's own output goes (the check's findings, the stores step's lines). */
   readonly write: (line: string) => void;
+  /** When `true` (`migrate up --no-check`), apply migrations and stores without running `mistri check`. */
+  readonly noCheck?: boolean;
 }
 
 /** What a run keeps of the App `--app` names: what it binds, its types, and the phases after the migrations. */
@@ -128,7 +130,7 @@ const migrateUsage = () =>
   product() +
   ' migrate <new <name> | diff <name> | check | squash | status | up | validate | baseline | repair> [--app <dir>] ' +
   '[<db> | --db <target> | --config <path>] [--connection <name>] [--schema <name>] [--migrations <dir>] [--history-table <name>] ' +
-  '[--schema-file <path>] [--dev-url <url>] [--dry-run] [--tool flyway] [--repeatable] [--number <n>]';
+  '[--schema-file <path>] [--dev-url <url>] [--dry-run] [--no-check] [--tool flyway] [--repeatable] [--number <n>]';
 
 /** The exit codes: what went wrong, for CI. */
 const EXIT = { ok: 0, couldNot: 1, invalid: 2, failed: 3, app: 4, stores: 5 } as const;
@@ -213,6 +215,7 @@ export async function runMigrate<A extends MigrateApp>(
   let connection: string | undefined;
   let tool: string | undefined;
   let dryRun = false;
+  let noCheck = false;
   let repeatable = false;
   let number: string | undefined;
   let json = false;
@@ -272,6 +275,10 @@ export async function runMigrate<A extends MigrateApp>(
         dryRun = true;
         continue;
       }
+      if (arg === '--no-check') {
+        noCheck = true;
+        continue;
+      }
       if (arg === '--repeatable') {
         repeatable = true;
         continue;
@@ -306,6 +313,7 @@ export async function runMigrate<A extends MigrateApp>(
     return fail(`${command} needs a name: ${product()} migrate ${command} add_payoff_quote`);
   if ((schemaFile !== undefined || devUrl !== undefined) && !DESIRED.includes(command))
     return fail(`--schema-file and --dev-url are for diff, check and squash; ${command} does not read schema.sql.`);
+  if (noCheck && command !== 'up') return fail('--no-check is for up: it applies migrations and stores without running check.');
   if (DESIRED.includes(command) && (tool !== undefined || dryRun || repeatable))
     return fail(`${command} takes no --tool, --dry-run or --repeatable: it compares schema.sql with the migrations on scratch databases.`);
   if (own && (migrations !== undefined || table !== undefined || tool !== undefined || repeatable || (dryRun && !own.dryRun))) {
@@ -456,6 +464,7 @@ export async function runMigrate<A extends MigrateApp>(
         rest,
         opts,
         write,
+        ...(noCheck ? { noCheck: true } : {}),
       });
       return { ...after, phases: [migrations, ...after.phases] };
     };

@@ -26,6 +26,7 @@ import { headingWeight, inheritThemePreset } from '../shared/themePresets.js';
 import { typeTokens } from '../shared/themeType.js';
 import { fieldEdge } from '../shared/themeColor.js';
 import { recipeAttributes } from '../shared/themeRecipes.js';
+import { localeDirection } from '../shared/appLocale.js';
 import { APP_PAGE_MICROPHONE_PERMISSIONS_POLICY, APP_PAGE_PERMISSIONS_POLICY } from './http/baselineHeaders.js';
 
 const MIME: Record<string, string> = {
@@ -305,6 +306,8 @@ export interface StreamPaneWriter {
   open(kind: string): void;
   /** Write one rendered HTML chunk and flush immediately through any active compressor. */
   write(chunk: Uint8Array | string): void;
+  /** Optional XSS-escaped JSON hydration payload emitted right after `</main>` for public custom pages. */
+  state?(json: string): void;
 }
 
 /**
@@ -330,11 +333,12 @@ interface DrawnPaneSeo {
   readonly jsonLd?: Readonly<Record<string, unknown>>;
 }
 
-/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, its markup, and optional dynamic SEO. */
+/** A content pane drawn on the server (the App framework's publicRender.ts): its kind, said to the client, its markup, and optional dynamic SEO / hydration state. */
 interface DrawnPane {
   kind: string;
   html: string;
   seo?: DrawnPaneSeo;
+  ssrState?: string;
 }
 
 /** Merge dynamic per-page SEO computed during SSR into the shell head before writing `<head>`. */
@@ -531,7 +535,11 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
   if (!writesHead(head)) return html;
   let out = html;
   if (head?.locale && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(head.locale)) {
-    out = out.replace(/<html\b([^>]*?)\blang="[^"]*"/i, (_m, before: string) => `<html${before}lang="${escapeHtml(head.locale!)}"`);
+    const dirAttr = localeDirection(head.locale) === 'rtl' ? ' dir="rtl"' : '';
+    out = out.replace(
+      /<html\b([^>]*?)\blang="[^"]*"/i,
+      (_m, before: string) => `<html${before}lang="${escapeHtml(head.locale!)}"${dirAttr}`,
+    );
   }
   const publicSurface =
     head?.surface === 'site' || (!head?.workbench && typeof head?.path === 'string' && surfaceFor(head.path) === 'public');
@@ -691,7 +699,8 @@ const PANE = /<main\b([^>]*\bid="content"[^>]*)>[\s\S]*?<\/main>/i;
 /** The page with its content pane drawn in, and marked with its kind for the client (client serverDrawing.js). */
 function withPane(html: string, pane: DrawnPane | undefined): string {
   if (!pane) return html;
-  return html.replace(PANE, (_, attributes: string) => `<main${attributes} data-ssr="${pane.kind}">${pane.html}</main>`);
+  const stateBlock = pane.ssrState ? `\n    <script type="application/json" id="mistri-ssr-state">${pane.ssrState}</script>` : '';
+  return html.replace(PANE, (_, attributes: string) => `<main${attributes} data-ssr="${pane.kind}">${pane.html}</main>${stateBlock}`);
 }
 
 /** The pane, or none: a page is served whole whether or not the server could draw it. */
@@ -827,6 +836,7 @@ async function streamPage(
         if (!res.destroyed && !res.writableEnded) coder.flush();
       });
     };
+    let streamedState: string | undefined;
     const writer: StreamPaneWriter = {
       open(kind: string) {
         if (opened || res.destroyed) return;
@@ -838,6 +848,9 @@ async function streamPage(
         if (res.destroyed) return;
         out.write(chunk);
         scheduleFlush();
+      },
+      state(json: string) {
+        if (!res.destroyed && json) streamedState = json;
       },
     };
     try {
@@ -851,7 +864,8 @@ async function streamPage(
     }
     const afterPane = text.slice(paneMatch.index + paneMatch[0].length);
     if (opened) {
-      out.end(`</main>${withData(afterPane, block)}`);
+      const stateBlock = streamedState ? `\n    <script type="application/json" id="mistri-ssr-state">${streamedState}</script>` : '';
+      out.end(`</main>${stateBlock}${withData(afterPane, block)}`);
       await finished;
       return;
     }

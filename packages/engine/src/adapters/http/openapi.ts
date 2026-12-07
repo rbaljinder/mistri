@@ -553,7 +553,7 @@ export function readOpenApi(document: unknown): HttpCatalog {
   if (!isObject(document.paths)) throw new OpenApiError('The document has no "paths" object.');
   const paths = document.paths;
   const keys = Object.keys(paths).sort();
-  if (keys.length > LIMITS.paths) throw new OpenApiError(`The document has ${keys.length} paths; at most  are read.`);
+  if (keys.length > LIMITS.paths) throw new OpenApiError(`The document has ${keys.length} paths; at most ${LIMITS.paths} are read.`);
   const resolve = resolver(document);
   const withGet = (path: string): Json | undefined => {
     try {

@@ -91,7 +91,8 @@ export const DOCKERFILE = 'examples/docker/Dockerfile';
 
 function docker() {
   const problems = [];
-  const sources = dockerCopySources(read(DOCKERFILE));
+  const raw = read(DOCKERFILE);
+  const sources = dockerCopySources(raw);
   for (const { path } of sources) {
     if (!existsSync(join(ROOT, path))) problems.push(`${DOCKERFILE} copies ${path}, which does not exist`);
   }
@@ -99,6 +100,15 @@ function docker() {
   const covered = (path) => built.some((source) => source === '.' || path === source || path.startsWith(`${source}/`));
   for (const path of buildInputs()) {
     if (!covered(path)) problems.push(`npm run build reads ${path}, which ${DOCKERFILE}'s build stage does not copy`);
+  }
+  const beforeInstall = raw.split(/\bRUN\s+npm\s+ci\b/)[0] ?? '';
+  const preInstallSources = new Set(dockerCopySources(beforeInstall).map((source) => source.path));
+  const workspaces = JSON.parse(read('package.json')).workspaces ?? [];
+  for (const ws of workspaces) {
+    const manifest = `${ws}/package.json`;
+    if (!preInstallSources.has(manifest)) {
+      problems.push(`${DOCKERFILE} does not COPY ${manifest} before RUN npm ci`);
+    }
   }
   return problems;
 }

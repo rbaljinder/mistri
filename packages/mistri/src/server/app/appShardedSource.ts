@@ -24,6 +24,7 @@ import type { AppDef } from '../../shared/app.js';
 interface OpenedShardedEntry {
   adapter?: ShardedAdapter;
   directory?: CachedShardDirectory;
+  unsubscribeTopology?: () => void;
   opening?: Promise<{ adapter: ShardedAdapter; schema: DatabaseSchema }>;
   schema?: DatabaseSchema;
 }
@@ -70,9 +71,12 @@ export async function openShardedAppSource(
     close: async (held) => {
       const adapter = held.adapter;
       const directory = held.directory;
+      const unsubscribe = held.unsubscribeTopology;
       held.adapter = undefined;
       held.directory = undefined;
+      held.unsubscribeTopology = undefined;
       held.schema = undefined;
+      unsubscribe?.();
       await Promise.allSettled([adapter?.close(), directory?.close()]);
     },
   });
@@ -133,6 +137,7 @@ export async function openShardedAppSource(
           schemas: config.schemas ?? [],
           label: `${config.name}:${shardId}`,
           postgres: {
+            shardId,
             readers: pool.readers,
             writers: pool.writers,
             minIdle: pool.minIdle,
@@ -144,13 +149,29 @@ export async function openShardedAppSource(
       },
     });
 
+    let unsubscribeTopology: (() => void) | undefined;
+    if (directory) {
+      unsubscribeTopology = directory.onTopologyChange((event) => {
+        if (!event || event.kind === 'all') {
+          void directory!.router().then(
+            (nextRouter) => {
+              if (nextRouter.allShards().length > 0) adapter.setRouter(nextRouter);
+            },
+            () => undefined,
+          );
+        }
+      });
+    }
+
     try {
       const schema = await adapter.introspect();
       state.adapter = adapter;
       state.directory = directory;
+      state.unsubscribeTopology = unsubscribeTopology;
       state.schema = schema;
       return { adapter, schema };
     } catch (error) {
+      unsubscribeTopology?.();
       await Promise.allSettled([adapter.close(), directory?.close()]);
       throw error;
     }

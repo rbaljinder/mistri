@@ -18,7 +18,7 @@ const quietly = () => {};
  * The starter for mount.tsx that takes the server's markup over, or
  * undefined when the pane is not the server's drawing of this kind.
  * @param {Element} host
- * @param {'landing' | 'form'} kind
+ * @param {'landing' | 'form' | 'page'} kind
  * @returns {((host: Element, tree: import('react').ReactNode) => import('react-dom/client').Root) | undefined}
  */
 export function takeServerDrawing(host, kind) {

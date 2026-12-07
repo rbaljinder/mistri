@@ -139,6 +139,26 @@ export function vbucketOf(key: string | number, buckets: number = DEFAULT_SHARD_
   return Number(hash % BigInt(buckets));
 }
 
+const WORKER_BITS = 4n;
+const WORKER_MASK = (1n << WORKER_BITS) - 1n;
+const AUTO_SEQ_BITS = 6n;
+const AUTO_SEQ_MASK = (1n << AUTO_SEQ_BITS) - 1n;
+
+function resolveDefaultWorkerId(): number {
+  const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MISTRI_SHARD_WORKER_ID;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number(raw.trim());
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= Number(WORKER_MASK)) return parsed;
+  }
+  const bytes = new Uint8Array(1);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+    return bytes[0]! & Number(WORKER_MASK);
+  }
+  return Math.floor(Math.random() * (Number(WORKER_MASK) + 1)) & Number(WORKER_MASK);
+}
+
+const DEFAULT_WORKER_ID = resolveDefaultWorkerId();
 let lastInt64Ms = -1;
 let lastInt64Seq = 0;
 
@@ -146,8 +166,18 @@ let lastInt64Seq = 0;
  * Mint a positive 64-bit time-ordered integer ID (returned as a decimal string
  * to avoid JS float rounding past 2^53) with 12 virtual-bucket bits embedded:
  * `[41-bit ms since 2025-01-01][12-bit vbucket][10-bit sequence]`.
+ *
+ * When `seq` is omitted, the 10-bit low field is partitioned into
+ * `[4-bit workerId (0..15)][6-bit per-ms sequence (0..63)]` (using
+ * `MISTRI_SHARD_WORKER_ID` or a per-process random worker id) so horizontally
+ * scaled pods do not collide on `seq = 0` within the same millisecond.
  */
-export function encodeVbucketInt64(vbucket: number, nowMs: number = Date.now(), seq?: number): string {
+export function encodeVbucketInt64(
+  vbucket: number,
+  nowMs: number = Date.now(),
+  seq?: number,
+  workerId: number = DEFAULT_WORKER_ID,
+): string {
   if (!Number.isInteger(vbucket) || vbucket < 0 || vbucket >= MAX_SHARD_BUCKETS) {
     throw new RangeError(`vbucket must be an integer in 0..${MAX_SHARD_BUCKETS - 1}; got ${String(vbucket)}.`);
   }
@@ -159,15 +189,18 @@ export function encodeVbucketInt64(vbucket: number, nowMs: number = Date.now(), 
     }
     sequence = seq;
   } else {
+    if (!Number.isInteger(workerId) || workerId < 0 || workerId > Number(WORKER_MASK)) {
+      throw new RangeError(`workerId must be an integer in 0..${Number(WORKER_MASK)}; got ${String(workerId)}.`);
+    }
     if (ms <= lastInt64Ms) {
       ms = lastInt64Ms;
-      lastInt64Seq = (lastInt64Seq + 1) & Number(SEQ_MASK);
+      lastInt64Seq = (lastInt64Seq + 1) & Number(AUTO_SEQ_MASK);
       if (lastInt64Seq === 0) ms = ++lastInt64Ms;
     } else {
       lastInt64Ms = ms;
       lastInt64Seq = 0;
     }
-    sequence = lastInt64Seq;
+    sequence = (workerId << Number(AUTO_SEQ_BITS)) | lastInt64Seq;
   }
   const delta = BigInt(ms - VBUCKET_INT64_EPOCH_MS);
   if (delta >= 1n << 41n) throw new RangeError('Timestamp exceeds vbucket-int64 41-bit range.');

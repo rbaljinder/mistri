@@ -117,7 +117,7 @@ test('renderAppApiOpenApi says a refused read, a refused generic write and a ref
       roles: ['editor'],
       integers: 'decimal-string',
       requestsPerMinute: 600,
-      resources: { item: { fields: ['id', 'revision', 'created_at'], sorts: ['created_at'], delete: true } },
+      resources: { item: { fields: ['id', 'revision', 'payload'], sorts: ['payload'], delete: true } },
       commands: [{ id: 'archive', version: 1, target: 'item', input: {} }],
     },
     ['editor'],
@@ -127,7 +127,7 @@ test('renderAppApiOpenApi says a refused read, a refused generic write and a ref
     tables: [
       {
         ...schema.tables[0],
-        columns: [...schema.tables[0].columns, { name: 'created_at', type: 'TIMESTAMP', primaryKey: false, nullable: false }],
+        columns: [...schema.tables[0].columns, { name: 'payload', type: 'JSON', primaryKey: false, nullable: false }],
       },
     ],
   };

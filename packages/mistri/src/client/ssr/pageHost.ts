@@ -69,6 +69,10 @@ export interface SsrPageInput {
   signedIn?: boolean;
   /** Receives validated dynamic SEO metadata computed by `definePage({ seo: ({ data, params }) => ({ ... }) })`. */
   onSeo?: (seo: import('../../shared/appPublicCache.js').AppPageSeo) => void;
+  /** Receives XSS-escaped dehydrated TanStack Query JSON for public custom-page hydration. */
+  onHydrationState?: (json: string) => void;
+  /** Optional per-request UI kit isolated via `<UiKitProvider alone>` so concurrent SSR renders never share global state. */
+  uiKit?: import('@mistriwork/ui').UiKit;
   signal?: AbortSignal;
 }
 

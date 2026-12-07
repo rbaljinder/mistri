@@ -474,6 +474,19 @@ const StepCards = memo(function StepCards({ section }: { section: Section }) {
         className="dash-steps"
         style={{ ['--steps' as string]: Math.max(steps.length, 1), ['--cols' as string]: cols }}
         aria-busy={!data.data || undefined}
+        onKeyDown={(event) => {
+          const key = event.key;
+          if (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') return;
+          const cards = [...event.currentTarget.querySelectorAll<HTMLElement>('a.dash-step-card, button.dash-step-card')];
+          if (cards.length < 2) return;
+          const active = document.activeElement instanceof HTMLElement ? cards.indexOf(document.activeElement) : -1;
+          if (active < 0) return;
+          event.preventDefault();
+          const rtl = typeof getComputedStyle === 'function' && getComputedStyle(event.currentTarget).direction === 'rtl';
+          const delta = key === 'ArrowRight' ? (rtl ? -1 : 1) : key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
+          const next = key === 'Home' ? 0 : key === 'End' ? cards.length - 1 : (active + delta + cards.length) % cards.length;
+          cards[next]?.focus();
+        }}
       >
         {steps.map((key, index) => {
           const text = String(key);

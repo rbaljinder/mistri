@@ -40,6 +40,7 @@ const PAGE_VIEW_KEYS = [
   'heading',
   'head',
   'layout',
+  'viewport',
   'favorite',
   'component',
   'reads',
@@ -203,6 +204,10 @@ export function parsePageView(
     throw new Error(
       `[page-layout] ${at} is bare and names "head": a bare page draws no head of the platform's (its title stays for a screen reader). Remove "head".`,
     );
+  if (v.viewport !== undefined && v.viewport !== 'fixed')
+    throw new Error(
+      `[page-layout] ${at}: a free-form page's "viewport" is 'fixed' (locks the outer shell to 100dvh without outer scrollbars); leave it out for normal document scrolling.`,
+    );
   if (v.cache !== undefined && v.public !== true) {
     throw new Error(`[page-cache] ${at} declares "cache", which is only allowed on a public page (public: true).`);
   }
@@ -241,6 +246,7 @@ export function parsePageView(
       ...(parsedPath ? { path: parsedPath.normalized } : {}),
       ...(v.heading === false ? { headingHidden: true as const } : {}),
       ...(v.layout === 'bare' ? { ...parseHead(false, at), layout: 'bare' as const } : parseHead(v.head, at)),
+      ...(v.viewport === 'fixed' ? { viewport: 'fixed' as const } : {}),
       label: v.label.trim(),
       ...(description === undefined ? {} : { description }),
       sections: [

@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.5.2; the
+These App features ship in mistri 1.6.0; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -65,7 +65,7 @@ What it builds, each shown once on the site:
 | **Commands** | Declared inputs, a typed `db`, a checked record, `refuse` and output shapes, `lookup` and `effects`: [actions & commands](https://mistriwork.dev/docs/commands/) |
 | **Sources and services** | An API as a connection, a shared cache and webhooks; tenant Apps with invitations, events and public intake: [services](https://mistriwork.dev/docs/services/) |
 | **Jobs and workflows** | Jobs on events and at times, signed callbacks and durable workflows; flows whose steps are rows that people edit while the App runs: [events & jobs](https://mistriwork.dev/docs/events-and-jobs/) |
-| **Shipping** | `mistri build`, `mistri deploy` to Cloudflare Containers, an App's first page in 314 KB of script with brotli, PostgreSQL pools sized per connection: [build and deploy](https://mistriwork.dev/docs/build-and-deploy/), [performance](https://mistriwork.dev/docs/performance/) |
+| **Shipping** | `mistri build`, `mistri deploy` to Cloudflare Containers, Cloud Run and AWS ECS, an App's first page in 314 KB of script with brotli, PostgreSQL pools sized per connection: [build and deploy](https://mistriwork.dev/docs/build-and-deploy/), [performance](https://mistriwork.dev/docs/performance/) |
 
 Building with a coding agent? Use the [agent build guide](https://mistriwork.dev/docs/build-with-an-agent/)
 for a copyable prompt that works from the npm package, the loop and a concrete verification checklist,
@@ -574,7 +574,7 @@ mistri migrate status | up | validate | baseline | repair
 mistri migrate diff <name> | check | squash
                 [--app <dir>] [<db> | --db <target> | --config <path>]
                 [--connection <name>] [--schema <name>] [--migrations <dir>]
-                [--history-table <name>] [--dry-run] [--tool flyway]
+                [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
                 [--schema-file <path>] [--dev-url <url>] [--json]
                 [--commands <file>] [--jobs <file>] [--policy <file>]
                               versioned SQL files in Flyway's format, forward
@@ -811,6 +811,8 @@ could not run.
       --connection <name>     with migrate: which configured connection
       --dry-run               with migrate up, baseline or repair: print what
                               would run and change nothing
+      --no-check              with migrate up --app: apply pending migrations
+                              and stores without running mistri check afterwards
       --tool flyway           with migrate: run it with an installed Flyway
                               (PATH or MISTRI_FLYWAY), same files and history
       --schema-file <path>    with migrate diff, check or squash: the schema

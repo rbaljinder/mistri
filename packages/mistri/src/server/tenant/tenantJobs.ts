@@ -107,7 +107,7 @@ const noReferences = (): readonly CommandResultReference[] => [];
  * Pure: no database is opened, so provisioning and startup derive it alike. */
 export function tenantJobDeployment(
   module: CapturedJobModule,
-  options: Readonly<{ binding: TenantStoreBinding; commands: BusinessCommandRegistry }>,
+  options: Readonly<{ binding: TenantStoreBinding; commands: BusinessCommandRegistry; maxWriters?: number }>,
 ): JobDeployment {
   let owner: TenantStoreBinding;
   try {
@@ -132,7 +132,7 @@ export function tenantJobDeployment(
       );
   }
   if (!pinned.jobs.size && !pinned.workflows.size && !pinned.mail && !pinned.integrations && pinned.inbound.size) {
-    const store = jobStorePolicy(pinned, owner.appId);
+    const store = jobStorePolicy(pinned, owner.appId, options.maxWriters);
     return Object.freeze({
       appId: owner.appId,
       sourceId: owner.source.id,
@@ -148,6 +148,7 @@ export function tenantJobDeployment(
     appId: owner.appId,
     commands: options.commands,
     events: { scope: 'tenants', store: (sourceId) => ({ appId: owner.appId, storeId: owner.storeId, sourceId }) },
+    ...(options.maxWriters !== undefined ? { maxWriters: options.maxWriters } : {}),
   });
   if (deployment.sourceId !== owner.source.id) {
     refuse(
@@ -573,10 +574,12 @@ export function bindTenantJobs(options: TenantJobsOptions) {
   const module = pinJobs(capturedJobModule(raw.module), registry);
   // What a maker can write, known before the tenant App serves (makerWrites.ts).
   noteMakerModule(app.id, module);
+  const target = captureTenantData(raw.target) as StoreTarget;
   // Derived again, never taken from a caller: the deployment enrollment attested.
   const deployment = tenantJobDeployment(module, {
     binding: { appId: app.id, storeId: identity.storeId, source: identity.source },
     commands: registry,
+    maxWriters: target && typeof target === 'object' && 'postgres' in target ? 64 : 1,
   });
   assertTenantJobs(module, app, registry, ownership, identity.source.connection);
   // A service's lookup reads what a member's does: global rows and the tenant's own, whatever the App declares.
@@ -585,7 +588,6 @@ export function bindTenantJobs(options: TenantJobsOptions) {
      beside the App's (workflows/flowCommand.ts), granted to its runner alone. */
   const runners = flowRunnersOf(module.workflows);
   const commands = withFlowCommands(app, ownership.schema, registry, runners);
-  const target = captureTenantData(raw.target) as StoreTarget;
   if (
     !target ||
     typeof target !== 'object' ||

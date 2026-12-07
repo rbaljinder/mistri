@@ -75,7 +75,7 @@ export class TypesenseClient implements SearchIndex {
       'POST',
       `collections/${encodeURIComponent(collection)}/documents`,
       new URLSearchParams({ action: 'upsert' }),
-      document,
+      withScopedId(document),
     );
     this.expect(reply, `index a record in "${collection}"`);
   }
@@ -83,14 +83,18 @@ export class TypesenseClient implements SearchIndex {
   async upsertBatch(collection: string, documents: readonly SearchDocument[]): Promise<void> {
     if (!documents.length) return;
     if (documents.length === 1) return this.upsert(collection, documents[0]!);
-    const jsonl = documents.map((doc) => JSON.stringify(doc)).join('\n');
+    const jsonl = documents.map((doc) => JSON.stringify(withScopedId(doc))).join('\n');
     const url = new URL(`collections/${encodeURIComponent(collection)}/documents/import`, this.connection.base);
     url.search = new URLSearchParams({ action: 'upsert' }).toString();
     const headers: Record<string, string> = { accept: 'text/plain' };
     if (this.connection.apiKey) headers['x-typesense-api-key'] = this.connection.apiKey;
     let reply: EgressReply;
     try {
-      reply = await request(url, { method: 'POST', headers, text: { type: 'text/plain', body: jsonl } }, this.connection.policy);
+      reply = await request(
+        url,
+        { method: 'POST', headers, text: { type: 'text/plain', body: jsonl }, expectText: true, kind: 'search' },
+        this.connection.policy,
+      );
     } catch (error) {
       throw new SearchUnavailable(
         `search "${this.connection.label}": ${error instanceof HttpSourceError ? error.message : 'the request failed.'}`,
@@ -101,11 +105,25 @@ export class TypesenseClient implements SearchIndex {
       return;
     }
     this.expect(reply, `bulk-index records in "${collection}"`);
-    const result = reply.json as { success?: boolean; error?: string } | undefined;
-    if (result && typeof result === 'object' && result.success === false) {
-      throw new SearchUnavailable(
-        `search "${this.connection.label}" could not bulk-index records in "${collection}": ${result.error ?? 'rejected.'}`,
-      );
+    const lines = (reply.text ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        throw new SearchUnavailable(
+          `search "${this.connection.label}" could not bulk-index records in "${collection}": unexpected non-JSON import line.`,
+        );
+      }
+      const result = parsed as { success?: boolean; error?: string } | undefined;
+      if (result && typeof result === 'object' && result.success === false) {
+        throw new SearchUnavailable(
+          `search "${this.connection.label}" could not bulk-index records in "${collection}": ${result.error ?? 'rejected.'}`,
+        );
+      }
     }
   }
 
@@ -113,7 +131,8 @@ export class TypesenseClient implements SearchIndex {
   async remove(collection: string, id: string, scope?: SearchScope): Promise<void> {
     if (scope) {
       if (id.includes('`')) throw new SearchUnavailable('the record cannot be named to the engine.');
-      const query = new URLSearchParams({ filter_by: `id:=\`${id}\` && ${filterBy(scope)}` });
+      const scopedId = encodeScopedId(scope.value, id);
+      const query = new URLSearchParams({ filter_by: `id:=\`${scopedId}\` && ${filterBy(scope)}` });
       const scoped = await this.call('DELETE', `collections/${encodeURIComponent(collection)}/documents`, query);
       if (scoped.status === 404) return;
       this.expect(scoped, `remove a record from "${collection}"`);
@@ -140,7 +159,10 @@ export class TypesenseClient implements SearchIndex {
     this.expect(reply, `search "${collection}"`);
     const hits = (reply.json as { hits?: Array<{ document?: { id?: unknown } }> })?.hits;
     if (!Array.isArray(hits)) throw new SearchUnavailable(`search "${this.connection.label}" answered a search in an unexpected shape.`);
-    return hits.map((hit) => hit.document?.id).filter((id): id is string => typeof id === 'string');
+    return hits
+      .map((hit) => hit.document?.id)
+      .filter((id): id is string => typeof id === 'string')
+      .map(decodeScopedId);
   }
 
   /** Whether the service answers at all. */
@@ -158,7 +180,7 @@ export class TypesenseClient implements SearchIndex {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (this.connection.apiKey) headers['x-typesense-api-key'] = this.connection.apiKey;
     try {
-      return await request(url, { method, headers, ...(body === undefined ? {} : { body }) }, this.connection.policy);
+      return await request(url, { method, headers, ...(body === undefined ? {} : { body }), kind: 'search' }, this.connection.policy);
     } catch (error) {
       throw new SearchUnavailable(
         `search "${this.connection.label}": ${error instanceof HttpSourceError ? error.message : 'the request failed.'}`,
@@ -171,6 +193,25 @@ export class TypesenseClient implements SearchIndex {
     const why = reply.status === 401 || reply.status === 403 ? " (check the connection's apiKey)" : '';
     throw new SearchUnavailable(`search "${this.connection.label}" could not ${doing}: it answered ${reply.status}${why}.`);
   }
+}
+
+const SCOPED_ID_PREFIX = '__mistri_t__:';
+const TENANT_FIELD = 'mistri_tenant';
+
+function encodeScopedId(tenant: string, id: string): string {
+  return `${SCOPED_ID_PREFIX}${encodeURIComponent(tenant)}:${id}`;
+}
+
+function decodeScopedId(rawId: string): string {
+  if (!rawId.startsWith(SCOPED_ID_PREFIX)) return rawId;
+  const sep = rawId.indexOf(':', SCOPED_ID_PREFIX.length);
+  return sep === -1 ? rawId : rawId.slice(sep + 1);
+}
+
+function withScopedId(document: SearchDocument): SearchDocument {
+  const tenant = document[TENANT_FIELD];
+  if (typeof tenant !== 'string' || !tenant) return document;
+  return { ...document, id: encodeScopedId(tenant, document.id) };
 }
 
 /* A scope as Typesense's exact match. Tenant ids are identifiers (evidence.ts),

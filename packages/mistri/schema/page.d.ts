@@ -773,6 +773,10 @@ export declare function definePage<
       stays for a screen reader, the tab and the palette, and the skip link and focus are the shell's. With `public: true` it is a
       public landing page, and `auth.public` bounds what it reads and runs as for any public page. A bare page draws no head, so it takes no `head`. */
   layout?: 'bare';
+  /** `'fixed'`: lock `html, body` and the page room container to `100dvh` × `100%` with `overflow: hidden` so full-bleed
+      workbenches and IDE shells manage their own internal scroll areas without outer browser scrollbars or `100vw` clipping.
+      Leave unset for normal scrolling pages (including scrollable `layout: 'bare'` landing pages). */
+  viewport?: 'fixed';
   /** Resources the page reads (`record.from` and `rows` resources are included automatically when declared). */
   reads?: readonly R[];
   /** Resources it reads only where its reader may, each with `{ optional: true }` on the hook (`page.useRows('visit_note', { optional: true })`):
@@ -1479,8 +1483,16 @@ export interface UseAgentStreamOptions {
   readonly onEvent?: (event: AgentStreamEvent) => void;
 }
 
+export type AgentStreamConnectionStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error';
+
+export type AgentStreamTurnStatus = 'idle' | 'streaming' | 'paused' | 'done' | 'error';
+
 export interface AgentStreamState {
   readonly status: AgentStreamStatus;
+  /** SSE transport lifecycle (`'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error'`). */
+  readonly connectionStatus: AgentStreamConnectionStatus;
+  /** Agent turn execution lifecycle (`'idle' | 'streaming' | 'paused' | 'done' | 'error'`). */
+  readonly turnStatus: AgentStreamTurnStatus;
   readonly events: readonly AgentStreamEvent[];
   readonly text: string;
   readonly reasoning: string;
@@ -1500,6 +1512,8 @@ export interface UseAgentStreamsOptions {
 
 export interface AgentStreamsState {
   readonly status: AgentStreamStatus;
+  /** Multiplexed SSE transport lifecycle. */
+  readonly connectionStatus: AgentStreamConnectionStatus;
   readonly streams: Readonly<Record<string, AgentStreamState>>;
   readonly error: string | null;
   readonly clear: (sessionId?: string) => void;

@@ -261,10 +261,13 @@ const require = createRequire(join(ROOT, 'package.json'));
    (`LayoutProps`, `LayoutDefinition`), `ui.rewrites`, object `ui.redirects` (`to`, `status`), `defineRoute`, and
    `defineMiddleware` (plus their context/actor/decision types in `@mistriwork/mistri/commands`). All are fixed
    declarations read once with zero per-table growth (synthetic and compass hold on all three metrics). Ignition
-   measures 206,136 symbols (+0.11% past 205,900); its symbols ceiling rises to ~1.5% above, and all others hold. */
+   measures 206,136 symbols (+0.11% past 205,900); its symbols ceiling rises to ~1.5% above, and all others hold.
+   1.6.0 (Wave B SaaS auth): `auth.twoFactor`, `auth.magicLink`, `auth.emailOtp`, and `auth.passkey` on `AppAuth`
+   (fixed optional declarations read once, zero per-table growth). Compass measures 107,812 symbols (+12 past 107,800);
+   its symbols ceiling rises to ~1.5% above (109,400), and all others hold. */
 export const BUDGET = {
   synthetic: { types: 184_400, instantiations: 991_600, symbols: 495_900 },
-  compass: { types: 33_000, instantiations: 149_000, symbols: 107_800 },
+  compass: { types: 33_000, instantiations: 149_000, symbols: 109_400 },
   ignition: { types: 69_700, instantiations: 258_800, symbols: 209_200 },
 };
 

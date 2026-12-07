@@ -2,7 +2,7 @@
  * and verification links, where they are sent), and the OAuth providers whose credentials the environment holds.
  * Split from auth.ts, which owns the runtimes; nothing here holds or registers one. */
 import type { AppSignIn } from '../../shared/app.js';
-import type { EmailTransport } from '../email/email.js';
+import { renderPlatformEmailHtml, type EmailTransport } from '../email/email.js';
 import { signUpShut } from './identityRoles.js';
 import { resetWithoutMailLog } from '@mistriwork/engine/server/startupWarnings.js';
 import { causeText } from '../observe/failureCause.js';
@@ -66,13 +66,22 @@ export function appAuthProviders(
            password may hold one. A send that fails is the log's to say. */
             sendResetPassword: async ({ user, url }: { user: { email?: string }; url: string }) => {
               if (mail && user.email) {
+                const subject = `Reset your ${mail.app} password`;
                 await mail
                   .send({
                     to: user.email,
-                    subject: `Reset your ${mail.app} password`,
+                    subject,
                     text:
                       `Someone asked to reset the password of your ${mail.app} account. The link works once, for an hour:\n\n${url}\n\n` +
                       'If it was not you, ignore this email: the password stays as it is.',
+                    html: renderPlatformEmailHtml({
+                      brand: mail.app,
+                      heading: subject,
+                      text: `Someone asked to reset the password of your ${mail.app} account. This link works once and expires in one hour.`,
+                      actionLabel: 'Reset password',
+                      actionUrl: url,
+                      footer: 'If it was not you, ignore this email: your password stays as it is.',
+                    }),
                   })
                   .catch((cause) => console.error(`mistri: a password reset link could not be emailed: ${causeText(cause)}`));
                 return;
@@ -100,13 +109,22 @@ export function appAuthProviders(
             expiresIn: 3600,
             sendVerificationEmail: async ({ user, url }: { user: { email?: string }; url: string }) => {
               if (!user.email) return;
+              const subject = `Confirm your email for ${mail.app}`;
               await mail
                 .send({
                   to: user.email,
-                  subject: `Confirm your email for ${mail.app}`,
+                  subject,
                   text:
                     `Confirm this is the address of your ${mail.app} account. The link works for an hour:\n\n${url}\n\n` +
                     'If you did not make an account, ignore this email.',
+                  html: renderPlatformEmailHtml({
+                    brand: mail.app,
+                    heading: subject,
+                    text: `Confirm this is the address of your ${mail.app} account. The link works for an hour.`,
+                    actionLabel: 'Confirm email',
+                    actionUrl: url,
+                    footer: 'If you did not make an account, ignore this email.',
+                  }),
                 })
                 .catch((cause) => console.error(`mistri: a verification link could not be emailed: ${causeText(cause)}`));
             },
@@ -123,13 +141,22 @@ export function appAuthProviders(
               enabled: true,
               sendChangeEmailConfirmation: async ({ user, newEmail, url }: { user: { email?: string }; newEmail: string; url: string }) => {
                 if (!user.email) return;
+                const subject = `Your ${mail.app} email address is being changed`;
                 await mail
                   .send({
                     to: user.email,
-                    subject: `Your ${mail.app} email address is being changed`,
+                    subject,
                     text:
                       `Someone asked to change the email address of your ${mail.app} account to ${newEmail}. To go ahead, follow this link within the hour:\n\n${url}\n\n` +
                       'If it was not you, ignore this email: the address stays as it is, and consider changing your password.',
+                    html: renderPlatformEmailHtml({
+                      brand: mail.app,
+                      heading: subject,
+                      text: `Someone asked to change the email address of your ${mail.app} account to ${newEmail}. Follow the link below within the hour to confirm.`,
+                      actionLabel: 'Approve email change',
+                      actionUrl: url,
+                      footer: 'If it was not you, ignore this email and consider changing your password.',
+                    }),
                   })
                   .catch((cause) => console.error(`mistri: an email change notice could not be emailed: ${causeText(cause)}`));
               },

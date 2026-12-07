@@ -103,3 +103,11 @@ export type {
   AgentStreamPublishOptions,
   AgentStreamSubscribeOptions,
 } from './agents/agentStream.js';
+export { createAgentRetriever } from './agents/agentRetrieval.js';
+export type {
+  AgentRetriever,
+  AgentRetrieverOptions,
+  PgVectorQueryAdapter,
+  RetrievalHit,
+  RetrievalQueryOptions,
+} from './agents/agentRetrieval.js';

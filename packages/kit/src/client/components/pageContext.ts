@@ -117,7 +117,10 @@ export function usePageApi(read?: 'related') {
   const scoped: typeof request = (path, ...args) => {
     // Add only routing identity; preserve the selected route/body tuple. No
     // operation fields are changed and no endpoint falls back to an untyped API.
-    const owned = connection && args[0] ? ([{ ...args[0], ...ownedBy(connection) }] as typeof args) : args;
+    const owned =
+      connection && args[0]
+        ? ([{ ...args[0], ...ownedBy(connection) }, ...(args.length > 1 ? [args[1]] : [])] as unknown as typeof args)
+        : args;
     return read === 'related'
       ? (relatedApi(path, owned[0] as Record<string, unknown>) as ReturnType<typeof request>)
       : request(path, ...owned);

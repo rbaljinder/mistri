@@ -66,10 +66,12 @@ export {
 } from './streamBridge.js';
 export type {
   AgentStreamApprovalLike,
+  AgentStreamConnectionStatusLike,
   AgentStreamDiffLike,
   AgentStreamSnapshot,
   AgentStreamStatusLike,
   AgentStreamToolCallLike,
+  AgentStreamTurnStatusLike,
   ApprovalQueueItem,
   StreamToMessageOptions,
   ToolCallRecord,

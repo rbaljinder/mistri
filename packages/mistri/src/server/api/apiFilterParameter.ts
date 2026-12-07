@@ -17,14 +17,16 @@ export function createApiFilterParameter(
   const resolved = resolvePath(schema, operation.resource, field);
   const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), apiIntegerRepresentation(options));
   const values = Object.freeze({ type: 'array', minItems: 1, maxItems: 100, items: codec.schema });
-  const numeric = codec.kind === 'integer' || codec.kind === 'number';
-  const ranged = numeric || codec.kind === 'date';
+  const numeric = codec.kind === 'integer' || codec.kind === 'number' || codec.kind === 'decimal';
+  const ranged = numeric || codec.kind === 'date' || codec.kind === 'timestamp';
   const endpoint =
     codec.kind === 'date'
       ? '[0-9]{4}-[0-9]{2}-[0-9]{2}'
-      : codec.kind === 'integer'
-        ? '(?:0|[1-9][0-9]*|-[1-9][0-9]*)'
-        : '-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?';
+      : codec.kind === 'timestamp'
+        ? '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})'
+        : codec.kind === 'integer'
+          ? '(?:0|[1-9][0-9]*|-[1-9][0-9]*)'
+          : '-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?';
   // At least one bound; decimal dots must not consume the range separator.
   // This is lexical only: the shared encoder still checks each endpoint's
   // bounds/enum/underflow and the typed stage checks their relative order.
@@ -43,7 +45,9 @@ export function createApiFilterParameter(
         ? 'Numeric lexemes are canonical decimals without exponent notation. '
         : codec.kind === 'date'
           ? 'Dates are real Gregorian YYYY-MM-DD values in years 0001 through 9999, never instants. '
-          : '') +
+          : codec.kind === 'timestamp'
+            ? 'Timestamps are ISO-8601 date-time instants with explicit UTC or offset designator. '
+            : '') +
       'Null is not a filter value. Text is exact, but commas, range separators and empty/whitespace-only members cannot be expressed. ' +
       'Raw duplicate parameters, malformed UTF-8, control characters and byte limits are checked by the request parser, not this schema.',
     ...(ranged ? { 'x-mistri-range-endpoint-schema': codec.schema } : {}),

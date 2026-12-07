@@ -18,6 +18,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { inward, parseBasePath, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { EMBED_BOOT_PATH, embedRefusal, type EmbedBoot } from '../shared/embedProtocol.js';
 import type { Theme } from '@mistriwork/engine/schema/theme.js';
+import type { UiKit } from '@mistriwork/ui';
 import { browserNavigator, memoryNavigator, type Navigator } from './navigator.js';
 import { crossOrigin, startSession, type EmbedSession, type Auth } from './session.js';
 import type { Attachment } from './shell.js';
@@ -44,6 +45,10 @@ export interface ProviderProps {
   mode?: 'light' | 'dark' | 'system';
   /** The density a reader who has not chosen one sees. */
   density?: 'compact' | 'comfortable' | 'spacious';
+  /** Isolate Mistri styles and portals inside an open ShadowRoot so host global CSS never bleeds in. */
+  shadowDom?: boolean;
+  /** Optional `@mistriwork/ui` slot overrides applied to embedded Mistri surfaces. */
+  uiKit?: UiKit;
   /** The host router's address, from an adapter (`@mistriwork/mistri/react/react-router`, …). Default: `window.history`. */
   navigator?: Navigator;
   /** What the shell would put in the tab's title; the tab is the host's, so it is not written unless asked. */
@@ -56,6 +61,8 @@ interface EmbedContext {
   navigator: Navigator | undefined;
   onTitle: ((title: string) => void) | undefined;
   preferences: Attachment['preferences'];
+  shadowDom: boolean | undefined;
+  uiKit: UiKit | undefined;
   /** The session begun, once, for every element under the Provider. */
   ready(): Promise<EmbedSession>;
   /** The server checked, and the shell's first answers for this App at this address: one request (server/embed/boot.ts). */
@@ -102,7 +109,7 @@ async function bootServer(
 }
 
 /** The server, the sign-in and how mistri looks, for every mistri element inside it. */
-export function Provider({ endpoint, auth, theme, mode, density, navigator, onTitle, children }: ProviderProps) {
+export function Provider({ endpoint, auth, theme, mode, density, shadowDom, uiKit, navigator, onTitle, children }: ProviderProps) {
   const base = endpoint.replace(/\/+$/, '');
   const authKey: Auth = !auth || auth === 'cookie' ? 'cookie' : auth;
   const titleRef = useRef(onTitle);
@@ -140,6 +147,8 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
       navigator,
       onTitle: (title) => titleRef.current?.(title),
       preferences: { theme, mode, density },
+      shadowDom,
+      uiKit,
       ready() {
         if (session.current?.endpoint !== base || session.current?.auth !== authKey) {
           const prev = session.current;
@@ -193,7 +202,7 @@ export function Provider({ endpoint, auth, theme, mode, density, navigator, onTi
         return booted;
       },
     }),
-    [base, authKey, navigator, theme, mode, density],
+    [base, authKey, navigator, theme, mode, density, shadowDom, uiKit],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -208,6 +217,8 @@ export interface ElementProps {
   className?: string;
   /** Shown until the shell has drawn, and on the server. */
   fallback?: ReactNode;
+  /** Override `<Provider shadowDom>` for this embedded surface. */
+  shadowDom?: boolean;
 }
 
 /**
@@ -219,6 +230,7 @@ function Slot({
   component,
   className,
   fallback,
+  shadowDom,
   attach,
   keyed,
 }: ElementProps & {
@@ -235,6 +247,7 @@ function Slot({
   const [problem, setProblem] = useState<string | null>(null);
   const attachRef = useRef(attach);
   attachRef.current = attach;
+  const isolated = shadowDom ?? context.shadowDom;
   useEffect(() => {
     let park: (() => void) | undefined;
     let gone = false;
@@ -257,6 +270,8 @@ function Slot({
           authorization: session.authorization,
           title: (text) => context.onTitle?.(text),
           preferences: context.preferences,
+          ...(isolated ? { shadowDom: true } : {}),
+          ...(context.uiKit ? { uiKit: context.uiKit } : {}),
           ...(boot?.data ? { firstPaint: boot.data } : {}),
         });
         setDrawn(true);
@@ -271,7 +286,7 @@ function Slot({
       gone = true;
       park?.();
     };
-  }, [context, ...keyed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [context, isolated, ...keyed]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={slot} className={className} data-mistri-slot={component}>
       {problem ? <p role="alert">{problem}</p> : drawn ? null : (fallback ?? null)}
@@ -308,12 +323,13 @@ export interface AppProps extends ElementProps {
 }
 
 /** The whole App under a prefix of the host's: its chrome, its rooms, its addresses below `basePath`. */
-export function App({ app, basePath, className, fallback }: AppProps) {
+export function App({ app, basePath, className, fallback, shadowDom }: AppProps) {
   return (
     <Slot
       component="App"
       className={className}
       fallback={fallback}
+      shadowDom={shadowDom}
       keyed={[app, basePath]}
       attach={(context) => ({
         app,
@@ -333,6 +349,7 @@ function Surface({
   href,
   className,
   fallback,
+  shadowDom,
   onOpenRecord,
 }: ElementProps & {
   component: string;
@@ -355,6 +372,7 @@ function Surface({
       component={component}
       className={className}
       fallback={fallback}
+      shadowDom={shadowDom}
       keyed={[app]}
       attach={() => {
         navigator.current = memoryNavigator(shown.current, {
@@ -403,11 +421,9 @@ export interface ListProps extends ElementProps {
 }
 
 /** One of the App's lists, without the App's chrome. */
-export function List({ app, view, tab, search, filters, onOpenRecord, className, fallback }: ListProps) {
+export function List({ app, view, tab, search, filters, onOpenRecord, ...el }: ListProps) {
   const href = withParams(inside(app, view), { tab, search, ...filters });
-  return (
-    <Surface component="List" app={app} surface="list" href={href} className={className} fallback={fallback} onOpenRecord={onOpenRecord} />
-  );
+  return <Surface component="List" app={app} surface="list" href={href} onOpenRecord={onOpenRecord} {...el} />;
 }
 
 export interface RecordProps extends ElementProps {
@@ -418,16 +434,9 @@ export interface RecordProps extends ElementProps {
 }
 
 /** One record, as its page shows it, without the App's chrome. */
-export function Record({ app, resource, id, className, fallback }: RecordProps) {
+export function Record({ app, resource, id, ...el }: RecordProps) {
   return (
-    <Surface
-      component="Record"
-      app={app}
-      surface="record"
-      href={`${inside(app, resource)}/~${encodeURIComponent(String(id))}`}
-      className={className}
-      fallback={fallback}
-    />
+    <Surface component="Record" app={app} surface="record" href={`${inside(app, resource)}/~${encodeURIComponent(String(id))}`} {...el} />
   );
 }
 
@@ -440,17 +449,8 @@ export interface DashboardProps extends ElementProps {
 }
 
 /** One of the App's dashboards, without the App's chrome. */
-export function Dashboard({ app, view, period, className, fallback }: DashboardProps) {
-  return (
-    <Surface
-      component="Dashboard"
-      app={app}
-      surface="dashboard"
-      href={withParams(inside(app, view), { period })}
-      className={className}
-      fallback={fallback}
-    />
-  );
+export function Dashboard({ app, view, period, ...el }: DashboardProps) {
+  return <Surface component="Dashboard" app={app} surface="dashboard" href={withParams(inside(app, view), { period })} {...el} />;
 }
 
 export interface PageProps extends ElementProps {
@@ -462,15 +462,14 @@ export interface PageProps extends ElementProps {
 }
 
 /** One of the App's free-form pages, without the App's chrome. */
-export function Page({ app, page, params, className, fallback }: PageProps) {
+export function Page({ app, page, params, ...el }: PageProps) {
   return (
     <Surface
       component="Page"
       app={app}
       surface="page"
       href={withParams(`/${encodeURIComponent(app)}/${page.split('/').map(encodeURIComponent).join('/')}`, { ...params })}
-      className={className}
-      fallback={fallback}
+      {...el}
     />
   );
 }
@@ -489,7 +488,7 @@ export interface AssistantProps extends ElementProps {
 }
 
 /** The App's assistant, in its own room. */
-export function Assistant({ app, placement = 'page', conversation, className, fallback }: AssistantProps) {
+export function Assistant({ app, placement = 'page', conversation, ...el }: AssistantProps) {
   if (placement !== 'page') {
     throw new Error(
       `<Assistant placement="${String(placement)}">: a surface draws the assistant's page; its panel and its place on a record are the App's chrome, shown by <App>.`,
@@ -501,8 +500,7 @@ export function Assistant({ app, placement = 'page', conversation, className, fa
       app={app}
       surface="assistant"
       href={conversation ? inside(app, 'assistant', conversation) : inside(app, 'assistant')}
-      className={className}
-      fallback={fallback}
+      {...el}
     />
   );
 }

@@ -138,23 +138,31 @@ export async function openSuiteConsole(options: {
   /** Optional host-owned artifact override. Otherwise source hosting compiles
    * lazily once and installed hosting reads the shipped artifact. */
   compiledComponents?: CompiledComponents;
+  /** When true, allow mounting the Console for a single standalone App without a multi-app Suite projection. */
+  standalone?: boolean;
 }): Promise<ConsoleSuiteHost> {
-  const { registration, suiteAuth, bound } = options;
+  const { registration, suiteAuth, bound, standalone = false } = options;
   const basePath = `${parseBasePath(options.suiteBase ?? '')}${CONSOLE_MOUNT_PATH}`;
   const auth = captureAppAuthRuntime(suiteAuth),
     definition = registration.app.app;
+  const expectedSuiteBase = parseBasePath(options.suiteBase ?? '');
+  const suiteMismatch = standalone
+    ? Boolean(suiteAuth.suite && suiteAuth.suite.basePath !== expectedSuiteBase)
+    : !suiteAuth.suite || suiteAuth.suite.basePath !== expectedSuiteBase;
+  const targetSuiteMismatch = (ownerAuth: AppAuthRuntime) =>
+    standalone
+      ? Boolean(ownerAuth.suite && suiteAuth.suite && ownerAuth.suite.basePath !== suiteAuth.suite.basePath)
+      : !ownerAuth.suite || ownerAuth.suite.basePath !== suiteAuth.suite!.basePath;
   if (
     registration.basePath !== basePath ||
     definition.id !== CONSOLE_APP_ID ||
     auth.appId !== CONSOLE_APP_ID ||
-    !suiteAuth.suite ||
-    suiteAuth.suite.basePath !== parseBasePath(options.suiteBase ?? '') ||
+    suiteMismatch ||
     definition.auth?.public ||
     options.targets.some((owner) => owner.target.appId === CONSOLE_APP_ID) ||
     options.targets.some(
       (owner) =>
-        !owner.auth.suite ||
-        owner.auth.suite.basePath !== suiteAuth.suite!.basePath ||
+        targetSuiteMismatch(owner.auth) ||
         owner.auth.store !== suiteAuth.store ||
         captureAppAuthRuntime(owner.auth).appId !== owner.target.appId,
     ) ||
@@ -163,8 +171,7 @@ export async function openSuiteConsole(options: {
     (options.operations ?? []).some(
       (owner) =>
         owner.appId === CONSOLE_APP_ID ||
-        !owner.auth.suite ||
-        owner.auth.suite.basePath !== suiteAuth.suite!.basePath ||
+        targetSuiteMismatch(owner.auth) ||
         owner.auth.store !== suiteAuth.store ||
         captureAppAuthRuntime(owner.auth).appId !== owner.appId,
     ) ||

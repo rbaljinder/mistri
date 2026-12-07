@@ -143,14 +143,20 @@ export async function analyticsTotals(
      ${UNITS} AS units FROM ${events} WHERE ${where}${only ? ' AND kind = ? AND name = ?' : ''}`,
     only ? [...params, only.kind, only.name] : params,
   );
-  const counted = [];
-  for (const { kind, name } of names.slice(0, TOP)) {
-    const [row] = await store.rows<{ events: unknown }>(
-      `SELECT COUNT(*) AS events FROM ${events} WHERE ${where} AND kind = ? AND name = ?`,
-      [...params, kind, name],
+  const targetNames = names.slice(0, TOP);
+  const byPair = new Map<string, number>();
+  if (targetNames.length > 0) {
+    const clauses = targetNames.map(() => '(kind = ? AND name = ?)').join(' OR ');
+    const pairParams = targetNames.flatMap(({ kind, name }) => [kind, name]);
+    const grouped = await store.rows<{ kind: unknown; name: unknown; events: unknown }>(
+      `SELECT kind, name, COUNT(*) AS events FROM ${events} WHERE ${where} AND (${clauses}) GROUP BY kind, name`,
+      [...params, ...pairParams],
     );
-    counted.push(Object.freeze({ kind, name, events: count(row?.events) }));
+    for (const row of grouped) {
+      byPair.set(`${String(row.kind)}\u0000${String(row.name)}`, count(row.events));
+    }
   }
+  const counted = targetNames.map(({ kind, name }) => Object.freeze({ kind, name, events: byPair.get(`${kind}\u0000${name}`) ?? 0 }));
   return Object.freeze({
     tracked: count(totals?.tracked),
     business: count(totals?.business),

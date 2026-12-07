@@ -10,7 +10,7 @@
  * - Spawns children in their own POSIX process group (`detached: true`) so
  *   cancellation kills the complete subtree without leaving orphan workers.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 
 const DEFAULT_ALLOWED_ENV = new Set([
   'PATH',
@@ -77,8 +77,10 @@ export function spawnManagedSubprocess(options: {
   readonly cwd?: string;
   readonly extraEnv?: Readonly<Record<string, string>>;
   readonly passThroughEnv?: readonly string[];
+  /** Optional synchronous spawn error handler (for example `ENOENT` when the binary is missing). */
+  readonly onError?: (error: NodeJS.ErrnoException) => void;
 }): ChildProcess {
-  return spawn(options.command, [...(options.args ?? [])], {
+  const child = spawn(options.command, [...(options.args ?? [])], {
     cwd: options.cwd ?? process.cwd(),
     env: buildSafeChildEnv({
       extraEnv: options.extraEnv,
@@ -87,6 +89,11 @@ export function spawnManagedSubprocess(options: {
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });
+  // Always attach a synchronous `'error'` listener so missing binaries (`ENOENT`) never crash the host process.
+  child.on('error', (err: NodeJS.ErrnoException) => {
+    options.onError?.(err);
+  });
+  return child;
 }
 
 /** Terminate a managed child process and its entire POSIX process group gracefully, then SIGKILL. */
@@ -95,6 +102,14 @@ export async function killProcessTree(child: ChildProcess, graceMs = 2_000): Pro
   const pid = child.pid;
   const sendSignal = (sig: NodeJS.Signals) => {
     try {
+      if (pid && process.platform === 'win32') {
+        if (sig === 'SIGKILL') {
+          execFile('taskkill', ['/PID', String(pid), '/T', '/F'], () => {});
+          return;
+        }
+        child.kill(sig);
+        return;
+      }
       if (pid && process.platform !== 'win32') process.kill(-pid, sig);
       else child.kill(sig);
     } catch {

@@ -22,11 +22,15 @@ import { TenantCommandStartupError } from './tenantStartupError.js';
 export const jobsCheck = Object.freeze<TenantStartupCheck>({
   phase: 'commands',
   catalog: true,
-  run: ({ app, policy, registry, owned, configured, jobs }) => {
+  run: ({ app, engine, policy, registry, owned, configured, jobs }) => {
     if (!jobs) return;
     if (!registry) throw new TenantCommandStartupError("--jobs requires a --commands registry: a job runs one of the App's commands.");
     try {
-      tenantJobDeployment(jobs, { binding: { appId: app.id, storeId: policy.storeId, source: owned.source }, commands: registry });
+      tenantJobDeployment(jobs, {
+        binding: { appId: app.id, storeId: policy.storeId, source: owned.source },
+        commands: registry,
+        maxWriters: engine === 'postgres' ? 64 : 1,
+      });
       assertTenantJobs(jobs, app, registry, owned, configured);
     } catch (error) {
       throw new TenantCommandStartupError(error instanceof JobDeclarationError ? error.message : 'The jobs module could not be checked.');

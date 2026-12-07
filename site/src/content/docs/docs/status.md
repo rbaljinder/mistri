@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.5.2 scope, stable and preview features, current limitations and planned work.
+description: The 1.6.0 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,7 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.5.2**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.6.0**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -81,7 +81,7 @@ stable.
 
 | Feature | Status |
 | --- | --- |
-| The eleven built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Sage, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Bloom, Gallery, Parlor (set in Onest and Gabarito) and Signal (Geist Mono over Inter on a dot-matrix field); `defineTheme`, `ui.theme` and `customThemes`; the fourteen palettes every look offers; the theme validator in `mistri check` | Stable |
+| The ten built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Gallery, Parlor (set in Onest and Gabarito), Signal (Geist Mono over Inter on a dot-matrix field) and Porcelain (light Porcelain / dark Obsidian); `defineTheme`, `ui.theme` and `customThemes`; the fourteen palettes every look offers; the theme validator in `mistri check` | Stable |
 | Tenant branding (`branding`, `brandingForm()`, the `branding` store) | Stable |
 
 ### Access, commands and data
@@ -93,18 +93,18 @@ stable.
 | Account administration and settings records | Stable |
 | Row policies (`auth.rows: 'policy'`), named sources | Stable |
 | Tenant Apps (`auth.rows: 'tenant'`, the platform realm, invitations, public intake, delegated administration, support access), a form's `realm` | Stable |
-| Commands: declared inputs (including `field.files`, `field.signature`, `field.time`, `as: 'rating'`, `'scan'`, `'color'`, and `field.reference({ tree })`), typed `db`, checked record, `refuse`, output shapes, `actor` | Stable |
+| Commands: declared inputs (including `field.files`, `field.signature`, `field.time`, `field.int`, `as: 'rating'`, `'scan'`, `'color'`, and `field.reference({ tree })`), typed `db`, checked record, `refuse`, output shapes, `actor`, `prepare()` | Stable |
 | The command aggregates in `@mistriwork/mistri/commands`: `count`, `sum`, `avg`, `min`, `max`, `period` and the types that go with them (`Grouped`, `Measure`, …) | Stable |
 | Custom App routes (`routes/*.route.ts`, `defineRoute`, `defineWebhook`) and scoped middleware (`middleware.ts`, `defineMiddleware`) | Stable |
-| Command `lookup`, `effects` and webhooks; events and jobs (`@mistriwork/mistri/jobs`, `--jobs`); the App's default `track` | Stable |
+| Command `lookup`, `effects` and webhooks; events, jobs and typed AI decisions (`@mistriwork/mistri/jobs`, `defineDecision`, `defineDecisions`, `--jobs`); the App's default `track` | Stable |
 | Durable workflows (`@mistriwork/mistri/workflows`), their `workflows` operations grant and `createWorkflowDriver` | Stable |
 | Email (`"kind": "email"`): notify `email` and `mentions`, step-up codes, links by verified email | Stable |
 | Tenant App mail (`defineJobs` `mail`): the signed inbound webhook, the send loop with DKIM, signed record links, `mistri mail-dns` | Stable |
 | HTTP sources (`--openapi`, `--from-openapi`, `"kind": "http"`) | Stable |
 | [Sign-in from a host app](/docs/embed-sign-in/) (`"kind": "embed"`, `/api/auth/embed/exchange`) | Stable |
 | [Read replicas](/docs/performance/#read-replicas) (a connection's `"replicas"`), sealed L2 Valkey cache with Pub/Sub invalidation, and fair pool admission | Stable |
-| The App API and App MCP (`api`, `api.auto`, `api.explorer` at `/$docs`, `--app-mcp`, `mistri api-token`, `mistri api init`, `mistri new --api`, the OpenAPI JSON/YAML and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
-| `mistri build`, `mistri doctor`, `mistri policy explain`, `mistri diff` | Stable |
+| The App API and App MCP (`api`, `api.auto`, `api.explorer` at `/$docs`, `/$whoami`, `--app-mcp`, `mistri api-token`, `mistri api init`, `mistri new --api`, the OpenAPI JSON/YAML and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
+| `mistri build`, `mistri doctor`, `mistri policy explain`, `mistri diff`, `mistri acp`, `mistri mcp` | Stable |
 | [App testing](/docs/testing-apps/) (`@mistriwork/mistri/testing`, `@mistriwork/mistri/ui/testing`) and [service virtualization](/docs/service-virtualization/) (`mistri virtual`) | Stable |
 | [Feature flags](/docs/dsl-flags/#feature-flags), `useFlags`, command `enabledBy`, scoped flag capabilities, `@mistriwork/mistri/openfeature` | Preview |
 | [Suite Console](/docs/suites/#flags-and-console): targeting, rollouts, history and revision-checked changes; its Operations and Analytics rooms (the `jobs`, `deliveries`, `stores`, `analytics` and `workflows` operations grants); its Governance room (an App's `admin` role) | Preview |
@@ -114,7 +114,7 @@ stable.
 | [Mounting an App in your server](/docs/mount-in-your-server/) (`@mistriwork/mistri/handler`) | Stable |
 | [Embedding in a React app](/docs/embed-in-a-react-app/) (`@mistriwork/mistri/react`) and headless React hooks (`@mistriwork/mistri/react/headless`) | Stable |
 | The embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`) | Stable |
-| Programmable server agent harness (`@mistriwork/mistri/agents`) | Preview |
+| Programmable server agent harness (`@mistriwork/mistri/agents`), ACP host (`@mistriwork/acp`) and agent workbench UI (`@mistriwork/agent-ui`) | Preview |
 | [Integrations](/docs/integrations/) (`@mistriwork/mistri/integration`, a jobs module's `integrations`, a command's `integrations` and `send(...)`, `integrationsForm()`, a `notify` rule's `send`) and effects on a tenant App | Stable |
 
 ### The packages
@@ -124,6 +124,7 @@ stable.
 | Package | What it is | Status |
 | --- | --- | --- |
 | `@mistriwork/mistri` | The App framework and its command (`npx @mistriwork/mistri`) | Stable |
+| `create-mistri` | Project scaffold (`npm create mistri`) | Stable |
 | `tablewalk` | The [database browser](https://tablewalk.dev) and its MCP server (`npx tablewalk`), released from [its own repository](https://github.com/rbaljinder/tablewalk) | Stable |
 | `@mistriwork/ui` | The React primitives both are drawn with, usable [on their own](/docs/mistri-ui/) | Stable |
 | `@mistriwork/search-sqlite` | SQLite FTS5 search provider pack over Node's built-in `node:sqlite` | Stable |
@@ -131,6 +132,8 @@ stable.
 | `@mistriwork/search-typesense` | Typesense search provider pack over core egress | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack for public doors (`auth.challenge`) | Stable |
 | `@mistriwork/cloudflare` and `mistri deploy` | Deploy orchestration for Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate | Preview |
+| `@mistriwork/acp` | Opt-in ACP v1 host runtime, coding-agent presets, workspace/worktree sandboxes and stdio MCP client | Preview |
+| `@mistriwork/agent-ui` | Opt-in React workbench, orchestrator and AI IDE primitive kit (including `@mistriwork/agent-ui/pierre`) | Preview |
 | `@mistriwork/engine`, `@mistriwork/kit` | The engine and the shared client both install; internal, with no promise to an App's author | Internal |
 
 ### Entry points
@@ -150,10 +153,11 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/ui/testing` | Rendering a component against a served App in a test | Stable |
 | `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, `defineRoute`, `defineWebhook`, `defineMiddleware`, aggregates, effects | Stable |
 | `@mistriwork/mistri/policy` | `defineAppRowPolicy`, `defineAppTenantPolicy` and `via()` (a row scope through a relationship) | Stable |
-| `@mistriwork/mistri/jobs` | `defineJobs`, `defineJob`, `defineInbound` | Stable |
+| `@mistriwork/mistri/jobs` | `defineJobs`, `defineJob`, `defineInbound`, `defineDecision`, `defineDecisions` | Stable |
 | `@mistriwork/mistri/workflows` | `defineWorkflow`, `defineWorkflows`, `flowRunner` | Stable |
 | `@mistriwork/mistri/integration` | `defineIntegration` and `extendIntegration`, for a vendor package | Stable |
 | `@mistriwork/mistri/search` | Search provider pack contract (`SearchProvider`, `SearchIndex`, `SearchUnavailable`, `plugSearch`, `memorySearchProvider`) | Stable |
+| `@mistriwork/mistri/mcp` | First-class MCP client (`createMcpClient`, `createStreamableHttpMcpTransport`, `mcpToolsForAgent`, `mcpResourcesForAgent`, `createScopedMcpBridge`) | Stable |
 | `@mistriwork/mistri/handler` | [Mount an App in your server](/docs/mount-in-your-server/), `mintEmbedAssertion` | Stable |
 | `@mistriwork/mistri/testing` | Test helpers for Apps | Stable |
 | `@mistriwork/mistri/maintenance` | Operator steps: `provisionStores`, `applyMigrations`, inspect, redrive, prune, and read-audit stream sinks (`registerReadAuditStreamSink`, `createBatchedNdjsonAuditSink`); `inspectFunnel`, `pruneAnalyticsEvents` and `provisionPostgresShardDirectory` are Preview | Stable |
@@ -168,6 +172,8 @@ and `package.json` are files, not entry points.
 | `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Stable |
 | `@mistriwork/cloudflare` | The target `mistri deploy` rolls on Cloudflare Containers | Preview |
+| `@mistriwork/acp` | ACP v1 client/host runtime, agent presets, workspace/worktree sandboxes and stdio MCP client | Preview |
+| `@mistriwork/agent-ui`, `@mistriwork/agent-ui/pierre` | Agent workbench React primitives and optional `@pierre/diffs` / `@pierre/trees` adapter | Preview |
 | `create-mistri` (a command, no import path) | The project scaffold | Stable |
 | `@mistriwork/engine/*`, `@mistriwork/kit/*` | What the Apps and the database browser share | Internal: no promise |
 
@@ -187,7 +193,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.5.2" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.6.0" }
 }
 ```
 

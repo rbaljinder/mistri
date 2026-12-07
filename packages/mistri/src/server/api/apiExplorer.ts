@@ -662,8 +662,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
         if (!op) continue;
         const isCmd = path.includes('/commands/');
         const isView = path.startsWith('/views/');
+        const isMeta = path.startsWith('/$');
         const seg = path.split('/').filter(Boolean)[0] || 'api';
-        const group = isView ? 'Views' : isCmd ? 'Commands' : 'Resources';
+        const group = isMeta ? 'Platform' : isView ? 'Views' : isCmd ? 'Commands' : 'Resources';
         ops.push({
           key: method.toUpperCase() + ' ' + path,
           method: method.toUpperCase(),
@@ -920,7 +921,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
         || String(item.op.summary || '').toLowerCase().includes(q)
         || String(item.op.operationId || '').toLowerCase().includes(q);
     });
-    for (const group of ['Resources', 'Views', 'Commands']) {
+    for (const group of ['Resources', 'Views', 'Commands', 'Platform']) {
       const items = ops.filter((o) => o.group === group);
       if (!items.length) continue;
       if (group === 'Commands') {

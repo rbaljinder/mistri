@@ -31,8 +31,6 @@ import {
   lookSheetsFor,
 } from '@mistriwork/engine/server/clientSurface.js';
 import { observerHome, observerMounted } from '../observe/mount.js';
-import { appLook } from '../../shared/appUi.js';
-import { withIconGlyphs } from '../app/iconPayload.js';
 import { askedLocale, requestLocale } from '../app/readerLocale.js';
 import { probe } from '@mistriwork/engine/server/http/probes.js';
 import { embedBoot } from '../embed/boot.js';
@@ -40,8 +38,7 @@ import { observerRoute } from '../observe/mount.js';
 import type { TestControl } from '../http/testControl.js';
 import type { TenantDomainsService } from '../http/customDomains.js';
 import { signInOf, isPublicForm, type AppDef } from '../../shared/app.js';
-import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
-import { sendCompressed } from '@mistriwork/engine/server/http/reply.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { isPromise } from 'node:util/types';
 import { LOADED_APP_KEYS, type LoadedApp } from '../app/apps.js';
@@ -116,7 +113,6 @@ import { createTenantPublicHttp, isTenantPublicPath } from './tenantPublicHttp.j
 import { publicPageCommands } from '../commands/commandContracts.js';
 import { tenantPublicPlacement } from './tenantPublicPlacement.js';
 import { publicHome } from '../../shared/appHome.js';
-import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
 import { withTenantApiRequests } from './tenantApiRequest.js';
 import type { AppHost } from '../app/apps.js';
 import { createTenantApiOwner, tenantApiScopeCatalog } from '../api/tenantApiReadOwner.js';
@@ -144,7 +140,6 @@ import { outward } from '@mistriwork/engine/shared/mount.js';
 import { componentHrefs, uiKitHref } from '../app/appComponents.js';
 import { captureCompiledComponents } from '../app/componentCapture.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
-import { appKeepsInbox } from '../../shared/appNotify.js';
 import { tenantComponentRoute } from '../http/componentRoutes.js';
 import { fontRoute } from '../http/fontRoutes.js';
 import { brandRoute } from '../http/brandRoutes.js';
@@ -168,118 +163,16 @@ import { timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming
 import { notifyTenantLiveChanges } from './tenantLiveNotify.js';
 import type { LiveChangeNotification } from '../live/liveStore.js';
 
-type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
-interface TenantAuthenticatedHttpOptions {
-  readonly loaded: LoadedApp;
-  /** Already opened by the host. This factory never migrates or provisions auth. */
-  readonly auth: AppAuthRuntime;
-  readonly enrollment: EnrollmentOptions;
-  readonly bound: Bound;
-  /** Serve the shared client in the dedicated enrolled tenant host. */
-  readonly browser?: true;
-  /** The suite listener owns source-client HMR when false. */
-  readonly sourceClient?: false;
-  /** `--api-reads`: the App API on loopback beside the browser, over this
-   * deployment's own tenant API owner, with explicit integers and budget. */
-  /** `network`: the operator listens beyond loopback, and the App declares
-   * `api.network`. `trustedProxies`: whose X-Forwarded-For names the client
-   * an address budget is charged to (`--trust-proxy`). */
-  readonly api?: Readonly<{
-    integers: 'decimal-string' | 'number';
-    requestsPerMinute: number;
-    network?: true;
-    trustedProxies?: readonly ProxyRange[];
-    basePath?: string;
-  }>;
-  readonly jobsMode?: 'auto' | 'manual' | 'disabled';
-  readonly acceptHost?: (req: IncomingMessage) => boolean;
-  /** `--trust-proxy`: whose X-Forwarded-For names a signed-out visitor's address on the public forms and reads — the
-      per-client budgets and the address the human check is told. Absent, the socket's peer is the client. */
-  readonly trustedProxies?: readonly ProxyRange[];
-  /** Where the App is mounted and the base path it is served under (shared/mount.ts); the root when absent. */
-  readonly mount?: AddressMount;
-  /** The host's registry, for the App's search connection alone (tenantSearch.ts) and its email service (tenantMail.ts,
-      tenantNoticeMail.ts, a status check's step-up): never the data's. */
-  readonly registry?: Registry;
-  /** The public origin people reach this host by: where a signed mail link starts. */
-  readonly publicURL?: string;
-  /** The suite's hosts mapped to a tenant of this App (http/tenantHosts.ts): where that tenant's capability links are
-      written, so its customer opens them on its own address. Presentation only: the door still finds the tenant by the link. */
-  readonly hosts?: readonly TenantHostIntent[];
-  /** A tenant's primary live host from the suite's host table, read as it stands when a link is written; ahead of
-      `hosts`, which is the configuration's. Presentation only, like `hosts`. */
-  readonly primaryHost?: (tenant: string) => string | undefined;
-  /** The suite router's reading of a host for this App: its tenant, or nothing for a host the table does not hold. */
-  readonly hostIntent?: (app: string, host: string) => TenantHostIntent | undefined;
-  /** Whether a host is a subdomain of the suite's `tenantDomain`: a host sign-in to any other asks the person first. */
-  readonly platformHost?: (host: string) => boolean;
-  /** The suite's own base, where its sign-in and a host sign-in's staff leg live; this App's own when it stands alone. */
-  readonly suiteBase?: string;
-  /** The suite's custom-domain service over this App's host table, when the suite configures `customDomains`. */
-  readonly domains?: TenantDomainsService;
-  /** A test host's setup (http/testControl.ts): present only in a process startTestApp started, never in a deployment. */
-  readonly testControl?: TestControl;
-  /** `--drain-delay` and `--shutdown-grace`: keep `/readyz` 503 during drain before closing, then bound hung sockets. */
-  readonly shutdown?: Readonly<{ drainMs: number; graceMs: number }>;
-}
-class AuthRequestRefusal extends Error {
-  constructor(readonly status: number) {
-    super('The authentication request is unavailable.');
-  }
-}
-const refuse = (status = 400): never => {
-  throw new AuthRequestRefusal(status);
-};
-const ownedAuth = new WeakSet<AppAuthRuntime>();
-
-function send(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
-  const json = JSON.stringify(body);
-  if (res.destroyed || res.writableEnded) return;
-  if (res.headersSent) {
-    res.destroy();
-    return;
-  }
-  sendCompressed(req, res, status, json, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  });
-}
-
-/* What a session pinned to a tenant's own host (auth/hostHandoff.ts) reaches there beyond a visitor's surface: the
-   tenant's data and its whoami, never native auth, an operator's routes, a bearer's, the assistant or the flags. Each
-   is a prefix and what is under it, matched on the routed path; anything else stays the visitor's. */
-const NOT_FOR_PINNED = [
-  '/api/auth',
-  '/api/v1',
-  '/api/mcp',
-  '/api/oauth',
-  '/api/accounts',
-  '/api/tokens',
-  '/api/tenant/administration',
-  '/api/tenant/invitations',
-  '/api/tenant/support',
-  '/api/integrations',
-  '/api/branding',
-  '/api/domains',
-  '/api/reads',
-  '/api/console',
-  '/api/suite',
-  '/api/apps',
-  '/api/inbound',
-  '/api/mail',
-  '/api/flags',
-  '/api/experiments',
-  '/api/assistant',
-];
-/** Whether a path is one a session pinned to a tenant's host may take there (exported for its test). */
-export function pinnedRoute(path: string): boolean {
-  if (!path.startsWith('/api/') || path.includes('%') || path.includes('//')) return false;
-  // A dot segment is a path some layer may still resolve: `/api/x/../auth` must not pass as `/api/x`.
-  if (path.split('/').some((segment) => segment === '.' || segment === '..')) return false;
-  const lower = path.toLowerCase();
-  return !NOT_FOR_PINNED.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));
-}
+import {
+  AuthRequestRefusal,
+  createWhoamiAnswer,
+  ownedAuth,
+  pinnedRoute,
+  refuse,
+  sendJson as send,
+  type TenantAuthenticatedHttpOptions,
+} from './tenantAuthHttpHelpers.js';
+export { pinnedRoute } from './tenantAuthHttpHelpers.js';
 
 /** One dedicated host composes native authentication with the existing tenant
  * transport. The captured data listener is invoked directly, never over another
@@ -410,7 +303,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'jobs',
       'now',
       'supportAuditKey',
-    ]) as unknown as EnrollmentOptions;
+    ]) as unknown as Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
     auth.assertCurrent();
     const signIn = captureTenantData(signInInfo(raw.auth as AppAuthRuntime, loaded.app.name));
     // Reserve before acquisition yields: two successful hosts must not each
@@ -1371,128 +1264,24 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
        `/api/tenant/enter`, which carries it so that a page's first request is its entry (tenantHttp.ts `whoami`) — so
        what the one says of a person the other cannot differ. A refusal is a status for the route to answer; the
        account a signed-in answer is for is the one the route names in its header. */
-    const whoamiAnswer = async (
-      req: IncomingMessage,
-      url: URL,
-      expected: string | undefined,
-      /* The session where the caller has just proved it (entering): read again, it would be one more look at the store. */
-      held?: VerifiedSessionInstance | null,
-    ): Promise<{ readonly body: Record<string, unknown>; readonly account?: string } | { readonly refused: number | undefined }> => {
-      /* A visitor's address, or this App's mapped host, where the App opens reads to visitors: the
-         visitor's answer, whoever's cookie rides along — a member reads as a member at the App's own
-         address, never through a tenant's public one. Whether the address places anyone is the reads'
-         to say, each as one missing page; this answer names no tenant either way. */
-      if (dispatchPublicReads && (url.searchParams.has('via') || (mappedHost(req) && !pinnedRequests.has(req)))) {
-        if (mappedHost(req) && url.searchParams.has('via')) return { refused: undefined };
-        active();
-        return {
-          body: {
-            signedIn: false,
-            accountId: null,
-            appId: loaded.app.id,
-            who: null,
-            header: null,
-            ...(signIn.suite ? { suite: signIn.suite } : {}),
-            signIn: {
-              ...signIn,
-              ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
-            },
-            public: true,
-            tenantPublic: true,
-            ...hostSignInOffer(req),
-            ...(browser
-              ? {
-                  appName: loaded.app.name,
-                  ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
-                  ...(home === undefined ? {} : { home }),
-                  // The landing's view key, as the single-App who-am-I sends it (gate.ts): without it
-                  // the signed-out home skips the landing and a visitor gets the sign-in screen.
-                  ...(loaded.app.landing ? { landingView: loaded.app.landing.view } : {}),
-                }
-              : {}),
-          },
-        };
-      }
-      const proof = held !== undefined ? held : await verify(req);
-      active();
-      const instant = now();
-      active();
-      if (!Number.isFinite(instant)) return denyTenant();
-      // Signed out, the public view the App's home rules start a visitor on — its
-      // landing or a public form — so the client draws it instead of the sign-in screen.
-      // With invitations and email sign-in, a signed-out invitee may claim an
-      // account-creating invitation: the form needs only the App to claim into.
-      if (proof === null)
-        return {
-          body: {
-            signedIn: false,
-            accountId: null,
-            appId: loaded.app.id,
-            who: null,
-            header: null,
-            ...(signIn.suite ? { suite: signIn.suite } : {}),
-            signIn: {
-              ...signIn,
-              // The door in the App's own colours, as the ordinary server draws it (gate.ts).
-              ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
-              ...(administration?.invitations?.claim && Array.isArray(signIn.providers) && signIn.providers.includes('email')
-                ? { invitationClaim: loaded.app.id }
-                : {}),
-            },
-            ...hostSignInOffer(req),
-            ...(browser
-              ? {
-                  tenant: true,
-                  appName: loaded.app.name,
-                  ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
-                  ...(home === undefined ? {} : { home }),
-                  // The landing's view key, as the single-App who-am-I sends it (gate.ts): without it
-                  // the signed-out home skips the landing and a visitor gets the sign-in screen.
-                  ...(loaded.app.landing ? { landingView: loaded.app.landing.view } : {}),
-                }
-              : {}),
-          },
-        };
-      tenantIdentifier(proof.identity.id, 1024);
-      validateHeaderValue(headers.account, proof.identity.id);
-      if (proof.expiresAt <= instant) return denyTenant();
-      if (expected !== undefined && expected !== proof.identity.id) return { refused: 409 };
-      /* Signed in on a tenant's own host: one tenant, and none of an operator's rooms, which stay on the
-         deployment's own host (`pinnedRoute`); the client draws no tenant switcher for it. */
-      const pinned = hostSignIns?.pinned(proof) != null;
-      return {
-        body: {
-          signedIn: true,
-          accountId: proof.identity.id,
-          appId: loaded.app.id,
-          who: proof.identity.who,
-          header: null,
-          accountProfile: true,
-          ...roleLabelsOf(loaded.app.auth),
-          ...keepsRoles(loaded.app.auth),
-          ...(signIn.suite ? { suite: signIn.suite } : {}),
-          ...(pinned ? { pinned: true } : {}),
-          ...(!pinned && administrationOptions?.policy ? { tenantAdministration: true } : {}),
-          ...(!pinned && administration?.invitations ? { tenantInvitations: true } : {}),
-          ...(!pinned && support ? { tenantSupport: true } : {}),
-          // A bell for the notices kept in each lease's own inbox (tenantInbox.ts).
-          ...(appKeepsInbox(loaded.app) ? { inbox: true } : {}),
-          /* The chooser is drawn before the App's payload, which needs a
-           chosen tenant: so its look, and what the App calls a tenant, travel here. */
-          ...(browser
-            ? {
-                tenant: true,
-                appName: loaded.app.name,
-                ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
-                look: withIconGlyphs(appLook(loaded.app)),
-                ...(loaded.app.auth?.tenancy?.label ? { tenantLabel: loaded.app.auth.tenancy.label } : {}),
-                ...(loaded.app.auth?.tenancy?.platform ? { platformLabel: loaded.app.auth.tenancy.platform.label } : {}),
-              }
-            : {}),
-        },
-        account: proof.identity.id,
-      };
-    };
+    const whoamiAnswer = createWhoamiAnswer({
+      loaded,
+      browser,
+      home,
+      signIn: signIn as Record<string, unknown>,
+      dispatchPublicReads: Boolean(dispatchPublicReads),
+      mappedHost,
+      pinnedRequests,
+      hostSignInOffer,
+      hostSignIns,
+      verify,
+      active,
+      now,
+      hasInvitationClaim: Boolean(administration?.invitations?.claim),
+      hasAdministrationPolicy: Boolean(administrationOptions?.policy),
+      hasInvitations: Boolean(administration?.invitations),
+      hasSupport: Boolean(support),
+    });
     const server = frontDoor({ trustedProxies: publicBound.trustedProxies }, (req, res) => {
       let finish!: () => void;
       const held = new Promise<void>((resolve) => {

@@ -101,7 +101,19 @@ import {
   type FoldHeld,
   GRID_TRAIL_WIDTH,
 } from './gridSizing.js';
-import { applyColumnOrder, applyColumnWidths, clampColumnWidth, columnResizeStep, MIN_COLUMN_WIDTH, moveColumn } from './gridArrange.js';
+import {
+  applyColumnOrder,
+  applyColumnWidths,
+  applyVisibleColumns,
+  clampColumnWidth,
+  clearGridArrangement,
+  columnResizeStep,
+  isCustomArrangement,
+  MIN_COLUMN_WIDTH,
+  moveColumn,
+  readGridArrangement,
+  writeGridArrangement,
+} from './gridArrange.js';
 import { VISUAL_THEME_EVENT } from '../visualTheme.js';
 import { AvatarPhotoContext, AvatarPhotos, avatarOwner } from './avatarPhotos.js';
 import { jsonValueOf, previewOf } from './jsonModel.js';
@@ -729,13 +741,34 @@ export function Grid({
   }, [dropColumns, folds, sizing, sizeHints, availableWidth, slotted, trailing, headChar, measureAsked, asked, rows]);
   const drawn = useMemo(() => (kept ? asked.filter((_, index) => kept[index]) : asked), [asked, kept]);
   const drawnHints = useMemo(() => (kept ? sizeHints.filter((_, index) => kept[index]) : sizeHints), [sizeHints, kept]);
+  /* In an App list the header's ⌄ is the App's short menu (AppColumnMenu.tsx), and the list's pins and arrangement are its own. */
+  const appMenu = useAppColumnMenu();
+  const pinList = appMenu?.current?.listKey;
+  const arrangeKey = interactive ? pinList : undefined;
   /* The reader's arrangement, over the drawn columns (gridArrange.ts): an
-     order the reader put the columns in, and widths they dragged them to.
-     Both live only in this grid — a refetch never moves a placed column —
-     and both are dropped for columns no longer drawn. */
-  const [columnOrder, setColumnOrder] = useState<string[] | null>(null);
-  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
-  const ordered = useMemo(() => applyColumnOrder(drawn, columnOrder), [drawn, columnOrder]);
+     order the reader put the columns in, dragged widths, and any hidden columns.
+     Persisted per App list key and dropped for columns no longer drawn. */
+  const [columnOrder, setColumnOrder] = useState<string[] | null>(() => {
+    const saved = readGridArrangement(arrangeKey);
+    return saved.order ? [...saved.order] : null;
+  });
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(() => ({ ...readGridArrangement(arrangeKey).widths }));
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(() => [...readGridArrangement(arrangeKey).hidden]);
+  const arrangeKeyRef = useRef(arrangeKey);
+  useEffect(() => {
+    if (arrangeKeyRef.current === arrangeKey) return;
+    arrangeKeyRef.current = arrangeKey;
+    const saved = readGridArrangement(arrangeKey);
+    setColumnOrder(saved.order ? [...saved.order] : null);
+    setColumnWidths({ ...saved.widths });
+    setHiddenColumns([...saved.hidden]);
+  }, [arrangeKey]);
+  useEffect(() => {
+    if (!arrangeKey) return;
+    writeGridArrangement(arrangeKey, { order: columnOrder, widths: columnWidths, hidden: hiddenColumns });
+  }, [arrangeKey, columnOrder, columnWidths, hiddenColumns]);
+  const visibleDrawn = useMemo(() => applyVisibleColumns(drawn, hiddenColumns), [drawn, hiddenColumns]);
+  const ordered = useMemo(() => applyColumnOrder(visibleDrawn, columnOrder), [visibleDrawn, columnOrder]);
   const orderedHints = useMemo(() => ordered.map((name) => drawnHints[drawn.indexOf(name)]!), [ordered, drawn, drawnHints]);
   const measureOrdered = useMemo(() => measureIn(ordered), [measureIn, ordered]);
   const squeezeFit = (dropColumns || folds) && sizing === 'fit';
@@ -771,8 +804,8 @@ export function Grid({
     : fit.width;
   const moveColumnBy = useCallback(
     (name: string, direction: 'left' | 'right') =>
-      setColumnOrder((current) => moveColumn(applyColumnOrder(drawn, current), name, direction)),
-    [drawn],
+      setColumnOrder((current) => moveColumn(applyColumnOrder(visibleDrawn, current), name, direction)),
+    [visibleDrawn],
   );
   const setColumnWidth = useCallback(
     (name: string, width: number) =>
@@ -792,6 +825,13 @@ export function Grid({
       }),
     [],
   );
+  const hasCustomArrangement = isCustomArrangement({ order: columnOrder, widths: columnWidths, hidden: hiddenColumns });
+  const resetArrangement = useCallback(() => {
+    setColumnOrder(null);
+    setColumnWidths({});
+    setHiddenColumns([]);
+    clearGridArrangement(arrangeKey);
+  }, [arrangeKey]);
   /* The widths a scrolled grid's columns are drawn at now. A scrolled grid is laid out by its content and holds no
      width of its own, so the first one dragged would otherwise switch it to a fixed layout with every other column
      at its estimated minimum, and the dragged one would start from the estimate rather than from what the reader
@@ -819,9 +859,6 @@ export function Grid({
     seed: Record<string, number> | null;
     seeded: boolean;
   } | null>(null);
-  /* In an App list the header's ⌄ is the App's short menu (AppColumnMenu.tsx), and the list's pins are its own. */
-  const appMenu = useAppColumnMenu();
-  const pinList = appMenu?.current?.listKey;
   const pinChange = useSyncExternalStore(subscribePins, pinsVersion);
   const pinned = useMemo(
     () => (interactive ? (pinnedFor(table, ordered, pinList) as string[]) : []),
@@ -1152,7 +1189,21 @@ export function Grid({
            for sorting, so a drag would fight it, and a drag's drop target
            is geometry a test cannot see. */
         onKeyDown={(e) => {
-          if (!interactive || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+          if (!interactive) return;
+          if (e.altKey && e.key === '0' && hasCustomArrangement) {
+            e.preventDefault();
+            resetArrangement();
+            return;
+          }
+          if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'Home' || e.key === 'End')) {
+            const buttons = [...(e.currentTarget.closest('thead')?.querySelectorAll<HTMLElement>('th[data-col] button') ?? [])];
+            if (buttons.length > 1) {
+              e.preventDefault();
+              (e.key === 'Home' ? buttons[0] : buttons[buttons.length - 1])?.focus();
+            }
+            return;
+          }
+          if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
           e.preventDefault();
           stepColumn(name, e.key === 'ArrowLeft' ? 'left' : 'right');
         }}

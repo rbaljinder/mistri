@@ -16,20 +16,14 @@
  * model name is the App's own (`assistant.model`), as Anthropic's is.
  */
 import type { AssistantModel, ModelBlock, ModelMessage, ModelUsage } from './assistantModel.js';
-import { modelRefused, streamCallbacks, type ModelStreamSink } from './assistantModelRefusal.js';
+import { ModelUnavailable, modelRefused, streamCallbacks, type ModelStreamSink } from './assistantModelRefusal.js';
 
 /** The reply, as AssistantModel's stream returns it. */
 type ModelReply = Awaited<ReturnType<AssistantModel['stream']>>;
 
-class ModelUnavailable extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ModelUnavailable';
-  }
-}
-
 const API = 'https://api.openai.com/v1/chat/completions';
 const MODEL_DEADLINE_MS = 300_000;
+const COMPLETION_TOKEN_MODEL = /^(o[1-9]|gpt-5)/i;
 
 /** One OpenAI chat message, as the request's blocks become it. */
 function messageOf(message: ModelMessage): Record<string, unknown> {
@@ -80,10 +74,12 @@ export function openaiBody(request: Parameters<AssistantModel['stream']>[0]): Re
     }
     messages.push(converted);
   }
+  const useMaxCompletionTokens = Boolean(request.effort) || COMPLETION_TOKEN_MODEL.test(request.model);
   return {
     model: request.model,
-    max_tokens: request.maxTokens,
+    ...(useMaxCompletionTokens ? { max_completion_tokens: request.maxTokens } : { max_tokens: request.maxTokens }),
     stream: true,
+    stream_options: { include_usage: true },
     messages,
     ...(request.effort ? { reasoning_effort: request.effort } : {}),
     ...(request.tools.length

@@ -25,5 +25,17 @@ test('a bare page wears page-bare on the body while it is drawn, and keeps its t
 test('a page that says no layout leaves the shell its bars', () => {
   render(<FreePage dashboard={dashboard({})} page={page} />);
   expect(document.body).not.toHaveClass('page-bare');
+  expect(document.body).not.toHaveClass('page-viewport-fixed');
   expect(document.querySelector('.free-page-body')).not.toHaveClass('is-bare');
+});
+
+test('a fixed-viewport bare page wears page-viewport-fixed on the body while mounted and cleans it up on unmount', () => {
+  const view = render(
+    <FreePage dashboard={dashboard({ layout: 'bare', viewport: 'fixed', head: 'own', headingHidden: true })} page={page} />,
+  );
+  expect(document.body).toHaveClass('page-bare');
+  expect(document.body).toHaveClass('page-viewport-fixed');
+  view.unmount();
+  expect(document.body).not.toHaveClass('page-bare');
+  expect(document.body).not.toHaveClass('page-viewport-fixed');
 });

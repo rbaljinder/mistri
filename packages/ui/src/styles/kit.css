@@ -317,6 +317,7 @@
 
   [data-slot='dropdown'] {
     display: inline-flex;
+    min-width: 0;
     max-width: 100%;
 
     [data-slot='field'] > & {
@@ -328,6 +329,14 @@
         justify-content: space-between;
       }
     }
+  }
+
+  [data-slot='select-value'] {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   [data-slot='select-value'][data-placeholder] {

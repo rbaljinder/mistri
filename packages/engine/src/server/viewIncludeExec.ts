@@ -252,6 +252,7 @@ export async function runChildIncludes(
           columns: requestedPaths.map((path) => ({ path })),
           ...(plan.filterGroups.length ? { filter: { groups: plan.filterGroups } } : {}),
           ...(plan.orderBy?.length ? { orderBy: plan.orderBy } : {}),
+          lanes: { by: spec.by.length === 1 ? spec.by[0]! : spec.by, limit: spec.limit },
         },
         limit: Math.min(plan.tupleCount * spec.limit, CHILD_TOTAL_CAP),
       });

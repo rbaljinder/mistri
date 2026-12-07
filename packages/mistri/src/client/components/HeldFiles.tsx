@@ -46,19 +46,73 @@ interface Held extends HeldFileInfo {
 /** A refusal in the server's own sentence, or the transport's. */
 class NotHeld extends Error {}
 
+/** Presigned PUT grant issued by `POST /api/files/presign` for direct-to-bucket upload. */
+interface PresignedPutGrant {
+  readonly url: string;
+  readonly method?: 'PUT';
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/**
+ * Streams a `File` directly to an S3/R2-compatible presigned PUT URL via XHR
+ * with real byte upload progress and clean `AbortSignal` cancellation (never
+ * sending browser cookies to the bucket origin).
+ */
+export function uploadPresignedPut(
+  grant: PresignedPutGrant,
+  file: Blob,
+  progress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
+    const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    xhr.open(grant.method ?? 'PUT', grant.url);
+    xhr.withCredentials = false;
+    for (const [name, value] of Object.entries(grant.headers)) {
+      // Browsers forbid setting content-length manually in XHR; the browser computes it from the Blob.
+      if (name.toLowerCase() !== 'content-length') xhr.setRequestHeader(name, value);
+    }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) progress(event.loaded / event.total);
+    };
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new NotHeld(say('couldNotSend')));
+    };
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        progress(1);
+        return resolve();
+      }
+      reject(new NotHeld(xhr.status === 413 ? say('tooLarge') : say('couldNotSend')));
+    };
+    xhr.send(file);
+  });
+}
+
 /**
  * Sends one file to be held for `field`. A request of its own rather than the shell's `api`: the bytes go as they are
  * read, and the upload's progress is what the reader watches. The same owner and account the shell's requests carry.
  */
 function holdFile(target: HeldTarget, field: string, file: File, progress: (fraction: number) => void) {
   const xhr = new XMLHttpRequest();
+  const controller = new AbortController();
   const done = (async (): Promise<Held> => {
     const sent = { field, file: { name: file.name || 'file', type: file.type, data: await base64Of(file) } };
+    if (controller.signal.aborted) throw new DOMException('aborted', 'AbortError');
     /* A tenant's signed-in reader sends through the tenant transport, which carries the lease the server holds the file
-       under; its request has no byte-by-byte progress to watch. */
+       under; the AbortController cancels the in-flight fetch cleanly when the reader clicks Cancel. */
     if ('command' in target && captureSessionIdentity().tenantRequired) {
       try {
-        const data = (await api(COMMAND_ROUTES.files, { command: target.command, ...sent })) as Record<string, unknown>;
+        const data = (await api(COMMAND_ROUTES.files, { command: target.command, ...sent }, controller.signal)) as Record<string, unknown>;
         progress(1);
         if (typeof data.id !== 'string') throw new NotHeld(say('couldNotSend'));
         return {
@@ -69,6 +123,9 @@ function holdFile(target: HeldTarget, field: string, file: File, progress: (frac
           url: URL.createObjectURL(file),
         };
       } catch (error) {
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+          throw new DOMException('aborted', 'AbortError');
+        }
         throw error instanceof NotHeld ? error : new NotHeld(error instanceof Error && error.message ? error.message : say('couldNotSend'));
       }
     }
@@ -94,6 +151,7 @@ function holdFile(target: HeldTarget, field: string, file: File, progress: (frac
       if (identity.mode === 'authenticated' && identity.accountId) headers['x-mistri-account'] = identity.accountId;
     }
     return await new Promise<Held>((resolve, reject) => {
+      if (controller.signal.aborted) return reject(new DOMException('aborted', 'AbortError'));
       xhr.open('POST', served(url));
       xhr.withCredentials = true;
       for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
@@ -128,7 +186,13 @@ function holdFile(target: HeldTarget, field: string, file: File, progress: (frac
     const { reset } = target.guard;
     void done.then(reset, reset);
   }
-  return { done, abort: () => xhr.abort() };
+  return {
+    done,
+    abort: () => {
+      controller.abort();
+      xhr.abort();
+    },
+  };
 }
 
 interface FieldProps {

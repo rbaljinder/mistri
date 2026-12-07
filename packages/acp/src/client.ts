@@ -19,6 +19,8 @@ import {
 import { killProcessTree, spawnManagedSubprocess } from './env.js';
 import {
   ACP_PROTOCOL_VERSION,
+  AcpBinaryNotFoundError,
+  installHintForAcpBinary,
   type AcpAgentCapabilities,
   type AcpAuthMethod,
   type AcpClient,
@@ -36,7 +38,7 @@ import {
   type AcpToolCallRecord,
 } from './types.js';
 
-const DEFAULT_CLIENT_INFO = Object.freeze({ name: 'mistri-acp', version: '1.3.0', title: 'Mistri ACP Host' });
+const DEFAULT_CLIENT_INFO = Object.freeze({ name: 'mistri-acp', version: '1.6.0', title: 'Mistri ACP Host' });
 const DEFAULT_PRINCIPAL: AgentPrincipal = Object.freeze({ accountId: 'system', roles: [] });
 const DEFAULT_CONTROL_TIMEOUT_MS = 30_000;
 
@@ -553,6 +555,48 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
     },
   });
 
+  let closing = false;
+  let exited = false;
+  const handleSubprocessEnd = (info: { code: number | null; signal: NodeJS.Signals | null; error?: Error }) => {
+    if (exited) return;
+    exited = true;
+    for (const term of terminals.values()) term.controller.abort();
+    terminals.clear();
+    if (!closing) {
+      const errno = info.error as NodeJS.ErrnoException | undefined;
+      const typedError =
+        errno?.code === 'ENOENT' && options.command
+          ? new AcpBinaryNotFoundError(options.command, installHintForAcpBinary(options.command), { cause: info.error })
+          : undefined;
+      const message = typedError
+        ? typedError.message
+        : info.error
+          ? `ACP subprocess error: ${info.error.message}`
+          : `ACP subprocess exited unexpectedly (${info.signal ? `signal ${info.signal}` : `code ${info.code ?? 'unknown'}`}).`;
+      peer.close(typedError ?? message);
+      const errorData: Record<string, unknown> = typedError
+        ? {
+            message,
+            code: typedError.code,
+            binary: typedError.binary,
+            ...(typedError.installHint ? { installHint: typedError.installHint } : {}),
+          }
+        : { message };
+      for (const turn of activeTurns.values()) {
+        turn.emit?.({ event: 'error', data: { sessionId: turn.sessionId, ...errorData } });
+      }
+      options.onEvent?.({ event: 'error', data: errorData });
+      options.onExit?.(typedError ? { ...info, error: typedError } : info);
+      return;
+    }
+    options.onExit?.(info);
+  };
+
+  if (child) {
+    child.on('error', (error: Error) => handleSubprocessEnd({ code: null, signal: null, error }));
+    child.on('exit', (code, signal) => handleSubprocessEnd({ code, signal }));
+  }
+
   const clientCapabilities: AcpClientCapabilities = {
     fs: { readTextFile: canReadFs, writeTextFile: canWriteFs },
     terminal: canTerminal,
@@ -694,6 +738,7 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
       promptOptions?.signal?.addEventListener('abort', onAbort, { once: true });
 
       try {
+        const promptTimeoutMs = promptOptions?.timeoutMs ?? options.promptTimeoutMs;
         const raw =
           (await peer.request<Record<string, unknown>>(
             'session/prompt',
@@ -702,7 +747,10 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
               prompt: blocks,
               ...(promptOptions?._meta ? { _meta: promptOptions._meta } : {}),
             },
-            { signal: promptOptions?.signal },
+            {
+              signal: promptOptions?.signal,
+              ...(promptTimeoutMs !== undefined ? { timeoutMs: promptTimeoutMs } : {}),
+            },
           )) ?? {};
 
         // Force-settle any still-running tool call rows on turn close (matches real-world ACP adapter quirks).
@@ -763,6 +811,7 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
       peer.notify('session/cancel', { sessionId });
     },
     async close() {
+      closing = true;
       for (const term of terminals.values()) term.controller.abort();
       terminals.clear();
       peer.close('ACP client closed.');

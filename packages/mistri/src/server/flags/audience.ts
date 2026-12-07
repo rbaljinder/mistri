@@ -33,8 +33,14 @@ export function inAudience(name: string, audience: AudienceDefinition, input: Au
   if (!conditions) return !audience.allow;
   if (audience.roles && !audience.roles.some((role) => input.context.roles?.includes(role))) return false;
   if (audience.tenants && (input.tenantId === null || !audience.tenants.includes(input.tenantId))) return false;
-  const domain = input.context.attributes?.emailDomain;
-  if (audience.attributes?.emailDomain && (domain === undefined || !audience.attributes.emailDomain.includes(domain))) return false;
+  const attrs = input.context.attributes;
+  if (
+    audience.attributes?.emailDomain &&
+    (attrs?.emailDomain === undefined || !audience.attributes.emailDomain.includes(attrs.emailDomain))
+  )
+    return false;
+  if (audience.attributes?.region && (attrs?.region === undefined || !audience.attributes.region.includes(attrs.region))) return false;
+  if (audience.attributes?.locale && (attrs?.locale === undefined || !audience.attributes.locale.includes(attrs.locale))) return false;
   if (audience.rollout !== undefined) {
     if (!identity) return false;
     const bucket = audienceBucket({

@@ -279,12 +279,12 @@ export interface ThemeFaceDefinition {
 
 /**
  * How panels and popups stand off the page, each as its look draws it: `flat` (Mono) no lift at all, `hairline` the
- * platform's (no card lift, a low float), `soft` (Sage) a mid card and a mid float, `raised` (Lumen) a low card and a
+ * platform's (no card lift, a low float), `soft` (Parlor's soft lift) a mid card and a mid float, `raised` (Lumen) a low card and a
  * high float. `{ card, float }` says the steps instead (`ThemeLifts`).
  */
 export type ThemeElevation = 'flat' | 'hairline' | 'soft' | 'raised';
 /** One step of lift, each drawn in the theme's `shadow`: none, a hairline's shade, then a low fall (the platform's
-    popups), a mid one (Sage's) and a high one (Lumen's). */
+    popups), a mid one (soft) and a high one (Lumen's). */
 export type ThemeLift = 'none' | 'hairline' | 'low' | 'mid' | 'high';
 /** A lift for the cards a recipe draws (a section, a field group or a stat boxed by `section`, `fields` or `stat`) and
     one for what floats (a menu, a popover and a drawer, a dialog a step above). Either omitted keeps the look's. */
@@ -425,8 +425,8 @@ export interface ThemeColors {
       fill that is too bright to be text. `link` follows it when `link` is omitted. */
   accentInk?: string;
   /** A form's primary action — Continue, Submit, Add — as a fill: every command form, New form and stepper presses in
-      it. Omitted, the look's choice (Lumen's ink, so a form says "next" by weight rather than hue; Workshop's, Mono's
-      and Sage's accent), following the theme's own `ink` or `accent` where the look's was that color; the `accent` for a theme
+      it. Omitted, the look's choice (Lumen's ink, so a form says "next" by weight rather than hue; Workshop's and
+      Mono's accent), following the theme's own `ink` or `accent` where the look's was that color; the `accent` for a theme
       that extends nothing. Name your accent or brand here to have forms press in it. */
   primary?: string;
   /** The words on `primary`; checked at 4.5:1 on it. Omitted, taken as `onAccent` is. Said only beside `primary`. */
@@ -558,8 +558,8 @@ interface ThemeSpecCommon {
   defaultPalette?: string;
   /**
    * The App's own color, said once: `brand: '#0b7a5c'`. With `extends`, it is the accent, links, the focus ring, the
-   * menu's mark and the first chart series, by day as written and by night lit until it reads; over Lumen, Sage and
-   * Bloom the raised ground, the menu's ground, hairlines and the muted inks take its hue as well, each as light as
+   * menu's mark and the first chart series, by day as written and by night lit until it reads; over Lumen the raised
+   * ground, the menu's ground, hairlines and the muted inks take its hue as well, each as light as
    * the look drew it. A color named under `colors` wins over the one worked out from it.
    */
   brand?: string;

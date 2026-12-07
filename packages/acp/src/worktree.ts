@@ -9,9 +9,10 @@
  *   helpers beside the standard `SandboxAdapter` methods.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { SandboxAdapter } from '@mistriwork/mistri/agents';
+import { buildSafeChildEnv } from './env.js';
 
 export interface WorkspaceSandboxOptions {
   /** Root directory that confines every file read, write, and command execution. */
@@ -20,6 +21,10 @@ export interface WorkspaceSandboxOptions {
   readonly defaultTimeoutMs?: number;
   /** Maximum stdout/stderr buffer in bytes (default: 2 MiB). */
   readonly maxBufferBytes?: number;
+  /** Explicit environment variables added to the allowlisted child environment for `exec()`. */
+  readonly extraEnv?: Readonly<Record<string, string>>;
+  /** Additional host environment variable names allowed through to `exec()`. */
+  readonly passThroughEnv?: readonly string[];
 }
 
 export interface WorkspaceSandbox extends SandboxAdapter {
@@ -40,6 +45,10 @@ export interface WorktreeSandboxOptions {
   readonly createBranch?: boolean;
   /** Default command timeout in milliseconds (default: 30_000). */
   readonly defaultTimeoutMs?: number;
+  /** Explicit environment variables added to the allowlisted child environment for `exec()`. */
+  readonly extraEnv?: Readonly<Record<string, string>>;
+  /** Additional host environment variable names allowed through to `exec()`. */
+  readonly passThroughEnv?: readonly string[];
 }
 
 export interface WorktreeSandbox extends WorkspaceSandbox {
@@ -71,36 +80,77 @@ function safeBranchSlug(branch: string): string {
   return branch.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'worktree';
 }
 
+function isWithinRoot(resolvedRoot: string, target: string): boolean {
+  const rel = relative(resolvedRoot, target);
+  return !rel.startsWith('..') && !isAbsolute(rel);
+}
+
 /**
  * Create a root-contained `SandboxAdapter` backed by local filesystem I/O and
- * `/bin/sh -c` command execution, blocking path traversal and symlink escapes.
+ * shell command execution, blocking path traversal, symlink escapes, and host secret leakage.
  */
 export function createWorkspaceSandbox(options: WorkspaceSandboxOptions): WorkspaceSandbox {
   const root = resolve(options.rootDir);
   const defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000;
   const maxBuffer = options.maxBufferBytes ?? 2 * 1024 * 1024;
+  const childEnvOptions = {
+    ...(options.extraEnv ? { extraEnv: options.extraEnv } : {}),
+    ...(options.passThroughEnv ? { passThroughEnv: options.passThroughEnv } : {}),
+  };
 
   const containPath = async (rawPath: string, forWrite: boolean): Promise<string> => {
     if (!rawPath || rawPath.includes('\0')) throw new Error('Invalid sandbox path.');
     const resolvedRoot = await realpath(root).catch(() => root);
     const candidate = isAbsolute(rawPath) ? resolve(rawPath) : resolve(resolvedRoot, rawPath);
-    const rel = relative(resolvedRoot, candidate);
-    if (rel.startsWith('..') || isAbsolute(rel)) {
+    if (!isWithinRoot(resolvedRoot, candidate)) {
       throw new Error(`Path "${rawPath}" escapes workspace root "${resolvedRoot}".`);
     }
     if (forWrite) {
+      if (candidate === resolvedRoot) {
+        throw new Error(`Path "${rawPath}" cannot overwrite workspace root "${resolvedRoot}".`);
+      }
       const parent = dirname(candidate);
+      // Verify the deepest existing ancestor stays inside resolvedRoot BEFORE creating any directories,
+      // preventing mkdir() from following a symlink inside the workspace to create directories outside root.
+      let probe = parent;
+      for (;;) {
+        try {
+          const resolvedAncestor = await realpath(probe);
+          if (!isWithinRoot(resolvedRoot, resolvedAncestor)) {
+            throw new Error(`Resolved parent for "${rawPath}" escapes workspace root.`);
+          }
+          break;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+          const next = dirname(probe);
+          if (next === probe) {
+            throw new Error(`Resolved parent for "${rawPath}" escapes workspace root.`);
+          }
+          probe = next;
+        }
+      }
       await mkdir(parent, { recursive: true });
       const resolvedParent = await realpath(parent);
-      const parentRel = relative(resolvedRoot, resolvedParent);
-      if (parentRel.startsWith('..') || isAbsolute(parentRel)) {
+      if (!isWithinRoot(resolvedRoot, resolvedParent)) {
         throw new Error(`Resolved parent for "${rawPath}" escapes workspace root.`);
       }
-      return resolve(resolvedParent, candidate.slice(parent.length + 1));
+      const target = resolve(resolvedParent, basename(candidate));
+      if (!isWithinRoot(resolvedRoot, target)) {
+        throw new Error(`Resolved target for "${rawPath}" escapes workspace root.`);
+      }
+      // Refuse writing through an existing symbolic link at the target path.
+      try {
+        const stat = await lstat(target);
+        if (stat.isSymbolicLink()) {
+          throw new Error(`Refusing to write through symbolic link "${rawPath}".`);
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+      }
+      return target;
     }
     const real = await realpath(candidate);
-    const realRel = relative(resolvedRoot, real);
-    if (realRel.startsWith('..') || isAbsolute(realRel)) {
+    if (!isWithinRoot(resolvedRoot, real)) {
       throw new Error(`Resolved path for "${rawPath}" escapes workspace root.`);
     }
     return real;
@@ -119,8 +169,11 @@ export function createWorkspaceSandbox(options: WorkspaceSandboxOptions): Worksp
     async exec(command, execOptions) {
       const cwd = execOptions?.cwd ? await containPath(execOptions.cwd, false) : root;
       const timeout = execOptions?.timeoutMs ?? defaultTimeoutMs;
+      const shell = process.platform === 'win32' ? process.env.COMSPEC || 'cmd.exe' : '/bin/sh';
+      const shellArgs = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command];
+      const env = buildSafeChildEnv(childEnvOptions);
       return new Promise((done) => {
-        execFile('/bin/sh', ['-c', command], { cwd, timeout, maxBuffer, signal: execOptions?.signal }, (error, stdout, stderr) => {
+        execFile(shell, shellArgs, { cwd, env, timeout, maxBuffer, signal: execOptions?.signal }, (error, stdout, stderr) => {
           const exitCode =
             error && typeof (error as NodeJS.ErrnoException & { code?: number | string }).code === 'number'
               ? Number((error as unknown as { code: number }).code)
@@ -161,7 +214,12 @@ export async function createWorktreeSandbox(options: WorktreeSandboxOptions): Pr
     throw new Error(`Branch "${branch}" does not exist and createBranch is false.`);
   }
 
-  const base = createWorkspaceSandbox({ rootDir: worktreeDir, defaultTimeoutMs: options.defaultTimeoutMs });
+  const base = createWorkspaceSandbox({
+    rootDir: worktreeDir,
+    defaultTimeoutMs: options.defaultTimeoutMs,
+    ...(options.extraEnv ? { extraEnv: options.extraEnv } : {}),
+    ...(options.passThroughEnv ? { passThroughEnv: options.passThroughEnv } : {}),
+  });
 
   return Object.freeze<WorktreeSandbox>({
     rootDir: worktreeDir,

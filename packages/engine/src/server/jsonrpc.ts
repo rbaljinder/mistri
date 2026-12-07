@@ -197,7 +197,7 @@ interface JsonRpcPeer {
   /** Send an outbound JSON-RPC notification (no id, no reply expected). */
   notify(method: string, params?: Record<string, unknown>): void;
   /** Stop reading, reject any remaining in-flight outbound requests, and mark the peer closed. */
-  close(reason?: string): void;
+  close(reason?: string | Error): void;
   /** Resolves once the input stream closes and all inbound handlers drain. */
   readonly closed: Promise<void>;
 }
@@ -209,6 +209,7 @@ interface JsonRpcPeer {
 export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
   let nextId = 0;
   let isClosed = false;
+  let closedError: Error | undefined;
   const pending = new Map<
     JsonRpcId,
     {
@@ -325,7 +326,7 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
       reqOptions?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
     ): Promise<T> {
       if (isClosed) {
-        return Promise.reject(new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, 'JSON-RPC peer is closed.'));
+        return Promise.reject(closedError ?? new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, 'JSON-RPC peer is closed.'));
       }
       const signal = reqOptions?.signal;
       if (signal?.aborted) {
@@ -380,10 +381,12 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
         ...(params !== undefined ? { params } : {}),
       });
     },
-    close(reason?: string): void {
+    close(reason?: string | Error): void {
       if (isClosed) return;
       isClosed = true;
-      rejectAllPending(new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, reason ?? 'JSON-RPC peer closed.'));
+      const error = reason instanceof Error ? reason : new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, reason ?? 'JSON-RPC peer closed.');
+      closedError = error;
+      rejectAllPending(error);
       reader.close();
     },
     closed,

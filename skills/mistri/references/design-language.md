@@ -15,19 +15,19 @@ Write `ui.theme` with the look and a palette, an accent or a theme with `brand`:
 | Operations, field work, a desk, anything run from a dashboard home | `preset: 'workshop'` (the default) | `mistri docs looks` |
 | A polished workspace product: sales, a client-facing desk | `preset: 'lumen'` | [lintel/app.ts:178](../../../examples/apps/lintel/app.ts#L178) |
 | Dense back office: ledgers, admin tables, read in rows all day | `preset: 'mono'` | `mistri docs looks` |
-| People, care, scheduling: soft cards, a calmer page | `preset: 'sage'` | `mistri docs looks` |
 | Books and figures kept in ruled columns | `preset: 'ledger'` | `mistri docs looks` |
 | Read more than worked: a client's portal, a report, a catalogue | `preset: 'atelier'` | `mistri docs looks` |
 | A dense console people are in all day: operations, support, finance | `preset: 'graphite'` | `mistri docs looks` |
-| A friendly product people meet now and then: bookings, a members' area | `preset: 'bloom'` | `mistri docs looks` |
 | Editorial public site, curated catalog, gallery or storefront: warm linen ground, lifted white tiles, book-serif display headlines, accent primary buttons | `preset: 'gallery'` | [foundry/app.ts](../../../examples/apps/foundry/app.ts) |
 | Warm hospitality, memberships, booking or editorial workspace: warm stone ground, peach sidebar, navy ink, Gabarito headings and generous rounded cards | `preset: 'parlor'` | `mistri docs looks` |
+| Technical telemetry, observability or Swiss-precision console: dot-matrix field, Geist Mono headings and figures over Inter, inverted-ink primary buttons | `preset: 'signal'` | `mistri docs looks` |
+| Quiet neo-minimalist workspace (light Porcelain / dark Obsidian): alabaster sidebar, mineral-indigo cobalt accent, unboxed divided KPI strips, hairline tables | `preset: 'porcelain'` | `mistri docs looks` |
 | A brand or a reading product with its own grounds and inks | a `defineTheme` in `theme.ts`, `extends` a built-in | `mistri docs themes` |
 | A tenant App whose tenants want their own logo and accent | `branding` plus a `brandingForm()` section | `mistri docs themes` |
 
 - **Adjust before you define**: `palette` (one of the fourteen every look offers: `crimson`, `safety`, `amber`, `moss`, `fern`, `emerald`, `teal`, `sky`, `cobalt`, `violet`, `plum`, `rose`, `slate`, `ink`), then `accent`, `radius`, `font` on a built-in look,
   beside `preset` in `ui.theme` (Lintel writes only the preset, line 178 above).
-- **A theme of your own is small**: `extends: 'sage'` (or any other built-in look)
+- **A theme of your own is small**: `extends: 'lumen'` (or any other built-in look)
   and only what differs, registered in `customThemes` and named in
   `theme: { preset }`. It is done when `mistri check --app .` passes: the
   validator measures text and the accent at 4.5:1, controls and the first four
@@ -61,7 +61,7 @@ something else: `recipes: { blocks: 'panel', current: 'tint', nav: 'quiet' }`.
 | --- | --- | --- | --- |
 | Industrial: a workshop, a warehouse, a fleet | `mono` | `bar: 'dark'`, `nav: 'inverted'`, `tabs: 'inverted'`, `stat: 'framed'`, `status: 'pill'`, `lanes: 'tag'`, `table: 'tinted'` | `radius: { control: '2px', pill: '2px' }`, `elevation: 'flat'`, `rules.control: '2px'`, a condensed sans heading; `roles: { section: { case: 'upper', size: '12px' } }` (Mono's labels and figures come with it) |
 | Editorial: a publication, research, a reading product | `lumen` | `bar: 'ruled'`, `nav: 'underline'`, `tabs: 'rule'`, `stat: 'ruled'`, `status: 'quiet'`, `links: 'underline'`, `rules: 'ink'` | `elevation: 'hairline'`, a serif heading; `roles: { section: { case: 'small-caps' }, label: { case: 'small-caps' }, figure: { face: 'heading', weight: 600, features: ['lnum'] } }` |
-| Soft: care, scheduling, people | `sage` | `blocks: 'panel'`, `current: 'tint'`, `bar: 'soft'`, `nav: 'quiet'`, `status: 'pill'`, `avatar: 'large'`, `board: 'soft'`, `chart: 'wash'` | `radius: '8px'`, `elevation: 'soft'` |
+| Soft: care, scheduling, people | `parlor` | `blocks: 'panel'`, `current: 'tint'`, `bar: 'soft'`, `nav: 'quiet'`, `status: 'pill'`, `avatar: 'large'`, `board: 'soft'`, `chart: 'wash'` | `radius: '8px'`, `elevation: 'soft'` |
 | Dense ledger: accounts, admin, anything read in rows all day | `mono` | `bar: 'ruled'`, `nav: 'tint'`, `tabs: 'underline'`, `stat: 'divided'`, `section: 'open'`, `table: 'quiet'`, `status: 'dot'`, `lanes: 'plain'`, `rules: 'hairline'` | `density: 'compact'`, `roles: { title: { size: '22px' } }` (Mono's labels and figures come with it) |
 
 - **Measure the distance from the base**: `npx @mistriwork/mistri theme show <id> --app . --diff <base>`

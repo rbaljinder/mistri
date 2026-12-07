@@ -159,6 +159,8 @@ export interface DashboardDef {
   head?: 'compact' | 'own';
   /** A free-form page that owns the whole window (`layout: 'bare'`): the shell draws no sidebar and no top bar around it. */
   layout?: 'bare';
+  /** A free-form page locked to the viewport (`viewport: 'fixed'`): no outer browser scrollbars; the room fills 100dvh x 100%. */
+  viewport?: 'fixed';
   /** Plain text, authored with the dashboard and served only with it. */
   description?: string;
   sections: Section[];

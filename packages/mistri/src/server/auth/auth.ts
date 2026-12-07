@@ -25,6 +25,7 @@ import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { installedBetterAuthVersion } from './betterAuthBundle.js';
 import { loadBetterAuthModules, sessionCookieName, type AuthLike, type LoadedBetterAuthModules } from './betterAuthLoader.js';
+import { buildModernAuthPlugins, hasModernAuthPlugins } from './authModernPlugins.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
@@ -1152,7 +1153,8 @@ export async function createAppAuth(
      single chunk skips ~400 ESM file stats and package.json reads at cold start. */
   const hasExternalAuthPlugins =
     sessions &&
-    ((opts.scim?.length ?? 0) > 0 ||
+    (hasModernAuthPlugins(spec) ||
+      (opts.scim?.length ?? 0) > 0 ||
       spec.providers.some((p) => typeof p === 'string' && p.startsWith('saml')) ||
       (opts.identity ?? []).some((provider) => (provider as { protocol?: unknown }).protocol === 'saml'));
   const secret = sessions
@@ -1346,6 +1348,9 @@ export async function createAppAuth(
           const current = () => mods.transactions.tryGetCurrentAuthEndpointContext() ?? undefined;
           const scim = { environment, baseURL: opts.baseURL, APIError: mods.APIError, store: handle, current };
           const provisioning = directories.length ? await scimProvisioning(directories, loaded, scim, () => authRef.handler) : undefined;
+          const modernPlugins = hasModernAuthPlugins(spec)
+            ? await buildModernAuthPlugins({ spec, appName: loaded.app.name, load: mods.load, mail, development: isDevAuth })
+            : [];
           const given = {
             appName: loaded.app.name,
             database: handle.database,
@@ -1374,6 +1379,7 @@ export async function createAppAuth(
               ...(embedPlugin ? [embedPlugin] : []),
               ...(hostPlugin ? [hostPlugin] : []),
               ...(provisioning ? [provisioning.plugin] : []),
+              ...modernPlugins,
             ],
             ...(federation?.saml ? { disabledPaths: [...(await import('./samlSignIn.js')).SAML_DISABLED_PATHS] } : {}),
             account: { accountLinking: { enabled: true, requireLocalEmailVerified: false, trustedProviders: [] } },

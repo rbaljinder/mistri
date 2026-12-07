@@ -58,6 +58,7 @@ type PageRenderInput = {
   read: PublicPageReader;
   signedIn?: boolean;
   onSeo?: (seo: AppPageSeo) => void;
+  onHydrationState?: (json: string) => void;
   signal?: AbortSignal;
 };
 
@@ -68,11 +69,12 @@ type RenderInput =
   | { kind: 'room'; mount: string; room: PublicRoom }
   | PageRenderInput;
 
-/** A content pane the server drew, its kind (`data-ssr` on the pane), and any dynamic SEO computed from its loader. */
+/** A content pane the server drew, its kind (`data-ssr` on the pane), any dynamic SEO computed from its loader, and optional dehydrated query state. */
 export interface DrawnPane {
   kind: RenderInput['kind'];
   html: string;
   seo?: AppPageSeo;
+  ssrState?: string;
 }
 
 type Renderer = (input: RenderInput) => Promise<string>;
@@ -105,6 +107,7 @@ async function draw(input: RenderInput, base: string): Promise<DrawnPane | undef
     const mod = await rendererModule(base);
     if (!mod?.renderPublic) return undefined;
     let dynamicSeo: AppPageSeo | undefined;
+    let ssrState: string | undefined;
     const renderInput: RenderInput =
       input.kind === 'page'
         ? {
@@ -112,10 +115,13 @@ async function draw(input: RenderInput, base: string): Promise<DrawnPane | undef
             onSeo: (resolved) => {
               dynamicSeo = resolved;
             },
+            onHydrationState: (json) => {
+              ssrState = json;
+            },
           }
         : input;
     const html = await mod.renderPublic(renderInput);
-    return html ? { kind: input.kind, html, ...(dynamicSeo ? { seo: dynamicSeo } : {}) } : undefined;
+    return html ? { kind: input.kind, html, ...(dynamicSeo ? { seo: dynamicSeo } : {}), ...(ssrState ? { ssrState } : {}) } : undefined;
   } catch {
     return undefined;
   }

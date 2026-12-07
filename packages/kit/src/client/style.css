@@ -181,7 +181,7 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
 
 .sidebar {
   width: 232px; flex: none;
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   background: var(--surface);
   display: flex; flex-direction: column;
   min-height: 0;
@@ -691,13 +691,13 @@ body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-t
   body:not(.app-mode) .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body:not(.app-mode) .brand-db { max-width: 100%; overflow-wrap: anywhere; }
   body:not(.app-mode) .conn-picker { min-width: 0; max-width: 100%; }
-  body:not(.app-mode) .topbar-actions { margin-left: auto; }
+  body:not(.app-mode) .topbar-actions { margin-inline-start: auto; }
   body:not(.app-mode) .topbar button { min-height: 44px; }
   body:not(.app-mode) .querybar { flex-basis: 100%; order: 1; }
   body:not(.app-mode) .layout { flex-direction: column; }
   body:not(.app-mode) .sidebar {
     width: 100%; max-height: min(22rem, 45%); flex: none;
-    border-right: 0; border-bottom: 1px solid var(--line);
+    border-inline-end: 0; border-bottom: 1px solid var(--line);
   }
   body:not(.app-mode) .sidebar-filter-row { margin: var(--space-2h) var(--space-4); }
   body:not(.app-mode) #table-filter,
@@ -749,16 +749,16 @@ body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-t
 }
 .table-wrap[data-more~="start"] { --fade-start: 24px; }
 .table-wrap[data-more~="end"] { --fade-end: 24px; }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child { padding-left: var(--space-4h); }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child { padding-right: var(--space-4h); }
-th:first-child .th-sort { padding-left: 0; }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child { padding-inline-start: var(--space-4h); }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child { padding-inline-end: var(--space-4h); }
+th:first-child .th-sort { padding-inline-start: 0; }
 /* A room-level grid: the gutter moves from the edge cells to the wrap,
    so the scroll region stops 14px short of both edges instead of running
    flush into the window on the right while the sidebar softened the
    left. Text stays on the line the heads use. */
 .grid-inset > .table-wrap { margin-inline: var(--space-4h); }
-.grid-inset > .table-wrap th:first-child, .grid-inset > .table-wrap td:first-child { padding-left: 0; }
-.grid-inset > .table-wrap th:last-child, .grid-inset > .table-wrap td:last-child { padding-right: 0; }
+.grid-inset > .table-wrap th:first-child, .grid-inset > .table-wrap td:first-child { padding-inline-start: 0; }
+.grid-inset > .table-wrap th:last-child, .grid-inset > .table-wrap td:last-child { padding-inline-end: 0; }
 
 /* Columns frozen against a sideways scroll. The `left` on each is measured
    after layout — see applyPins — because it is the width of everything before
@@ -1140,10 +1140,10 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 }
 @media (max-width: 900px) { .record { grid-template-columns: minmax(0, 1fr); } }
 
-.panel { background: var(--surface); border-right: 1px solid var(--line); min-width: 0; }
-.panel:last-child { border-right: none; }
+.panel { background: var(--surface); border-inline-end: 1px solid var(--line); min-width: 0; }
+.panel:last-child { border-inline-end: none; }
 @media (max-width: 900px) {
-  .panel { border-right: none; border-bottom: 1px solid var(--line); }
+  .panel { border-inline-end: none; border-bottom: 1px solid var(--line); }
 }
 .panel > h3, .panel > .record-heading, .panel > .related-title {
   margin: 0; padding: var(--space-3h) var(--space-4h);
@@ -2380,7 +2380,7 @@ a.skip-link.skip-link { color: var(--nav-ink, var(--ink)); background: var(--nav
   .crumbs { position: static; padding-inline: 0; border-bottom: 0; background: none; }
   .crumbs:has(> .crumb-note:empty) { display: none; }
   .page-layout { display: block; }
-  .page-aside { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); margin-top: var(--space-6); padding-top: var(--space-6); }
+  .page-aside { border-inline-start: 0; padding-inline-start: 0; border-top: 1px solid var(--line); margin-top: var(--space-6); padding-top: var(--space-6); }
   .page-section, .page-field, .page-sheet-row, .timeline-row, .pbd-row, .chart-stacked-row,tr:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { break-inside: avoid; }
   h1:where(:not([data-slot])),h2:where(:not([data-slot])),h3:where(:not([data-slot])), .page-section-head, .page-section-title { break-after: avoid; }
 }

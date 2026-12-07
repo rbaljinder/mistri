@@ -168,30 +168,35 @@ function ContentBody({ onHome }: { onHome: () => void }) {
     entry?.kind === 'page' && (entry as PageEntry).tab === 'home' && homeDash && (entry as PageEntry).pageId === dashPageId(homeDash.id)
       ? (entry as PageEntry)
       : undefined;
-  const isBare =
+  const activeDash =
     !entry || homeEntry
-      ? Boolean(homeDash?.layout === 'bare')
-      : entry.kind === 'page' &&
-        !('table' in entry && entry.table) &&
-        Boolean((entry as PageEntry).pageId) &&
-        Boolean(app && (dashboardAt(app, (entry as PageEntry).pageId!) as { layout?: string } | undefined)?.layout === 'bare');
+      ? homeDash
+      : entry.kind === 'page' && !('table' in entry && entry.table) && Boolean((entry as PageEntry).pageId) && app
+        ? (dashboardAt(app, (entry as PageEntry).pageId!) as { layout?: string; viewport?: string } | undefined)
+        : undefined;
+  const isBare = Boolean(activeDash?.layout === 'bare');
+  const isFixedViewport = Boolean(activeDash?.viewport === 'fixed');
   useLayoutEffect(() => {
     const body = shellBody();
     body.dataset.bareOwner = 'shell';
     return () => {
       delete body.dataset.bareOwner;
-      body.classList.remove('page-bare');
+      body.classList.remove('page-bare', 'page-viewport-fixed');
     };
   }, []);
   useLayoutEffect(() => {
     let cancelled = false;
     afterHold(() => {
-      if (!cancelled) shellBody().classList.toggle('page-bare', isBare);
+      if (!cancelled) {
+        const body = shellBody();
+        body.classList.toggle('page-bare', isBare);
+        body.classList.toggle('page-viewport-fixed', isFixedViewport);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [isBare]);
+  }, [isBare, isFixedViewport]);
   if (!entry && homeHeld) return null;
   if (!entry || homeEntry) {
     /* In an app, home is the app: where its work starts and what is waiting,

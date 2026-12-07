@@ -161,7 +161,12 @@ const REVALIDATED = new Set(['/api/schema', '/api/app', '/api/pages', '/api/runt
  * @returns {Promise<import('@mistriwork/engine/shared/resourceHttp.js').ResourceClientReply<Path>>}
  */
 export async function api(path, ...args) {
-  return sent(path, /** @type {Record<string, unknown> | undefined} */ (args[0]), undefined);
+  return sent(
+    path,
+    /** @type {Record<string, unknown> | undefined} */ (args[0]),
+    undefined,
+    /** @type {AbortSignal | undefined} */ (args[1]),
+  );
 }
 
 /**

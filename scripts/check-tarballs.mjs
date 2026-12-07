@@ -97,6 +97,16 @@ const need = {
   '@mistriwork/search-postgres': [...common, 'dist/index.js', 'dist/index.d.ts'],
   '@mistriwork/search-typesense': [...common, 'dist/index.js', 'dist/index.d.ts'],
   '@mistriwork/challenge-turnstile': [...common, 'dist/index.js', 'dist/index.d.ts'],
+  '@mistriwork/acp': [...common, 'dist/index.js', 'dist/index.d.ts'],
+  '@mistriwork/agent-ui': [
+    ...common,
+    'dist/index.js',
+    'dist/index.d.ts',
+    'dist/pierre.js',
+    'dist/pierre.d.ts',
+    'dist/workbench.css',
+    'dist/agentIde.css',
+  ],
 };
 let failed = false;
 for (const [name, files] of Object.entries(packs)) {

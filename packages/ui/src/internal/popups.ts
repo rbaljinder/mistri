@@ -14,6 +14,9 @@ import { useLayoutEffect, useState } from 'react';
 
 let container: () => HTMLElement | undefined = () => undefined;
 
+/** The explicitly configured popup container (e.g. an embedded shell's portals element), or undefined. */
+export const configuredPopupContainer = (): HTMLElement | undefined => container();
+
 /** The container handed to UI SDK's layers: the named one, else the page. */
 export const popupContainer = (): HTMLElement | undefined => container() ?? (typeof document === 'undefined' ? undefined : document.body);
 

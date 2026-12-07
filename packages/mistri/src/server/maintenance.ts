@@ -81,7 +81,7 @@ import type { TenantStoreBinding } from './tenant/tenantStoreContract.js';
 import { runFunnel, type FunnelResult } from './analytics/funnel.js';
 import { openAnalyticsStore, pruneAnalyticsEvents as pruneStoredAnalyticsEvents, type AnalyticsBinding } from './analytics/store.js';
 import type { AnalyticsFunnel } from '../shared/appAnalytics.js';
-import { jobDeployment } from './jobs/jobLoader.js';
+import { jobDeployment, POSTGRES_SOURCE_WRITERS } from './jobs/jobLoader.js';
 import { provisionSqliteDecisions } from '../adapters/decide/sqliteDecisions.js';
 import { provisionPostgresDecisions } from '../adapters/decide/postgresDecisions.js';
 import { capturedJobModule, runsJobs, type CapturedJobModule, type JobModule } from './jobs/jobModule.js';
@@ -265,10 +265,11 @@ interface JobsProvisionRequest {
   readonly jobs: JobModule;
   readonly lock?: string;
 }
-const deploymentOf = (request: JobsProvisionRequest) =>
+const deploymentOf = (request: JobsProvisionRequest, maxWriters?: number) =>
   jobDeployment(capturedJobModule(request?.jobs), {
     appId: request.appId,
     commands: request.lock === undefined ? request.commands : withCommandVersions(request.commands, lockedVersion(request.lock)),
+    ...(maxWriters !== undefined ? { maxWriters } : {}),
   });
 
 /**
@@ -282,7 +283,7 @@ const deploymentOf = (request: JobsProvisionRequest) =>
 const keepsDeliveries = (module: CapturedJobModule): boolean => module.integrations !== undefined || module.inbound.size > 0;
 
 function provisionSqliteJobs(path: string, request: JobsProvisionRequest): JobsProvisioned {
-  const deployment = deploymentOf(request);
+  const deployment = deploymentOf(request, 1);
   const events = provisionSqliteCommandEventStore(path, deployment.events).provisioned;
   const destinations = [...deployment.destinations, ...deployment.workflowDestinations].map(({ policy }) =>
     Object.freeze({
@@ -303,7 +304,7 @@ function provisionSqliteJobs(path: string, request: JobsProvisionRequest): JobsP
 /** The same on a PostgreSQL source, each step under the shared migration
  * lock; hosts already running may keep running. */
 async function provisionPostgresJobs(url: string, request: JobsProvisionRequest): Promise<JobsProvisioned> {
-  const deployment = deploymentOf(request);
+  const deployment = deploymentOf(request, POSTGRES_SOURCE_WRITERS);
   const events = (await provisionPostgresCommandEventStore(url, deployment.events)).provisioned;
   const destinations: Array<Readonly<{ id: string; added: boolean }>> = [];
   for (const { policy } of [...deployment.destinations, ...deployment.workflowDestinations]) {
@@ -961,8 +962,12 @@ interface TenantJobsProvisionRequest {
 }
 const tenantModuleOf = (request: TenantJobsProvisionRequest) =>
   request?.app === undefined ? capturedJobModule(request?.jobs) : withTenantMachineTimers(request.jobs, request.app, request.commands);
-const tenantJobsOf = (binding: TenantStoreBinding, request: TenantJobsProvisionRequest) =>
-  tenantJobDeployment(tenantModuleOf(request), { binding, commands: request?.commands });
+const tenantJobsOf = (binding: TenantStoreBinding, request: TenantJobsProvisionRequest, maxWriters?: number) =>
+  tenantJobDeployment(tenantModuleOf(request), {
+    binding,
+    commands: request?.commands,
+    ...(maxWriters !== undefined ? { maxWriters } : {}),
+  });
 
 /**
  * Everything a tenant App's `--jobs` needs on its SQLite source, which must
@@ -973,7 +978,7 @@ const tenantJobsOf = (binding: TenantStoreBinding, request: TenantJobsProvisionR
  * and never creates them. Idempotent; run it with the server stopped.
  */
 function provisionSqliteTenantJobs(path: string, binding: TenantStoreBinding, request: TenantJobsProvisionRequest): JobsProvisioned {
-  const deployment = tenantJobsOf(binding, request),
+  const deployment = tenantJobsOf(binding, request, 1),
     module = tenantModuleOf(request);
   const events = provisionSqliteCommandEventStore(path, deployment.events).provisioned;
   const destinations = [...deployment.destinations, ...deployment.workflowDestinations].map(({ policy }) =>
@@ -997,7 +1002,7 @@ async function provisionPostgresTenantJobs(
   binding: TenantStoreBinding,
   request: TenantJobsProvisionRequest,
 ): Promise<JobsProvisioned> {
-  const deployment = tenantJobsOf(binding, request),
+  const deployment = tenantJobsOf(binding, request, POSTGRES_SOURCE_WRITERS),
     module = tenantModuleOf(request);
   const events = (await provisionPostgresCommandEventStore(url, deployment.events)).provisioned;
   const destinations: Array<Readonly<{ id: string; added: boolean }>> = [];

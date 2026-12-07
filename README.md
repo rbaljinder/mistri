@@ -38,7 +38,7 @@ Everything below is stable unless it says **Preview**. The
 - Forms from the schema, with groups, defaults, conditions and multiple steps; public forms for signed-out visitors.
 - Dashboards of metrics, charts, breakdowns and waiting work, over a time window the reader picks.
 - One address per thing (`/invoices/12`, `/invoices?tab=overdue`), ⌘K search, j and k through a list's records, phone layouts, light and dark.
-- Eleven looks (Workshop, Lumen, Mono, Sage, Ledger, Atelier, Graphite, Bloom, Gallery, Parlor, Signal) and fourteen palettes, or a theme of your own from `defineTheme`.
+- Ten looks (Workshop, Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain) and fourteen palettes, or a theme of your own from `defineTheme`.
 - [Custom components](https://mistriwork.dev/docs/custom-components/) and free-form pages in React, fed by declared, authorized reads.
 
 **Data and rules** — [resources](https://mistriwork.dev/docs/access-model/) ·
@@ -83,7 +83,7 @@ Everything below is stable unless it says **Preview**. The
 
 - No build step to serve; `mistri build` is the optional production step: typecheck, validation and a pinned bundle.
 - A testing kit: sign in as each role, run commands, assert a permissions matrix; `mistri test init` writes a first suite.
-- Traces to your collector over OpenTelemetry, readiness checks and a support bundle.
+- Traces, metrics and logs to your collector over OpenTelemetry, readiness checks and a support bundle.
 - Mount an App in your own Node server, or embed it in your React app.
 - `mistri deploy` to Cloudflare Containers, Cloud Run, and AWS ECS is **Preview**, as are feature flags, experiments, behavior analytics and the Suite Console.
 
@@ -383,8 +383,11 @@ npm run build     # emit dist/, runnable by plain node
 The repository's `.node-version` names the minimum Node (24) for version managers.
 
 The packages live under `packages/` (`mistri`, `create-mistri`,
-`@mistriwork/engine`, `@mistriwork/ui`, `@mistriwork/kit` and
-`@mistriwork/cloudflare`); how they depend on one another is
+`@mistriwork/engine`, `@mistriwork/ui`, `@mistriwork/kit`,
+`@mistriwork/cloudflare`, `@mistriwork/search-sqlite`,
+`@mistriwork/search-postgres`, `@mistriwork/search-typesense`,
+`@mistriwork/challenge-turnstile`, `@mistriwork/acp` and
+`@mistriwork/agent-ui`); how they depend on one another is
 in [docs/boundary.md](docs/boundary.md), and what runs where in
 [docs/architecture.md](docs/architecture.md). [CONTRIBUTING.md](CONTRIBUTING.md)
 says which constraints are load-bearing.

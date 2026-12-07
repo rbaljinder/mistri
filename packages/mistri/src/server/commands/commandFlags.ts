@@ -27,6 +27,8 @@ const catalogs = new WeakMap<CommandFlags, FlagCatalog>();
 const recorders = new WeakMap<CommandFlags, (id: string) => Promise<void>>();
 /** Why each flag has the value this reader holds, for a reader that reports it (@mistriwork/mistri/openfeature). */
 const reasons = new WeakMap<CommandFlags, ReadonlyMap<string, FlagEvaluation['reason']>>();
+/** Optional experiment/variant identifier for each flag when present on FlagEvaluation. */
+const variants = new WeakMap<CommandFlags, ReadonlyMap<string, string>>();
 /** The reader of the command attempt now running, so authored server code beside the handler reads the same decision. */
 const running = new AsyncLocalStorage<CommandFlags>();
 const unavailable: CommandFlags = Object.freeze({
@@ -94,11 +96,13 @@ export function createCommandFlags(
   assertCurrent();
   const catalog = normalizeFlagCatalog(input);
   const values = new Map<string, FlagValue>(),
-    why = new Map<string, FlagEvaluation['reason']>();
+    why = new Map<string, FlagEvaluation['reason']>(),
+    variantMap = new Map<string, string>();
   for (const [id, declared] of Object.entries(catalog.flags)) {
     const evaluated = snapshot.evaluate(id),
       value = evaluated.value;
     why.set(id, evaluated.reason);
+    if (evaluated.variant !== undefined) variantMap.set(id, String(evaluated.variant));
     // Capture object values too, so hooks cannot mutate another hook's decision.
     values.set(id, normalizeFlagDefinition({ type: declared.type, owner: declared.owner, default: value }).default);
   }
@@ -111,6 +115,7 @@ export function createCommandFlags(
   });
   catalogs.set(reader, catalog);
   reasons.set(reader, why);
+  if (variantMap.size > 0) variants.set(reader, variantMap);
   if (recordUse) recorders.set(reader, recordUse);
   return reader;
 }
@@ -159,6 +164,7 @@ export async function executeWithCommandFlags<T>(
   });
   catalogs.set(execution, catalogs.get(reader)!);
   if (reasons.has(reader)) reasons.set(execution, reasons.get(reader)!);
+  if (variants.has(reader)) variants.set(execution, variants.get(reader)!);
   let handler: { ok: true; value: T } | { ok: false; error: unknown };
   try {
     if (gate) execution.get(gate.flag);
@@ -175,7 +181,7 @@ export async function executeWithCommandFlags<T>(
 }
 
 /** What the running command attempt holds for one flag, or why it holds nothing. Reading counts as use, exactly as `ctx.flags.get` does. */
-type ActiveCommandFlag =
+export type ActiveCommandFlag =
   | { readonly status: 'none' }
   | { readonly status: 'unknown' }
   | {
@@ -183,6 +189,7 @@ type ActiveCommandFlag =
       readonly type: 'boolean' | 'string' | 'number' | 'object';
       readonly value: FlagValue;
       readonly reason: FlagEvaluation['reason'];
+      readonly variant?: string;
     };
 export function activeCommandFlag(id: string): ActiveCommandFlag {
   const reader = running.getStore(),
@@ -190,5 +197,12 @@ export function activeCommandFlag(id: string): ActiveCommandFlag {
   if (!reader || !catalog) return { status: 'none' };
   if (!Object.hasOwn(catalog.flags, id)) return { status: 'unknown' };
   const value = reader.get(id);
-  return { status: 'ok', type: catalog.flags[id].type, value, reason: reasons.get(reader)?.get(id) ?? 'default' };
+  const variant = variants.get(reader)?.get(id);
+  return {
+    status: 'ok',
+    type: catalog.flags[id].type,
+    value,
+    reason: reasons.get(reader)?.get(id) ?? 'default',
+    ...(variant !== undefined ? { variant } : {}),
+  };
 }

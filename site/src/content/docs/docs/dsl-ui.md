@@ -92,7 +92,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `branding.themes[][kind=theme].brand` | string | Stable | The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen, Sage and Bloom the hue of the shell's neutrals. A color named under colors wins. Used in `examples/apps/lintel/theme.ts`. |
+| `branding.themes[][kind=theme].brand` | string | Stable | The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen the hue of the shell's neutrals. A color named under colors wins. Used in `examples/apps/lintel/theme.ts`. |
 
 ## `branding.themes[][kind=theme].colors`
 
@@ -399,7 +399,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `branding.themes[][kind=theme].shape.border.focus` | `"2px"` · `"3px"` | Stable | The focus ring; omitted, 2px. One of `2px`, `3px`. Used in `examples/apps/lintel/hearth.ts`. |
 | `branding.themes[][kind=theme].shape.border.panel` | `"0px"` · `"1px"` · `"2px"` | Stable | A card's and a section's edge where the look draws one; 0px draws none. Omitted, 1px. One of `0px`, `1px`, `2px`. Used in `examples/apps/lintel/blueprint.ts`. |
 | `branding.themes[][kind=theme].shape.border.rule` | `"1px"` · `"2px"` · `"3px"` | Stable | The rules over a section and a board's lanes and under a table's heads; omitted, the look's (2px, Lumen 1px). One of `1px`, `2px`, `3px`. |
-| `branding.themes[][kind=theme].shape.elevation` | object | Stable | A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Sage; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (Sage's) or high (Lumen's). One of `flat`, `hairline`, `raised`, `soft`. Used in `examples/apps/lintel/blueprint.ts`. |
+| `branding.themes[][kind=theme].shape.elevation` | object | Stable | A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Parlor's soft lift; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (soft) or high (Lumen's). One of `flat`, `hairline`, `raised`, `soft`. Used in `examples/apps/lintel/blueprint.ts`. |
 | `branding.themes[][kind=theme].shape.elevation.card` | `"none"` · `"hairline"` · `"low"` · `"mid"` · `"high"` | Stable | The cards a recipe draws: a section, a field group or a stat boxed by section, fields or stat. One of `hairline`, `high`, `low`, `mid`, `none`. |
 | `branding.themes[][kind=theme].shape.elevation.float` | `"none"` · `"hairline"` · `"low"` · `"mid"` · `"high"` | Stable | What floats: a menu, a popover, a drawer; a dialog a step above. One of `hairline`, `high`, `low`, `mid`, `none`. |
 | `branding.themes[][kind=theme].shape.height` | object | Stable |  |
@@ -779,7 +779,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `theme.brand` | string | Stable | The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen, Sage and Bloom the hue of the shell's neutrals. A color named under colors wins. |
+| `theme.brand` | string | Stable | The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen the hue of the shell's neutrals. A color named under colors wins. |
 
 ## `theme file: theme.colors`
 
@@ -1111,7 +1111,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `theme.shape.border.focus` | `"2px"` · `"3px"` | Stable | The focus ring; omitted, 2px. One of `2px`, `3px`. |
 | `theme.shape.border.panel` | `"0px"` · `"1px"` · `"2px"` | Stable | A card's and a section's edge where the look draws one; 0px draws none. Omitted, 1px. One of `0px`, `1px`, `2px`. |
 | `theme.shape.border.rule` | `"1px"` · `"2px"` · `"3px"` | Stable | The rules over a section and a board's lanes and under a table's heads; omitted, the look's (2px, Lumen 1px). One of `1px`, `2px`, `3px`. |
-| `theme.shape.elevation` | object | Stable | A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Sage; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (Sage's) or high (Lumen's). One of `flat`, `hairline`, `raised`, `soft`. |
+| `theme.shape.elevation` | object | Stable | A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Parlor's soft lift; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (soft) or high (Lumen's). One of `flat`, `hairline`, `raised`, `soft`. |
 | `theme.shape.elevation.card` | `"none"` · `"hairline"` · `"low"` · `"mid"` · `"high"` | Stable | The cards a recipe draws: a section, a field group or a stat boxed by section, fields or stat. One of `hairline`, `high`, `low`, `mid`, `none`. |
 | `theme.shape.elevation.float` | `"none"` · `"hairline"` · `"low"` · `"mid"` · `"high"` | Stable | What floats: a menu, a popover, a drawer; a dialog a step above. One of `hairline`, `high`, `low`, `mid`, `none`. |
 | `theme.shape.height` | object | Stable |  |

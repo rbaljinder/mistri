@@ -34,8 +34,8 @@ test('keeps language choices isolated and restores each app choice', async () =>
   expect(messageLanguage()).toBe('es');
 });
 
-test('falls back to English for missing and invalid saved languages, while accepting Spanish regional storage', async () => {
-  localStorage.setItem('mistri.messages.language.app.compass', 'fr');
+test('falls back to English for missing and invalid saved languages, while accepting regional storage', async () => {
+  localStorage.setItem('mistri.messages.language.app.compass', 'sv');
   await setMessageScope('compass');
   expect(messageLanguage()).toBe('en');
 
@@ -151,4 +151,39 @@ test("an App with words in several languages follows the server; a pick is the A
   stop();
   await setMessageScope('ledger');
   expect(offeredLanguages()).toEqual([]);
+});
+
+test('loads lazy catalogs for fr, de, pt, ja, and ar and stamps dir="rtl" for RTL locales', async () => {
+  await setMessageScope('global-app');
+  await setMessageLanguage('fr-CA');
+  expect(messageLanguage()).toBe('fr');
+  expect(message('navigation.menu')).toBe('Menu');
+  expect(message('common.close')).toBe('Fermer');
+  expect(document.documentElement.dir).toBe('ltr');
+
+  await setMessageLanguage('de-DE');
+  expect(messageLanguage()).toBe('de');
+  expect(message('common.close')).toBe('Schließen');
+
+  await setMessageLanguage('pt-BR');
+  expect(messageLanguage()).toBe('pt');
+  expect(message('common.close')).toBe('Fechar');
+
+  await setMessageLanguage('ja-JP');
+  expect(messageLanguage()).toBe('ja');
+  expect(message('common.close')).toBe('閉じる');
+
+  await setMessageLanguage('ar-SA');
+  expect(messageLanguage()).toBe('ar');
+  expect(message('common.close')).toBe('إغلاق');
+  expect(document.documentElement.dir).toBe('rtl');
+
+  // Switching back to an LTR language restores dir="ltr".
+  await setMessageLanguage('en');
+  expect(document.documentElement.dir).toBe('ltr');
+
+  // Even an RTL App locale without its own framework catalog (e.g. Hebrew) sets dir="rtl".
+  await setMessageScope('hebrew-app', { locale: 'he-IL' });
+  expect(messageLanguage()).toBe('en');
+  expect(document.documentElement.dir).toBe('rtl');
 });

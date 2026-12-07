@@ -116,7 +116,7 @@
     },
     "brand": {
       "$ref": "#/$defs/color",
-      "description": "The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen, Sage and Bloom the hue of the shell's neutrals. A color named under colors wins."
+      "description": "The App's own color, said once, over the look the theme extends: the accent, links, the focus ring, the menu's mark and the first chart series, and over Lumen the hue of the shell's neutrals. A color named under colors wins."
     },
     "defaultPalette": {
       "type": "string",
@@ -183,7 +183,7 @@
           }
         },
         "elevation": {
-          "description": "A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Sage; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (Sage's) or high (Lumen's).",
+          "description": "A preset as its look draws it (flat: Mono, no lift; hairline: the platform's; soft: Parlor's soft lift; raised: Lumen), or a step for cards and one for what floats over the base's, each none, hairline, low (the platform's popups), mid (soft) or high (Lumen's).",
           "oneOf": [
             {
               "enum": [
