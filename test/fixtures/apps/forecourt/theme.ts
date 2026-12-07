@@ -98,4 +98,11 @@ export const marketplace = defineTheme({
     },
   },
   shape: { radius: { control: '8px', field: '6px' } },
+  type: {
+    font: {
+      ui: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+      data: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+      heading: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+    },
+  },
 });

@@ -15,7 +15,7 @@ const CRM = COMPASS;
    What is left is the minimal covering pair: the App's radius winning over a
    look, and a look's radius winning where the App states none. */
 const themes = [
-  { id: 'atelier', radius: '8px', itemRadius: '5px' },
+  { id: 'porcelain', radius: '8px', itemRadius: '5px' },
   { id: 'custom-sage', radius: '6px', itemRadius: '5px' },
 ];
 
@@ -42,7 +42,7 @@ for (const theme of themes)
             {
               id: theme.id,
               label: 'Custom Sage',
-              base: 'atelier',
+              base: 'porcelain',
               light: { surface: '#ffffff', ink: '#181919', accent: '#006b73' },
               dark: { surface: '#1c1e1a', ink: '#f0f2e9', accent: '#87d8d3' },
               radius: { control: '6px', field: '2px' },
@@ -74,7 +74,7 @@ for (const theme of themes)
           await expect(list).toHaveCSS('box-shadow', shadow);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-        if (theme.id === 'atelier') await page.screenshot({ path: info.outputPath(`dropdown-${width}.png`) });
+        if (theme.id === 'porcelain') await page.screenshot({ path: info.outputPath(`dropdown-${width}.png`) });
         await page.keyboard.press('Escape');
         await expect(trigger).toBeFocused();
       }

@@ -34,4 +34,7 @@ export const payday = defineTheme({
     },
   },
   shape: { radius: { control: '8px', field: '6px' } },
+  density: 'compact',
+  type: { base: '13px' },
+  recipes: { nav: 'quiet' },
 });
