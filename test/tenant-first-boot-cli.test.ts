@@ -299,7 +299,7 @@ test("brand saves a tenant's branding through the checks a tenant admin's save m
   const saved = f.branding();
   assert.deepEqual(
     saved.map((row) => [row.tenant, JSON.parse(String(row.value)), row.by]),
-    [['north', { accent: { light: '#1d4ed8', dark: '#7997ee' }, name: 'North Motors' }, 'maintenance:ops-ada']],
+    [['north', { accent: { light: '#1d4ed8', dark: '#7f9ef5' }, name: 'North Motors' }, 'maintenance:ops-ada']],
   );
   // A field the App does not let a tenant brand is refused by name, and nothing is written.
   const refused = await f.run('brand', 'north', '--preset', 'mono');
