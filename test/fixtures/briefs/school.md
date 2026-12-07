@@ -8,7 +8,7 @@ A music school: courses, enrollments, a profile per student (unique reference). 
 {
   "app": {
     "name": "Maple Street Music School",
-    "theme": "bloom",
+    "theme": "parlor",
     "logo": "heart"
   },
   "entities": {

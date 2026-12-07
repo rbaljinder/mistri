@@ -195,8 +195,8 @@ describe('slots, widths and looks', () => {
     function Preset() {
       return <p>{`preset ${useLook().preset}`}</p>;
     }
-    renderSection(Preset, { component: { id: 'preset' } }, { preset: 'sage' });
-    expect(await screen.findByText('preset sage')).toBeInTheDocument();
+    renderSection(Preset, { component: { id: 'preset' } }, { preset: 'atelier' });
+    expect(await screen.findByText('preset atelier')).toBeInTheDocument();
   });
 
   test('there is one React: the one the entry hands out, which the kit’s controls and a page’s hooks share', async () => {

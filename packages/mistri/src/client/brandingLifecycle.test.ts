@@ -52,7 +52,7 @@ let visual: typeof import('../../../kit/src/client/visualTheme.js');
 const authored = {
   id: 'app',
   name: 'Static App',
-  ui: { theme: { preset: 'sage', accent: '#006b73', radius: '7px', font: 'Georgia, serif' } },
+  ui: { theme: { preset: 'atelier', accent: '#006b73', radius: '7px', font: 'Georgia, serif' } },
 };
 const binding = bindRecordBranding(
   fromRecord('site', { by: 'tenant', tenantField: 'tenant', fallback: { preset: 'lumen' }, fields: { name: 'name', accent: 'color' } }),
@@ -238,7 +238,7 @@ test('retirement preserves static authored defaults and the independent explicit
   theme.retireAppTheme();
   expect(document.body.style.getPropertyValue('--accent')).toBe('#006b73');
   theme.applyAppTheme(false);
-  visual.setVisualTheme('sage');
+  visual.setVisualTheme('atelier');
   /* Boot applies the reader's density (shellStart.js): the Workbench's comfortable zoom is part of what it wears,
      and a compact look worn in between (Lumen) must hand it back. */
   (await import('../../../kit/src/client/density.js')).applyDensity();
@@ -252,8 +252,8 @@ test('retirement preserves static authored defaults and the independent explicit
   theme.applyAppTheme(false);
   theme.retireAppTheme(authored);
   window.dispatchEvent(new Event(visual.VISUAL_THEME_EVENT));
-  expect(visual.visualThemeChoice()).toBe('sage');
-  expect(localStorage.getItem(visual.WORKBENCH_VISUAL_THEME_KEY)).toBe('sage');
+  expect(visual.visualThemeChoice()).toBe('atelier');
+  expect(localStorage.getItem(visual.WORKBENCH_VISUAL_THEME_KEY)).toBe('atelier');
   expect(tokens()).toEqual(workbench);
   expect(document.body.style.getPropertyValue('--accent')).toBe('');
   theme.applyAppTheme(true, authored);

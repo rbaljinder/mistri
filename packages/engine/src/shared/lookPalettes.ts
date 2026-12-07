@@ -220,11 +220,16 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       onSignal: '#15130f',
       chart: '#4369f0',
     },
-    /* Signal's cobalt palette wears its electric telemetry blue (#3457e6 light, #7396ff dark). */
+    /* Signal's cobalt palette wears its electric telemetry blue (#3457e6 light, #7396ff dark); Porcelain wears mineral
+       indigo by day (#3b4cca) and atmospheric ice-indigo by night (#818cf8). */
     looks: {
       signal: {
         light: { accent: '#3457e6', link: '#2a49cc', soft: '#eaefff', focus: '#5c79f2', chart: '#3457e6' },
         dark: { accent: '#7396ff', link: '#8dabff', soft: '#182347', focus: '#5272e6', chart: '#7396ff' },
+      },
+      porcelain: {
+        light: { accent: '#3b4cca', link: '#3342b8', soft: '#eef0fd', focus: '#6675e0', chart: '#3b4cca' },
+        dark: { accent: '#818cf8', link: '#98a2ff', soft: '#1c2142', focus: '#636ee0', chart: '#818cf8' },
       },
     },
   },
@@ -326,10 +331,6 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       mono: {
         light: { accent: '#000000', focus: '#000000', chart: '#000000' },
         dark: { accent: '#ffffff', focus: '#ffffff', chart: '#ffffff' },
-      },
-      sage: {
-        light: { accent: '#1f2320', link: '#256b43', focus: '#256b43', chart: '#3a8560' },
-        dark: { accent: '#f1f0ea', link: '#8fd9ad', focus: '#8fd9ad', chart: '#7fd1a0' },
       },
     },
   },
@@ -547,15 +548,6 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
       };
     case 'mono':
       return { accent: tone.accent, link, focus: tone.focus, nav: { accent: link }, chart: ledSeries(series, tone.chart) };
-    case 'sage':
-      return {
-        accent: tone.accent,
-        link,
-        focus: tone.focus,
-        /* Sage's menu marks the current entry in its ink by day, as its buttons are; by night in the brighter link. */
-        nav: { accent: mode === 'light' ? tone.accent : link },
-        chart: ledSeries(series, tone.chart),
-      };
     case 'ledger': {
       /* The rules stand in the hue by day, and by night in its mid-tone, a rung under the link so a 3px double rule
          is a line and not a glare on the dark paper. */
@@ -591,7 +583,6 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         chart: ledSeries(series, tone.chart),
       };
     }
-    case 'bloom':
     case 'gallery':
       /* The hue is the look: the primary button is filled in it, what is chosen sits on its tint. What is merely so
          (a step that is new or under way, a note) keeps the look's own blue, moved off the hue only where the palette
@@ -622,6 +613,19 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
          focus ring, slot marker and lead chart series while the primary button stays stark carbon ink / chalk. */
       return {
         accent: tone.accent,
+        accentSoft: tone.soft,
+        link,
+        focus: tone.focus,
+        nav: { accent: tone.navAccent ?? link },
+        chart: ledSeries(series, tone.chart),
+      };
+    case 'porcelain':
+      /* Quiet neo-minimalist by day, atmospheric obsidian studio by night: the palette colors the accent, soft wash,
+         light-mode primary CTA, links, focus ring, sidebar tick and lead chart series while dark mode keeps crisp
+         monochrome white primary actions over neutral obsidian surfaces. */
+      return {
+        accent: tone.accent,
+        ...(mode === 'light' ? { primary: tone.accent, ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}) } : {}),
         accentSoft: tone.soft,
         link,
         focus: tone.focus,

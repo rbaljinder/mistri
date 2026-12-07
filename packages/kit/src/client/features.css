@@ -2066,8 +2066,8 @@ body.app-mode th .pk { display: none; }
 :is(.applist-verb-mark, .applist-import-mark) { flex: none; }
 :is(.crumb-tools, .applist-head-tools) .applist-link { font-size: var(--text-sm); white-space: nowrap; }
 .applist-count {
-  padding: 1px var(--space-3); border-radius: 999px; background: var(--raised);
-  font: 500 var(--text-sm)/1.5 var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums;
+  padding: 0; border-radius: 0; background: transparent;
+  font: 400 var(--text-md)/1.5 var(--sans); color: var(--ink-subtle); font-variant-numeric: tabular-nums;
 }
 .applist-count-of { font: 400 var(--text-sm)/1.5 var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .crumb-tools :is(button, .export > button) { min-height: var(--control-h-sm); padding-block: var(--space-2); font-size: var(--text-sm); }
@@ -2137,7 +2137,7 @@ body.app-mode th .pk { display: none; }
 .multi-step-progress { display: flex; align-items: center; gap: var(--space-4); }
 .multi-step-progress > [data-slot='progress'][data-kind='bar'] { flex: 1; min-width: 0; gap: 0; }
 .multi-step-progress [data-slot='progress-track'][data-kind='bar'] { flex: 1; height: 4px; overflow: hidden; border-radius: min(3px, var(--radius)); background: color-mix(in oklab, var(--ink) 9%, transparent); }
-.multi-step-progress :is([data-slot='progress-track'][data-kind='bar'] > [data-slot='progress-indicator']) { display: block; height: 100%; border-radius: inherit; background: var(--form-primary, var(--accent)); }
+.multi-step-progress :is([data-slot='progress-track'][data-kind='bar'] > [data-slot='progress-indicator']) { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .multi-step-count { flex: none; font-size: var(--text-sm); line-height: 1; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The stepper's step: the bar, then its name set tight, the step's one strong thing. */
 .multi-step-heading { display: grid; gap: var(--space-5); }
@@ -2166,8 +2166,9 @@ button.multi-step-list-item:focus-visible { outline: var(--focus-width) solid va
   flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%;
   border: 1px solid color-mix(in oklab, var(--ink) 28%, transparent);
 }
-.is-current .multi-step-mark { border: 2px solid var(--form-primary, var(--accent)); }
-.is-done .multi-step-mark { border-color: var(--form-primary, var(--accent)); background: var(--form-primary, var(--accent)); color: var(--form-on-primary, var(--on-accent)); }
+.is-current .multi-step-mark { border: 2px solid var(--accent); }
+.is-current .multi-step-mark::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.is-done .multi-step-mark { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 /* What a done step said, under its name, two lines at most. */
 .multi-step-list-said {
   margin: 0 0 var(--space-2) calc(16px + var(--space-3)); font-size: var(--text-sm); line-height: 1.4; color: var(--ink-muted);

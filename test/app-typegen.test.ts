@@ -340,7 +340,7 @@ test('configured connection names and theme presets are checked by TypeScript, n
     writeFileSync(join(dir, 'schema.d.ts'), output);
     const rest = 'resources: { incidents: {} }, views: { incidents: listView("incidents") }, home: "incidents"';
     const palette = '{ surface: "#ffffff", ink: "#111111", accent: "#0b5cad" }';
-    const theme = `defineTheme({ id: "harbor", label: "Harbor", extends: "sage", colors: { light: ${palette}, dark: ${palette} } })`;
+    const theme = `defineTheme({ id: "harbor", label: "Harbor", extends: "atelier", colors: { light: ${palette}, dark: ${palette} } })`;
     writeFileSync(
       join(dir, 'app.ts'),
       [
@@ -352,7 +352,7 @@ test('configured connection names and theme presets are checked by TypeScript, n
         `const typoConnection: App = { name: "Atlas", connection: "opps", ${rest} };`,
         '// @ts-expect-error A source bound to a connection the server does not configure.',
         `const typoSource: App = { name: "Atlas", sources: { main: { connection: "warehous", default: true } }, ${rest} };`,
-        `defineApp({ name: "Atlas", ${rest}, ui: { theme: { preset: "sage" } } });`,
+        `defineApp({ name: "Atlas", ${rest}, ui: { theme: { preset: "atelier" } } });`,
         `defineApp({ name: "Atlas", ${rest}, ui: { customThemes: [${theme}], theme: { preset: "harbor" } } });`,
         '// @ts-expect-error A preset that is neither built in nor registered.',
         `defineApp({ name: "Atlas", ${rest}, ui: { theme: { preset: "canvast" } } });`,

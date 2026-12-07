@@ -47,7 +47,7 @@ const proof = defineTheme({
 const other = defineTheme({
   id: 'other',
   label: 'Other',
-  extends: 'sage',
+  extends: 'atelier',
   type: {
     font: { heading: '"Other Serif", serif' },
     faces: [{ family: 'Other Serif', src: './fonts/other-serif.woff2', weight: '100 900' }],

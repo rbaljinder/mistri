@@ -74,7 +74,7 @@ export default defineApp({
   ui: {
     appSwitcher,
     logo: 'key',
-    theme: { preset: 'sage' },
+    theme: { preset: 'parlor' },
     shell: { placement: 'top', width: 'wide', headerWidth: 'content', search: false, breadcrumbs: false },
     footer: {
       text: 'Keystone Auto Finance is a demonstration. No credit is offered and no money moves.',

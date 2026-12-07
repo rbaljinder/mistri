@@ -7,9 +7,30 @@
    lookSheetReady). They stand in `look` as every look's rules do; the rules
    all the looks share stay in themeFamilies.css. */
 @layer look {
-  /* A dark bar is the look's one hard edge: the pane's bar is ruled in the ink under it (structure.css). */
+  /* A dark bar stands on the menu's ground in the menu's ink, whether the bar is the topbar or the pane's head
+     beside a side menu: the pane's bar takes the menu's colour roles so the trail, the search well and the keys
+     follow as one console, closed by a hairline in the menu's line. */
   :root[data-look-bar='dark'] {
-    --pane-rule: 2px solid var(--ink);
+    --pane-rule: 1px solid var(--nav-line);
+  }
+  :root[data-look-bar='dark'] body.app-sidebar-shell .layout > .pane-bar {
+    --surface: var(--nav-ground);
+    --raised: color-mix(in srgb, var(--nav-ink) 8%, var(--nav-ground));
+    --ground: var(--raised);
+    --field-fill: var(--raised);
+    --line: var(--nav-line);
+    --line-control: var(--nav-line);
+    --ink: var(--nav-ink);
+    --ink-muted: var(--nav-muted);
+    --ink-subtle: var(--nav-muted);
+    color: var(--nav-ink);
+  }
+  /* Beside a dark console bar, a list's count is a quiet tabular figure next to its title, not a filled grey box. */
+  :root[data-look-bar='dark'] .applist-count {
+    padding: 0;
+    background: none;
+    color: var(--ink-muted);
+    font: 500 var(--text-sm)/1.5 var(--mono);
   }
   /* A bar in the navigation's colour, with light text, the brand in the bar's ink. */
   :root[data-look-bar='dark'] .topbar {
@@ -61,10 +82,18 @@
     border-color: color-mix(in srgb, var(--nav-ink) 30%, transparent);
     color: color-mix(in srgb, var(--nav-ink) 75%, var(--nav-ground, transparent));
   }
-  /* The current room as a wash of the navigation's accent; its items stay the bar's muted ink. */
+  /* The current room as a wash of the navigation's accent; its items stay the bar's muted ink. In a side menu, the
+     navigation's accent marks the active entry's leading edge and icon as a bookmarker rule. */
   :root[data-look-nav='wash'] .app-mode .topbar :is(.tn-group.active > .tn-group-button, .tn-item[aria-current='true']) {
     background: color-mix(in srgb, var(--nav-accent) 18%, transparent);
     color: var(--nav-ink);
+  }
+  :root[data-look-nav='wash'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
+    --nav-current-mark: inset 3px 0 0 var(--nav-accent);
+    box-shadow: var(--nav-current-mark);
+  }
+  :root[data-look-nav='wash'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] .nav-icon {
+    color: var(--nav-accent);
   }
   /* The current room underlined in the navigation's accent, as a printed page marks it. */
   :root[data-look-nav='underline'] .app-mode .topbar :is(.tn-group.active > .tn-group-button, .tn-item[aria-current='true']) {
@@ -110,7 +139,14 @@
     letter-spacing: var(--type-figure-tracking, -0.012em);
     line-height: 1.2;
   }
-  /* Open on the page there is no box to fit: the record's figures are set at the figure's own size. */
+  /* Open on the page there is no box to fit: the record's figures are set at the figure's own size, under quiet
+     tracked uppercase captions so the large serif numerals anchor the row. */
+  :root[data-look-stat='plain'] .page-field-summary .page-field > dt {
+    font: 500 var(--text-xs)/1.4 var(--sans);
+    letter-spacing: var(--track-caps);
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
   :root[data-look-stat='plain'] .page-field-summary .page-field:not(.page-field-prose) > dd {
     font-size: var(--type-figure-size, var(--text-xl));
   }
@@ -182,6 +218,7 @@
   /* A lane's value as its name in the page's ink, no tint or mark: the lanes are told apart by their place. */
   html:root[data-look-lanes='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone[class] {
     padding: 0;
+    border: 0;
     background: none;
     color: var(--ink);
   }

@@ -115,7 +115,7 @@ Change the `theme` line in `ui` to `'mono'`:
 ```
 
 **You should now see** Tick in Mono, black and white, where it wore Workshop,
-the default. Try `'sage'`; [Looks](/docs/looks/) shows all eleven.
+the default. Try `'parlor'` or `'porcelain'`; [Looks](/docs/looks/) shows all ten.
 
 ## What you built
 

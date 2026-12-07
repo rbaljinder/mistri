@@ -63,12 +63,12 @@ test('unknown preferences fall back to System and a blocked store still permits 
 });
 
 test('color mode changes do not rewrite the selected visual theme or other preferences', () => {
-  localStorage.setItem('mistri.visual-theme', 'sage');
+  localStorage.setItem('mistri.visual-theme', 'atelier');
   localStorage.setItem('mistri.typography', 'mono');
   localStorage.setItem('mistri.density', 'compact');
   setTheme('dark');
   toggleTheme();
-  expect(localStorage.getItem('mistri.visual-theme')).toBe('sage');
+  expect(localStorage.getItem('mistri.visual-theme')).toBe('atelier');
   expect(localStorage.getItem('mistri.typography')).toBe('mono');
   expect(localStorage.getItem('mistri.density')).toBe('compact');
 });

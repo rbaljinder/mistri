@@ -31,7 +31,7 @@ const WORN: Record<string, Record<string, string>> = {
     steps: 'strip',
     lanes: 'tag',
     header: 'band',
-    filters: 'solid',
+    filters: 'quiet',
   },
   lumen: {
     nav: 'pill',
@@ -51,25 +51,9 @@ const WORN: Record<string, Record<string, string>> = {
     workflow: 'markers',
     banner: 'plain',
     steps: 'strip',
-    filters: 'solid',
+    filters: 'quiet',
   },
-  mono: { nav: 'inverted', bar: 'ruled', tabs: 'inverted', stat: 'framed', links: 'underline' },
-  sage: {
-    nav: 'quiet',
-    bar: 'soft',
-    tabs: 'tint',
-    windows: 'tint',
-    stat: 'panel',
-    section: 'panel',
-    fields: 'panel',
-    table: 'hairline',
-    status: 'pill',
-    board: 'soft',
-    chart: 'wash',
-    rules: 'hairline',
-    avatar: 'large',
-    header: 'band',
-  },
+  mono: { nav: 'inverted', bar: 'ruled', tabs: 'inverted', stat: 'framed', links: 'underline', pane: 'edge' },
   ledger: {
     nav: 'wash',
     bar: 'dark',
@@ -137,30 +121,6 @@ const WORN: Record<string, Record<string, string>> = {
     header: 'plain',
     filters: 'solid',
     formStep: 'ruled',
-  },
-  bloom: {
-    nav: 'float',
-    bar: 'soft',
-    tabs: 'pill',
-    windows: 'lifted',
-    stat: 'bento',
-    section: 'panel',
-    fields: 'panel',
-    table: 'rows',
-    status: 'pill',
-    board: 'soft',
-    chart: 'wash',
-    buttons: 'accent',
-    links: 'plain',
-    rules: 'hairline',
-    avatar: 'round',
-    workflow: 'segments',
-    banner: 'gradient',
-    steps: 'tinted',
-    lanes: 'tint',
-    header: 'plain',
-    filters: 'solid',
-    actionBar: 'raised',
   },
   gallery: {
     nav: 'quiet',
@@ -237,19 +197,44 @@ const WORN: Record<string, Record<string, string>> = {
     pane: 'edge',
     filters: 'solid',
   },
+  porcelain: {
+    nav: 'slot',
+    bar: 'plain',
+    tabs: 'underline',
+    windows: 'tint',
+    stat: 'divided',
+    section: 'open',
+    fields: 'card',
+    table: 'hairline',
+    status: 'quiet',
+    board: 'strip',
+    chart: 'line',
+    buttons: 'accent',
+    links: 'plain',
+    rules: 'hairline',
+    avatar: 'round',
+    workflow: 'markers',
+    banner: 'plain',
+    steps: 'strip',
+    lanes: 'plain',
+    header: 'plain',
+    pane: 'edge',
+    filters: 'quiet',
+    required: 'optional-word',
+    formStep: 'ruled',
+  },
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
   lumen: { elevation: 'raised', title: '26px' },
   mono: { elevation: 'flat', title: '30px' },
-  sage: { elevation: 'soft', title: '28px' },
   ledger: { elevation: 'flat', title: '26px' },
   atelier: { elevation: 'flat', title: '30px' },
   graphite: { elevation: 'hairline' },
-  bloom: { elevation: 'soft', title: '30px' },
   gallery: { elevation: 'soft', title: '34px' },
   parlor: { elevation: 'soft', title: '34px' },
   signal: { elevation: 'hairline', title: '34px' },
+  porcelain: { elevation: 'hairline', title: '28px' },
 };
 
 const spec = (extra: Record<string, unknown> = {}) => ({
@@ -273,14 +258,14 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
     assert.equal(preset.elevation, SHAPE[preset.id]!.elevation, `${preset.id} elevation`);
     assert.equal(preset.type?.roles?.title?.size, SHAPE[preset.id]!.title, `${preset.id} title size`);
   }
-  assert.equal(themePreset('sage')!.type?.roles?.title?.weight, 600);
+  assert.equal(themePreset('lumen')!.type?.roles?.title?.weight, 600);
   assert.deepEqual(themePreset('mono')!.type?.roles?.label, { face: 'code', case: 'upper' });
   assert.equal(themePreset('lumen')!.light.rulesWeight, '1px');
   assert.equal(themePreset('lumen')!.light.rulesSection, themePreset('lumen')!.light.line);
   const parlor = themePreset('parlor')!;
   assert.equal(parlor.rhythm, 'house');
   assert.equal(parlor.type?.base, '14px');
-  assert.deepEqual(parlor.parts?.['nav.group'], { case: 'none', weight: 600 });
+  assert.deepEqual(parlor.parts?.['nav.group'], { ink: 'nav.muted', case: 'none', weight: 600 });
   assert.equal(parlor.light.rulesSection, parlor.light.line);
   assert.equal(parlor.dark.rulesSection, parlor.dark.line);
   const signal = themePreset('signal')!;
@@ -423,7 +408,7 @@ test("a form's primary action is the look's choice, follows the theme's own ink 
   const lumen = themePreset('lumen')!;
   // Lumen's is its ink; Mono's and Sage's leave it to their accent.
   for (const mode of ['light', 'dark'] as const) assert.equal(lumen[mode].primary, lumen[mode].ink, mode);
-  for (const id of ['mono', 'sage']) assert.equal(themePreset(id)!.light.primary, undefined, id);
+  for (const id of ['mono']) assert.equal(themePreset(id)!.light.primary, undefined, id);
   // An accent of the theme's own leaves Lumen's ink in place; an ink of its own is taken along, its words chosen again.
   const plum = compileAppTheme(
     { kind: 'theme', id: 'plum', label: 'Plum', extends: 'lumen', colors: { light: { accent: '#7a1fa2' } } },
@@ -720,8 +705,6 @@ test('a theme stands things apart at a rhythm: tight, house or airy, worn as one
     graphite: 'tight',
     ledger: 'tight',
     atelier: 'airy',
-    bloom: 'airy',
-    sage: 'airy',
     gallery: 'airy',
   };
   for (const preset of THEME_PRESETS)
@@ -804,7 +787,7 @@ test('the theme words renamed before 1.0 are refused with the new ones: recipes.
   assert.equal(named.light.navOnCurrent, '#004b52');
   refused({ parts: { 'nav.current': { ink: 'nav.currentInk' } } }, /names nav\.currentInk, which is now nav\.onCurrent/);
   // A compiled theme stored before the break (a tenant's saved branding) is refused the same way.
-  const stored = { id: 'old', label: 'Old', base: 'sage', light: { surface: '#ffffff', ink: '#111111', accent: '#1d4ed8' } };
+  const stored = { id: 'old', label: 'Old', base: 'atelier', light: { surface: '#ffffff', ink: '#111111', accent: '#1d4ed8' } };
   assert.throws(
     () => parseThemes([{ ...stored, dark: stored.light, recipes: { head: 'band' } }], 'branding'),
     /recipes\.head is now branding\.themes\[0\]\.recipes\.header/,
@@ -819,13 +802,13 @@ test("startedFrom is the platform's to set: an authored theme that names it is r
   const derived = {
     id: 'tenant',
     label: 'Acme',
-    startedFrom: 'sage',
-    base: 'sage',
+    startedFrom: 'atelier',
+    base: 'atelier',
     light: { surface: '#ffffff', ink: '#111111', accent: '#1d4ed8' },
   };
   const theme = { ...derived, dark: derived.light };
   assert.throws(() => parseThemes([theme], 'app'), /app\.themes\[0\]\.startedFrom is set by the platform/);
-  assert.equal(parseThemes([theme], 'Request branding', 'themes', { platform: true })![0]!.startedFrom, 'sage');
+  assert.equal(parseThemes([theme], 'Request branding', 'themes', { platform: true })![0]!.startedFrom, 'atelier');
 });
 
 test('a theme that extends a look and names an accent but no chart wears the accent as its first series; its own chart wins; the look is untouched', () => {

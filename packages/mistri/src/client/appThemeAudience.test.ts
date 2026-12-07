@@ -17,8 +17,8 @@ test("a public look is worn whatever the reader picked; the App's own look still
   applyAppTheme(true, { id: 'rides', ui: { theme: { preset: 'lumen' } } } as never);
   setVisualTheme('mono');
   expect(visualThemeChoice()).toBe('mono');
-  applyAppTheme(true, { id: 'rides', ui: { theme: { preset: 'sage', audience: 'public' } } } as never);
-  expect(visualThemeChoice()).toBe('sage');
+  applyAppTheme(true, { id: 'rides', ui: { theme: { preset: 'atelier', audience: 'public' } } } as never);
+  expect(visualThemeChoice()).toBe('atelier');
   applyAppTheme(true, { id: 'rides', ui: { theme: { preset: 'lumen' } } } as never);
   expect(visualThemeChoice()).toBe('mono');
 });

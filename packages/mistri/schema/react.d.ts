@@ -74,7 +74,7 @@ export interface ProviderProps {
   /** Where the mistri server answers: `/api/mistri` (same origin, recommended) or `https://mistri.example.com/tools`. */
   endpoint: string;
   auth?: Auth;
-  /** Worn in place of the reader's choice: a look's id (`lumen`, `mono`, `sage`, or one the App defines), or the
+  /** Worn in place of the reader's choice: a look's id (`lumen`, `mono`, `atelier`, or one the App defines), or the
    *  host's own `defineTheme(...)` from `@mistriwork/mistri/app`, which dresses the App as its own `ui.theme` would. */
   theme?: string | Theme;
   mode?: 'light' | 'dark' | 'system';

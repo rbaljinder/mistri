@@ -250,12 +250,12 @@ describe('the theme', () => {
     expect(last().preferences.theme).toBe(theme);
     view.unmount();
     render(
-      <Provider endpoint="/api/mistri" theme="sage">
+      <Provider endpoint="/api/mistri" theme="atelier">
         <App app="compass" basePath="/crm" />
       </Provider>,
     );
     await waitFor(() => expect(shell.attached).toHaveLength(2));
-    expect(last().preferences.theme).toBe('sage');
+    expect(last().preferences.theme).toBe('atelier');
   });
 });
 

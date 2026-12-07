@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { audienceThemes, resolveTheme, roleTheme, type ThemeAsk } from '../packages/engine/src/shared/themeResolve.js';
 
-const OFFERED = new Set(['lumen', 'mono', 'sage', 'cadence', 'garage']);
+const OFFERED = new Set(['lumen', 'mono', 'atelier', 'cadence', 'garage']);
 const ask = (more: Partial<ThemeAsk>): ThemeAsk => ({
   offered: (id) => OFFERED.has(id),
-  preset: 'sage',
+  preset: 'atelier',
   for: { public: 'cadence', roles: { rider: 'cadence', mechanic: 'garage' } },
   ...more,
 });
@@ -16,7 +16,7 @@ test('resolveTheme ranks public, then the reader, then the role, the tenant, the
     ['public page, reader picked mono', { public: true, pick: 'mono' }, 'cadence', 'public'],
     // With no for.public, a public page keeps today's chain.
     ['public page, no for.public', { public: true, pick: 'mono', for: { roles: { rider: 'cadence' } } }, 'mono', 'reader'],
-    ['public page, nothing picked, no for.public', { public: true, for: {} }, 'sage', 'app'],
+    ['public page, nothing picked, no for.public', { public: true, for: {} }, 'atelier', 'app'],
     // A signed-in reader's own pick wins over the role map.
     ['rider who picked mono', { roles: ['rider'], pick: 'mono' }, 'mono', 'reader'],
     ['rider', { roles: ['rider'] }, 'cadence', 'role'],
@@ -26,9 +26,9 @@ test('resolveTheme ranks public, then the reader, then the role, the tenant, the
     // The role map ranks above the tenant's saved theme.
     ['rider at a tenant with mono', { roles: ['rider'], tenant: 'mono' }, 'cadence', 'role'],
     ['manager at a tenant with mono', { roles: ['manager'], tenant: 'mono' }, 'mono', 'tenant'],
-    ['manager', { roles: ['manager'] }, 'sage', 'app'],
+    ['manager', { roles: ['manager'] }, 'atelier', 'app'],
     // An id the App no longer offers falls through to the next rank.
-    ['a retired pick', { roles: ['manager'], pick: 'harbor' }, 'sage', 'app'],
+    ['a retired pick', { roles: ['manager'], pick: 'harbor' }, 'atelier', 'app'],
     ['nothing at all', { preset: undefined, for: undefined }, 'workshop', 'default'],
   ];
   for (const [name, more, id, source] of rows) {

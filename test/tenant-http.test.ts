@@ -1476,7 +1476,7 @@ async function fixture(
               theme: fromRecord('task', {
                 by: 'tenant',
                 tenantField: setup.branding === 'managed' ? 'tenant_id' : 'business_id',
-                fallback: { preset: 'sage' },
+                fallback: { preset: 'atelier' },
                 fields: { name: 'name' },
               }),
             },

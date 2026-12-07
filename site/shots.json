@@ -13,7 +13,7 @@
         "width": 1280,
         "height": 720
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/dashboard.webp",
@@ -28,7 +28,7 @@
         "width": 1280,
         "height": 1000
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/form.webp",
@@ -42,7 +42,7 @@
         "width": 1280,
         "height": 700
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/record-page.webp",
@@ -56,7 +56,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/shell.webp",
@@ -70,7 +70,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "start/tick.webp",
@@ -96,7 +96,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/lists.webp",
@@ -110,7 +110,7 @@
         "width": 1280,
         "height": 720
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/pages.webp",
@@ -125,7 +125,7 @@
         "width": 1440,
         "height": 760
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/forms.webp",
@@ -138,7 +138,7 @@
         "width": 1280,
         "height": 480
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/dashboards.webp",
@@ -152,7 +152,7 @@
         "width": 1280,
         "height": 660
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/nav.webp",
@@ -167,7 +167,7 @@
         "width": 1024,
         "height": 740
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "screens/landing.webp",
@@ -180,7 +180,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "screens/custom-component.webp",
@@ -194,7 +194,7 @@
         "width": 640,
         "height": 420
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "looks/mono.webp",
@@ -203,20 +203,6 @@
       "as": "manager",
       "viewport": "desk",
       "look": "mono",
-      "clip": {
-        "x": 0,
-        "y": 0,
-        "width": 1280,
-        "height": 800
-      }
-    },
-    {
-      "file": "looks/sage.webp",
-      "app": "lintel",
-      "route": "/leases",
-      "as": "manager",
-      "viewport": "desk",
-      "look": "sage",
       "clip": {
         "x": 0,
         "y": 0,
@@ -267,12 +253,12 @@
       }
     },
     {
-      "file": "looks/bloom.webp",
+      "file": "looks/lumen.webp",
       "app": "lintel",
       "route": "/leases",
       "as": "manager",
       "viewport": "desk",
-      "look": "bloom",
+      "look": "lumen",
       "clip": {
         "x": 0,
         "y": 0,
@@ -281,12 +267,40 @@
       }
     },
     {
-      "file": "looks/lumen.webp",
+      "file": "looks/parlor.webp",
       "app": "lintel",
       "route": "/leases",
       "as": "manager",
       "viewport": "desk",
-      "look": "lumen",
+      "look": "parlor",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "file": "looks/signal.webp",
+      "app": "lintel",
+      "route": "/leases",
+      "as": "manager",
+      "viewport": "desk",
+      "look": "signal",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "file": "looks/porcelain.webp",
+      "app": "lintel",
+      "route": "/leases",
+      "as": "manager",
+      "viewport": "desk",
+      "look": "porcelain",
       "clip": {
         "x": 0,
         "y": 0,
@@ -366,7 +380,7 @@
         "width": 800,
         "height": 320
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/command-form.webp",
@@ -380,7 +394,7 @@
         "width": 1280,
         "height": 700
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/sign-in.webp",
@@ -394,7 +408,7 @@
         "width": 446,
         "height": 401
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "guide/commands.webp",
@@ -409,7 +423,7 @@
         "width": 1280,
         "height": 900
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "data/resources.webp",
@@ -423,7 +437,7 @@
         "width": 1280,
         "height": 900
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "data/relationships.webp",
@@ -437,7 +451,7 @@
         "width": 1280,
         "height": 860
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "data/display-rules.webp",
@@ -451,7 +465,7 @@
         "width": 1280,
         "height": 520
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "data/dates.webp",
@@ -466,7 +480,7 @@
         "width": 990,
         "height": 1312
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "gallery/banner.webp",
@@ -809,7 +823,7 @@
       "route": "/leases/1",
       "as": "manager",
       "viewport": "desk",
-      "look": "bloom",
+      "look": "lumen",
       "clip": {
         "x": 0,
         "y": 0,
@@ -823,7 +837,7 @@
       "route": "/leases/1",
       "as": "manager",
       "viewport": "desk",
-      "look": "bloom",
+      "look": "lumen",
       "scheme": "dark",
       "clip": {
         "x": 0,
@@ -844,7 +858,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "home/tab-pages.webp",
@@ -858,7 +872,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "home/tab-dashboards.webp",
@@ -872,7 +886,7 @@
         "width": 1280,
         "height": 800
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "home/pair-list.webp",
@@ -886,7 +900,7 @@
         "width": 1010,
         "height": 550
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "home/pair-page.webp",
@@ -900,7 +914,7 @@
         "width": 1010,
         "height": 380
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "home/pair-dashboard.webp",
@@ -914,7 +928,7 @@
         "width": 1010,
         "height": 190
       },
-      "look": "bloom"
+      "look": "lumen"
     },
     {
       "file": "recipes/nav.webp",
@@ -1097,7 +1111,7 @@
       "app": "lintel",
       "route": "/residents/1",
       "as": "manager",
-      "look": "sage",
+      "look": "lumen",
       "viewport": "desk",
       "recipes": "header"
     },
@@ -1105,7 +1119,7 @@
       "file": "recipes/radius-pill.webp",
       "app": "compass",
       "route": "/opportunities",
-      "look": "sage",
+      "look": "lumen",
       "viewport": "desk",
       "recipes": "radius.pill"
     },

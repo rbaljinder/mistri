@@ -8,8 +8,20 @@
    reaches it: its `colors.field` fills the box, `shape.height.control` above 44px raises it, its radius rounds it. */
 @layer components {
   .multi-step-form[data-style='intake'] { gap: var(--space-6); min-width: 0; }
-  .intake-note { margin: 0; display: flex; align-items: center; gap: var(--space-2h); font-size: var(--text-sm); line-height: 1.4; color: var(--ink-muted); }
-  .intake-note > svg { flex: none; width: 14px; height: 14px; }
+  .intake-note {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2h);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--status-warning) 30%, var(--line));
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--status-warning) 7%, var(--surface));
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--status-warning) 60%, var(--ink));
+  }
+  .intake-note > svg { flex: none; width: 14px; height: 14px; color: var(--status-warning); }
   .intake-head { display: grid; gap: var(--space-6); }
 
   /* The well, its ring and its wash, the optional word, Show inside the box and the primary's color are every quiet

@@ -3,14 +3,13 @@ export type ThemeBase =
   | 'workshop'
   | 'lumen'
   | 'mono'
-  | 'sage'
   | 'ledger'
   | 'atelier'
   | 'graphite'
-  | 'bloom'
   | 'gallery'
   | 'parlor'
-  | 'signal';
+  | 'signal'
+  | 'porcelain';
 
 /**
  * One mode's colors as a compiled theme holds them: `ThemeColors` flattened, each

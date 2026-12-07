@@ -21,14 +21,13 @@
           "workshop",
           "lumen",
           "mono",
-          "sage",
           "ledger",
           "atelier",
           "graphite",
-          "bloom",
           "gallery",
           "parlor",
-          "signal"
+          "signal",
+          "porcelain"
         ]
       }
     },
@@ -44,14 +43,13 @@
             "workshop",
             "lumen",
             "mono",
-            "sage",
             "ledger",
             "atelier",
             "graphite",
-            "bloom",
             "gallery",
             "parlor",
-            "signal"
+            "signal",
+            "porcelain"
           ],
           "description": "A built-in look."
         },

@@ -866,7 +866,7 @@ describe('Assistant ?app= fallback, public read-audit stream exports, appLook & 
         home: 'items',
         ui: {
           customThemes: [
-            { kind: 'theme', id: 'brand-a', label: 'Brand A', extends: 'sage' },
+            { kind: 'theme', id: 'brand-a', label: 'Brand A', extends: 'atelier' },
             { kind: 'theme', id: 'brand-b', label: 'Brand B', extends: 'mono' },
           ],
           theme: { preset: 'workshop' },
@@ -885,7 +885,7 @@ describe('Assistant ?app= fallback, public read-audit stream exports, appLook & 
         home: 'items',
         ui: {
           customThemes: [
-            { kind: 'theme', id: 'brand-a', label: 'Brand A', extends: 'sage' },
+            { kind: 'theme', id: 'brand-a', label: 'Brand A', extends: 'atelier' },
             { kind: 'theme', id: 'brand-b', label: 'Brand B', extends: 'mono' },
           ],
           theme: { preset: 'brand-a' },

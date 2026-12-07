@@ -271,7 +271,7 @@ test('a head’s sort ends where its resizer begins, with the sort’s arrow at 
      Looked at as the grade does, by the boxes. A head stays one line; one wider than its column's values may be cut
      with an ellipsis where the room is short (gridSizing.ts), which is not an overlap. */
   await page.setViewportSize({ width: 768, height: 900 });
-  for (const look of ['workshop', 'lumen', 'mono', 'sage', 'ledger', 'atelier', 'graphite', 'bloom']) {
+  for (const look of ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'parlor']) {
     await page.goto(`${APP}/`);
     await page.evaluate((chosen) => {
       localStorage.setItem('mistri.visual-theme', chosen);

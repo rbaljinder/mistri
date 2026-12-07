@@ -59,7 +59,7 @@ describe('the bench reads a spec', () => {
   test('an App starts from the theme it wears as written, or a new one over the built-in it names', () => {
     const own = compileAppTheme({ kind: 'theme', ...SPEC }, 'test');
     assert.deepEqual(startingSpec(host({ theme: { preset: 'daybook' }, customThemes: [own] })), SPEC);
-    assert.deepEqual(startingSpec(host({ theme: { preset: 'sage' } })), { id: 'books-theme', label: 'Books', extends: 'sage' });
+    assert.deepEqual(startingSpec(host({ theme: { preset: 'atelier' } })), { id: 'books-theme', label: 'Books', extends: 'atelier' });
   });
 });
 

@@ -74,4 +74,28 @@
     text-transform: uppercase;
     letter-spacing: 0.02em;
   }
+  /* Workshop's dashboard time windows: crisp hairline-framed segmented bar on the white work sheet with the active
+     window inverted in ink, matching Workshop's `current: 'inverted'` doctrine without soft floating pills. */
+  :root[data-look-nav='slot'][data-look-buttons='keyed'] .dash-windows {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--space-1);
+    gap: var(--space-1);
+  }
+  :root[data-look-nav='slot'][data-look-buttons='keyed'] .dash-window {
+    border-radius: var(--radius);
+    color: var(--ink-muted);
+    font-weight: 500;
+  }
+  :root[data-look-nav='slot'][data-look-buttons='keyed'] .dash-window[aria-pressed='true'] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--surface);
+    box-shadow: none;
+    font-weight: 600;
+  }
+  :root[data-look-nav='slot'][data-look-buttons='keyed'] .lead-icon {
+    border-radius: var(--radius);
+  }
 }

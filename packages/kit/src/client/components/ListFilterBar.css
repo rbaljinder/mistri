@@ -25,9 +25,10 @@
 .applist-add {
   display: inline-flex; align-items: center; gap: 0;
   box-sizing: border-box; min-height: var(--control-h-sm); margin: 0; padding: 0 var(--space-1) 0 var(--space-3);
-  font: var(--text-sm) var(--sans); color: var(--ink-muted); white-space: nowrap;
+  font: 500 var(--text-sm) var(--sans); color: var(--ink); white-space: nowrap;
   background: var(--surface); cursor: pointer;
-  border: 1px solid var(--line-strong); border-radius: var(--radius);
+  border: 1px solid var(--line-control); border-radius: var(--radius);
+  box-shadow: var(--shadow-control);
 }
 .applist-add-mark { min-width: 20px; text-align: center; color: var(--ink-subtle); font-size: var(--text-xs); line-height: 1; }
 /* How many of the filters behind More are set: said on the button, so none narrows the rows unseen. */

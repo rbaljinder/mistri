@@ -60,8 +60,28 @@ test('a unit follows its figure, and a leading slash joins it', () => {
   expect(withUnit('1', 'mins')).toBe('1 min');
   // An abbreviation, or a word whose own "s" ends it, is said as written.
   for (const kept of ['pcs', 'hrs', 'kWh', 'glass', 'bus', 'basis', 'm²', 'per day']) expect(withUnit('1', kept)).toBe(`1 ${kept}`);
-  expect(dressFor({ format: 'number', unit: 'mi' }, 85780)).toMatchObject({ kind: 'number', text: '85,780 mi' });
-  expect(dressFor({ format: 'money', currency: 'USD', unit: '/mo' }, 237)).toMatchObject({ kind: 'money', text: '$237.00/mo' });
+  expect(dressFor({ format: 'number', unit: 'mi' }, 85780)).toMatchObject({
+    kind: 'number',
+    text: '85,780 mi',
+    figure: '85,780',
+    unitAfter: ' mi',
+  });
+  expect(dressFor({ format: 'money', currency: 'USD', unit: '/mo' }, 237)).toMatchObject({
+    kind: 'money',
+    text: '$237.00/mo',
+    figure: '$237.00',
+    unitAfter: '/mo',
+  });
+  expect(dressFor({ format: 'money', currency: 'USD' }, 0)).toMatchObject({ kind: 'money', text: '$0.00', zero: true });
+  const rent = render(<Dressed dress={dressFor({ format: 'money', currency: 'USD', unit: '/mo' }, 1260)!} />);
+  expect(rent.container.textContent).toBe('$1,260.00/mo');
+  expect(rent.container.querySelector('.num-unit')?.textContent).toBe('/mo');
+  expect(rent.container.querySelector('.num-value')?.classList.contains('is-zero')).toBe(false);
+  cleanup();
+  const zero = render(<Dressed dress={dressFor({ format: 'money', currency: 'USD' }, 0)!} />);
+  expect(zero.container.textContent).toBe('$0.00');
+  expect(zero.container.querySelector('.num-value.is-zero')).not.toBeNull();
+  cleanup();
 });
 
 test('a percent sign as a unit sits where the locale puts it: "100%" in en-US, not "100 %"', () => {
@@ -136,8 +156,20 @@ test("a rule says a stored value in the author's word, and keeps its tone and ic
 });
 
 test('a unit with no format says a number with it, and leaves a text value as it is', () => {
-  expect(dressFor({ unit: 'mi' }, 85780)).toEqual({ kind: 'number', text: '85,780 mi', title: '85780' });
-  expect(dressFor({ unit: '/mo' }, '242')).toEqual({ kind: 'number', text: '242/mo', title: '242' });
+  expect(dressFor({ unit: 'mi' }, 85780)).toEqual({
+    kind: 'number',
+    text: '85,780 mi',
+    figure: '85,780',
+    unitAfter: ' mi',
+    title: '85780',
+  });
+  expect(dressFor({ unit: '/mo' }, '242')).toEqual({
+    kind: 'number',
+    text: '242/mo',
+    figure: '242',
+    unitAfter: '/mo',
+    title: '242',
+  });
   expect(dressFor({ unit: 'mi' }, 'unknown')?.kind).not.toBe('number');
   expect(dressFor({ unit: 'mi' }, '')?.kind).not.toBe('number');
 });

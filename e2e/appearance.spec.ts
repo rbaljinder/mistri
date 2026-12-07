@@ -42,9 +42,9 @@ test('custom themes: app default, browser override, reload, mode, removal and re
     await prefs.getByRole('button', { name: /^Visual theme(?: |$)/ }).click();
     await page.getByRole('option', typeof name === 'string' ? { name, exact: true } : { name }).click();
   };
-  await choose('Sage');
-  await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'sage');
-  // Sage names no webfont (docs/design.md, the looks' type): its heads are
+  await choose('Graphite');
+  await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'graphite');
+  // Graphite names no webfont (docs/design.md, the looks' type): its heads are
   // the system's own sans.
   const heading = await page.locator('html').evaluate((node) => (node as HTMLElement).style.getPropertyValue('--heading-font'));
   expect(heading).toContain('system-ui');
@@ -99,14 +99,14 @@ for (const system of ['light', 'dark'] as const) {
     await page.getByRole('menuitem', { name: /Preferences/ }).click();
     const prefs = page.getByRole('region', { name: 'Preferences', exact: true });
     await prefs.getByRole('button', { name: /^Visual theme(?: |$)/ }).click();
-    await page.getByRole('option', { name: 'Sage', exact: true }).click();
+    await page.getByRole('option', { name: 'Atelier', exact: true }).click();
     for (const mode of ['Light', 'Dark', 'System']) {
       await prefs.getByRole('button', { name: /^Color mode(?: |$)/ }).click();
       await page.getByRole('option', { name: mode, exact: true }).click();
       await expect(prefs.getByRole('button', { name: /^Color mode(?: |$)/ }).locator('[data-slot="select-value"]')).toHaveText(mode);
       if (mode === 'System') await expect(page.locator('html')).not.toHaveAttribute('data-theme');
       else await expect(page.locator('html')).toHaveAttribute('data-theme', mode.toLowerCase());
-      await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'sage');
+      await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'atelier');
     }
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
@@ -125,7 +125,7 @@ for (const system of ['light', 'dark'] as const) {
   });
 }
 
-test('appearance: Sage is selectable, responsive, and reversible back to the default Workshop', async ({ page }) => {
+test('appearance: Gallery is selectable, responsive, and reversible back to the default Workshop', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto(`${CRM}/`);
   await expect(page.locator('.chart-donut')).toBeVisible();
@@ -135,15 +135,15 @@ test('appearance: Sage is selectable, responsive, and reversible back to the def
   await page.getByRole('menuitem', { name: /Preferences/ }).click();
   const prefs = page.getByRole('region', { name: 'Preferences', exact: true });
   await prefs.getByRole('button', { name: /^Visual theme(?: |$)/ }).click();
-  await page.getByRole('option', { name: 'Sage', exact: true }).click();
+  await page.getByRole('option', { name: 'Gallery', exact: true }).click();
   await page.goBack();
   await page.reload();
   await expect(page.locator('.chart-donut')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'sage');
-  // Compass's menu is drawn in the bar, so the bar is the menu and wears Sage's nav.ground (sageLook.css): its warm
-  // white panel on the cream page, as a side menu is. 0.9.2 made it the cream itself, and the bar sank into the page.
-  await expect(header).toHaveCSS('background-color', 'rgb(253, 252, 249)');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 242, 236)');
+  await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'gallery');
+  // Compass's menu is drawn in the bar, so the bar is the menu and wears Gallery's nav.ground: crisp white
+  // panel on the warm linen page.
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 248, 245)');
   for (const mode of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: mode });
     for (const width of [1440, 390, 320]) {

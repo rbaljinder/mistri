@@ -17,7 +17,7 @@ import { promiseOf } from '../packages/mistri/src/server/build/themeContract.js'
  * theme without `type.roles` draws exactly as before.
  */
 const theme = (type: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-  compileAppTheme({ kind: 'theme', id: 'probe', label: 'Probe', extends: 'sage', type, ...extra }, 'theme');
+  compileAppTheme({ kind: 'theme', id: 'probe', label: 'Probe', extends: 'workshop', type, ...extra }, 'theme');
 const refuse = (type: Record<string, unknown>, pattern: RegExp) => assert.throws(() => theme(type), pattern);
 
 test('the old type keys are refused, each naming where it went', () => {
@@ -37,7 +37,7 @@ test('the old type keys are refused, each naming where it went', () => {
   );
   // A compiled theme stored before the break (a tenant's saved branding) is refused the same way.
   const colors = { surface: '#ffffff', ink: '#111111', accent: '#1d4ed8' };
-  const stored = { id: 'old', label: 'Old', base: 'sage', light: colors, dark: colors };
+  const stored = { id: 'old', label: 'Old', base: 'workshop', light: colors, dark: colors };
   assert.throws(
     () => parseThemes([{ ...stored, scale: 'large' }], 'ui'),
     /ui\.themes\[0\]\.scale is now ui\.themes\[0\]\.type\.roles\.title\.size/,
@@ -90,6 +90,7 @@ test('a role merges over the look’s, property by property', () => {
       title: { size: '32px', weight: 600, tracking: '-0.022em' },
       heading: { size: '21px', weight: 600, tracking: '-0.018em' },
       section: { size: '15px', weight: 600, tracking: '-0.01em' },
+      body: { features: ['cv02', 'cv03', 'cv04', 'cv11'] },
       data: { features: ['tnum'] },
       figure: { size: '26px', weight: 600, tracking: '-0.025em', features: ['tnum'] },
     },
@@ -122,38 +123,45 @@ test('a role is worn as tokens and one attribute naming what it says; a theme th
   }).type;
   assert.deepEqual(typeTokens(said), {
     '--type-k': 'calc(16 / 13)',
+    '--type-title-font': 'var(--heading-font, var(--sans))',
     '--type-record-title': 'calc(30px * var(--type-k))',
+    '--type-title-leading': '1.15',
     '--type-title-tracking': '-0.02em',
-    '--type-heading-size': 'calc(22px * var(--type-k))',
-    '--type-heading-weight': '600',
-    '--type-heading-tracking': '-0.015em',
-    '--type-section-size': 'calc(16px * var(--type-k))',
+    '--type-heading-font': 'var(--heading-font, var(--sans))',
+    '--type-heading-size': 'calc(23px * var(--type-k))',
+    '--type-heading-weight': '700',
+    '--type-heading-tracking': '0em',
+    '--type-section-font': 'var(--sans)',
+    '--type-section-size': 'calc(15px * var(--type-k))',
     '--type-section-weight': '600',
+    '--type-section-tracking': '0em',
     // The theme's monospace: `fonts.code` when it names one, the platform's otherwise.
     '--type-label-font': 'var(--code)',
-    '--type-label-weight': '500',
+    '--type-label-size': 'calc(12px * var(--type-k))',
+    '--type-label-weight': '600',
+    '--type-label-tracking': '0em',
     // A figure's and a cell's figures stay tabular, whatever else they turn on.
     '--type-figure-font': 'var(--heading-font, var(--sans))',
-    '--type-figure-size': 'calc(28px * var(--type-k))',
+    '--type-figure-size': 'calc(38px * var(--type-k))',
     '--type-figure-weight': '600',
-    '--type-figure-tracking': '-0.02em',
     '--type-figure-numeric': 'lining-nums tabular-nums',
     '--type-figure-features': '"ss01"',
     '--type-data-numeric': 'tabular-nums slashed-zero',
     '--type-nav-font': 'var(--heading-font, var(--sans))',
+    '--type-nav-weight': '500',
   });
   assert.deepEqual(typeAttributes(said), {
     // The title's weight is --heading-weight, which every heading reads: no rule of the role's draws it.
-    'data-type-title': 'size tracking small-caps',
-    'data-type-heading': 'size tracking weight',
-    'data-type-section': 'size weight',
-    'data-type-label': 'face weight upper',
+    'data-type-title': 'face size leading tracking small-caps',
+    'data-type-heading': 'face size tracking weight',
+    'data-type-section': 'face size tracking weight',
+    'data-type-label': 'face size tracking weight upper',
     'data-type-data': 'numeric',
-    'data-type-figure': 'face size tracking weight numeric features',
-    'data-type-nav': 'face',
+    'data-type-figure': 'face size weight numeric features',
+    'data-type-nav': 'face weight',
   });
-  // The root carries them with the recipes; Sage's own title size and tracking are carried while its weight is --heading-weight.
-  assert.equal(recipeAttributes(themePreset('sage')!).attributes['data-type-title'], 'size tracking');
+  // The root carries them with the recipes; Lumen's own title size and tracking are carried while its weight is --heading-weight.
+  assert.equal(recipeAttributes(themePreset('lumen')!).attributes['data-type-title'], 'size tracking');
   assert.equal(recipeAttributes(themePreset('mono')!).attributes['data-type-label'], 'face upper');
   // A 13px base is the sheets' own: nothing to write.
   assert.equal(typeTokens({ base: '13px' })['--type-k'], undefined);
@@ -201,8 +209,8 @@ test('the nav role dresses the menu wherever it stands: the side menu wears what
   const ownWorn = recipeAttributes(own).attributes;
   assert.equal(ownWorn['data-type-nav-side'], ownWorn['data-type-nav']);
   // A look without a nav role, extended by a theme that sets one.
-  const sage = theme({ roles: { nav: { case: 'small-caps' } } });
-  assert.equal(recipeAttributes(sage).attributes['data-type-nav-side'], 'small-caps');
+  const quiet = theme({ roles: { nav: { case: 'small-caps' } } }, { extends: 'atelier' });
+  assert.equal(recipeAttributes(quiet).attributes['data-type-nav-side'], 'small-caps');
   // Every built-in look: the side says what the bar says, or nothing where the look sets no role.
   for (const preset of THEME_PRESETS) {
     const said = recipeAttributes(preset).attributes;
@@ -213,11 +221,11 @@ test('the nav role dresses the menu wherever it stands: the side menu wears what
 test('the data role reaches every value, or only figures, keys and dates; a header’s facts keep the head’s face either way', async () => {
   refuse({ roles: { data: { reach: 'names' } } }, /theme\.type\.roles\.data\.reach must be values .* or figures/);
   refuse({ roles: { label: { reach: 'figures' } } }, /label has no "reach"/);
-  const figures = theme({ font: { data: 'ui-monospace, monospace' }, roles: { data: { reach: 'figures' } } });
+  const figures = theme({ font: { data: 'ui-monospace, monospace' }, roles: { data: { reach: 'figures' } } }, { extends: 'atelier' });
   assert.equal(figures.type?.roles?.data?.reach, 'figures');
   assert.equal(typeAttributes(figures.type)['data-type-data'], 'figures');
   // Omitted, or said as the default, it sets no word: every value is in the data face, as before.
-  assert.equal(typeAttributes(theme({ roles: { data: { reach: 'values' } } }).type)['data-type-data'], undefined);
+  assert.equal(typeAttributes(theme({ roles: { data: { reach: 'values' } } }, { extends: 'atelier' }).type)['data-type-data'], undefined);
   const css = (await import('node:fs')).readFileSync('packages/kit/src/client/themeFamilies.css', 'utf8');
   // A header's facts keep the head's face under either reach, their digits tabular: the data face is for a column.
   assert.match(
@@ -255,13 +263,11 @@ test("a theme's figures face: named, it is --figures-face; naming a data face al
   assert.equal(theme({ font: { data: "'Data Face', monospace" } }).fonts?.figures, "'Data Face', monospace");
   assert.equal(theme({ font: 'Georgia, serif' }).fonts?.figures, 'Georgia, serif');
   // Naming neither keeps the look's own.
-  assert.equal(theme({ roles: { title: { weight: 600 } } }).fonts?.figures, themePreset('sage')!.fonts?.figures);
-  assert.match(String(themePreset('sage')!.fonts?.figures), /^'IBM Plex Mono', 'IBM Plex Mono Fallback'/);
-  /* Lumen, Bloom, Atelier and Graphite are the built-ins that set no data column in a monospace: a slate look's and
-     a soft look's dates, phone numbers and amounts are its sans, a printed table's are its text face, and an
-     instrument's monospace is for its labels and its readings, so a row is read in one face. Their digits are a
-     column wide. Every other look keeps Plex Mono. */
-  const inText = ['lumen', 'bloom', 'atelier', 'graphite', 'gallery', 'parlor', 'signal'];
+  assert.equal(theme({ roles: { title: { weight: 600 } } }).fonts?.figures, themePreset('workshop')!.fonts?.figures);
+  assert.match(String(themePreset('workshop')!.fonts?.figures), /^'IBM Plex Mono', 'IBM Plex Mono Fallback'/);
+  /* Lumen, Atelier, Graphite, Gallery, Parlor and Signal are the built-ins that set no data column in a monospace:
+     their digits are a column wide in the text face. Every other look keeps Plex Mono. */
+  const inText = ['lumen', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain'];
   for (const preset of THEME_PRESETS)
     if (preset.fonts?.data && !inText.includes(preset.id)) assert.match(String(preset.fonts.figures), /IBM Plex Mono/, preset.id);
   for (const id of inText) assert.equal(themePreset(id)!.fonts?.figures, themePreset(id)!.fonts?.data, id);

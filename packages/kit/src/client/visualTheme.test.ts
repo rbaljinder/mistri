@@ -73,19 +73,19 @@ test('Workbench starts native, offers built-ins and remembers its own explicit p
   expect(root()).not.toHaveAttribute('data-visual-theme');
   expect(root()).not.toHaveAttribute('data-theme-style');
   expect(root()).not.toHaveAttribute('data-custom-theme');
-  setVisualTheme('sage');
-  expect(root()).toHaveAttribute('data-visual-theme', 'sage');
-  expect(window.localStorage.getItem(WORKBENCH_VISUAL_THEME_KEY)).toBe('sage');
+  setVisualTheme('atelier');
+  expect(root()).toHaveAttribute('data-visual-theme', 'atelier');
+  expect(window.localStorage.getItem(WORKBENCH_VISUAL_THEME_KEY)).toBe('atelier');
   expect(window.localStorage.getItem(VISUAL_THEME_KEY)).toBe('mono');
   initVisualTheme();
-  expect(root()).toHaveAttribute('data-visual-theme', 'sage');
+  expect(root()).toHaveAttribute('data-visual-theme', 'atelier');
   // The App's own choice is kept, too.
   app();
   expect(visualThemesOffered()).toBe(true);
   expect(root()).toHaveAttribute('data-visual-theme', 'mono');
   // Returning restores Workbench's look, not the App's choice.
   configureVisualThemes([], undefined, false);
-  expect(root()).toHaveAttribute('data-visual-theme', 'sage');
+  expect(root()).toHaveAttribute('data-visual-theme', 'atelier');
   setVisualTheme('default');
   expect(window.localStorage.getItem(WORKBENCH_VISUAL_THEME_KEY)).toBeNull();
   expect(root()).not.toHaveAttribute('data-visual-theme');
@@ -98,7 +98,7 @@ test('Workbench starts native, offers built-ins and remembers its own explicit p
 
 test("a host's looks are checked, linked or imported once, held for the reveal, and set no kit look's tokens", async () => {
   expect(() => registerHostLooks([{ id: 'Blue Print', label: 'Blueprint', sheet: '/blueprint.css' }])).toThrow(/lowercase/);
-  expect(() => registerHostLooks([{ id: 'sage', label: 'Sage', sheet: '/sage.css' }])).toThrow(/already offers/);
+  expect(() => registerHostLooks([{ id: 'atelier', label: 'Atelier', sheet: '/sage.css' }])).toThrow(/already offers/);
   expect(() => registerHostLooks([{ id: 'default', label: 'Mine', sheet: '/mine.css' }])).toThrow(/already offers/);
   // happy-dom fetches no stylesheet: the link's load fails, and says so.
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -165,28 +165,26 @@ test("the picker offers the built-in looks, then the App's own themes", () => {
     'workshop',
     'lumen',
     'mono',
-    'sage',
     'ledger',
     'atelier',
     'graphite',
-    'bloom',
     'gallery',
     'parlor',
     'signal',
+    'porcelain',
   ]);
   app([CUSTOM]);
   expect(visualThemeOptions().map((theme) => theme.value)).toEqual([
     'workshop',
     'lumen',
     'mono',
-    'sage',
     'ledger',
     'atelier',
     'graphite',
-    'bloom',
     'gallery',
     'parlor',
     'signal',
+    'porcelain',
     'custom',
   ]);
 });
@@ -231,8 +229,8 @@ test('same-slug custom themes apply only to the App whose reader selected them',
   configureVisualThemes([CUSTOM], 'mono', true, undefined, 'one');
   setVisualTheme('custom');
   expect(root()).toHaveAttribute('data-visual-theme', 'custom');
-  configureVisualThemes([{ ...CUSTOM, light: { ...CUSTOM.light, accent: '#660066' } }], 'sage', true, undefined, 'two');
-  expect(root()).toHaveAttribute('data-visual-theme', 'sage');
+  configureVisualThemes([{ ...CUSTOM, light: { ...CUSTOM.light, accent: '#660066' } }], 'atelier', true, undefined, 'two');
+  expect(root()).toHaveAttribute('data-visual-theme', 'atelier');
   configureVisualThemes([CUSTOM], 'mono', true, undefined, 'one');
   expect(root()).toHaveAttribute('data-visual-theme', 'custom');
   expect(customThemeTokens(false)['--accent']).toBe(CUSTOM.light.accent);
@@ -410,15 +408,15 @@ test('blocked and malformed palette storage cannot break selection or boot', () 
 });
 
 test('Workbench ignores an App registry, authored defaults and lock policy, including colliding built-in IDs', () => {
-  const impostor = { ...CUSTOM, id: 'sage' };
+  const impostor = { ...CUSTOM, id: 'atelier' };
   configureVisualThemes([CUSTOM, impostor], 'custom', false, 'teal', 'private-app', { locked: true, isolated: true });
   expect(visualThemesOffered()).toBe(true);
   expect(visualThemeChoice()).toBe('default');
   expect(visualThemeOptions().some((theme) => theme.value === 'custom')).toBe(false);
   setVisualTheme('custom');
   expect(visualThemeChoice()).toBe('default');
-  setVisualTheme('sage');
-  expect(visualThemePalette(false)).toEqual(themePreset('sage')!.light);
+  setVisualTheme('atelier');
+  expect(visualThemePalette(false)).toEqual(themePreset('atelier')!.light);
   expect(customThemeTokens(false)['--accent']).not.toBe(CUSTOM.light.accent);
 });
 
@@ -458,8 +456,8 @@ test('unknown Workbench preferences fall back to native; blocked storage still p
   expect(visualThemeChoice()).toBe('default');
   root().dataset.theme = 'dark';
   document.body.className = 'density-compact type-mono';
-  setVisualTheme('sage');
-  expect(root()).toHaveAttribute('data-visual-theme', 'sage');
+  setVisualTheme('atelier');
+  expect(root()).toHaveAttribute('data-visual-theme', 'atelier');
   expect(root()).toHaveAttribute('data-theme', 'dark');
   expect(document.body.className).toBe('density-compact type-mono');
   setVisualTheme('default');
@@ -542,15 +540,15 @@ test('one token owner restores Workbench looks, modes and native reset without r
   expect(root().style.getPropertyValue('--surface')).toBe('');
   expect(visualThemesOffered()).toBe(true);
   expect(document.body).not.toHaveClass('app-readonly');
-  setVisualTheme('sage');
-  expect(root().style.getPropertyValue('--ground')).toBe(themePreset('sage')!.light.ground);
-  expect(root().style.getPropertyValue('--surface')).toBe(themePreset('sage')!.light.surface);
-  expect(root().style.getPropertyValue('--mono')).toBe(themePreset('sage')!.fonts!.data);
+  setVisualTheme('atelier');
+  expect(root().style.getPropertyValue('--ground')).toBe(themePreset('atelier')!.light.ground);
+  expect(root().style.getPropertyValue('--surface')).toBe(themePreset('atelier')!.light.surface);
+  expect(root().style.getPropertyValue('--mono')).toBe(themePreset('atelier')!.fonts!.data);
   for (const key of ['--accent', '--link', '--accent-soft', '--radius', '--chart-1']) {
     expect(document.body.style.getPropertyValue(key)).toBe('');
   }
   root().dataset.theme = 'dark';
-  await vi.waitFor(() => expect(root().style.getPropertyValue('--ground')).toBe(themePreset('sage')!.dark.ground));
+  await vi.waitFor(() => expect(root().style.getPropertyValue('--ground')).toBe(themePreset('atelier')!.dark.ground));
   setVisualTheme('default');
   for (const key of ['--ground', '--surface', '--mono', '--heading-font', '--field-radius', '--radius']) {
     expect(root().style.getPropertyValue(key)).toBe('');

@@ -29,7 +29,7 @@ const branding = (by: 'host' | 'tenant' = 'host') =>
     by,
     tenantField: 'dealer_id',
     publishedField: 'published',
-    fallback: { preset: 'sage' },
+    fallback: { preset: 'atelier' },
     fields: { accent: 'color', name: 'name', heading: 'headline', tagline: 'tagline', hours: 'hours', about: 'about' },
   });
 function definition(
@@ -55,7 +55,7 @@ function definition(
             : {}),
         },
       },
-      ui: { theme: options.static ? { preset: 'sage' } : branding(options.tenant ? 'tenant' : 'host') },
+      ui: { theme: options.static ? { preset: 'atelier' } : branding(options.tenant ? 'tenant' : 'host') },
       views: {
         ...(options.form
           ? {
@@ -331,7 +331,7 @@ test('static App responses remain static and carry no request-branding block', {
     async ({ ask }) => {
       const landing = JSON.parse((await ask('/api/landing')).body);
       assert.equal(landing.app.name, 'Base store');
-      assert.deepEqual(landing.app.theme, { preset: 'sage' });
+      assert.deepEqual(landing.app.theme, { preset: 'atelier' });
       assert.ok(!(await ask('/site/welcome')).body.includes('id="mistri-branding"'));
     },
     { static: true },
@@ -435,18 +435,18 @@ test('private reader choices stay scoped to their tenant and public looks ignore
   const themes = exports as unknown as typeof import('../packages/kit/src/client/visualTheme.js');
   themes.initVisualTheme();
   const scope = (tenant: string) => JSON.stringify(['branding', 'deployment', 'site', tenant]);
-  themes.configureVisualThemes([], 'sage', true, undefined, scope('north'), { isolated: true });
-  assert.equal(themes.visualThemeChoice(), 'sage');
+  themes.configureVisualThemes([], 'atelier', true, undefined, scope('north'), { isolated: true });
+  assert.equal(themes.visualThemeChoice(), 'atelier');
   themes.setVisualTheme('mono');
   assert.equal(themes.visualThemeChoice(), 'mono');
-  themes.configureVisualThemes([], 'sage', true, undefined, scope('south'), { isolated: true });
-  assert.equal(themes.visualThemeChoice(), 'sage');
+  themes.configureVisualThemes([], 'atelier', true, undefined, scope('south'), { isolated: true });
+  assert.equal(themes.visualThemeChoice(), 'atelier');
   themes.initVisualTheme();
-  themes.configureVisualThemes([], 'sage', true, undefined, scope('north'), { isolated: true });
+  themes.configureVisualThemes([], 'atelier', true, undefined, scope('north'), { isolated: true });
   assert.equal(themes.visualThemeChoice(), 'mono');
-  themes.configureVisualThemes([], 'sage', true, undefined, scope('north'), { isolated: true, locked: true });
+  themes.configureVisualThemes([], 'atelier', true, undefined, scope('north'), { isolated: true, locked: true });
   themes.setVisualTheme('mono');
-  assert.equal(themes.visualThemeChoice(), 'sage');
+  assert.equal(themes.visualThemeChoice(), 'atelier');
   assert.equal(themes.visualThemesOffered(), false);
 });
 

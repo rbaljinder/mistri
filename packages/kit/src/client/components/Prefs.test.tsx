@@ -62,10 +62,10 @@ test('Workbench offers its native default and explicit built-ins without changin
   expect(control).toHaveTextContent('Workbench default');
   expect(screen.getByRole('button', { name: /^Color mode\b/ })).toBeTruthy();
   await user.click(control);
-  await user.click(screen.getByRole('option', { name: 'Sage' }));
-  expect(control).toHaveTextContent('Sage');
-  expect(document.documentElement).toHaveAttribute('data-visual-theme', 'sage');
-  expect(localStorage.getItem(WORKBENCH_VISUAL_THEME_KEY)).toBe('sage');
+  await user.click(screen.getByRole('option', { name: 'Atelier' }));
+  expect(control).toHaveTextContent('Atelier');
+  expect(document.documentElement).toHaveAttribute('data-visual-theme', 'atelier');
+  expect(localStorage.getItem(WORKBENCH_VISUAL_THEME_KEY)).toBe('atelier');
   expect(localStorage.getItem(VISUAL_THEME_KEY)).toBeNull();
   await user.click(control);
   await user.click(screen.getByRole('option', { name: 'Workbench default' }));
@@ -110,9 +110,9 @@ test("a host's own looks are offered beside the native default, worn by one attr
   expect(again).toHaveTextContent('Blueprint');
   // A built-in look takes its place, and the native default takes every look away.
   await user.click(again);
-  await user.click(screen.getByRole('option', { name: 'Sage' }));
+  await user.click(screen.getByRole('option', { name: 'Atelier' }));
   expect(document.documentElement).not.toHaveAttribute('data-host-look');
-  expect(document.documentElement).toHaveAttribute('data-visual-theme', 'sage');
+  expect(document.documentElement).toHaveAttribute('data-visual-theme', 'atelier');
   await user.click(again);
   await user.click(screen.getByRole('option', { name: 'Workbench default' }));
   expect(document.documentElement).not.toHaveAttribute('data-host-look');
@@ -162,20 +162,20 @@ test('visual presets show swatches, persist immediately, and leave the other pre
 });
 
 test('the App’s own theme is marked in the picker, and a reader’s pick can be reset to it', async () => {
-  configureVisualThemes([], 'sage', true);
+  configureVisualThemes([], 'atelier', true);
   const user = userEvent.setup();
   render(<PrefsDialog onClose={() => {}} />);
   const control = screen.getByRole('button', { name: /^Visual theme\b/ });
-  expect(control).toHaveTextContent('Sage');
+  expect(control).toHaveTextContent('Atelier');
   expect(screen.queryByRole('button', { name: 'Reset to the App’s theme' })).toBeNull();
   await user.click(control);
-  expect(screen.getByRole('option', { name: /Sage/ })).toHaveTextContent('This App’s theme');
+  expect(screen.getByRole('option', { name: /Atelier/ })).toHaveTextContent('This App’s theme');
   expect(screen.getByRole('option', { name: /Mono/ })).not.toHaveTextContent('This App’s theme');
   await user.click(screen.getByRole('option', { name: /Mono/ }));
   expect(control).toHaveTextContent('Mono');
   expect(localStorage.getItem(VISUAL_THEME_KEY)).toBe('mono');
   await user.click(screen.getByRole('button', { name: 'Reset to the App’s theme' }));
-  expect(control).toHaveTextContent('Sage');
+  expect(control).toHaveTextContent('Atelier');
   expect(localStorage.getItem(VISUAL_THEME_KEY)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Reset to the App’s theme' })).toBeNull();
 });
