@@ -33,19 +33,22 @@ import * as ReactDOM from 'react-dom';
 import { createElement, type ReactNode } from 'react';
 import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ComponentStyleScope, installSurfaceSeam, UiSurfaceSeamContext } from '@mistriwork/ui';
+import { ComponentStyleScope, installSurfaceSeam, UiKitProvider, UiSurfaceSeamContext, type UiKit } from '@mistriwork/ui';
 import type { AppLanding } from '../../shared/app.js';
 import { parsePageSeo } from '../../shared/appPublicCache.js';
+import { serializeSsrHydration } from '../../shared/ssrHydration.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
 import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
 import { rooted } from '@mistriwork/kit/client/components/mount.js';
 import { installShell } from '@mistriwork/kit/client/shellMode.js';
+import { installLanguageReader, preloadMessageLanguage } from '@mistriwork/kit/client/messages.js';
 import { FormSurface, type FormPresentation } from '../components/FormSurface.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { say as saySiteHeader } from '../copy/components/components/SiteHeader.js';
 import { UiHostContext, UiPageContext, UiParamKindsContext } from '../components/sdk/context.js';
+import { pageLoadKey, pageLoadPlace } from '../components/sdk/hooks.js';
 import * as sdkUi from '../components/sdk/index.js';
 import * as sdkPage from '../components/sdk/page.js';
 import { registerPageBlocks } from '../components/sdk/pageBlocks.js';
@@ -56,10 +59,12 @@ import { createSsrPageHost, loadSsrPageComponent, type SsrPageInput } from './pa
 
 type LandingApp = Parameters<typeof LandingSurface>[0]['app'];
 
+const EMPTY_UI_KIT: UiKit = Object.freeze({});
+
 export type PublicRenderInput =
-  | { kind: 'landing'; mount: string; app: LandingApp; landing: AppLanding }
-  | { kind: 'form'; mount: string; app: { id: string; name: string }; form: FormPresentation }
-  | { kind: 'room'; mount: string; room: Room }
+  | { kind: 'landing'; mount: string; app: LandingApp; landing: AppLanding; uiKit?: UiKit }
+  | { kind: 'form'; mount: string; app: { id: string; name: string }; form: FormPresentation; uiKit?: UiKit }
+  | { kind: 'room'; mount: string; room: Room; uiKit?: UiKit }
   | SsrPageInput;
 
 interface Chunked {
@@ -92,6 +97,7 @@ async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<
   if (!ssrBaseInstalled) {
     installSurfaceSeam(mistriSurfaceSeam);
     installShell({ format: () => currentFormat() });
+    installLanguageReader(() => currentFormat()?.locale);
     registerPageBlocks(() => import('../components/sdk/blocks.js'));
     ssrBaseInstalled = true;
   }
@@ -186,15 +192,15 @@ function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortS
   });
 }
 
-function ssrRooted(tree: ReactNode): ReactNode {
+function ssrRooted(tree: ReactNode, uiKit?: UiKit): ReactNode {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  return rooted(tree, client);
+  return rooted(createElement(UiKitProvider, { kit: uiKit ?? EMPTY_UI_KIT, alone: true }, tree), client);
 }
 
 function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
-  if (input.kind === 'landing') return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }));
+  if (input.kind === 'landing') return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }), input.uiKit);
   if (input.kind === 'form')
     return ssrRooted(
       createElement(FormSurface, {
@@ -205,8 +211,9 @@ function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
         held: { form: input.form.id },
         submit: () => Promise.reject(new Error('Not in the page yet.')),
       }),
+      input.uiKit,
     );
-  return createElement(PublicRoom, { room: input.room });
+  return createElement(UiKitProvider, { kit: input.uiKit ?? EMPTY_UI_KIT, alone: true }, createElement(PublicRoom, { room: input.room }));
 }
 
 interface PreparedPublicPage {
@@ -216,6 +223,7 @@ interface PreparedPublicPage {
   buildElement: () => ReactNode;
   cleanup: () => void;
   readyHtml?: string;
+  hydrationState?: string;
 }
 
 async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promise<PreparedPublicPage> {
@@ -249,7 +257,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           ...(input.layouts ? input.layouts.map((l) => l.code) : []),
           ...(input.chunks ? Object.values(input.chunks) : []),
         ];
-        const hostModules = await getSsrHostModules(sources);
+        const [hostModules] = await Promise.all([getSsrHostModules(sources), preloadMessageLanguage(format?.locale)]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
         const [PageComponent, loadedLayouts] = await Promise.all([
@@ -314,7 +322,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           return { value: raw };
         };
         const recordLookup = resolveRecordLookup();
-        const fetchRowsEntry = async (
+        const resolveRowsEntry = (
           spec: {
             readonly from: string;
             readonly where?: Readonly<Record<string, unknown>>;
@@ -326,19 +334,34 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           },
           runtimeEntry: RuntimeRowsEntry | undefined,
         ) => {
-          let where: Readonly<Record<string, unknown>> | undefined;
           if (typeof runtimeEntry?.where === 'function') {
             const out = runtimeEntry.where({ params: input.place });
-            if (out === false) return [];
-            where = out;
-          } else {
-            where = (runtimeEntry?.where as Readonly<Record<string, unknown>> | undefined) ?? spec.where;
+            if (out === false) return { skipped: true, where: undefined as Readonly<Record<string, unknown>> | undefined };
+            return { skipped: false, where: out };
           }
+          return {
+            skipped: false,
+            where: (runtimeEntry?.where as Readonly<Record<string, unknown>> | undefined) ?? spec.where,
+          };
+        };
+        const fetchRowsEntry = async (
+          spec: {
+            readonly from: string;
+            readonly where?: Readonly<Record<string, unknown>>;
+            readonly query?: string;
+            readonly show?: readonly string[];
+            readonly include?: import('@mistriwork/engine/shared/viewInclude.js').ViewIncludeSpec;
+            readonly sort?: string;
+            readonly limit?: number;
+          },
+          resolved: { skipped: boolean; where: Readonly<Record<string, unknown>> | undefined },
+        ) => {
+          if (resolved.skipped) return [];
           return host
             .rows(spec.from, {
               keys: true,
               page: input.viewKey,
-              ...(where ? { where } : {}),
+              ...(resolved.where ? { where: resolved.where } : {}),
               ...(spec.query ? { query: spec.query } : {}),
               ...(spec.show ? { show: spec.show } : {}),
               ...(spec.include ? { include: spec.include } : {}),
@@ -348,18 +371,39 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
             .then((reply) => reply.rows)
             .catch(() => []);
         };
+        let rowsQueryCacheKey: readonly unknown[] | undefined;
         const loadInitialRows = async (): Promise<unknown> => {
           if (!rowsQuery) return undefined;
-          if ('kind' in rowsQuery) {
-            const runtimeMap = pageDef?.rows as Readonly<Record<string, RuntimeRowsEntry>> | undefined;
-            const pairs = await Promise.all(
-              Object.entries(rowsQuery.queries).map(
-                async ([name, entry]) => [name, await fetchRowsEntry(entry, runtimeMap?.[name])] as const,
-              ),
-            );
+          const isMap = 'kind' in rowsQuery;
+          const rawEntries = isMap ? Object.entries(rowsQuery.queries) : ([['', rowsQuery]] as const);
+          const runtimeMap = isMap ? (pageDef?.rows as Readonly<Record<string, RuntimeRowsEntry>> | undefined) : undefined;
+          const runtimeSingle = !isMap ? (pageDef?.rows as RuntimeRowsEntry | undefined) : undefined;
+          const planned = rawEntries.map(([name, spec]) => {
+            const resolved = resolveRowsEntry(spec, isMap ? runtimeMap?.[name] : runtimeSingle);
+            return { name, spec, ...resolved };
+          });
+          rowsQueryCacheKey = [
+            'mistri-page-rows',
+            ...host.scope,
+            input.viewKey,
+            isMap,
+            planned.map((e) => [
+              e.name,
+              e.spec.from,
+              e.skipped,
+              e.where ?? null,
+              e.spec.query ?? null,
+              e.spec.show ?? null,
+              e.spec.include ?? null,
+              e.spec.sort ?? null,
+              e.spec.limit ?? null,
+            ]),
+          ];
+          if (isMap) {
+            const pairs = await Promise.all(planned.map(async (entry) => [entry.name, await fetchRowsEntry(entry.spec, entry)] as const));
             return Object.fromEntries(pairs);
           }
-          return fetchRowsEntry(rowsQuery, pageDef?.rows as RuntimeRowsEntry | undefined);
+          return planned[0] ? fetchRowsEntry(planned[0].spec, planned[0]) : [];
         };
         const [initialData, initialRecord, initialRows] = await Promise.all([
           input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
@@ -386,6 +430,32 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           loadInitialRows(),
         ]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
+
+        /* Seed primary page reads into queryClient under the exact keys CustomPageBody uses so client hydration skips double-fetches. */
+        if (input.page.loader !== undefined && initialData !== undefined) {
+          queryClient.setQueryData(
+            pageLoadKey(host.scope, input.viewKey, input.page.loader, pageLoadPlace(frame, input.page.loader)),
+            initialData ?? null,
+          );
+        }
+        if (recQuery && recordLookup !== undefined) {
+          queryClient.setQueryData(
+            [
+              'mistri-page-record',
+              ...host.scope,
+              input.viewKey,
+              recQuery.from,
+              recordLookup.natural ?? null,
+              recordLookup.value ?? null,
+              recQuery.show ?? null,
+              recQuery.include ?? null,
+            ],
+            initialRecord ?? null,
+          );
+        }
+        if (rowsQueryCacheKey && initialRows !== undefined) {
+          queryClient.setQueryData(rowsQueryCacheKey, initialRows);
+        }
 
         /* Co-located dynamic SEO: reuse the loader's `data`, declarative `record`, and/or `rows` with zero duplicate DB reads. */
         const seoFn = pageDef?.seo;
@@ -464,42 +534,46 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
             QueryClientProvider,
             { client: queryClient },
             createElement(
-              UiHostContext.Provider,
-              { value: host },
+              UiKitProvider,
+              { kit: input.uiKit ?? EMPTY_UI_KIT, alone: true },
               createElement(
-                UiPageContext.Provider,
-                { value: frame },
+                UiHostContext.Provider,
+                { value: host },
                 createElement(
-                  UiParamKindsContext.Provider,
-                  { value: {} },
+                  UiPageContext.Provider,
+                  { value: frame },
                   createElement(
-                    'div',
-                    {
-                      className: `page-body free-page-body${bare ? ' is-bare' : ''}`,
-                      ...(site?.maxWidth
-                        ? { style: { '--site-max-width': site.maxWidth === 'none' ? '100%' : site.maxWidth } as React.CSSProperties }
-                        : {}),
-                    },
-                    site
-                      ? createElement(
-                          'header',
-                          { className: 'ssr-site-header' },
-                          createElement(SiteHeader, {
-                            app: { id: input.app.id, name: input.app.name, views: input.app.views },
-                            site,
-                            resolveHref: resolveSiteLinkHref,
-                            activeView: input.viewKey,
-                          }),
-                        )
-                      : null,
-                    createElement('section', { className: 'page-section width-full' }, renderedPage),
-                    !bare && (footer || signInHref)
-                      ? createElement(AppFooter, {
-                          footer,
-                          signInHref,
-                          signInLabel: signInHref ? saySiteHeader('signIn') : undefined,
-                        })
-                      : null,
+                    UiParamKindsContext.Provider,
+                    { value: {} },
+                    createElement(
+                      'div',
+                      {
+                        className: `page-body free-page-body${bare ? ' is-bare' : ''}`,
+                        ...(site?.maxWidth
+                          ? { style: { '--site-max-width': site.maxWidth === 'none' ? '100%' : site.maxWidth } as React.CSSProperties }
+                          : {}),
+                      },
+                      site
+                        ? createElement(
+                            'header',
+                            { className: 'ssr-site-header' },
+                            createElement(SiteHeader, {
+                              app: { id: input.app.id, name: input.app.name, views: input.app.views },
+                              site,
+                              resolveHref: resolveSiteLinkHref,
+                              activeView: input.viewKey,
+                            }),
+                          )
+                        : null,
+                      createElement('section', { className: 'page-section width-full' }, renderedPage),
+                      !bare && (footer || signInHref)
+                        ? createElement(AppFooter, {
+                            footer,
+                            signInHref,
+                            signInLabel: signInHref ? saySiteHeader('signIn') : undefined,
+                          })
+                        : null,
+                    ),
                   ),
                 ),
               ),
@@ -526,7 +600,26 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         }
 
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        return { mount, format, controller, buildElement, cleanup, ...(readyHtml !== undefined ? { readyHtml } : {}) };
+        /* Dehydrate only public (signed-out) query results so non-public fields are never serialized into HTML. */
+        let hydrationState: string | undefined;
+        if (!input.signedIn) {
+          const dehydrated = queryClient
+            .getQueryCache()
+            .getAll()
+            .filter((query) => query.state.status === 'success' && query.state.data !== undefined)
+            .map((query) => ({ queryKey: query.queryKey, data: query.state.data }));
+          hydrationState = serializeSsrHydration(input.app.id, input.viewKey, dehydrated);
+          if (hydrationState) input.onHydrationState?.(hydrationState);
+        }
+        return {
+          mount,
+          format,
+          controller,
+          buildElement,
+          cleanup,
+          ...(readyHtml !== undefined ? { readyHtml } : {}),
+          ...(hydrationState !== undefined ? { hydrationState } : {}),
+        };
       }),
     );
   } catch (error) {
@@ -559,7 +652,7 @@ async function renderPublicPage(input: SsrPageInput): Promise<string> {
  */
 export async function renderPublicStream(
   input: SsrPageInput,
-  sink: { open(kind: string): void; write(chunk: Uint8Array | string): void },
+  sink: { open(kind: string): void; write(chunk: Uint8Array | string): void; state?(json: string): void },
   options: { nonce: string },
 ): Promise<boolean> {
   if (!stream) return false;
@@ -595,6 +688,7 @@ export async function renderPublicStream(
                   return;
                 }
                 opened = true;
+                if (prepared.hydrationState) sink.state?.(prepared.hydrationState);
                 sink.open('page');
                 rendering.pipe(pass as never);
               },

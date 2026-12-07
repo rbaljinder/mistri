@@ -21,10 +21,12 @@
 import { formatNumber } from './locale.js';
 import { beginWork } from './pendingWork.js';
 import { setHostCookie, shellRoot } from './shellHost.js';
-import { localeCookieName } from '@mistriwork/engine/shared/appLocale.js';
+import { localeCookieName, localeDirection } from '@mistriwork/engine/shared/appLocale.js';
 import type { FrameworkWordKey } from '@mistriwork/engine/shared/frameworkWords.js';
 
-type MessageLanguage = 'en' | 'es';
+export const MESSAGE_LANGUAGES = ['en', 'es', 'fr', 'de', 'pt', 'ja', 'ar'] as const;
+type MessageLanguage = (typeof MESSAGE_LANGUAGES)[number];
+const MESSAGE_LANGUAGE_SET = new Set<string>(MESSAGE_LANGUAGES);
 
 type MessageValue = string | { one: string; other: string };
 
@@ -190,6 +192,11 @@ export type Translation = Partial<Record<MessageKey, MessageValue>>;
  */
 const TRANSLATIONS: Record<Exclude<MessageLanguage, 'en'>, () => Promise<{ default: Translation }>> = {
   es: () => import('./copy/es.js'),
+  fr: () => import('./copy/fr.js'),
+  de: () => import('./copy/de.js'),
+  pt: () => import('./copy/pt.js'),
+  ja: () => import('./copy/ja.js'),
+  ar: () => import('./copy/ar.js'),
 };
 const translations: Partial<Record<MessageLanguage, Translation>> = {};
 const arriving = new Map<MessageLanguage, Promise<void>>();
@@ -234,19 +241,46 @@ let appWords: Readonly<Record<string, string>> = {};
 /** The language on screen; `wanted` is the one asked for, which `language` becomes once its words are here. */
 let language: MessageLanguage = 'en';
 let wanted: MessageLanguage = 'en';
+/** The full BCP 47 locale tag governing document writing direction (`dir="rtl"` for `ar`, `he`, `fa`, `ur`, etc.). */
+let activeTag: string | undefined;
+/** Optional per-request override installed by SSR (AsyncLocalStorage) so concurrent renders never share module language. */
+let languageReader: (() => MessageLanguage | undefined) | undefined;
 const listeners = new Set<() => void>();
 const picked = new Set<(tag: string) => void>();
 const unsaved = new Map<string, MessageLanguage>();
-const pluralRules = { en: new Intl.PluralRules('en'), es: new Intl.PluralRules('es') };
+const pluralRules: Partial<Record<MessageLanguage, Intl.PluralRules>> = {};
+function pluralRuleFor(lang: MessageLanguage): Intl.PluralRules {
+  return (pluralRules[lang] ??= new Intl.PluralRules(lang));
+}
+
+function activeLanguage(): MessageLanguage {
+  return languageReader?.() ?? language;
+}
+
+/** Install a per-request language reader (SSR AsyncLocalStorage); pass `undefined` to clear. */
+export function installLanguageReader(read: (() => string | undefined) | undefined): void {
+  languageReader = read
+    ? () => {
+        const tag = read();
+        return tag ? chromeLanguage(tag) : undefined;
+      }
+    : undefined;
+}
+
+/** Preload the chrome translation table for `tag` without mutating the browser's active module language (used by SSR). */
+export function preloadMessageLanguage(tag: string | undefined): Promise<void> {
+  return tag ? fetchWords(chromeLanguage(tag)) : Promise.resolve();
+}
 
 function storageKey(appId: string | undefined): string {
   return `${STORAGE_PREFIX}${appId === undefined ? 'workbench' : `app.${encodeURIComponent(appId)}`}`;
 }
 
-/** The nearest language the framework has words in, for a tag: `es-MX` is Spanish; anything it has none for, English. */
+/** The nearest language the framework has words in, for a tag: `es-MX` is Spanish, `fr-CA` is French; anything unsupported falls back to English. */
 function chromeLanguage(value: unknown): MessageLanguage {
-  if (value === 'en' || value === 'es') return value;
-  return typeof value === 'string' && /^es(?:-|_)/i.test(value) ? 'es' : 'en';
+  if (typeof value !== 'string') return 'en';
+  const primary = value.trim().split(/[-_]/)[0]?.toLowerCase();
+  return primary && MESSAGE_LANGUAGE_SET.has(primary) ? (primary as MessageLanguage) : 'en';
 }
 
 /** The language this browser chose for a scope, or undefined where it chose none. */
@@ -264,7 +298,7 @@ function savedLanguage(appId: string | undefined): MessageLanguage | undefined {
 function applyDocumentLanguage(): void {
   if (typeof document === 'undefined') return;
   shellRoot().lang = language;
-  shellRoot().dir = 'ltr';
+  shellRoot().dir = localeDirection(activeTag ?? language);
 }
 
 function notify(): void {
@@ -323,11 +357,18 @@ export function setMessageScope(appId?: string, language?: ServedLanguage): Prom
   const nextScope = appId || undefined;
   served = language ?? {};
   appWords = served.words ?? {};
-  const next = served.offered?.length ? chromeLanguage(served.locale) : (savedLanguage(nextScope) ?? chromeLanguage(served.locale));
+  const saved = served.offered?.length ? undefined : savedLanguage(nextScope);
+  const next = saved ?? chromeLanguage(served.locale);
+  const nextTag = saved ?? served.locale;
+  const dirChanged = localeDirection(activeTag) !== localeDirection(nextTag);
+  activeTag = nextTag;
   const moved = scope !== nextScope;
   scope = nextScope;
-  if (!moved && wanted === next) return arriving.get(next) ?? Promise.resolve();
-  return want(next, moved);
+  if (!moved && wanted === next) {
+    if (dirChanged) applyDocumentLanguage();
+    return arriving.get(next) ?? Promise.resolve();
+  }
+  return want(next, moved || dirChanged);
 }
 
 /**
@@ -349,7 +390,7 @@ export function appWord(key: FrameworkWordKey, fallback: string, params?: Messag
 
 /** The active framework language, always one the framework catalog supports. */
 export function messageLanguage(): MessageLanguage {
-  return language;
+  return activeLanguage();
 }
 
 /** The App's languages a reader may pick among, where the server says its words in several; empty elsewhere. */
@@ -372,6 +413,8 @@ export function servedLanguage(): string | undefined {
  */
 export function setMessageLanguage(tag: string): Promise<void> {
   const next = chromeLanguage(tag);
+  const dirChanged = localeDirection(activeTag) !== localeDirection(tag);
+  activeTag = tag;
   if (scope !== undefined && served.offered?.length) {
     setHostCookie(localeCookieName(scope), tag);
     for (const listener of picked) listener(tag);
@@ -384,7 +427,7 @@ export function setMessageLanguage(tag: string): Promise<void> {
       unsaved.set(key, next);
     }
   }
-  return want(next, false);
+  return want(next, dirChanged);
 }
 
 /** Told the tag a reader picked where the server says the App's words: the App's payload is asked for again (appnav.js). */
@@ -410,14 +453,16 @@ function interpolate(template: string, params: MessageParams | undefined): strin
 function say(value: MessageValue, params: MessageParams | undefined): string {
   if (typeof value === 'string') return interpolate(value, params);
   const count = params?.count;
-  const template = value[pluralRules[language].select(Number(count)) === 'one' ? 'one' : 'other'];
+  const current = activeLanguage();
+  const template = value[pluralRuleFor(current).select(Number(count)) === 'one' ? 'one' : 'other'];
   /* A count is written in the reader's locale, as locale.ts's `plural` wrote it. */
   return interpolate(template, typeof count === 'number' ? { ...params, count: formatNumber(count) } : params);
 }
 
 /** Say a framework message, selecting plural text from its language's rules. */
 export function message(key: MessageKey, params?: MessageParams): string {
-  return say(sharedIn(language)[key] ?? catalog.en[key], params);
+  const current = activeLanguage();
+  return say(sharedIn(current)[key] ?? catalog.en[key], params);
 }
 
 /**
@@ -436,8 +481,9 @@ export function defineMessages<const T extends Record<string, MessageValue>>(
     key: K,
     ...params: ParamsOf<K extends keyof T ? T[K] : K extends keyof Shared ? Shared[K] : never>
   ): string {
-    const own = language === 'en' ? undefined : translated[language]?.[key as keyof T];
-    const value = own ?? (Object.hasOwn(en, key) ? en[key] : (sharedIn(language)[key as MessageKey] ?? catalog.en[key as MessageKey]));
+    const current = activeLanguage();
+    const own = current === 'en' ? undefined : translated[current]?.[key as keyof T];
+    const value = own ?? (Object.hasOwn(en, key) ? en[key] : (sharedIn(current)[key as MessageKey] ?? catalog.en[key as MessageKey]));
     /* The types rule an unknown key out; should one arrive anyway, the key is said rather than a section failing. */
     return value === undefined ? key : say(value as MessageValue, params[0] as MessageParams | undefined);
   };

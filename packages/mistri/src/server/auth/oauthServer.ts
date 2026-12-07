@@ -63,6 +63,7 @@ import {
 } from './oauthGrants.js';
 import type { OAuthStore } from './oauthStore.js';
 import { oauthIssuer, oauthResources } from './oauthResource.js';
+import { authenticateConfidentialClient, extractConfidentialCredentials, issueClientCredentialsToken } from './oauthClientCredentials.js';
 
 /** How long a person has between the client sending them and their answer. */
 const REQUEST_SECONDS = 600;
@@ -583,14 +584,32 @@ export function createOAuthServer(input: {
     const budget = await spend(req, 'token');
     if (!budget.allowed) return tooMany(res, budget.retryAfter);
     const fields = single(await formParams(req, BODY_LIMIT));
-    const clientId = fields.get('client_id') ?? '';
-    const client = /^twc1\.[0-9a-f-]{36}$/.test(clientId) ? await store((t) => readClient(t, clientId)) : null;
-    if (!client) throw new Refusal(401, 'invalid_client', 'The client is not registered here.');
     if (fields.has('resource') && !resourceIsOurs(fields.get('resource'))) {
       throw new Refusal(400, 'invalid_target', `resource is this App's API: ${resources.mcp} or ${resources.rest}.`);
     }
     const grantType = fields.get('grant_type');
     const at = now();
+    if (grantType === 'client_credentials') {
+      const creds = extractConfidentialCredentials(req, fields);
+      if ('error' in creds) throw new Refusal(creds.status, creds.error, creds.description);
+      const confidential = authenticateConfidentialClient(config.clients, creds);
+      if ('error' in confidential) throw new Refusal(confidential.status, confidential.error, confidential.description);
+      const issued = await store(() =>
+        issueClientCredentialsToken({
+          app,
+          ceiling: grantIssuer.ceiling,
+          client: confidential,
+          ...(fields.has('scope') ? { requestedScope: fields.get('scope') } : {}),
+          now: at,
+        }),
+      );
+      if ('error' in issued) throw new Refusal(issued.status, issued.error, issued.description);
+      json(res, 200, issued, open);
+      return;
+    }
+    const clientId = fields.get('client_id') ?? '';
+    const client = /^twc1\.[0-9a-f-]{36}$/.test(clientId) ? await store((t) => readClient(t, clientId)) : null;
+    if (!client) throw new Refusal(401, 'invalid_client', 'The client is not registered here.');
     let answer;
     if (grantType === 'authorization_code') {
       const code = fields.get('code');
@@ -614,7 +633,8 @@ export function createOAuthServer(input: {
       answer = await store((t) =>
         refreshGrant(t, grantIssuer, { refreshToken: refresh, clientId, ...(membership !== undefined ? { membership } : {}), now: at }),
       );
-    } else throw new Refusal(400, 'unsupported_grant_type', 'grant_type is "authorization_code" or "refresh_token".');
+    } else
+      throw new Refusal(400, 'unsupported_grant_type', 'grant_type is "authorization_code", "refresh_token", or "client_credentials".');
     if ('error' in answer) throw new Refusal(answer.error === 'invalid_client' ? 401 : 400, answer.error, answer.description);
     json(
       res,

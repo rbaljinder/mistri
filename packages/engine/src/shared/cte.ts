@@ -14,7 +14,7 @@ import { buildWhere, type AnyRows, type DateUnit, type Filter, type SqlStyle, ty
 import { childRows, plannedWithin, withinRows } from './anyRows.js';
 import { computedReads } from './computed.js';
 import { asksComputed, checkedComputed, withComputedWhere } from './computedWhere.js';
-import { clampLimit, clampOffset } from './reads.js';
+import { clampLimit, clampOffset, UNEXPORTED_MOST } from './reads.js';
 import { RequestFault } from './refusal.js';
 import { findTable, type DatabaseSchema, type TableMeta } from './schema.js';
 import { ScopedRelations, type RowScope } from './rowScope.js';
@@ -413,7 +413,11 @@ export function compileCte(
     };
   };
 
-  const compileSpec = (spec: CteQuerySpec, knownCtes: Map<string, ReadonlySet<string>>): { sql: string; columns: string[] } => {
+  const compileSpec = (
+    spec: CteQuerySpec,
+    knownCtes: Map<string, ReadonlySet<string>>,
+    bounded: boolean,
+  ): { sql: string; columns: string[] } => {
     const joins = spec.joins ?? [];
     if (joins.length > CTE_MAX_JOINS) throw new RequestFault(`A CTE step may join at most ${CTE_MAX_JOINS} relations.`);
 
@@ -586,7 +590,7 @@ export function compileCte(
       }
     }
 
-    const limitSql = spec.limit !== undefined ? ` LIMIT ${clampLimit(spec.limit)}` : '';
+    const limitSql = spec.limit !== undefined ? ` LIMIT ${clampLimit(spec.limit)}` : bounded ? ` LIMIT ${clampLimit(UNEXPORTED_MOST)}` : '';
     const offsetSql = spec.offset ? ` OFFSET ${clampOffset(spec.offset)}` : '';
     const groupSql = groupClauses.length ? ` GROUP BY ${groupClauses.join(', ')}` : '';
     const orderSql = orderClauses.length ? ` ORDER BY ${orderClauses.join(', ')}` : '';
@@ -597,12 +601,12 @@ export function compileCte(
   const cteDefinitions: string[] = [];
   for (const step of request.with) {
     const name = checkIdent(step.name, 'CTE name');
-    const compiledStep = compileSpec(step, cteSchemas);
+    const compiledStep = compileSpec(step, cteSchemas, false);
     cteDefinitions.push(`${q(name)} AS (${compiledStep.sql})`);
     cteSchemas.set(name, new Set(compiledStep.columns));
   }
 
-  const main = compileSpec(request.query, cteSchemas);
+  const main = compileSpec(request.query, cteSchemas, true);
   const ctePrefix = cteDefinitions.length
     ? prefix.text
       ? `${prefix.text.trimEnd()},\n     ${cteDefinitions.join(',\n     ')}\n`

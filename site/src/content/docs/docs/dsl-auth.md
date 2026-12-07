@@ -57,6 +57,21 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | --- | --- | --- | --- |
 | `auth.defaultRole` | string | Stable | The role a new account gets. Default: user. |
 
+## `auth.emailOtp`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.emailOtp` | boolean \| object | Stable | Opt-in one-time email verification/sign-in codes (better-auth/plugins/email-otp). |
+| `auth.emailOtp.expiresIn` | integer | Stable |  |
+| `auth.emailOtp.otpLength` | integer | Stable |  |
+
+## `auth.magicLink`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.magicLink` | boolean \| object | Stable | Opt-in passwordless email magic-link sign-in (better-auth/plugins/magic-link). |
+| `auth.magicLink.expiresIn` | integer | Stable |  |
+
 ## `auth.me`
 
 | Key | Type | Status | What it does |
@@ -67,6 +82,14 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | `auth.me.create` | object | Stable | Make each new account's row the first time it is signed in to the App: its email in column (or its id, with by: 'account'), which must be unique, and, where name names a column, its name there. Every other column the row needs must have a default. Not in a tenant App yet. Used in `examples/apps/lintel/app.ts`. |
 | `auth.me.create.name` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
 | `auth.me.from` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
+
+## `auth.passkey`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.passkey` | boolean \| object | Stable | Opt-in WebAuthn passkeys (requires optional @better-auth/passkey package). |
+| `auth.passkey.rpID` | string | Stable |  |
+| `auth.passkey.rpName` | string | Stable |  |
 
 ## `auth.providers`
 
@@ -164,3 +187,10 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | `auth.tenancy.readAudit` | array | Stable | Tenant roles whose signed-in members read this tenant's read audit (Settings → Reads and useReadAudit()), where a resource has audit: { reads: true }. Left out, the roles that edit the tenant's domains, else its branding. |
 | `auth.tenancy.shared` | array | Stable | Columns of the tenant's profile row its members read, scalar ones only: tenant.country in a query, a row scope, a when or a handler's tenant. Read once per request; a tenant with no row reads nulls. Needs profile. |
 | `auth.tenancy.team` | boolean | Stable | false keeps a tenant's members from reading who else is a member. Left out, any member reads the members' names and ids (never an address, a role or an invitation), which is what useTeam() lists for a reader who does not manage the team. Default `true`. |
+
+## `auth.twoFactor`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.twoFactor` | boolean \| object | Stable | Opt-in TOTP + backup-code MFA (better-auth/plugins/two-factor). |
+| `auth.twoFactor.issuer` | string | Stable |  |

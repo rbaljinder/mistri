@@ -143,6 +143,14 @@ export interface RunAgentOptions {
   readonly query?: AgentToolContext['query'];
   readonly readRecord?: AgentToolContext['readRecord'];
   readonly emit?: (event: AgentEvent) => void;
+  /** Optional callback invoked after each completed model+tool step with a JSON-serializable checkpoint for crash recovery. */
+  readonly onStepCheckpoint?: (checkpoint: AgentTurnCheckpoint) => Promise<void> | void;
+  /** Optional USD spend ceiling evaluated before each model step; stops with `stopReason: 'budget_exceeded'`. */
+  readonly budget?: {
+    readonly maxCostUsd: number;
+    readonly inputCostPerMillion?: number;
+    readonly outputCostPerMillion?: number;
+  };
   /** Internal recursion guard for subagent delegation. */
   readonly depth?: number;
 }
@@ -716,14 +724,43 @@ async function executeAgentTurn(
     }
     const batch = await runToolBatch(init.checkpoint.remainingToolCalls, resumedResults);
     if (batch.paused) return batch.paused;
-    messages.push({ role: 'user', content: batch.results });
+    if (batch.results.length > 0) {
+      messages.push({ role: 'user', content: batch.results });
+    }
   }
+
+  const estimateCostUsd = (): number => {
+    const inputRate = options.budget?.inputCostPerMillion ?? 3;
+    const outputRate = options.budget?.outputCostPerMillion ?? 15;
+    return (usage.input / 1_000_000) * inputRate + (usage.output / 1_000_000) * outputRate;
+  };
+
+  const snapshotCheckpoint = (): AgentTurnCheckpoint => ({
+    version: 1,
+    agentId: agent.id,
+    messages: [...messages],
+    completedToolResults: [],
+    pendingToolCalls: [],
+    remainingToolCalls: [],
+    activeSkills: [...activeSkills.keys()],
+    steps: [...steps],
+    reasoning: [...reasoningRecords],
+    blocks: [...blocks],
+    artifacts: [...artifactIds],
+    usage: { ...usage },
+    modelSteps,
+    ...(extraSystem !== undefined ? { extraSystem } : {}),
+  });
 
   for (let stepIndex = modelSteps; stepIndex <= maxSteps; stepIndex++) {
     const answerOnly = stepIndex === maxSteps;
     const totalUsed = usage.input + usage.output + Math.ceil(usage.cacheRead / 10) + usage.cacheWrite;
     if (maxTokens !== undefined && totalUsed >= maxTokens) {
       stopReason = 'token_limit';
+      break;
+    }
+    if (options.budget !== undefined && estimateCostUsd() >= options.budget.maxCostUsd) {
+      stopReason = 'budget_exceeded';
       break;
     }
 
@@ -787,6 +824,7 @@ async function executeAgentTurn(
     const batch = await runToolBatch(callStubs, []);
     if (batch.paused) return batch.paused;
     messages.push({ role: 'user', content: batch.results });
+    await options.onStepCheckpoint?.(snapshotCheckpoint());
   }
 
   const totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
@@ -816,9 +854,9 @@ export async function runAgentTurn(agent: AgentDefinition, userText: string, opt
 }
 
 /**
- * Resume an agent turn paused with `stopReason: 'awaiting_approval'` from its
- * JSON-serializable `AgentTurnCheckpoint` (safe to store in SQLite/PostgreSQL
- * across HTTP requests or process restarts).
+ * Resume an agent turn paused with `stopReason: 'awaiting_approval'` or saved via
+ * `onStepCheckpoint` from its JSON-serializable `AgentTurnCheckpoint` (safe to store
+ * in SQLite/PostgreSQL across HTTP requests or process restarts).
  */
 export async function resumeAgentTurn(
   agent: AgentDefinition,
@@ -845,25 +883,49 @@ export interface DurableStepApi {
  */
 export function createDurableAgentWorkflow(
   agent: AgentDefinition,
-  options: Omit<RunAgentOptions, 'signal' | 'history'>,
+  options: Omit<RunAgentOptions, 'signal' | 'history'> & {
+    /** When true, persist each completed model+tool step checkpoint through `step.run`. */
+    readonly stepGranular?: boolean;
+  },
 ): {
   readonly id: string;
   execute(
     step: DurableStepApi,
-    input: { prompt: string; approvalEvent?: string; approvalTimeout?: string },
-  ): Promise<{ turn: AgentTurnResult; approval?: unknown }>;
+    input: {
+      prompt: string;
+      checkpoint?: AgentTurnCheckpoint;
+      decisions?: Readonly<Record<string, AgentToolApprovalDecision>>;
+      approvalEvent?: string;
+      approvalTimeout?: string;
+    },
+  ): Promise<{ turn: AgentTurnResult; approval?: unknown; lastCheckpoint?: AgentTurnCheckpoint }>;
 } {
   return {
     id: `agent-workflow:${agent.id}`,
     async execute(step, input) {
-      const turn = await step.run(`agent:${agent.id}:turn`, () => runAgentTurn(agent, input.prompt, options));
+      let lastCheckpoint: AgentTurnCheckpoint | undefined;
+      const runOptions: RunAgentOptions = {
+        ...options,
+        onStepCheckpoint: async (cp) => {
+          lastCheckpoint = cp;
+          if (options.stepGranular) {
+            await step.run(`agent:${agent.id}:step:${cp.modelSteps}`, () => cp);
+          }
+          await options.onStepCheckpoint?.(cp);
+        },
+      };
+      const turn = await step.run(`agent:${agent.id}:turn`, () =>
+        input.checkpoint
+          ? resumeAgentTurn(agent, input.checkpoint, input.decisions ?? {}, runOptions)
+          : runAgentTurn(agent, input.prompt, runOptions),
+      );
       if (input.approvalEvent && step.waitForEvent) {
         const approval = await step.waitForEvent(input.approvalEvent, {
           ...(input.approvalTimeout ? { timeout: input.approvalTimeout } : {}),
         });
-        return { turn, approval };
+        return { turn, approval, ...(lastCheckpoint ? { lastCheckpoint } : {}) };
       }
-      return { turn };
+      return { turn, ...(lastCheckpoint ? { lastCheckpoint } : {}) };
     },
   };
 }

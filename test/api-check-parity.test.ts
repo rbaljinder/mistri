@@ -82,7 +82,7 @@ const people = (view: Record<string, unknown>, resource: Record<string, unknown>
   },
 });
 const PEOPLE =
-  "CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TIMESTAMP NOT NULL); INSERT INTO people VALUES(1,'A','2020-01-01 00:00:00');";
+  "CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TIMESTAMP NOT NULL, payload JSON NOT NULL DEFAULT '{}'); INSERT INTO people VALUES(1,'A','2020-01-01 00:00:00','{}');";
 
 const ledger = (held: string[]) => ({
   id: 'ledger',
@@ -103,8 +103,8 @@ const ledger = (held: string[]) => ({
 });
 const ITEM = 'CREATE TABLE item(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL); INSERT INTO item VALUES(1,0);';
 
-test('a sort by a timestamp column is a check problem [api-sort-type], as the export refuses it', async (t) => {
-  const f = fixture(people({}, { fields: ['id', 'name', 'created_at'], sorts: ['created_at'] }), PEOPLE);
+test('a sort by a json column is a check problem [api-sort-type], as the export refuses it', async (t) => {
+  const f = fixture(people({}, { fields: ['id', 'name', 'payload'], sorts: ['payload'] }), PEOPLE);
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
   await parity(f, 'api-sort-type');
 });
@@ -170,24 +170,24 @@ test('one check says every refused read and command exposure together, and the e
     ...app,
     api: {
       ...app.api,
-      resources: { item: { fields: ['id', 'revision', 'created_at'], sorts: ['created_at'] } },
+      resources: { item: { fields: ['id', 'revision', 'payload'], sorts: ['payload'] } },
       views: [{ view: 'items' }],
     },
   };
   const f = fixture(
     many,
-    "CREATE TABLE item(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, created_at TIMESTAMP NOT NULL); INSERT INTO item VALUES(1,0,datetime(0, 'unixepoch'));",
+    "CREATE TABLE item(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, payload JSON NOT NULL); INSERT INTO item VALUES(1,0,'{}');",
     '',
   );
   t.after(() => rmSync(f.directory, { recursive: true, force: true }));
   const checked = await run(f.directory, f.check);
   assert.equal(checked.code, 4, checked.out + checked.err);
   for (const at of ['api.resources.item', 'api.views.items'])
-    assert.match(checked.out + checked.err, new RegExp(`${at.replace(/\./g, '\\.')}: sort "created_at" .*\\[api-sort-type\\]`));
+    assert.match(checked.out + checked.err, new RegExp(`${at.replace(/\./g, '\\.')}: sort "payload" .*\\[api-sort-type\\]`));
   assert.match(checked.out + checked.err, /api\.commands\.change: .*\[api-command-unheld\]/);
   const exported = await run(f.directory, f.exported);
   assert.notEqual(exported.code, 0);
   for (const at of ['api.resources.item', 'api.views.items'])
-    assert.match(exported.err, new RegExp(`${at.replace(/\./g, '\\.')}: sort "created_at" .*\\[api-sort-type\\]`));
+    assert.match(exported.err, new RegExp(`${at.replace(/\./g, '\\.')}: sort "payload" .*\\[api-sort-type\\]`));
   assert.match(exported.err, /api\.commands\.change: .*\[api-command-unheld\]/);
 });

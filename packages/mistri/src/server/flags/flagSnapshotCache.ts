@@ -70,8 +70,13 @@ function unwrapSealedSnapshot(value: unknown): { readonly snap: FlagOverrideSnap
 }
 
 /** Create a per-deployment L1 + L2 flag snapshot cache bound to the active shared cache hub. */
-export function createFlagSnapshotCache(options?: { readonly cache?: () => SharedCacheHandle | undefined }): FlagSnapshotCache {
+export function createFlagSnapshotCache(options?: {
+  readonly cache?: () => SharedCacheHandle | undefined;
+  /** Optional in-process L1 TTL in ms when no shared cache (Valkey) is configured. */
+  readonly localL1TtlMs?: number;
+}): FlagSnapshotCache {
   const resolveCache = options?.cache ?? activeSharedCache;
+  const localTtlMs = options?.localL1TtlMs && options.localL1TtlMs > 0 ? options.localL1TtlMs : 0;
   const l1 = new Map<string, L1Entry>();
   let l2FloorAt = 0;
   const evictedScopeAt = new Map<string, number>();
@@ -120,14 +125,14 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
     ? options.cache()?.subscribe(INVALIDATION_TOPIC, onMessage, bumpFloor)
     : onSharedInvalidation(INVALIDATION_TOPIC, onMessage, bumpFloor);
 
-  const putL1 = (key: string, pair: FlagScopePair, now: number) => {
+  const putL1 = (key: string, pair: FlagScopePair, now: number, ttlMs: number = L1_TTL_MS) => {
     if (l1.has(key)) l1.delete(key);
     while (l1.size >= MAX_L1_ENTRIES) {
       const oldest = l1.keys().next().value;
       if (oldest === undefined) break;
       l1.delete(oldest);
     }
-    l1.set(key, { pair, expiresAt: now + L1_TTL_MS });
+    l1.set(key, { pair, expiresAt: now + ttlMs });
   };
 
   const l2Fresh = (appId: string, environment: string, tenantId: string | null, at: number): boolean => {
@@ -144,7 +149,7 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
   return {
     async read(scope: FlagScope, load: () => Promise<FlagScopePair>): Promise<FlagScopePair> {
       const shared = resolveCache();
-      if (!shared) return load();
+      if (!shared && localTtlMs <= 0) return load();
       const key = l1Key(scope);
       const now = Date.now();
       const cached = l1.get(key);
@@ -154,6 +159,12 @@ export function createFlagSnapshotCache(options?: { readonly cache?: () => Share
       }
       if (cached) l1.delete(key);
       metrics.cacheOps.record(1, { layer: 'flags_l1', result: 'miss' });
+
+      if (!shared) {
+        const fresh = await load();
+        putL1(key, fresh, Date.now(), localTtlMs);
+        return fresh;
+      }
 
       const gKey = l2Key(shared, scope.appId, scope.environment, null);
       const tKey = scope.tenantId !== null ? l2Key(shared, scope.appId, scope.environment, scope.tenantId) : undefined;

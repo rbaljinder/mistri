@@ -336,7 +336,10 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     assert.deepEqual(props(a.auth), [
       'challenge',
       'defaultRole',
+      'emailOtp',
+      'magicLink',
       'me',
+      'passkey',
       'providers',
       'public',
       'roles',
@@ -345,6 +348,7 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'signUp',
       'store',
       'tenancy',
+      'twoFactor',
     ]);
     /* `supportLog` and `supportAudit` (0.5.0), the grant keys that let a role
        read a support session's record, folded into `operations: ['support']`
@@ -857,7 +861,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // and declarative image CSP origins (`ui.csp.imgSrc`: 1 entry; 1 new name): 2044/629.
     // 1.2.1: object form for resource `frozen` (`{ when, message? }`: 2 entries, 0 new names): 2046/629.
     // 1.3.0: `api.scopes` (`scopes`, `key`, `rows`: 3 entries, 0 new names): 2049/629.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2049, names: 629 });
+    // 1.6.0: modern auth plugins (`auth.twoFactor` + `issuer`, `auth.magicLink` + `expiresIn`, `auth.emailOtp` +
+    // `expiresIn` + `otpLength`, `auth.passkey` + `rpName` + `rpID`: 10 entries, 9 new names): 2059/638.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2059, names: 638 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

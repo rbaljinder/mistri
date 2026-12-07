@@ -131,11 +131,16 @@ const DELIVERY_LIMITS = Object.freeze({
   maxRetained: 10_000,
   scanBatch: 8,
 });
-/* Writers on the jobs' source. Both engines serialise writes through one
-   writer connection, first come first served, so a job's command queues
-   with HTTP's: with at most this many jobs leased, an HTTP command waits
-   behind no more than this many job commands. */
+/* Writers on the jobs' source. SQLite serialises writes through one writer
+   connection, so a SQLite App keeps maxInFlight at 1; PostgreSQL supports up to
+   64 concurrent SKIP LOCKED workers (`jobStoreTypes.ts`). */
 const SOURCE_WRITERS = 1;
+export const POSTGRES_SOURCE_WRITERS = 64;
+
+/** Maximum concurrent jobs allowed for a source URL: 64 on PostgreSQL (`SKIP LOCKED`), 1 on SQLite. */
+export function maxWritersForUrl(url: string | undefined): number {
+  return url !== undefined && /^postgres(?:ql)?:\/\//i.test(url.trim()) ? POSTGRES_SOURCE_WRITERS : SOURCE_WRITERS;
+}
 
 const refuse = (message: string): never => {
   throw new JobDeclarationError(`Jobs: ${message}`);
@@ -147,13 +152,14 @@ export function defaultAttemptTimeoutMs(leaseMs: number): number {
 }
 
 /** The job store a module's jobs are kept in, as the server opens it: `mistri flows start` enqueues into the same one. */
-export function jobStorePolicy(module: CapturedJobModule, appId: string): JobPolicy {
+export function jobStorePolicy(module: CapturedJobModule, appId: string, maxWriters = SOURCE_WRITERS): JobPolicy {
   let store: JobPolicy;
   /* The namespace defaults to the App's id: on PostgreSQL several Apps share
      one job store, a namespace each, and a shared default would hand one
      App's jobs to another's runner. An id a namespace cannot spell is prefixed. */
   const namespace = JOB_ID.test(appId) ? appId : `app-${appId}`;
   const maxJobLeaseMs = Math.max(0, ...[...module.jobs.values()].map((job) => job.leaseMs ?? 0));
+  const writerCap = Number.isInteger(maxWriters) && maxWriters >= 1 ? Math.min(maxWriters, POSTGRES_SOURCE_WRITERS) : SOURCE_WRITERS;
   try {
     store = captureJobPolicy({
       namespace,
@@ -164,12 +170,12 @@ export function jobStorePolicy(module: CapturedJobModule, appId: string): JobPol
   } catch {
     return refuse(
       'the store bounds are invalid: namespace is letters, digits, underscores and hyphens; maxAttempts 1 to 32; ' +
-        'leaseMs 1,000 to 600,000; backoffMs base at most cap, at most a day; maxInFlight at least 1.',
+        'leaseMs 1,000 to 600,000; backoffMs base at most cap, at most a day; maxInFlight 1 to 64.',
     );
   }
-  if (store.maxInFlight > SOURCE_WRITERS) {
+  if (store.maxInFlight > writerCap) {
     refuse(
-      `store maxInFlight ${store.maxInFlight} is more than the source's ${SOURCE_WRITERS} writer: ` +
+      `store maxInFlight ${store.maxInFlight} is more than the source's ${writerCap} ${writerCap === 1 ? 'writer' : 'writers'}: ` +
         "a job's command shares it with HTTP, so no more jobs than writers may be in flight.",
     );
   }
@@ -231,7 +237,7 @@ interface JobEvents {
  * database is opened. Without `events`, the App's own event store and facts. */
 export function jobDeployment(
   captured: CapturedJobModule,
-  options: Readonly<{ appId: string; commands: BusinessCommandRegistry; events?: JobEvents }>,
+  options: Readonly<{ appId: string; commands: BusinessCommandRegistry; events?: JobEvents; maxWriters?: number }>,
 ): JobDeployment {
   const { commands } = options;
   const module = pinJobs(captured, commands);
@@ -340,7 +346,7 @@ export function jobDeployment(
     );
   }
   acyclic(module);
-  const store = jobStorePolicy(module, options.appId);
+  const store = jobStorePolicy(module, options.appId, options.maxWriters);
   for (const job of module.jobs.values()) {
     if (job.leaseMs !== undefined && job.leaseMs > store.leaseMs) {
       refuse(`job "${job.id}" leaseMs ${job.leaseMs} exceeds store leaseMs ${store.leaseMs}.`);
@@ -583,7 +589,12 @@ export async function prepareJobs(
   const integrationTarget = module.integrations || module.inbound.size ? integrationStoreTarget(app, commands, module, options) : undefined;
   const integrated = integrationTarget ? { integrationTarget } : {};
   if (!module.jobs.size && !module.workflows.size) return Object.freeze({ module, lines, ...integrated });
-  const deployment = jobDeployment(module, { appId: app.id, commands });
+  const anchorCommand = [...module.jobs.values()].map((j) => commands[j.command.id]).find(Boolean) ?? Object.values(commands)[0];
+  const anchorConnection = anchorCommand
+    ? options.resources.connectionFor(logicalResource(app, anchorCommand.source, anchorCommand.target))
+    : undefined;
+  const maxWriters = maxWritersForUrl(anchorConnection ? options.locate(anchorConnection) : undefined);
+  const deployment = jobDeployment(module, { appId: app.id, commands, maxWriters });
   const runs = commands[deployment.anchor];
   const connection = options.resources.connectionFor(logicalResource(app, runs.source, runs.target));
   const target =

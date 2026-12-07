@@ -144,6 +144,13 @@ export async function bootstrapPhases(
     };
   else if (input.mode === 'plan')
     check = { phase: 'check', status: '—', detail: `up runs it; mistri check --app ${shown(appDir)} on its own`, items: [] };
+  else if (input.noCheck)
+    check = {
+      phase: 'check',
+      status: 'skipped',
+      detail: `skipped by --no-check; run mistri check --app ${shown(appDir)} separately`,
+      items: [],
+    };
   else if (needsPolicy(loaded) && opts.policy === undefined)
     /* An App whose rows a policy decides is checked only beside that policy (a field report): named, not failed. */
     check = {

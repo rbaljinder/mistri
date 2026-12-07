@@ -135,6 +135,10 @@ export function buildCheckedReadView(schema: DatabaseSchema, plan: ReadPlan, opt
     const booleanChoices: Array<{ path: string; values: boolean[] }> = [];
     for (const filter of plan.filters) {
       if (filter.kind === 'equals') refinements.push({ path: filter.field, op: '=', value: filter.value });
+      else if (filter.kind === 'ne') refinements.push({ path: filter.field, op: '!=', value: filter.value });
+      else if (filter.kind === 'contains') refinements.push({ path: filter.field, op: 'contains', value: filter.value });
+      else if (filter.kind === 'startsWith') refinements.push({ path: filter.field, op: 'startsWith', value: filter.value });
+      else if (filter.kind === 'isNull') refinements.push({ path: filter.field, op: filter.isNull ? 'isNull' : 'isNotNull' });
       else if (filter.kind === 'in') {
         if (filter.values.every((value): value is boolean => typeof value === 'boolean')) {
           booleanChoices.push({ path: filter.field, values: [...filter.values] });

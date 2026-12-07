@@ -716,11 +716,14 @@ body.first-run #db-label {
 /* The crumb bar too, whatever the walk says (Crumbs.tsx decides the same from the walk): a param set with `push` made a
    second step, and the sticky bar came over the page's own controls and took their clicks (a field report). */
 body.page-bare :is(.topbar, .sidebar, .sidebar-reveal, #topnav, #explain-pane, .crumbs-host) { display: none; }
-body.page-bare { height: auto; min-height: var(--shell-vh, 100vh); }
+body.page-bare { margin: 0; height: auto; min-height: var(--shell-vh, 100vh); overflow-x: clip; }
 body.page-bare :is(.layout, .content) { overflow: visible; }
 .free-page-body.is-bare { padding: 0; }
 /* The pane's own gutter goes too: a full-bleed root reaches the window's edges. */
 body.app-mode.page-bare .content { padding-inline: 0; }
+/* `viewport: 'fixed'` (definePage): lock html/body and the room chain to 100dvh × 100% with no outer scrollbars. */
+html:has(> body.page-viewport-fixed), body.page-viewport-fixed { margin: 0; padding: 0; overflow: hidden; height: 100dvh; width: 100%; }
+body.page-viewport-fixed :is(.layout, .content, .site-surface-root, .free-page-body, .free-page-body > .page-section, .free-page-body .custom-room) { height: 100%; width: 100%; min-height: 0; max-width: 100%; overflow: hidden; }
 /* The title shares the body's centered 76rem column — a head pinned to
    the pane edge over a centered grid read as two different screens. */
 .dash-head { margin-top: 0; margin-bottom: var(--space-6); width: 100%; }

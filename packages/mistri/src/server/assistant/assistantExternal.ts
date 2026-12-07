@@ -20,7 +20,7 @@ import {
   type AppAssistantExternalTool,
   type AppAssistantMcpServer,
 } from '../../shared/appAssistantExternal.js';
-import { createMcpClient, createStreamableHttpMcpTransport, flattenMcpContent, McpHttpError } from '../mcp/mcpClient.js';
+import { createMcpClient, flattenMcpContent, McpHttpError } from '../mcp/mcpClient.js';
 import { validateJsonSchema } from '../mcp/mcpSchema.js';
 import type { McpContentBlock, McpToolAnnotations } from '../mcp/mcpTypes.js';
 
@@ -110,13 +110,15 @@ export async function invokeExternalTool(
   };
 
   if (tool.kind === 'mcp') {
-    const transport = createStreamableHttpMcpTransport({
+    const client = createMcpClient({
       url: target.href,
       headers,
       egressPolicy: policy,
+      allowStatelessFallback: true,
+      statelessFirst: true,
     });
     try {
-      const rawResult = await transport.request('tools/call', { name: tool.mcpTool!, arguments: args }, { ...(signal ? { signal } : {}) });
+      const rawResult = await client.callTool(tool.mcpTool!, args, { ...(signal ? { signal } : {}) });
       const parsed = parseMcpToolResult(rawResult);
       return {
         ok: !parsed.isError,
@@ -132,7 +134,7 @@ export async function invokeExternalTool(
       }
       throw err;
     } finally {
-      await transport.close?.();
+      await client.close();
     }
   }
 

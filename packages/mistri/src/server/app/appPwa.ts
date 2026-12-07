@@ -165,9 +165,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (!request.url.startsWith(self.registration.scope)) return;
   if (OWN.includes(url.pathname) || /(^|\\/)api\\//.test(url.pathname)) return;
   if (request.mode === 'navigate') {
+    if (!request.url.startsWith(self.registration.scope)) return;
     event.respondWith(fetch(request).catch(() => new Response(OFFLINE, { headers: { 'content-type': 'text/html; charset=utf-8' } })));
     return;
   }

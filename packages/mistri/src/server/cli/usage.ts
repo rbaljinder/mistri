@@ -620,7 +620,7 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
   mistri migrate diff <name> | check | squash
                   [--app <dir>] [<db> | --db <target> | --config <path>]
                   [--connection <name>] [--schema <name>] [--migrations <dir>]
-                  [--history-table <name>] [--dry-run] [--tool flyway]
+                  [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
                   [--schema-file <path>] [--dev-url <url>] [--json]
                   [--commands <file>] [--jobs <file>] [--policy <file>]
 
@@ -634,7 +634,8 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
   never run: mistri seed --app .), 5 check, which names the view, page or
   command a dropped or renamed column breaks. Each phase is done, applied,
   pending, waiting, failed, skipped or passed, and the plan ends with what
-  changed. up --dry-run prints the plan; --json prints it as one document.
+  changed. up --dry-run prints the plan; up --no-check applies migrations and
+  stores without running check; --json prints it as one document.
   An App with row policies is checked with --policy <file>, as check takes
   it; without it, up says the check was skipped.
   status lists what is applied and pending, the changes
@@ -673,6 +674,8 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
                       with several connections and no --app: which one
       --dry-run       with up, baseline or repair: print what would run
                       (the SQL, for up) and change nothing
+      --no-check      with up --app: apply pending migrations and stores without
+                      running mistri check afterwards (useful for fast CLI launchers)
       --tool flyway   run the command with an installed Flyway instead (on the
                       PATH, or MISTRI_FLYWAY), over the same files and history
       --repeatable    with new: an R__ file

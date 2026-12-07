@@ -1450,6 +1450,14 @@ export interface AppAuth<Resource extends string = string, Role extends string =
     /** Hard maximum lifetime from sign-in regardless of activity (`'5 minutes'` to `'365 days'`, at least `idle`). */
     absolute?: string;
   };
+  /** Opt-in TOTP + backup-code MFA (`better-auth/plugins/two-factor`). */
+  twoFactor?: boolean | { issuer?: string };
+  /** Opt-in passwordless email magic-link sign-in (`better-auth/plugins/magic-link`). */
+  magicLink?: boolean | { expiresIn?: number };
+  /** Opt-in one-time email verification/sign-in codes (`better-auth/plugins/email-otp`). */
+  emailOtp?: boolean | { expiresIn?: number; otpLength?: number };
+  /** Opt-in WebAuthn passkeys (requires optional `@better-auth/passkey` package). */
+  passkey?: boolean | { rpID?: string; rpName?: string };
   /** The human check every public door asks before it reads a submission — a public form's submit, a public page's
       command: the name of a verifier the commands module exports in `challenges` (`defineChallenges` from
       @mistriwork/mistri/commands; a provider such as Turnstile comes from its pack). A missing or refused token is a 403. */

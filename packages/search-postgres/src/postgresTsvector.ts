@@ -125,12 +125,12 @@ const vectorColumn = (field: string): string => `${field}__tsv`;
 const indexName = (table: string, field: string): string => bounded(`${table}_${field}__tsv_idx`);
 
 /** The unique index that keys a document by its tenant and its id; an untenanted record keys on the empty tenant. */
-const keyIndexSql = (table: string): string =>
-  `CREATE UNIQUE INDEX IF NOT EXISTS "${bounded(`${table}__key_idx`)}" ON "${table}" ("id", (coalesce("${TENANT_FIELD}", '')))`;
+const keyIndexSql = (table: string, concurrent = false): string =>
+  `CREATE UNIQUE INDEX ${concurrent ? 'CONCURRENTLY ' : ''}IF NOT EXISTS "${bounded(`${table}__key_idx`)}" ON "${table}" ("id", (coalesce("${TENANT_FIELD}", '')))`;
 
 /** Tenant equality index so tenant-scoped searches filter by tenant before scanning GIN matches. */
-const tenantIndexSql = (table: string): string =>
-  `CREATE INDEX IF NOT EXISTS "${bounded(`${table}__tenant_idx`)}" ON "${table}" ("${TENANT_FIELD}")`;
+const tenantIndexSql = (table: string, concurrent = false): string =>
+  `CREATE INDEX ${concurrent ? 'CONCURRENTLY ' : ''}IF NOT EXISTS "${bounded(`${table}__tenant_idx`)}" ON "${table}" ("${TENANT_FIELD}")`;
 
 /** The searchable fields of a declaration: word characters, without the reserved names, without repeats. */
 const searchableFields = (fields: readonly string[]): string[] => {
@@ -278,10 +278,12 @@ export class PostgresTsvectorIndex implements SearchIndex {
     let held = await this.readFields(table);
     if (!held) {
       await pool.query(createTableSql(table, wanted, true));
-      await pool.query(keyIndexSql(table));
-      await pool.query(tenantIndexSql(table));
+      await pool.query(keyIndexSql(table, true));
+      await pool.query(tenantIndexSql(table, true));
       for (const field of wanted) {
-        await pool.query(`CREATE INDEX IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`);
+        await pool.query(
+          `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`,
+        );
       }
       held = await this.readFields(table, true);
       if (!held) throw new Error(`A search collection "${table}" could not be created.`);
@@ -456,6 +458,91 @@ export class PostgresTsvectorIndex implements SearchIndex {
       params,
     );
     return rows.map((row) => String(row.id));
+  }
+
+  /** Ranked search returning ts_rank scores, ts_headline snippets, and exact total hit count. */
+  async searchRanked(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+  ): Promise<{
+    readonly hits: readonly { readonly id: string; readonly score: number; readonly snippet?: string }[];
+    readonly total: number;
+  }> {
+    if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
+    try {
+      const table = collectionTable(collection, this.collectionPrefix);
+      return await this.afresh(async (fresh) => {
+        let held = await this.readFields(table, fresh);
+        if (!held) return { hits: [], total: 0 };
+        if (!fresh && fields.some((field) => isIdentifier(field) && !held!.includes(field)))
+          held = (await this.readFields(table, true)) ?? held;
+        const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
+        if (!asked.length) return { hits: [], total: 0 };
+        const query = tsqueryOf(phrase);
+        if (!query) return { hits: [], total: 0 };
+        const params: unknown[] = [query];
+        let where = `(${asked.map((field) => `"${table}"."${vectorColumn(field)}" @@ q`).join(' OR ')})`;
+        if (scope) {
+          if (!isIdentifier(scope.field)) return { hits: [], total: 0 };
+          if (scope.field !== TENANT_FIELD && !held.includes(scope.field)) return { hits: [], total: 0 };
+          params.push(scope.value);
+          where += ` AND "${table}"."${scope.field}" = $${params.length}`;
+        }
+        const rank = asked.map((field, at) => `${asked.length - at} * ts_rank("${table}"."${vectorColumn(field)}", q)`).join(' + ');
+        const headlineField = asked[0]!;
+        params.push(Math.floor(limit));
+        const pool = await this.db();
+        const { rows } = await pool.query(
+          `SELECT "${table}"."id", (${rank}) AS score, ` +
+            `ts_headline('${TEXT_CONFIG}', coalesce("${table}"."${headlineField}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1') AS snippet, ` +
+            `COUNT(*) OVER() AS total ` +
+            `FROM "${table}" CROSS JOIN LATERAL to_tsquery('${TEXT_CONFIG}', $1) AS q ` +
+            `WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
+          params,
+        );
+        const total = rows.length ? Number(rows[0]!.total ?? rows.length) : 0;
+        return {
+          total,
+          hits: rows.map((row) => ({
+            id: String(row.id),
+            score: Number(row.score ?? 0),
+            ...(row.snippet ? { snippet: String(row.snippet) } : {}),
+          })),
+        };
+      });
+    } catch (error) {
+      throw new SearchUnavailable(`search "${collection}" could not be asked: ${(error as Error).message}`);
+    }
+  }
+
+  /** Prune indexed documents whose key (`id` or `${tenant}\0${id}`) is absent from `keepKeys`. */
+  async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {
+    if (!isIdentifier(collection) || Buffer.byteLength(collection) > MAX_COLLECTION_BYTES) return 0;
+    if (!(await this.readFields(collection))) return 0;
+    const pool = await this.db();
+    const tenantFilter = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const { rows } =
+      tenantFilter !== undefined
+        ? await pool.query(`SELECT "id", coalesce("${TENANT_FIELD}", '') AS tenant FROM "${collection}" WHERE "${TENANT_FIELD}" = $1`, [
+            tenantFilter,
+          ])
+        : await pool.query(`SELECT "id", coalesce("${TENANT_FIELD}", '') AS tenant FROM "${collection}"`);
+    const stale = rows.filter((row) => {
+      const id = String(row.id);
+      const tenant = String(row.tenant ?? '');
+      const composite = tenant ? `${tenant}\0${id}` : id;
+      return !keepKeys.has(composite) && !keepKeys.has(id);
+    });
+    if (!stale.length) return 0;
+    for (const row of stale) {
+      const id = String(row.id);
+      const tenant = String(row.tenant ?? '');
+      await pool.query(`DELETE FROM "${collection}" WHERE "id" = $1 AND coalesce("${TENANT_FIELD}", '') = $2`, [id, tenant]);
+    }
+    return stale.length;
   }
 
   /** Runs `run`; a statement that meets an undefined column ran against a stale field list, so it runs once more on a fresh one. */

@@ -26,7 +26,15 @@ import {
   VISUAL_THEME_REGISTRY_EVENT,
 } from '../visualTheme.js';
 import { setTheme, themeChoice } from '../theme.js';
-import { message, messageLanguage, offeredLanguages, servedLanguage, setMessageLanguage, subscribeMessages } from '../messages.js';
+import {
+  MESSAGE_LANGUAGES,
+  message,
+  messageLanguage,
+  offeredLanguages,
+  servedLanguage,
+  setMessageLanguage,
+  subscribeMessages,
+} from '../messages.js';
 import { Dropdown } from './Dropdown.js';
 import { RELATED_SIZES, relatedRows, setRelatedRows, subscribeRelatedRows } from '../relatedRows.js';
 import { say } from '../copy/shell/components/Prefs.js';
@@ -95,10 +103,7 @@ function LanguageRow({ language }: { language: string }) {
         items={
           offered.length
             ? offered.map((tag) => ({ value: tag, label: ownName(tag) }))
-            : [
-                { value: 'en', label: say('english') },
-                { value: 'es', label: ownName('es') },
-              ]
+            : MESSAGE_LANGUAGES.map((tag) => ({ value: tag, label: tag === 'en' ? say('english') : ownName(tag) }))
         }
       />
     </Row>

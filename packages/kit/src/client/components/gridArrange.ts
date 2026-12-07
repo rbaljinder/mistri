@@ -70,3 +70,77 @@ export function applyColumnWidths(
     return override === undefined ? (fitted[index] ?? 0) : clampColumnWidth(override, floors[name]);
   });
 }
+
+/** Persisted per-list reader column arrangement: order, dragged widths, and hidden column names. */
+interface GridArrangement {
+  readonly order: readonly string[] | null;
+  readonly widths: Readonly<Record<string, number>>;
+  readonly hidden: readonly string[];
+}
+
+const ARRANGE_STORAGE_PREFIX = 'mistri.grid.arrange.';
+
+/** Filter out hidden columns while guaranteeing at least one column remains visible. */
+export function applyVisibleColumns(drawn: readonly string[], hidden: readonly string[]): string[] {
+  if (!hidden.length || drawn.length <= 1) return [...drawn];
+  const hiddenSet = new Set(hidden);
+  const visible = drawn.filter((name) => !hiddenSet.has(name));
+  return visible.length > 0 ? visible : [drawn[0]!];
+}
+
+/** Whether a grid arrangement carries any reader-customized order, width, or hidden column. */
+export function isCustomArrangement(arrangement: GridArrangement): boolean {
+  return Boolean(
+    (arrangement.order && arrangement.order.length > 0) || Object.keys(arrangement.widths).length > 0 || arrangement.hidden.length > 0,
+  );
+}
+
+/** Read a saved grid arrangement from browser localStorage; returns empty defaults when absent or blocked. */
+export function readGridArrangement(listKey: string | undefined): GridArrangement {
+  const empty: GridArrangement = { order: null, widths: {}, hidden: [] };
+  if (!listKey || typeof window === 'undefined') return empty;
+  try {
+    const raw = window.localStorage.getItem(`${ARRANGE_STORAGE_PREFIX}${encodeURIComponent(listKey)}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<GridArrangement> | null;
+    if (!parsed || typeof parsed !== 'object') return empty;
+    const order = Array.isArray(parsed.order) && parsed.order.every((item) => typeof item === 'string') ? parsed.order : null;
+    const hidden = Array.isArray(parsed.hidden) && parsed.hidden.every((item) => typeof item === 'string') ? parsed.hidden : [];
+    const widths: Record<string, number> = {};
+    if (parsed.widths && typeof parsed.widths === 'object') {
+      for (const [col, val] of Object.entries(parsed.widths)) {
+        if (typeof val === 'number' && Number.isFinite(val) && val >= MIN_COLUMN_WIDTH) {
+          widths[col] = Math.round(val);
+        }
+      }
+    }
+    return { order, widths, hidden };
+  } catch {
+    return empty;
+  }
+}
+
+/** Save a grid arrangement to browser localStorage, clearing the key when back to defaults. */
+export function writeGridArrangement(listKey: string | undefined, arrangement: GridArrangement): void {
+  if (!listKey || typeof window === 'undefined') return;
+  const key = `${ARRANGE_STORAGE_PREFIX}${encodeURIComponent(listKey)}`;
+  try {
+    if (!isCustomArrangement(arrangement)) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(key, JSON.stringify(arrangement));
+  } catch {
+    /* Storage blocked or full — arrangement still stands in memory. */
+  }
+}
+
+/** Remove any persisted grid arrangement for `listKey`. */
+export function clearGridArrangement(listKey: string | undefined): void {
+  if (!listKey || typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(`${ARRANGE_STORAGE_PREFIX}${encodeURIComponent(listKey)}`);
+  } catch {
+    /* Ignore blocked storage. */
+  }
+}

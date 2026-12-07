@@ -41,7 +41,7 @@ import type { MaskedField, MoneyField, TextField, ValidMark } from './TextField.
 import type { Tooltip } from './Tooltip.js';
 import type { TypeaheadProps } from './Typeahead.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
-import { popupContainer, useDialogContainer } from './internal/popups.js';
+import { configuredPopupContainer, popupContainer, useDialogContainer } from './internal/popups.js';
 import { UiKitContext, defaultSlots, installUiKit } from './internal/uiKitContext.js';
 import { SLOT_NAMES, uiKitProblems, type SlotName } from './uiKitSlots.js';
 
@@ -173,7 +173,19 @@ export function UiKitProvider({ kit, alone = false, children }: { kit: UiKit; al
  * named for every popup, else nothing, which is the body. The platform's own controls are drawn there.
  */
 export function usePopupHost(trigger: { current: Element | null }): HTMLElement | undefined {
-  return useDialogContainer(trigger) ?? popupContainer();
+  const dialog = useDialogContainer(trigger);
+  if (dialog) return dialog;
+  const explicit = configuredPopupContainer();
+  if (explicit) return explicit;
+  const root = trigger.current?.getRootNode?.();
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) {
+    return (
+      (root.querySelector('[data-mistri-portals], .mistri-portals') as HTMLElement | null) ??
+      (root.firstElementChild as HTMLElement | null) ??
+      undefined
+    );
+  }
+  return popupContainer();
 }
 
 /**

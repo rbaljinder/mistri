@@ -194,6 +194,8 @@ function DropdownList(props: DropdownInput) {
     props.ariaLabelledBy ?? (fieldLabelledBy ? `${fieldLabelledBy} ${shownId}` : effectiveAriaLabel ? `${buttonId} ${shownId}` : undefined);
   const label = (props.ariaLabelledBy ?? fieldLabelledBy)?.split(' ')[0];
   const first = props.multiple === true ? undefined : known[0];
+  const displayLabel = known.length ? known.map((item) => item.label).join(', ') : (props.placeholder ?? '—');
+  const triggerTitle = first?.detail ?? (known.length ? displayLabel : undefined);
   const wired = fieldProps?.['aria-describedby'];
   const described = props.ariaDescribedBy && props.ariaDescribedBy === wired ? undefined : props.ariaDescribedBy;
   const triggerRef = props.ref ?? (props as { buttonRef?: Ref<HTMLButtonElement> }).buttonRef;
@@ -209,7 +211,7 @@ function DropdownList(props: DropdownInput) {
       aria-labelledby={effectiveLabelledBy}
       aria-describedby={described}
       aria-invalid={props.ariaInvalid || fieldInvalid || undefined}
-      title={first?.detail}
+      title={triggerTitle}
     >
       {first?.swatches?.length ? <Swatches colours={first.swatches} /> : null}
       {first?.icon ? (
@@ -218,7 +220,7 @@ function DropdownList(props: DropdownInput) {
         </span>
       ) : null}
       <SelectValue id={shownId} className={props.valueClassName} data-placeholder={known.length ? undefined : ''}>
-        {known.length ? known.map((item) => item.label).join(', ') : (props.placeholder ?? '—')}
+        {displayLabel}
       </SelectValue>
     </SelectTrigger>
   );

@@ -139,7 +139,7 @@ export interface ViewDef {
    * (adapter.ts lanesStatement, boardLanes.ts). The page then cuts across the lanes, the first of each before any
    * second. Set by the run route for a board, never by a request's view.
    */
-  lanes?: { by: string; limit: number };
+  lanes?: { by: string | readonly string[]; limit: number };
   /**
    * The view written down, in the same language.
    *

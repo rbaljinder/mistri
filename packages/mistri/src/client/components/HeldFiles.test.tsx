@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { setAppRequestScope } from '../../../../kit/src/client/requestIdentity.js';
-import { HeldFilesInput, HeldSignatureInput, type HeldTarget } from './HeldFiles.js';
+import { HeldFilesInput, HeldSignatureInput, uploadPresignedPut, type HeldTarget } from './HeldFiles.js';
 
 class FakeXhr {
   static sent: FakeXhr[] = [];
@@ -169,5 +169,40 @@ describe('a signature input', () => {
     xhr.answer(200, { id: ID(4), name: 'signature.png', type: 'image/png', size: 4 });
     await waitFor(() => expect(getByRole('img', { name: 'Signature: the kept signature' })).toHaveAttribute('src', 'blob:signature.png'));
     expect(getByRole('button', { name: 'Sign again' })).toBeEnabled();
+  });
+});
+
+describe('direct-to-bucket presigned PUT upload', () => {
+  test('streams Blob directly with progress, omits cookies and content-length header, and aborts cleanly', async () => {
+    const progress: number[] = [];
+    const blob = png('direct.png');
+    const promise = uploadPresignedPut(
+      {
+        url: 'https://bucket.example.com/app/file-1?X-Amz-Signature=abc',
+        headers: { 'content-type': 'application/octet-stream', 'content-length': '4' },
+      },
+      blob,
+      (f) => progress.push(f),
+    );
+    const xhr = await sent(1);
+    expect(xhr.url).toBe('https://bucket.example.com/app/file-1?X-Amz-Signature=abc');
+    expect(xhr.withCredentials).toBe(false);
+    expect(xhr.headers['content-type']).toBe('application/octet-stream');
+    expect(xhr.headers['content-length']).toBeUndefined();
+    act(() => xhr.upload.onprogress?.({ lengthComputable: true, loaded: 2, total: 4 }));
+    xhr.answer(200, {});
+    await promise;
+    expect(progress).toEqual([0.5, 1]);
+
+    const controller = new AbortController();
+    const aborted = uploadPresignedPut(
+      { url: 'https://bucket.example.com/app/file-2', headers: { 'content-type': 'application/octet-stream' } },
+      blob,
+      () => {},
+      controller.signal,
+    );
+    await sent(2);
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

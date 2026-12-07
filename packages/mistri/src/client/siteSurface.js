@@ -9,7 +9,7 @@
  */
 import { createElement } from 'react';
 import { $, api, currentEntry, findTable, go, refsFrom, state, subscribeWalk } from '@mistriwork/kit/client/core.js';
-import { mount, unmount } from '@mistriwork/kit/client/components/mount.js';
+import { mount, queryClient, unmount } from '@mistriwork/kit/client/components/mount.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
 import { dashViewKey, resourceOf } from '@mistriwork/kit/client/components/appRooms.js';
 import { registerIcons } from '@mistriwork/kit/client/components/Icon.js';
@@ -24,6 +24,7 @@ import { finishStartup } from '@mistriwork/kit/client/startup.js';
 import { syncHash } from '@mistriwork/kit/client/url.js';
 import { yesNoRule } from '@mistriwork/kit/client/yesNoRule.js';
 import { isFlagColumn } from '@mistriwork/engine/shared/schema.js';
+import { parseSsrHydration, remapSsrQueryKey, SSR_STATE_ELEMENT } from '../shared/ssrHydration.js';
 import { surfaceShell } from './surfaceShell.js';
 import { appColumnLabel } from './appLabels.js';
 import { activeApp, setAppCache } from './appState.js';
@@ -266,16 +267,32 @@ export async function bootPublicSite(me, appId, path) {
     await import('./components/sdk/commands.js');
     commandsReady = true;
   };
-  await Promise.all([
+  const content = $('content');
+  const topnav = $('topnav');
+  const [, , drawingMod] = await Promise.all([
     setMessageScope(app.id, { locale: app.ui?.locale, offered: app.ui?.languages, words: app.words }),
     ensureCommands(initialMatched.page),
+    content?.getAttribute('data-ssr') === 'page' ? import('./serverDrawing.js') : Promise.resolve(undefined),
   ]);
 
   state.stack = /** @type {any} */ (initialStack);
   /** @type {any} */ (state).navMode = 'replace';
 
-  const content = $('content');
-  const topnav = $('topnav');
+  /* Hydrate any server-dehydrated public query entries into the client QueryClient before the first mount so
+     definePage loaders, record/rows queries, and useRows/useRecord hooks skip duplicate initial fetches. */
+  const ssrStateEl = $(SSR_STATE_ELEMENT);
+  if (ssrStateEl) {
+    const rawSsrState = ssrStateEl.textContent;
+    ssrStateEl.remove();
+    const hydrated = parseSsrHydration(rawSsrState, app.id);
+    if (hydrated && hydrated.viewKey === initialMatched.viewKey) {
+      const clientScope = [app.id, sessionIdentity().epoch];
+      const now = Date.now();
+      for (const entry of hydrated.queries) {
+        queryClient.setQueryData(remapSsrQueryKey(entry.queryKey, app.id, clientScope), entry.data, { updatedAt: now });
+      }
+    }
+  }
   let handedOff = false;
   /** @type {() => void} */
   let stopNav = () => {};
@@ -290,6 +307,7 @@ export async function bootPublicSite(me, appId, path) {
       'app-hide-menu-search',
       'app-custom-gutter',
       'page-bare',
+      'page-viewport-fixed',
     );
     body.style.removeProperty('--site-max-width');
     const header = shellQuery('.topbar');
@@ -326,6 +344,7 @@ export async function bootPublicSite(me, appId, path) {
     }
 
     const bare = matched.dashboard.layout === 'bare';
+    const fixedViewport = matched.dashboard.viewport === 'fixed';
     const siteConfig = app.ui?.site;
     const hasSite = Boolean(siteConfig);
     const body = shellBody();
@@ -339,6 +358,7 @@ export async function bootPublicSite(me, appId, path) {
     }
     body.classList.toggle('app-custom-gutter', app.ui?.shell?.gutter !== undefined);
     body.classList.toggle('page-bare', bare);
+    body.classList.toggle('page-viewport-fixed', fixedViewport);
     const header = shellQuery('.topbar');
     if (header instanceof HTMLElement) applyHeaderShell(header, content, app.ui?.shell);
 
@@ -354,6 +374,10 @@ export async function bootPublicSite(me, appId, path) {
 
     const { footer, signInHref } = siteFooterOf(app);
     setTabTitle(matched.dashboard.label ? `${matched.dashboard.label} — ${wornName}` : wornName);
+    if (topnav && content.getAttribute('data-ssr') === 'page') {
+      content.querySelector(':scope > .page-body > .ssr-site-header')?.remove();
+    }
+    const takeOver = drawingMod?.takeServerDrawing(content, 'page');
     mount(
       content,
       createElement(
@@ -372,6 +396,7 @@ export async function bootPublicSite(me, appId, path) {
             })
           : null,
       ),
+      takeOver,
     );
   };
 

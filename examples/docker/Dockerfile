@@ -32,6 +32,12 @@ COPY packages/kit/package.json ./packages/kit/
 COPY packages/mistri/package.json ./packages/mistri/
 COPY packages/create-mistri/package.json ./packages/create-mistri/
 COPY packages/cloudflare/package.json ./packages/cloudflare/
+COPY packages/search-sqlite/package.json ./packages/search-sqlite/
+COPY packages/search-postgres/package.json ./packages/search-postgres/
+COPY packages/search-typesense/package.json ./packages/search-typesense/
+COPY packages/challenge-turnstile/package.json ./packages/challenge-turnstile/
+COPY packages/acp/package.json ./packages/acp/
+COPY packages/agent-ui/package.json ./packages/agent-ui/
 RUN npm ci --no-audit --no-fund
 
 # What `npm run build` reads (scripts/ci-parity.mjs holds this list to the build).

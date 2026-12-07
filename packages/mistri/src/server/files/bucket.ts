@@ -161,6 +161,22 @@ export class Bucket {
     await response.body?.cancel();
   }
 
+  /** Inspect an object's metadata without reading its bytes; undefined when there is none. */
+  async head(key: string): Promise<{ readonly size: number; readonly contentType?: string; readonly etag?: string } | undefined> {
+    const response = await this.send('HEAD', this.url(key), {});
+    await response.body?.cancel();
+    if (response.status === 404) return undefined;
+    if (!response.ok) await this.refused(response, `inspect ${key}`);
+    const length = Number(response.headers.get('content-length'));
+    const contentType = response.headers.get('content-type') ?? undefined;
+    const etag = response.headers.get('etag') ?? undefined;
+    return {
+      size: Number.isSafeInteger(length) && length >= 0 ? length : 0,
+      ...(contentType ? { contentType } : {}),
+      ...(etag ? { etag } : {}),
+    };
+  }
+
   /** The object, or the range of it asked for (`bytes=0-99`); undefined when there is none. */
   async get(key: string, range?: string): Promise<BucketRead | undefined> {
     const response = await this.send('GET', this.url(key), range ? { range } : {});

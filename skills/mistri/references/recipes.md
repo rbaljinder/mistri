@@ -171,7 +171,7 @@ Lintel's public side is this recipe. Look: Lumen or its own theme on Lumen
 
 ## Internal admin tool: people, requests, settings
 
-Look: Sage, or a small `extends: 'sage'` theme for people work, named in
+Look: Porcelain (or Parlor / a small `extends: 'parlor'` theme for warm people work), named in
 `theme: { preset }`; Mono for a dense ledger or config tool.
 
 - **Home** "Today", a to-do `dashboard`: embedded queues of what waits on the
@@ -241,6 +241,14 @@ apply: commandForm('Apply', 'submitApplication', [
   It is three-valued: an unanswered field is null, so `entry_ok = false`
   waits for a No; a bare word is read as its field's own kind, so
   `battery != no` against a choice compares the word `no`.
+
+## Local-first desktop & agent workbench apps
+
+- **Installable standalone app (`ui.pwa`)**: Local-first Apps using `auth: { mode: 'local' }` can opt into `ui: { pwa: true }` (with optional `shortName`) so Mistri natively serves `/manifest.webmanifest` (`display: 'standalone'`), `/sw.js`, and 192/512 PNG icons—enabling 1-click "Install as App" and Chrome `--app=` standalone windows out of the box.
+- **Full-bleed IDE / workbench viewport**: Pair `layout: 'bare'` with `viewport: 'fixed'` on `definePage({ layout: 'bare', viewport: 'fixed', ... })` to lock `html, body` and the page container to `100dvh × 100%` without outer browser scrollbars or `100vw` clipping, while leaving regular `layout: 'bare'` landing pages vertically scrollable.
+- **Live agent streams (`@mistriwork/agent-ui`)**: `page.useAgentStream(sessionId)` tracks transport (`connectionStatus`) separately from turn execution (`turnStatus`), so `streamStateToThreadMessage(stream)` returns `null` when connected and idle instead of showing an empty `"Streaming..."` card.
+- **ACP CLI runtimes (`@mistriwork/acp`)**: Call `checkAcpPresetAvailability('claude-code' | 'codex' | 'gemini')` before launching a coding-agent CLI to display installed vs. missing badges; missing binaries reject with a typed `AcpBinaryNotFoundError` (`code: 'ENOENT'`, `binary`, `installHint`) instead of crashing the server.
+- **Fast CLI bootstrap & optional packages**: Use `mistri migrate up --no-check` in CLI launchers that apply migrations on startup without running full `tsc` typechecking. When loading optional runtime dependencies (e.g. `playwright`), keep `mistri check` green by importing through a typed string variable: `const pkg: string = 'playwright'; const mod = await import(pkg);`.
 
 ## Anything else
 

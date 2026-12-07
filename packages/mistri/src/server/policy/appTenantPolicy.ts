@@ -21,6 +21,8 @@ import { captureAdministrationPolicy, type AdministrationPolicy } from '../tenan
 import { captureInvitationPolicy, type InvitationPolicy } from '../tenant/tenantInvitationModel.js';
 import type { PolicyDb } from './policyDb.js';
 import { captureSupportPolicy, type SupportPolicy } from '../tenant/tenantSupportChange.js';
+import { captureQuotaPolicy, type TenantQuotaPolicy } from '../tenant/tenantQuotas.js';
+import { captureSelfServePolicy, type TenantSelfServePolicy } from '../tenant/tenantSelfServe.js';
 
 export type TenantPolicyOwnership<S extends Record<string, string>> = {
   readonly [Table in keyof S]:
@@ -113,6 +115,10 @@ export interface AppTenantPolicy<S extends Record<string, string> = Record<strin
    * tenant has decisions at all is a switch per provider held in the store, set in Manage tenants.
    */
   readonly decisions?: TenantDecisionPolicy;
+  /** General per-tenant quotas (`maxSeats`, `maxStorageBytes`, `apiRequestsPerMinute`, optional dynamic `resolve`). */
+  readonly quotas?: TenantQuotaPolicy;
+  /** Opt-in PLG self-serve workspace/tenant creation policy. */
+  readonly selfServe?: TenantSelfServePolicy;
 }
 export interface TenantDecisionPolicy {
   readonly callsPerTenantPerDay?: number;
@@ -173,6 +179,8 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
       'resolvePublicRows',
       'assistant',
       'decisions',
+      'quotas',
+      'selfServe',
     ];
     if (input && typeof input === 'object' && !isProxy(input)) {
       const unknown = Reflect.ownKeys(input).find((key) => typeof key !== 'string' || !fields.includes(key));
@@ -348,6 +356,8 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
         ...(retention === undefined ? {} : { retentionDays: retention }),
       });
     }
+    const quotas = Object.hasOwn(raw, 'quotas') ? section('quotas', () => captureQuotaPolicy(raw.quotas)) : undefined;
+    const selfServe = Object.hasOwn(raw, 'selfServe') ? section('selfServe', () => captureSelfServePolicy(raw.selfServe)) : undefined;
     return Object.freeze({
       kind: 'tenant',
       appId: raw.appId as string,
@@ -371,6 +381,8 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
         : { public: publicReads, resolvePublicRows: raw.resolvePublicRows as NonNullable<AppTenantPolicy<S, Rows>['resolvePublicRows']> }),
       ...(assistant === undefined ? {} : { assistant }),
       ...(decisions === undefined ? {} : { decisions }),
+      ...(quotas === undefined ? {} : { quotas }),
+      ...(selfServe === undefined ? {} : { selfServe }),
     });
   } catch (error) {
     // Already this refusal, with its reason: wrapped again, the console read the fixed sentence twice.

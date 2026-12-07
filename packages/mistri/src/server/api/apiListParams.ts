@@ -3,6 +3,17 @@ import { addressFilterValue, addressSortValue } from '@mistriwork/engine/shared/
 import { reservedKeys } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 
 const CONTROLS = new Set(['limit', 'cursor', 'fields', 'sort', 'count', 'segment', 'q', 'offset', 'where', 'totals']);
+const FILTER_OP_PARAM = /^([A-Za-z_][A-Za-z0-9_.]*)\[(ne|contains|startsWith|isNull)\]$(?![\s\S])/;
+const TIMESTAMP_ENDPOINT = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})';
+const TIMESTAMP_RANGE = new RegExp(`^(${TIMESTAMP_ENDPOINT})?\\.\\.(${TIMESTAMP_ENDPOINT})?$(?![\\s\\S])`);
+
+type ApiFilterLexeme =
+  | { readonly kind: 'values'; readonly values: readonly string[] }
+  | { readonly kind: 'range'; readonly min?: string; readonly max?: string }
+  | { readonly kind: 'ne'; readonly value: string }
+  | { readonly kind: 'contains'; readonly value: string }
+  | { readonly kind: 'startsWith'; readonly value: string }
+  | { readonly kind: 'isNull'; readonly value: string };
 const LIMITS = { bytes: 16384, parameters: 64, cursorBytes: 4096, values: 100 } as const;
 function fail(reason: string): never {
   throw new Error(`API list parameters: ${reason}.`);
@@ -115,6 +126,11 @@ export function parseApiListParams(
       parameters.set(name, value);
       continue;
     }
+    const opMatch = FILTER_OP_PARAM.exec(name);
+    if (opMatch && filters.has(opMatch[1]!)) {
+      parameters.set(name, value);
+      continue;
+    }
     if (reservedKeys.has(name) || (!filters.has(name) && !['limit', 'cursor', 'fields', 'sort', 'count', 'segment'].includes(name)))
       fail('unknown or unsupported parameter');
     parameters.set(name, value);
@@ -143,17 +159,29 @@ export function parseApiListParams(
   const order = parameters.has('sort') ? addressSortValue(parameters.get('sort')!) : [];
   if (!order || new Set(order.map((item) => item.field)).size !== order.length || order.some((item) => !sorts.has(item.field)))
     fail('sort contains malformed, duplicate or unexposed fields');
-  const predicates: Array<{ field: string; value: NonNullable<ReturnType<typeof addressFilterValue>> }> = [];
-  for (const [field, raw] of parameters)
-    if (filters.has(field)) {
+  const predicates: Array<{ field: string; value: ApiFilterLexeme }> = [];
+  for (const [paramName, raw] of parameters) {
+    const opMatch = FILTER_OP_PARAM.exec(paramName);
+    if (opMatch && filters.has(opMatch[1]!)) {
+      const field = opMatch[1]!;
+      const op = opMatch[2] as 'ne' | 'contains' | 'startsWith' | 'isNull';
+      if (!raw.length) fail('empty operator filter value');
+      predicates.push({ field, value: { kind: op, value: raw } });
+      continue;
+    }
+    if (filters.has(paramName)) {
+      const field = paramName;
       if (comma(raw).length > LIMITS.values) fail('too many filter values');
-      // API-only DATE range spelling. The browser grammar is unchanged and the
-      // scalar codec, not this lexical recognition, proves calendar validity.
+      // API-only DATE and ISO-8601 timestamp range spellings. The browser grammar is unchanged and the
+      // scalar codec, not this lexical recognition, proves calendar/instant validity.
       const dateRange = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$(?![\s\S])/.exec(raw);
+      const tsRange = !dateRange ? TIMESTAMP_RANGE.exec(raw) : null;
       const value =
         dateRange && (dateRange[1] || dateRange[2])
           ? { kind: 'range' as const, ...(dateRange[1] ? { min: dateRange[1] } : {}), ...(dateRange[2] ? { max: dateRange[2] } : {}) }
-          : addressFilterValue(raw);
+          : tsRange && (tsRange[1] || tsRange[2])
+            ? { kind: 'range' as const, ...(tsRange[1] ? { min: tsRange[1] } : {}), ...(tsRange[2] ? { max: tsRange[2] } : {}) }
+            : addressFilterValue(raw);
       if (!value || (raw.includes('..') && value.kind !== 'range')) fail('malformed or unsupported range syntax');
       // The browser grammar trims presentation-friendly values. An API equality
       // must preserve decoded text exactly, or padded text silently targets a
@@ -161,6 +189,7 @@ export function parseApiListParams(
       if (value.kind === 'range' && raw !== raw.trim()) fail('padded range syntax');
       predicates.push({ field, value: value.kind === 'values' ? { kind: 'values', values: raw.split(',') } : value });
     }
+  }
   return {
     stage: 'list-parameter-lexemes' as const,
     typeValidation: 'pending' as const,

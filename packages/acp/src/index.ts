@@ -2,7 +2,7 @@
  * `@mistriwork/acp`: Agent Client Protocol (ACP) v1 host runtime, stdio MCP client,
  * and coding-agent CLI presets for Mistri Apps.
  */
-export { ACP_PROTOCOL_VERSION } from './types.js';
+export { ACP_PROTOCOL_VERSION, AcpBinaryNotFoundError } from './types.js';
 export type {
   AcpAgentCapabilities,
   AcpAuthMethod,
@@ -19,6 +19,7 @@ export type {
   AcpMcpServerSpec,
   AcpPermissionOption,
   AcpPlanEntry,
+  AcpPresetName,
   AcpPromptBlock,
   AcpPromptResult,
   AcpRequestPermissionParams,
@@ -31,8 +32,8 @@ export { buildSafeChildEnv, killProcessTree, spawnManagedSubprocess } from './en
 export { createAcpClient } from './client.js';
 export { createAcpAgentRuntime } from './adapter.js';
 export type { AcpAgentRuntime, AcpAgentRuntimeOptions } from './adapter.js';
-export { claudeCodeAcp, codexAcp, customAcp, geminiAcp } from './presets.js';
-export type { PresetBaseOptions } from './presets.js';
+export { checkAcpPresetAvailability, claudeCodeAcp, codexAcp, customAcp, geminiAcp } from './presets.js';
+export type { AcpPresetAvailability, PresetBaseOptions } from './presets.js';
 export { createWorkspaceSandbox, createWorktreeSandbox } from './worktree.js';
 export type { WorkspaceSandbox, WorkspaceSandboxOptions, WorktreeSandbox, WorktreeSandboxOptions } from './worktree.js';
 export { createCliAgentAdapter } from './cliAdapter.js';

@@ -103,7 +103,9 @@ test('boolean is strict, unsupported columns/options and unexposed/reserved fiel
   const valid = ajv.compile(fixture('boolean').parameter().schema);
   assert.equal(valid([true, false]), true);
   for (const value of [['true'], [1], [null], 'true..false']) assert.equal(valid(value), false);
-  for (const type of ['timestamp', 'jsonb', 'bytea', 'numeric', 'money']) assert.throws(() => fixture(type).parameter());
+  for (const type of ['jsonb', 'bytea', 'money']) assert.throws(() => fixture(type).parameter());
+  assert.ok(fixture('timestamp').parameter().schema);
+  assert.ok(fixture('numeric').parameter().schema);
   const f = fixture();
   assert.throws(() => createApiFilterParameter('value', f.operation, f.schema, {} as never));
   assert.throws(() => createApiFilterParameter('id', f.operation, f.schema, { integers: 'number' }));

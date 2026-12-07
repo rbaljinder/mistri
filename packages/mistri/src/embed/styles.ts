@@ -16,8 +16,9 @@
  * (a chart, a look) comes after, as its `<link>` would when served.
  */
 const texts: string[] = [];
-let made: CSSStyleSheet[] = [];
-let holders = 0;
+const made: CSSStyleSheet[] = [];
+const targets = new Map<Document | ShadowRoot, number>();
+const fallbackTags = new WeakMap<ShadowRoot, HTMLStyleElement[]>();
 
 function ours(): CSSStyleSheet[] {
   while (made.length < texts.length) {
@@ -28,27 +29,53 @@ function ours(): CSSStyleSheet[] {
   return made;
 }
 
-function apply(): void {
-  const mine = new Set(made);
-  const theirs = document.adoptedStyleSheets.filter((sheet) => !mine.has(sheet));
-  document.adoptedStyleSheets = holders > 0 ? [...theirs, ...ours()] : theirs;
+function supportsAdopted(target: Document | ShadowRoot): boolean {
+  return typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in target && Array.isArray(target.adoptedStyleSheets);
+}
+
+function applyTo(target: Document | ShadowRoot): void {
+  const active = (targets.get(target) ?? 0) > 0;
+  if (supportsAdopted(target)) {
+    const mine = new Set(made);
+    const theirs = target.adoptedStyleSheets.filter((sheet) => !mine.has(sheet));
+    target.adoptedStyleSheets = active ? [...theirs, ...ours()] : theirs;
+    return;
+  }
+  if (typeof ShadowRoot !== 'undefined' && target instanceof ShadowRoot) {
+    const tags = fallbackTags.get(target) ?? [];
+    if (!active) {
+      for (const tag of tags) tag.remove();
+      fallbackTags.delete(target);
+      return;
+    }
+    while (tags.length < texts.length) {
+      const tag = document.createElement('style');
+      tag.setAttribute('data-mistri-shadow-style', '');
+      tag.textContent = texts[tags.length] ?? '';
+      target.prepend(tag);
+      tags.push(tag);
+    }
+    fallbackTags.set(target, tags);
+  }
 }
 
 /** A stylesheet the shell imported (called by the build's CSS modules, once each, in import order). */
 export function adoptCss(css: string): void {
   texts.push(css);
-  if (holders > 0) apply();
+  for (const target of targets.keys()) applyTo(target);
 }
 
-/** A mistri element is on the page: the sheets are adopted. Returns the release. */
-export function holdStyles(): () => void {
-  holders++;
-  apply();
+/** A mistri element is on the page (or inside an open ShadowRoot): the sheets are adopted. Returns the release. */
+export function holdStyles(target: Document | ShadowRoot = document): () => void {
+  targets.set(target, (targets.get(target) ?? 0) + 1);
+  applyTo(target);
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    holders--;
-    apply();
+    const next = (targets.get(target) ?? 1) - 1;
+    if (next <= 0) targets.delete(target);
+    else targets.set(target, next);
+    applyTo(target);
   };
 }

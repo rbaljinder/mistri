@@ -159,6 +159,77 @@ describe('useAgentStream', () => {
     expect(screen.getByTestId('count').textContent).toBe('3');
     expect(screen.getByTestId('last-seq').textContent).toBe('9');
   });
+
+  test('distinguishes open idle SSE connection from active streaming and paused approval turns', async () => {
+    const encoder = new TextEncoder();
+    let pushChunk!: (chunk: string) => void;
+    let finishStream!: () => void;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        pushChunk = (chunk: string) => controller.enqueue(encoder.encode(chunk));
+        finishStream = () => controller.close();
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    );
+
+    function Harness() {
+      const s = useAgentStream('s-idle');
+      return (
+        <div>
+          <span data-testid="status">{s.status}</span>
+          <span data-testid="conn">{s.connectionStatus}</span>
+          <span data-testid="turn">{s.turnStatus}</span>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    act(() => {
+      pushChunk('event: hello\ndata: {"sessionId":"s-idle"}\n\n');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('conn').textContent).toBe('open');
+    });
+    expect(screen.getByTestId('turn').textContent).toBe('idle');
+    expect(screen.getByTestId('status').textContent).toBe('idle');
+
+    act(() => {
+      pushChunk('id: 1\nevent: agent\ndata: {"seq":1,"sessionId":"s-idle","timestamp":1,"event":"turn.start","data":{}}\n\n');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('turn').textContent).toBe('streaming');
+    });
+    expect(screen.getByTestId('status').textContent).toBe('streaming');
+
+    act(() => {
+      pushChunk(
+        'id: 2\nevent: agent\ndata: {"seq":2,"sessionId":"s-idle","timestamp":2,"event":"permission_request","data":{"id":"p1","tool":"exec","summary":"Run tests"}}\n\n',
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('turn').textContent).toBe('paused');
+    });
+
+    act(() => {
+      pushChunk(
+        'id: 3\nevent: agent\ndata: {"seq":3,"sessionId":"s-idle","timestamp":3,"event":"permission_resolved","data":{"id":"p1"}}\n\n',
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('turn').textContent).toBe('streaming');
+    });
+
+    act(() => {
+      pushChunk('id: 4\nevent: agent\ndata: {"seq":4,"sessionId":"s-idle","timestamp":4,"event":"done","data":{}}\n\n');
+      finishStream();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('turn').textContent).toBe('done');
+    });
+    expect(screen.getByTestId('conn').textContent).toBe('closed');
+  });
 });
 
 describe('useAgentStreams', () => {

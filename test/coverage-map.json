@@ -1546,6 +1546,27 @@
       "id": "package-export-mcp",
       "surface": ["package: export ./mcp"],
       "tests": [{ "file": "test/mcp-client-bridge.test.ts" }]
+    },
+    {
+      "id": "auth-modern-plugins",
+      "surface": [
+        "dsl: app: auth.emailOtp",
+        "dsl: app: auth.emailOtp.expiresIn",
+        "dsl: app: auth.emailOtp.otpLength",
+        "dsl: app: auth.magicLink",
+        "dsl: app: auth.magicLink.expiresIn",
+        "dsl: app: auth.passkey",
+        "dsl: app: auth.passkey.rpID",
+        "dsl: app: auth.passkey.rpName",
+        "dsl: app: auth.twoFactor",
+        "dsl: app: auth.twoFactor.issuer"
+      ],
+      "tests": [{ "file": "test/wave-b-saas.test.ts" }]
+    },
+    {
+      "id": "cli-flag-no-check",
+      "surface": ["cli: flag --no-check"],
+      "tests": [{ "file": "test/wave-a-hardening.test.ts" }]
     }
   ],
   "unmapped": []

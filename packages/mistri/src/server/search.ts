@@ -9,8 +9,10 @@ export {
   plugSearch,
   searchProviderOf,
   type SearchDocument,
+  type SearchHit,
   type SearchIndex,
   type SearchProvider,
+  type SearchResultPage,
   type SearchScope,
 } from './app/searchProvider.js';
 export { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from './app/memorySearch.js';

@@ -390,6 +390,22 @@ export function identityProblems(app: AppDef, services: readonly FederatedProvid
 /* The OAuth authorization server's entry (api/oauthConfig.ts says what it is for) is read here, beside the identity
    providers', so that reading the config file loads nothing of the server that issues. */
 
+export interface OAuthConfidentialClientConfig {
+  readonly id: string;
+  /** Environment variable holding the confidential client secret (recommended in config files). */
+  readonly secretEnv?: string;
+  /** Direct secret (for programmatic/test wiring; disallowed in mistri.json files). */
+  readonly secret?: string;
+  /** App roles this M2M client may obtain (bounded by oauthRoleCeiling / api.roles). */
+  readonly roles: readonly string[];
+  /** Optional explicit operation scopes restricting this client's tokens. */
+  readonly operations?: readonly string[];
+  /** Optional fixed tenant ID for tenant Apps. */
+  readonly tenantId?: string;
+  /** Short-lived access token TTL in seconds (60..3600, default 900). */
+  readonly ttlSeconds?: number;
+}
+
 export interface OAuthServerConfig {
   kind: 'oauth';
   name: string;
@@ -399,9 +415,12 @@ export interface OAuthServerConfig {
   roles?: string[];
   /** The hosts a registered client may send people back to. Absent: any https host, loopback, or a private-use scheme. */
   redirectHosts?: string[];
+  /** Confidential M2M clients allowed to use `grant_type=client_credentials`. */
+  clients?: OAuthConfidentialClientConfig[];
 }
 
-const OAUTH_KEYS = ['name', 'kind', 'apps', 'roles', 'redirectHosts'] as const;
+const OAUTH_KEYS = ['name', 'kind', 'apps', 'roles', 'redirectHosts', 'clients'] as const;
+const OAUTH_CLIENT_KEYS = ['id', 'secretEnv', 'roles', 'operations', 'tenantId', 'ttlSeconds'] as const;
 
 /** A host name as a URL spells it: letters, digits, dots and hyphens, or a bracketed IPv6 literal. */
 const OAUTH_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])$/;
@@ -413,6 +432,51 @@ const oauthNames = (value: unknown, where: string, field: string, what: string):
   if (new Set(value).size !== value.length) throw new Error(`${where} names the same entry twice in "${field}".`);
   return [...(value as string[])];
 };
+
+function parseConfidentialClients(raw: unknown, where: string): OAuthConfidentialClientConfig[] {
+  if (!Array.isArray(raw)) throw new Error(`${where} has "clients" that is not a list of confidential M2M client entries.`);
+  const seen = new Set<string>();
+  return raw.map((item, idx) => {
+    const at = `${where}.clients[${idx}]`;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${at} must be an object.`);
+    const rec = item as Record<string, unknown>;
+    const stray = Object.keys(rec).find((key) => !(OAUTH_CLIENT_KEYS as readonly string[]).includes(key));
+    if (stray) throw new Error(`${at} takes no "${stray}". It takes: ${OAUTH_CLIENT_KEYS.join(', ')}.`);
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id || !/^[a-zA-Z0-9._-]{2,128}$/.test(id)) throw new Error(`${at}.id must be 2–128 characters of letters, digits, ., _, -.`);
+    if (seen.has(id)) throw new Error(`${where} lists confidential client "${id}" twice.`);
+    seen.add(id);
+    const secretEnv = typeof rec.secretEnv === 'string' ? rec.secretEnv.trim() : '';
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(secretEnv)) {
+      throw new Error(`${at}.secretEnv must name an environment variable holding the client secret (e.g. "BILLING_M2M_SECRET").`);
+    }
+    const roles = oauthNames(rec.roles, at, 'roles', 'App roles');
+    const operations = rec.operations === undefined ? undefined : oauthNames(rec.operations, at, 'operations', 'operation IDs');
+    const tenantId =
+      rec.tenantId === undefined
+        ? undefined
+        : typeof rec.tenantId === 'string' && rec.tenantId.trim()
+          ? rec.tenantId.trim()
+          : (() => {
+              throw new Error(`${at}.tenantId must be a non-empty string.`);
+            })();
+    let ttlSeconds: number | undefined;
+    if (rec.ttlSeconds !== undefined) {
+      if (typeof rec.ttlSeconds !== 'number' || !Number.isSafeInteger(rec.ttlSeconds) || rec.ttlSeconds < 60 || rec.ttlSeconds > 3600) {
+        throw new Error(`${at}.ttlSeconds must be an integer between 60 and 3600.`);
+      }
+      ttlSeconds = rec.ttlSeconds;
+    }
+    return {
+      id,
+      secretEnv,
+      roles,
+      ...(operations ? { operations } : {}),
+      ...(tenantId ? { tenantId } : {}),
+      ...(ttlSeconds !== undefined ? { ttlSeconds } : {}),
+    };
+  });
+}
 
 /** An entry of kind "oauth", checked. Throws naming the field. */
 export function oauthConnectionOf(entry: Record<string, unknown>, where: string): OAuthServerConfig {
@@ -433,12 +497,14 @@ export function oauthConnectionOf(entry: Record<string, unknown>, where: string)
       );
     }
   }
+  const clients = entry.clients === undefined ? undefined : parseConfidentialClients(entry.clients, where);
   return {
     kind: 'oauth',
     name,
     apps,
     ...(roles ? { roles } : {}),
     ...(redirectHosts ? { redirectHosts } : {}),
+    ...(clients ? { clients } : {}),
   };
 }
 

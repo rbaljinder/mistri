@@ -397,6 +397,7 @@ export class CachedShardDirectory {
   private routerCache?: CacheEntry<ShardRouter>;
   private routerInFlight?: Promise<ShardRouter>;
   private epoch = 0;
+  private readonly listeners = new Set<(event?: TopologyChangeEvent) => void>();
   private readonly unsubscribe: () => void;
   private readonly ttlMs: number;
   private readonly maxEntries: number;
@@ -412,10 +413,24 @@ export class CachedShardDirectory {
     this.unsubscribe = underlying.onTopologyChange((event) => {
       if (event?.kind === 'lookup') {
         this.invalidateLookup(event.resource, event.lookupKey);
-        return;
+      } else {
+        this.invalidateAll();
       }
-      this.invalidateAll();
+      for (const listener of this.listeners) {
+        try {
+          listener(event);
+        } catch {
+          // Listener failures must not disrupt other topology subscribers.
+        }
+      }
     });
+  }
+
+  onTopologyChange(listener: (event?: TopologyChangeEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   private putLru<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {

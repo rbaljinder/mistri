@@ -218,4 +218,53 @@ describe('the hooks against the headless host', () => {
     fireEvent.click(screen.getByText('Run'));
     await screen.findByText(/^refused: The surface "leads"/);
   });
+
+  it('exposes useInfiniteRows, useViewer, useFlags, useFormat, useAnalytics, and caller-provided queryClient + dehydratedState', async () => {
+    const { dehydrate, QueryClient } = await import('@tanstack/react-query');
+    const { useAnalytics, useFlags, useFormat, useInfiniteRows, useViewer } = await import('./headless.js');
+    const serverClient = new QueryClient();
+    serverClient.setQueryData(['mistri-ui', 'rows', 'compass', 'leads', 'lead', { show: ['id', 'name'], keys: true, page: 'leads' }], {
+      pages: [{ rows: [{ id: 99, name: 'SSR Lead' }], more: false }],
+      pageParams: [0],
+    });
+    const dehydratedState = dehydrate(serverClient);
+    const sharedClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: false } } });
+
+    function HeadlessSummary() {
+      const rows = useInfiniteRows('lead', { show: ['id', 'name'] });
+      const viewer = useViewer();
+      const flags = useFlags();
+      const fmt = useFormat();
+      const analytics = useAnalytics();
+      analytics.emit('viewed');
+      return (
+        <div>
+          <span data-testid="lead-name">{String(rows.data?.[0]?.name ?? '')}</span>
+          <span data-testid="viewer">{viewer.signedIn ? 'in' : 'out'}</span>
+          <span data-testid="flags">{flags.ready ? 'ready' : 'pending'}</span>
+          <span data-testid="num">{fmt.number(1234)}</span>
+        </div>
+      );
+    }
+
+    render(
+      <Provider
+        endpoint="/api/mistri"
+        app="compass"
+        surface="leads"
+        queryClient={sharedClient}
+        dehydratedState={dehydratedState}
+        initialSurface={SURFACE}
+      >
+        <HeadlessSummary />
+      </Provider>,
+    );
+
+    // Renders synchronously from initialSurface + dehydratedState without hitting /api/view/run.
+    expect(screen.getByTestId('lead-name')).toHaveTextContent('SSR Lead');
+    expect(screen.getByTestId('viewer')).toHaveTextContent('in');
+    expect(screen.getByTestId('flags')).toHaveTextContent('ready');
+    expect(screen.getByTestId('num')).toHaveTextContent('1,234');
+    expect(server.asked.some((each) => each.url.includes('/api/view/run'))).toBe(false);
+  });
 });

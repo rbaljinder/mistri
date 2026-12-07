@@ -335,6 +335,14 @@ export interface AppSignIn {
   defaultRole: string;
   /** Session timeout policy (`auth.session`): sliding idle window and/or hard absolute lifetime in seconds. */
   session?: AppSessionPolicy;
+  /** Opt-in TOTP + backup-code MFA (`better-auth/plugins/two-factor`). */
+  twoFactor?: boolean | Readonly<{ issuer?: string }>;
+  /** Opt-in passwordless email magic-link sign-in (`better-auth/plugins/magic-link`). */
+  magicLink?: boolean | Readonly<{ expiresIn?: number }>;
+  /** Opt-in one-time email verification/sign-in codes (`better-auth/plugins/email-otp`). */
+  emailOtp?: boolean | Readonly<{ expiresIn?: number; otpLength?: number }>;
+  /** Opt-in WebAuthn passkeys (requires optional `@better-auth/passkey` package). */
+  passkey?: boolean | Readonly<{ rpID?: string; rpName?: string }>;
 }
 
 /** Parsed `auth.session` timeouts, in seconds. */
@@ -810,6 +818,8 @@ export interface AppDashboardView extends ServedDashboardView {
   /** `layout: 'bare'` (a free-form page): no sidebar and no top bar, the page's component owns the whole window; its title
       stays for a screen reader and the tab (appViews.ts). */
   layout?: 'bare';
+  /** `viewport: 'fixed'` (a free-form page): lock html/body and the room container to 100dvh with no outer browser scrollbars (for full-bleed IDEs/workbenches). */
+  viewport?: 'fixed';
   /** A short plain-text introduction shown under the dashboard heading; it may greet `{me.name}` too. */
   description?: string;
   /** The menu's mark for it, one of the App icons (appIcons.ts). */

@@ -171,9 +171,8 @@ export async function runJobsCommand(
       if (typeof named === 'string') return fail(named);
       job = named;
       const binding = { appId: app.id, source: { id: source.id, connection: source.connection }, storeId: policy.storeId };
-      deployment = tenantJobDeployment(module, { binding, commands });
-      // The job store is kept with the tenant store, on the App's own source.
       target = 'url' in source && source.url ? { postgres: source.url } : { sqlite: (source as { existingPath: string }).existingPath };
+      deployment = tenantJobDeployment(module, { binding, commands, maxWriters: 'postgres' in target ? 64 : 1 });
       const tenant = flags['--tenant'];
       if (job.realm === 'platform') {
         if (tenant !== undefined) return fail(`"${job.id}" runs once on the platform, not per tenant: leave out --tenant.`);
@@ -200,7 +199,11 @@ export async function runJobsCommand(
       job = named;
 
       // The job store sits beside the commands its jobs run, as a start finds it (jobLoader.ts prepareJobs).
-      deployment = jobDeployment(module, { appId: app.id, commands });
+      const anchorCmd = commands[job.command.id] ?? Object.values(commands)[0];
+      const probeConnName = (anchorCmd ? app.sources?.[anchorCmd.source]?.connection : undefined) ?? app.connection;
+      const probeConn = registry.configs().find((each) => each.id === probeConnName || each.name === probeConnName);
+      const maxWriters = probeConn && /^postgres(?:ql)?:\/\//i.test(probeConn.url.trim()) ? 64 : 1;
+      deployment = jobDeployment(module, { appId: app.id, commands, maxWriters });
       const connectionName = app.sources?.[deployment.sourceId]?.connection ?? app.connection;
       const connection = registry.configs().find((each) => each.id === connectionName || each.name === connectionName);
       if (!connection)

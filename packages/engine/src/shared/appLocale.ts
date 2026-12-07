@@ -88,3 +88,13 @@ export function resolveLocale(sources: {
     canonicalLocale(sources.person) ?? canonicalLocale(sources.tenant) ?? canonicalLocale(sources.browser) ?? canonicalLocale(sources.app)
   );
 }
+
+/** ISO 639-1 primary language subtags whose writing system runs right-to-left. */
+const RTL_LANGUAGES = new Set(['ar', 'arc', 'dv', 'fa', 'he', 'iw', 'ku', 'nqo', 'ps', 'sd', 'ug', 'ur', 'yi']);
+
+/** Writing direction (`'rtl'` or `'ltr'`) for a BCP 47 locale tag (`ar-EG` → `'rtl'`, `en-US` → `'ltr'`). */
+export function localeDirection(locale: string | undefined): 'ltr' | 'rtl' {
+  if (!locale) return 'ltr';
+  const primary = locale.trim().split(/[-_]/)[0]?.toLowerCase();
+  return primary && RTL_LANGUAGES.has(primary) ? 'rtl' : 'ltr';
+}

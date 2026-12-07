@@ -10,7 +10,7 @@
  * local detail: the path, the headers, and the bodies both ways, bounded.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { observing, parseTraceparent, startSpan, tracing, withSpan, type Span } from '../../adapters/telemetry/trace.js';
+import { log, observing, parseTraceparent, startSpan, tracing, withSpan, type Span } from '../../adapters/telemetry/trace.js';
 
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 /* Every fixed API path the servers answer, as themselves. Anything else under
@@ -165,7 +165,9 @@ export function traceRequest(req: IncomingMessage, res: ServerResponse, handle: 
     remote: parseTraceparent(req.headers.traceparent, req.headers.tracestate),
     attributes: { 'http.request.method': method, 'http.route': route, 'url.scheme': 'http', 'network.protocol.version': req.httpVersion },
   });
-  requests.set(req, { span, method });
+  const startedAt = performance.now();
+  const state = { span, method, route, appId: undefined as string | undefined, discarded: false };
+  requests.set(req, state);
   const exchange = observing() ? keepExchange(req, res, span) : undefined;
   if (observing() && !res.headersSent) res.setHeader('x-mistri-trace', span.traceId);
   res.once('close', () => {
@@ -173,20 +175,41 @@ export function traceRequest(req: IncomingMessage, res: ServerResponse, handle: 
     if (status !== undefined) span.setAttribute('http.response.status_code', status);
     /* A request the browser gave up on — a navigation away, a superseded
        fetch — is not a failure of the server's: said as aborted, apart from errors. */
-    if (status === undefined || !res.writableFinished) span.setAttribute('mistri.request.aborted', true);
+    const aborted = status === undefined || !res.writableFinished;
+    if (aborted) span.setAttribute('mistri.request.aborted', true);
     else if (status >= 500) span.fail(String(status));
+    if (!state.discarded) {
+      const level =
+        !aborted && status !== undefined && status >= 500 ? 'error' : !aborted && status !== undefined && status >= 400 ? 'warn' : 'info';
+      withSpan(span, () =>
+        log(level, 'http', `${method} ${state.route}`, {
+          attributes: {
+            'http.request.method': method,
+            'http.route': state.route,
+            ...(status !== undefined ? { 'http.response.status_code': status } : {}),
+            'mistri.duration_ms': Math.round((performance.now() - startedAt) * 100) / 100,
+            ...(aborted ? { 'mistri.request.aborted': true } : {}),
+            ...(state.appId ? { 'mistri.app.id': state.appId } : {}),
+          },
+        }),
+      );
+    }
     exchange?.();
     span.end();
   });
   withSpan(span, handle);
 }
 
-const requests = new WeakMap<IncomingMessage, { span: Span; method: string }>();
+const requests = new WeakMap<IncomingMessage, { span: Span; method: string; route: string; appId?: string; discarded: boolean }>();
 const VITE_PATH = /^\/(?:@vite\/|@react-refresh|@fs\/|@id\/|node_modules\/)/;
 
 /** The App a request was served for, by its id: what the observer lists a request under. */
 export function servedApp(req: IncomingMessage, appId: string | undefined): void {
-  if (appId) requests.get(req)?.span.setAttribute('mistri.app.id', appId);
+  const traced = requests.get(req);
+  if (appId && traced) {
+    traced.appId = appId;
+    traced.span.setAttribute('mistri.app.id', appId);
+  }
 }
 
 /**
@@ -199,17 +222,20 @@ export function routedPath(req: IncomingMessage, path: string | undefined): void
   const traced = requests.get(req);
   if (!traced) return;
   if (path === undefined) {
+    traced.route = '/{unrouted}';
     traced.span.rename(`${traced.method} /{unrouted}`);
     traced.span.setAttribute('http.route', '/{unrouted}');
     return;
   }
   if (path.startsWith('/_mistri/') || path === '/healthz' || path === '/readyz') {
+    traced.discarded = true;
     traced.span.discard();
     return;
   }
   /* Vite's own paths in dev (`/@vite/client`, `/@react-refresh`) are files
      as the browser asked for them, whatever an App at the root reads them as. */
   const route = VITE_PATH.test((req.url ?? '/').split('?')[0]) ? '/{asset}' : routeTemplate(path);
+  traced.route = route;
   traced.span.rename(`${traced.method} ${route}`);
   traced.span.setAttribute('http.route', route);
 }

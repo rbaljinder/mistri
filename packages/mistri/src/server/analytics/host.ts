@@ -51,6 +51,8 @@ export async function openAnalyticsHost(options: {
   /** How long a row rests before a sink is sent it, so a slower writer's lower id is not passed over. */
   readonly settleMs?: number;
   readonly onSinkError?: (sink: string, message: string) => void;
+  /** Called when a sink permanently refuses a batch (non-retryable 4xx) and the host skips past it to prevent head-of-line stalling. */
+  readonly onSinkRejected?: (sink: string, info: { readonly fromId: number; readonly toId: number; readonly count: number }) => void;
 }): Promise<AnalyticsHost> {
   const { configuration, app } = options,
     declaration = app.app.analytics;
@@ -112,11 +114,30 @@ export async function openAnalyticsHost(options: {
       for (const sink of sinks) {
         try {
           for (let batch = 0; batch < 20; batch++) {
+            const now = Date.now();
+            const settleMs = options.settleMs ?? 2000;
             const result = await deliverAnalyticsBatch(store, sink, {
-              now: Date.now(),
+              now,
               ...(options.settleMs === undefined ? {} : { settleMs: options.settleMs }),
             });
-            if (result.status === 'rejected') throw new Error('The sink refused a batch; it will be sent again.');
+            if (result.status === 'rejected') {
+              const position = await store.ensureCursor(sink.id, now);
+              const rejectedEvents = await store.readAfter(position, sink.batch, now - settleMs);
+              if (rejectedEvents.length > 0) {
+                const lastId = rejectedEvents.at(-1)!.id;
+                await store.advanceCursor(sink.id, position, lastId, now);
+                options.onSinkRejected?.(sink.id, {
+                  fromId: rejectedEvents[0]!.id,
+                  toId: lastId,
+                  count: rejectedEvents.length,
+                });
+              }
+              options.onSinkError?.(
+                sink.id,
+                `The sink permanently refused ${rejectedEvents.length} event(s); skipped past the rejected batch to prevent head-of-line stalling.`,
+              );
+              continue;
+            }
             if (result.status === 'empty') break;
           }
           reported.delete(sink.id);

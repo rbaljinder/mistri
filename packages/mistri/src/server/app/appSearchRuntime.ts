@@ -247,27 +247,36 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
     return ids.length ? { op: 'in' as const, value: ids.map((id) => keyValue(found, id)) } : { op: 'isNull' as const, value: undefined };
   };
 
-  const filterFor = async (table: string, filter: Filter | undefined): Promise<Filter | undefined> => {
+  const filterFor = async (
+    table: string,
+    filter: Filter | undefined,
+  ): Promise<{ readonly filter: Filter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
-    if (!found) return filter;
+    if (!found) return { filter };
+    let rankedIds: string[] | undefined;
     const groups = await Promise.all(
       filter.groups.map((group) =>
         Promise.all(
           group.map(async (condition): Promise<Condition> => {
             const searched = await asSearched(found, condition.column, condition.op, condition.value);
             if (!searched) return condition;
+            if (searched.op === 'in' && !rankedIds) rankedIds = searched.value.map(String);
             return searched.op === 'in' ? { column: found.key, op: 'in', value: searched.value } : { column: found.key, op: 'isNull' };
           }),
         ),
       ),
     );
-    return { groups };
+    return { filter: { groups }, ...(rankedIds ? { rankKey: found.key, rankedIds } : {}) };
   };
 
   /* A breakdown filters by paths; only a bare path — a column of its own table — can be one the index holds. */
-  const viewFilterFor = async (table: string, filter: ViewFilter | undefined): Promise<ViewFilter | undefined> => {
+  const viewFilterFor = async (
+    table: string,
+    filter: ViewFilter | undefined,
+  ): Promise<{ readonly filter: ViewFilter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
-    if (!found) return filter;
+    if (!found) return { filter };
+    let rankedIds: string[] | undefined;
     const groups = await Promise.all(
       filter.groups.map((group) =>
         Promise.all(
@@ -276,6 +285,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
               return condition;
             const searched = await asSearched(found, condition.path, condition.op, condition.value);
             if (!searched) return condition;
+            if (searched.op === 'in' && !rankedIds) rankedIds = searched.value.map(String);
             return searched.op === 'in'
               ? { ...condition, path: found.key, op: 'in', value: searched.value }
               : { path: found.key, op: 'isNull' };
@@ -283,17 +293,37 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
         ),
       ),
     );
-    return { groups };
+    return { filter: { groups }, ...(rankedIds ? { rankKey: found.key, rankedIds } : {}) };
+  };
+
+  const sortByRelevance = <R extends Record<string, unknown>>(
+    rows: R[],
+    rankKey: string | undefined,
+    rankedIds: readonly string[] | undefined,
+  ): R[] => {
+    if (!rankKey || !rankedIds || rankedIds.length <= 1 || rows.length <= 1) return rows;
+    const position = new Map<string, number>();
+    rankedIds.forEach((id, idx) => {
+      if (!position.has(id)) position.set(id, idx);
+    });
+    return [...rows].sort((a, b) => (position.get(String(a[rankKey])) ?? 1e9) - (position.get(String(b[rankKey])) ?? 1e9));
   };
 
   const target = adapter;
   const wrap = (property: string | symbol, value: (...args: unknown[]) => unknown) => {
     if (property === 'query') {
-      return async (request: QueryRequest) => target.query({ ...request, filter: await filterFor(request.table, request.filter) });
+      return async (request: QueryRequest) => {
+        const prepared = await filterFor(request.table, request.filter);
+        const result = await target.query({ ...request, filter: prepared.filter });
+        if (!request.orderBy?.length && prepared.rankedIds) {
+          return { ...result, rows: sortByRelevance(result.rows, prepared.rankKey, prepared.rankedIds) };
+        }
+        return result;
+      };
     }
     if (property === 'count') {
       return async (table: string, filter?: Filter, ...rest: unknown[]) =>
-        value.call(target, table, await filterFor(table, filter), ...rest);
+        value.call(target, table, (await filterFor(table, filter)).filter, ...rest);
     }
     if (property === 'countEach') {
       /* Each item's text filter asked of the engine, as `count` asks it, so
@@ -301,9 +331,27 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
       return async (items: readonly CountItem[], ...rest: unknown[]) =>
         value.call(
           target,
-          await Promise.all(items.map(async (item) => ({ table: item.table, filter: await filterFor(item.table, item.filter) }))),
+          await Promise.all(items.map(async (item) => ({ table: item.table, filter: (await filterFor(item.table, item.filter)).filter }))),
           ...rest,
         );
+    }
+    if (property === 'runView' || property === 'countView') {
+      return async (view: Parameters<NonNullable<Adapter['runView']>>[0], ...rest: unknown[]) => {
+        const prepared = await viewFilterFor(view.base, view.filter);
+        const result = await value.call(target, { ...view, filter: prepared.filter }, ...rest);
+        if (
+          property === 'runView' &&
+          !view.orderBy?.length &&
+          prepared.rankedIds &&
+          result &&
+          typeof result === 'object' &&
+          'rows' in result
+        ) {
+          const typed = result as { rows: Record<string, unknown>[] };
+          return { ...typed, rows: sortByRelevance(typed.rows, prepared.rankKey, prepared.rankedIds) };
+        }
+        return result;
+      };
     }
     if (property === 'runBreakdown' || property === 'countBreakdown') {
       return async (breakdown: BreakdownDef, ...rest: unknown[]) =>
@@ -311,12 +359,14 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
           target,
           {
             ...breakdown,
-            filter: await viewFilterFor(breakdown.base, breakdown.filter),
+            filter: (await viewFilterFor(breakdown.base, breakdown.filter)).filter,
             /* A funnel's stages are conditions of their own (`count when [...]`), searched as the section's are. */
             ...(measureConditions(breakdown.measures).length
               ? {
                   measures: await Promise.all(
-                    breakdown.measures.map(async (m) => (m.where ? { ...m, where: await viewFilterFor(breakdown.base, m.where) } : m)),
+                    breakdown.measures.map(async (m) =>
+                      m.where ? { ...m, where: (await viewFilterFor(breakdown.base, m.where)).filter } : m,
+                    ),
                   ),
                 }
               : {}),
@@ -551,6 +601,7 @@ class SearchIndexer {
       const tenantColumn = tenantColumns[name];
       await this.ensure(index, collection, docFields(found), tenantColumn !== undefined);
       const columns = documentColumns(found, tenantColumn);
+      const seenKeys = new Set<string>();
       let indexed = 0;
       /* Each page starts after the last key the one before it read, never at
          an offset: an offset makes the database walk every row it skips, so
@@ -566,6 +617,10 @@ class SearchIndexer {
           limit: page,
           offset: 0,
         });
+        for (const row of read.rows) {
+          const id = String(row[found.key]);
+          seenKeys.add(tenantColumn !== undefined ? `${String(row[tenantColumn])}\0${id}` : id);
+        }
         const followed = await followPaths(adapter, found, read.rows);
         if (index.upsertBatch && read.rows.length > 1) {
           const docs = read.rows.map((row) => documentOf(row, found, tenantColumn, followed));
@@ -580,6 +635,9 @@ class SearchIndexer {
         indexed += read.rows.length;
         if (read.rows.length < page) break;
         after = read.rows[read.rows.length - 1][found.key] as string | number;
+      }
+      if (index.pruneOrphans) {
+        await index.pruneOrphans(collection, seenKeys);
       }
       done.push({ resource: name, indexed });
     }
@@ -688,22 +746,41 @@ class SearchIndexer {
       .filter((entry): entry is { job: IndexJob; key: string | number } => entry.key !== undefined && entry.key !== null);
     if (!entries.length) return;
     const columns = documentColumns(found, lead.tenantColumn);
+    const tenantCol = lead.tenantColumn;
+    const batchKey = (key: string | number, tenant: unknown): string =>
+      tenantCol !== undefined && tenant !== undefined && tenant !== null ? `${String(tenant)}\0${String(key)}` : String(key);
     const result = await adapter.query({
       table: found.table.id,
       columns,
       limit: entries.length * 2,
       offset: 0,
-      filter: { groups: entries.map(({ key }) => [{ column: found.key, op: '=', value: key }]) },
+      filter: {
+        groups: entries.map(({ job, key }) =>
+          tenantCol !== undefined && job.tenant !== undefined
+            ? [
+                { column: found.key, op: '=', value: key },
+                { column: tenantCol, op: '=', value: job.tenant },
+              ]
+            : [{ column: found.key, op: '=', value: key }],
+        ),
+      },
     });
     const byKey = new Map<string, Record<string, unknown>>();
-    for (const row of result.rows) byKey.set(String(row[found.key]), row);
+    const byIdOnly = new Map<string, Record<string, unknown>>();
+    for (const row of result.rows) {
+      byKey.set(batchKey(row[found.key] as string | number, tenantCol !== undefined ? row[tenantCol] : undefined), row);
+      byIdOnly.set(String(row[found.key]), row);
+    }
     const present = [...byKey.values()];
     const followed = present.length ? await followPaths(adapter, found, present) : new Map();
     const CONCURRENCY = 8;
     for (let at = 0; at < entries.length; at += CONCURRENCY) {
       await Promise.all(
         entries.slice(at, at + CONCURRENCY).map(async ({ job, key }) => {
-          const row = byKey.get(String(key));
+          const row =
+            tenantCol !== undefined && job.tenant !== undefined
+              ? byKey.get(batchKey(key, job.tenant))
+              : (byKey.get(String(key)) ?? byIdOnly.get(String(key)));
           if (row) await index.upsert(collection, documentOf(row, found, job.tenantColumn, followed));
           else if (job.tenantColumn === undefined) await index.remove(collection, String(key));
           /* Tenants may share a key, and the row is gone, so its tenant cannot be read back: the write named it. A removal

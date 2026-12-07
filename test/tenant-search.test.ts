@@ -100,7 +100,7 @@ test("a tenant App's search asks one index within the reader's tenant, follows i
     { resource: 'item', indexed: 4 },
   ]);
   const docs = fake.collections.get('mistri_depot_item')!.documents;
-  assert.equal(docs.get('north-1')?.mistri_tenant, 'north');
+  assert.equal(docs.get('__mistri_t__:north:north-1')?.mistri_tenant, 'north');
 
   assert.deepEqual(await searchAs('north', 'granite'), ['north-1']);
   assert.deepEqual(await searchAs('south', 'granite'), ['south-1']);
@@ -118,7 +118,7 @@ test("a tenant App's search asks one index within the reader's tenant, follows i
   db.exec(`INSERT INTO item VALUES ('north-3', 'north', 'Granite kerb')`);
   indexerFor(registry).touched(app, { connection, resource: 'item', physical: 'item' }, { id: 'north-3' }, 'tenant', tenantColumns);
   await indexerFor(registry).settled();
-  assert.equal(docs.get('north-3')?.mistri_tenant, 'north');
+  assert.equal(docs.get('__mistri_t__:north:north-3')?.mistri_tenant, 'north');
   assert.deepEqual(await searchAs('north', 'kerb'), ['north-3']);
   assert.deepEqual(await searchAs('south', 'kerb'), []);
 });

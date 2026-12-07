@@ -43,13 +43,18 @@ export function FreePage({
 }) {
   const [tick, setTick] = useState(0);
   const bare = dashboard.layout === 'bare';
-  // Standalone fallback (tests / outside Content): when Content owns the shell, ContentBody toggles `page-bare` declaratively.
+  const fixedViewport = dashboard.viewport === 'fixed';
+  // Standalone fallback (tests / outside Content): when Content owns the shell, ContentBody toggles `page-bare` and `page-viewport-fixed` declaratively.
   useLayoutEffect(() => {
     const body = shellBody();
-    if (!bare || body.dataset.bareOwner === 'shell') return;
-    body.classList.add('page-bare');
-    return () => body.classList.remove('page-bare');
-  }, [bare]);
+    if ((!bare && !fixedViewport) || body.dataset.bareOwner === 'shell') return;
+    if (bare) body.classList.add('page-bare');
+    if (fixedViewport) body.classList.add('page-viewport-fixed');
+    return () => {
+      if (bare) body.classList.remove('page-bare');
+      if (fixedViewport) body.classList.remove('page-viewport-fixed');
+    };
+  }, [bare, fixedViewport]);
   const initial = useRef<PageEntry | undefined>(undefined);
   const section = dashboard.sections[0];
   const rootBody = entry?.rootBody;

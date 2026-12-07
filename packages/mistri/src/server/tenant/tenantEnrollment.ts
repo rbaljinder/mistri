@@ -337,7 +337,16 @@ async function acquire<Request>(config: ReturnType<typeof capture<Request>>, pol
       ...(auditKey === undefined ? {} : { supportAuditKey: auditKey }),
       platformSources: Object.freeze(platformSources.map((entry) => entry.id)),
       ...(jobs && registry
-        ? { jobs: Object.freeze({ module: jobs, deployment: tenantJobDeployment(jobs, { binding, commands: registry }) }) }
+        ? {
+            jobs: Object.freeze({
+              module: jobs,
+              deployment: tenantJobDeployment(jobs, {
+                binding,
+                commands: registry,
+                maxWriters: 'url' in source ? 64 : 1,
+              }),
+            }),
+          }
         : {}),
     });
     for (const hook of TENANT_ENROLLMENT_HOOKS) hook.declare?.(declared);

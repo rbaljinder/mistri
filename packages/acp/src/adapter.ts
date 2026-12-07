@@ -45,13 +45,22 @@ export function createAcpAgentRuntime(options: AcpAgentRuntimeOptions): AcpAgent
 
   const ensureClient = (turnOpts: ExternalAgentTurnOptions): AcpClient => {
     if (client) return client;
-    client = createAcpClient({
+    let created: AcpClient | undefined;
+    created = createAcpClient({
       ...options,
       cwd: turnOpts.cwd ?? options.cwd ?? options.defaultCwd,
       principal: turnOpts.principal,
       permissions: turnOpts.permissions,
       sandbox: turnOpts.sandbox,
+      onExit(info) {
+        if (client === created) {
+          client = undefined;
+          session = undefined;
+        }
+        options.onExit?.(info);
+      },
     });
+    client = created;
     return client;
   };
 

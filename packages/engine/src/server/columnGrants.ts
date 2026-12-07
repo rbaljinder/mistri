@@ -779,7 +779,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     assertTags(view.tagged);
     assertCovers(view.covered);
     assertAnyRows(view.filter);
-    if (view.lanes) assertFields(view.base, [view.lanes.by]);
+    if (view.lanes) assertFields(view.base, typeof view.lanes.by === 'string' ? [view.lanes.by] : [...view.lanes.by]);
     // Validate against the pruned graph before the underlying full catalog can
     // resolve a forbidden forward path, filter, sort or reverse aggregate.
     const cacheable = isFixedScopeCatalog(schema) && isCapturedScopeCatalog(full);

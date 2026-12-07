@@ -52,7 +52,7 @@ Take a topic only when something in it is still open. Each bullet is one questio
 - A reader of the data outside the App (API, reports, exports)? (default: CSV export only)
 
 **6. Look and feel**
-- A built-in look, one of eleven: Workshop (default, paper and ink, condensed capitals), Lumen (soft and modern), Mono (black and white, dense), Sage (warm, soft cards), Ledger (ruled columns of figures), Atelier (editorial, read more than worked), Graphite (a dense console), Bloom (a friendly product), Gallery (editorial catalog and public storefront), Parlor (warm stone, peach sidebar, navy ink, Gabarito headings and generous rounded cards) or Signal (Swiss dot-matrix field, Geist Mono headings and figures over Inter, inverted-ink primary buttons and electric telemetry charts)? And one of the fourteen palettes, or a brand color? ([design-language.md](design-language.md) says which suits what.)
+- A built-in look, one of ten: Workshop (default, paper and ink, condensed capitals), Lumen (soft and modern), Mono (black and white, dense), Ledger (ruled columns of figures), Atelier (editorial, read more than worked), Graphite (a dense console), Gallery (editorial catalog and public storefront), Parlor (warm stone, peach sidebar, navy ink, Gabarito headings and generous rounded cards), Signal (Swiss dot-matrix field, Geist Mono headings and figures over Inter, inverted-ink primary buttons and electric telemetry charts) or Porcelain (quiet neo-minimalist alabaster day / obsidian dark studio, mineral-indigo cobalt accent, divided KPI strips and hairline tables)? And one of the fourteen palettes, or a brand color? ([design-language.md](design-language.md) says which suits what.)
 - A product or screenshot to echo? (default: none; a screenshot beats adjectives)
 - Density, brand color, logo? (default: comfortable, the look's own color, an icon from the App icons)
 - Dark mode, and phone use? (default: both work; say so only if phone is the main device)
@@ -99,5 +99,5 @@ string, `"<type> [<argument>] [!] [unique] [=<default>]"`:
 machine, its states in the order given. `roles` grant `read` and `write` (`true` or a list of entities) and the
 `commands` a role may run. A command names the entity it acts on, a `when` condition for where its button shows, the
 columns it `set`s, and the `refuse` rules in the reader's words: the stub lists each as a TODO, because a rule is code
-only the person's data can settle. `app.theme` is one of the eleven built-in looks (`workshop`, `lumen`, `mono`, `sage`,
-`ledger`, `atelier`, `graphite`, `bloom`, `gallery`, `parlor`, `signal`); `app.logo` an icon from the App icons.
+only the person's data can settle. `app.theme` is one of the ten built-in looks (`workshop`, `lumen`, `mono`,
+`ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain`); `app.logo` an icon from the App icons.

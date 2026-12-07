@@ -32,6 +32,19 @@ export interface SearchScope {
   value: string;
 }
 
+/** One ranked search hit with relevance score and optional highlighted snippet. */
+export interface SearchHit {
+  readonly id: string;
+  readonly score: number;
+  readonly snippet?: string;
+}
+
+/** Ranked search response with total hit count. */
+export interface SearchResultPage {
+  readonly hits: readonly SearchHit[];
+  readonly total: number;
+}
+
 /** One search connection's index. */
 export interface SearchIndex {
   /** Collections are `<prefix>_<app>_<resource>` (appSearch.ts), so deployments can share one engine. */
@@ -45,6 +58,16 @@ export interface SearchIndex {
   remove(collection: string, id: string, scope?: SearchScope): Promise<void>;
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing. */
   search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]>;
+  /** Optional ranked search returning scores, snippets, and total matching document count. */
+  searchRanked?(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+  ): Promise<SearchResultPage>;
+  /** Optional orphan pruning invoked at the end of a full reindex. Keys are `id` (or `${tenant}\0${id}` when tenanted). */
+  pruneOrphans?(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number>;
 }
 
 /** What a pack hands core: the index a `search.connection` names, or undefined when it has none of that name. */

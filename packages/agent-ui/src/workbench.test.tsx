@@ -374,6 +374,39 @@ describe('Tools, terminal, controls, enhanced thread/composer & streamBridge', (
     expect(streamStateToToolCalls(stream)[0]?.input).toEqual({ path: 'a.ts' });
     expect(streamStateToApprovals(stream, { sessionId: 's1', agentLabel: 'Coder' })[0]?.agentLabel).toBe('Coder');
     expect(streamStateToDiffFiles(stream)[0]?.path).toBe('src/a.ts');
+
+    // Idle open SSE connection with empty payload must NOT render a phantom "Streaming..." assistant card.
+    const idleOpen = {
+      status: 'idle' as const,
+      connectionStatus: 'open' as const,
+      turnStatus: 'idle' as const,
+      text: '',
+      reasoning: '',
+      toolCalls: [],
+      pendingApprovals: [],
+      diffs: [],
+      error: null,
+    };
+    expect(streamStateToThreadMessage(idleOpen)).toBeNull();
+    expect(mergeStreamingTurn([{ id: 'u1', role: 'user', content: 'Hi' }], idleOpen)).toHaveLength(1);
+
+    // Even a legacy snapshot with status: 'streaming' and zero payload/turnStatus must not render a phantom card.
+    expect(streamStateToThreadMessage({ ...idleOpen, status: 'streaming', turnStatus: undefined })).toBeNull();
+
+    // Once turnStatus is explicitly 'streaming' (e.g. turn.start received), render the active assistant turn.
+    const started = streamStateToThreadMessage({ ...idleOpen, status: 'streaming', turnStatus: 'streaming' });
+    expect(started?.streaming).toBe(true);
+    expect(started?.content).toBe('');
+
+    // Paused approval turn renders without streaming spinner.
+    const paused = streamStateToThreadMessage({
+      ...idleOpen,
+      status: 'streaming',
+      turnStatus: 'paused',
+      pendingApprovals: [{ id: 'ap1', tool: 'exec', summary: 'Run tests' }],
+    });
+    expect(paused?.streaming).toBe(false);
+    expect(paused?.approvals).toHaveLength(1);
   });
 
   test('SessionTree supports repos pills, pinned-first ordering, archived tab, inline rename, watch/pin/archive, and custom slots', () => {

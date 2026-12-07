@@ -11,7 +11,7 @@
  * imported Pierre modules so Vite/Rolldown tree-shakes cleanly, and surfaces
  * fall back gracefully to built-in zero-dep primitives if omitted.
  */
-import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Badge } from '@mistriwork/mistri/ui';
 import { DefaultFileTree, resolveFileTreeRoots, type FileTreeProps } from './fileTree.js';
 import {
@@ -22,6 +22,40 @@ import {
   type CodeSurfaceProps,
   type DiffSurfaceProps,
 } from './surfaces.js';
+
+interface PierreSurfaceErrorBoundaryProps {
+  readonly fallback: ReactNode;
+  readonly resetKey?: string;
+  readonly children: ReactNode;
+}
+
+interface PierreSurfaceErrorBoundaryState {
+  readonly hasError: boolean;
+  readonly prevResetKey?: string;
+}
+
+class PierreSurfaceErrorBoundary extends Component<PierreSurfaceErrorBoundaryProps, PierreSurfaceErrorBoundaryState> {
+  override state: PierreSurfaceErrorBoundaryState = { hasError: false, prevResetKey: this.props.resetKey };
+
+  static getDerivedStateFromError(): Partial<PierreSurfaceErrorBoundaryState> {
+    return { hasError: true };
+  }
+
+  static getDerivedStateFromProps(
+    props: PierreSurfaceErrorBoundaryProps,
+    state: PierreSurfaceErrorBoundaryState,
+  ): Partial<PierreSurfaceErrorBoundaryState> | null {
+    if (props.resetKey !== state.prevResetKey) {
+      return { hasError: false, prevResetKey: props.resetKey };
+    }
+    return null;
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
 
 /* ============================================================================
  * 1. Structural Contracts Matching `@pierre/diffs/react` & `@pierre/trees/react`
@@ -329,11 +363,15 @@ function PierreCodeSurfaceMounted({
  * values so `@pierre/diffs`'s active editor stays stable.
  */
 export function PierreCodeSurface(props: PierreCodeSurfaceProps) {
+  const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
   if (!props.diffs?.File) {
-    const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
     return <DefaultCodeSurface {...rest} />;
   }
-  return <PierreCodeSurfaceMounted {...props} diffs={props.diffs} />;
+  return (
+    <PierreSurfaceErrorBoundary resetKey={`${props.path}:${props.content.length}`} fallback={<DefaultCodeSurface {...rest} />}>
+      <PierreCodeSurfaceMounted {...props} diffs={props.diffs} />
+    </PierreSurfaceErrorBoundary>
+  );
 }
 
 export interface PierreDiffSurfaceProps extends DiffSurfaceProps {
@@ -558,14 +596,22 @@ function PierreMultiRootDiffSurface(props: PierreDiffSurfaceProps & { readonly d
  * across echoed `onChange` updates per `@pierre/diffs`'s `onEditChange` contract.
  */
 export function PierreDiffSurface(props: PierreDiffSurfaceProps) {
+  const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
   if (!props.diffs) {
-    const { diffs: _d, theme: _t, themeMode: _tm, unsafeCSS: _u, createEditor: _c, ...rest } = props;
     return <DefaultDiffSurface {...rest} />;
   }
-  if (props.roots && props.roots.length > 0) {
-    return <PierreMultiRootDiffSurface {...props} diffs={props.diffs} />;
-  }
-  return <PierreDiffSurfaceMounted {...props} diffs={props.diffs} />;
+  const resetKey = `${props.patch?.length ?? 0}:${props.oldFile?.name ?? ''}:${props.newFile?.name ?? ''}:${props.files?.length ?? 0}:${props.roots?.length ?? 0}`;
+  const content =
+    props.roots && props.roots.length > 0 ? (
+      <PierreMultiRootDiffSurface {...props} diffs={props.diffs} />
+    ) : (
+      <PierreDiffSurfaceMounted {...props} diffs={props.diffs} />
+    );
+  return (
+    <PierreSurfaceErrorBoundary resetKey={resetKey} fallback={<DefaultDiffSurface {...rest} />}>
+      {content}
+    </PierreSurfaceErrorBoundary>
+  );
 }
 
 export interface PierreFileTreeProps extends FileTreeProps {
@@ -614,44 +660,50 @@ export function PierreFileTree({ trees, ...props }: PierreFileTreeProps) {
 
   if (resolvedRoots && resolvedRoots.length > 0) {
     return (
-      <div className={props.className ? `aui-file-tree aui-file-tree-roots ${props.className}` : 'aui-file-tree aui-file-tree-roots'}>
-        {resolvedRoots.map((root) => {
-          const label = root.label ?? root.id;
-          const rootPaths = root.paths ? root.paths : (root.entries ?? []).map((entry) => entry.path);
-          const isCollapsed = collapsedRoots.has(root.id);
-          return (
-            <section key={root.id} className="aui-file-tree-root" aria-label={label}>
-              <button type="button" className="aui-file-tree-root-head" aria-expanded={!isCollapsed} onClick={() => toggleRoot(root.id)}>
-                <span className="aui-file-tree-caret" aria-hidden="true">
-                  {isCollapsed ? '▸' : '▾'}
-                </span>
-                <span className="aui-file-tree-root-label">{label}</span>
-                {root.badge ? <Badge tone="neutral">{root.badge}</Badge> : null}
-              </button>
-              {!isCollapsed ? (
-                <PierreFileTreeMounted
-                  key={`${root.id}:${rootPaths.join('\0')}`}
-                  trees={trees}
-                  flatPaths={rootPaths}
-                  {...props}
-                  roots={undefined}
-                  className={undefined}
-                  onSelect={(path) => {
-                    props.onSelectInRoot?.(root.id, path);
-                    props.onSelect(path);
-                  }}
-                />
-              ) : null}
-            </section>
-          );
-        })}
-      </div>
+      <PierreSurfaceErrorBoundary resetKey={resolvedRoots.map((r) => r.id).join('\0')} fallback={<DefaultFileTree {...props} />}>
+        <div className={props.className ? `aui-file-tree aui-file-tree-roots ${props.className}` : 'aui-file-tree aui-file-tree-roots'}>
+          {resolvedRoots.map((root) => {
+            const label = root.label ?? root.id;
+            const rootPaths = root.paths ? root.paths : (root.entries ?? []).map((entry) => entry.path);
+            const isCollapsed = collapsedRoots.has(root.id);
+            return (
+              <section key={root.id} className="aui-file-tree-root" aria-label={label}>
+                <button type="button" className="aui-file-tree-root-head" aria-expanded={!isCollapsed} onClick={() => toggleRoot(root.id)}>
+                  <span className="aui-file-tree-caret" aria-hidden="true">
+                    {isCollapsed ? '▸' : '▾'}
+                  </span>
+                  <span className="aui-file-tree-root-label">{label}</span>
+                  {root.badge ? <Badge tone="neutral">{root.badge}</Badge> : null}
+                </button>
+                {!isCollapsed ? (
+                  <PierreFileTreeMounted
+                    key={`${root.id}:${rootPaths.join('\0')}`}
+                    trees={trees}
+                    flatPaths={rootPaths}
+                    {...props}
+                    roots={undefined}
+                    className={undefined}
+                    onSelect={(path) => {
+                      props.onSelectInRoot?.(root.id, path);
+                      props.onSelect(path);
+                    }}
+                  />
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+      </PierreSurfaceErrorBoundary>
     );
   }
 
   /* `@pierre/trees/react`'s `useFileTree` initializes `new FileTree(options)` once on mount inside `useState`,
      so keying on the joined path list ensures async file lists loaded after mount populate the tree cleanly. */
-  return <PierreFileTreeMounted key={flatPaths.join('\0')} trees={trees} flatPaths={flatPaths} {...props} />;
+  return (
+    <PierreSurfaceErrorBoundary resetKey={flatPaths.join('\0')} fallback={<DefaultFileTree {...props} />}>
+      <PierreFileTreeMounted key={flatPaths.join('\0')} trees={trees} flatPaths={flatPaths} {...props} />
+    </PierreSurfaceErrorBoundary>
+  );
 }
 
 /* ============================================================================

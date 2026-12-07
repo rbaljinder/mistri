@@ -347,6 +347,95 @@ export class SqliteFtsIndex implements SearchIndex {
     }
   }
 
+  /** Ranked search returning positive BM25 scores, highlighted snippets, and exact total hit count. */
+  async searchRanked(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+  ): Promise<{
+    readonly hits: readonly { readonly id: string; readonly score: number; readonly snippet?: string }[];
+    readonly total: number;
+  }> {
+    if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
+    const table = collection;
+    const held = this.fields.get(table) ?? this.readFields(table);
+    if (!held) return { hits: [], total: 0 };
+    const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
+    if (!asked.length) return { hits: [], total: 0 };
+    const match = matchOf(phrase, asked);
+    if (!match) return { hits: [], total: 0 };
+    const baseParams: SQLInputValue[] = [match];
+    let scopeField = '';
+    if (scope) {
+      if (!isIdentifier(scope.field)) return { hits: [], total: 0 };
+      if (scope.field !== TENANT_FIELD && !held.includes(scope.field)) return { hits: [], total: 0 };
+      scopeField = scope.field;
+      baseParams.push(scope.value);
+    }
+    const weights = [
+      '0.0',
+      ...held.map((field) => {
+        const at = asked.indexOf(field);
+        return at < 0 ? '0.0' : String(asked.length - at);
+      }),
+      '0.0',
+    ];
+    const where = scopeField ? `"${table}" MATCH ? AND "${scopeField}" = ?` : `"${table}" MATCH ?`;
+    const primaryColIdx = held.indexOf(asked[0]!) + 1; // col 0 is `id`
+    try {
+      const countRow = this.db.prepare(`SELECT COUNT(*) AS total FROM "${table}" WHERE ${where}`).get(...baseParams) as
+        | { total: number }
+        | undefined;
+      const rows = this.db
+        .prepare(
+          `SELECT id, -bm25("${table}", ${weights.join(', ')}) AS score, snippet("${table}", ${primaryColIdx}, '<mark>', '</mark>', '…', 12) AS snippet ` +
+            `FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`,
+        )
+        .all(...baseParams, Math.floor(limit)) as Array<{ id: string; score: number; snippet: string | null }>;
+      return {
+        total: Number(countRow?.total ?? 0),
+        hits: rows.map((row) => ({
+          id: String(row.id),
+          score: Number(row.score ?? 0),
+          ...(row.snippet ? { snippet: String(row.snippet) } : {}),
+        })),
+      };
+    } catch (error) {
+      throw new SearchUnavailable(`search "${table}" could not be asked: ${(error as Error).message}`);
+    }
+  }
+
+  /** Prune indexed documents whose key (`id` or `${tenant}\0${id}`) is absent from `keepKeys`. */
+  async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {
+    if (!isIdentifier(collection)) return 0;
+    const table = collection;
+    const held = this.fields.get(table) ?? this.readFields(table);
+    if (!held) return 0;
+    this.ensureKeys(table);
+    const keys = `${table}__keys`;
+    const stmts = this.statementsFor(table, held);
+    const tenantFilter = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const existing = (
+      tenantFilter !== undefined
+        ? this.db.prepare(`SELECT tenant, id, rowid FROM "${keys}" WHERE tenant = ?`).all(tenantFilter)
+        : this.db.prepare(`SELECT tenant, id, rowid FROM "${keys}"`).all()
+    ) as Array<{ tenant: string; id: string; rowid: number }>;
+    const stale = existing.filter((row) => {
+      const composite = row.tenant ? `${row.tenant}\0${row.id}` : row.id;
+      return !keepKeys.has(composite) && !keepKeys.has(row.id);
+    });
+    if (!stale.length) return 0;
+    this.transact(() => {
+      for (const row of stale) {
+        stmts.deleteRowid.run(row.rowid);
+        stmts.deleteKey.run(row.tenant, row.id);
+      }
+    });
+    return stale.length;
+  }
+
   /** The fields a table on disk holds, remembered for the next call; undefined when the table is not there. */
   private readFields(table: string): string[] | undefined {
     try {

@@ -3681,6 +3681,60 @@
             }
           }
         },
+        "twoFactor": {
+          "description": "Opt-in TOTP + backup-code MFA (better-auth/plugins/two-factor).",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "issuer": { "type": "string", "minLength": 1 }
+              }
+            }
+          ]
+        },
+        "magicLink": {
+          "description": "Opt-in passwordless email magic-link sign-in (better-auth/plugins/magic-link).",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expiresIn": { "type": "integer", "minimum": 60, "maximum": 3600 }
+              }
+            }
+          ]
+        },
+        "emailOtp": {
+          "description": "Opt-in one-time email verification/sign-in codes (better-auth/plugins/email-otp).",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expiresIn": { "type": "integer", "minimum": 60, "maximum": 3600 },
+                "otpLength": { "type": "integer", "minimum": 4, "maximum": 10 }
+              }
+            }
+          ]
+        },
+        "passkey": {
+          "description": "Opt-in WebAuthn passkeys (requires optional @better-auth/passkey package).",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "rpID": { "type": "string", "minLength": 1 },
+                "rpName": { "type": "string", "minLength": 1 }
+              }
+            }
+          ]
+        },
         "challenge": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",

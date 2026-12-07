@@ -32,9 +32,12 @@ type FlagDefinition =
 export interface AudienceDefinition {
   readonly roles?: readonly string[];
   readonly tenants?: readonly string[];
-  /** Verified facts about the signed-in principal. Only the domain of an email
-   * the account proved today: a visitor, a service and an unproven address have none. */
-  readonly attributes?: { readonly emailDomain?: readonly string[] };
+  /** Verified facts about the signed-in principal (email domain, server-verified region, or locale). */
+  readonly attributes?: {
+    readonly emailDomain?: readonly string[];
+    readonly region?: readonly string[];
+    readonly locale?: readonly string[];
+  };
   /** A stable percentage of identities, hashed on the audience's name: the same
    * people for every flag and experiment that names it, and none without an identity. */
   readonly rollout?: number;
@@ -44,7 +47,7 @@ export interface AudienceDefinition {
 }
 /** The principal attributes an audience may read: closed, so a new one is a
  * server change that says where its value comes from. */
-const AUDIENCE_ATTRIBUTES = Object.freeze(['emailDomain'] as const);
+const AUDIENCE_ATTRIBUTES = Object.freeze(['emailDomain', 'region', 'locale'] as const);
 export interface FlagCatalog {
   readonly flags: Readonly<Record<string, FlagDefinition>>;
   readonly roles: readonly string[];
@@ -67,7 +70,11 @@ export interface FlagContext {
   readonly identity?: FlagIdentity;
   readonly roles?: readonly string[];
   /** What the server verified about the principal; see AudienceDefinition.attributes. */
-  readonly attributes?: { readonly emailDomain?: string };
+  readonly attributes?: {
+    readonly emailDomain?: string;
+    readonly region?: string;
+    readonly locale?: string;
+  };
 }
 /** Rules are ordered; the first whose audiences hold the context serves its value.
  * Who a rule reaches is said only by audiences, so a rule and an experiment
@@ -285,6 +292,12 @@ function domain(value: unknown): string {
   if (typeof value !== 'string' || !DOMAIN.test(value)) return refuse('An email domain is lowercase, like "example.com".');
   return value;
 }
+const ATTR_TAG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+function attrTag(field: string, value: unknown): string {
+  if (typeof value !== 'string' || !ATTR_TAG.test(value))
+    return refuse(`Attribute "${field}" must be a lowercase tag like "us-east" or "en-us".`);
+  return value;
+}
 /** One audience, canonical: lists sorted, so an equal definition hashes equal
  * wherever it is frozen (an experiment epoch keeps its audiences' definitions). */
 export function normalizeAudience(input: unknown, roles: readonly string[]): AudienceDefinition {
@@ -301,9 +314,20 @@ export function normalizeAudience(input: unknown, roles: readonly string[]): Aud
   if (Object.hasOwn(raw, 'attributes')) {
     const attributes = object(raw.attributes, AUDIENCE_ATTRIBUTES);
     if (!Object.keys(attributes).length) refuse("An audience's attributes name at least one.");
-    const emailDomain = list(attributes.emailDomain, FLAG_LIMITS.entries).map(domain);
-    if (new Set(emailDomain).size !== emailDomain.length) refuse('Duplicate email domain.');
-    out.attributes = Object.freeze({ emailDomain: sorted(emailDomain) });
+    const normAttrs: Record<string, readonly string[]> = {};
+    if (Object.hasOwn(attributes, 'emailDomain')) {
+      const emailDomain = list(attributes.emailDomain, FLAG_LIMITS.entries).map(domain);
+      if (new Set(emailDomain).size !== emailDomain.length) refuse('Duplicate email domain.');
+      normAttrs.emailDomain = sorted(emailDomain);
+    }
+    for (const key of ['region', 'locale'] as const) {
+      if (Object.hasOwn(attributes, key)) {
+        const vals = list(attributes[key], FLAG_LIMITS.entries).map((v) => attrTag(key, v));
+        if (new Set(vals).size !== vals.length) refuse(`Duplicate audience attribute "${key}".`);
+        normAttrs[key] = sorted(vals);
+      }
+    }
+    out.attributes = Object.freeze(normAttrs);
   }
   if (Object.hasOwn(raw, 'rollout')) out.rollout = percentage(raw.rollout);
   for (const key of ['allow', 'deny'] as const) if (Object.hasOwn(raw, key)) out[key] = sorted(names(raw[key], FLAG_LIMITS.entries));
@@ -343,6 +367,8 @@ export function normalizeFlagContext(input: unknown, catalog: FlagCatalog): Flag
   if (Object.hasOwn(raw, 'attributes')) {
     const attributes = object(raw.attributes, AUDIENCE_ATTRIBUTES);
     if (Object.hasOwn(attributes, 'emailDomain')) domain(attributes.emailDomain);
+    if (Object.hasOwn(attributes, 'region')) attrTag('region', attributes.region);
+    if (Object.hasOwn(attributes, 'locale')) attrTag('locale', attributes.locale);
   }
   return raw as unknown as FlagContext;
 }

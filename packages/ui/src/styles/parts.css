@@ -116,6 +116,9 @@
      UI SDK gives it a floor of twelve rem, which made two filters side by side wider than a phone. */
   [data-slot='select-trigger'] {
     min-width: 0;
+    max-width: 100%;
+    min-height: var(--control-h);
+    white-space: nowrap;
   }
 
   [data-slot='textarea'] {

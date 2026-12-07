@@ -71,6 +71,8 @@ function hostsKey(event: Event): boolean {
   if (!root.isConnected) return true;
   const target = event.target;
   if (!(target instanceof Node) || target === document.body || target === document.documentElement || target === document) return false;
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : null;
+  if (path?.includes(root)) return false;
   return !root.contains(target);
 }
 

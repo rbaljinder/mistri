@@ -2,7 +2,7 @@
  * Path-first file tree builder and zero-dep accessible fallback `<DefaultFileTree>`,
  * supporting both single-root and multi-root / multi-repo grouped trees.
  */
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, EmptyState, TextField, type Tone } from '@mistriwork/mistri/ui';
 import './workbench.css';
 
@@ -239,21 +239,47 @@ function FileTreeList({
     onSelect(path);
   };
 
+  const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const focusRow = (targetIdx: number) => {
+    const clamped = Math.max(0, Math.min(rows.length - 1, targetIdx));
+    rowRefs.current[clamped]?.focus();
+    const target = rows[clamped];
+    if (target && target.node.kind === 'file') selectFile(target.node.path);
+  };
+
   const handleKeyDown = (index: number, row: FlatRow, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowDown' && rows[index + 1]) {
+    if (event.key === 'ArrowDown' && index + 1 < rows.length) {
       event.preventDefault();
-      const next = rows[index + 1]!;
-      if (next.node.kind === 'file') selectFile(next.node.path);
-    } else if (event.key === 'ArrowUp' && rows[index - 1]) {
+      focusRow(index + 1);
+    } else if (event.key === 'ArrowUp' && index - 1 >= 0) {
       event.preventDefault();
-      const prev = rows[index - 1]!;
-      if (prev.node.kind === 'file') selectFile(prev.node.path);
-    } else if (event.key === 'ArrowRight' && row.node.kind === 'directory' && !expanded.has(row.node.path)) {
+      focusRow(index - 1);
+    } else if (event.key === 'Home' && rows.length > 0) {
       event.preventDefault();
-      toggleDir(row.node.path);
-    } else if (event.key === 'ArrowLeft' && row.node.kind === 'directory' && expanded.has(row.node.path)) {
+      focusRow(0);
+    } else if (event.key === 'End' && rows.length > 0) {
       event.preventDefault();
-      toggleDir(row.node.path);
+      focusRow(rows.length - 1);
+    } else if (event.key === 'ArrowRight' && row.node.kind === 'directory') {
+      event.preventDefault();
+      if (!expanded.has(row.node.path)) {
+        toggleDir(row.node.path);
+      } else if (index + 1 < rows.length && rows[index + 1]!.depth > row.depth) {
+        focusRow(index + 1);
+      }
+    } else if (event.key === 'ArrowLeft') {
+      if (row.node.kind === 'directory' && expanded.has(row.node.path)) {
+        event.preventDefault();
+        toggleDir(row.node.path);
+      } else if (row.depth > 0) {
+        event.preventDefault();
+        for (let i = index - 1; i >= 0; i -= 1) {
+          if (rows[i]!.depth < row.depth) {
+            rowRefs.current[i]?.focus();
+            break;
+          }
+        }
+      }
     }
   };
 
@@ -266,8 +292,17 @@ function FileTreeList({
         const isOpen = query.trim().length > 0 || expanded.has(row.node.path);
         const selected = row.node.path === selectedPath && (!rootId || !selectedRoot || selectedRoot === rootId);
         return (
-          <li key={row.node.path} role="treeitem" aria-expanded={isDir ? isOpen : undefined} aria-selected={selected}>
+          <li
+            key={row.node.path}
+            role="treeitem"
+            aria-level={row.depth + 1}
+            aria-expanded={isDir ? isOpen : undefined}
+            aria-selected={selected}
+          >
             <button
+              ref={(el) => {
+                rowRefs.current[idx] = el;
+              }}
               type="button"
               className="aui-file-tree-row"
               aria-selected={selected}

@@ -4,6 +4,7 @@
  * dynamic import behind `otlpRequested`, so a start without OTEL_* set has
  * loaded trace.ts (a boolean and an AsyncLocalStorage) and no more.
  */
+import { jsonLogsRequested } from './jsonLogs.js';
 import { otlpRequested } from './otlpEnv.js';
 
 interface Telemetry {
@@ -22,7 +23,23 @@ export async function startTelemetry(
   /** Which binary is exporting (`service.name`, and the prefix of what it says). */
   service: 'tablewalk' | 'mistri' = 'mistri',
 ): Promise<Telemetry> {
-  if (!otlpRequested(env)) return NONE;
+  const wantOtlp = otlpRequested(env);
+  const wantJsonLogs = jsonLogsRequested(env);
+  if (!wantOtlp && !wantJsonLogs) return NONE;
+  let detachJsonLogs: (() => void) | undefined;
+  if (wantJsonLogs) {
+    const { installJsonLogSink } = await import('./jsonLogs.js');
+    detachJsonLogs = installJsonLogSink({ service, version }, env);
+  }
+  if (!wantOtlp) {
+    return {
+      flush: async () => {},
+      shutdown: async () => {
+        detachJsonLogs?.();
+        detachJsonLogs = undefined;
+      },
+    };
+  }
   const [{ startOtlp }, { instrumentDrivers }, { observeGauges }] = await Promise.all([
     import('./otlp.js'),
     import('./drivers.js'),
@@ -32,5 +49,13 @@ export async function startTelemetry(
   instrumentDrivers();
   for (const warning of exporter.warnings) say(`${service}: ${warning}`);
   say(`${service}: OpenTelemetry on — ${exporter.signals.join(', ') || 'nothing'} exported over OTLP/HTTP`);
-  return Object.assign(exporter, { gauges: observeGauges });
+  return {
+    flush: () => exporter.flush(),
+    shutdown: async () => {
+      detachJsonLogs?.();
+      detachJsonLogs = undefined;
+      await exporter.shutdown();
+    },
+    gauges: observeGauges,
+  };
 }

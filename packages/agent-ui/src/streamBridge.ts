@@ -8,6 +8,8 @@ import type { AgentThreadApproval, AgentThreadMessage, AgentThreadToolCall, Diff
 import { parseUnifiedDiff } from './agentIde.js';
 
 export type AgentStreamStatusLike = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
+export type AgentStreamConnectionStatusLike = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error';
+export type AgentStreamTurnStatusLike = 'idle' | 'streaming' | 'paused' | 'done' | 'error';
 
 export interface AgentStreamToolCallLike {
   readonly id: string;
@@ -34,6 +36,10 @@ export interface AgentStreamDiffLike {
 /** Structural subset of Mistri's `AgentStreamState` returned by `page.useAgentStream(sessionId)`. */
 export interface AgentStreamSnapshot {
   readonly status: AgentStreamStatusLike;
+  /** Optional SSE transport status (`'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error'`). */
+  readonly connectionStatus?: AgentStreamConnectionStatusLike;
+  /** Optional turn execution status (`'idle' | 'streaming' | 'paused' | 'done' | 'error'`). */
+  readonly turnStatus?: AgentStreamTurnStatusLike;
   readonly text: string;
   readonly reasoning: string;
   readonly toolCalls: readonly AgentStreamToolCallLike[];
@@ -71,9 +77,11 @@ export function streamStateToThreadMessage(stream: AgentStreamSnapshot, options?
     stream.toolCalls.length > 0 ||
     stream.pendingApprovals.length > 0 ||
     stream.error !== null;
-  if (!hasPayload && stream.status !== 'streaming' && stream.status !== 'connecting') return null;
+  const turnInFlight = stream.turnStatus === 'streaming' || stream.turnStatus === 'paused';
+  if (!hasPayload && !turnInFlight) return null;
 
   const content = stream.error ? (stream.text ? `${stream.text}\n\nError: ${stream.error}` : `Error: ${stream.error}`) : stream.text;
+  const isStreaming = stream.turnStatus !== undefined ? stream.turnStatus === 'streaming' : stream.status === 'streaming';
 
   return {
     id: options?.id ?? 'streaming-turn',
@@ -105,7 +113,7 @@ export function streamStateToThreadMessage(stream: AgentStreamSnapshot, options?
       : {}),
     ...(options?.model !== undefined ? { model: options.model } : {}),
     ...(options?.timestamp !== undefined ? { timestamp: options.timestamp } : {}),
-    streaming: stream.status === 'streaming' || stream.status === 'connecting',
+    streaming: isStreaming,
   };
 }
 

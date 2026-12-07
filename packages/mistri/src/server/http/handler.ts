@@ -918,6 +918,8 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const matchedView =
     served && head?.viewKey && Object.hasOwn(served.views, head.viewKey)
       ? (served.views[head.viewKey] as {
+          layout?: 'bare';
+          viewport?: 'fixed';
           page?: { public?: true; layout?: 'bare'; render?: 'stream' | 'static' | 'client'; dynamicSeo?: true };
         })
       : undefined;
@@ -958,13 +960,20 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     !staticAsset && ctx.identity.id === undefined && !observerMounted() && !placedFormPage && matchedView?.page?.public === true,
   );
   const siteSurface = publicCustomPage && !staticHtml;
+  const isBarePage = matchedView?.layout === 'bare' || matchedView?.page?.layout === 'bare';
+  const isFixedViewport = matchedView?.viewport === 'fixed';
+  const fixedSuffix = isFixedViewport ? ' page-viewport-fixed' : '';
   const bodyClass = publicCustomPage
-    ? matchedView?.page?.layout === 'bare'
-      ? 'app-mode app-topnav app-hide-search app-hide-menu-search page-bare'
+    ? isBarePage
+      ? `app-mode app-topnav app-hide-search app-hide-menu-search page-bare${fixedSuffix}`
       : served?.ui?.site
-        ? `app-mode app-topnav app-hide-search app-hide-menu-search app-site${served.ui.site.showName === false ? ' app-site-hide-name' : ''}`
-        : 'app-mode app-topnav app-hide-search app-hide-menu-search'
-    : undefined;
+        ? `app-mode app-topnav app-hide-search app-hide-menu-search app-site${served.ui.site.showName === false ? ' app-site-hide-name' : ''}${fixedSuffix}`
+        : `app-mode app-topnav app-hide-search app-hide-menu-search${fixedSuffix}`
+    : isFixedViewport
+      ? isBarePage
+        ? 'page-bare page-viewport-fixed'
+        : 'page-viewport-fixed'
+      : undefined;
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),

@@ -734,7 +734,12 @@ function compileViewFresh(
   const limit = clampLimit(view.limit);
   const skip = clampOffset(offset);
   /* A board's lanes: the partition's path is planned with the rest, before the joins are frozen. */
-  const lanes = view.lanes ? { by: qualify(view.lanes.by), most: clampLimit(view.lanes.limit) } : undefined;
+  const lanes = view.lanes
+    ? {
+        by: typeof view.lanes.by === 'string' ? qualify(view.lanes.by) : view.lanes.by.map((path) => qualify(path)).join(', '),
+        most: clampLimit(view.lanes.limit),
+      }
+    : undefined;
   const joins = plan.clauses();
   const prefix = relations.finish();
   if (lanes) {

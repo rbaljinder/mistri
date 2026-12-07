@@ -245,21 +245,15 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
     return { key: value, label: String(row[label] ?? value) };
   };
 
+  const emptyFlags = Object.freeze({ ready: true, get: () => undefined });
   const host: UiHost = {
     flags: Object.freeze({
-      ready: false,
-      get: () => {
-        throw new Error('A headless surface reads no flags.');
-      },
-      snapshot: () => ({
-        ready: false,
-        get: () => {
-          throw new Error('A headless surface reads no flags.');
-        },
-      }),
+      ready: () => true,
+      snapshot: () => emptyFlags,
       subscribe: () => () => {},
       load: async () => {},
-    }),
+      get: () => undefined,
+    }) as unknown as UiHost['flags'],
     analytics: { emit: () => {} },
     scope: [app, surface.key],
     async rows(name, { where, query, show, sort, limit, offset, keys, include, optionalReads, signal }) {

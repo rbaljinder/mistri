@@ -188,6 +188,110 @@ const AgentThreadToolRow = memo(function AgentThreadToolRow({ tool, maxOutputCha
   );
 });
 
+function renderInlineFormatted(text: string): ReactNode[] {
+  const tokens: ReactNode[] = [];
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  let last = 0;
+  let key = 0;
+  for (const match of text.matchAll(pattern)) {
+    const idx = match.index ?? 0;
+    if (idx > last) tokens.push(text.slice(last, idx));
+    const raw = match[0];
+    if (raw.startsWith('`')) {
+      tokens.push(
+        <code key={key++} className="kit-agent-inline-code">
+          {raw.slice(1, -1)}
+        </code>,
+      );
+    } else {
+      tokens.push(<strong key={key++}>{raw.slice(2, -2)}</strong>);
+    }
+    last = idx + raw.length;
+  }
+  if (last < text.length) tokens.push(text.slice(last));
+  return tokens;
+}
+
+function TextSegmentView({ text }: { readonly text: string }) {
+  const lines = text.split('\n');
+  const blocks: ReactNode[] = [];
+  let listItems: string[] = [];
+  let paraLines: string[] = [];
+  let key = 0;
+
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    const joined = paraLines.join('\n');
+    blocks.push(
+      <p key={key++} className="kit-agent-msg-para">
+        {renderInlineFormatted(joined)}
+      </p>,
+    );
+    paraLines = [];
+  };
+
+  const flushList = () => {
+    if (!listItems.length) return;
+    blocks.push(
+      <ul key={key++} className="kit-agent-msg-list">
+        {listItems.map((item, idx) => (
+          <li key={idx}>{renderInlineFormatted(item)}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  for (const line of lines) {
+    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (bullet) {
+      flushPara();
+      listItems.push(bullet[1]!);
+    } else if (!line.trim()) {
+      flushPara();
+      flushList();
+    } else {
+      flushList();
+      paraLines.push(line);
+    }
+  }
+  flushPara();
+  flushList();
+
+  return <>{blocks}</>;
+}
+
+function DefaultThreadCodeBlock({ lang, code }: { readonly lang: string; readonly code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (clipboard?.writeText) {
+      void clipboard.writeText(code).then(
+        () => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        },
+        () => undefined,
+      );
+    }
+  };
+
+  return (
+    <div className="kit-agent-code-wrap" data-lang={lang || undefined}>
+      <div className="kit-agent-code-bar">
+        <span className="kit-agent-code-lang">{lang || 'code'}</span>
+        <Button size="sm" variant="ghost" onClick={handleCopy} aria-label={`Copy ${lang || 'code'} block`}>
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      <pre className="kit-agent-code" data-lang={lang || undefined}>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
 interface AgentThreadMessageRowProps {
   readonly msg: AgentThreadMessage;
   readonly onApprove?: (callId: string) => void;
@@ -228,14 +332,10 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
               renderCodeBlock ? (
                 <div key={i}>{renderCodeBlock({ messageId: msg.id, index: i, lang: seg.lang, code: seg.code })}</div>
               ) : (
-                <pre key={i} className="kit-agent-code" data-lang={seg.lang || undefined}>
-                  <code>{seg.code}</code>
-                </pre>
+                <DefaultThreadCodeBlock key={i} lang={seg.lang} code={seg.code} />
               )
             ) : (
-              <p key={i} className="kit-agent-msg-para">
-                {seg.text}
-              </p>
+              <TextSegmentView key={i} text={seg.text} />
             ),
           )}
         </div>

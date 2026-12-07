@@ -165,8 +165,8 @@ export function scopedReadCatalog(
       } catch {
         return fail(at, `${use} "${field}" has type ${column.type}, which the API cannot represent`);
       }
-      // Exact comparison and keyset order over these need per-kind rules the API does not have yet.
-      if (use !== 'field' && (kind === 'decimal' || kind === 'timestamp' || kind === 'json'))
+      // JSON blobs have no scalar equality or keyset order; timestamp and decimal use canonical ISO-8601 and exact decimal rules.
+      if (use !== 'field' && kind === 'json')
         fail(at, `${use} "${field}" has type ${column.type}, which the API does not filter or sort by [api-${use}-type]`);
     };
     exposure.fields.forEach((field) => represent(field, 'field'));

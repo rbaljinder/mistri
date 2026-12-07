@@ -1,5 +1,5 @@
 import { isProxy } from 'node:util/types';
-import { inSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
+import { inSpan, log } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import type { JobStore } from '../../adapters/jobs/jobStoreContract.js';
 import {
@@ -294,6 +294,15 @@ export function createJobRunner(options: {
               const outcome = await attempt(claim, claimedAt);
               span.setAttributes({ 'mistri.job.outcome': outcome.code, 'mistri.job.state': outcome.state });
               if (outcome.code !== 'succeeded') span.fail(outcome.code);
+              log(outcome.code === 'succeeded' ? 'info' : 'warn', 'jobs', `job ${claim.job}`, {
+                attributes: {
+                  'mistri.job.id': claim.job,
+                  'mistri.job.version': claim.version,
+                  'mistri.job.attempt': claim.attempt,
+                  'mistri.job.outcome': outcome.code,
+                  'mistri.job.state': outcome.state,
+                },
+              });
               return outcome;
             },
           ),

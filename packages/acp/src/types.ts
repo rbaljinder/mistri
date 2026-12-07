@@ -7,6 +7,53 @@ import type { AcpHttpMcpServerConfig } from '@mistriwork/mistri/mcp';
 
 export const ACP_PROTOCOL_VERSION = 1 as const;
 
+/** Typed error raised when an ACP subprocess binary is not found on `PATH` (`ENOENT`). */
+export class AcpBinaryNotFoundError extends Error {
+  readonly code = 'ENOENT' as const;
+  readonly binary: string;
+  readonly installHint?: string;
+
+  constructor(binary: string, installHint?: string, options?: ErrorOptions) {
+    super(
+      installHint ? `ACP binary "${binary}" was not found on PATH. ${installHint}` : `ACP binary "${binary}" was not found on PATH.`,
+      options,
+    );
+    this.name = 'AcpBinaryNotFoundError';
+    this.binary = binary;
+    if (installHint) this.installHint = installHint;
+  }
+}
+
+export type AcpPresetName = 'claude-code' | 'codex' | 'gemini';
+
+export const ACP_PRESET_SPECS: Readonly<Record<AcpPresetName, { readonly binary: string; readonly installHint: string }>> = Object.freeze({
+  'claude-code': Object.freeze({
+    binary: 'claude-agent-acp',
+    installHint: 'Install with: npm install -g @zed-industries/claude-agent-acp (or configure a custom command path).',
+  }),
+  codex: Object.freeze({
+    binary: 'codex-acp',
+    installHint: 'Install with: npm install -g @zed-industries/codex-acp (or configure a custom command path).',
+  }),
+  gemini: Object.freeze({
+    binary: 'gemini',
+    installHint: 'Install with: npm install -g @google/gemini-cli (launched with --acp).',
+  }),
+});
+
+/** Return an actionable install hint for a known ACP preset id or binary name, if available. */
+export function installHintForAcpBinary(binaryOrPreset: string): string | undefined {
+  if (Object.hasOwn(ACP_PRESET_SPECS, binaryOrPreset)) {
+    return ACP_PRESET_SPECS[binaryOrPreset as AcpPresetName].installHint;
+  }
+  const base = binaryOrPreset.split(/[\\/]/).pop() ?? binaryOrPreset;
+  const normalized = base.replace(/\.(exe|cmd|bat|com)$/i, '');
+  for (const spec of Object.values(ACP_PRESET_SPECS)) {
+    if (spec.binary === normalized) return spec.installHint;
+  }
+  return undefined;
+}
+
 export interface AcpImplementationInfo {
   readonly name: string;
   readonly version: string;
@@ -194,8 +241,12 @@ export interface AcpClientOptions {
   readonly onEvent?: (event: AgentEvent) => void;
   /** Observer for subprocess stderr log chunks. */
   readonly onStderr?: (chunk: string) => void;
+  /** Observer for subprocess exit or spawn failure. */
+  readonly onExit?: (info: { readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly error?: Error }) => void;
   /** Default timeout in ms for control RPCs (`initialize`, `session/new`, etc., default `30_000`). */
   readonly controlTimeoutMs?: number;
+  /** Optional default timeout in ms for `session/prompt` turns (omitted = no timeout beyond signal/exit). */
+  readonly promptTimeoutMs?: number;
 }
 
 export interface AcpClient {
@@ -221,6 +272,7 @@ export interface AcpClient {
       readonly signal?: AbortSignal;
       readonly emit?: (event: AgentEvent) => void;
       readonly _meta?: Readonly<Record<string, unknown>>;
+      readonly timeoutMs?: number;
     },
   ): Promise<AcpPromptResult>;
   setMode(sessionId: string, modeId: PermissionMode | string, signal?: AbortSignal): Promise<void>;

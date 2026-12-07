@@ -52,6 +52,19 @@ export function createStdioMcpTransport(options: StdioMcpTransportOptions): McpC
     onNotification: options.onNotification,
   });
 
+  let closing = false;
+  if (child) {
+    child.on('error', (error: Error) => {
+      peer.close(`Stdio MCP subprocess error: ${error.message}`);
+    });
+    child.on('exit', (code, signal) => {
+      if (!closing) {
+        const why = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
+        peer.close(`Stdio MCP subprocess exited unexpectedly (${why}).`);
+      }
+    });
+  }
+
   return {
     request(method, params, reqOpts) {
       return peer.request(method, params, { ...(reqOpts?.signal ? { signal: reqOpts.signal } : {}) });
@@ -60,6 +73,7 @@ export function createStdioMcpTransport(options: StdioMcpTransportOptions): McpC
       peer.notify(method, params);
     },
     async close() {
+      closing = true;
       peer.close('Stdio MCP client closed.');
       if (child) {
         try {

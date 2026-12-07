@@ -1,0 +1,245 @@
+/**
+ * Shared types, pinned-host route policy, JSON reply helper, and whoami payload
+ * builder extracted from `tenantAuthenticatedHttp.ts`.
+ */
+import { validateHeaderValue, type IncomingMessage, type ServerResponse } from 'node:http';
+import { sendCompressed } from '@mistriwork/engine/server/http/reply.js';
+import type { Bound, ProxyRange } from '@mistriwork/engine/server/http/trust.js';
+import type { AddressMount } from '@mistriwork/engine/shared/mount.js';
+import type { Registry } from '@mistriwork/engine/server/connections.js';
+import { denyTenant, tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
+import type { LoadedApp } from '../app/apps.js';
+import type { AppAuthRuntime, VerifiedSessionInstance } from '../auth/auth.js';
+import type { TestControl } from '../http/testControl.js';
+import type { TenantDomainsService } from '../http/customDomains.js';
+import type { TenantHostIntent } from '../http/tenantHosts.js';
+import { appLook } from '../../shared/appUi.js';
+import { withIconGlyphs } from '../app/iconPayload.js';
+import { appKeepsInbox } from '../../shared/appNotify.js';
+import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
+import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
+import type { TenantEnrollmentOptions } from './tenantEnrollment.js';
+
+type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
+
+export interface TenantAuthenticatedHttpOptions {
+  readonly loaded: LoadedApp;
+  /** Already opened by the host. This factory never migrates or provisions auth. */
+  readonly auth: AppAuthRuntime;
+  readonly enrollment: EnrollmentOptions;
+  readonly bound: Bound;
+  /** Serve the shared client in the dedicated enrolled tenant host. */
+  readonly browser?: true;
+  /** The suite listener owns source-client HMR when false. */
+  readonly sourceClient?: false;
+  readonly api?: Readonly<{
+    integers: 'decimal-string' | 'number';
+    requestsPerMinute: number;
+    network?: true;
+    trustedProxies?: readonly ProxyRange[];
+    basePath?: string;
+  }>;
+  readonly jobsMode?: 'auto' | 'manual' | 'disabled';
+  readonly acceptHost?: (req: IncomingMessage) => boolean;
+  readonly trustedProxies?: readonly ProxyRange[];
+  readonly mount?: AddressMount;
+  readonly registry?: Registry;
+  readonly publicURL?: string;
+  readonly hosts?: readonly TenantHostIntent[];
+  readonly primaryHost?: (tenant: string) => string | undefined;
+  readonly hostIntent?: (app: string, host: string) => TenantHostIntent | undefined;
+  readonly platformHost?: (host: string) => boolean;
+  readonly suiteBase?: string;
+  readonly domains?: TenantDomainsService;
+  readonly testControl?: TestControl;
+  readonly shutdown?: Readonly<{ drainMs: number; graceMs: number }>;
+}
+
+export class AuthRequestRefusal extends Error {
+  constructor(readonly status: number) {
+    super('The authentication request is unavailable.');
+  }
+}
+
+export const refuse = (status = 400): never => {
+  throw new AuthRequestRefusal(status);
+};
+
+export const ownedAuth = new WeakSet<AppAuthRuntime>();
+
+export function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
+  const json = JSON.stringify(body);
+  if (res.destroyed || res.writableEnded) return;
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  sendCompressed(req, res, status, json, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+}
+
+/* What a session pinned to a tenant's own host (auth/hostHandoff.ts) reaches there beyond a visitor's surface: the
+   tenant's data and its whoami, never native auth, an operator's routes, a bearer's, the assistant or the flags. Each
+   is a prefix and what is under it, matched on the routed path; anything else stays the visitor's. */
+const NOT_FOR_PINNED = [
+  '/api/auth',
+  '/api/v1',
+  '/api/mcp',
+  '/api/oauth',
+  '/api/accounts',
+  '/api/tokens',
+  '/api/tenant/administration',
+  '/api/tenant/invitations',
+  '/api/tenant/support',
+  '/api/integrations',
+  '/api/branding',
+  '/api/domains',
+  '/api/reads',
+  '/api/console',
+  '/api/suite',
+  '/api/apps',
+  '/api/inbound',
+  '/api/mail',
+  '/api/flags',
+  '/api/experiments',
+  '/api/assistant',
+];
+
+/** Whether a path is one a session pinned to a tenant's host may take there (exported for its test). */
+export function pinnedRoute(path: string): boolean {
+  if (!path.startsWith('/api/') || path.includes('%') || path.includes('//')) return false;
+  // A dot segment is a path some layer may still resolve: `/api/x/../auth` must not pass as `/api/x`.
+  if (path.split('/').some((segment) => segment === '.' || segment === '..')) return false;
+  const lower = path.toLowerCase();
+  return !NOT_FOR_PINNED.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));
+}
+
+interface WhoamiBuilderDeps {
+  readonly loaded: LoadedApp;
+  readonly browser: boolean;
+  readonly home: string | undefined;
+  readonly signIn: Record<string, unknown>;
+  readonly dispatchPublicReads: boolean;
+  readonly mappedHost: (req: IncomingMessage) => TenantHostIntent | undefined;
+  readonly pinnedRequests: WeakSet<IncomingMessage>;
+  readonly hostSignInOffer: (req: IncomingMessage) => Record<string, unknown>;
+  readonly hostSignIns: { pinned(proof: VerifiedSessionInstance): unknown } | undefined;
+  readonly verify: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
+  readonly active: () => void;
+  readonly now: () => number;
+  readonly hasInvitationClaim: boolean;
+  readonly hasAdministrationPolicy: boolean;
+  readonly hasInvitations: boolean;
+  readonly hasSupport: boolean;
+}
+
+/** Shared `/api/whoami` and `/api/tenant/enter` payload builder. */
+export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
+  const { loaded, browser, home, signIn } = deps;
+  return async (
+    req: IncomingMessage,
+    url: URL,
+    expected: string | undefined,
+    held?: VerifiedSessionInstance | null,
+  ): Promise<{ readonly body: Record<string, unknown>; readonly account?: string } | { readonly refused: number | undefined }> => {
+    if (deps.dispatchPublicReads && (url.searchParams.has('via') || (deps.mappedHost(req) && !deps.pinnedRequests.has(req)))) {
+      if (deps.mappedHost(req) && url.searchParams.has('via')) return { refused: undefined };
+      deps.active();
+      return {
+        body: {
+          signedIn: false,
+          accountId: null,
+          appId: loaded.app.id,
+          who: null,
+          header: null,
+          ...(signIn.suite ? { suite: signIn.suite } : {}),
+          signIn: {
+            ...signIn,
+            ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
+          },
+          public: true,
+          tenantPublic: true,
+          ...deps.hostSignInOffer(req),
+          ...(browser
+            ? {
+                appName: loaded.app.name,
+                ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
+                ...(home === undefined ? {} : { home }),
+                ...(loaded.app.landing ? { landingView: loaded.app.landing.view } : {}),
+              }
+            : {}),
+        },
+      };
+    }
+    const proof = held !== undefined ? held : await deps.verify(req);
+    deps.active();
+    const instant = deps.now();
+    deps.active();
+    if (!Number.isFinite(instant)) return denyTenant();
+    if (proof === null)
+      return {
+        body: {
+          signedIn: false,
+          accountId: null,
+          appId: loaded.app.id,
+          who: null,
+          header: null,
+          ...(signIn.suite ? { suite: signIn.suite } : {}),
+          signIn: {
+            ...signIn,
+            ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
+            ...(deps.hasInvitationClaim && Array.isArray(signIn.providers) && signIn.providers.includes('email')
+              ? { invitationClaim: loaded.app.id }
+              : {}),
+          },
+          ...deps.hostSignInOffer(req),
+          ...(browser
+            ? {
+                tenant: true,
+                appName: loaded.app.name,
+                ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
+                ...(home === undefined ? {} : { home }),
+                ...(loaded.app.landing ? { landingView: loaded.app.landing.view } : {}),
+              }
+            : {}),
+        },
+      };
+    tenantIdentifier(proof.identity.id, 1024);
+    validateHeaderValue(headers.account, proof.identity.id);
+    if (proof.expiresAt <= instant) return denyTenant();
+    if (expected !== undefined && expected !== proof.identity.id) return { refused: 409 };
+    const pinned = deps.hostSignIns?.pinned(proof) != null;
+    return {
+      body: {
+        signedIn: true,
+        accountId: proof.identity.id,
+        appId: loaded.app.id,
+        who: proof.identity.who,
+        header: null,
+        accountProfile: true,
+        ...roleLabelsOf(loaded.app.auth),
+        ...keepsRoles(loaded.app.auth),
+        ...(signIn.suite ? { suite: signIn.suite } : {}),
+        ...(pinned ? { pinned: true } : {}),
+        ...(!pinned && deps.hasAdministrationPolicy ? { tenantAdministration: true } : {}),
+        ...(!pinned && deps.hasInvitations ? { tenantInvitations: true } : {}),
+        ...(!pinned && deps.hasSupport ? { tenantSupport: true } : {}),
+        ...(appKeepsInbox(loaded.app) ? { inbox: true } : {}),
+        ...(browser
+          ? {
+              tenant: true,
+              appName: loaded.app.name,
+              ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
+              look: withIconGlyphs(appLook(loaded.app)),
+              ...(loaded.app.auth?.tenancy?.label ? { tenantLabel: loaded.app.auth.tenancy.label } : {}),
+              ...(loaded.app.auth?.tenancy?.platform ? { platformLabel: loaded.app.auth.tenancy.platform.label } : {}),
+            }
+          : {}),
+      },
+      account: proof.identity.id,
+    };
+  };
+}

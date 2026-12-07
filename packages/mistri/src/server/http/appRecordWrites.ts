@@ -179,8 +179,11 @@ export const APP_WRITES: RecordHooks = {
   rules: RULES,
 };
 
+import { presignedUploadRoutes } from '../files/presignedUpload.js';
+
 /** The database browser's other writes, on an App server. True when answered. */
-export function appWriteRoutes(post: PostContext): boolean {
+export async function appWriteRoutes(post: PostContext): Promise<boolean> {
+  if (await presignedUploadRoutes(post, APP_WRITES)) return true;
   // An App has no Undo: a save is corrected by another save.
   if (post.path !== '/api/revert') return false;
   send(post.res, 404, { error: 'An App has no Undo.' });
