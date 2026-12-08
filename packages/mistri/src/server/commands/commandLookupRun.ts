@@ -200,6 +200,7 @@ export async function runCommandLookupPhase(ctx: CommandLookupInput): Promise<Co
               }),
               // The tenant it runs in, read before the transaction: a command naming no record has no row to say it.
               ...(receiptOwner ? { tenant: receiptOwner.tenantId, tenantId: receiptOwner.tenantId } : {}),
+              ...(process.env.MISTRI_PUBLIC_URL?.trim() ? { publicOrigin: process.env.MISTRI_PUBLIC_URL.trim().replace(/\/+$/, '') } : {}),
               ...stood,
             }),
             input,

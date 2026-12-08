@@ -13,8 +13,42 @@
     max-height: min(44rem, calc(100dvh / var(--density-zoom, 1) - 4rem));
     border-radius: var(--radius-card);
 
+    &[data-size='sm'] {
+      width: min(24rem, calc(100% - 2rem));
+    }
+    &[data-size='md'] {
+      width: min(32rem, calc(100% - 2rem));
+    }
     &[data-size='lg'] {
-      width: min(42rem, calc(100% - 2rem));
+      width: min(44rem, calc(100% - 2rem));
+    }
+    &[data-size='xl'] {
+      width: min(60rem, calc(100% - 2rem));
+    }
+    &[data-size='full'] {
+      width: calc(100vw / var(--density-zoom, 1) - 2rem);
+      max-height: calc(100dvh / var(--density-zoom, 1) - 2rem);
+    }
+  }
+
+  [data-slot='dialog-content'][data-kind='modal'] {
+    &[data-size='sm'] {
+      width: min(24rem, calc(100% - 2rem));
+    }
+    &[data-size='md'] {
+      width: min(32rem, calc(100% - 2rem));
+    }
+    &[data-size='lg'] {
+      width: min(44rem, calc(100% - 2rem));
+    }
+    &[data-size='xl'] {
+      width: min(60rem, calc(100% - 2rem));
+    }
+    &[data-size='full'] {
+      width: calc(100vw / var(--density-zoom, 1));
+      height: calc(100dvh / var(--density-zoom, 1));
+      max-height: none;
+      border-radius: 0;
     }
   }
 

@@ -100,5 +100,15 @@ export { useBranding, useDeployment } from './deployment.js';
 export { parseMoney, useField } from './fields.js';
 export { layoutPoint } from './layout.js';
 export { useOptions } from './options.js';
+export {
+  createPageStore,
+  MISTRI_IDLE_WARNING_EVENT,
+  useBlocker,
+  useBulkCommand,
+  usePageStore,
+  usePersistedParam,
+  useSessionKeepAlive,
+  useShortcuts,
+} from './ergonomics.js';
 
 installSurfaceSeam(mistriSurfaceSeam);

@@ -76,6 +76,8 @@ const sameDress = (a: { dress: Dress; compact?: boolean }, b: { dress: Dress; co
 
 export const Dressed = memo(function Dressed({ dress, compact = false }: { dress: Dress; compact?: boolean }) {
   switch (dress.kind) {
+    case 'empty':
+      return null;
     /* One item per line: a list where there is room to read it, the items
        joined in one line where there is not (a cell, a card). */
     /* Formatted text where there is room for it; its words in one line where there is not. */

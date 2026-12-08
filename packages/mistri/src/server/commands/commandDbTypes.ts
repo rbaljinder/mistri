@@ -370,3 +370,26 @@ export interface WriteTable<Row, Moves extends object = Readonly<Record<string, 
    */
   moveFile<To extends keyof Moves & string>(row: Row | string | number, to: To, values?: Written<Moves[To]>): Promise<Moves[To]>;
 }
+
+/** Minimal read-only table interface satisfied by both `lookup` `sources[name]` handles and `handle` `db` handles. */
+export interface LookupOrDbReadTable<Row> {
+  get(key: Record<string, string | number> | string | number): Promise<Row>;
+  find(key: Record<string, string | number> | string | number): Promise<Row | undefined>;
+  where(where: Where<Row, Reads> | string): RowQuery<Row>;
+}
+
+/**
+ * Unified read-only database view over `Tables` of `Source` (or a raw `Rows` map), satisfied by both
+ * `lookup` `sources[name]` and `handle` `db` so domain read helpers can run in either phase.
+ */
+export type ReadDb<Source, Tables extends string = Source extends CommandSource<infer R> ? keyof R & string : keyof Source & string> = {
+  readonly [K in Tables]: LookupOrDbReadTable<
+    Source extends CommandSource<infer R>
+      ? K extends keyof R
+        ? Readonly<R[K]>
+        : UntypedRow
+      : K extends keyof Source
+        ? Readonly<Source[K]>
+        : UntypedRow
+  >;
+};

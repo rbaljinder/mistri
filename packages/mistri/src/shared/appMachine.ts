@@ -76,14 +76,33 @@ export function confirmTemplateColumns(text: string): { columns: string[]; unclo
   return { columns };
 }
 
-/** Interpolate `{column}` placeholders in confirm `title` or `body` against the target row. */
-export function interpolateConfirm(text: string, row?: Readonly<Record<string, unknown>>): string {
+/** Interpolate `{column}` and one-hop `{fk.column}` placeholders in confirm `title` or `body` against the target row, using an optional display formatter. */
+export function interpolateConfirm(
+  text: string,
+  row?: Readonly<Record<string, unknown>>,
+  formatValue?: (column: string, value: unknown, row: Readonly<Record<string, unknown>>) => string | undefined,
+): string {
   if (!text.includes('{')) return text;
   return text
-    .replace(CONFIRM_PLACEHOLDER, (_, raw: string) => {
+    .replace(/\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\}/g, (_, raw: string) => {
       const col = raw.trim();
-      const val = row && Object.hasOwn(row, col) ? row[col] : undefined;
+      let val: unknown;
+      if (row) {
+        if (Object.hasOwn(row, col)) {
+          val = row[col];
+        } else if (col.includes('.')) {
+          const [head, tail] = col.split('.', 2) as [string, string];
+          const nested = row[head];
+          if (nested && typeof nested === 'object' && !Array.isArray(nested) && Object.hasOwn(nested, tail)) {
+            val = (nested as Record<string, unknown>)[tail];
+          }
+        }
+      }
       if (val === null || val === undefined) return '';
+      if (formatValue && row) {
+        const formatted = formatValue(col, val, row);
+        if (formatted !== undefined) return formatted;
+      }
       return String(val);
     })
     .replace(/\s{2,}/g, ' ')

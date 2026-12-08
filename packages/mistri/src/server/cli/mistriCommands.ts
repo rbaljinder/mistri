@@ -113,12 +113,24 @@ export const MISTRI_COMMANDS: Subcommands = {
   /* Schema changes as versioned SQL files, with an App's stores and files. */
   migrate: {
     async run(argv) {
+      if (argv[0] === 'check' && (argv.includes('--against') || argv.includes('--against-dir'))) {
+        return (await import('./migrateCheckCommand.js')).runMigrateCheckCommand(argv.slice(1));
+      }
       const [{ runMigrate }, { MIGRATE_APPS }] = await Promise.all([
         import('@mistriwork/engine/server/migrate/cli.js'),
         import('./appTargets.js'),
       ]);
       return runMigrate(argv, undefined, await sections(), MIGRATE_APPS);
     },
+  },
+  /* FK-topological batched data copier between SQLite and PostgreSQL. */
+  data: {
+    takes: (argv) => argv[0] === 'copy' || argv[0] === '--help' || argv[0] === '-h',
+    run: async (argv) => (await import('./dataCopyCommand.js')).runDataCopyCommand(argv),
+  },
+  /* Server-Timing flights=N round-trip budget checker. */
+  perf: {
+    run: async (argv) => (await import('./perfCommand.js')).runPerfCommand(argv),
   },
   /* Rows to look at in an App's writable database, each status the way its machine moves it. */
   seed: {

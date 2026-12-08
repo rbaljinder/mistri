@@ -349,13 +349,19 @@ export async function linkDoor<F extends FoundLink>(door: LinkDoorRequest, backe
         return await refusedAfterFloor(started, res, 400, 'invalid_input', 'Type each detail asked.');
       }
       const lock = `link-confirm:${appId}:${id}`;
+      const limit = def.maxAttempts ?? CONFIRM_TRIES;
       /*
        * Charged before the answer is judged, and judged on the count the charge
        * returns: a read-then-fail check lets a burst of concurrent tries all see
        * a count under the limit, which is many guesses at a low-entropy detail.
        */
-      if ((await signInState.failures(lock)) >= CONFIRM_TRIES || (await signInState.fail(lock, CONFIRM_WINDOW_MS)) > CONFIRM_TRIES)
+      if ((await signInState.failures(lock)) >= limit || (await signInState.fail(lock, CONFIRM_WINDOW_MS)) > limit) {
+        if (def.maxAttempts !== undefined) {
+          await backend.revoke(found, Date.now());
+          return await refusedAfterFloor(started, res, 429, 'locked', 'This link has been locked after too many incorrect attempts.');
+        }
         return await refusedAfterFloor(started, res, 429, 'locked', 'Too many tries. Try again in an hour.');
+      }
       const typed = body.confirm;
       const stored = await readRecord(def.confirm.map((item) => item.column));
       const right =
@@ -369,6 +375,10 @@ export async function linkDoor<F extends FoundLink>(door: LinkDoorRequest, backe
           })
           .every(Boolean);
       if (!right) {
+        if (def.maxAttempts !== undefined && (await signInState.failures(lock)) >= limit) {
+          await backend.revoke(found, Date.now());
+          return await refusedAfterFloor(started, res, 429, 'locked', 'This link has been locked after too many incorrect attempts.');
+        }
         return await refusedAfterFloor(started, res, 403, 'not_confirmed', 'That does not match our records.');
       }
       await signInState.clearFailures(lock);

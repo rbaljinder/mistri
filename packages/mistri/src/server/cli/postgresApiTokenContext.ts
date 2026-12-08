@@ -36,15 +36,28 @@ function text(value: unknown): asserts value is string {
 function postgres(value: string): string {
   text(value);
   if (!/^postgres(?:ql)?:\/\//i.test(value) || value.includes('${')) return refuse();
-  const parsed = new URL(value);
-  if (!parsed.username || !parsed.hostname || !parsed.port || parsed.pathname.length < 2 || parsed.hash) return refuse();
+  const emptyAuthority = /^postgres(?:ql)?:\/\/[^/@?#]+@\//i.test(value);
+  const parsed = new URL(emptyAuthority ? value.replace(/@\//, '@socket.invalid/') : value);
+  const hostname = emptyAuthority ? '' : parsed.hostname;
+  const port = emptyAuthority ? '' : parsed.port;
+  if (!parsed.username || parsed.pathname.length < 2 || parsed.hash) return refuse();
   const seen = new Set<string>();
-  for (const [key] of parsed.searchParams) {
-    // These options are forwarded identically by the ordinary pg client and
-    // the live separation probe. Host/user/db/port overrides are not inferred.
-    if (!['sslmode', 'options'].includes(key) || seen.has(key)) return refuse();
+  let socketHost: string | undefined;
+  for (const [key, paramValue] of parsed.searchParams) {
+    if (seen.has(key)) return refuse();
     seen.add(key);
+    if (key === 'host') {
+      // Cloud SQL / local Unix-socket directory: must be an absolute path, never combined with a TCP authority, and no multi-host lists.
+      if (hostname || port || !paramValue.startsWith('/') || paramValue.includes(',') || paramValue.includes('..')) return refuse();
+      text(paramValue);
+      socketHost = paramValue;
+      continue;
+    }
+    // These options are forwarded identically by the ordinary pg client and
+    // the live separation probe. Other host/user/db/port overrides are not inferred.
+    if (!['sslmode', 'options'].includes(key)) return refuse();
   }
+  if (!socketHost && !hostname) return refuse();
   return value;
 }
 

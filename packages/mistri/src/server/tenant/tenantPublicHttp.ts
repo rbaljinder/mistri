@@ -40,7 +40,15 @@ import { businessCommandHttpError, CommandBodyTooLarge, commandBody, holdCommand
 import { BusinessCommandExecutionError } from '../commands/businessCommandExecution.js';
 import { CommandInputError } from '../commands/commandPayload.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
-import { declaredMessages, decoyReply, parseSubmission, presentForm, publicFormParts, publicMessage } from '../commands/formHttp.js';
+import {
+  declaredMessages,
+  decoyReply,
+  parseSubmission,
+  presentForm,
+  publicFormParts,
+  publicMessage,
+  publicScalars,
+} from '../commands/formHttp.js';
 import type { HumanCheck } from '../commands/challenges.js';
 import type { CompiledComponents } from '../app/appComponents.js';
 import { checkCommandStep } from '../commands/commandCheck.js';
@@ -287,6 +295,7 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
         reference,
         receipt: { id: result.receiptId, status: result.status },
         ...(await sayMessage(publicMessage(result.result), placed, match.page)),
+        ...publicScalars(result.result, match.command ? options.commands?.[match.command]?.output : undefined),
       });
     } catch (error) {
       if (error instanceof CommandBodyTooLarge) return tooLarge();
@@ -641,6 +650,7 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
         reference,
         receipt: { id: result.receiptId, status: result.status },
         ...(await sayMessage(publicMessage(result.result, declared), placed, key)),
+        ...publicScalars(result.result, options.commands?.[form.command.id]?.output),
       });
     } catch (error) {
       // Fixed public messages and the field they are about; never the input, never where it landed.

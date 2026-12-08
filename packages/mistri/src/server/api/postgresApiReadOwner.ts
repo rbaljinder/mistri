@@ -20,7 +20,7 @@ import { authorizeResources } from '../app/appAccess.js';
 import { acquirePostgresApiTokenObservation, captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
 import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
-import { checkApiReadCatalog } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
 import { apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
 import { postgresSnapshotReads } from './postgresSnapshotReads.js';
 import { createApiReadView } from './apiReadView.js';
@@ -504,6 +504,7 @@ export async function createPostgresApiReadOwner(
                     resolvedAsked && (resolvedAsked === asked ? hasChosen : Object.keys(resolvedAsked).length > 0)
                       ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, resolvedAsked)
                       : undefined;
+                  const roleCatalog = narrowReadCatalogForRoles(laneCatalog, observed.roles);
                   const cursor =
                     'query' in input
                       ? createApiCursorReadView(
@@ -519,7 +520,7 @@ export async function createPostgresApiReadOwner(
                             ttlMs: 15 * 60 * 1000,
                           },
                           new Date(),
-                          laneCatalog,
+                          roleCatalog,
                           chosen,
                         )
                       : undefined;
@@ -531,7 +532,7 @@ export async function createPostgresApiReadOwner(
                           { operationId, query: '', key: input.key },
                           { integers },
                           new Date(),
-                          laneCatalog,
+                          roleCatalog,
                         )
                       : {
                           stage: 'checked-read-view' as const,

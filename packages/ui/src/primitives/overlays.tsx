@@ -17,7 +17,7 @@ import { Icon } from '../Icon.js';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
 import { popupContainer } from '../internal/popups.js';
 import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
-import { Modal, type ModalHandle, type ModalProps } from '../Modal.js';
+import { Modal, type ModalHandle, type ModalProps, type ModalSize } from '../Modal.js';
 import { Popover, type PopoverProps } from '../Popover.js';
 import { Tooltip, type TooltipProps } from '../Tooltip.js';
 
@@ -29,7 +29,7 @@ function isRenderableElement(node: ReactNode): node is ReactElement<Record<strin
  * 1. Modal & Drawer (canonical slotted overlays)
  * ========================================================================== */
 
-export { Drawer, Modal, type DrawerProps, type DrawerSide, type ModalHandle, type ModalProps };
+export { Drawer, Modal, type DrawerProps, type DrawerSide, type ModalHandle, type ModalProps, type ModalSize };
 
 /* ============================================================================
  * 2. AlertDialog & Imperative confirm

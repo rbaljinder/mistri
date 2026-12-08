@@ -72,6 +72,7 @@ function publicOutputProblem(id: string, command: AnyBusinessCommand, role: 'sub
     if (name === 'message' && inner.kind === 'literal' && inner.values.every((value) => typeof value === 'string')) continue;
     if (role === 'submit' && name === 'reference' && member.kind === 'text') continue;
     if (role === 'submit' && name === 'link' && inner.kind === 'text') continue;
+    if (inner.kind === 'integer' && inner.min > Number.MIN_SAFE_INTEGER && inner.max < Number.MAX_SAFE_INTEGER) continue;
     return refused;
   }
   return undefined;

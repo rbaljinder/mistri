@@ -414,6 +414,7 @@ const OPTIONAL_ATTRIBUTES = [
 /** Every attribute a worn look sets on the root: its name, palette and each recipe. */
 const LOOK_ATTRIBUTES = [
   'data-custom-theme',
+  'data-look',
   'data-visual-theme',
   'data-theme-style',
   'data-theme-preset',
@@ -444,6 +445,7 @@ function apply() {
   }
   const definition = selectedThemeDefinition();
   root.setAttribute('data-custom-theme', '');
+  root.dataset.look = definition.id;
   root.dataset.visualTheme = definition.id;
   root.dataset.themeStyle = definition.base ?? '';
   /* The theme a derived one (a tenant's) started from, so a page can tell its look when the look's own id is `tenant`. */

@@ -327,7 +327,8 @@ export function parseDataBlocks(a: Record<string, unknown>, where: string): Pars
           resource.frozen = raw.frozen.trim();
         } else if (isRecord(raw.frozen)) {
           for (const key of Object.keys(raw.frozen)) {
-            if (key !== 'when' && key !== 'message') throw new Error(`${at}, frozen has no "${key}". Use when and optional message.`);
+            if (key !== 'when' && key !== 'message' && key !== 'except')
+              throw new Error(`${at}, frozen has no "${key}". Use when, optional message, and optional except.`);
           }
           const when = raw.frozen.when;
           if (typeof when !== 'string' || !when.trim() || when.length > 500)
@@ -337,10 +338,27 @@ export function parseDataBlocks(a: Record<string, unknown>, where: string): Pars
           const message = raw.frozen.message;
           if (message !== undefined && (typeof message !== 'string' || !message.trim() || message.trim().length > 200))
             throw new Error(`${at}, frozen.message is not text of at most 200 characters.`);
-          resource.frozen = typeof message === 'string' ? { when: when.trim(), message: message.trim() } : { when: when.trim() };
+          let except: readonly string[] | undefined;
+          if (raw.frozen.except !== undefined) {
+            if (
+              !Array.isArray(raw.frozen.except) ||
+              raw.frozen.except.length < 1 ||
+              raw.frozen.except.length > 32 ||
+              raw.frozen.except.some((item) => typeof item !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(item))
+            )
+              throw new Error(`${at}, frozen.except must be a list of 1 to 32 command names.`);
+            if (new Set(raw.frozen.except).size !== raw.frozen.except.length)
+              throw new Error(`${at}, frozen.except names a command twice.`);
+            except = Object.freeze([...(raw.frozen.except as string[])]);
+          }
+          resource.frozen = {
+            when: when.trim(),
+            ...(typeof message === 'string' ? { message: message.trim() } : {}),
+            ...(except ? { except } : {}),
+          };
         } else {
           throw new Error(
-            `${at} has a "frozen" that is not a condition over its table's columns (or { when, message? }), at most 500 characters, like "status = closed".`,
+            `${at} has a "frozen" that is not a condition over its table's columns (or { when, message?, except? }), at most 500 characters, like "status = closed".`,
           );
         }
       }

@@ -193,9 +193,106 @@ const actorAccount = (actor: string): string | undefined =>
       ? undefined
       : actor;
 
+const EXPORT_MAX_ROWS = 10_000;
+const EXPORT_PAGE_SIZE = 500;
+
+/** One serialized read-audit item returned by `/api/reads` and exported as CSV/NDJSON. */
+interface FormattedReadAuditEntry {
+  readonly id: number;
+  readonly at: string;
+  readonly actor: string;
+  readonly person?: string;
+  readonly roles?: readonly string[];
+  readonly membership?: string;
+  readonly resource: string;
+  readonly route: string;
+  readonly command?: string;
+  readonly kind: 'opened' | 'listed';
+  readonly record?: string;
+  readonly count?: number;
+}
+
+/** Escape one CSV cell safely for spreadsheets (RFC 4180 + formula-injection neutralization). */
+function readAuditCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+const READ_AUDIT_CSV_HEADERS = [
+  'id',
+  'at',
+  'actor',
+  'person',
+  'roles',
+  'membership',
+  'resource',
+  'route',
+  'command',
+  'kind',
+  'record',
+  'count',
+] as const;
+
+/** Format read-audit entries as formula-injection-safe CSV with a stable header row. */
+export function formatReadAuditCsv(rows: readonly FormattedReadAuditEntry[]): string {
+  const lines = [READ_AUDIT_CSV_HEADERS.join(',')];
+  for (const row of rows) {
+    lines.push(
+      [
+        row.id,
+        row.at,
+        row.actor,
+        row.person ?? '',
+        row.roles ? row.roles.join(' ') : '',
+        row.membership ?? '',
+        row.resource,
+        row.route,
+        row.command ?? '',
+        row.kind,
+        row.record ?? '',
+        row.count ?? '',
+      ]
+        .map(readAuditCsvCell)
+        .join(','),
+    );
+  }
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+/** Format read-audit entries as newline-delimited JSON (NDJSON). */
+export function formatReadAuditNdjson(rows: readonly FormattedReadAuditEntry[]): string {
+  if (!rows.length) return '';
+  return `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
+}
+
+function serializeReadAuditEntries(
+  rows: readonly StoredReadAudit[],
+  people: ReadonlyMap<string, { readonly name?: string; readonly email: string | null }>,
+): FormattedReadAuditEntry[] {
+  return rows.map((row) => {
+    const account = actorAccount(row.actor);
+    const who = account === undefined ? undefined : people.get(account);
+    return {
+      id: row.id,
+      at: row.at,
+      actor: row.actor,
+      ...(who?.name || who?.email ? { person: (who.name || who.email)! } : {}),
+      /* What the read was granted under, beside the name: the roles, and the membership that holds a token.
+         Not `visit` (this is never served on one) nor `scope` (it names a row's key). */
+      ...(row.roles === undefined ? {} : { roles: row.roles }),
+      ...(row.membership === undefined ? {} : { membership: row.membership }),
+      resource: row.resource,
+      route: row.route,
+      ...(row.command === undefined ? {} : { command: row.command }),
+      ...(row.record === undefined ? { kind: 'listed' as const, count: row.count } : { kind: 'opened' as const, record: row.record }),
+    };
+  });
+}
+
 export function tenantReadsRoute(reads: TenantReadsService) {
   return {
-    serves: (path: string) => path === '/api/reads',
+    serves: (path: string) => path === '/api/reads' || path === '/api/reads/export',
     /** Whether the shell offers the Reads section: exactly where answer() reads rather than refuses. */
     offered: (principal: { roles: readonly string[]; tenantId?: unknown }, where: { platform: boolean; onSupport: boolean }) =>
       !where.platform &&
@@ -207,7 +304,8 @@ export function tenantReadsRoute(reads: TenantReadsService) {
       principal: { roles: readonly string[] },
       where: { platform: boolean; onSupport: boolean },
       resolveParent?: ResolveReadAuditParent,
-    ): Promise<Answer> {
+      options?: { readonly export?: boolean },
+    ): Promise<Answer & { raw?: string; contentType?: string; headers?: Record<string, string> }> {
       const tenantId = (principal as { tenantId?: unknown }).tenantId;
       if (where.platform || where.onSupport || typeof tenantId !== 'string')
         return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
@@ -216,6 +314,19 @@ export function tenantReadsRoute(reads: TenantReadsService) {
           status: 403,
           body: { error: "Only this organization's admins may read who saw its records.", code: 'forbidden', outcome: 'not_applied' },
         };
+      let format: 'json' | 'csv' | 'ndjson' = options?.export ? 'csv' : 'json';
+      if (input.format !== undefined && input.format !== '') {
+        if (input.format !== 'csv' && input.format !== 'ndjson' && input.format !== 'json')
+          return refused('A read audit export format must be "csv", "ndjson", or "json".');
+        format = input.format;
+      }
+      const exporting = Boolean(options?.export) || format === 'csv' || format === 'ndjson';
+      let maxRows = EXPORT_MAX_ROWS;
+      if (input.limit !== undefined) {
+        if (typeof input.limit !== 'number' || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > EXPORT_MAX_ROWS)
+          return refused(`A read audit export limit must be an integer between 1 and ${EXPORT_MAX_ROWS}.`);
+        maxRows = input.limit;
+      }
       const query: { -readonly [K in keyof ReadAuditQuery]?: ReadAuditQuery[K] } = { limit: READS_PAGE + 1 };
       for (const key of FILTERS) {
         const value = input[key];
@@ -256,10 +367,52 @@ export function tenantReadsRoute(reads: TenantReadsService) {
           throw error;
         }
         if (!targets.length) {
+          if (format === 'csv' || format === 'ndjson') {
+            return {
+              status: 200,
+              body: undefined,
+              raw: format === 'csv' ? formatReadAuditCsv([]) : '',
+              contentType: format === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+              headers: { 'content-disposition': `attachment; filename="read-audit.${format}"` },
+            };
+          }
           return { status: 200, body: { reads: [], resources: reads.resources } };
         }
         query.targets = targets;
         delete query.resource;
+      }
+      if (exporting && (format === 'csv' || format === 'ndjson')) {
+        const collected: StoredReadAudit[] = [];
+        let cursor = query.before;
+        try {
+          while (collected.length < maxRows) {
+            const batchSize = Math.min(EXPORT_PAGE_SIZE, maxRows - collected.length);
+            const batch = await reads.read(tenantId, {
+              ...(query as Omit<ReadAuditQuery, 'tenant' | 'app'>),
+              ...(cursor === undefined ? {} : { before: cursor }),
+              limit: batchSize,
+            });
+            if (!batch.length) break;
+            collected.push(...batch);
+            if (batch.length < batchSize) break;
+            const last = batch.at(-1)!.id;
+            if (cursor !== undefined && last >= cursor) break;
+            cursor = last;
+          }
+        } catch (error) {
+          if (error instanceof Refusal) return refused(error.message);
+          throw error;
+        }
+        const accounts = [...new Set(collected.map((row) => actorAccount(row.actor)).filter((id): id is string => id !== undefined))];
+        const people = accounts.length ? await reads.people(accounts) : new Map();
+        const entries = serializeReadAuditEntries(collected, people);
+        return {
+          status: 200,
+          body: undefined,
+          raw: format === 'csv' ? formatReadAuditCsv(entries) : formatReadAuditNdjson(entries),
+          contentType: format === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+          headers: { 'content-disposition': `attachment; filename="read-audit.${format}"` },
+        };
       }
       let rows: readonly StoredReadAudit[];
       try {
@@ -274,24 +427,7 @@ export function tenantReadsRoute(reads: TenantReadsService) {
       return {
         status: 200,
         body: {
-          reads: page.map((row) => {
-            const account = actorAccount(row.actor);
-            const who = account === undefined ? undefined : people.get(account);
-            return {
-              id: row.id,
-              at: row.at,
-              actor: row.actor,
-              ...(who?.name || who?.email ? { person: (who.name || who.email)! } : {}),
-              /* What the read was granted under, beside the name: the roles, and the membership that holds a token.
-                 Not `visit` (this is never served on one) nor `scope` (it names a row's key). */
-              ...(row.roles === undefined ? {} : { roles: row.roles }),
-              ...(row.membership === undefined ? {} : { membership: row.membership }),
-              resource: row.resource,
-              route: row.route,
-              ...(row.command === undefined ? {} : { command: row.command }),
-              ...(row.record === undefined ? { kind: 'listed', count: row.count } : { kind: 'opened', record: row.record }),
-            };
-          }),
+          reads: serializeReadAuditEntries(page, people),
           ...(rows.length > READS_PAGE ? { next: page.at(-1)!.id } : {}),
           resources: reads.resources,
         },

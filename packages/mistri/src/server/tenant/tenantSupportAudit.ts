@@ -44,6 +44,7 @@ import {
 import { identifier } from './tenantAdministrationJournalValidation.js';
 import {
   auditKeyDiffers,
+  auditKeyMatches,
   captureSupportAuditHeader,
   SUPPORT_AUDIT_KEY_DIFFERS,
   type SupportAuditOwner,
@@ -228,7 +229,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding, key: SupportAuditKe
     metaShape.app_id !== owner.appId ||
     metaShape.source_id !== owner.source.id ||
     metaShape.store_id !== owner.storeId ||
-    metaShape.key_id !== keyId(key)
+    !auditKeyMatches(key, metaShape.key_id)
   )
     denyLayout(
       auditKeyDiffers(metaShape, owner, key, SUPPORT_AUDIT_VERSION)

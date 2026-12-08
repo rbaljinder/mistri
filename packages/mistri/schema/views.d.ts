@@ -2,7 +2,7 @@
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { type Change, type TransferMove, type TransferReason, type TurnsReason } from './behaviors.js';
-import { type AvatarStatus, type DrawerSide, type EmptyStateSpec, type Tone } from './kit.js';
+import { type AvatarStatus, type DrawerSide, type EmptyStateSpec, Grid, type ModalSize, type Tone } from './kit.js';
 import { type BreadcrumbItem, type MenuEntry } from './primitives.js';
 
 export { type ControlSize, type EmptyStateSpec, PageHeader, type PageHeaderBack, type PageHeaderProps, type PageHeaderTab, SplitView, type SplitViewItem, type SplitViewItemsProps, type SplitViewPaneProps, type SplitViewProps, type Tone } from './kit.js';
@@ -936,18 +936,49 @@ export interface CsvImportResult {
     skippedCount: number;
     mapping: Record<string, string>;
 }
+/** Staged import decision for one row in `CsvImportWizard`'s preview/re-plan/apply mode. */
+export type CsvPlannedRowAction = 'create' | 'update' | 'skip' | 'error';
+/** Per-row plan diagnostic returned by `onPlanImport`. */
+export interface CsvPlannedRow {
+    rowNumber: number;
+    action: CsvPlannedRowAction;
+    /** Idempotency key shown as a badge on the row (e.g., external ID). */
+    externalRef?: string;
+    skipReason?: string;
+    errorReason?: string;
+}
+/** Staged import plan returned by `onPlanImport` before applying. */
+export interface CsvImportPlan {
+    planId?: string;
+    rows: ReadonlyArray<CsvPlannedRow>;
+    summary?: {
+        create?: number;
+        update?: number;
+        skip?: number;
+        error?: number;
+    };
+}
 /** Props for the `CsvImportWizard` component. */
 export interface CsvImportWizardProps {
     schemaFields?: ReadonlyArray<CsvSchemaField>;
     sampleCsv?: string;
     initialCsv?: string;
     onCommitImport?: (result: CsvImportResult) => void;
+    /** Optional staged planner: turns validated rows into a per-row create/update/skip/error plan before apply. */
+    onPlanImport?: (result: CsvImportResult) => CsvImportPlan | Promise<CsvImportPlan>;
+    /** Optional apply handler invoked after staging a plan via `onPlanImport`. */
+    onApplyPlan?: (plan: CsvImportPlan, result: CsvImportResult) => void | Promise<unknown>;
+    /** Optional schema field key whose value is rendered as an `externalRef` idempotency badge on each preview row. */
+    externalRefField?: string;
     commitLabel?: string;
+    planLabel?: string;
+    replanLabel?: string;
+    applyLabel?: string;
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
 /** Three-step CSV import wizard with header auto-matching, cell type validation, and dry-run commit summary. */
-export declare function CsvImportWizard({ schemaFields, sampleCsv, initialCsv, onCommitImport, commitLabel, className, ref, }: CsvImportWizardProps): import("react").JSX.Element;
+export declare function CsvImportWizard({ schemaFields, sampleCsv, initialCsv, onCommitImport, onPlanImport, onApplyPlan, externalRefField, commitLabel, planLabel, replanLabel, applyLabel, className, ref, }: CsvImportWizardProps): import("react").JSX.Element;
 /** Sort direction for a `DataTable` column. */
 export type SortDirection = 'asc' | 'desc';
 /** Active column sort state in `DataTable`. */
@@ -1308,6 +1339,23 @@ export interface AttachmentItem {
     category?: string;
     caption?: string;
 }
+/** Image adjustment filter settings for `FileLightbox`. */
+export interface FileLightboxFilters {
+    /** Relative brightness multiplier (0.5–2.0, default 1). */
+    brightness: number;
+    /** Relative contrast multiplier (0.5–2.0, default 1). */
+    contrast: number;
+    /** Invert image polarity (useful for high-contrast scans/schematics). */
+    invert: boolean;
+}
+/** Two-point pixel measurement recorded by the SVG ruler in `FileLightbox`. */
+export interface FileLightboxMeasurement {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    pixels: number;
+}
 /** Props for the `FileLightbox` component. */
 export interface FileLightboxProps {
     open: boolean;
@@ -1317,10 +1365,21 @@ export interface FileLightboxProps {
     defaultIndex?: number;
     onIndexChange?: (index: number) => void;
     onDownload?: (item: AttachmentItem) => void;
+    /** Optional second item to compare side-by-side against the active image. */
+    compareItem?: AttachmentItem;
+    /** Controlled side-by-side comparison mode flag. */
+    compareMode?: boolean;
+    onCompareModeChange?: (compare: boolean) => void;
+    /** Optional physical calibration scale (pixels per unit) for ruler readouts. */
+    pixelsPerUnit?: number;
+    /** Unit suffix shown with calibrated ruler measurements (default `'px'`). */
+    unitLabel?: string;
+    /** Called whenever a two-point ruler measurement is completed. */
+    onMeasure?: (measurement: FileLightboxMeasurement) => void;
     className?: string;
 }
-/** Fullscreen modal file preview lightbox with keyboard Left/Right navigation and code/metadata views. */
-export declare function FileLightbox({ open, onOpenChange, items, activeIndex, defaultIndex, onIndexChange, onDownload, className, }: FileLightboxProps): import("react").JSX.Element | null;
+/** Fullscreen modal file preview lightbox with zoom/pan, side-by-side comparison, filters, SVG ruler, and keyboard navigation. */
+export declare function FileLightbox({ open, onOpenChange, items, activeIndex, defaultIndex, onIndexChange, onDownload, compareItem, compareMode: controlledCompareMode, onCompareModeChange, pixelsPerUnit, unitLabel, onMeasure, className, }: FileLightboxProps): import("react").JSX.Element | null;
 /** Display mode for `AttachmentList`. */
 export type AttachmentListLayout = 'list' | 'grid';
 /** Props for the `AttachmentList` component. */
@@ -1445,8 +1504,175 @@ export interface SpotlightTourProps extends Omit<ComponentProps<'div'>, 'title' 
 }
 /** Guided multi-step feature spotlight card or anchored popover tour. */
 export declare function SpotlightTour({ steps, step, defaultStep, onStepChange, open, defaultOpen, onOpenChange, trigger, side, align, allowRestart, ariaLabel, onFinish, onSkip, className, ...props }: SpotlightTourProps): import("react").JSX.Element | null;
+/** Role-adaptive view lens offered inside `RecordQuickView`. */
+export interface RecordQuickViewLens {
+    id: string;
+    label: string;
+    count?: number;
+    tone?: Tone;
+}
+/** Named content section rendered inside `RecordQuickView`. */
+export interface RecordQuickViewSection {
+    id: string;
+    title?: ReactNode;
+    /** Optional list of lens ids in which this section is visible (visible in all lenses when omitted). */
+    lenses?: readonly string[];
+    content: ReactNode;
+}
+/** Localized strings for `RecordQuickView` controls. */
+export interface RecordQuickViewWords {
+    previous?: string;
+    next?: string;
+    close?: string;
+    lensAriaLabel?: string;
+}
+/** Props for the `RecordQuickView` composite overlay. */
+export interface RecordQuickViewProps {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    title: ReactNode;
+    subtitle?: ReactNode;
+    badge?: {
+        label: ReactNode;
+        tone?: Tone;
+    };
+    headerActions?: ReactNode;
+    summary?: ReactNode;
+    /** Ordered slot sections, optionally filtered by active lens. */
+    sections?: ReadonlyArray<RecordQuickViewSection>;
+    /** Role-adaptive lenses displayed as a switcher in the overlay header. */
+    lenses?: ReadonlyArray<RecordQuickViewLens>;
+    activeLens?: string;
+    defaultLens?: string;
+    onLensChange?: (lensId: string) => void;
+    /** Optional `localStorage` key used to persist the reader's selected lens across opens. */
+    persistLensKey?: string;
+    /** Stepping state for `←`/`→` keyboard and header navigation. */
+    canPrev?: boolean;
+    canNext?: boolean;
+    onPrev?: () => void;
+    onNext?: () => void;
+    positionLabel?: ReactNode;
+    footer?: ReactNode;
+    size?: ModalSize;
+    ariaLabel?: string;
+    words?: RecordQuickViewWords;
+    className?: string;
+    children?: ReactNode;
+    ref?: Ref<HTMLDivElement>;
+}
+/** Centered desktop / mobile-fullscreen quick-view overlay with `←`/`→` stepping, persisted lens switcher, and slot sections. */
+export declare function RecordQuickView({ open, onOpenChange, title, subtitle, badge, headerActions, summary, sections, lenses, activeLens, defaultLens, onLensChange, persistLensKey, canPrev, canNext, onPrev, onNext, positionLabel, footer, size, ariaLabel, words, className, children, ref, }: RecordQuickViewProps): import("react").JSX.Element | null;
+/** Resource column definition for `ResourceScheduleBoard`. */
+export interface ScheduleBoardResource {
+    id: string;
+    label: string;
+    subtitle?: string;
+    tone?: Tone;
+}
+/** Scheduled block placed in a `ResourceScheduleBoard` column. */
+export interface ScheduleBoardEvent<T = unknown> {
+    id: string;
+    resourceId: string;
+    title: string;
+    subtitle?: string;
+    /** Start time in minutes since midnight (0–1440). */
+    startMinute: number;
+    /** End time in minutes since midnight (must exceed `startMinute`). */
+    endMinute: number;
+    tone?: Tone;
+    statusLabel?: string;
+    locked?: boolean;
+    data?: T;
+}
+/** Open gap slot computed between scheduled events on a resource column. */
+export interface ScheduleBoardOpenSlot {
+    resourceId: string;
+    startMinute: number;
+    endMinute: number;
+}
+/** Move payload delivered to `onEventMove`. */
+export interface ScheduleBoardMove<T = unknown> {
+    event: ScheduleBoardEvent<T>;
+    toResourceId: string;
+    toStartMinute: number;
+    toEndMinute: number;
+}
+/** Localized strings for `ResourceScheduleBoard`. */
+export interface ResourceScheduleBoardWords {
+    previousDay?: string;
+    nextDay?: string;
+    today?: string;
+    dateLabel?: string;
+    openSlotLabel?: string;
+    nowLabel?: string;
+}
+/** Props for the `ResourceScheduleBoard` composite view. */
+export interface ResourceScheduleBoardProps<T = unknown> {
+    resources: ReadonlyArray<ScheduleBoardResource>;
+    events: ReadonlyArray<ScheduleBoardEvent<T>>;
+    /** Active ISO calendar date (`YYYY-MM-DD`). */
+    date: string;
+    onDateChange?: (isoDate: string) => void;
+    /** Earliest visible minute since midnight (default 480 = 08:00). */
+    startMinute?: number;
+    /** Latest visible minute since midnight (default 1080 = 18:00). */
+    endMinute?: number;
+    /** Grid tick interval in minutes (default 30). */
+    stepMinutes?: number;
+    /** Minimum gap duration in minutes rendered as a clickable open-gap slot (default `stepMinutes`). */
+    minOpenSlotMinutes?: number;
+    /** Explicit current-time minute for the live "now" indicator; omit to use the wall clock. */
+    nowMinute?: number | null;
+    showNowLine?: boolean;
+    onEventClick?: (event: ScheduleBoardEvent<T>) => void;
+    onOpenSlotClick?: (slot: ScheduleBoardOpenSlot) => void;
+    /** Optimistic move handler; rejecting the returned Promise automatically reverts the optimistic move. */
+    onEventMove?: (move: ScheduleBoardMove<T>) => void | Promise<unknown>;
+    renderEvent?: (event: ScheduleBoardEvent<T>) => ReactNode;
+    headerActions?: ReactNode;
+    ariaLabel?: string;
+    words?: ResourceScheduleBoardWords;
+    framed?: boolean;
+    className?: string;
+    ref?: Ref<HTMLDivElement>;
+}
+/** Multi-column resource time-grid schedule board with live now-line, open-gap slots, optimistic moves, and buffered date input. */
+export declare function ResourceScheduleBoard<T = unknown>({ resources, events, date, onDateChange, startMinute, endMinute, stepMinutes, minOpenSlotMinutes, nowMinute, showNowLine, onEventClick, onOpenSlotClick, onEventMove, renderEvent, headerActions, ariaLabel, words, framed, className, ref, }: ResourceScheduleBoardProps<T>): import("react").JSX.Element;
 /** Triage decision outcome recorded in `ReviewQueueView`. */
-export type ReviewQueueDecision = 'approved' | 'changes-requested';
+export type ReviewQueueDecision = 'approved' | 'changes-requested' | 'discarded';
+/** Queue tab descriptor for multi-queue `ReviewQueueView`. */
+export interface ReviewQueueTab {
+    id: string;
+    label: string;
+    /** Optional explicit pending count (defaults to the number of unhandled items matching `queueId`). */
+    count?: number;
+    tone?: Tone;
+}
+/** Provenance metadata rendered by `ProvenanceBar` ("Based on / Approves / State"). */
+export interface ReviewQueueProvenance {
+    basedOn?: ReactNode;
+    approves?: ReactNode;
+    state?: ReactNode;
+    tone?: Tone;
+}
+/** Props for the `ProvenanceBar` component. */
+export interface ProvenanceBarProps extends ReviewQueueProvenance {
+    labels?: {
+        basedOn?: string;
+        approves?: string;
+        state?: string;
+    };
+    className?: string;
+}
+/** Compact provenance summary strip showing "Based on / Approves / State" for reviewable items. */
+export declare function ProvenanceBar({ basedOn, approves, state, tone, labels, className }: ProvenanceBarProps): import("react").JSX.Element | null;
+/** Structured discard reason shown inside the one-tap discard popover. */
+export interface ReviewQueueDiscardReason {
+    id: string;
+    label: string;
+    detail?: string;
+}
 /** Requester identity summary for a `ReviewQueueItem`. */
 export interface ReviewQueueRequester {
     name: string;
@@ -1470,6 +1696,8 @@ export interface ReviewQueueMetaItem {
 /** Queued approval or triage item rendered in `ReviewQueueView`. */
 export interface ReviewQueueItem<T = unknown> {
     id: string;
+    /** Optional queue identifier matching a `ReviewQueueTab.id` when `queues` is provided. */
+    queueId?: string;
     code?: string;
     title: string;
     category?: string;
@@ -1478,6 +1706,7 @@ export interface ReviewQueueItem<T = unknown> {
     submittedAt?: string;
     requester: ReviewQueueRequester;
     summary: ReactNode;
+    provenance?: ReviewQueueProvenance;
     diffs?: ReviewQueueDiff[];
     metadata?: ReviewQueueMetaItem[];
     data?: T;
@@ -1488,16 +1717,26 @@ export interface ReviewQueueDecisionRecord<T = unknown> {
     item: ReviewQueueItem<T>;
     decision: ReviewQueueDecision;
     note: string;
+    reasonId?: string;
     decidedAt: string;
 }
 /** Props for the `ReviewQueueView` component. */
 export interface ReviewQueueViewProps<T = unknown> {
     items: Array<ReviewQueueItem<T>>;
+    /** Optional multi-queue tabs with per-queue counts and an aggregate pending total. */
+    queues?: ReadonlyArray<ReviewQueueTab>;
+    activeQueue?: string;
+    defaultQueue?: string;
+    onQueueChange?: (queueId: string) => void;
     value?: string[];
     defaultValue?: string[];
     onValueChange?: (handledIds: string[], details?: Change<TurnsReason>) => void;
     onApprove?: (item: ReviewQueueItem<T>, note: string) => void;
     onRequestChanges?: (item: ReviewQueueItem<T>, note: string) => void;
+    /** Structured one-tap discard callback paired with `discardReasons`. */
+    onDiscard?: (item: ReviewQueueItem<T>, reasonId: string, note: string) => void;
+    discardReasons?: ReadonlyArray<ReviewQueueDiscardReason>;
+    discardLabel?: ReactNode;
     onDecision?: (record: ReviewQueueDecisionRecord<T>) => void;
     onReset?: () => void;
     title?: ReactNode;
@@ -1521,9 +1760,15 @@ export interface ReviewQueueWords {
     shortcutsLabel?: string;
     progressLabel?: string;
     overviewLabel?: string;
+    queuesLabel?: string;
+    pendingTotalLabel?: string;
+    discardReasonsLabel?: string;
+    provenanceBasedOn?: string;
+    provenanceApproves?: string;
+    provenanceState?: string;
 }
 /** Split-pane approval triage queue pairing a filterable request list with field-by-field before/after diffs. */
-export declare function ReviewQueueView<T = unknown>({ items, value: controlledHandled, defaultValue, onValueChange, onApprove, onRequestChanges, onDecision, onReset, title, allowNotes, notePlaceholder, enableShortcuts, approveLabel, requestChangesLabel, skipLabel, resetLabel, empty, ariaLabel, locale, words, renderItemDetail, framed, className, }: ReviewQueueViewProps<T>): import("react").JSX.Element;
+export declare function ReviewQueueView<T = unknown>({ items, queues, activeQueue, defaultQueue, onQueueChange, value: controlledHandled, defaultValue, onValueChange, onApprove, onRequestChanges, onDiscard, discardReasons, discardLabel, onDecision, onReset, title, allowNotes, notePlaceholder, enableShortcuts, approveLabel, requestChangesLabel, skipLabel, resetLabel, empty, ariaLabel, locale, words, renderItemDetail, framed, className, }: ReviewQueueViewProps<T>): import("react").JSX.Element;
 /** Cascading check propagation mode for `TreeView`. */
 export type TreeCheckStrategy = 'leaf' | 'trunk' | 'branch' | 'independent';
 /** Hierarchical tree node item rendered in `TreeView`. */

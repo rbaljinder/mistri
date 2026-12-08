@@ -37,6 +37,8 @@ export interface JobContext {
    * finish. Refuses once the lease is over. */
   readonly cancelRequested: () => Promise<boolean>;
   readonly grant: JobGrant;
+  /** The deployment's configured public origin (`MISTRI_PUBLIC_URL`, normalized without trailing slash), when configured. */
+  readonly publicOrigin?: string;
 }
 
 export interface JobDefinition<Input> {

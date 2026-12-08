@@ -427,7 +427,12 @@ export function appMenuShell() {
      folds to it: hidden whole, it would take the mark, the search and the account with it. */
   shellBody().classList.toggle(
     'app-nav-rail',
-    Boolean(appMode && !topMode && !mobileDrawer && (railed() || sidebarHead || (rooms && !noMenu && tabletAppNavigation.matches))),
+    Boolean(
+      appMode &&
+      !topMode &&
+      !mobileDrawer &&
+      (railed() || sidebarHead || (app?.ui.shell?.rail !== false && rooms && !noMenu && tabletAppNavigation.matches)),
+    ),
   );
   const header = shellQuery('.topbar');
   /* In the sidebar the head is the sidebar's width: the content's ruler (`headerWidth`) is a band's. */

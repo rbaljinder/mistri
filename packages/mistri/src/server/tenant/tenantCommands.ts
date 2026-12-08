@@ -6,6 +6,7 @@ import { AppAccessDenied } from '../app/appAccess.js';
 import { commandZone } from '../app/readerZone.js';
 import { scopedLocale } from '../app/readerLocale.js';
 import { localeColumn } from '@mistriwork/engine/shared/appLocale.js';
+import { logicalResource } from '../../shared/app.js';
 import { zoneColumn } from '../../shared/appUi.js';
 import { readChosen } from '../app/appChoices.js';
 import { sessionActorWords } from '../app/appStamps.js';
@@ -399,6 +400,7 @@ export function bindTenantCommands<Request>(input: TenantRequestRuntime<Request>
                 signal: context!.options.signal,
                 requestId: context!.options.requestId,
                 captureFlags: flags,
+                ...(scope.principal.tenantId === PLATFORM_TENANT_ID ? {} : { tenant: scope.tenant }),
                 authorize: (command) => {
                   own(command);
                   const authorization = authorizer.authorize(command, actor);
@@ -530,6 +532,9 @@ export function bindTenantCommands<Request>(input: TenantRequestRuntime<Request>
                           }),
                         authorization.read,
                         authorization.write,
+                        authorization.command.elevate?.bypassScope
+                          ? authorization.command.elevate.read.map((local) => logicalResource(app, authorization.command.source, local))
+                          : undefined,
                       ),
                     refusalTransaction: (run) =>
                       scope.refusalTransaction(

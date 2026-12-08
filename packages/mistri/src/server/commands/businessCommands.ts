@@ -66,6 +66,7 @@ import { readRichTextInput } from '../richText.js';
 import { NO_OUTPUT, describeShape, preserveShapeDescriptor, type Shape } from './commandShapes.js';
 import { captureCommandFlagGate, type CommandFlagGate, type CommandFlags } from './commandFlags.js';
 import type { CommandHandlerDoor } from './commandTrack.js';
+import { isBusinessCommandExecutionError, type BusinessCommandExecutionError } from './commandErrors.js';
 
 /**
  * A Standard Schema (standardschema.dev): what valibot, zod and arktype
@@ -230,6 +231,8 @@ export interface BusinessCommandContext extends CommandContextBase {
    * delivery fails, as a capability link's does. A view that is not public refuses, naming it.
    */
   readonly publicLink: CommandPublicLink;
+  /** The deployment's configured public origin (`MISTRI_PUBLIC_URL`, normalized without trailing slash), when configured. */
+  readonly publicOrigin?: string;
   /** What `lookup` returned, when the command looks up. */
   readonly lookup?: unknown;
   /**
@@ -328,6 +331,8 @@ export interface BusinessCommandLookupContext extends CommandContextBase {
   readonly tenant?: string;
   /** In a tenant App, the identifier of the tenant this command runs in, consistent with `handle`'s `tenantId`. */
   readonly tenantId?: string;
+  /** The deployment's configured public origin (`MISTRI_PUBLIC_URL`, normalized without trailing slash), when configured. */
+  readonly publicOrigin?: string;
   readonly record?: UntypedRow;
   readonly records?: readonly UntypedRow[];
 }
@@ -391,6 +396,7 @@ type CommandHandlerContext<
   readonly link: CommandLinkMint;
   readonly revokeLinks: CommandLinkRevoke;
   readonly publicLink: CommandPublicLink;
+  readonly publicOrigin?: string;
   readonly intake?: BusinessCommandContext['intake'];
   readonly tenant?: BusinessCommandContext['tenant'];
   readonly tenantId?: BusinessCommandContext['tenantId'];
@@ -440,6 +446,8 @@ type CommandLookupContext<
   readonly tenant?: string;
   /** In a tenant App, the identifier of the tenant this command runs in, consistent with `handle`'s `tenantId`. */
   readonly tenantId?: string;
+  /** The deployment's configured public origin (`MISTRI_PUBLIC_URL`, normalized without trailing slash), when configured. */
+  readonly publicOrigin?: string;
 } & RecordPart<RowOf<Src, Target>, Names<Many, Pub>>;
 
 /** A definition's `initial` context: every footprint table read-only, and the target — none for a form's command. */
@@ -528,7 +536,11 @@ export interface CommandDefinition<
       reads there reaches the caller only as the declared output. It may also name a table the command writes (and the
       role cannot read): the handler reads that log's earlier lines, and the role still only adds rows there.
       `mistri check --design` lists each one. */
-  readonly elevate?: { readonly read: readonly NoInfer<Read[number] | Write[number]>[] };
+  readonly elevate?: {
+    readonly read: readonly NoInfer<Read[number] | Write[number]>[];
+    /** Explicitly opt-in, read-only bypass of row-scoped (`$scope`) API token narrowing for tenant-wide invariant checks. */
+    readonly bypassScope?: boolean;
+  };
   /** The App's sources, and the resources of each, that `lookup` reads before the transaction: `{ valuations: ['estimate'] }`. */
   readonly sources?: DeclaredSources;
   /** The integrations `lookup` calls, and the actions of each: `{ fakepay: ['charge'] }`. Each call carries an
@@ -605,6 +617,8 @@ export interface CommandDefinition<
   /** `'ai'`: a call made by no person (the assistant, a job, a decision, a flow) becomes a proposal a person approves
       before it runs (proposals.ts); a person running the command runs it at once. */
   readonly approval?: 'ai';
+  /** Arbitrary frozen metadata attached to the command (e.g., opt-out flags inspected by `defineCommands(registry, { wrap })` middleware). */
+  readonly meta?: Readonly<Record<string, unknown>>;
   handle(
     context: CommandHandlerContext<Src, Target, Read, Write, Many, Lookup, Pub>,
     input: Input,
@@ -645,7 +659,7 @@ export interface BusinessCommand<Input, Output, I extends CommandInput = Command
   /** The whole written footprint, the target first. */
   readonly write: readonly string[];
   /** Tables of `read` read under the command's own authority, not the caller's (CommandDefinition.elevate). */
-  readonly elevate?: { readonly read: readonly string[] };
+  readonly elevate?: { readonly read: readonly string[]; readonly bypassScope?: true };
   /** The input declaration, the only one: the App is served it. */
   readonly input: I;
   /** The declaration parsed into its field list: what the server reads a request by, and what the browser draws. */
@@ -744,7 +758,44 @@ export interface BusinessCommand<Input, Output, I extends CommandInput = Command
   readonly appendOnly?: true;
   /** See CommandDefinition.refused: the tables a refusal's `keep` writes, each in the write footprint. */
   readonly refused?: { readonly writes: readonly string[] };
+  /** Arbitrary frozen metadata attached to the command for middleware (`defineCommands(registry, { wrap })`). */
+  readonly meta?: Readonly<Record<string, unknown>>;
   readonly handle: (context: BusinessCommandContext, input: Input) => Output | Promise<Output>;
+}
+
+/** Command descriptor passed to `defineCommands(registry, { wrap })` middleware hooks. */
+export interface CommandMiddlewareInfo {
+  readonly id: string;
+  readonly target: string;
+  readonly source: string;
+  readonly meta: Readonly<Record<string, unknown>>;
+  readonly public?: true;
+}
+
+/** Composable cross-cutting middleware registered via `defineCommands(registry, { wrap })`. */
+export interface CommandMiddleware {
+  /** Runs before the command's `lookup` / `prepare` phase. */
+  beforeLookup?(context: BusinessCommandLookupContext, input: unknown, info: CommandMiddlewareInfo): void | Promise<void>;
+  /** Wraps the command's `handle` execution inside the transaction. */
+  aroundHandle?<Output>(
+    context: BusinessCommandContext,
+    input: unknown,
+    next: () => Promise<Output>,
+    info: CommandMiddlewareInfo,
+  ): Promise<Output>;
+  /** Observes domain refusals thrown from `lookup` or `handle` (never swallows the refusal). */
+  onRefuse?(
+    error: BusinessCommandExecutionError,
+    context: BusinessCommandContext | BusinessCommandLookupContext,
+    input: unknown,
+    info: CommandMiddlewareInfo,
+  ): void | Promise<void>;
+}
+
+/** Optional registry-level options accepted by `defineCommands`. */
+export interface DefineCommandsOptions {
+  /** One or more middlewares applied in declaration order (outermost first) to every command in the registry. */
+  readonly wrap?: CommandMiddleware | readonly CommandMiddleware[];
 }
 
 export interface BusinessCommandAudit {
@@ -804,6 +855,12 @@ const commandEvents = new WeakMap<object, unknown>();
 /* Every event slot a command's batch carries, its effects' included: what its fingerprint names. */
 const commandSlots = new WeakMap<object, readonly string[]>();
 const commandEffects = new WeakMap<object, CapturedEffects['targets']>();
+const EMPTY_META: Readonly<Record<string, unknown>> = Object.freeze({});
+interface CapturedCommandMiddleware {
+  readonly info: CommandMiddlewareInfo;
+  readonly middlewares: readonly CommandMiddleware[];
+}
+const commandMiddlewares = new WeakMap<object, CapturedCommandMiddleware>();
 /* The tables its author named in `read` and in `write` both. `read` is the whole footprint, written tables
    included, so without this a table said twice reads as one only written (callerMustRead). It rides on the command
    itself, enumerable, so a registered command spread back into defineCommand (adoptCommand, or an author's
@@ -864,6 +921,7 @@ const definitionKeys = new Set([
   'availability',
   'enabledBy',
   'label',
+  'meta',
 ]);
 const fail = (message: string): never => {
   throw new BusinessCommandDefinitionError(message);
@@ -963,20 +1021,26 @@ function elevateOption(
   target: string,
   reads: readonly string[],
   writes: readonly string[],
-): { readonly read: readonly string[] } {
+): { readonly read: readonly string[]; readonly bypassScope?: true } {
   const record = plainRecord(value, 'Command elevate');
-  for (const key of Object.keys(record)) if (key !== 'read') fail(`Command elevate has an unknown option: ${key}. It takes read.`);
+  for (const key of Object.keys(record))
+    if (key !== 'read' && key !== 'bypassScope')
+      fail(`Command elevate has an unknown option: ${key}. It takes read and optional bypassScope.`);
   const tables = resources(record.read, 'Command elevate read');
   if (!tables.length)
     fail('Command elevate read names no table: name the tables of read the handler reads above the caller, or drop elevate.');
+  const bypassScope = record.bypassScope === undefined ? false : record.bypassScope;
+  if (typeof bypassScope !== 'boolean') fail('Command elevate bypassScope must be a boolean.');
   for (const table of tables) {
     if (table === target) fail(`Command elevate read names the target "${table}"; whoever runs a command reads its target.`);
+    if (bypassScope && writes.includes(table))
+      fail(`Command elevate with bypassScope: true cannot include written table "${table}"; scope bypass is strictly read-only.`);
     /* A table it writes beside its target may be named: whoever lacks a read grant there only adds rows (insertOnly), and
        elevating the read lets the handler see that log's earlier lines without opening the whole log to the role. */
     if (!reads.includes(table) && !writes.includes(table))
       fail(`Command elevate read names "${table}", which is not in its read footprint; add it to read.`);
   }
-  return Object.freeze({ read: Object.freeze([...tables]) });
+  return Object.freeze({ read: Object.freeze([...tables]), ...(bypassScope ? { bypassScope: true as const } : {}) });
 }
 
 /** The tables a command reads under its caller's authority: its footprint less what it elevates. */
@@ -1444,6 +1508,8 @@ export function defineCommand<
       return fail(refusal);
     }
   }
+  const meta =
+    Object.hasOwn(value, 'meta') && value.meta !== undefined ? Object.freeze({ ...plainRecord(value.meta, 'Command meta') }) : undefined;
   const result = {
     version: 1,
     source,
@@ -1486,6 +1552,7 @@ export function defineCommand<
     ...(value.approval === 'ai' ? { approval: 'ai' as const } : {}),
     ...(value.appendOnly === true ? { appendOnly: true as const } : {}),
     ...(refused === undefined ? {} : { refused }),
+    ...(meta === undefined ? {} : { meta }),
     handle: value.handle as BusinessCommand<Input, Output, I>['handle'],
   } as BusinessCommand<Input, Output, I>;
   // Derived, so not spread: a registered command spreads back into defineCommand as its definition.
@@ -1682,13 +1749,86 @@ export function getCommandEffects(command: AnyBusinessCommand): CapturedEffects[
   return commandEffects.get(command);
 }
 
-/** Internal: the captured `lookup`, when the command declares one. */
+/** Internal: the captured `lookup`, when the command declares one (wrapped with any registry middleware). */
 export function registeredLookup(
   command: AnyBusinessCommand,
 ): ((context: BusinessCommandLookupContext, input: unknown) => unknown) | undefined {
   if (!registered.has(command)) adoptCommand(command);
   const lookup = commandRules.get(command)?.lookup;
-  return lookup && ((context: BusinessCommandLookupContext, input: unknown) => Reflect.apply(lookup, undefined, [context, input]));
+  if (!lookup) return undefined;
+  const wrapped = commandMiddlewares.get(command);
+  if (!wrapped) return (context: BusinessCommandLookupContext, input: unknown) => Reflect.apply(lookup, undefined, [context, input]);
+  return async (context: BusinessCommandLookupContext, input: unknown) => {
+    try {
+      for (const mw of wrapped.middlewares) {
+        if (mw.beforeLookup) await mw.beforeLookup(context, input, wrapped.info);
+      }
+      return await Reflect.apply(lookup, undefined, [context, input]);
+    } catch (error) {
+      if (isBusinessCommandExecutionError(error)) {
+        for (const mw of wrapped.middlewares) {
+          if (mw.onRefuse) await mw.onRefuse(error, context, input, wrapped.info);
+        }
+      }
+      throw error;
+    }
+  };
+}
+
+/** Internal: invoke the command's `handle`, applying any middleware registered via `defineCommands(registry, { wrap })`. */
+export async function registeredHandle<Output>(
+  command: AnyBusinessCommand,
+  context: BusinessCommandContext,
+  input: unknown,
+): Promise<Output> {
+  if (!registered.has(command)) adoptCommand(command);
+  const wrapped = commandMiddlewares.get(command);
+  if (!wrapped) return (await command.handle(context, input)) as Output;
+  const { middlewares, info } = wrapped;
+  const invoke = async (index: number): Promise<Output> => {
+    for (let i = index; i < middlewares.length; i++) {
+      const around = middlewares[i]?.aroundHandle;
+      if (around) {
+        return await around<Output>(context, input, () => invoke(i + 1), info);
+      }
+    }
+    return (await command.handle(context, input)) as Output;
+  };
+  try {
+    return await invoke(0);
+  } catch (error) {
+    if (isBusinessCommandExecutionError(error)) {
+      for (const mw of middlewares) {
+        if (mw.onRefuse) await mw.onRefuse(error, context, input, info);
+      }
+    }
+    throw error;
+  }
+}
+
+function normalizeMiddlewares(wrap: DefineCommandsOptions['wrap']): readonly CommandMiddleware[] {
+  if (wrap === undefined) return [];
+  const list = Array.isArray(wrap) ? wrap : [wrap];
+  const captured: CommandMiddleware[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      fail('defineCommands wrap entries must be middleware objects with optional beforeLookup, aroundHandle, or onRefuse hooks.');
+    }
+    const mw = item as CommandMiddleware;
+    for (const key of ['beforeLookup', 'aroundHandle', 'onRefuse'] as const) {
+      if (mw[key] !== undefined && typeof mw[key] !== 'function') {
+        fail(`defineCommands wrap.${key} must be a function.`);
+      }
+    }
+    captured.push(
+      Object.freeze({
+        ...(mw.beforeLookup ? { beforeLookup: mw.beforeLookup } : {}),
+        ...(mw.aroundHandle ? { aroundHandle: mw.aroundHandle } : {}),
+        ...(mw.onRefuse ? { onRefuse: mw.onRefuse } : {}),
+      }),
+    );
+  }
+  return Object.freeze(captured);
 }
 
 /**
@@ -1696,16 +1836,42 @@ export function registeredLookup(
  * else. Keep this registry on the server, never in an App manifest or
  * browser bundle.
  */
-export function defineCommands<const Commands extends Record<string, AnyBusinessCommand>>(commands: Commands): Readonly<Commands> {
+export function defineCommands<const Commands extends Record<string, AnyBusinessCommand>>(
+  commands: Commands,
+  options?: DefineCommandsOptions,
+): Readonly<Commands> {
   const value = plainRecord(commands, 'Command registry');
   const entries = Object.entries(value);
+  const middlewares =
+    options === undefined ? [] : normalizeMiddlewares(plainRecord(options, 'defineCommands options').wrap as DefineCommandsOptions['wrap']);
   const result: Record<string, AnyBusinessCommand> = Object.create(null);
   for (const [id, definition] of entries) {
     if (!commandIdentifier.test(id)) fail('Command IDs must start with a letter and contain only letters, digits, underscores or hyphens.');
     if (!definition || typeof definition !== 'object' || !registered.has(definition)) {
       fail(`Command "${id}" must be created with defineCommand.`);
     }
-    result[id] = definition as AnyBusinessCommand;
+    const command = definition as AnyBusinessCommand;
+    if (middlewares.length === 0) {
+      result[id] = command;
+      continue;
+    }
+    const copy = recommand(id, command, {});
+    const existing = commandMiddlewares.get(command);
+    const info: CommandMiddlewareInfo = Object.freeze({
+      id,
+      target: command.target,
+      source: command.source,
+      meta: command.meta ?? EMPTY_META,
+      ...(command.public ? { public: true as const } : {}),
+    });
+    commandMiddlewares.set(
+      copy,
+      Object.freeze({
+        info,
+        middlewares: existing ? Object.freeze([...middlewares, ...existing.middlewares]) : middlewares,
+      }),
+    );
+    result[id] = copy;
   }
   return Object.freeze(result) as Readonly<Commands>;
 }
@@ -1746,7 +1912,10 @@ function recommand(
   Object.defineProperty(copy, 'fields', { value: changes.fields ?? command.fields, enumerable: false });
   Object.freeze(copy);
   registered.add(copy);
-  for (const map of [commandEvents, commandSlots, commandEffects, commandRules, restatements] as WeakMap<object, unknown>[]) {
+  for (const map of [commandEvents, commandSlots, commandEffects, commandRules, restatements, commandMiddlewares] as WeakMap<
+    object,
+    unknown
+  >[]) {
     if (map.has(command)) map.set(copy, map.get(command));
   }
   return copy as AnyBusinessCommand;

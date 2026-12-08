@@ -45,6 +45,10 @@ export type CheckStep =
   | 'deploy'
   | 'stores'
   | 'backstop'
+  | 'hygiene'
+  | 'security'
+  | 'index plans'
+  | 'baseline'
   | 'check';
 export type CheckSeverity = 'error' | 'warning' | 'info';
 

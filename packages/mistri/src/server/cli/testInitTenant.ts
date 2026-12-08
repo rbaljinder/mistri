@@ -136,6 +136,8 @@ import { startApp } from './start.ts';
 
 /** The two ${one}s the suite works in: MISTRI_TEST_TENANTS=<id>,<id>${fallback ? `, else two of the database's` : ''}. */
 const [A, B] = (process.env.MISTRI_TEST_TENANTS ?? ${fallback ?? "''"}).split(',');
+/** When MISTRI_TEST_STRICT_ISOLATION=1, every tenant-owned resource/command/action must execute with zero skips. */
+const STRICT_ISOLATION = process.env.MISTRI_TEST_STRICT_ISOLATION === '1';
 
 /** Up to five of a member's records of \`table\`, by key. */
 async function some(member: TestTenantClient, table: string) {
@@ -158,11 +160,17 @@ async function apart(table: string, owner: TestTenantClient, other: TestTenantCl
 test('${one} isolation', async (t) => {
   if (!A || !B || A === B) throw new Error('Set MISTRI_TEST_TENANTS to two ${one}s of the database, as <id>,<id>.');
   const host = await startApp(t);
+  const skippedReasons: string[] = [];
+  const skipOrFail = (s: { skip(message?: string): void }, reason: string) => {
+    skippedReasons.push(reason);
+    if (STRICT_ISOLATION) assert.fail(\`Zero-skip isolation failure: \${reason}\`);
+    s.skip(reason);
+  };
 ${
   member
     ? `
   await t.test('a member works in its own ${one} only', async () => {
-    const member = await host.tenant(A, { roles: [${q(member)}] });
+    const member = await host.tenant(A, { roles: [${q(member)}], cache: true });
     for (const elsewhere of [B, '@platform']) assert.equal((await member.enter(elsewhere)).ok, false, \`entering \${elsewhere}\`);
   });
 `
@@ -175,9 +183,9 @@ ${
 ${list(tables)}
   ] as const) {
     await t.test(\`\${table}: each ${one} lists its own rows and never opens another's\`, async (s) => {
-      const a = await host.tenant(A, { roles: [role] });
-      const b = await host.tenant(B, { roles: [role] });
-      if (!((await apart(table, a, b)) + (await apart(table, b, a)))) s.skip(\`neither \${A} nor \${B} has a \${table} row: seed some\`);
+      const a = await host.tenant(A, { roles: [role], cache: true });
+      const b = await host.tenant(B, { roles: [role], cache: true });
+      if (!((await apart(table, a, b)) + (await apart(table, b, a)))) skipOrFail(s, \`neither \${A} nor \${B} has a \${table} row: seed some\`);
     });
   }
 `
@@ -191,12 +199,12 @@ ${list(tables)}
 ${list(commands)}
   ] as const) {
     await t.test(\`\${command}: refused on another ${one}'s \${table}\`, async (s) => {
-      const a = await host.tenant(A, { roles: [role] });
-      const [key] = await some(await host.tenant(B, { roles: [reader] }), table);
-      if (!key) return s.skip(\`\${B} has no \${table} row to aim at\`);
+      const a = await host.tenant(A, { roles: [role], cache: true });
+      const [key] = await some(await host.tenant(B, { roles: [reader], cache: true }), table);
+      if (!key) return skipOrFail(s, \`\${B} has no \${table} row to aim at\`);
       const prepared = await a.prepare(command, key);
       assert.equal(prepared.ok ? 200 : prepared.status, 403);
-      if (!input) return s.skip(\`\${command} asks a question the suite cannot answer: give its input to check its execute\`);
+      if (!input) return skipOrFail(s, \`\${command} asks a question the suite cannot answer: give its input to check its execute\`);
       const executed = await a.request('/api/commands/execute', {
         method: 'POST',
         json: { command, commandVersion: version, key, expectedVersion: 0, idempotencyKey: randomBytes(18).toString('base64url'), input: JSON.parse(input) },
@@ -215,9 +223,9 @@ ${list(commands)}
 ${list(moves.map(([table, words, role, reader, id]) => [table, words, role, reader, id]))}
   ] as const) {
     await t.test(\`\${table} \${id}: refused on another ${one}'s record\`, async (s) => {
-      const a = await host.tenant(A, { roles: [role] });
-      const [key] = await some(await host.tenant(B, { roles: [reader] }), table);
-      if (!key) return s.skip(\`\${B} has no \${table} row to aim at\`);
+      const a = await host.tenant(A, { roles: [role], cache: true });
+      const [key] = await some(await host.tenant(B, { roles: [reader], cache: true }), table);
+      if (!key) return skipOrFail(s, \`\${B} has no \${table} row to aim at\`);
       const moved = await a.request('/api/update', { method: 'POST', json: { table, key, values: JSON.parse(words) } });
       assert.ok(moved.status === 403 || moved.status === 404, \`\${moved.status} \${await moved.text()}\`);
     });
@@ -232,7 +240,7 @@ ${list(moves.map(([table, words, role, reader, id]) => [table, words, role, read
 ${platformRoles.map(([role, held]) => `    [${q(role)}, [${[...held.read].sort().map(q).join(', ')}]],`).join('\n')}
   ] as const) {
     await t.test(\`\${role} reads the platform's tables and is no member of ${article(one)} ${one}\`, async () => {
-      const platform = await host.platform({ roles: [role] });
+      const platform = await host.platform({ roles: [role], cache: true });
       for (const table of tables) {
         const rows = await platform.rows(table);
         assert.ok(rows.ok, rows.ok ? '' : \`\${table}: \${rows.message}\`);
@@ -242,6 +250,10 @@ ${platformRoles.map(([role, held]) => `    [${q(role)}, [${[...held.read].sort()
   }
 `
       : ''
-  }});
+  }
+  if (STRICT_ISOLATION) {
+    assert.equal(skippedReasons.length, 0, \`Expected zero skipped isolation checks, got: \${skippedReasons.join('; ')}\`);
+  }
+});
 `;
 }

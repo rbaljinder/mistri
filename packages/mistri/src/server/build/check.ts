@@ -130,6 +130,15 @@ import {
   type CheckReport,
   type ScratchCopy,
 } from './checkReport.js';
+import {
+  buildWarningBaseline,
+  compareWarningBaseline,
+  readWarningBaseline,
+  runIndexPlanAudit,
+  runSecurityAudit,
+  scanAppStaticRules,
+  writeWarningBaseline,
+} from './checkStaticRules.js';
 export { briefLines, splitWarnings, warningKind, warningSummary } from './checkReport.js';
 
 /**
@@ -204,6 +213,10 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
   let failOnDesignWarning = false;
   let showWarnings = false;
   let maxWarnings: number | undefined;
+  let baselineFile: string | undefined;
+  let updateBaseline = false;
+  let securityCheck = false;
+  let explicitIndexes = false;
   let indexCheck = true;
   let queryCheck = true;
   let pending = false;
@@ -271,6 +284,28 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         return CHECK_EXIT.couldNotCheck;
       }
       maxWarnings = Number(given);
+      continue;
+    }
+    if (argv[i] === '--baseline') {
+      const given = argv[++i];
+      if (given === undefined || given.startsWith('-')) {
+        console.error(`mistri check: --baseline needs a path to a JSON baseline file. ${CHECK_USAGE}`);
+        return CHECK_EXIT.couldNotCheck;
+      }
+      baselineFile = given;
+      continue;
+    }
+    if (argv[i] === '--update-baseline') {
+      updateBaseline = true;
+      continue;
+    }
+    if (argv[i] === '--security') {
+      securityCheck = true;
+      continue;
+    }
+    if (argv[i] === '--indexes') {
+      explicitIndexes = true;
+      indexCheck = true;
       continue;
     }
     if (argv[i] === '--no-index-check') {
@@ -1665,6 +1700,113 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             problem('deploy', finding.code, finding.message, { fix: finding.fix, file: shown(loaded!.path) }, finding.severity),
           ),
         });
+      }
+    }
+
+    /* Static hygiene checks on custom client/component code (client/server imports, XSS sinks, _blank rel, untokenized CSS colors). */
+    const staticFindings = scanAppStaticRules(appDir);
+    if (staticFindings.length) {
+      const staticErrors = staticFindings.filter((f) => f.severity === 'error');
+      steps.push({
+        name: 'hygiene',
+        status: staticErrors.length ? 'failed' : 'passed',
+        detail: staticErrors.length
+          ? `${staticErrors.length} static hygiene error${staticErrors.length === 1 ? '' : 's'}`
+          : `${staticFindings.length} static hygiene warning${staticFindings.length === 1 ? '' : 's'}`,
+        lines: staticFindings.map((f) => `${f.severity === 'warning' ? 'warning: ' : ''}${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
+        problems: staticFindings,
+      });
+    }
+
+    if (securityCheck && loaded) {
+      const secFindings = runSecurityAudit(loaded, appDir);
+      const secErrors = secFindings.filter((f) => f.severity === 'error');
+      steps.push({
+        name: 'security',
+        status: secErrors.length ? 'failed' : 'passed',
+        detail: secErrors.length
+          ? `${secErrors.length} security error${secErrors.length === 1 ? '' : 's'}`
+          : secFindings.length
+            ? `${secFindings.length} security warning${secFindings.length === 1 ? '' : 's'}`
+            : 'write grants and machine checks look solid',
+        lines: secFindings.map((f) => `${f.severity === 'warning' ? 'warning: ' : ''}${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
+        problems: secFindings,
+      });
+    }
+
+    if (explicitIndexes && loaded) {
+      const planFindings = await runIndexPlanAudit(loaded, registry);
+      steps.push({
+        name: 'index plans',
+        status: 'passed',
+        detail: planFindings.length
+          ? `${planFindings.length} query plan warning${planFindings.length === 1 ? '' : 's'}`
+          : 'no full table scans on declared list queries',
+        lines: planFindings.map((f) => `warning: ${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
+        problems: planFindings,
+      });
+    }
+
+    const allStepProblems = steps.flatMap((step) => step.problems ?? []);
+    if (updateBaseline && !baselineFile) {
+      console.error(`mistri check: --update-baseline requires --baseline <file>. ${CHECK_USAGE}`);
+      return CHECK_EXIT.couldNotCheck;
+    }
+    if (baselineFile) {
+      const baselinePath = resolve(baselineFile);
+      const currentBaseline = buildWarningBaseline(allStepProblems);
+      if (updateBaseline) {
+        writeWarningBaseline(baselinePath, currentBaseline);
+        steps.push({
+          name: 'baseline',
+          status: 'passed',
+          detail: `updated ${shown(baselinePath)} (${Object.values(currentBaseline.warnings).reduce((a, b) => a + b, 0)} warnings)`,
+          lines: [],
+        });
+      } else if (!existsSync(baselinePath)) {
+        const baselineFinding = problem(
+          'baseline',
+          'baseline-missing',
+          `Baseline file ${shown(baselinePath)} does not exist.`,
+          { fix: `Create it with --baseline ${baselineFile} --update-baseline.` },
+          'error',
+        );
+        steps.push({
+          name: 'baseline',
+          status: 'failed',
+          detail: 'baseline file missing',
+          lines: [baselineFinding.message],
+          problems: [baselineFinding],
+        });
+      } else {
+        const stored = readWarningBaseline(baselinePath);
+        const diff = compareWarningBaseline(stored, currentBaseline);
+        if (!diff.ok) {
+          const lines = diff.regressions.map((r) => `${r.key}: ${r.current} warnings (baseline ${r.baseline})`);
+          const baselineFinding = problem(
+            'baseline',
+            'baseline-regression',
+            `Warning baseline regressed in ${diff.regressions.length} (file, code) bucket${diff.regressions.length === 1 ? '' : 's'}: ${lines.join('; ')}.`,
+            { fix: 'Resolve the new warnings or update the baseline intentionally with --update-baseline.' },
+            'error',
+          );
+          steps.push({
+            name: 'baseline',
+            status: 'failed',
+            detail: `${diff.regressions.length} new warning bucket(s)`,
+            lines,
+            problems: [baselineFinding],
+          });
+        } else {
+          steps.push({
+            name: 'baseline',
+            status: 'passed',
+            detail: diff.resolved.length
+              ? `within baseline (${diff.resolved.length} bucket${diff.resolved.length === 1 ? '' : 's'} improved)`
+              : 'within baseline',
+            lines: [],
+          });
+        }
       }
     }
 

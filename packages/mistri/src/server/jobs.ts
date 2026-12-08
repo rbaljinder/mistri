@@ -26,3 +26,5 @@ export type {
   MailDeclaration,
   OutboundMessage,
 } from './jobs/jobModule.js';
+export { runWithinBudget } from './jobs/jobBudget.js';
+export type { BudgetRunOptions, BudgetRunResult } from './jobs/jobBudget.js';

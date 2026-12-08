@@ -115,7 +115,10 @@ function menuWhens(app: Pick<AppDef, 'nav' | 'ui'>): Array<{ when: string; at: s
   walk(app.nav);
   for (const entry of app.ui?.shell?.new ?? [])
     if (entry.when !== undefined)
-      out.push({ when: entry.when, at: `ui.shell.new entry "${'view' in entry ? entry.view : entry.command}"` });
+      out.push({
+        when: entry.when,
+        at: `ui.shell.new entry "${'view' in entry ? entry.view : 'page' in entry ? entry.page : entry.command}"`,
+      });
   return out;
 }
 

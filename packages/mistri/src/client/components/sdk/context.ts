@@ -46,6 +46,8 @@ export interface UiRowsOptions extends UiAsking {
   /** The resource's key columns read beside `show`, so a row can be acted on (`<List>` hands its rows to a
       `CommandButton`) without its author naming columns the row is not drawn with. */
   keys?: boolean;
+  /** Optional polling cadence in milliseconds (automatically paused when `document.hidden` is true). */
+  pollInterval?: number | false;
 }
 /** One page of a resource's rows, and whether the server holds more past it. */
 interface UiRowsPage {

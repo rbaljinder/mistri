@@ -45,6 +45,10 @@ export function appNewEntries(app: NewMenuApp | null | undefined): NewMenuEntry[
  */
 export function openNewEntry(app: NewMenuApp, entry: NewMenuEntry): void {
   const room = viewRoom(app, entry.view);
+  if (entry.page !== undefined) {
+    go(pageView(entry.page, undefined, undefined, room && 'label' in room ? room.label : entry.label), 'reset');
+    return;
+  }
   if (entry.table !== undefined && room && isListRoom(room)) {
     go({ ...tableView(entry.table, appListQuery(room), 'new'), view: entry.view }, 'reset');
     return;

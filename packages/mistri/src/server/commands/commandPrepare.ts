@@ -65,6 +65,8 @@ export async function readPreparedTargetAvailability(
     catalog: CommandCatalog;
     /** Where the command reads the people table: `me` in a `when` is the actor's row there (whenPerson). */
     people?: CommandPeople;
+    /** The tenant's shared profile columns, for `tenant.<column>` in `when`. */
+    tenant?: Readonly<Record<string, import('@mistriwork/engine/shared/queryOperands.js').TenantValue>>;
     signal?: AbortSignal;
     requestId?: string;
     now?: () => Date;
@@ -93,7 +95,8 @@ export async function readPreparedTargetAvailability(
   if (keys.some((key) => !key)) throw new BusinessCommandExecutionError('invalid_input');
   let groups = keys.map((key) => keyFilter(key!).groups[0]);
   // A `when` over a rollup or a computed column is judged of each row once read (commandWhen.ts).
-  const me = await whenPerson(reader, options.actor, options.people, [command.when]);
+  const person = await whenPerson(reader, options.actor, options.people, [command.when]);
+  const me = options.tenant ? { ...(person ?? { email: options.actor.email ?? null }), tenant: options.tenant } : person;
   const when = command.when === undefined ? undefined : compileWhen(table, command.when, now(), me);
   if (when?.none) return options.targets.map((target) => ({ ...target, eligible: false }));
   if (when && !when.derived.size && when.filter.groups.length)

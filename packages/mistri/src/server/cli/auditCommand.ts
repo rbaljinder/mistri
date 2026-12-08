@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 const AUDIT_USAGE = `mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
                    [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
                    [--before <row id> | --after <row id>] [--limit <n> | --all]
+                   [--human] [--resolve-actors]
                    [<db> | --db <target> | --config <path>]`;
 
 const HELP = `${AUDIT_USAGE}
@@ -40,6 +41,8 @@ const HELP = `${AUDIT_USAGE}
                      restart without skipping rows
   --limit <n>        at most n rows (1 to 10000; default 1000)
   --all              every matching row, read a page at a time (no limit)
+  --human            print a human-readable actor/door/resource report instead of NDJSON
+  --resolve-actors   resolve account IDs to display names/emails from the App's auth store
 Exit codes: 1 could not run.`;
 
 const AGE = /^(\d{1,6})([mhd])$/;
@@ -50,6 +53,34 @@ export function sinceInstant(value: string, now: number): string | undefined {
   const age = AGE.exec(value);
   if (age) return new Date(now - Number(age[1]) * UNIT[age[2] as keyof typeof UNIT]).toISOString();
   return /^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : undefined;
+}
+
+/** Format a read-audit row as a concise human-readable actor / door / resource line. */
+export function formatHumanReadAuditLine(
+  row: {
+    readonly id?: number;
+    readonly at: string;
+    readonly actor: string;
+    readonly route: string;
+    readonly resource: string;
+    readonly kind?: string;
+    readonly record?: string;
+    readonly count?: number;
+    readonly tenant?: string;
+    readonly command?: string;
+    readonly roles?: readonly string[];
+  },
+  actorNames?: ReadonlyMap<string, string>,
+): string {
+  const resolved = actorNames?.get(row.actor);
+  const who = resolved ? `${resolved} (${row.actor})` : row.actor;
+  const door = row.command ? `${row.route}:${row.command}` : row.route;
+  const kind = row.kind ?? (row.record !== undefined ? 'opened' : 'listed');
+  const target =
+    row.record !== undefined ? `${row.resource}#${row.record}` : `${row.resource} (${row.count ?? 0} row${row.count === 1 ? '' : 's'})`;
+  const scope = row.tenant ? ` [${row.tenant}]` : '';
+  const roleStr = row.roles?.length ? ` roles=${row.roles.join(',')}` : '';
+  return `${row.at}  ${who}  via=${door}  ${kind} ${target}${scope}${roleStr}`;
 }
 
 export async function runAuditCommand(
@@ -70,7 +101,7 @@ export async function runAuditCommand(
   const rest: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--all') {
+    if (arg === '--all' || arg === '--human' || arg === '--resolve-actors') {
       if (Object.hasOwn(flags, arg)) return fail(`${arg} may be supplied only once.`);
       flags[arg] = '';
       continue;
@@ -111,6 +142,8 @@ export async function runAuditCommand(
   }
   if (before !== undefined && after !== undefined) return fail('--before and --after cannot be combined.');
   const all = flags['--all'] !== undefined;
+  const human = flags['--human'] !== undefined;
+  const resolveActors = flags['--resolve-actors'] !== undefined;
   if (all && flags['--limit'] !== undefined) return fail('--all reads every row; it takes no --limit.');
   let limit = 1000;
   if (flags['--limit'] !== undefined) {
@@ -156,6 +189,33 @@ export async function runAuditCommand(
       return fail(`${app.id} does not audit reads of "${resource}"; it audits ${audited.join(', ')}.`);
     const host = { app: loaded, pages: [] };
     if (!appEntrypoint(host, registry)) return fail(`no connection serves ${app.id}: name one with --config, --db or <db>.`);
+    const actorNames = new Map<string, string>();
+    if (resolveActors) {
+      try {
+        const authStore = (app.auth as { store?: string } | undefined)?.store;
+        if (authStore && !/^postgres(?:ql)?:\/\//i.test(authStore)) {
+          const { DatabaseSync } = await import('node:sqlite');
+          const storePath = resolve(appDir, authStore.replace(/^(?:sqlite|file):(\/\/)?/i, ''));
+          if (existsSync(storePath)) {
+            const authDb = new DatabaseSync(storePath, { readOnly: true });
+            try {
+              const users = authDb.prepare(`SELECT id, name, email FROM "user"`).all() as Array<{
+                id?: string;
+                name?: string;
+                email?: string;
+              }>;
+              for (const u of users) {
+                if (u.id) actorNames.set(u.id, u.name ? (u.email ? `${u.name} <${u.email}>` : u.name) : (u.email ?? u.id));
+              }
+            } finally {
+              authDb.close();
+            }
+          }
+        }
+      } catch {
+        /* Best-effort actor resolution: never fail an audit read if auth store is unreachable. */
+      }
+    }
     const query = {
       ...(resource !== undefined ? { resource } : {}),
       ...(flags['--record'] !== undefined ? { record: flags['--record'] } : {}),
@@ -171,9 +231,20 @@ export async function runAuditCommand(
     for (;;) {
       const pageCursor = cursor !== undefined ? (ascending ? { after: cursor } : { before: cursor }) : {};
       const rows = await readAppReadAudit(registry, host, { ...query, ...pageCursor, limit });
-      // The query and its ids are kept as JSON text; printed as JSON, so a line reads as one object.
-      for (const row of rows)
-        write(JSON.stringify({ ...row, ...(row.query !== undefined ? { query: JSON.parse(row.query), ids: JSON.parse(row.ids!) } : {}) }));
+      for (const row of rows) {
+        if (human) {
+          write(formatHumanReadAuditLine(row, resolveActors ? actorNames : undefined));
+        } else {
+          const person = resolveActors ? actorNames.get(row.actor) : undefined;
+          write(
+            JSON.stringify({
+              ...row,
+              ...(person ? { person } : {}),
+              ...(row.query !== undefined ? { query: JSON.parse(row.query), ids: JSON.parse(row.ids!) } : {}),
+            }),
+          );
+        }
+      }
       if (!all || rows.length < limit) return 0;
       cursor = rows[rows.length - 1].id;
     }

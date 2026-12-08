@@ -112,6 +112,7 @@ const reads = new Set([
   '/api/domains/primary',
   // Its read audit, for its admins (server tenantReadsRoute.ts): the lease names the tenant.
   '/api/reads',
+  '/api/reads/export',
   // Its members by name, for any member (server tenantTeamRoute.ts): the lease names the tenant.
   '/api/team',
   // A dealer's own log of support visits into it: a read on the dealer's

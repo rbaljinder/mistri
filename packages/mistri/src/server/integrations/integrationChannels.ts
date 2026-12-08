@@ -48,7 +48,7 @@ import { knownTimeZone, type CapturedIntegrations } from './integrationDeclarati
 import type { IntegrationRuntime } from './integrationRuntime.js';
 import { keptReason, NOTICE_WORDS_UNOPENED, openNoticeWords } from '../app/noticeWordsSeal.js';
 import { PUBLIC_LINK_UNSAID, sayPublicLinks, type PublicLinkRender } from '../links/publicLink.js';
-import { holdsLinkRef, LINK_REF_UNSAID } from '../links/linkToken.js';
+import { holdsLinkRef, LINK_REF_UNSAID, renderLinkRefs } from '../links/linkToken.js';
 
 /**
  * A recipient's address as consent is kept by: a digest, so the opt-out list
@@ -69,16 +69,23 @@ export function channelHolder(address: string, channel: string): string {
 const saidOf = (appId: string, row: MessageRow): string | undefined =>
   row.words ? openNoticeWords(appId, [row.app, row.tenant, row.key], row.words) : row.text;
 
-/* The said text with its public links as URLs for the row's tenant (a write's words may hold one); the reason it is
-   not sent where it does not open or a link has no address, so a person never reads `mistri-public:<view>.<seal>`. */
+/* The said text with its capability links and public links as URLs for the row's tenant (a write's words may hold one);
+   the reason it is not sent where it does not open or a link has no address, so a person never reads `mistri-public:` or `mistri-link:`. */
 async function sentText(
   appId: string,
   row: MessageRow,
   publicLinks: PublicLinkRender | undefined,
+  links?: (id: string, tenant?: string) => Promise<string | undefined>,
 ): Promise<{ text: string } | { reason: string }> {
-  const text = saidOf(appId, row);
-  if (text === undefined) return { reason: NOTICE_WORDS_UNOPENED };
-  if (holdsLinkRef(text, appId)) return { reason: LINK_REF_UNSAID };
+  const opened = saidOf(appId, row);
+  if (opened === undefined) return { reason: NOTICE_WORDS_UNOPENED };
+  let text = opened;
+  if (holdsLinkRef(text, appId)) {
+    if (!links) return { reason: LINK_REF_UNSAID };
+    const linked = await renderLinkRefs(text, appId, (id) => links(id, row.tenant || undefined));
+    if (linked === undefined) return { reason: LINK_REF_UNSAID };
+    text = linked;
+  }
   const said = await sayPublicLinks(text, appId, publicLinks, row.tenant || undefined);
   return said === undefined ? { reason: PUBLIC_LINK_UNSAID } : { text: said };
 }
@@ -168,7 +175,7 @@ export function channelSender(runtime: IntegrationRuntime, channel: string) {
       );
       return 'rejected';
     }
-    const said = await sentText(runtime.appId, row, runtime.publicLinks);
+    const said = await sentText(runtime.appId, row, runtime.publicLinks, runtime.links);
     if ('reason' in said) {
       await put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at: runtime.now() }, lease);
       return 'rejected';
@@ -395,6 +402,8 @@ export function emailChannelSender(
     unsubscribe: (claim: UnsubscribeClaim) => string;
     /** How a public link in a message is said for its tenant; a message one does not say is not sent. */
     publicLinks?: PublicLinkRender;
+    /** How a capability link (`mistri-link:<id>.<seal>`) in an email channel message is rendered to its URL. */
+    links?: (id: string, tenant?: string) => Promise<string | undefined>;
     now?: () => number;
     /** Optional per-message send timeout in milliseconds (defaults to 12,000 ms). */
     sendTimeoutMs?: number;
@@ -429,7 +438,7 @@ export function emailChannelSender(
       channel: EMAIL_CHANNEL,
       holder,
     });
-    const said = await sentText(appId, row, options.publicLinks);
+    const said = await sentText(appId, row, options.publicLinks, options.links);
     if ('reason' in said) return put({ ...row, state: 'failed', reason: said.reason, dueAt: null, at }, lease);
     const { text } = said;
     const [subject] = text.split('\n', 1);

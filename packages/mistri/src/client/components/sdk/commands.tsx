@@ -32,6 +32,7 @@ import { findTable, go, pageView, primaryKey, state, toast } from '@mistriwork/k
 import { mayRunAny } from '@mistriwork/kit/client/actionGrants.js';
 import { applyBulk, bulkKey, matchingKeys } from '@mistriwork/kit/client/bulkActions.js';
 import { confirmFor } from '@mistriwork/kit/client/prompt.js';
+import { formatColumnValue } from '@mistriwork/kit/client/components/valueModel.js';
 import { expectedValues, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { commandOperations, type CommandOperation, type CommandOwner } from '../../commandState.js';
 import { checkCommand, prepareCommand, sendCommand } from '../../commandSend.js';
@@ -68,10 +69,30 @@ import { portalRoot } from '@mistriwork/kit/client/shellHost.js';
 const CommandForm = onDemand(() => import('../CommandForm.js'), 'CommandForm', { quiet: true });
 
 interface ServedApp {
-  resources?: Record<string, { actions?: Array<{ id?: string; label: string; command?: unknown }> }>;
+  resources?: Record<
+    string,
+    {
+      actions?: Array<{ id?: string; label: string; command?: unknown }>;
+      display?: Record<string, import('@mistriwork/kit/client/components/valueModel.js').DisplayRule>;
+    }
+  >;
   grantedCommands?: string[];
   grantedActions?: Record<string, string[]>;
   formCommands?: Record<string, AppFormCommandReference>;
+}
+
+function confirmCellFormatter(tableId?: string) {
+  if (!tableId) return undefined;
+  const app = pageBridge.activeApp() as ServedApp | null;
+  const display = app?.resources?.[tableId]?.display;
+  const table = findTable(tableId) as TableMeta | undefined;
+  if (!display && !table) return undefined;
+  return (col: string, val: unknown, row: Readonly<Record<string, unknown>>): string | undefined => {
+    const rule = display?.[col];
+    const meta = table?.columns.find((c) => c.name === col);
+    if (!rule && !meta) return undefined;
+    return formatColumnValue(meta, rule, val, row);
+  };
 }
 
 /** The action that offers this command, for this reader: the first whose command it is. */
@@ -429,11 +450,12 @@ async function runCommand(
   if (parsedInput === undefined && action.confirm && !options.review) {
     const titleLabel = options.verbLabel || action.label;
     const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+    const fmt = confirmCellFormatter(action.command.target);
     if (
       !(await confirmFor({
-        title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, row) : `${titleLabel}?`,
+        title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, row, fmt) : `${titleLabel}?`,
         body: confirmCopy?.body
-          ? interpolateConfirm(confirmCopy.body, row)
+          ? interpolateConfirm(confirmCopy.body, row, fmt)
           : action.final
             ? say('finalConfirmBody')
             : say('confirmBody', { label: titleLabel }),
@@ -867,11 +889,12 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
     if (action.confirm) {
       const titleLabel = options.verbLabel || label;
       const confirmCopy = typeof action.confirm === 'object' ? action.confirm : undefined;
+      const fmt = confirmCellFormatter(tableId);
       if (
         !(await confirmFor({
-          title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, record) : `${titleLabel}?`,
+          title: confirmCopy?.title ? interpolateConfirm(confirmCopy.title, record, fmt) : `${titleLabel}?`,
           body: confirmCopy?.body
-            ? interpolateConfirm(confirmCopy.body, record)
+            ? interpolateConfirm(confirmCopy.body, record, fmt)
             : action.final
               ? say('finalConfirmBody')
               : say('confirmBody', { label: titleLabel }),

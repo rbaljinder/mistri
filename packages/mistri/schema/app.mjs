@@ -372,3 +372,28 @@ export const msg = (key, args) => {
   }
   return Object.freeze({ message: key, args: Object.freeze({ ...bound }) });
 };
+
+/**
+ * Compile-time exhaustive column classifier: ensures every column of a table is explicitly
+ * assigned a classification bucket (e.g. `'public' | 'restricted' | 'hidden'`) and returns
+ * a frozen record with helper accessors for column lists by bucket.
+ */
+export const classifyColumns = (classification) => {
+  const plain = messagePlain(classification, 'classifyColumns');
+  const byBucket = Object.create(null);
+  const columns = Object.freeze({ ...plain });
+  for (const [column, bucket] of Object.entries(columns)) {
+    if (typeof bucket !== 'string' || !bucket) throw new TypeError(`classifyColumns: "${column}" must map to a non-empty bucket string.`);
+    (byBucket[bucket] ??= []).push(column);
+  }
+  for (const bucket of Object.keys(byBucket)) Object.freeze(byBucket[bucket]);
+  Object.freeze(byBucket);
+  return Object.freeze({
+    columns,
+    in: (...buckets) => Object.freeze(buckets.flatMap((bucket) => byBucket[bucket] ?? [])),
+    except: (...buckets) => {
+      const drop = new Set(buckets);
+      return Object.freeze(Object.entries(columns).filter(([, bucket]) => !drop.has(bucket)).map(([col]) => col));
+    },
+  });
+};

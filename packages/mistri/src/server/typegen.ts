@@ -328,6 +328,24 @@ export function typesForSchema(
           ),
           '};',
           '',
+          "/** Each table's state-machine group memberships as typed readonly state tuples, by column and group name. */",
+          'export type GroupStates = {',
+          ...tables
+            .map((t) => {
+              const cols = t.columns
+                .filter((c) => !cut(t.id, c.name) && Object.keys(c.states?.groups ?? {}).length > 0)
+                .map((c) => {
+                  const entries = Object.entries(c.states!.groups!)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([group, members]) => `${key(group)}: readonly [${members.map((m) => JSON.stringify(m)).join(', ')}]`)
+                    .join('; ');
+                  return `${key(c.name)}: { ${entries} }`;
+                });
+              return cols.length ? `  ${key(t.id)}: { ${cols.join('; ')} };` : null;
+            })
+            .filter((line): line is string => line !== null),
+          '};',
+          '',
         ]
       : []),
     ...(tabs && Object.keys(tabs).length

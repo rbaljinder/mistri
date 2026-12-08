@@ -98,6 +98,7 @@ const NOT_FOR_PINNED = [
   '/api/branding',
   '/api/domains',
   '/api/reads',
+  '/api/reads/export',
   '/api/console',
   '/api/suite',
   '/api/apps',

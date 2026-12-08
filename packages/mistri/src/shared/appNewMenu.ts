@@ -35,6 +35,13 @@ const formRunning = (views: Views, command: string): string[] =>
 export function checkShellNew(entries: readonly AppShellNew[], views: Views, at: string): void {
   entries.forEach((entry, i) => {
     const here = entry.group === undefined ? `${at}[${i}]` : `${at}, group "${entry.group}",`;
+    if ('page' in entry) {
+      const view = views[entry.page] as { kind?: string } | undefined;
+      if (!view || view.kind !== 'page') {
+        throw new Error(`${here} names page "${entry.page}", which is not one of this App's pages.`);
+      }
+      return;
+    }
     if ('view' in entry) {
       const view = views[entry.view];
       if (!view) throw new Error(`${here} names view "${entry.view}", which is not one of this App's views.`);
@@ -61,9 +68,22 @@ export function checkShellNew(entries: readonly AppShellNew[], views: Views, at:
   });
 }
 
-/** The entries whose view this reader was served, each a view key with its form's command. */
+/** The entries whose view this reader was served, each a view key with its form's command or page path. */
 export function servedShellNew(entries: readonly AppShellNew[] | undefined, views: Views): ServedShellNew[] {
-  return (entries ?? []).flatMap((entry) => {
+  return (entries ?? []).flatMap<ServedShellNew>((entry) => {
+    if ('page' in entry) {
+      const view = views[entry.page];
+      if (!view) return [];
+      return [
+        {
+          view: entry.page,
+          page: entry.page,
+          ...(entry.label === undefined ? {} : { label: entry.label }),
+          ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+          ...(entry.group === undefined ? {} : { group: entry.group }),
+        },
+      ];
+    }
     const key = 'view' in entry ? entry.view : formRunning(views, entry.command)[0];
     const view = key === undefined ? undefined : views[key];
     if (!view) return [];

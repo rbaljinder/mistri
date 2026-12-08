@@ -1,7 +1,15 @@
-/** Dark-surface modal file lightbox with keyboard navigation and procedural media artwork re-exports. */
+/** Dark-surface modal file lightbox with zoom/pan, comparison mode, filters, SVG ruler, and keyboard navigation. */
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
 import { Icon } from '../Icon.js';
 import { Modal } from '../Modal.js';
 import { handleTablistKeyDown } from './tablistNav.js';
@@ -19,8 +27,27 @@ import {
 
 export type { AttachmentFileKind, AttachmentItem, MediaArtworkVariant };
 
+/** Image adjustment filter settings for `FileLightbox`. */
+export interface FileLightboxFilters {
+  /** Relative brightness multiplier (0.5–2.0, default 1). */
+  brightness: number;
+  /** Relative contrast multiplier (0.5–2.0, default 1). */
+  contrast: number;
+  /** Invert image polarity (useful for high-contrast scans/schematics). */
+  invert: boolean;
+}
+
+/** Two-point pixel measurement recorded by the SVG ruler in `FileLightbox`. */
+export interface FileLightboxMeasurement {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  pixels: number;
+}
+
 /* ============================================================================
- * 3. FileLightbox (Dark-Surface Modal Preview + Next/Prev Keyboard Nav)
+ * 3. FileLightbox (Dark-Surface Modal Preview + Zoom/Pan/Compare/Filters/Ruler)
  * ========================================================================== */
 
 /** Props for the `FileLightbox` component. */
@@ -32,10 +59,35 @@ export interface FileLightboxProps {
   defaultIndex?: number;
   onIndexChange?: (index: number) => void;
   onDownload?: (item: AttachmentItem) => void;
+  /** Optional second item to compare side-by-side against the active image. */
+  compareItem?: AttachmentItem;
+  /** Controlled side-by-side comparison mode flag. */
+  compareMode?: boolean;
+  onCompareModeChange?: (compare: boolean) => void;
+  /** Optional physical calibration scale (pixels per unit) for ruler readouts. */
+  pixelsPerUnit?: number;
+  /** Unit suffix shown with calibrated ruler measurements (default `'px'`). */
+  unitLabel?: string;
+  /** Called whenever a two-point ruler measurement is completed. */
+  onMeasure?: (measurement: FileLightboxMeasurement) => void;
   className?: string;
 }
 
-/** Fullscreen modal file preview lightbox with keyboard Left/Right navigation and code/metadata views. */
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 6;
+const ZOOM_STEP = 0.25;
+const PAN_KEY_STEP = 32;
+const DEFAULT_FILTERS: FileLightboxFilters = { brightness: 1, contrast: 1, invert: false };
+
+function clampZoom(z: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z * 100) / 100));
+}
+
+function clampFilter(v: number): number {
+  return Math.max(0.5, Math.min(2, Math.round(v * 100) / 100));
+}
+
+/** Fullscreen modal file preview lightbox with zoom/pan, side-by-side comparison, filters, SVG ruler, and keyboard navigation. */
 export function FileLightbox({
   open,
   onOpenChange,
@@ -44,16 +96,61 @@ export function FileLightbox({
   defaultIndex = 0,
   onIndexChange,
   onDownload,
+  compareItem,
+  compareMode: controlledCompareMode,
+  onCompareModeChange,
+  pixelsPerUnit,
+  unitLabel = 'px',
+  onMeasure,
   className,
 }: FileLightboxProps) {
   const [internalIndex, setInternalIndex] = useState(defaultIndex);
   const [copiedCode, setCopiedCode] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /* Zoom & pan state */
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+
+  /* Side-by-side comparison */
+  const [internalCompare, setInternalCompare] = useState(false);
+  const isComparing = controlledCompareMode !== undefined ? controlledCompareMode : internalCompare;
+  const setComparing = useCallback(
+    (next: boolean) => {
+      if (controlledCompareMode === undefined) setInternalCompare(next);
+      onCompareModeChange?.(next);
+    },
+    [controlledCompareMode, onCompareModeChange],
+  );
+
+  /* Image adjustment filters */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<FileLightboxFilters>(DEFAULT_FILTERS);
+
+  /* SVG pixel-measurement ruler */
+  const [rulerMode, setRulerMode] = useState(false);
+  const [rulerAnchor, setRulerAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [measurement, setMeasurement] = useState<FileLightboxMeasurement | null>(null);
+
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     };
+  }, []);
+
+  const resetTransform = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setRulerAnchor(null);
+    setMeasurement(null);
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    setFilters(DEFAULT_FILTERS);
   }, []);
 
   const safeLength = items.length;
@@ -66,30 +163,101 @@ export function FileLightbox({
       if (activeIndex === undefined) setInternalIndex(wrapped);
       onIndexChange?.(wrapped);
       setCopiedCode(false);
+      resetTransform();
     },
-    [safeLength, activeIndex, onIndexChange],
+    [safeLength, activeIndex, onIndexChange, resetTransform],
   );
 
+  const zoomAtPoint = useCallback((nextZoomRaw: number, clientX?: number, clientY?: number) => {
+    const nextZoom = clampZoom(nextZoomRaw);
+    setZoom((prevZoom) => {
+      if (nextZoom === prevZoom) return prevZoom;
+      if (nextZoom <= 1) {
+        setPan({ x: 0, y: 0 });
+        return nextZoom;
+      }
+      const el = canvasRef.current;
+      if (el && clientX !== undefined && clientY !== undefined) {
+        /* screen-px: clientX/clientY and getBoundingClientRect share the viewport screen-pixel frame for pointer-centered zoom */
+        const rect = el.getBoundingClientRect();
+        const cxOffset = clientX - (rect.left + rect.width / 2);
+        const cyOffset = clientY - (rect.top + rect.height / 2);
+        const ratio = nextZoom / prevZoom;
+        setPan((prevPan) => ({
+          x: Math.round((prevPan.x - cxOffset) * ratio + cxOffset),
+          y: Math.round((prevPan.y - cyOffset) * ratio + cyOffset),
+        }));
+      }
+      return nextZoom;
+    });
+  }, []);
+
   useEffect(() => {
-    if (!open || safeLength <= 1) return;
+    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('[role="tablist"], input, textarea, select, [contenteditable="true"], pre, code')) return;
-      if (event.key === 'ArrowLeft') {
+
+      if (event.key === '+' || event.key === '=') {
         event.preventDefault();
-        setIndex(resolvedIndex - 1);
-      } else if (event.key === 'ArrowRight') {
+        zoomAtPoint(zoom + ZOOM_STEP);
+        return;
+      }
+      if (event.key === '-' || event.key === '_') {
         event.preventDefault();
-        setIndex(resolvedIndex + 1);
+        zoomAtPoint(zoom - ZOOM_STEP);
+        return;
+      }
+      if (event.key === '0') {
+        event.preventDefault();
+        resetTransform();
+        return;
+      }
+
+      /* When zoomed in, arrow keys pan the canvas; at 1x they step between files. */
+      if (zoom > 1) {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          setPan((p) => ({ x: p.x + PAN_KEY_STEP, y: p.y }));
+          return;
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          setPan((p) => ({ x: p.x - PAN_KEY_STEP, y: p.y }));
+          return;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setPan((p) => ({ x: p.x, y: p.y + PAN_KEY_STEP }));
+          return;
+        }
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setPan((p) => ({ x: p.x, y: p.y - PAN_KEY_STEP }));
+          return;
+        }
+      }
+
+      if (safeLength > 1) {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          setIndex(resolvedIndex - 1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          setIndex(resolvedIndex + 1);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, safeLength, resolvedIndex, setIndex]);
+  }, [open, safeLength, resolvedIndex, setIndex, zoom, zoomAtPoint, resetTransform]);
 
   const currentItem = items[resolvedIndex];
   if (!currentItem) return null;
+
+  const resolvedCompareItem = compareItem ?? (safeLength > 1 ? items[(resolvedIndex + 1) % safeLength] : undefined);
+  const canCompare = Boolean(resolvedCompareItem);
 
   const kind = inferAttachmentKind(currentItem);
   const badge = fileBadgeMeta(kind);
@@ -106,6 +274,96 @@ export function FileLightbox({
     if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => setCopiedCode(false), 1500);
   };
+
+  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!showImageStage) return;
+    event.preventDefault();
+    const delta = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+    zoomAtPoint(zoom + delta, event.clientX, event.clientY);
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!showImageStage) return;
+    const el = canvasRef.current;
+    if (rulerMode && el) {
+      /* screen-px: ruler point coordinates are measured relative to the canvas's own bounding box in screen-px */
+      const rect = el.getBoundingClientRect();
+      const x = Math.round((event.clientX - rect.left) * 10) / 10;
+      const y = Math.round((event.clientY - rect.top) * 10) / 10;
+      if (!rulerAnchor) {
+        setRulerAnchor({ x, y });
+        setMeasurement(null);
+      } else {
+        const pixels = Math.round(Math.hypot(x - rulerAnchor.x, y - rulerAnchor.y) * 10) / 10;
+        const next: FileLightboxMeasurement = { x1: rulerAnchor.x, y1: rulerAnchor.y, x2: x, y2: y, pixels };
+        setMeasurement(next);
+        setRulerAnchor(null);
+        onMeasure?.(next);
+      }
+      return;
+    }
+
+    if (zoom > 1) {
+      setDragging(true);
+      dragOriginRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+      if (typeof event.currentTarget.setPointerCapture === 'function') {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* Ignore pointer capture errors in synthetic test environments. */
+        }
+      }
+    }
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging || !dragOriginRef.current) return;
+    const dx = event.clientX - dragOriginRef.current.x;
+    const dy = event.clientY - dragOriginRef.current.y;
+    setPan({ x: dragOriginRef.current.panX + dx, y: dragOriginRef.current.panY + dy });
+  };
+
+  const handlePointerUp = () => {
+    setDragging(false);
+    dragOriginRef.current = null;
+  };
+
+  const handleTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
+    if (event.touches.length === 2) {
+      const t0 = event.touches[0];
+      const t1 = event.touches[1];
+      pinchStartRef.current = {
+        dist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
+        zoom,
+      };
+    }
+  };
+
+  const handleTouchMove = (event: ReactTouchEvent<HTMLDivElement>) => {
+    if (event.touches.length === 2 && pinchStartRef.current && pinchStartRef.current.dist > 0) {
+      const t0 = event.touches[0];
+      const t1 = event.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      zoomAtPoint(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist), midX, midY);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    pinchStartRef.current = null;
+  };
+
+  const filterCss =
+    filters.brightness !== 1 || filters.contrast !== 1 || filters.invert
+      ? `brightness(${filters.brightness}) contrast(${filters.contrast})${filters.invert ? ' invert(1)' : ''}`
+      : undefined;
+
+  const measurementLabel = measurement
+    ? pixelsPerUnit && pixelsPerUnit > 0
+      ? `${(measurement.pixels / pixelsPerUnit).toFixed(1)} ${unitLabel}`
+      : `${measurement.pixels.toFixed(1)} ${unitLabel}`
+    : null;
 
   const codeLines = currentItem.codePreview ? currentItem.codePreview.split('\n') : [];
   const metaParts = [formattedSize, currentItem.dimensions, currentItem.uploadedBy, currentItem.uploadedAt].filter(Boolean);
@@ -131,6 +389,62 @@ export function FileLightbox({
         </div>
 
         <div className="nx-lightbox-toolbar-actions">
+          {showImageStage ? (
+            <>
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => zoomAtPoint(zoom - ZOOM_STEP)}
+                className="nx-lightbox-tool-btn nx-focusable"
+              >
+                <span>−</span>
+              </button>
+              <button type="button" aria-label="Reset zoom" onClick={resetTransform} className="nx-lightbox-tool-btn nx-focusable">
+                <span>{Math.round(zoom * 100)}%</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => zoomAtPoint(zoom + ZOOM_STEP)}
+                className="nx-lightbox-tool-btn nx-focusable"
+              >
+                <span>+</span>
+              </button>
+
+              {canCompare ? (
+                <button
+                  type="button"
+                  aria-pressed={isComparing}
+                  onClick={() => setComparing(!isComparing)}
+                  className="nx-lightbox-tool-btn nx-focusable"
+                >
+                  <span>Compare</span>
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                aria-pressed={filtersOpen}
+                onClick={() => setFiltersOpen((v) => !v)}
+                className="nx-lightbox-tool-btn nx-focusable"
+              >
+                <span>Filters</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={rulerMode}
+                onClick={() => {
+                  setRulerMode((v) => !v);
+                  setRulerAnchor(null);
+                }}
+                className="nx-lightbox-tool-btn nx-focusable"
+              >
+                <span>Ruler</span>
+              </button>
+            </>
+          ) : null}
+
           {safeLength > 1 ? (
             <span className="nx-lightbox-counter">
               {resolvedIndex + 1} / {safeLength}
@@ -166,6 +480,47 @@ export function FileLightbox({
         </div>
       </div>
 
+      {/* Image Filter Bar */}
+      {showImageStage && filtersOpen ? (
+        <div className="nx-lightbox-filters" role="group" aria-label="Image adjustments">
+          <label className="nx-lightbox-filter-control">
+            <span>Brightness</span>
+            <input
+              type="range"
+              aria-label="Brightness"
+              min={0.5}
+              max={2}
+              step={0.05}
+              value={filters.brightness}
+              onChange={(e) => setFilters((f) => ({ ...f, brightness: clampFilter(Number(e.target.value)) }))}
+            />
+          </label>
+          <label className="nx-lightbox-filter-control">
+            <span>Contrast</span>
+            <input
+              type="range"
+              aria-label="Contrast"
+              min={0.5}
+              max={2}
+              step={0.05}
+              value={filters.contrast}
+              onChange={(e) => setFilters((f) => ({ ...f, contrast: clampFilter(Number(e.target.value)) }))}
+            />
+          </label>
+          <button
+            type="button"
+            aria-pressed={filters.invert}
+            onClick={() => setFilters((f) => ({ ...f, invert: !f.invert }))}
+            className="nx-lightbox-tool-btn nx-focusable"
+          >
+            <span>Invert</span>
+          </button>
+          <button type="button" onClick={resetFilters} className="nx-lightbox-tool-btn nx-focusable">
+            <span>Reset filters</span>
+          </button>
+        </div>
+      ) : null}
+
       {/* Center Preview Stage */}
       <div className="nx-lightbox-stage">
         {safeLength > 1 ? (
@@ -181,17 +536,85 @@ export function FileLightbox({
 
         <div className="nx-lightbox-viewport">
           {showImageStage ? (
-            <figure className="nx-lightbox-figure">
-              <div className="nx-lightbox-canvas">
-                <SafeMediaPreview
-                  src={currentItem.previewUrl}
-                  alt={currentItem.caption ?? currentItem.name}
-                  variant={variant}
-                  className="nx-lightbox-artwork"
-                />
-              </div>
-              {currentItem.caption ? <figcaption className="nx-lightbox-caption">{currentItem.caption}</figcaption> : null}
-            </figure>
+            <div className={cx('nx-lightbox-compare-grid', isComparing && canCompare && 'is-comparing')}>
+              <figure className="nx-lightbox-figure">
+                <div
+                  ref={canvasRef}
+                  data-zoom={zoom}
+                  data-ruler={rulerMode ? '' : undefined}
+                  className="nx-lightbox-canvas"
+                  onWheel={handleWheel}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
+                >
+                  <div
+                    className="nx-lightbox-transform"
+                    style={{
+                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                      filter: filterCss,
+                    }}
+                  >
+                    <SafeMediaPreview
+                      src={currentItem.previewUrl}
+                      alt={currentItem.caption ?? currentItem.name}
+                      variant={variant}
+                      className="nx-lightbox-artwork"
+                    />
+                  </div>
+
+                  {rulerMode && (rulerAnchor || measurement) ? (
+                    <svg className="nx-lightbox-ruler-svg" aria-label="Pixel measurement overlay">
+                      {rulerAnchor ? <circle cx={rulerAnchor.x} cy={rulerAnchor.y} r={4} className="nx-lightbox-ruler-dot" /> : null}
+                      {measurement ? (
+                        <>
+                          <line
+                            x1={measurement.x1}
+                            y1={measurement.y1}
+                            x2={measurement.x2}
+                            y2={measurement.y2}
+                            className="nx-lightbox-ruler-line"
+                          />
+                          <circle cx={measurement.x1} cy={measurement.y1} r={3.5} className="nx-lightbox-ruler-dot" />
+                          <circle cx={measurement.x2} cy={measurement.y2} r={3.5} className="nx-lightbox-ruler-dot" />
+                        </>
+                      ) : null}
+                    </svg>
+                  ) : null}
+                </div>
+                {measurementLabel ? (
+                  <div role="status" className="nx-lightbox-ruler-readout">
+                    {measurementLabel}
+                  </div>
+                ) : null}
+                {currentItem.caption ? <figcaption className="nx-lightbox-caption">{currentItem.caption}</figcaption> : null}
+              </figure>
+
+              {isComparing && resolvedCompareItem ? (
+                <figure className="nx-lightbox-figure nx-lightbox-compare-pane" data-compare-pane="">
+                  <div className="nx-lightbox-canvas">
+                    <div
+                      className="nx-lightbox-transform"
+                      style={{
+                        transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                        filter: filterCss,
+                      }}
+                    >
+                      <SafeMediaPreview
+                        src={resolvedCompareItem.previewUrl}
+                        alt={resolvedCompareItem.caption ?? resolvedCompareItem.name}
+                        variant={resolvedCompareItem.artworkVariant ?? variant}
+                        className="nx-lightbox-artwork"
+                      />
+                    </div>
+                  </div>
+                  <figcaption className="nx-lightbox-caption">{resolvedCompareItem.name}</figcaption>
+                </figure>
+              ) : null}
+            </div>
           ) : currentItem.codePreview ? (
             <div className="nx-lightbox-code-box">
               <pre className="nx-lightbox-pre">

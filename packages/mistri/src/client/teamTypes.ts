@@ -15,6 +15,8 @@ export interface TeamMember {
   /** Every role held by the member (`[]` in a `'names'` read). */
   readonly roles: readonly string[];
   readonly you: boolean;
+  /** ISO timestamp of the member's most recent sign-in, when known; null if never signed in. */
+  readonly lastSignedInAt?: string | null;
 }
 /** Which list a team read is: the administration's (a manager's), the members' names (any member's), or neither. */
 export type TeamReadKind = 'administration' | 'names' | 'none';

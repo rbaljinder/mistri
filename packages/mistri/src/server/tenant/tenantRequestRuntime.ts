@@ -69,6 +69,7 @@ export interface TenantRequestScope {
     run: (records: WriteTransaction, journal: CommandJournal) => T | Promise<T>,
     read: readonly string[],
     write?: readonly string[],
+    bypassScope?: readonly string[],
   ): Promise<T>;
   /** A refusal's keep transaction, after the command's own transaction rolled back: bounded retries, never marks the command committed. */
   refusalTransaction<T>(
@@ -308,6 +309,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
         // A row-scoped token (api.scopes) narrows the authored rows to its key and admits only inserts inside it.
         const apiScope = requestApiScope(app.api, request, denyTenant);
         let rows!: RowScope,
+          tenantRows!: RowScope,
           grants!: ResourceAccess,
           profile!: Readonly<Record<string, TenantValue>>,
           kept = false,
@@ -347,12 +349,10 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
               const policy = resolvedPolicy.rows;
               policyDbTouched = resolvedPolicy.touched;
               active();
-              rows = composeTenantReadScope(
-                ownership,
-                principal,
-                member,
-                apiScope ? narrowAuthoredRows(ownership.schema, policy, apiScope) : policy,
-              );
+              tenantRows = composeTenantReadScope(ownership, principal, member, policy);
+              rows = apiScope
+                ? composeTenantReadScope(ownership, principal, member, narrowAuthoredRows(ownership.schema, policy, apiScope))
+                : tenantRows;
               grants = writeGrant(acting.roles);
               await session();
               active();
@@ -422,6 +422,7 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
             operation?: TenantWriteOperation,
             written?: readonly string[],
             refusal = false,
+            bypassScope?: readonly string[],
           ): Promise<R> => {
             if (!accepting) return Promise.reject(new TenantWriteFailure('not_applied'));
             let invalid = (refusal ? !attempted || keepAttempted >= KEEP_TRANSACTIONS : attempted) || typeof run !== 'function',
@@ -443,9 +444,24 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
                 // not every App-visible row. This intersects, never replaces or
                 // widens, the mandatory membership/authored tenant scope.
                 // A scoped insert under a path is proven against its parent's rows (apiRowScope.ts), still inside this scope.
-                const parents = apiScope ? apiScopeParents(apiScope.scope, ownership.schema, captureTenantData(written ?? [])) : undefined;
+                const writeSet = new Set(captureTenantData(written ?? []));
+                const parents = apiScope ? apiScopeParents(apiScope.scope, ownership.schema, [...writeSet]) : undefined;
+                const bypass =
+                  apiScope && bypassScope?.length
+                    ? new Set(
+                        captureTenantData(bypassScope).filter(
+                          (table) => typeof table === 'string' && read.includes(table) && !writeSet.has(table),
+                        ),
+                      )
+                    : undefined;
+                const effectiveRows: RowScope = bypass?.size
+                  ? Object.freeze({
+                      ...rows,
+                      ...Object.fromEntries([...bypass].map((table) => [table, tenantRows[table] ?? false])),
+                    })
+                  : rows;
                 // A table the footprint's row policies read through (`via`) keeps its rule (tenantReadScope.ts footprintRows).
-                sourceRows = footprintRows(rows, (table) => read.includes(table) || !!parents?.has(table));
+                sourceRows = footprintRows(effectiveRows, (table) => read.includes(table) || !!parents?.has(table));
               } catch {
                 invalid = true;
               }
@@ -568,8 +584,8 @@ export function bindTenantRequestRuntime<Request>(options: TenantWriteRuntimeOpt
             who: () => verifiedWho ?? denyTenant(),
             advisoryReads,
             transaction: (run, operation) => transaction(false, run, undefined, operation),
-            commandTransaction: (run, read, write) =>
-              transaction(true, (records, journal) => run(records, journal!), read, undefined, write),
+            commandTransaction: (run, read, write, bypassScope) =>
+              transaction(true, (records, journal) => run(records, journal!), read, undefined, write, false, bypassScope),
             refusalTransaction: (run, read, write) =>
               transaction(true, (records, journal) => run(records, journal!), read, undefined, write, true),
             reads: () => {

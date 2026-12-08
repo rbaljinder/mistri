@@ -543,25 +543,27 @@ function parseShellNew(raw: unknown, where: string): AppShellNew[] {
   const seen = new Set<string>();
   const headings = new Set<string>();
   const entry = (item: unknown, at: string, group?: string): AppShellNew => {
-    if (!isRecord(item)) throw new Error(`${at} must be an object: { view: 'tickets' } or { command: 'raiseTicket' }.`);
-    allowKeys(item, ['view', 'command', 'label', 'icon', 'when'], at);
-    const named = (['view', 'command'] as const).filter((key) => item[key] !== undefined);
+    if (!isRecord(item))
+      throw new Error(`${at} must be an object: { view: 'tickets' }, { command: 'raiseTicket' }, or { page: 'new-order' }.`);
+    allowKeys(item, ['view', 'command', 'page', 'label', 'icon', 'when'], at);
+    const named = (['view', 'command', 'page'] as const).filter((key) => item[key] !== undefined);
     if (named.length !== 1) {
       throw new Error(
-        `${at} names ${named.length ? 'both a view and a command' : 'nothing'}; an entry opens one view, or one command's form.`,
+        `${at} names ${named.length ? 'more than one target' : 'nothing'}; an entry opens one view, one command's form, or one page.`,
       );
     }
     const key = named[0];
     const name = item[key];
     if (typeof name !== 'string' || !name.trim()) throw new Error(`${at}.${key} must be a ${key}'s name.`);
-    if (seen.has(`${key}:${name}`))
-      throw new Error(`${at} names ${key} "${name}" a second time; each way to make something is listed once.`);
-    seen.add(`${key}:${name}`);
+    const clean = key === 'page' ? name.trim().replace(/^\/+/, '') : name;
+    if (seen.has(`${key}:${clean}`))
+      throw new Error(`${at} names ${key} "${clean}" a second time; each way to make something is listed once.`);
+    seen.add(`${key}:${clean}`);
     if (item.label !== undefined && (typeof item.label !== 'string' || !item.label.trim())) {
       throw new Error(`${at}.label must be non-blank words.`);
     }
     return {
-      ...(key === 'view' ? { view: name } : { command: name }),
+      ...(key === 'view' ? { view: clean } : key === 'command' ? { command: clean } : { page: clean }),
       ...(item.label === undefined ? {} : { label: item.label as string }),
       ...(item.icon === undefined ? {} : { icon: parseIcon(item.icon, at) }),
       ...parseWhen(item.when, at),

@@ -81,6 +81,8 @@ export async function readCommandAvailability(options: {
   machine?: CommandMachine;
   /** Where the command reads the people table: `me` in its `when` is the actor's row there (whenPerson). */
   people?: CommandPeople;
+  /** The tenant's shared profile columns, for `tenant.<column>` in `when` and `frozen.when`. */
+  tenant?: Readonly<Record<string, import('@mistriwork/engine/shared/queryOperands.js').TenantValue>>;
 }): Promise<readonly boolean[]> {
   const { command, check, catalog, reader, signal } = options;
   const flags = commandFlagsReader(options.flags);
@@ -98,7 +100,8 @@ export async function readCommandAvailability(options: {
   let groups = keys.map((key) => keyFilter(key!).groups[0]);
   // A `when` over a rollup or a computed column is judged of each row once read (commandWhen.ts).
   const frozenRule = options.machine?.frozenWhen?.get(command.target);
-  const me = await whenPerson(reader, options.actor, options.people, [command.when, frozenRule?.text]);
+  const person = await whenPerson(reader, options.actor, options.people, [command.when, frozenRule?.text]);
+  const me = options.tenant ? { ...(person ?? { email: options.actor.email ?? null }), tenant: options.tenant } : person;
   const when = command.when === undefined ? undefined : compileWhen(table, command.when, now(), me);
   if (when?.none) return none();
   if (when && !when.derived.size && when.filter.groups.length)
