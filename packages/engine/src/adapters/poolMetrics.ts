@@ -135,8 +135,14 @@ export interface PoolCheckout {
 
 function record(buckets: number[], ms: number): void {
   const at = Number.isFinite(ms) && ms > 0 ? ms : 0;
-  const index = POOL_DURATION_BOUNDS_MS.findIndex((bound) => at <= bound);
-  buckets[index < 0 ? POOL_DURATION_BOUNDS_MS.length : index] += 1;
+  const len = POOL_DURATION_BOUNDS_MS.length;
+  for (let i = 0; i < len; i++) {
+    if (at <= POOL_DURATION_BOUNDS_MS[i]!) {
+      buckets[i] += 1;
+      return;
+    }
+  }
+  buckets[len] += 1;
 }
 
 export class PoolMeter {

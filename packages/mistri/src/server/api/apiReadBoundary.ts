@@ -32,7 +32,13 @@ export function createApiReadBoundaryCodec(
   if (order.length !== captured.length) throw new TypeError('API boundary order must already include the complete primary key.');
   const fields = order.map((item) => item.column);
   const row = createApiReadRowCodec({ ...operation, fields }, schema, options);
-  const encode = (value: unknown) => row.encodeRow(value);
+  const encodedByThis = new WeakSet<object>();
+  const encode = (value: unknown) => {
+    if (value && typeof value === 'object' && encodedByThis.has(value)) return value as ReturnType<typeof row.encodeRow>;
+    const out = row.encodeRow(value);
+    encodedByThis.add(out);
+    return out;
+  };
   const text = new Set(
     fields.filter(
       (field) =>

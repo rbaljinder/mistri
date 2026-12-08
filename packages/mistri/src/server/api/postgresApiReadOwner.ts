@@ -9,7 +9,7 @@ import { PostgresAdapter, isPostgresVerifiedCommandSource } from '@mistriwork/en
 import type { PinnedPostgresRead, PinnedPostgresReadOwner } from '@mistriwork/engine/adapters/postgresReadCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
-import { markDetachedReadData, markStableGrant } from '@mistriwork/engine/server/columnGrants.js';
+import { markDetachedReadData, markStableGrant, resourceChecks, type ResourceChecks } from '@mistriwork/engine/server/columnGrants.js';
 import { throwIfCancelled, withCancellation } from '@mistriwork/engine/adapters/statementControl.js';
 import type { AppHost, LoadedApp } from '../app/apps.js';
 import { appProblems } from '../app/apps.js';
@@ -258,6 +258,17 @@ export async function createPostgresApiReadOwner(
       }
       return access;
     };
+    const checksCache = new WeakMap<DatabaseSchema, WeakMap<object, ResourceChecks>>();
+    const cachedResourceChecksOf = (schema: DatabaseSchema, access: ReturnType<typeof resolveAppAccess>): ResourceChecks => {
+      let byAccess = checksCache.get(schema);
+      if (!byAccess) checksCache.set(schema, (byAccess = new WeakMap()));
+      let checks = byAccess.get(access);
+      if (!checks) {
+        checks = resourceChecks(schema, access);
+        byAccess.set(access, checks);
+      }
+      return checks;
+    };
     const docsBinder = prepareLaneResources(app, connection, bindings, catalogs, docs);
     laneBinders.set(docs, docsBinder);
     const docsSchema = docsBinder(
@@ -481,6 +492,7 @@ export async function createPostgresApiReadOwner(
                   const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, resources.schema);
                   const baseAccess = resolvedAccessOf(lane, laneSchema, observed.roles);
                   const hasReadAudit = Boolean(baseAccess.audited?.size);
+                  const canFastAuthorize = !hasReadAudit && !baseAccess.byKey?.size;
                   const scopedReads = () =>
                     authorizeResources(
                       { ...resources, schema: laneSchema },
@@ -546,19 +558,35 @@ export async function createPostgresApiReadOwner(
                   // policy-row-scope-only assertActive argument.
                   markDetachedReadData(checked.view);
                   if (cursor?.plan.count) markDetachedReadData(cursor.count);
-                  const scoped = scopedReads();
-                  if (!scoped.adapter.runView) return refuse();
-                  const runRows = () =>
-                    hasReadAudit
-                      ? withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
-                      : scoped.adapter.runView!(checked.view);
-                  let rows: Awaited<ReturnType<NonNullable<typeof scoped.adapter.runView>>>;
+                  let rows: Awaited<ReturnType<NonNullable<typeof resources.adapter.runView>>>;
                   let count: number | undefined;
-                  if (cursor?.plan.count) {
-                    if (!scoped.adapter.countView) return refuse();
-                    [rows, count] = await Promise.all([runRows(), scoped.adapter.countView(cursor.count, 10001)]);
+                  if (canFastAuthorize) {
+                    if (!resources.adapter.runView) return refuse();
+                    const checks = cachedResourceChecksOf(laneSchema, baseAccess);
+                    const checkedView = checks.viewFor(checked.view);
+                    if (cursor?.plan.count) {
+                      if (!resources.adapter.countView) return refuse();
+                      const checkedCount = checks.viewFor(cursor.count);
+                      [rows, count] = await Promise.all([
+                        resources.adapter.runView(checkedView),
+                        resources.adapter.countView(checkedCount, 10001),
+                      ]);
+                    } else {
+                      rows = await resources.adapter.runView(checkedView);
+                    }
                   } else {
-                    rows = await runRows();
+                    const scoped = scopedReads();
+                    if (!scoped.adapter.runView) return refuse();
+                    const runRows = () =>
+                      hasReadAudit
+                        ? withReadRoute(currentReadRoute() === 'mcp' ? 'mcp' : 'api', () => scoped.adapter.runView!(checked.view))
+                        : scoped.adapter.runView!(checked.view);
+                    if (cursor?.plan.count) {
+                      if (!scoped.adapter.countView) return refuse();
+                      [rows, count] = await Promise.all([runRows(), scoped.adapter.countView(cursor.count, 10001)]);
+                    } else {
+                      rows = await runRows();
+                    }
                   }
                   requestCurrent();
                   read.assertCurrent();

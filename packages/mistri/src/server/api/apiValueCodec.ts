@@ -79,7 +79,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
-        if (INSTANT_CACHE.size >= 512) INSTANT_CACHE.clear();
+        if (INSTANT_CACHE.size >= 4096) INSTANT_CACHE.delete(INSTANT_CACHE.keys().next().value!);
         INSTANT_CACHE.set(value, formatted);
         return formatted;
       },
@@ -101,7 +101,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = !zulu && !sign ? 'Z' : zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
-        if (NAIVE_INSTANT_CACHE.size >= 512) NAIVE_INSTANT_CACHE.clear();
+        if (NAIVE_INSTANT_CACHE.size >= 4096) NAIVE_INSTANT_CACHE.delete(NAIVE_INSTANT_CACHE.keys().next().value!);
         NAIVE_INSTANT_CACHE.set(value, formatted);
         return formatted;
       },

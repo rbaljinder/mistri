@@ -967,17 +967,17 @@ export class PgConnectionManager {
         if (typeof client.on !== 'function' || typeof client.off !== 'function')
           throw new Error('Observed PostgreSQL checkout is unavailable.');
         let healthy = true;
-        const on = client.on.bind(client),
-          off = client.off.bind(client);
+        const on = client.on,
+          off = client.off;
         invalidateHealth = () => {
           healthy = false;
         };
         removeHealthListeners = () => {
-          off('error', invalidateHealth);
-          off('end', invalidateHealth);
+          off.call(client, 'error', invalidateHealth);
+          off.call(client, 'end', invalidateHealth);
         };
-        on('error', invalidateHealth);
-        on('end', invalidateHealth);
+        on.call(client, 'error', invalidateHealth);
+        on.call(client, 'end', invalidateHealth);
         health = () => {
           this.assertOpen();
           throwIfCancelled(signal);
@@ -1067,6 +1067,12 @@ export class PgConnectionManager {
     waitMs: number,
     claimPlace?: () => (() => void) | undefined,
   ): Promise<PgClient> {
+    // Fast path: when pg-pool already has an idle backend ready and no limit hold is active,
+    // `pool.connect()` resolves immediately on the microtask without allocating a libuv timer.
+    const idleCount = (pool as { readonly idleCount?: number }).idleCount;
+    if (typeof idleCount === 'number' && idleCount > 0 && !this.limitHolds[role]) {
+      return this.connectHeld(pool, role);
+    }
     const connecting = this.connectHeld(pool, role);
     return new Promise<PgClient>((resolve, reject) => {
       let over = false;

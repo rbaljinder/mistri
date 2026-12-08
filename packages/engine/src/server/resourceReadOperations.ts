@@ -16,6 +16,7 @@ import { withViewComputed, withViewLabels, type ViewDef } from '../shared/view.j
 import { measureConditions, withBreakdownComputed, withGroupNames, type BreakdownDef } from '../shared/breakdown.js';
 import type { StructuredFilter } from '../shared/structuredFilter.js';
 import { reversedOrder } from '../shared/keysetPage.js';
+import { markDetachedReadData } from './columnGrants.js';
 
 /** An already authorized, invocation-owned reader. No registry, credentials,
  * writer, or fallback adapter can be obtained through this service. */
@@ -534,12 +535,13 @@ export async function readView(
   if (!run) throw new ResourceReadError(501, `${schema.dialect} connections cannot run views in this build.`);
   const step = continuation && snapshotScopedData(continuation);
   const rowsView: ViewDef = !step ? view : { ...view, orderBy: step.orderBy, ...(step.groups ? { filter: { groups: step.groups } } : {}) };
+  const rowsInput = markDetachedReadData({ ...rowsView, limit });
   const [read, counted] = !count
-    ? [await run({ ...snapshotScopedData(rowsView), limit }, step ? 0 : offset), undefined]
+    ? [await run(rowsInput, step ? 0 : offset), undefined]
     : await withPipelinedReadBatch(() =>
         together(
-          () => run({ ...snapshotScopedData(rowsView), limit }, step ? 0 : offset),
-          () => count(snapshotScopedData(view), countBound === undefined ? undefined : countBound + 1),
+          () => run(rowsInput, step ? 0 : offset),
+          () => count(markDetachedReadData({ ...view }), countBound === undefined ? undefined : countBound + 1),
         ),
       );
   const result = step?.reverse ? { ...read, rows: [...read.rows].reverse() } : read;

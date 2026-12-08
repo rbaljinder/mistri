@@ -106,7 +106,8 @@ export function createApiReadCursorCodec(
   const operationId = operation.id,
     integers = options.integers;
   const sortedBoundaryKeys = Object.freeze([...order.map((o) => o.column)].sort());
-  const binding = (raw: unknown) => {
+  const validatedBindings = new WeakMap<object, ReturnType<typeof parseBinding>>();
+  const parseBinding = (raw: unknown) => {
     const obj = ownPlain(raw);
     if (Reflect.ownKeys(obj).length !== 7) return fail();
     const apiVersion = ownDataValue(obj, 'apiVersion');
@@ -127,6 +128,16 @@ export function createApiReadCursorCodec(
       orderFingerprint: text(orderFingerprint),
       integers,
     });
+  };
+  const binding = (raw: unknown) => {
+    if (raw && typeof raw === 'object' && Object.isFrozen(raw)) {
+      const hit = validatedBindings.get(raw);
+      if (hit) return hit;
+      const parsed = parseBinding(raw);
+      validatedBindings.set(raw, parsed);
+      return parsed;
+    }
+    return parseBinding(raw);
   };
   const typed = (raw: unknown) => {
     const obj = ownPlain(raw);
@@ -216,7 +227,9 @@ export function createApiReadCursorCodec(
         const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12), { authTagLength: 16 });
         decipher.setAAD(DOMAIN);
         decipher.setAuthTag(bytes.subarray(-16));
-        const plain = Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
+        const head = decipher.update(bytes.subarray(12, -16));
+        const tail = decipher.final();
+        const plain = tail.length === 0 ? head : Buffer.concat([head, tail]);
         const decoded = utf8Decoder.decode(plain);
         if (Buffer.byteLength(decoded, 'utf8') > MAX_PLAIN) return fail();
         const parsed: unknown = JSON.parse(decoded);

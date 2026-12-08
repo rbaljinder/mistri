@@ -113,7 +113,6 @@ export function createApiReadKeyCodec(operation: Operation, schema: DatabaseSche
     decode(segment: string) {
       if (typeof segment !== 'string' || /[/?#\\]/.test(segment)) return fail();
       bounded(segment);
-      const key: Record<string, string> = Object.create(null);
       const decode = (value: string) => {
         try {
           return text(decodeURIComponent(value));
@@ -121,13 +120,30 @@ export function createApiReadKeyCodec(operation: Operation, schema: DatabaseSche
           return fail();
         }
       };
-      if (fields.length === 1) key[fields[0].name] = decode(segment);
-      else
-        for (const pair of segment.split(',')) {
-          const parts = pair.split('=');
-          if (parts.length !== 2 || !fields.some((field) => field.name === parts[0]) || Object.hasOwn(key, parts[0])) return fail();
-          key[parts[0]] = decode(parts[1]);
+      if (fields.length === 1) {
+        const field = fields[0]!;
+        const decoded = decode(segment);
+        const value = field.codec.encode(decoded);
+        if (typeof value !== 'string' && typeof value !== 'number') return fail();
+        if (typeof value === 'string') {
+          text(value);
+          if (value === '.' || value === '..') return fail();
         }
+        // Preserve MAX_KEY_BYTES canonical JSON budget check without full snapshot round-trip.
+        const approxBytes = field.name.length + (typeof value === 'string' ? Buffer.byteLength(value, 'utf8') + 6 : 28);
+        if (approxBytes > MAX_KEY_BYTES && Buffer.byteLength(JSON.stringify({ [field.name]: value }), 'utf8') > MAX_KEY_BYTES) {
+          return fail();
+        }
+        const result: Record<string, string | number> = Object.create(null);
+        result[field.name] = value;
+        return Object.freeze(result);
+      }
+      const key: Record<string, string> = Object.create(null);
+      for (const pair of segment.split(',')) {
+        const parts = pair.split('=');
+        if (parts.length !== 2 || !fields.some((field) => field.name === parts[0]) || Object.hasOwn(key, parts[0])) return fail();
+        key[parts[0]] = decode(parts[1]);
+      }
       return normalize(key);
     },
     encode(raw: unknown) {

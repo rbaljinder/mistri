@@ -111,6 +111,14 @@ export function markStableGrant<T extends ColumnGrant>(grant: T): T {
   stableGrants.add(grant.readable);
   return grant;
 }
+/* Fixed runtime App catalogs (appRuntimeResources.ts `keptResources`) that are never mutated after creation,
+   distinct from `captureScopeCatalog` so tenant/row-scoped catalog evidence stays strictly separate. */
+const fixedGrantCatalogs = new WeakSet<object>();
+export function markFixedGrantCatalog<T extends DatabaseSchema>(schema: T): T {
+  fixedGrantCatalogs.add(schema);
+  return schema;
+}
+const isFixedGrantSource = (schema: DatabaseSchema): boolean => isCapturedScopeCatalog(schema) || fixedGrantCatalogs.has(schema);
 /* What a stable grant's pruning was made from: its sets by identity, and only
    whether it had a row scope, which is all pruning reads of one. A tenant's
    grant is kept per role set and handed each request with that person's own
@@ -178,9 +186,9 @@ export function accessibleSchema(schema: DatabaseSchema, access: ColumnGrant): D
     kept.scoped === scoped
   )
     return kept.pruned;
-  // Frozen over a captured catalog, as the content path's is: what reads it later (resourceChecks) may then keep by its identity.
+  // Frozen over a captured or fixed runtime catalog: what reads it later (resourceChecks) may then keep by its identity.
   const made = pruneCatalog(schema, access);
-  const pruned = isCapturedScopeCatalog(schema) ? freezeDerivedCatalog(made) : made;
+  const pruned = isFixedGrantSource(schema) ? freezeDerivedCatalog(made) : made;
   const { writable, creatable, appendOnly, fields, internal, derived } = access;
   byGrant.set(access.readable, { writable, creatable, appendOnly, fields, internal, derived, scoped, pruned });
   return pruned;
@@ -345,9 +353,10 @@ const detachedReadData = new WeakSet<object>();
  * can accept it in O(1) instead of re-walking every property per call.
  */
 export function markDetachedReadData<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && detachedReadData.has(value)) return value;
   const freeze = (v: unknown): void => {
     if (v === null || typeof v !== 'object') return;
-    if (v instanceof Uint8Array) return;
+    if (v instanceof Uint8Array || detachedReadData.has(v)) return;
     if (Array.isArray(v)) {
       for (let i = 0; i < v.length; i++) freeze(v[i]);
       Object.freeze(v);
@@ -489,7 +498,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
   let compared: DatabaseSchema | undefined;
   const unprunedCatalog = (): DatabaseSchema => {
     if (compared) return compared;
-    const fixed = isCapturedScopeCatalog(full) && isFixedScopeCatalog(schema);
+    const fixed = isFixedGrantSource(full) && isFixedScopeCatalog(schema);
     const kept = fixed ? comparisons.get(schema) : undefined;
     if (kept) return (compared = kept);
     const legs = schema.foreignKeys.filter(
@@ -782,7 +791,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     if (view.lanes) assertFields(view.base, typeof view.lanes.by === 'string' ? [view.lanes.by] : [...view.lanes.by]);
     // Validate against the pruned graph before the underlying full catalog can
     // resolve a forbidden forward path, filter, sort or reverse aggregate.
-    const cacheable = isFixedScopeCatalog(schema) && isCapturedScopeCatalog(full);
+    const cacheable = isFixedScopeCatalog(schema) && isFixedGrantSource(full);
     const key = cacheable ? structuralViewKey(view) : undefined;
     let validated = key ? validatedViews.get(schema) : undefined;
     if (key && validated?.has(key)) return view;

@@ -617,20 +617,56 @@ const OVERSIZE_DRAIN_MOST = 16 * 1024 * 1024;
  */
 const EMPTY_BUFFER = Buffer.alloc(0);
 
-export async function readBounded(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const part of req) {
-    const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part as Uint8Array);
-    size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
-    else if (size > limit + OVERSIZE_DRAIN_MOST) {
-      req.socket?.destroy();
-      return undefined;
-    } else chunks.length = 0;
-  }
-  if (size > limit) return undefined;
-  return chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks);
+export function readBounded(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    let settled = false;
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAborted);
+    };
+    const done = (value: Buffer | undefined) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const onData = (part: Buffer | Uint8Array | string) => {
+      const chunk = Buffer.isBuffer(part) ? part : typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part);
+      size += chunk.length;
+      if (size <= limit) {
+        chunks.push(chunk);
+      } else if (size > limit + OVERSIZE_DRAIN_MOST) {
+        chunks.length = 0;
+        req.socket?.destroy();
+        done(undefined);
+      } else {
+        over = true;
+        chunks.length = 0;
+      }
+    };
+    const onEnd = () => {
+      if (over || size > limit) return done(undefined);
+      done(chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks, size));
+    };
+    const onError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAborted = () => {
+      onError(new Error('Request aborted.'));
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+  });
 }
 
 export async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {

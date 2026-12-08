@@ -194,6 +194,7 @@ export function claimsApiNamespace(raw: string): boolean {
 }
 
 type Spent = Readonly<{ ok: true } | { ok: false; retryAfterSeconds: number }>;
+const SPENT_OK: Spent = Object.freeze({ ok: true });
 
 /**
  * One App API's budgets, shared by every transport that answers it (reads,
@@ -293,7 +294,7 @@ export class ApiAdmission {
     const key = this.credentialKey(credential);
     const limit = this.resolveLimit(overrideLimit);
     const decision = this.localTokenLimiter(limit).take(key);
-    return decision.ok ? { ok: true } : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
+    return decision.ok ? SPENT_OK : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
   }
 
   /**
@@ -314,7 +315,7 @@ export class ApiAdmission {
   /** One unauthenticated request from the address: refused credentials are counted after the fact. */
   charge(client: string): Spent {
     const decision = this.unauthenticated.take(client);
-    return decision.ok ? { ok: true } : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
+    return decision.ok ? SPENT_OK : { ok: false, retryAfterSeconds: decision.retryAfterSeconds };
   }
 
   /** Distributed-aware unauthenticated address charge with process-local fallback. */

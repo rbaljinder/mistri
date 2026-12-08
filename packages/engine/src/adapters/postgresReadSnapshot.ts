@@ -251,55 +251,51 @@ function sealArrayTuplesResult(
   let totalNodes = 1;
   let totalChars = 0;
   const rowCount = rawRows.length;
-  const rows: unknown[][] = [];
+  const rows = rawRows as unknown[][];
   for (let r = 0; r < rowCount; r++) {
-    const raw = rawRows[r]!;
-    const out: unknown[] = [];
+    const row = rows[r]!;
     let rowNodes = 1;
     let rowChars = colChars;
     for (let i = 0; i < colCount; i++) {
-      const rawValue = raw[i];
+      const rawValue = row[i];
       const v = numericFlags?.[i] ? coercePgNumericValue(rawValue) : rawValue;
-      let mapped: unknown;
       if (v === null || v === undefined || typeof v === 'boolean') {
-        mapped = v;
+        if (v !== rawValue) row[i] = v;
         rowNodes++;
       } else if (typeof v === 'string') {
-        mapped = v;
+        if (v !== rawValue) row[i] = v;
         rowNodes++;
         rowChars += v.length;
       } else if (typeof v === 'number') {
         if (!Number.isFinite(v)) return undefined;
-        mapped = v;
+        if (v !== rawValue) row[i] = v;
         rowNodes++;
       } else if (v instanceof Date) {
         const text = v.toISOString();
-        mapped = text;
+        row[i] = text;
         rowNodes++;
         rowChars += text.length;
       } else if (typeof v === 'bigint') {
         const text = v.toString();
-        mapped = text;
+        row[i] = text;
         rowNodes++;
         rowChars += text.length;
       } else if (v instanceof Uint8Array) {
         const text = `<${v.byteLength} bytes>`;
-        mapped = text;
+        row[i] = text;
         rowNodes++;
         rowChars += text.length;
       } else {
         const inner = freezeNested(v, 3);
         if (!inner) return undefined;
-        mapped = inner.val;
+        row[i] = inner.val;
         rowNodes += inner.nodes;
         rowChars += inner.chars;
       }
-      out.push(mapped);
     }
     totalNodes += rowNodes;
     totalChars += rowChars;
     if (totalNodes > 262_144 || totalChars > 16_777_216) return undefined;
-    rows.push(out);
   }
   trustedSnapshotTupleColumns.set(rows, columns);
   return { columns, rows };
