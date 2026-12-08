@@ -1567,6 +1567,28 @@
       "id": "cli-flag-no-check",
       "surface": ["cli: flag --no-check"],
       "tests": [{ "file": "test/wave-a-hardening.test.ts" }]
+    },
+    {
+      "id": "cli-wave-6-commands-and-flags",
+      "surface": [
+        "cli: command data",
+        "cli: command perf",
+        "cli: flag --against",
+        "cli: flag --against-dir",
+        "cli: flag --baseline",
+        "cli: flag --batch-size",
+        "cli: flag --budget",
+        "cli: flag --header",
+        "cli: flag --human",
+        "cli: flag --indexes",
+        "cli: flag --init-env",
+        "cli: flag --resolve-actors",
+        "cli: flag --security",
+        "cli: flag --to",
+        "cli: flag --truncate",
+        "cli: flag --update-baseline"
+      ],
+      "tests": [{ "file": "test/wave-6-testing-cli.test.ts" }]
     }
   ],
   "unmapped": []
