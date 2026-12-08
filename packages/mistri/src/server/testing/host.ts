@@ -359,16 +359,30 @@ export async function startTestApp(options: TestAppOptions) {
     const varName = options.postgresTemplate.envVar ?? 'DATABASE_URL';
     templateEnv = { [varName]: cloned.url };
   }
-  /* Interpolate `${VAR}` placeholders in a provided config file into a workspace copy. */
+  /* Interpolate `${VAR}` placeholders in connection URLs of a provided config file into a workspace copy,
+     leaving secret env references (e.g. `links.secret: "${MAIL_SECRET}"`) intact for loadConfig to resolve. */
   let resolvedConfig = options.config;
   if (resolvedConfig) {
     const cfgPath = resolve(options.workspace.directory, resolvedConfig);
     if (existsSync(cfgPath)) {
       const rawCfg = await readFile(cfgPath, 'utf8');
       if (rawCfg.includes('${')) {
+        const parsed = JSON.parse(rawCfg) as { connections?: Array<Record<string, unknown> & { url?: unknown }> };
+        let changed = false;
         const mergedEnv = { ...process.env, ...templateEnv, ...options.environment };
-        const interpolated = interpolateConfigEnv(rawCfg, mergedEnv);
-        resolvedConfig = await options.workspace.write(`config-interpolated-${randomBytes(4).toString('hex')}.json`, interpolated);
+        if (Array.isArray(parsed.connections)) {
+          parsed.connections = parsed.connections.map((conn) => {
+            if (typeof conn.url === 'string' && conn.url.includes('${')) {
+              const nextUrl = interpolateConfigEnv(conn.url, mergedEnv);
+              if (nextUrl !== conn.url) changed = true;
+              return { ...conn, url: nextUrl };
+            }
+            return conn;
+          });
+        }
+        if (changed) {
+          resolvedConfig = await options.workspace.write(`config-interpolated-${randomBytes(4).toString('hex')}.json`, parsed);
+        }
       }
     }
   }

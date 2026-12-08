@@ -863,7 +863,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.3.0: `api.scopes` (`scopes`, `key`, `rows`: 3 entries, 0 new names): 2049/629.
     // 1.6.0: modern auth plugins (`auth.twoFactor` + `issuer`, `auth.magicLink` + `expiresIn`, `auth.emailOtp` +
     // `expiresIn` + `otpLength`, `auth.passkey` + `rpName` + `rpID`: 10 entries, 9 new names): 2059/638.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2059, names: 638 });
+    // 1.7.0: public form controls (`views.*.register`, `views.*.localeSwitcher`: 2 entries, 2 new names): 2061/640.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2061, names: 640 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

@@ -542,6 +542,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=form].link.statusCheck` |  | Stable |  One of `true`. |
 | `views.*[kind=form].link.via` | string | Stable |  |
 
+## `views.*[kind=form].localeSwitcher`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=form].localeSwitcher` | boolean | Stable | When true on a public form, renders a locale switcher when the App ships multiple catalogs. |
+
 ## `views.*[kind=form].note`
 
 | Key | Type | Status | What it does |
@@ -579,6 +585,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `views.*[kind=form].realm` | `"tenant"` · `"platform"` | Stable | The realm it belongs to: a tenant's (the default) or the platform realm's, which needs auth.tenancy.platform. One of `platform`, `tenant`. |
+
+## `views.*[kind=form].register`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=form].register` | boolean | Stable | When true on a public form, lets the visitor create an account after submitting. |
 
 ## `views.*[kind=form].resume`
 

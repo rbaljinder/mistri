@@ -93,13 +93,17 @@ export async function createTestWorkspace() {
     async copyConfig(source: string, name = 'mistri.json', options: { readonly env?: Readonly<Record<string, string | undefined>> } = {}) {
       const from = resolve(source);
       const rawText = await readFile(from, 'utf8');
-      const resolvedText = rawText.includes('${') ? interpolateConfigEnv(rawText, { ...process.env, ...options.env }) : rawText;
-      const config = JSON.parse(resolvedText) as {
+      const mergedEnv = { ...process.env, ...options.env };
+      const config = JSON.parse(rawText) as {
         connections?: Array<Record<string, unknown> & { url?: unknown; migrations?: { dir?: unknown } }>;
       };
       const folder = dirname(from);
       const connections = [];
-      for (const [index, connection] of (config.connections ?? []).entries()) {
+      for (const [index, rawConnection] of (config.connections ?? []).entries()) {
+        const connection =
+          typeof rawConnection.url === 'string' && rawConnection.url.includes('${')
+            ? { ...rawConnection, url: interpolateConfigEnv(rawConnection.url, mergedEnv) }
+            : rawConnection;
         const url = connection.url;
         let copied = connection;
         /* The path as the server reads it (loadConfig): `./shop.db`, `sqlite:shop.db` and `file:./shop.db` alike. */

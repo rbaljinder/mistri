@@ -4258,6 +4258,14 @@ function fenceDoors(): Record<string, Door> {
         ),
       },
     },
+    '/api/reads/export': {
+      lease: {
+        body: { format: 'csv' },
+        also: here(
+          "a tenant's reads are its own: each tenant's admins read their rows alone, a member is refused, and no selector reaches another's",
+        ),
+      },
+    },
     '/api/team': {
       elsewhere: [
         'tenant-member-gaps.test.ts',
