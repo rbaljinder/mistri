@@ -10,7 +10,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "@mistriwork/mistri": "^1.6.0",
+    "@mistriwork/mistri": "^1.7.0",
     "next": "^16.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
