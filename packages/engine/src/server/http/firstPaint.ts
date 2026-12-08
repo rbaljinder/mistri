@@ -31,6 +31,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { itemKey, readKey, type FirstPaintRead, type FirstPaintItemKind } from '../../shared/firstPaint.js';
 import { BREAKDOWN_BATCH } from '../resourceReadHttp.js';
 import { COUNT_EACH_MAX } from '../../shared/reads.js';
+import { attachLoopbackBody } from './reply.js';
 
 /** The most JSON a page carries, in bytes before compression: a wide catalog's schema is a third of it. */
 const MOST = 1024 * 1024;
@@ -103,19 +104,35 @@ export function loopbackRequest(
   target: string,
   body?: Record<string, unknown>,
 ): IncomingMessage {
-  const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
   const headers: IncomingHttpHeaders = {};
   for (const [name, value] of Object.entries(page.headers)) {
     if (value !== undefined && !NAVIGATION.has(name) && !name.startsWith('sec-fetch-')) headers[name] = value;
   }
-  Object.assign(
-    headers,
-    { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
-    payload ? { 'content-type': 'application/json', 'content-length': String(payload.length) } : {},
-  );
-  const stream = Readable.from(payload ? [payload] : []);
+  headers['sec-fetch-site'] = 'same-origin';
+  headers['sec-fetch-mode'] = 'cors';
+  headers['sec-fetch-dest'] = 'empty';
+  let stream: Readable;
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    let pushed = false;
+    stream = new Readable({
+      read() {
+        if (!pushed) {
+          pushed = true;
+          this.push(Buffer.from(JSON.stringify(body), 'utf8'));
+        }
+        this.push(null);
+      },
+    });
+  } else {
+    stream = new Readable({
+      read() {
+        this.push(null);
+      },
+    });
+  }
   const socket = page.socket;
-  return Object.assign(stream, {
+  const req = Object.assign(stream, {
     method,
     url: target,
     headers,
@@ -133,6 +150,10 @@ export function loopbackRequest(
       encrypted: (socket as { encrypted?: boolean } | undefined)?.encrypted,
     },
   }) as unknown as IncomingMessage;
+  if (body !== undefined && body !== null && typeof body === 'object' && !Array.isArray(body)) {
+    attachLoopbackBody(req, body);
+  }
+  return req;
 }
 
 /** The answers a page carries, in the order it needs them. */
@@ -207,6 +228,8 @@ interface FirstPaintPage {
   json?: string;
   reads?: Record<string, { body: unknown; account?: string }>;
   escaped?: true;
+  /** True when the page's first-paint block carries only static boot metadata (zero room reads or batches). */
+  staticOnly?: true;
 }
 
 /** One request a room makes, exactly as the client sends it. */
@@ -330,9 +353,9 @@ async function answered(
   cookie: string | undefined,
 ): Promise<FirstPaintPage> {
   const ask: PaintAsk = async (method, target, body) => carried.read(method, target, body, await loop(method, target, body));
-  const done = (): FirstPaintPage => {
+  const done = (staticOnly = false): FirstPaintPage => {
     const packed = carried.pack(most);
-    return packed ? { json: packed.json, reads: packed.reads, escaped: true } : {};
+    return packed ? { json: packed.json, reads: packed.reads, escaped: true, ...(staticOnly ? { staticOnly: true } : {}) } : {};
   };
 
   /* A page that is all its own reads is asked for before who-am-I (boot.js). */
@@ -357,6 +380,7 @@ async function answered(
   const room = await rooms.room({ path, search, requested, me, runtime, ask, ...(cookie ? { cookie } : {}) });
   if (!room) return done();
   const { app: selected, plan } = room;
+  if (!plan.reads.length && !plan.batches.length) return done(true);
   await Promise.all([
     ...plan.reads.map((read) => ask(read.method, read.target, read.body)),
     ...plan.batches.flatMap((batch) =>

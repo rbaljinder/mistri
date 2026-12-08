@@ -175,6 +175,10 @@ export function createHttpPublicPlacement(options: {
     /** By default req.url still has the suite mount. formRoutes alone supplies
      * its already-normalized internal URL. No request field selects that mode. */
     async handle(req: IncomingMessage, res: ServerResponse, internalURL?: URL): Promise<boolean> {
+      if (!internalURL) {
+        const rawUrl = req.url ?? '/';
+        if (!rawUrl.includes('/api/forms/')) return false;
+      }
       const url = internalURL ?? new URL(req.url ?? '/', 'http://localhost');
       let path = url.pathname;
       if (!internalURL && config.basePath) {

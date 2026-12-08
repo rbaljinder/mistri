@@ -47,10 +47,21 @@ function isoTimestamp(value: unknown): unknown {
 
 const isTimestampColumn = (type: string) => /timestamp|datetime/i.test(type ?? '');
 
+const timestampPathsCache = new WeakMap<object, Map<string, Set<string>>>();
+
 function timestampPaths(paths: readonly string[], typed: RowsBase | undefined): Set<string> {
+  if (!typed?.schema) return EMPTY_SET;
+  let byKey = timestampPathsCache.get(typed.schema);
+  if (!byKey) {
+    byKey = new Map();
+    timestampPathsCache.set(typed.schema, byKey);
+  }
+  const cacheKey = `${typed.base}\0${paths.join('\0')}`;
+  const cached = byKey.get(cacheKey);
+  if (cached) return cached;
   const found = new Set<string>();
-  if (!typed?.schema) return found;
-  for (const path of paths) {
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i]!;
     try {
       const resolved = resolvePath(typed.schema, typed.base, path);
       if (
@@ -66,12 +77,16 @@ function timestampPaths(paths: readonly string[], typed: RowsBase | undefined): 
       /* A path the schema cannot resolve is the server's to refuse; it is read as it came. */
     }
   }
+  if (byKey.size >= 256) byKey.delete(byKey.keys().next().value!);
+  byKey.set(cacheKey, found);
   return found;
 }
 
+const EMPTY_SET = new Set<string>();
+
 export function rowsByPath(paths: readonly string[], got: ViewAnswer, fallback: string, typed?: RowsBase): UiRow[] {
   if (!got || !('view' in got) || !Array.isArray(got.rows)) throw new Error(got?.errors?.[0]?.message ?? fallback);
-  const columns = got.columns ?? [...paths];
+  const columns = got.columns ?? paths;
   /* Each value by its path's own column, not by where the path stands in the
      asking list: a record page reads its row once for every section, in the
      order the first one named the columns, and hands each section its own
@@ -81,17 +96,32 @@ export function rowsByPath(paths: readonly string[], got: ViewAnswer, fallback: 
      columns is. */
   const answered = (got.view as { columns?: Array<{ path?: unknown }> } | null | undefined)?.columns;
   const nameOf = new Map<string, string>();
-  if (Array.isArray(answered))
-    answered.forEach((column, i) => {
-      if (typeof column?.path === 'string' && columns[i] !== undefined && !nameOf.has(column.path)) nameOf.set(column.path, columns[i]);
-    });
+  if (Array.isArray(answered)) {
+    for (let i = 0; i < answered.length; i++) {
+      const colPath = answered[i]?.path;
+      const colName = columns[i];
+      if (typeof colPath === 'string' && colName !== undefined && !nameOf.has(colPath)) nameOf.set(colPath, colName);
+    }
+  }
   const stamps = timestampPaths(paths, typed);
-  return got.rows.map((row) =>
-    Object.fromEntries(
-      paths.map((path, i) => {
-        const value = row[nameOf.get(path) ?? columns[i] ?? path];
-        return [path, stamps.has(path) ? isoTimestamp(value) : value];
-      }),
-    ),
-  );
+  const pathCount = paths.length;
+  const colKeys: string[] = [];
+  const isStamp: boolean[] = [];
+  for (let i = 0; i < pathCount; i++) {
+    const path = paths[i]!;
+    colKeys.push(nameOf.get(path) ?? columns[i] ?? path);
+    isStamp.push(stamps.size > 0 && stamps.has(path));
+  }
+  const rawRows = got.rows;
+  const out: UiRow[] = [];
+  for (let r = 0; r < rawRows.length; r++) {
+    const row = rawRows[r]!;
+    const mapped: Record<string, unknown> = {};
+    for (let i = 0; i < pathCount; i++) {
+      const value = row[colKeys[i]!];
+      mapped[paths[i]!] = isStamp[i] ? isoTimestamp(value) : value;
+    }
+    out.push(mapped);
+  }
+  return out;
 }

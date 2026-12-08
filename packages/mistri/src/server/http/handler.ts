@@ -24,15 +24,7 @@ import {
 import { CLIENT_FILES } from '../clientFiles.js';
 import { AppValidationDenied } from '../app/appValidationDenied.js';
 import { appError, namedRequired } from '../app/appErrors.js';
-import {
-  appFaceHead,
-  groundsOf,
-  lookDensityFor,
-  lookFacesFor,
-  lookGroundsFor,
-  lookSchemeFor,
-  lookSheetsFor,
-} from '@mistriwork/engine/server/clientSurface.js';
+import { lookHeadFor } from '@mistriwork/engine/server/clientSurface.js';
 import { fontRoute } from './fontRoutes.js';
 import { brandRoute } from './brandRoutes.js';
 import { pwaRoute } from './pwaRoutes.js';
@@ -48,7 +40,12 @@ let customRouteDispatchMod: Promise<typeof import('./customRouteDispatch.js')> |
 const loadCustomRouteDispatch = () => (customRouteDispatchMod ??= import('./customRouteDispatch.js'));
 const SHARE_CARD_PATH = '/api/og';
 let shareCardMod: Promise<typeof import('./shareCard.js')> | undefined;
-const loadShareCard = () => (shareCardMod ??= import('./shareCard.js'));
+let loadedShareCard: typeof import('./shareCard.js') | undefined;
+const loadShareCard = () =>
+  (shareCardMod ??= import('./shareCard.js').then((mod) => {
+    loadedShareCard = mod;
+    return mod;
+  }));
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { firstPaint, firstPaintBlock, loopbackRequest, type Loop } from '@mistriwork/engine/server/http/firstPaint.js';
@@ -847,16 +844,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     return;
   }
   /* The served Apps' declared egress, in the page's policy (clientHttp.ts shellEgress). */
-  const egress = shellEgress(
-    (ctx.appHosts ?? []).map((host) => {
-      const challengeName = host.app.app.auth?.challenge;
-      const widget =
-        challengeName && host.app.challenges && Object.hasOwn(host.app.challenges, challengeName)
-          ? host.app.challenges[challengeName]?.widget?.script
-          : undefined;
-      return { ui: host.app.app.ui, components: Boolean(host.app.components), ...(widget ? { widget } : {}) };
-    }),
-  );
+  const egress = shellEgressFor(ctx.appHosts);
   /* Every page says where it is mounted, so the client reads and writes its
      addresses by the server's rule (client addressMount.js), and names the surface
      its inside address will draw (clientSurface.ts). */
@@ -867,7 +855,8 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   const homePrincipal: HomePrincipal = audience.public ? { signedIn: false } : { signedIn: true, roles: audience.roles };
   /* Its control kit (Preview), preloaded and installed before the first render; an App without one says nothing. */
   const uiKit = served ? uiKitHref(served.id, servedHost.app.components, (href) => outward(ctx.mount, href)) : undefined;
-  const visitorComponentIds = served && servedHost.auth && audience.public ? publicComponentIds(served, servedHost.app.pages) : undefined;
+  const visitorComponentIds =
+    served && servedHost.auth && audience.public ? publicComponentIdsFor(served, servedHost.app.pages) : undefined;
   const pageAssets = served
     ? pageAssetFor(
         served,
@@ -974,6 +963,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
         ? 'page-bare page-viewport-fixed'
         : 'page-viewport-fixed'
       : undefined;
+  const lookHead = lookHeadFor(served?.ui, (href) => outward(ctx.mount, href), ctx.mount.base, audience, branding?.value.theme);
   const baseShell: Omit<ShellTitle, 'data' | 'pane' | 'streamPane'> = {
     ...(consenting ? { unframed: true } : framed?.size ? { frameAncestors: [...framed].sort() } : {}),
     ...(staticHtml ? { staticHtml: true as const } : {}),
@@ -1002,12 +992,12 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     ...(uiKit ? { uiKit } : {}),
     ...(layoutAssets?.length ? { layoutAssets } : {}),
     ...(pageAsset ? { pageAsset } : {}),
-    looks: lookSheetsFor(served?.ui, audience, branding?.value.theme),
-    faces: lookFacesFor(served?.ui, audience, branding?.value.theme),
-    appFaces: appFaceHead(served?.ui, (href) => outward(ctx.mount, href), audience, branding?.value.theme),
-    density: branding?.value.theme.density ?? lookDensityFor(served?.ui, audience),
-    scheme: branding ? branding.value.theme.scheme : lookSchemeFor(served?.ui, audience),
-    grounds: branding ? groundsOf(branding.value.theme) : lookGroundsFor(served?.ui, audience),
+    looks: lookHead.looks,
+    faces: lookHead.faces,
+    appFaces: lookHead.appFaces,
+    density: lookHead.density,
+    scheme: lookHead.scheme,
+    grounds: lookHead.grounds,
     /* Read as the client's first words will be (messages.ts setMessageScope): a guess wrong only by a fetch. */
     ...(resolvedLocale ? { locale: resolvedLocale } : {}),
     ...(observerMounted() ? { observe: observerHome(ctx.mount) } : {}),
@@ -1022,8 +1012,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     const cacheKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${canonicalSearch}${rwKey}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
     const anonReq = anonymousRequest(ctx, `${ctx.path}${canonicalSearch}`);
     const anonLoop = anonymousLoopback(ctx, pages);
-    const anonSsrRead = (method: 'GET' | 'POST', target: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal) =>
-      ssrLoopback(ctx, pages, true)(method, target, body, headers, signal);
+    const anonSsrRead = ssrLoopback(ctx, pages, true);
     const anonPane = placedFormPage
       ? undefined
       : publicPane(
@@ -1090,6 +1079,32 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     }
   }
 
+  /* Strictly anonymous public non-tenant non-row-policy single-source routes whose first-paint block carries
+     ONLY static boot metadata (zero room reads/batches) can reuse the pre-packed boot block across dynamic SSR
+     requests, verified against App generation, cache appEpoch, Registry schema identity, and page arrays. */
+  const canMemoStaticBoot = Boolean(
+    served &&
+    servedHost &&
+    !servedHost.loadError &&
+    !servedHost.unavailable &&
+    !staticAsset &&
+    !observerMounted() &&
+    ctx.identity.id === undefined &&
+    served.auth?.public &&
+    !isTenantApp(served) &&
+    !isRowPolicyApp(served) &&
+    !ctx.policy &&
+    !ctx.policyUnavailable &&
+    !(served.sources && Object.keys(served.sources).length > 0) &&
+    !placedFormPage &&
+    !branding &&
+    !hasRecordBranding &&
+    !hasSessionCookie(req.headers.cookie) &&
+    !(multiLocale && hasLocaleCookie(req.headers.cookie, served.id)) &&
+    !req.headers.authorization &&
+    !(ctx.bound.identityHeader && req.headers[ctx.bound.identityHeader.toLowerCase()]),
+  );
+
   try {
     return await serveClient(CLIENT_FILES, req, res, {
       ...baseShell,
@@ -1097,9 +1112,43 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
       ...(streamPane ? { streamPane } : {}),
       // A branding head is already the request's authorized snapshot. Its API
       // reads arrive normally, rather than loopback requests losing host intent.
-      ...(!placedFormPage && !branding && !ctx.appHosts?.some((host) => recordBrandingSpec(host.app.app))
+      ...(!placedFormPage && !branding && !hasRecordBranding
         ? {
             data: async () => {
+              const needsAnswers = Boolean(pane || streamPane);
+              if (canMemoStaticBoot && served && servedHost) {
+                const connId = resolveSingleConnectionId(ctx.registry, served.connection);
+                const currentSchema = connId ? ctx.registry.cachedSchema(connId) : undefined;
+                if (currentSchema) {
+                  const cache = publicPageCacheFor(ctx.registry);
+                  const appEpoch = cache.appEpochOf(served.id);
+                  const bootKey = `${served.id}#${appGeneration(served)}|${ctx.mount.base}|${ctx.path}${ctx.url.search}|${multiLocale ? (resolvedLocale ?? '') : ''}|${ctx.req.headers.host ?? ''}`;
+                  const hit = readStaticBootCache(ctx.registry, bootKey, appEpoch, currentSchema, ctx.configPages, servedHost.pages);
+                  if (hit) return needsAnswers ? hit.withAnswers : hit.blockOnly;
+                  const page = await firstPaint({
+                    path: ctx.path,
+                    search: ctx.url.search,
+                    loop: loopback(ctx, pages),
+                    rooms: APP_PAINT_ROOMS,
+                    cookie: ctx.req.headers.cookie,
+                  });
+                  if (!page.json) return undefined;
+                  const block = firstPaintBlock(FIRST_PAINT_ELEMENT, page.json, page.escaped);
+                  const blockOnly = { block };
+                  const withAnswers = page.reads ? { block, answers: page.reads } : blockOnly;
+                  if (page.staticOnly) {
+                    writeStaticBootCache(ctx.registry, bootKey, {
+                      appEpoch,
+                      schema: currentSchema,
+                      pagesRef: ctx.configPages,
+                      hostPagesRef: servedHost.pages,
+                      blockOnly,
+                      withAnswers,
+                    });
+                  }
+                  return needsAnswers ? withAnswers : blockOnly;
+                }
+              }
               const page = await firstPaint({
                 path: ctx.path,
                 search: ctx.url.search,
@@ -1111,7 +1160,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
               return page.json
                 ? {
                     block: firstPaintBlock(FIRST_PAINT_ELEMENT, page.json, page.escaped),
-                    ...((pane || streamPane) && page.reads ? { answers: page.reads } : {}),
+                    ...(needsAnswers && page.reads ? { answers: page.reads } : {}),
                   }
                 : undefined;
             },
@@ -1121,6 +1170,98 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   } finally {
     if (onSsrClose) res.off('close', onSsrClose);
   }
+}
+
+const shellEgressCache = new WeakMap<
+  readonly AppHost[],
+  { readonly apps: readonly object[]; readonly result: ReturnType<typeof shellEgress> }
+>();
+function shellEgressFor(appHosts: readonly AppHost[] | undefined): ReturnType<typeof shellEgress> {
+  if (!appHosts?.length) return undefined;
+  const cached = shellEgressCache.get(appHosts);
+  if (cached && cached.apps.length === appHosts.length) {
+    let same = true;
+    for (let i = 0; i < appHosts.length; i++) {
+      if (cached.apps[i] !== appHosts[i]!.app) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return cached.result;
+  }
+  const apps: object[] = [];
+  const result = shellEgress(
+    appHosts.map((host) => {
+      apps.push(host.app);
+      const challengeName = host.app.app.auth?.challenge;
+      const widget =
+        challengeName && host.app.challenges && Object.hasOwn(host.app.challenges, challengeName)
+          ? host.app.challenges[challengeName]?.widget?.script
+          : undefined;
+      return { ui: host.app.app.ui, components: Boolean(host.app.components), ...(widget ? { widget } : {}) };
+    }),
+  );
+  shellEgressCache.set(appHosts, { apps, result });
+  return result;
+}
+
+const publicComponentIdsCache = new WeakMap<AppDef, { readonly pages: readonly PageDef[]; readonly ids: Set<string> }>();
+function publicComponentIdsFor(served: AppDef, appPages: readonly PageDef[]): Set<string> {
+  const cached = publicComponentIdsCache.get(served);
+  if (cached && cached.pages === appPages) return cached.ids;
+  const ids = publicComponentIds(served, appPages);
+  publicComponentIdsCache.set(served, { pages: appPages, ids });
+  return ids;
+}
+
+interface StaticBootEntry {
+  readonly appEpoch: number;
+  readonly schema: object;
+  readonly pagesRef: readonly PageDef[];
+  readonly hostPagesRef: readonly PageDef[];
+  readonly blockOnly: { readonly block: string };
+  readonly withAnswers: { readonly block: string; readonly answers?: Readonly<Record<string, { body: unknown }>> };
+}
+const staticBootCaches = new WeakMap<Registry, Map<string, StaticBootEntry>>();
+const STATIC_BOOT_CACHE_CAP = 64;
+
+function resolveSingleConnectionId(registry: Registry, configured: string | undefined): string | undefined {
+  if (!configured) return registry.active ?? undefined;
+  const list = registry.list();
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i]!;
+    if (item.id === configured || item.name === configured) return item.id;
+  }
+  return undefined;
+}
+
+function readStaticBootCache(
+  registry: Registry,
+  key: string,
+  appEpoch: number,
+  schema: object,
+  pagesRef: readonly PageDef[],
+  hostPagesRef: readonly PageDef[],
+): StaticBootEntry | undefined {
+  const map = staticBootCaches.get(registry);
+  if (!map) return undefined;
+  const hit = map.get(key);
+  if (!hit) return undefined;
+  if (hit.appEpoch !== appEpoch || hit.schema !== schema || hit.pagesRef !== pagesRef || hit.hostPagesRef !== hostPagesRef) {
+    map.delete(key);
+    return undefined;
+  }
+  return hit;
+}
+
+function writeStaticBootCache(registry: Registry, key: string, entry: StaticBootEntry): void {
+  let map = staticBootCaches.get(registry);
+  if (!map) {
+    map = new Map();
+    staticBootCaches.set(registry, map);
+  }
+  if (map.size >= STATIC_BOOT_CACHE_CAP) map.delete(map.keys().next().value!);
+  map.set(key, entry);
 }
 
 /* Auto-incrementing generation per loaded AppDef object so hot-reloads never hit stale cached HTML. */
@@ -1228,22 +1369,24 @@ async function socialHead(
   const photo = image ? { image: `${origin}${image.src.replace(/&variant=[^&]*/, '')}&w=1280`, imageAlt: image.alt } : undefined;
   const app = ctx.signedIn?.app.app;
   const card =
-    app && !explicitImage && !(photo && head.page?.room?.kind === 'record')
-      ? await loadShareCard()
-          .then(({ shareCard, shareCardImage }) =>
-            shareCardImage(
-              origin,
-              ctx.mount,
-              head.canonical!,
-              shareCard({
-                site: head.site!,
-                title,
-                ...(description ? { summary: description } : {}),
-                ui: app.ui,
-                ...(branding ? { branding } : {}),
-              }),
-              catalogLocales(app).length > 1 ? requestLocale(app, { visitor: true, req: ctx.req }) : undefined,
-            ),
+    app && !explicitImage && !(photo && head.page?.room?.kind === 'record') && !loadedShareCard?.shareCardUnavailable()
+      ? await (loadedShareCard ? Promise.resolve(loadedShareCard) : loadShareCard())
+          .then(({ shareCard, shareCardImage, shareCardUnavailable }) =>
+            shareCardUnavailable()
+              ? undefined
+              : shareCardImage(
+                  origin,
+                  ctx.mount,
+                  head.canonical!,
+                  shareCard({
+                    site: head.site!,
+                    title,
+                    ...(description ? { summary: description } : {}),
+                    ui: app.ui,
+                    ...(branding ? { branding } : {}),
+                  }),
+                  catalogLocales(app).length > 1 ? requestLocale(app, { visitor: true, req: ctx.req }) : undefined,
+                ),
           )
           .catch(() => undefined)
       : undefined;

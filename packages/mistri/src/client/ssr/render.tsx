@@ -85,6 +85,8 @@ const PREFETCH_PASSES = 2;
 let ssrBaseInstalled = false;
 const ssrSurfacePromises = new Map<string, Promise<unknown>>();
 const ssrResolvedBlocks = new Set<string>();
+const ssrHostModulesCache = new Map<string, Readonly<Record<string, unknown>>>();
+const SSR_HOST_MODULES_CAP = 64;
 
 const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () => Promise<unknown> }> = [
   { spec: '@mistriwork/mistri/behaviors', file: 'behaviors.js', load: () => import('../components/sdk/behaviors.js') },
@@ -93,7 +95,11 @@ const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () =>
   { spec: '@mistriwork/mistri/views', file: 'views.js', load: () => import('../components/sdk/views.js') },
 ];
 
-async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<Record<string, unknown>>> {
+async function getSsrHostModules(sources?: readonly string[], cacheKey?: string): Promise<Readonly<Record<string, unknown>>> {
+  if (cacheKey !== undefined) {
+    const cached = ssrHostModulesCache.get(cacheKey);
+    if (cached) return cached;
+  }
   if (!ssrBaseInstalled) {
     installSurfaceSeam(mistriSurfaceSeam);
     installShell({ format: () => currentFormat() });
@@ -141,7 +147,12 @@ async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<
     '@mistriwork/mistri/page': sdkPage,
   };
   for (const [spec, mod] of loadedSurfaces) modules[spec] = mod;
-  return Object.freeze(modules);
+  const frozen = Object.freeze(modules);
+  if (cacheKey !== undefined) {
+    if (ssrHostModulesCache.size >= SSR_HOST_MODULES_CAP) ssrHostModulesCache.delete(ssrHostModulesCache.keys().next().value!);
+    ssrHostModulesCache.set(cacheKey, frozen);
+  }
+  return frozen;
 }
 
 function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortSignal): Promise<string> {
@@ -257,7 +268,10 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           ...(input.layouts ? input.layouts.map((l) => l.code) : []),
           ...(input.chunks ? Object.values(input.chunks) : []),
         ];
-        const [hostModules] = await Promise.all([getSsrHostModules(sources), preloadMessageLanguage(format?.locale)]);
+        const hostKey = input.layouts?.length
+          ? `${input.app.id}\0${input.viewKey}\0${input.code.length}\0${input.layouts.map((l) => l.id).join(',')}`
+          : `${input.app.id}\0${input.viewKey}\0${input.code.length}`;
+        const [hostModules] = await Promise.all([getSsrHostModules(sources, hostKey), preloadMessageLanguage(format?.locale)]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
         const [PageComponent, loadedLayouts] = await Promise.all([
@@ -273,7 +287,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         const queryClient = new QueryClient({
           defaultOptions: { queries: { retry: false, staleTime: Infinity } },
         });
-        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
+        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal, mount);
 
         /* Preload the page's primary loader (`data`), declarative `record`, and/or declarative `rows` in parallel. */
         type RuntimeRowsEntry = {
@@ -582,7 +596,8 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
 
         /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
            dependent queries (e.g., <Photos> after useRecord resolves). Capture the hydration-ready HTML directly
-           when a pass succeeds cleanly with no remaining queries so buffered SSR renders once instead of 2-3x. */
+           when a pass succeeds cleanly with no remaining queries AND no suspended <Suspense> boundaries so
+           buffered & streaming SSR render once instead of 2-3x while preserving out-of-order <Suspense> streaming. */
         let readyHtml: string | undefined;
         for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
           if (controller.signal.aborted) throw new Error('The public render was cancelled.');
@@ -594,7 +609,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           }
           const ran = await drain();
           if (!ran) {
-            readyHtml = passHtml;
+            if (passHtml !== undefined && !passHtml.includes('<!--$!-->') && !passHtml.includes('<!--$?-->')) {
+              readyHtml = passHtml;
+            }
             break;
           }
         }
@@ -658,6 +675,15 @@ export async function renderPublicStream(
   if (!stream) return false;
   const prepared = await preparePublicPage(input, STREAM_MOST_MS);
   try {
+    if (prepared.controller.signal.aborted) return false;
+    // When preparePublicPage already settled all queries and rendered the complete tree synchronously,
+    // flush `readyHtml` directly instead of spinning up a redundant PassThrough + renderToPipeableStream pass.
+    if (prepared.readyHtml !== undefined) {
+      if (prepared.hydrationState) sink.state?.(prepared.hydrationState);
+      sink.open('page');
+      sink.write(prepared.readyHtml);
+      return true;
+    }
     return await withMount(prepared.mount, () =>
       withFormat(
         prepared.format,
